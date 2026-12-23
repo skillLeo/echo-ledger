@@ -26,6 +26,8 @@ use App\Models\WebhookEvent;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\KnownBrowsers;
+use App\Services\Accounts\LeakedPasswordCheck;
+use App\Services\ActionBadge;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPrepAi;
@@ -43,6 +45,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentReader;
 use App\Services\Documents\PdfTool;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
@@ -68,6 +71,7 @@ use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
 use App\Support\IpNetwork;
+use App\Support\ServerNames;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
@@ -81,25 +85,30 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Foundation\Http\Events\RequestHandled;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
+use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Translation\Translator;
@@ -113,6 +122,9 @@ use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
+    /** Seconds the leaked-password check waits for Have I Been Pwned before it lets the password through. */
+    public const PASSWORD_LEAK_TIMEOUT = 3;
+
     public function register(): void
     {
         // Since v1.9 (L0) the product's name has one place (config/echoledger.php `brand`): what reads `app.name` (Laravel
@@ -126,6 +138,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(FilamentNotification::class, Notice::class);
         // Since 2.0.0-l: "Block" in the notice of an email change also ends a change asked for in an app (EmailChange).
         $this->app->bind(BlockEmailChangeVerificationRequest::class, BlockEmailChangeRequest::class);
+        // The leaked-password check (Password::defaults() below) waits at most PASSWORD_LEAK_TIMEOUT seconds, then lets the
+        // password through: a slow or missing answer never stops someone setting one. Laravel's own waits 30 seconds and
+        // reports the failure with a trace; LeakedPasswordCheck logs one line without it.
+        $this->app->extend(UncompromisedVerifier::class, fn (): LeakedPasswordCheck => new LeakedPasswordCheck($this->app->make(HttpFactory::class), self::PASSWORD_LEAK_TIMEOUT));
         // Since the security review of 2.0.0-l: a change confirmed by the console's link tells the old address too.
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
         // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
@@ -171,21 +187,36 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Every link this server makes starts with APP_URL, whatever Host a request names (reset, invitation and sign-in
-     * links go out by email). Local and tests keep the request's address: a phone on the desk reaches a laptop by its IP.
+     * Every link this server makes starts with one of its names (ServerNames): the one a request came to, or APP_URL for
+     * any other Host and outside a request. Local and tests keep the request's address: a phone on the desk reaches a
+     * laptop by its IP.
      */
     public static function useAppUrl(Application $app): void
     {
         if (! $app->environment('local') && ! $app->runningUnitTests()) {
-            $root = rtrim((string) config('app.url'), '/');
-            URL::forceRootUrl($root);
-            URL::forceScheme(parse_url($root, PHP_URL_SCHEME) ?: null);
+            ServerNames::useRoot(ServerNames::current());
         }
     }
 
     public function boot(): void
     {
         self::useAppUrl($this->app);
+
+        // One plan read per request while it is handled (a page asks about many features; forget() after a plan
+        // change reaches it), and one bell number (the bell and Activity's menu item); outside a request (a queued
+        // job, a command) each use reads afresh.
+        Event::listen(RouteMatched::class, function (): void {
+            $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest());
+            $this->app->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+        });
+        Event::listen(RequestHandled::class, function (): void {
+            $this->app->forgetInstance(Entitlements::class);
+            $this->app->forgetInstance(ActionBadge::class);
+        });
+        // A notification made, read or removed within the request changes the bell's number.
+        $badgeChanged = fn () => $this->app->bound(ActionBadge::class) ? $this->app->make(ActionBadge::class)->forget() : null;
+        DatabaseNotification::saved($badgeChanged);
+        DatabaseNotification::deleted($badgeChanged);
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
@@ -247,6 +278,8 @@ class AppServiceProvider extends ServiceProvider
                 app(MailSettings::class)->apply();
             }
         });
+        // An email's links point to the main name, whichever name the person used when it was asked for.
+        Event::listen(MessageSending::class, fn (MessageSending $event) => ServerNames::mailOnMain($event->message));
         // Since the deploy preflight: each queue's worker marks itself alive as it waits for jobs (Uptime::workerBeat).
         // Void and never throwing: the worker pauses when a Looping listener answers false, and stops on an error.
         Event::listen(Looping::class, static function (Looping $event): void {
@@ -305,13 +338,14 @@ class AppServiceProvider extends ServiceProvider
                     ->label(static fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])));
         });
 
-        // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).
-        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->displayTimezone());
+        // Times are stored in UTC and shown in the signed-in person's zone, else the site's (read lazily: no query at boot).
+        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->consoleTimezone());
 
-        // Console passwords: 12 characters with letters and numbers (sign-up, profile and reset all validate with
-        // Password::default(); `echoledger:make-admin` keeps its 12-character minimum). No "uncompromised" check:
-        // it would send part of each password's hash to a third party.
-        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers());
+        // Console passwords: 12 characters with letters and numbers, and not one known from a data leak (Settings, the
+        // reset page and the apps' PUT /api/account/password all validate with Password::default();
+        // `echoledger:make-admin` keeps its 12-character minimum). The leak check sends only the first 5 characters of
+        // the password's SHA-1 hash to Have I Been Pwned (k-anonymity) and compares the rest here.
+        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers()->uncompromised());
 
         // Short, stable morph names: tokens and Livewire payloads never carry PHP class names.
         Relation::enforceMorphMap([
@@ -387,7 +421,9 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perHour(30)->by('send:'.($device instanceof Device ? $device->user_id : $request->ip()));
         });
         RateLimiter::for('share', fn (Request $request) => Limit::perMinute(120)->by('share:'.$request->ip()));
-        RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.$request->ip().'|'.(string) $request->route('token')));
+        // A share link's password: 10 tries a minute per network (an IPv6 address by its /64; the link's 30 wrong ones an
+        // hour from every address together: PublicShareController). The link's token is kept hashed in the counter's name.
+        RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.IpNetwork::of((string) $request->ip()).'|'.hash('sha256', (string) $request->route('token'))));
         // Request links (v1.5): no account, so every upload call is counted per address (chunks of a few MB each).
         RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip()));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));

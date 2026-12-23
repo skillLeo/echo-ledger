@@ -72,7 +72,7 @@ class AccountBeingDeleted extends Page
     /** "November 24, 2026" · "24 نومبر 2026". */
     private function date(): string
     {
-        $at = $this->account()->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        $at = $this->account()->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone());
 
         return $at !== null ? ConsoleDates::format($at, 'F j, Y', 'j F Y') : '';
     }

@@ -2197,11 +2197,11 @@
                 font-size: 14px; font-weight: 600; background: var(--el-hover); }
             .el-player .el-block-1 .el-avatar { color: var(--el-me); } .el-player .el-block-2 .el-avatar { color: var(--el-client); }
             .el-player .el-who { display: flex; gap: 8px; align-items: baseline; min-height: 36px; align-items: center; }
-            .el-player .el-spk { font-weight: 600; font-size: 15px; }
+            .el-player .el-spk { font-weight: 600; font-size: 14px; }
             .el-player .el-spk-1 { color: var(--el-me); } .el-player .el-spk-2 { color: var(--el-client); }
             .el-player .el-lines { grid-column: 2; display: flex; flex-direction: column; gap: 2px; }
             .el-player .el-line { display: block; width: 100%; text-align: start; border: 0; background: transparent; color: inherit; font: inherit;
-                font-size: 17px; line-height: 28px; padding: 2px 8px; margin-inline-start: -8px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+                font-size: 15px; line-height: 24px; padding: 2px 8px; margin-inline-start: -8px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; unicode-bidi: plaintext; }
             .el-player .el-line:hover { background: var(--el-hover); }
             .el-player .el-line[data-active] { background: var(--el-active); }
             .el-player .el-line[data-hit] { box-shadow: inset 3px 0 0 var(--el-unsure); }
@@ -2217,9 +2217,9 @@
             .el-player .el-check { margin: 0 0 4px; font-size: 13px; color: var(--el-muted); unicode-bidi: plaintext; }
             .el-player .el-kept { font-size: 12px; color: var(--el-muted); }
             .el-player .el-check-who { font-weight: 600; }
-            .el-player textarea.el-edit { width: 100%; font: inherit; font-size: 16px; line-height: 26px; color: var(--el-text); background: var(--el-bg);
+            .el-player textarea.el-edit { width: 100%; font: inherit; font-size: 15px; line-height: 24px; color: var(--el-text); background: var(--el-bg);
                 border: 1px solid var(--el-btn-border); border-radius: 12px; padding: 6px 10px; resize: vertical; unicode-bidi: plaintext; }
-            .el-player .el-empty { color: var(--el-muted); font-size: 15px; padding: 12px 0; }
+            .el-player .el-empty { color: var(--el-muted); font-size: 14px; padding: 12px 0; }
             .el-player .el-error { color: var(--el-danger); font-size: 14px; margin: 0; }
             .el-player .el-learn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-radius: 14px; background: var(--el-active); font-size: 14px; }
             .el-player .el-learn strong { font-weight: 600; }
@@ -2265,7 +2265,6 @@
                     bottom: calc(76px + env(safe-area-inset-bottom)); padding: 8px 12px; }
                 .el-player .el-play { justify-self: center; }
                 .el-player .el-find input { width: 6.5rem; }
-                .el-player .el-line { font-size: 16px; line-height: 26px; }
                 .el-player .el-tools .el-btn { padding: 0 12px; font-size: 13px; }
             }
             @media (min-width: 641px) and (max-width: 1023.98px) { .el-player .el-dock { bottom: calc(76px + env(safe-area-inset-bottom)); } }
@@ -3467,7 +3466,7 @@
         </div>
     </template>
 </div>
-<div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
+<script data-browser-timezone>(function(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(!z){return;}fetch("https://echoledger.test/account/timezone",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json","X-CSRF-TOKEN":"CSRF"},body:JSON.stringify({zone:z})}).catch(function(){});}catch(e){}})();</script><div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
     <div x-data="{ open: true, unhook: null, init() { this.unhook = window.elSwipe?.(this.$el, { start() {}, end() {}, leave: () => (this.open = false) }) }, destroy() { this.unhook?.() } }"
         x-show="open" x-on:online.window="open = true; $el.style.transform = ''; $el.style.opacity = ''"
         class="el-notice el-notice-box flex items-center gap-2 rounded-xl bg-gray-950 px-4 py-2 text-sm text-white shadow-lg dark:bg-white dark:text-gray-950" style="margin: 0" role="status" data-notice="offline">

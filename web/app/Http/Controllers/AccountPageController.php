@@ -114,6 +114,6 @@ final class AccountPageController extends Controller
 
     private function date(User $user): ?string
     {
-        return $user->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('F j, Y');
+        return $user->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone())->format('F j, Y');
     }
 }

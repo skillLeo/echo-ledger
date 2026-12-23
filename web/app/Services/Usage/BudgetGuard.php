@@ -16,7 +16,8 @@ use App\Services\Workspaces\PlanLimits;
  *
  * Since 2.0.0-bh the server's limit, like the plan's minutes since 2.0.0-bf, counts the final transcripts on their way
  * (PlanLimits::inFlight) at their estimate: the ledger counts one only when it completes, so recordings uploaded at once
- * near the limit, or live sessions started meanwhile, cannot together pass it.
+ * near the limit, or live sessions started meanwhile, cannot together pass it. Since 2.0.0-bx its US$ limit also counts
+ * each open live session with no report yet at its full cost (SttGrants::inFlightUsd), until it is reported or runs out.
  */
 final class BudgetGuard
 {
@@ -34,7 +35,7 @@ final class BudgetGuard
     {
         if ($this->reached === null) {
             $server = $this->server();
-            $this->reached = $server['limit_reached'] || (self::limited($server) && $this->over(app(PlanLimits::class)->inFlight(null), 0, 0.0));
+            $this->reached = $server['limit_reached'] || (self::limited($server) && $this->over($this->ahead(app(PlanLimits::class)->inFlight(null)), 0, 0.0));
         }
 
         return $this->reached;
@@ -57,7 +58,23 @@ final class BudgetGuard
         $limits = app(PlanLimits::class);
         $minutes = PlanLimits::estimatedMinutes($session, $provider);
 
-        return $this->over($limits->inFlight(null, null, $transcript), $minutes, $limits->estimatedCost($session, $provider, $minutes));
+        return $this->over($this->ahead($limits->inFlight(null, null, $transcript)), $minutes, $limits->estimatedCost($session, $provider, $minutes));
+    }
+
+    /**
+     * [$transcripts] on their way, with the open live sessions' full cost since 2.0.0-bx (SttGrants::inFlightUsd), while
+     * the server has a US$ limit.
+     *
+     * @param  array{minutes: int, cost_usd: float}  $transcripts
+     * @return array{minutes: int, cost_usd: float}
+     */
+    private function ahead(array $transcripts): array
+    {
+        if ($this->server()['limit_usd'] !== null) {
+            $transcripts['cost_usd'] += app(SttGrants::class)->inFlightUsd();
+        }
+
+        return $transcripts;
     }
 
     /**

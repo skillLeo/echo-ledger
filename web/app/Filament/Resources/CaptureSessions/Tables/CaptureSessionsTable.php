@@ -32,6 +32,7 @@ use App\Models\User;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\LibraryFacets;
 use App\Services\LibraryOrganiser;
+use App\Services\RetentionPolicy;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
@@ -101,8 +102,8 @@ final class CaptureSessionsTable
             // The new Library's rows also show the unread dot: whether this person opened each one (U9).
             // Since v2.1 also whether an upload of each failed: the row's state is its one Status (LibraryFilters::state).
             ->modifyQueryUsing(fn (Builder $query): Builder => ConsoleV2::library()
-                ? LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
-                    'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())]))
+                ? RetentionPolicy::withTranscribing(LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
+                    'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())])))
                 : $query->with('labels'))
             // The phone's list: one row per recording (tile, title, time, a second line, a status only when needed).
             // Since v1.6 (P4.4) the Library's List/Table switch shows a table instead, its columns chosen in Columns.
@@ -214,7 +215,8 @@ final class CaptureSessionsTable
                     ->alpineClickHandler("\$dispatch('el-upload-pick')"),
                 Action::make('pairDevice')->label(__('Sign in a device'))->icon(Heroicon::OutlinedQrCode)->color('gray')
                     ->visible(fn (HasTable $livewire, Table $table): bool => self::emptyState($livewire, $table)['kind'] === 'empty')
-                    ->url(fn (): string => DeviceResource::getUrl('index')),
+                    // Members and viewers can't open the Devices list: their own Devices page in Settings signs one in.
+                    ->url(fn (): string => DeviceResource::canAccess() ? DeviceResource::getUrl('index') : EditProfile::settingsUrl('devices', 'devices.pair')),
             ]);
     }
 
@@ -262,7 +264,7 @@ final class CaptureSessionsTable
      */
     public static function tableColumns(): array
     {
-        $zone = fn (): string => app(SettingsRepository::class)->displayTimezone();
+        $zone = fn (): string => app(SettingsRepository::class)->consoleTimezone();
 
         return [
             TextColumn::make('title')->label(__('Title'))->weight('medium')
@@ -1111,7 +1113,7 @@ final class CaptureSessionsTable
      */
     public static function filterByDisplayDay(Builder $query, mixed $from, mixed $until): Builder
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $column = $query->qualifyColumn('started_at');
 
         if (is_string($from) && $from !== '') {

@@ -277,7 +277,7 @@ trait ImprovesTranscript
         if (! $this->canImprove()) {
             return [];
         }
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $day = fn (?string $at): ?string => $at !== null ? ConsoleDates::day(Carbon::parse($at)->setTimezone($zone)) : null;
 
         return $this->versionsRead = array_map(fn (array $v): array => [

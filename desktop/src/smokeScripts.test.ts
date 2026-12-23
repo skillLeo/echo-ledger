@@ -172,15 +172,20 @@ describe.runIf(process.platform !== "win32")("the release job", () => {
 });
 
 /** A Mac or Windows job's matrix legs for a run: its `include` expression evaluated as GitHub would (its `&&`, `||` and
- * `==` on strings behave as JavaScript's), with `fromJSON`, `format` and `startsWith`. */
-function macMatrix(mac: string, job: "build" | "smoke", github: { event_name: string; ref: string }): Record<string, string>[] {
+ * `==` on strings behave as JavaScript's), with `fromJSON`, `format` and `startsWith`, and a run by hand's `inputs`. */
+function macMatrix(
+  mac: string,
+  job: "build" | "smoke",
+  github: { event_name: string; ref: string },
+  inputs: { intel?: boolean } = {},
+): Record<string, string>[] {
   const jobText = mac.slice(mac.indexOf(`\n  ${job}:\n`));
   const block = jobText.slice(jobText.indexOf("include: >-\n") + "include: >-\n".length);
   const folded = block.slice(0, block.indexOf("}}") + 2).split("\n").map((line) => line.trim()).join(" ");
   const expression = folded.slice(folded.indexOf("${{") + 3, folded.lastIndexOf("}}"));
   const format = (text: string, ...args: string[]) => text.replace(/\{(\d)\}/g, (_, at: string) => args[Number(at)]);
   const startsWith = (text: string, start: string) => text.startsWith(start);
-  return new Function("github", "fromJSON", "format", "startsWith", `return ${expression};`)(github, JSON.parse, format, startsWith);
+  return new Function("github", "inputs", "fromJSON", "format", "startsWith", `return ${expression};`)(github, inputs, JSON.parse, format, startsWith);
 }
 
 describe("the workflows run the smoke test", () => {
@@ -201,16 +206,19 @@ describe("the workflows run the smoke test", () => {
     expect(mac.match(/contents: write/g)).toHaveLength(1);
   });
 
-  it("a branch push builds and smoke-tests Apple Silicon only; main, v1.1, v* tags and runs by hand Intel too", () => {
-    // The merge gate waits for Apple Silicon; Intel on every branch push doubled the queue for the macOS runners.
+  it("combined builds and pull requests build and smoke-test Apple Silicon only; main, v1.1, v* tags and a run with intel Intel too", () => {
+    // The merge gate waits for Apple Silicon; Intel on every combined build would double the queue for the macOS runners.
     const mac = workflow("desktop-mac.yml");
-    const chips = (event_name: string, ref: string) =>
-      (["build", "smoke"] as const).map((job) => macMatrix(mac, job, { event_name, ref }).map((leg) => leg.artifact));
+    const chips = (event_name: string, ref: string, inputs: { intel?: boolean } = {}) =>
+      (["build", "smoke"] as const).map((job) => macMatrix(mac, job, { event_name, ref }, inputs).map((leg) => leg.artifact));
     const both = ["EchoLedger-mac-apple-silicon", "EchoLedger-mac-intel"];
     expect(chips("push", "refs/heads/fix-native/some-fix")).toEqual([["EchoLedger-mac-apple-silicon"], ["EchoLedger-mac-apple-silicon"]]);
     expect(chips("push", "refs/heads/v1.10")).toEqual([["EchoLedger-mac-apple-silicon"], ["EchoLedger-mac-apple-silicon"]]);
     for (const ref of ["refs/heads/v1.1", "refs/heads/main", "refs/tags/v2.3.0"]) expect(chips("push", ref), ref).toEqual([both, both]);
-    expect(chips("workflow_dispatch", "refs/heads/fix-native/some-fix")).toEqual([both, both]);
+    const silicon = ["EchoLedger-mac-apple-silicon"];
+    expect(chips("workflow_dispatch", "refs/heads/ci/train-7")).toEqual([silicon, silicon]);
+    expect(chips("workflow_dispatch", "refs/heads/ci/train-7", { intel: true })).toEqual([both, both]);
+    expect(chips("pull_request", "refs/pull/12/merge")).toEqual([silicon, silicon]);
     // Each smoke leg tests an app its build leg made, on the same chip.
     const build = macMatrix(mac, "build", { event_name: "push", ref: "refs/heads/v1.1" });
     expect(build.map((leg) => [leg.target, leg.label])).toEqual([["aarch64-apple-darwin", "Apple Silicon"], ["x86_64-apple-darwin", "Intel"]]);

@@ -26,6 +26,10 @@ certificate is bought.
 Secrets go in GitHub → the repository → Settings → Secrets and variables → Actions. They are never printed, and runs
 of pull requests from forks do not get them. A secret that is missing or empty counts as not there.
 
+Only runs on `main`, `v1.1` and `v*` tags are given a signing secret (`SIGNING_REF` in both workflows): the Windows
+certificate, the Developer ID or self-signed identity, and the updater key alike. Every other branch builds unsigned
+even when the secrets are there, so no branch's code is handed one; the run's summary says which it was.
+
 ### Windows secrets
 - `WINDOWS_CERTIFICATE`: the certificate with its private key as a `.pfx` file, base64. PowerShell:
   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("echoledger.pfx")) | Set-Clipboard`; macOS:

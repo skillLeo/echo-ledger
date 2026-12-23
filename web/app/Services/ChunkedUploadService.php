@@ -338,6 +338,12 @@ final class ChunkedUploadService
 
                 return;
             }
+            // The bytes kept are a sound or video file, whatever chunk 0 looked like when it came.
+            if (! ConsoleUploads::isMediaHead((string) file_get_contents($plainPath, length: ConsoleUploads::SNIFF_BYTES))) {
+                $this->discard($recording, ConsoleUploads::notMediaMessage());
+
+                return;
+            }
 
             $this->storeOnce($recording, $plainPath);
             $this->files()->eraseFolder($recording->partsDirectory());

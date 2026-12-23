@@ -36,10 +36,13 @@ final class TranscriptExporter
     /** The "Note: [?word] = …" line of this export, when the console has it on and the text has markers (plan A4). */
     private ?string $noteLine = null;
 
+    /** The zone this export prints its time in (the `zone` option), else the asking person's (requestTimezone). */
+    private ?string $zone = null;
+
     public function __construct(private readonly TranscriptEditor $editor, private readonly SettingsRepository $settings) {}
 
     /**
-     * @param  array{timestamps?: bool, speakers?: bool, view?: string|null}  $options  `view`: roman or english (Show as), when ready
+     * @param  array{timestamps?: bool, speakers?: bool, view?: string|null, zone?: string}  $options  `view`: roman or english (Show as), when ready; `zone`: the time's zone, for an export nobody asks for in a request (the account's)
      * @return array{body: string, mime: string, filename: string}
      */
     public function export(Transcript $transcript, string $format, array $options = []): array
@@ -51,6 +54,7 @@ final class TranscriptExporter
         $timestamps = $options['timestamps'] ?? true;
         $speakers = $options['speakers'] ?? true;
         $lines = $this->lines($transcript, $session, $options['view'] ?? null);
+        $this->zone = $options['zone'] ?? null;
         $markers = UnsureMarkers::settings($this->settings);
         $this->noteLine = $markers['note'] && $markers['style'] !== 'off' && array_filter($lines, fn (array $l): bool => UnsureMarkers::hasMarkers($l['text'])) !== []
             ? UnsureMarkers::note($markers['style']) : null;
@@ -320,7 +324,7 @@ final class TranscriptExporter
     private function facts(CaptureSession $session): array
     {
         return array_values(array_filter([
-            $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->format('j M Y, H:i T'),
+            $session->started_at->copy()->setTimezone($this->zone ?? $this->settings->requestTimezone())->format('j M Y, H:i T'),
             $session->duration_ms ? self::clock($session->duration_ms) : null,
             $session->client?->name,
             $session->source_app->getLabel(),

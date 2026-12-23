@@ -11,6 +11,7 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Recording;
 use App\Services\ChunkedUploadService;
+use App\Services\ConsoleUploads;
 use App\Services\Data\CompleteOutcome;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
@@ -43,6 +44,11 @@ final class RecordingController extends Controller
         }
 
         $recording = $uploads->storeChunk($recording, (int) $index, (string) $request->header('Upload-Chunk-Sha256', ''), $body);
+        // The first chunk shows what the file is. Anything but a sound or video container is not stored or sent
+        // to an engine, as on the website and through request links (since 2.0.0-bo).
+        if ((int) $index === 0) {
+            $this->assertMedia($recording, $uploads);
+        }
 
         return response()->json([
             'received_chunks' => $recording->received_chunks,
@@ -66,11 +72,15 @@ final class RecordingController extends Controller
             $longest = max((int) ($recording->duration_ms ?? 0), (int) ($session->duration_ms ?? 0));
             app(PlanLimits::class)->assertFileMinutes($device->workspace_id, $longest > 0 ? $longest : null, $device->user_id);
         }
+        // The assembled file is looked at too (ChunkedUploadService::assemble): a finish that came while chunk 0's own
+        // check still ran keeps nothing either.
         $outcome = $uploads->markComplete($recording);
 
         return match ($outcome->state) {
             CompleteOutcome::INCOMPLETE => throw new ApiError(422, 'upload_incomplete', 'Upload is incomplete.', ['missing_chunks' => $outcome->missing]),
-            CompleteOutcome::FAILED => throw new ApiError(422, 'verification_failed', ChunkedUploadService::VERIFICATION_FAILED),
+            CompleteOutcome::FAILED => $recording->refresh()->error === ConsoleUploads::notMediaMessage()
+                ? throw new ApiError(422, 'not_audio', ConsoleUploads::notMediaMessage())
+                : throw new ApiError(422, 'verification_failed', ChunkedUploadService::VERIFICATION_FAILED),
             default => response()->json(['status' => $outcome->state], 202),
         };
     }
@@ -151,5 +161,16 @@ final class RecordingController extends Controller
         return Recording::query()
             ->whereHas('captureSession', fn ($q) => $q->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->whereNull('deleted_at'))
             ->findOrFail($id);
+    }
+
+    /** Refuses (and discards) an upload whose chunk 0 is not a sound or video container (422 not_audio). */
+    private function assertMedia(Recording $recording, ChunkedUploadService $uploads): void
+    {
+        if (ConsoleUploads::firstChunkIsMedia($recording)) {
+            return;
+        }
+        $uploads->discard($recording, ConsoleUploads::notMediaMessage());
+
+        throw new ApiError(422, 'not_audio', ConsoleUploads::notMediaMessage());
     }
 }

@@ -9,6 +9,7 @@ use App\Models\AssistRelayCheck;
 use App\Models\User;
 use App\Services\Assist\AssistMonitor;
 use App\Services\Assist\AssistStats;
+use App\Services\Assist\HedgeTiming;
 use App\Services\Assist\RelayHealth;
 use App\Services\SettingsRepository;
 use BackedEnum;
@@ -120,6 +121,8 @@ class LiveAssistStats extends Page
                 DatePicker::make('to')->label('To')->native()->required()->live()->afterStateUpdated(fn () => $this->filters['preset'] = 'custom'),
             ]),
             View::make('filament.pages.live-assist-stats')->viewData(fn (): array => ['stats' => app(AssistStats::class)->between(...$this->range()), 'stages' => AssistStats::STAGES]),
+            // Since launch: when the relay asks the answer's backup model too, and where that value comes from.
+            View::make('filament.pages.live-assist-hedge')->viewData(fn (): array => ['hedge' => app(HedgeTiming::class)->current()]),
         ])->statePath('filters');
     }
 

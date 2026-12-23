@@ -6,6 +6,7 @@
 @extends('site.v2.layout')
 
 @section('title', __('Pricing').' · '.\App\Support\Brand::name())
+@section('description', \App\Support\AssistName::site('Start free. Move up when your calls need more minutes, Call Assistant or a team.'))
 @section('languages', 'en ur')
 
 @section('content')

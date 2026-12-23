@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Services\Accounts\Turnstile;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -25,7 +26,9 @@ use Symfony\Component\HttpFoundation\Response;
  * back into it; windows this site opens, such as a WhatsApp chat, keep working) and turn off the browser features no
  * page here uses, so a script that got in still could not reach the camera, the microphone, the screen or the
  * location. The voice note on a phone is the phone's own recorder (a file input), not the page's microphone. Passkeys
- * and the clipboard keep the browser's default (this site only), and so does payment, for a payment window.
+ * and the clipboard keep the browser's default (this site only), and so does payment, for a payment window. One page
+ * may use the microphone, of this site only: a prep's Get ready page (MICROPHONE_ROUTES, matched by its exact route
+ * name), where a voice note or a spoken answer is recorded on a click, as in the apps; every other page keeps it off.
  */
 final class SecurityHeaders
 {
@@ -44,6 +47,20 @@ final class SecurityHeaders
         ."frame-ancestors 'none'";
 
     public const PERMISSIONS_POLICY = 'camera=(), microphone=(), display-capture=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
+
+    /** PERMISSIONS_POLICY with the microphone for this site only, on the MICROPHONE_ROUTES. */
+    public const MICROPHONE_POLICY = 'camera=(), microphone=(self), display-capture=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
+
+    /** The pages that record in the browser, by their exact route name: Get ready's voice notes and spoken answers. */
+    public const MICROPHONE_ROUTES = ['filament.app.pages.live-assist.prep'];
+
+    /** Whether [$request] is one of the MICROPHONE_ROUTES (read once the request was routed, as the answer goes out). */
+    public static function recordsHere(Request $request): bool
+    {
+        $route = $request->route();
+
+        return $route instanceof Route && in_array($route->getName(), self::MICROPHONE_ROUTES, true);
+    }
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -69,7 +86,8 @@ final class SecurityHeaders
                 default => self::CONSOLE_CSP,
             };
             $defaults['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups';
-            $defaults['Permissions-Policy'] = self::PERMISSIONS_POLICY;
+            // The microphone only on the Get ready page itself (a person's own prep that opened): a refusal there keeps it off.
+            $defaults['Permissions-Policy'] = self::recordsHere($request) && $response->isSuccessful() ? self::MICROPHONE_POLICY : self::PERMISSIONS_POLICY;
         }
         if ($request->isSecure()) {
             $defaults['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';

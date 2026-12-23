@@ -53,10 +53,20 @@ pub struct WindowsBackend {
 
 impl WindowsBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
-        let stop = Arc::new(AtomicBool::new(false));
         let process_loopback = os_build().is_some_and(supports_process_loopback);
         // A debug build asked to record their voice the Windows 10 way does so on any build (never a release build).
         let process_loopback = process_loopback && !forced_windows_10();
+        Self::open(streams, tx, process_loopback)
+    }
+
+    /// This computer's speakers as a whole (endpoint loopback, as Windows 10 records), whatever this Windows can do: the
+    /// Windows check hears the test tone EchoLedger plays itself, which process loopback leaves out.
+    pub fn start_endpoint(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
+        Self::open(streams, tx, false)
+    }
+
+    fn open(streams: Streams, tx: Sender<AudioChunk>, process_loopback: bool) -> Result<Self, CaptureError> {
+        let stop = Arc::new(AtomicBool::new(false));
         let kind = if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback };
         let mut threads = Vec::new();
         let log = DeviceLog::default();
@@ -743,7 +753,7 @@ pub fn observe_trees(need_titles: impl Fn(&str) -> bool) -> Vec<crate::detect::d
 /// Never sends a window message: `GetWindowTextW` sends WM_GETTEXT to windows of this process and waits for the UI
 /// thread, so reading titles from the auto-mode thread during a call (since v1.2, for caller names) could freeze the
 /// app. EchoLedger's own windows are skipped and `InternalGetWindowText` reads the stored caption.
-fn visible_window_titles() -> Vec<(u32, isize, String)> {
+pub(crate) fn visible_window_titles() -> Vec<(u32, isize, String)> {
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, InternalGetWindowText, IsWindowVisible};
     use windows::core::BOOL;
@@ -1041,7 +1051,7 @@ pub(crate) fn parent_map() -> std::collections::HashMap<u32, u32> {
 }
 
 /// The full path of a process's image (`QueryFullProcessImageNameW`); none when it can't be opened.
-fn image_path(pid: u32) -> Option<String> {
+pub(crate) fn image_path(pid: u32) -> Option<String> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     use windows::core::PWSTR;

@@ -1691,7 +1691,11 @@ class RecordingService : LifecycleService() {
             graph.settings.update { it.copy(clientId = null) }
         }
         session.serverSessionId = outcome.sessionId
-        if (!stillWanted()) return
+        if (!stillWanted()) {
+            // A token that came after the stop opens nothing: 0 ms, so the server closes its grant at nothing.
+            (outcome as? CaptionTokens.Outcome.Token)?.let { session.reportUnopened(it.token) }
+            return
+        }
         if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
         val token = when (outcome) {
             is CaptionTokens.Outcome.Token -> {
@@ -1712,7 +1716,10 @@ class RecordingService : LifecycleService() {
             is CaptionTokens.Outcome.Abandoned -> return
         }
         if (token.mode != "cloud") return
-        if (run != session.captionsRun || !session.captionsStarted) return
+        if (run != session.captionsRun || !session.captionsStarted) {
+            session.reportUnopened(token)
+            return
+        }
         session.capacity.granted(token.provider)
         val earlierProvider = session.provider
         session.provider = token.provider
@@ -2727,11 +2734,24 @@ class RecordingService : LifecycleService() {
 
         /**
          * One usage report per captions run (A5.4), as [streamProvider]'s (a run a busy provider ended is its own
-         * engine's); a v1 server has no usage endpoint, so nothing is queued.
+         * engine's). A run whose streams never opened reports 0 ms on its channels, so the server closes its token's
+         * grant at nothing (API 2.0.0-bf); a v1 server has no usage endpoint, so nothing is queued.
          */
         fun reportUsage(run: Collection<SttStreamer> = streamers.values, streamProvider: String? = provider) {
+            if (run.isEmpty()) return
             val opened = run.filter { it.opened() }
-            if (opened.isEmpty() || !settings.serverIsV1_1) return
+            usage(streamProvider, opened.maxOfOrNull { it.streamedMs() } ?: 0L, opened.ifEmpty { run }.size)
+        }
+
+        /** A captions token that came after its captions stopped: no stream was made for it, so 0 ms on its channels. */
+        fun reportUnopened(token: com.echoledger.mobile.data.SttTokenResponse) {
+            if (token.mode != "cloud") return
+            val streams = token.grants.count { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
+            if (streams > 0) usage(token.provider, 0L, streams)
+        }
+
+        private fun usage(streamProvider: String?, streamedMs: Long, channels: Int) {
+            if (!settings.serverIsV1_1) return
             UsageWorker.report(
                 this@RecordingService,
                 UsageReport(
@@ -2739,8 +2759,8 @@ class RecordingService : LifecycleService() {
                     useCase = "live_captions",
                     provider = streamProvider ?: "assemblyai",
                     sessionId = serverSessionId,
-                    streamedMs = opened.maxOf { it.streamedMs() }.coerceAtMost(86_400_000),
-                    channels = opened.size.coerceIn(1, 2),
+                    streamedMs = streamedMs.coerceIn(0, 86_400_000),
+                    channels = channels.coerceIn(1, 2),
                     endedAt = Instant.now().toString()
                 )
             )

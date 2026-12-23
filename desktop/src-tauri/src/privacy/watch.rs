@@ -18,6 +18,22 @@
 //! second in any case ([`Pace`]). While the windows are off for a share only its end is looked for, once a second. The
 //! setting Off, "I share one window or a tab", the tray's demo and the guided test turn it off. Public APIs only;
 //! EchoLedger stays in every window list.
+//!
+//! Windows (PARITY 34, [`WinShare`]): the same patterns, read from the visible windows of other apps (`EnumWindows`, by
+//! their program's file name and title) once a second, twice a second in a meeting. Nothing leaves the screen there:
+//! Windows keeps EchoLedger's windows out of captures by their own flag, read back every 5 s. The share seen is for
+//! what follows a share on both systems: notifications wait for its end (Windows draws them itself, outside any
+//! window's flag), screen moments slow down, screen help leaves the shared screen out, and the privacy page's status
+//! names it. What Windows can't tell:
+//! - which windows float above the others the way a Mac's bars do: a bar is known by its app and title only. A
+//!   browser's page windows are left out by their title's ending ("… - Google Chrome"), so no page passes for one;
+//!   another window of a meeting app titled like a bar counts as a share while it is open;
+//! - a share with no bar window of its own (an app that only draws a border, or shows its controls inside its main
+//!   window): Windows has no public list of the captures running, so such a share is not seen;
+//! - whether a bar means the whole screen or one window, unless its words say so (a browser's do): other bars count
+//!   as the whole screen;
+//! - a bar that hides itself (Zoom's controls) is kept while its meeting goes on, as on a Mac; one seen without a
+//!   meeting ends about 3 s after the bar goes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -440,6 +456,111 @@ impl Confirmed {
     }
 }
 
+/// How often Windows' window list is read for a sharing bar while a meeting is detected; once a second otherwise.
+pub const WIN_POLL: Duration = Duration::from_millis(500);
+
+/// How long until Windows' next look (pure).
+pub fn win_period(allowed: bool, meeting: bool) -> Duration {
+    if !allowed {
+        IDLE_POLL
+    } else if meeting {
+        WIN_POLL
+    } else {
+        SLOW_POLL
+    }
+}
+
+/// Windows: the share the window list shows, kept while its meeting goes on (pure; see the module's text). Nothing
+/// leaves the screen for it (`hid` is always false).
+#[derive(Debug, Default)]
+pub struct WinShare {
+    latch: Latch,
+    holding: Option<Seen>,
+}
+
+impl WinShare {
+    /// One look: `read` is the visible windows of other apps (their program's file name and title); none when they could
+    /// not be read, which changes nothing. The share for the status, none without one.
+    pub fn look(&mut self, allowed: bool, read: Option<&[Listed]>, patterns: &Patterns, meeting: Option<(u32, SourceApp)>, now: Instant) -> Option<Seen> {
+        if !allowed {
+            *self = Self::default();
+            return None;
+        }
+        let Some(windows) = read else { return self.holding.clone() };
+        let seen = super::bars::find(patterns, "windows", windows).map(|found| Seen { app: app_of(&found, meeting.map(|m| m.1)), mode: found.mode, hid: false });
+        let whole = seen.as_ref().is_some_and(|s| s.mode == Mode::Screen);
+        if whole {
+            self.holding = seen.clone();
+        }
+        if self.latch.look(whole, meeting.map(|m| m.0), now) {
+            self.holding.clone()
+        } else {
+            self.holding = None;
+            seen
+        }
+    }
+}
+
+/// A program's file name as the Windows patterns name it (pure): its path's last part, in lower case.
+pub fn program_file(path: &str) -> String {
+    path.rsplit(['\\', '/']).next().unwrap_or(path).trim().to_lowercase()
+}
+
+/// The visible windows of other apps, each by its program's file name and its title (never a message to any window:
+/// `audio::platform::windows::visible_window_titles`); each program is looked up once a look.
+#[cfg(windows)]
+fn windows_now() -> Vec<Listed> {
+    use crate::audio::platform::windows::{image_path, visible_window_titles};
+    let mut owners: BTreeMap<u32, String> = BTreeMap::new();
+    visible_window_titles()
+        .into_iter()
+        .map(|(pid, _, title)| {
+            let owner = owners.entry(pid).or_insert_with(|| image_path(pid).map(|path| program_file(&path)).unwrap_or_default()).clone();
+            Listed { owner, title, layer: 0 }
+        })
+        .collect()
+}
+
+/// Windows' watcher (PARITY 34): reads the window list and keeps the share seen for the rest of the app.
+#[cfg(windows)]
+pub fn spawn_windows(app: tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    const PATTERNS_EVERY: Duration = Duration::from_secs(600);
+    std::thread::Builder::new()
+        .name("el-share-watch".into())
+        .spawn(move || {
+            let state = app.state::<crate::AppState>();
+            let privacy = app.state::<super::Privacy>();
+            let mut patterns = (super::bars::current(&state.data_dir), Instant::now());
+            let mut share = WinShare::default();
+            loop {
+                let started = Instant::now();
+                let one_window = state.settings_with(|s| s.share_one_window);
+                let guided = app.get_webview_window(super::GUIDED_CARD).is_some();
+                let allowed = allowed(&super::choice_now(&app), one_window, guided);
+                let meeting = state.detect.meeting().map(|m| (m.root_pid, m.app));
+                let read = allowed.then(windows_now);
+                let seen = share.look(allowed, read.as_deref(), &patterns.0, meeting, started);
+                let changed = {
+                    let mut kept = privacy.share_seen.lock().unwrap_or_else(|p| p.into_inner());
+                    let changed = *kept != seen;
+                    *kept = seen;
+                    changed
+                };
+                if changed {
+                    let _ = app.emit("privacy:changed", ());
+                    // Notifications wait or go now (`notifications_held`), and the status follows.
+                    crate::actions::emit_status(&app);
+                }
+                if started.saturating_duration_since(patterns.1) >= PATTERNS_EVERY {
+                    patterns = (super::bars::current(&state.data_dir), Instant::now());
+                }
+                std::thread::sleep(win_period(allowed, meeting.is_some()).saturating_sub(started.elapsed()));
+            }
+        })
+        .ok();
+}
+
 /// The windows the safety net reads: those on screen, without the desktop's.
 #[cfg(target_os = "macos")]
 fn on_screen() -> objc2_core_graphics::CGWindowListOption {
@@ -650,6 +771,80 @@ mod tests {
 
     fn watching(meeting: Option<(u32, SourceApp)>) -> Situation {
         Situation { allowed: true, permission: true, meeting, guided: 0, patterns: 0 }
+    }
+
+    fn win(owner: &str, title: &str) -> Listed {
+        Listed { owner: owner.into(), title: title.into(), layer: 0 }
+    }
+
+    #[test]
+    fn windows_sees_a_share_by_its_bar_and_keeps_a_whole_screen_one_while_its_meeting_goes_on() {
+        // PARITY 34: the same patterns as the server's, for Windows' program file names; nothing ever leaves the screen.
+        let p = patterns();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let desk = vec![win("zoom.exe", "Zoom Meeting"), win("explorer.exe", "Program Manager")];
+        let mut bar = desk.clone();
+        bar.push(win("zoom.exe", "Share Toolbar"));
+        let mut share = WinShare::default();
+        assert_eq!(share.look(true, Some(&desk), &p, MEETING, at(0)), None, "a meeting alone is no share");
+        let seen = share.look(true, Some(&bar), &p, MEETING, at(500)).expect("Zoom's toolbar");
+        assert_eq!((seen.app, seen.mode, seen.hid), (Some(MeetingApp::Zoom), Mode::Screen, false));
+        // Zoom hides its controls while the share goes on: still seen, for as long as the meeting does.
+        for ms in [1000, 2000, 5000, 60_000] {
+            assert_eq!(share.look(true, Some(&desk), &p, MEETING, at(ms)).map(|s| s.app), Some(Some(MeetingApp::Zoom)), "{ms}");
+        }
+        assert_eq!(share.look(true, None, &p, MEETING, at(61_000)).map(|s| s.mode), Some(Mode::Screen), "an unread list changes nothing");
+        // The meeting ends: over about 3 s later.
+        assert!(share.look(true, Some(&desk), &p, None, at(62_000)).is_some());
+        assert!(share.look(true, Some(&desk), &p, None, at(64_000)).is_some());
+        assert_eq!(share.look(true, Some(&desk), &p, None, at(65_500)), None);
+
+        // A browser's tab or window share: seen while its bar shows, never held, never the whole screen.
+        let mut share = WinShare::default();
+        let tab = vec![win("chrome.exe", "meet.google.com is sharing a tab.")];
+        assert_eq!(share.look(true, Some(&tab), &p, None, at(0)).map(|s| (s.app, s.mode)), Some((Some(MeetingApp::Meet), Mode::Tab)));
+        assert_eq!(share.look(true, Some(&desk), &p, None, at(1000)), None);
+        // Teams' and the browsers' bars, by the program's file name (any case, with or without .exe).
+        for (owner, title, app) in [("ms-teams.exe", "Sharing control bar", MeetingApp::Teams), ("msedge.exe", "teams.microsoft.com is sharing your screen.", MeetingApp::Meet), ("slack.exe", "You're sharing your screen", MeetingApp::Slack), ("whatsapp.exe", "You're sharing", MeetingApp::Whatsapp)] {
+            let mut share = WinShare::default();
+            let seen = share.look(true, Some(&[win(owner, title)]), &p, None, at(0)).unwrap_or_else(|| panic!("{owner}"));
+            assert_eq!((seen.app, seen.mode), (Some(app), Mode::Screen), "{owner}");
+        }
+        // A page titled like a bar is a browser's own window ("… - Google Chrome"): never a share, whatever it says.
+        let mut share = WinShare::default();
+        for title in ["meet.google.com is sharing your screen. - Google Chrome", "x is sharing your screen - Microsoft\u{200b} Edge", "Is sharing your screen - Brave"] {
+            let owner = if title.contains("Edge") { "msedge.exe" } else if title.contains("Brave") { "brave.exe" } else { "chrome.exe" };
+            assert_eq!(share.look(true, Some(&[win(owner, title)]), &p, MEETING, at(0)), None, "{title}");
+        }
+        assert!(share.look(true, Some(&[win("chrome.exe", "meet.google.com is sharing your screen.")]), &p, MEETING, at(0)).is_some(), "the bar itself");
+        // Turned off (nothing hidden, I share one window, the guided test): nothing seen, nothing kept.
+        let mut share = WinShare::default();
+        assert!(share.look(true, Some(&bar), &p, MEETING, at(0)).is_some());
+        assert_eq!(share.look(false, Some(&bar), &p, MEETING, at(500)), None);
+        assert_eq!(share.look(true, Some(&desk), &p, MEETING, at(1000)), None, "nothing held from before");
+        // Twice a second in a meeting, once a second otherwise, idle when off.
+        assert_eq!((win_period(true, true), win_period(true, false), win_period(false, true)), (WIN_POLL, SLOW_POLL, IDLE_POLL));
+        assert_eq!(program_file("C:\\Program Files\\Zoom\\bin\\Zoom.exe"), "zoom.exe");
+        assert_eq!(program_file("C:/x/MS-Teams.EXE"), "ms-teams.exe");
+    }
+
+    #[test]
+    fn windows_watches_from_the_start_and_tells_the_app_when_the_share_changes() {
+        let lib = include_str!("../lib.rs");
+        let start = lib.find("#[cfg(windows)]\n            privacy::watch::spawn_windows(handle.clone());").expect("started on Windows");
+        assert!(lib[..start].contains("privacy::watch::spawn(handle.clone());"), "beside the Mac's");
+        let code = include_str!("watch.rs");
+        let body = &code[code.find("pub fn spawn_windows(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("let allowed = allowed(&super::choice_now(&app), one_window, guided);"), "off as the Mac's is");
+        assert!(body.contains("let read = allowed.then(windows_now);"), "nothing read while off");
+        let set = body.find("*kept = seen;").expect("the share for the rest of the app");
+        assert!(set < body.find("let _ = app.emit(\"privacy:changed\", ());").unwrap() && body.contains("crate::actions::emit_status(&app);"));
+        assert!(!body.contains("set_hidden("), "nothing leaves the screen on Windows");
+        // Titles read without a message to any window.
+        let list = &code[code.find("fn windows_now()").unwrap()..];
+        assert!(list[..list.find("\n}\n").unwrap()].contains("use crate::audio::platform::windows::{image_path, visible_window_titles};"));
     }
 
     #[test]

@@ -81,6 +81,19 @@ describe('adding a passkey', function () {
         expect(Passkey::query()->pluck('name')->all())->toBe(['First']);
     });
 
+    it('says why the form is gone at the most passkeys an account can have, and how to add another', function () {
+        $this->signInAsAdmin();
+        // One authenticator per passkey: each makes its own credential.
+        foreach (range(1, Passkeys::MAX_PER_USER - 1) as $n) {
+            addPasskey($this, new SoftAuthenticator, "Key {$n}");
+        }
+        $full = 'You have 10 passkeys, the most an account can have. Remove one to add another.';
+        confirmedSecurityPage($this)->assertSeeHtml('for="el-passkey-name"')->assertDontSee($full);
+
+        addPasskey($this, new SoftAuthenticator, 'Key 10');
+        confirmedSecurityPage($this)->assertDontSeeHtml('for="el-passkey-name"')->assertSee($full);
+    });
+
     it('removes a passkey', function () {
         $this->signInAsAdmin();
         addPasskey($this, new SoftAuthenticator)->call('removePasskey', Passkey::query()->sole()->id)->assertNotified('Passkey removed');
@@ -111,6 +124,23 @@ describe('signing in with a passkey', function () {
         passkeySignIn($this, $this->authenticator)->assertOk();
         auth('web')->logout();
         passkeySignIn($this, $this->authenticator)->assertOk();
+    });
+
+    it('takes the answer to the button\'s challenge when the page\'s quiet one came back after it, each once', function () {
+        $button = $this->postJson('/passkeys/login/options')->assertOk()->json();
+        $this->postJson('/passkeys/login/options')->assertOk(); // the page's own request, answered last
+
+        $this->postJson('/passkeys/login', ['credential' => $this->authenticator->get($button)])->assertOk();
+        auth('web')->logout();
+        $this->postJson('/passkeys/login', ['credential' => $this->authenticator->get($button)])->assertStatus(422);
+    });
+
+    it('takes no challenge another browser asked for', function () {
+        $options = $this->postJson('/passkeys/login/options')->assertOk()->json();
+        session()->invalidate();
+
+        $this->postJson('/passkeys/login', ['credential' => $this->authenticator->get($options)])->assertStatus(422);
+        expect(auth('web')->check())->toBeFalse();
     });
 
     it('refuses a bad signature, another origin, no user verification or a stale challenge', function () {

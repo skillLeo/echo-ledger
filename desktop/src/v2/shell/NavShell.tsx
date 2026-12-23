@@ -145,6 +145,8 @@ export type NavShellProps = {
   searchKeys?: string;
   /** At the end of the title row: status items that show only when needed (Restart to update, the share badge, zoom). */
   titleEnd?: ReactNode;
+  /** At the start of the title row: Windows' menu with every command (PARITY 46, AppMenu.tsx). */
+  titleStart?: ReactNode;
   /** The person (DES-08): their photo or their colour (avatar_color), and the plan's line for the account menu. */
   me?: { name: string; email: string; plan: string | null; usage?: string | null; color?: number | null; photo?: string | null } | null;
   /** The avatar's menu: the account, the plan, the workspace, the theme, sign out. */
@@ -165,7 +167,7 @@ export type NavShellProps = {
 };
 
 export function NavShell({ place, onPlace, onHome, status, panels, coach = false, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
-  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
+  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, titleStart, children }: NavShellProps) {
   // Coach reached any way (its rail item, the Live page's card, Record's Start with Live Assist): its tip is used (PR-H01).
   useEffect(() => {
     if (place === "coach") tipDone("coach");
@@ -687,7 +689,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
       )}
       <main className="el-shell__main" ref={main} tabIndex={-1} inert={scrim || undefined}>
         <TitleRow place={place} title={title} toggle={rowToggle} back={canWalk("back") ? () => walk("back") : null} forward={canWalk("forward") ? () => walk("forward") : null}
-          onEverything={(typed) => onSearch?.(typed)} findSeq={findSeq} scrolled={scrolled} end={winRow ? <>{titleEnd}<WindowButtons /></> : titleEnd} />
+          onEverything={(typed) => onSearch?.(typed)} findSeq={findSeq} scrolled={scrolled} end={winRow ? <>{titleEnd}<WindowButtons /></> : titleEnd} menu={titleStart} />
         {notices}
         {banners}
         {/* The page's own ⊟ (PanelToggle) is the title row's now: none in its header. */}

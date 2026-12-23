@@ -10,6 +10,7 @@ use App\Services\Accounts\EmailChange;
 use App\Services\ActivityFeed;
 use App\Services\Staff\StaffAccess;
 use App\Support\EmailAddress;
+use App\Support\ServerNames;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthentication;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthenticationRecovery;
@@ -44,6 +45,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string $name
  * @property string $email
  * @property Carbon|null $email_verified_at
+ * @property string|null $timezone the IANA zone the person reads times in (their browser's, or chosen in Profile); null: the site's
  * @property Carbon|null $retry_requested_at the person's latest Retry all (since 2.0.0-r, BE-03)
  * @property bool $is_super_admin
  * @property int $views_version moves with every change of the person's saved Library views (contract 2.0.0-p)
@@ -161,7 +163,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     /** The console's confirmation link, as a queued email of our own (Mail::fake() sees it in tests). */
     public function sendEmailVerificationNotification(): void
     {
-        Mail::to($this->email)->queue(new VerifyEmailMail(Filament::getPanel('app')->getVerifyEmailUrl($this)));
+        Mail::to($this->email)->queue(new VerifyEmailMail(ServerNames::onMain(fn (): string => Filament::getPanel('app')->getVerifyEmailUrl($this))));
     }
 
     /**
@@ -208,7 +210,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     /** @param  string  $token */
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
-        Mail::to($this->email)->queue(new ResetPasswordMail(Filament::getPanel('app')->getResetPasswordUrl($token, $this)));
+        Mail::to($this->email)->queue(new ResetPasswordMail(ServerNames::onMain(fn (): string => Filament::getPanel('app')->getResetPasswordUrl($token, $this))));
     }
 
     /** @return BelongsToMany<Workspace, $this> */

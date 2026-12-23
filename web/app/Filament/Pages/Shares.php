@@ -61,7 +61,7 @@ class Shares extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
         // W-201: the table fits the page at 1024 px in both designs. What was shared wraps, Downloads, Last opened and
         // Made are wide-only columns (Made still sorts when shown), and the row's actions are in one ⋮ menu. The new
         // frame also dates Expires by its one date rule, in the console's language (only the new frame has another).

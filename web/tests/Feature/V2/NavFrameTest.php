@@ -568,7 +568,7 @@ describe('after the desktop\'s review', function () {
         $layout = '~<div class="el-settings-wrap">\s*<div class="el-settings is-framed" data-mode="page" data-page="(?:devices|get-the-apps)"[^>]*>.*?<main class="el-settings-main" id="el-set-content">\s*(?:<!--.*?-->\s*)*<h1 class="el-set-h1">Setup &amp; health</h1>\s*<nav class="v2-tabs v2-page-tabs"~s';
         $apps = ($this->page)('/app/get-the-apps');
         expect(($this->page)('/app/settings/devices'))->toMatch($layout)
-            ->and($apps)->toMatch($layout)->not->toContain('fi-header-heading')->not->toContain('fi-header-subheading')
+            ->and($apps)->toMatch($layout)->not->toMatch('~class="[^"]*\bfi-header-heading\b~')->not->toContain('fi-header-subheading')
             ->toMatch('~</nav>\s*(?:<!--.*?-->\s*)*<p class="v2-setup-ready" data-apps-ready>'.preg_quote(e($ready), '~').'</p>~')
             ->toContain('fi-width-full');
         // While setup steps are open they say what's next instead.

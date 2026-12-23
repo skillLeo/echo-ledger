@@ -40,7 +40,7 @@ const tracked = git('ls-files', '-z')
   .split('\0')
   .filter((p) => p !== '' && existsSync(join(root, p)));
 
-const isBinary = (p) => /\.(png|ico|icns|jar|webp|gif|jpe?g|woff2?|ttf|ogg)$/i.test(p);
+const isBinary = (p) => /\.(png|ico|icns|jar|apk|webp|gif|jpe?g|woff2?|ttf|ogg)$/i.test(p);
 const isLockfile = (p) => /(^|\/)(composer\.lock|package-lock\.json|Cargo\.lock)$/.test(p);
 const textFiles = tracked.filter((p) => !isBinary(p));
 const markdownFiles = tracked.filter((p) => p.endsWith('.md'));
