@@ -98,6 +98,8 @@ final class SettingsContext
             'ca_screen_help' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::CA_SCREEN_HELP, $user, $workspace),
             'v2' => ConsoleV2::any(),
             'v2_shell' => ConsoleV2::shell(),
+            // The rail, its panels and the page's tabs (the new frame and the new Library together).
+            'v2_frame' => ConsoleV2::frame(),
             // Since V23-15: Settings › Plan › View as, the super admin's way to try Call Assistant as a plan.
             'super_admin' => (bool) $user->is_super_admin,
         ];
@@ -328,6 +330,7 @@ final class SettingsContext
             'appearance.sidebar' => ConsoleV2::shell() ? __(Shell::STYLES[ConsoleV2Nav::style($this->user)]) : Shell::STYLES[Shell::preferences($this->user)['style']],
             'appearance.density' => __(Shell::DENSITIES[Shell::preferences($this->user)['density']]),
             'appearance.clock' => Shell::preferences($this->user)['clock'] === '24h' ? __('24-hour') : __('12-hour'),
+            'appearance.compact_rail' => Shell::preferences($this->user)['compact_rail'] ? __('On') : __('Off'),
             'appearance.library_view' => __(Shell::LAYOUTS[Shell::preferences($this->user)['layout']]),
             default => null,
         };

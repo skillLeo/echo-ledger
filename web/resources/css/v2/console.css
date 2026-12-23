@@ -3751,6 +3751,23 @@ button.v2-row-tile:focus-visible,
     width: 100%;
 }
 
+/* The compact rail (Settings › Appearance › Compact rail, the apps' setting): icons only, each place 40 px tall, and the
+   rail as wide as ever. Every name stays for assistive tools (hidden the way .v2-sr is) and in its tooltip. */
+.v2-frame[data-compact-rail] .v2-rail-item {
+    justify-content: center;
+    min-height: var(--el-space-40);
+    padding-block: 0;
+}
+
+.v2-frame[data-compact-rail] .v2-rail-label {
+    position: absolute;
+    width: var(--el-border-hairline);
+    height: var(--el-border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 /* W-230: Filament moves its sidebar with `translate`, and at rest (0) that still makes the sidebar the box a menu with
    position: fixed is placed in. Right to left the frame is on the right, so the rail's menus (Account, Record) opened
    a frame's width off the screen. At rest the frame has none; the phone's drawer still slides. */
