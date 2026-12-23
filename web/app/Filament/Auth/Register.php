@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Filament\Auth;
 
+use App\Filament\Support\Notice;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\InviteLinks;
 use App\Services\Accounts\JoinSession;
 use App\Services\Accounts\SignUp;
+use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
@@ -89,6 +92,12 @@ class Register extends Login
         $field = parent::getEmailFormComponent();
 
         return $field->readOnly(fn (): bool => $this->step !== self::STEP_EMAIL || $this->invitation() !== null);
+    }
+
+    /** Signing up says "tries", not "login attempts". */
+    protected function getRateLimitedNotification(TooManyRequestsException $exception): ?Notification
+    {
+        return Notice::make()->title(__('Too many tries. Try again in :seconds seconds.', ['seconds' => $exception->secondsUntilAvailable]))->danger();
     }
 
     /** The Cloudflare check shows with the email here, where the code is asked for (since v1.6.2). */

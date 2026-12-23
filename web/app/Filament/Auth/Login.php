@@ -33,6 +33,7 @@ use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -58,6 +59,9 @@ class Login extends BaseLogin
     public const STEP_OTP = 'otp';
 
     public const STEP_PROFILE = 'profile';
+
+    /** The tries of everyone on one network address, together, at one sign-in step in a minute (rateLimit). */
+    public const PER_ADDRESS_PER_MINUTE = 60;
 
     #[Locked]
     public string $step = self::STEP_EMAIL;
@@ -158,7 +162,7 @@ class Login extends BaseLogin
     /** "Continue": what the address can do decides the next step. */
     private function continueWithEmail(): ?LoginResponse
     {
-        if (! $this->limited(10)) {
+        if (! $this->limited(10, 'continue')) {
             return null;
         }
         $state = $this->form->getState();
@@ -218,7 +222,7 @@ class Login extends BaseLogin
 
     private function checkCode(): ?LoginResponse
     {
-        if ($this->confirmedEmail === null || ! $this->limited(10)) {
+        if ($this->confirmedEmail === null || ! $this->limited(10, 'checkCode')) {
             return null;
         }
         $codes = app(EmailCodes::class);
@@ -249,7 +253,7 @@ class Login extends BaseLogin
     /** The two-step code after an email code; the email code is checked again (it stays good for 10 minutes). */
     private function checkOtp(): ?LoginResponse
     {
-        if ($this->confirmedEmail === null || ! $this->limited(5)) {
+        if ($this->confirmedEmail === null || ! $this->limited(5, 'checkOtp')) {
             return null;
         }
         $guard = app(SignInGuard::class);
@@ -281,7 +285,7 @@ class Login extends BaseLogin
     /** Name and the Terms: the account, its personal workspace on the default plan, then "Get the apps". */
     private function createAccount(): null
     {
-        if ($this->signUpToken === null || ! $this->limited(5)) {
+        if ($this->signUpToken === null || ! $this->limited(5, 'createAccount')) {
             return null;
         }
         $state = $this->form->getState();
@@ -403,6 +407,39 @@ class Login extends BaseLogin
         $this->confirmedEmail = null;
         $this->userUndertakingMultiFactorAuthentication = null;
         $this->form->fill(['email' => $this->data['email'] ?? null]);
+    }
+
+    /**
+     * Each step's tries are counted per network address and email, so people behind one address (an office,
+     * a carrier's shared address) do not use up each other's; and everyone on one address together has a much looser
+     * cap per step (PER_ADDRESS_PER_MINUTE). Filament's own password step (`authenticate`) comes through here too.
+     * A wrong password still counts for the account itself (SignInGuard), whatever the address.
+     *
+     * @param  int  $maxAttempts
+     * @param  int  $decaySeconds
+     * @param  string|null  $method
+     * @param  string|null  $component
+     */
+    protected function rateLimit($maxAttempts, $decaySeconds = 60, $method = null, $component = null): void
+    {
+        $method ??= debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, limit: 2)[1]['function'];
+        $component ??= static::class;
+        $ip = (string) request()->ip();
+        $own = 'sign-in-steps:'.hash('sha256', $component.'|'.$method.'|'.$ip.'|'.$this->limitedEmail());
+        $everyone = 'sign-in-steps:'.hash('sha256', $component.'|'.$method.'|'.$ip);
+        foreach ([$own => (int) $maxAttempts, $everyone => self::PER_ADDRESS_PER_MINUTE] as $key => $max) {
+            if (RateLimiter::tooManyAttempts($key, $max)) {
+                throw new TooManyRequestsException($component, $method, $ip, RateLimiter::availableIn($key));
+            }
+        }
+        RateLimiter::hit($own, (int) $decaySeconds);
+        RateLimiter::hit($everyone, (int) $decaySeconds);
+    }
+
+    /** The email the step's tries count for: the confirmed one, else the one typed (none yet: ''). */
+    private function limitedEmail(): string
+    {
+        return $this->confirmedEmail ?? $this->email();
     }
 
     private function limited(int $perMinute, string $method = 'authenticate'): bool
