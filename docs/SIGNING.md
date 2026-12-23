@@ -16,7 +16,7 @@ certificate is bought.
 
 | Workflow | Secrets present | Result |
 |---|---|---|
-| Desktop (Windows) | none | Unsigned NSIS installer (the run's summary says so) |
+| Desktop (Windows) | none | Unsigned NSIS installer (the run's summary says so), installed, smoke-tested and uninstalled on each Windows runner; on a v* tag attached to the tag's GitHub Release |
 | Desktop (Windows) | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | The certificate is imported into the runner's user store for the build; the Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint (SHA-256, timestamped); the step after the build fails unless Windows reports the installer as validly signed |
 | Desktop (macOS) | none | Unsigned `.dmg` for Apple Silicon and Intel, each built, tested and smoke-tested on a real runner of its chip; on a v* tag both are attached to the tag's GitHub Release |
 | Desktop (macOS) | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` (all five) | Signed with the Developer ID certificate and the hardened runtime, notarized by Apple and stapled; `codesign`, `spctl` and `stapler` check it after the build |

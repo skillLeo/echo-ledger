@@ -365,7 +365,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           case "$TAG" in *-*) prerelease=--prerelease ;; *) prerelease= ;; esac
-          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "EchoLedger $TAG" --notes "Desktop builds of $TAG." $prerelease
+          # The Windows workflow may make it at the same moment: a create that loses that race finds it made.
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "EchoLedger $TAG" --notes "Desktop builds of $TAG." $prerelease || gh release view "$TAG" > /dev/null
           find downloaded -name '*.dmg' -print0 | xargs -0 gh release upload "$TAG" --clobber
           echo "Attached to $TAG:" >> "$GITHUB_STEP_SUMMARY"
           find downloaded -name '*.dmg' -exec basename {} \; >> "$GITHUB_STEP_SUMMARY"
