@@ -212,15 +212,15 @@ final class ClientWorkspace
      */
     private static function worst(string $material, int $output, int $pages = 0, string $model = ClaudeClientAi::MODEL): array
     {
-        $input = (int) min(PaidCall::MAX_INPUT_TOKENS, ceil(mb_strlen($material) / 2) + 3000 * $pages + self::PROMPT_TOKENS);
+        $input = (int) min(ClaudeClientAi::MAX_INPUT, ceil(mb_strlen($material) / 2) + 3000 * $pages + self::PROMPT_TOKENS);
 
         return ['input_tokens' => $input, 'output_tokens' => $output, 'model' => $model];
     }
 
-    /** About how many pages a PDF has: its page objects, or one for every 100 KB when they are packed out of sight; 1 to 100. */
+    /** About how many pages a PDF has: its page objects, or one for every 100 KB when they are packed out of sight; 1 to 600. */
     private static function pdfPages(string $pdf): int
     {
-        return max(1, min(100, max(preg_match_all('#/Type\s*/Page\b(?!s)#', $pdf), (int) ceil(strlen($pdf) / 100_000))));
+        return max(1, min(ClaudeClientAi::MAX_PDF_PAGES, max(preg_match_all('#/Type\s*/Page\b(?!s)#', $pdf), (int) ceil(strlen($pdf) / 100_000))));
     }
 
     /**

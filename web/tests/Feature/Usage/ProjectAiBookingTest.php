@@ -11,7 +11,6 @@ use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
-use App\Services\Usage\PaidCall;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Carbon;
@@ -203,9 +202,9 @@ it('tells the limit notices about a request once, with what it used, not its boo
 it('never books more than the model reads in one request', function () {
     Queue::fake();
     $ai = bookingAi();
-    app(ClientWorkspace::class)->addInstructions($this->project, str_repeat('Every page of the scope. ', 40_000), 'Scope', $this->device->user_id);
+    app(ClientWorkspace::class)->addInstructions($this->project, str_repeat('Every page of the scope. ', 90_000), 'Scope', $this->device->user_id);
 
     expect(app(ClientWorkspace::class)->refreshBrief($this->project, true)->status)->toBe('ready')
         ->and($ai->seen[0][0]['use_case'])->toBe('client_brief')
-        ->and($ai->seen[0][0]['input_tokens'])->toBe(PaidCall::MAX_INPUT_TOKENS);
+        ->and($ai->seen[0][0]['input_tokens'])->toBe(ClaudeClientAi::MAX_INPUT);
 });
