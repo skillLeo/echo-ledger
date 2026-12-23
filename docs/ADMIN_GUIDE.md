@@ -996,7 +996,8 @@ reads, and sees only what that person can open in the apps.
 **Admin panel → Device reports** (super admin) lists what people chose to send from **Send to my admin** on the phone's Device
 check or the Mac's Run Mac check: the maker, model, system version, app version and each check's result. Nothing is sent
 unless the person taps it. Use it to see what works on your team's phones. The list of checks a teammate should run is in
-[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check".
+[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check". A report goes 90 days after its device last sent one, and at once
+with its device.
 
 ## 9b. Screen-share checks (since v1.8.1)
 

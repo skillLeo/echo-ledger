@@ -91,7 +91,7 @@ final class InterfaceFlags
     public const ON_BY_DEFAULT = [self::AUD_WIN10_FOLLOW];
 
     /**
-     * Since 2.0.0-bi: the desktop's windows in calls (the captions window and the Call Assistant card) small by default,
+     * Since 2.0.0-bm: the desktop's windows in calls (the captions window and the Call Assistant card) small by default,
      * with S, M and L sizes. Off (the admin's lists) or everyone, like V21, and off until the admin turns it on: off is
      * today's windows, unchanged. The design choice does not change it.
      */
@@ -150,7 +150,7 @@ final class InterfaceFlags
         'ca_phone_view' => 'Call Assistant: Show on my phone (the phone follows the running session, read-only)',
         // Since 2.0.0-be (in Urdu too, lang/ur.json).
         'aud_win10_follow' => 'Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)',
-        // Since 2.0.0-bi (in Urdu too, lang/ur.json).
+        // Since 2.0.0-bm (in Urdu too, lang/ur.json).
         'ui_compact_floating' => 'Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L',
     ];
 

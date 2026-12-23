@@ -69,7 +69,7 @@ it('answers every flag by default, off but aud_win10_follow, in the contract\'s 
         'ca_phone_view',
         // Since 2.0.0-be: on by default.
         'aud_win10_follow',
-        // Since 2.0.0-bi.
+        // Since 2.0.0-bm.
         'ui_compact_floating',
     ])->and($classic)->toBeFalse();
 });
@@ -167,7 +167,7 @@ describe('the Windows 10 Their voice flag (contract 2.0.0-be)', function () {
     });
 });
 
-describe('the desktop\'s small windows in calls (contract 2.0.0-bi)', function () {
+describe('the desktop\'s small windows in calls (contract 2.0.0-bm)', function () {
     it('starts off for everyone, turns on for the admin\'s lists or everyone, never opt-in', function () {
         [$listed, $other] = [Fx::user(), Fx::user()];
         $flags = app(InterfaceFlags::class);
@@ -328,7 +328,7 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
 
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
-        // 2.0.0-w call_rules too, since 2.0.0-bi ui_compact_floating).
+        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating).
         ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);

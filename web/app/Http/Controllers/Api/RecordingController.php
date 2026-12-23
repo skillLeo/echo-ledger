@@ -45,7 +45,7 @@ final class RecordingController extends Controller
 
         $recording = $uploads->storeChunk($recording, (int) $index, (string) $request->header('Upload-Chunk-Sha256', ''), $body);
         // The first chunk shows what the file is. Anything but a sound or video container is not stored or sent
-        // to an engine, as on the website and through request links (since 2.0.0-bk).
+        // to an engine, as on the website and through request links (since 2.0.0-bo).
         if ((int) $index === 0) {
             $this->assertMedia($recording, $uploads);
         }
