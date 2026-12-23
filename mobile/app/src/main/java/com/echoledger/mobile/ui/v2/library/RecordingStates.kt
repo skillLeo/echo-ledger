@@ -340,6 +340,7 @@ fun failureWords(errorCode: String?): String = stringResource(
         "recording_missing" -> R.string.v2_rec_fail_missing
         "needs_transcription_key" -> R.string.v2_rec_fail_needs_key
         "own_key_rejected" -> R.string.v2_rec_fail_own_key
+        "turned_off" -> R.string.v2_rec_fail_turned_off
         else -> R.string.v2_rec_fail_other
     }
 )

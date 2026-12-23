@@ -76,6 +76,9 @@ class DictationTokens(
                 when {
                     e.code == "budget_exceeded" -> return Outcome.Refused(BUDGET)
 
+                    // The console's Turn off now (2.0.0-bv): off for a while, not broken.
+                    e.code == "turned_off" -> return Outcome.Refused(TURNED_OFF)
+
                     // The server's queue (CA-A9): waited out as it says while the dictation is wanted, never refused.
                     e.code == "streaming_busy" -> {
                         if (!stillWanted()) return Outcome.Abandoned
@@ -102,6 +105,7 @@ class DictationTokens(
         val PROTOCOLS = SttCapacity.STREAMS
         const val BUDGET = "Monthly limit reached — raise it in Settings"
         const val UNAVAILABLE = "Dictation is unavailable right now"
+        const val TURNED_OFF = "Dictation is turned off for now. Try again later."
         const val OFFLINE = "No connection. Try again when you are online."
         const val NOT_PAIRED = "Sign in to EchoLedger first"
     }

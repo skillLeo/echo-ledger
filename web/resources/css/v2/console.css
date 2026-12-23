@@ -82,8 +82,15 @@ html[lang='ur'] .v2-row-meta {
 
 /* the classic pages' text sizes, with Nastaliq's room above and below */
 html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-description, .fi-wi-stats-overview-stat-description,
-    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title) {
+    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose) {
     line-height: var(--el-text-urdu-body-line);
+}
+
+/* The file picker (FilePond) lays a file's row out left to right: each of its lines takes its direction from its own
+   first letter, so an Urdu status or size ("179 بائٹس") reads right to left and a file name left to right. */
+html[dir='rtl'] .fi-body .filepond--root :is(.filepond--file-status-main, .filepond--file-status-sub, .filepond--file-info-main,
+    .filepond--file-info-sub) {
+    unicode-bidi: plaintext;
 }
 
 /* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and

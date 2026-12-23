@@ -11,8 +11,9 @@
 <style>
     @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 </style>
-{{-- DES-08: a person's photo that does not load becomes their initials on their colour. --}}
-@includeWhen(($sheet ?? 'console') === 'console', 'filament.v2.avatar-script')
+{{-- DES-08: a person's photo that does not load becomes their initials on their colour. In Urdu, the file picker's own
+     words (Filament brings none for FilePond), on the same line so that an English page keeps every byte. --}}
+@includeWhen(($sheet ?? 'console') === 'console', 'filament.v2.avatar-script')@includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::language() === 'ur', 'filament.v2.filepond-urdu')
 <script>
     (() => {
         const root = document.documentElement;
@@ -70,5 +71,6 @@
 {{-- UX-25: the Library keeps your place coming back from a recording, and Back to top on the long lists. --}}
 @includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::library(), 'filament.v2.keep-place')
 @includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::library() && ! \App\Services\Workspaces\ConsoleAccess::readOnly(), 'filament.v2.library-swipe')
-{{-- FIX-06: the keyboard and screen-reader help (a grouped list's headings, scrolling boxes, the rail's arrows). --}}
-@includeWhen(($sheet ?? 'console') === 'console', 'filament.v2.a11y-script')
+{{-- FIX-06: the keyboard and screen-reader help (a grouped list's headings, scrolling boxes, the rail's arrows), in the
+     admin panel too: its list tables (Staff, Promo codes…) scroll sideways on a phone and need the focus as much. --}}
+@include('filament.v2.a11y-script')

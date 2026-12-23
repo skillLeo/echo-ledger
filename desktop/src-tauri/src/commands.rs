@@ -172,6 +172,13 @@ pub fn status(app: &AppHandle) -> AppStatus {
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
     // The Dock icon's number follows the calls waiting (FIX-11).
     crate::dock::follow_with(app, pending_decisions_here);
+    // The taskbar's Jump List follows the moment as the Dock's menu does (Stop recording, Stop voice note, Stop hiding).
+    crate::taskbar::tasks_follow(app, crate::taskbar::JumpMoment {
+        recording: recording.is_some(),
+        mic_note,
+        can_record: state.viewer_refusal().is_none(),
+        hiding: matches!(switches.main_share, Some(crate::tray::MainShare::Hidden(_))),
+    });
     // With the main window closed, the menu bar's own commands follow the status too (Pause or Resume Recording…).
     #[cfg(target_os = "macos")]
     crate::app_menu::core_follow(app);
@@ -289,7 +296,8 @@ fn this_platform() -> &'static str {
 /// token is another account's than the last one here, what that account left in the queue is kept for it (`owner`).
 async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate::net::models::RegisterResponse, pins: Vec<String>) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
-    let final_pins = if registered.config.pins.is_empty() { pins } else { registered.config.pins.clone() };
+    // The server's list wins over the pairing code's, which may be older; one with no readable pin keeps the code's.
+    let final_pins = crate::net::pinning::follow_server(&pins, registered.config.pins.as_deref());
     // Whose token this is; an account that could not be read now is asked for again by the upload worker.
     let account = ApiClient::new(api.base_url(), &final_pins, Some(registered.token.clone()))?.account().await;
     state.owner_checked.store(account.is_ok(), std::sync::atomic::Ordering::SeqCst);
@@ -319,7 +327,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
     forget_whatsapp_shares(app);
     forget_avatars(app);
-    state.apply_config(registered.config);
+    state.apply_config(registered.config, &state.read_for());
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
     Ok(status(app))
@@ -585,9 +593,10 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
 #[tauri::command]
 pub async fn account_get(app: AppHandle) -> AppResult<Option<crate::net::models::AccountDto>> {
     let state = app.state::<AppState>();
+    let read_for = state.read_for();
     let api = state.api()?;
     if let Ok(config) = api.config().await {
-        state.apply_config(config);
+        state.apply_config(config, &read_for);
         crate::actions::emit_status(&app);
     }
     api.account().await
@@ -614,12 +623,8 @@ pub async fn account_delete(app: AppHandle, password: Option<String>, otp: Optio
     app.state::<AppState>().api()?.delete_account(password.as_deref(), otp.as_deref()).await
 }
 
-/// Export my data: starts the ZIP; the page asks for its state every 5 seconds.
-#[tauri::command]
-pub async fn account_export_start(app: AppHandle) -> AppResult<crate::net::models::AccountExport> {
-    app.state::<AppState>().api()?.start_export().await
-}
-
+// Export my data starts through `account_call` ("export", 2.0.0-bq): it asks for the proof first, and a refusal comes
+// back whole for the proof dialog. The page asks for its state every 5 seconds.
 #[tauri::command]
 pub async fn account_export_status(app: AppHandle, id: String) -> AppResult<crate::net::models::AccountExport> {
     if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -1251,7 +1256,7 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
     }
     let _ = app.emit("settings:changed", &updated);
-    // FIX-11: the menu bar icon shown or not, its timer, the Dock's number.
+    // FIX-11: the menu bar (or notification area) icon shown or not, its timer, the Dock's number.
     if patch.menu_bar_icon.is_some() || patch.menu_bar_timer.is_some() || patch.dock_badge.is_some() {
         crate::tray::follow_settings(&app);
     }
@@ -3281,6 +3286,15 @@ pub async fn shares_of(state: State<'_, AppState>, session_id: Option<String>, c
     when_available(state.api()?.shares(session_id.as_deref(), client_id.as_deref()).await)
 }
 
+/// Who can open one of the person's projects (the people, each with every way they have, and the open links), the
+/// projects it sits in counted as on the web; `None` on a server before 2.0.0-bp (Members then reads `shares_of` and
+/// `sent_of`).
+#[tauri::command]
+pub async fn project_members(state: State<'_, AppState>, client_id: String) -> AppResult<Option<serde_json::Value>> {
+    ensure_unlocked(&state)?;
+    when_available(state.api()?.project_members(&client_id).await)
+}
+
 /// What this person sent of a recording or a project; `None` on a server older than this list.
 #[tauri::command]
 pub async fn sent_of(state: State<'_, AppState>, session_id: Option<String>, client_id: Option<String>) -> AppResult<Option<serde_json::Value>> {
@@ -3924,6 +3938,13 @@ pub async fn quit_and_reopen(app: AppHandle) -> AppResult<()> {
     app.restart()
 }
 
+/// Windows' menu's Quit (PARITY 46, v2/actions/windowsMenu.ts): as the tray's Quit, asked first while recording, the
+/// recording kept, then the app ends.
+#[tauri::command]
+pub async fn app_quit(app: AppHandle) {
+    crate::app_life::quit(&app).await;
+}
+
 /// The interface flags (contract 2.0.0-a) from the last config read, with no request: all off before the first one or
 /// from an older server. `{"ui_flags": {"<name>": bool, …}, "ui_classic": bool}`.
 #[tauri::command]
@@ -3983,10 +4004,11 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
     let reader = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = reader.state::<AppState>();
+        let read_for = state.read_for();
         if let Ok(api) = state.api()
             && let Ok(config) = api.config().await
         {
-            state.apply_config(config);
+            state.apply_config(config, &read_for);
             crate::actions::emit_status(&reader);
         }
     });
@@ -4486,7 +4508,7 @@ pub fn permission_notice_dismiss(app: AppHandle) {
 
 /// The system settings page for a permission: `microphone`, `system_audio` (macOS screen and system audio
 /// recording), `screen` (screen moments: macOS Screen Recording, Windows 11 borderless capture) or `automation`
-/// (macOS); the Mac check's `sound` and `software_update`.
+/// (macOS); the Mac and Windows checks' `sound` and `software_update`.
 pub fn privacy_settings_url(kind: &str, macos: bool) -> Option<&'static str> {
     match (kind, macos) {
         ("microphone", false) => Some("ms-settings:privacy-microphone"),
@@ -4501,7 +4523,9 @@ pub fn privacy_settings_url(kind: &str, macos: bool) -> Option<&'static str> {
         ("screen", false) => Some("ms-settings:privacy-graphicscapturewithoutborder"),
         ("automation", true) => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"),
         ("sound", true) => Some("x-apple.systempreferences:com.apple.Sound-Settings.extension"),
+        ("sound", false) => Some("ms-settings:sound"),
         ("software_update", true) => Some("x-apple.systempreferences:com.apple.Software-Update-Settings.extension"),
+        ("software_update", false) => Some("ms-settings:windowsupdate"),
         _ => None,
     }
 }
@@ -4541,20 +4565,26 @@ pub async fn ready_fix(app: AppHandle, action: crate::readiness::FixAction) -> A
     ready_check(app).await
 }
 
-/// Help & diagnostics → Run Mac check (Phase 1B): every check, one at a time, each step told as `mac_check:progress`.
-/// Never during a recording or a dictation, and it stops if one starts meanwhile, the running test and its tone at once.
+/// Help & diagnostics → Run Mac check (Phase 1B), and on Windows the Windows check (`win_check.rs`): every check, one at
+/// a time, each step told as `mac_check:progress`. Never during a recording or a dictation, and it stops if one starts
+/// meanwhile, the running test and its tone at once.
 #[tauri::command]
 pub async fn mac_check_run(app: AppHandle) -> AppResult<crate::mac_check::CheckReport> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = app;
         Err(AppError::msg("The Mac check runs on a Mac."))
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let state = app.state::<AppState>();
         let busy = state.capture_test.load(std::sync::atomic::Ordering::SeqCst);
-        if let Some(refusal) = crate::mac_check::refusal(state.capture.is_recording(), crate::dictation::is_active(&app), busy) {
+        let (recording, dictating) = (state.capture.is_recording(), crate::dictation::is_active(&app));
+        #[cfg(target_os = "macos")]
+        let refused = crate::mac_check::refusal(recording, dictating, busy);
+        #[cfg(windows)]
+        let refused = crate::win_check::refusal(recording, dictating, busy);
+        if let Some(refusal) = refused {
             return Err(AppError::msg(refusal));
         }
         if state.capture_test.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -4562,27 +4592,38 @@ pub async fn mac_check_run(app: AppHandle) -> AppResult<crate::mac_check::CheckR
         }
         let runner = app.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
-            let probe = crate::mac_check::native::NativeProbe { app: runner.clone() };
             let emitter = runner.clone();
             let watcher = runner.clone();
-            crate::mac_check::run_all(
-                &probe,
-                |progress| {
-                    let _ = emitter.emit("mac_check:progress", progress);
-                },
-                move || crate::mac_check::interrupted(watcher.state::<AppState>().capture.is_recording(), crate::dictation::is_active(&watcher)).map(str::to_string),
-            )
+            let on_step = move |progress: crate::mac_check::CheckProgress| {
+                let _ = emitter.emit("mac_check:progress", progress);
+            };
+            let stop = move || crate::mac_check::interrupted(watcher.state::<AppState>().capture.is_recording(), crate::dictation::is_active(&watcher)).map(str::to_string);
+            // The maker and model are read here too, off the async runtime: the firmware and registry calls block.
+            #[cfg(target_os = "macos")]
+            {
+                (crate::mac_check::run_all(&crate::mac_check::native::NativeProbe { app: runner.clone() }, on_step, stop), ("Apple".to_string(), crate::mac_check::native::model()))
+            }
+            #[cfg(windows)]
+            {
+                (crate::win_check::run_all(&crate::win_check::native::NativeProbe { app: runner.clone() }, on_step, stop), crate::win_check::native::brand_and_model())
+            }
         })
         .await;
         state.capture_test.store(false, std::sync::atomic::Ordering::SeqCst);
-        let (items, stopped) = result.map_err(|e| AppError::msg(e.to_string()))?;
+        let ((items, stopped), (brand, model)) = result.map_err(|e| AppError::msg(e.to_string()))?;
+        #[cfg(target_os = "macos")]
+        let (platform, os_version) = ("macos", os_version());
+        #[cfg(windows)]
+        let (platform, os_version) = ("windows", crate::audio::platform::windows::os_build().map(crate::win_check::windows_named).unwrap_or_default());
         let report = crate::mac_check::CheckReport {
+            platform,
             items,
             stopped,
             finished_at: chrono::Utc::now(),
             app_version: app.package_info().version.to_string(),
-            os_version: os_version(),
-            model: crate::mac_check::native::model(),
+            os_version,
+            model,
+            brand,
             sent_at: None,
         };
         *state.mac_check.lock().unwrap_or_else(|p| p.into_inner()) = Some(report.clone());
@@ -4627,7 +4668,7 @@ pub async fn mac_check_send(app: AppHandle) -> AppResult<String> {
     let report = state.mac_check.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let report = report.ok_or_else(|| AppError::msg("Run the check first."))?;
     let api = state.api()?;
-    let reported_at = api.device_report(&crate::net::models::DeviceReport::of_mac_check(&report)).await?;
+    let reported_at = api.device_report(&crate::net::models::DeviceReport::of_check(&report)).await?;
     // Remembered across restarts: the support form says this report goes with a message.
     if let Err(e) = crate::device_report::remember(&state.data_dir, &reported_at, state.owner()) {
         eprintln!("[echoledger] remembering the device report: {e}");
@@ -4865,8 +4906,9 @@ pub async fn pill_anchor(app: AppHandle) -> Option<crate::overlay::geometry::Pil
 }
 
 /// The pill page names the shapes it draws on the material (the pill, its open menu, a notice row) in its CSS pixels,
-/// with its viewport's size. Answers `hud` (a Mac: the HUD material is under them) or `solid` (Reduce transparency,
-/// Windows, any window but the pill's, or no answer: the page draws its dark surface). PILL-07, docs/v2/pill.md.
+/// with its viewport's size. Answers `hud` (a Mac: the HUD material is under them; Windows 11: the system's blur) or
+/// `solid` (Reduce transparency or Transparency effects off, Windows 10, any window but the pill's, or no answer: the
+/// page draws its dark surface). PILL-07, docs/v2/pill.md.
 #[tauri::command]
 pub async fn pill_material(window: WebviewWindow, shapes: Vec<crate::overlay::hud::Shape>, viewport: (f64, f64)) -> String {
     crate::overlay::hud::apply(&window, shapes, viewport).await.to_string()

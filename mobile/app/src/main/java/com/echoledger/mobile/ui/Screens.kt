@@ -1271,6 +1271,9 @@ internal fun failureText(t: TranscriptDto): String = when (t.errorCode) {
     // Since 1.8.1-b (P-076): the person's own key was refused; the page's "Check your key" opens it.
     "own_key_rejected" -> "Groq did not accept your key. Check it in Transcription key, then try again."
 
+    // Since 2.0.0-bv: the console's Turn off now stopped transcription for a while; Retry once it is back on.
+    "turned_off" -> "Transcription is turned off for now. Your audio is safe: try again later."
+
     else -> "The transcript could not be made. Tap Retry."
 }
 

@@ -143,9 +143,31 @@ describe('a voice note', function () {
             $page->set('voiceNotes.cv', prepAudio("{$n}.webm"));
         }
         $page->assertSee('3 of 3 voice notes')->assertSeeHtml('title="This prep takes 3 voice notes."')
+            // Off before recording: Alpine's binding, which replaces the server's disabled, says so too.
+            ->assertSeeHtml('x-bind:disabled="true || state !== \'idle\' || $store.elVoice.on"')
             // Sent anyway (an old page): refused with the plan's number, nothing heard.
             ->set('voiceNotes.cv', prepAudio('d.webm'))->assertNotified('This prep takes 3 voice notes.');
         expect($prep->items()->count())->toBe(3);
+    });
+
+    it('keeps the mic on while the prep takes more voice notes', function () {
+        fakePrepAi();
+        fakePrepVoice();
+        $prep = prepVoiceOf(assistPerson('free'));
+        Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+            ->assertSeeHtml('x-bind:disabled="false || state !== \'idle\' || $store.elVoice.on"')
+            ->assertDontSeeHtml('title="This prep takes 3 voice notes."');
+    });
+
+    it('says a voice note recorded before the server stopped hearing them is lost, never drops it without a word', function () {
+        fakePrepAi();
+        $voice = fakePrepVoice();
+        $prep = prepVoiceOf(assistPerson('pro'));
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSeeHtml('elPrepVoice');
+        $voice->works = false;
+        $page->set('voiceNotes.cv', prepAudio())->assertNotified('Get ready isn’t set up on the server yet.')
+            ->assertDontSeeHtml('elPrepVoice');
+        expect($prep->items()->count())->toBe(0)->and($voice->paths)->toBe([]);
     });
 
     it('takes a few a minute, as an upload does', function () {
@@ -214,6 +236,32 @@ describe('a spoken answer', function () {
             ->assertSet('speakingOff', true)->assertDontSeeHtml('Answer by speaking');
         expect($page->get('quick'))->toBe([]);
     });
+
+    it('says an answer recorded before the server stopped hearing speech is lost, as the desktop does', function () {
+        fakePrepAi();
+        $voice = fakePrepVoice();
+        $prep = prepVoiceAsks(prepVoiceOf(assistPerson('pro')));
+        $page = Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])->assertSeeHtml('Answer by speaking');
+        $voice->works = false;
+        $page->set('spoken.0', prepAudio())->assertNotified('Speaking isn\'t available right now. Type your answer.')
+            ->assertSet('speakingOff', true)->assertDontSeeHtml('Answer by speaking');
+        expect($page->get('quick'))->toBe([])->and($voice->paths)->toBe([]);
+    });
+});
+
+it('draws a switched-off icon button dimmed, with no hand and no hover, as a switched-off text button', function () {
+    $css = (string) file_get_contents(resource_path('css/filament/admin/theme.css'));
+    expect($css)->toMatch('/\.el-icon-btn:disabled,\s*\.el-icon-btn:disabled:hover\s*\{[^}]*opacity:\s*0\.6;[^}]*cursor:\s*default;[^}]*background-color:\s*transparent;[^}]*color:\s*var\(--text-muted\)/');
+});
+
+it('keeps the recording time on one line at 390 px; the state\'s words give way first', function () {
+    fakePrepAi();
+    fakePrepVoice();
+    $prep = prepVoiceOf(assistPerson('pro'));
+    Livewire::test(AssistPrepPage::class, ['prep' => $prep->id])
+        ->assertSeeHtml('class="el-prep-rec-words"')
+        ->assertSeeHtml(".el-prep-rec-state > [role='timer'], .el-prep-level, .el-prep-rec-dot { flex: none; white-space: nowrap; }")
+        ->assertSeeHtml('.el-prep-rec-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }');
 });
 
 it('says the microphone\'s words in Urdu, the desktop\'s', function () {

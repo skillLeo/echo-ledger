@@ -12,6 +12,7 @@ use App\Filament\Pages\Upgrade\SendReceipt;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\UpgradeFlow;
 use App\Mail\StorageAddonMail;
+use App\Mail\UpgradeRequestAlertMail;
 use App\Models\AuditEvent;
 use App\Models\CaptureSession;
 use App\Models\Plan;
@@ -173,6 +174,18 @@ describe('asking for a pack', function () {
         $this->api($this->token)->postJson("/api/upgrade-requests/{$id}/paid", ['payment_reference' => 'FT 1234'])->assertOk()
             ->assertJsonPath('payment.stage', 'in_review')->assertJsonPath('kind', 'storage');
         expect(AuditEvent::query()->where('event', 'upgrade_paid')->sole()->summary)->toContain('5 GB');
+    });
+
+    it('reaches the staff who answer upgrade requests at once, bell and email, when asked for and when paid', function () {
+        $staff = addonStaff('billing');
+        $id = addonRequest($this)->assertCreated()->json('id');
+        $alerts = fn (): array => Mail::queued(UpgradeRequestAlertMail::class, fn (UpgradeRequestAlertMail $m): bool => $m->hasTo($staff->email))->pluck('kind')->all();
+        expect($alerts())->toBe([UpgradeRequests::ALERT_REQUESTED])
+            ->and($staff->notifications()->count())->toBe(1)
+            ->and((string) $staff->notifications()->sole()->data['title'])->toBe('New upgrade request: +5 GB storage');
+
+        $this->api($this->token)->postJson("/api/upgrade-requests/{$id}/paid", ['payment_reference' => 'FT 1234'])->assertOk();
+        expect($alerts())->toBe([UpgradeRequests::ALERT_REQUESTED, UpgradeRequests::ALERT_RECEIPT])->and($staff->notifications()->count())->toBe(2);
     });
 });
 
