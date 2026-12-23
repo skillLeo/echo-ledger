@@ -8,7 +8,7 @@ import { LANGUAGE_OPTIONS, languageLabel, menuLabel } from "../../lib/languages"
 import type { Preferences } from "../../lib/shell";
 import type { ThemeChoice } from "../../lib/theme";
 import { conflictFor } from "../../lib/shortcutConflicts";
-import { DURING_CALLS, HELP_ARTICLES, SHORTCUT_ACTIONS, setting, type SettingEntry } from "../../lib/settingsRegistry";
+import { DURING_CALLS, HELP_ARTICLES, SHORTCUT_ACTIONS, WINDOW_SIZE_KEYS, setting, type SettingEntry } from "../../lib/settingsRegistry";
 import { firstSentence } from "../../lib/settingsIndex";
 import { getVersion } from "@tauri-apps/api/app";
 import { UpdatesPanel } from "./UpdateSettings";
@@ -149,7 +149,7 @@ export function ShortcutsPage({ settings, status, run, onSettings }: { settings:
   }, [recording, run, status.platform, onSettings]);
   const errorFor = (a: ShortcutAction) => status.shortcutErrors.find(([x]) => x === a)?.[1];
   // Classic has no Call Assistant: the call's keys are the new design's only.
-  const actions = SHORTCUT_ACTIONS.filter(([action]) => !DURING_CALLS.has(action));
+  const actions = SHORTCUT_ACTIONS.filter(([action]) => !DURING_CALLS.has(action) && !WINDOW_SIZE_KEYS.has(action));
   const notes = actions.map(([action, title]) => {
     const error = errorFor(action as ShortcutAction);
     const conflict = conflictFor(settings.shortcuts[action as ShortcutAction], status.platform);

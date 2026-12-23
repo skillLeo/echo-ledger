@@ -16,6 +16,19 @@ import { devanagariToUrdu } from "../../lib/devanagari";
 import { missingShort } from "../../lib/controls";
 import { useT } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
+import { CompactCaptions, retryCaptions } from "./CompactCaptions";
+import type { FloatSize } from "../../v2/floating/compactFloating";
+
+/** The S, M and L keys from the settings' shortcuts (an empty one: none). */
+function sizeKeysOf(shortcuts: Record<string, string> | undefined): Partial<Record<FloatSize, string>> {
+  const keys: Partial<Record<FloatSize, string>> = {};
+  if (shortcuts?.small_window) keys.S = shortcuts.small_window;
+  if (shortcuts?.medium_window) keys.M = shortcuts.medium_window;
+  if (shortcuts?.large_window) keys.L = shortcuts.large_window;
+  return keys;
+}
+
+const isMac = () => typeof navigator !== "undefined" && /mac/i.test(navigator.platform || navigator.userAgent);
 
 /** Urdu words in the header get the Urdu face (`lang="ur"`); the rest none. */
 const urdu = (words: string) => (/[\u0600-\u06FF]/.test(words) ? "ur" : undefined);
@@ -32,6 +45,8 @@ export interface CaptionLine {
   channel: number;
   speaker: string;
   text: string;
+  /** When it was said, in milliseconds from the recording's start (the captions small by default show it at L). */
+  at?: number;
 }
 
 export interface CaptionState {
@@ -60,7 +75,7 @@ export function captionsReducer(state: CaptionState, event: CaptionEvent): Capti
       return { ...state, partial };
     }
     case "final": {
-      const line = { id: state.nextId, channel: event.channel, speaker: event.speaker, text: devanagariToUrdu(event.text) };
+      const line = { id: state.nextId, channel: event.channel, speaker: event.speaker, text: devanagariToUrdu(event.text), at: event.startMs };
       const lines = [...state.lines, line].slice(-MAX_CAPTION_LINES);
       const partial = { ...state.partial };
       delete partial[event.channel];
@@ -169,6 +184,8 @@ export default function OverlayApp() {
   /** The person sized the window (kept by the core), or is resizing it now: the card fills it. */
   const [placed, setPlaced] = useState(false);
   const [resizing, setResizing] = useState(false);
+  /** Small by default (RD-1): the size keys as the person has them, for the S, M and L buttons' tips. */
+  const [sizeKeys, setSizeKeys] = useState<Partial<Record<FloatSize, string>>>({});
   const bodyRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
   const choosingRef = useRef(false);
@@ -215,6 +232,7 @@ export default function OverlayApp() {
           setLines(visibleLines(s.captionLines));
           setStyle(s.captionStyle ?? null);
           setPlaced(!!s.captionPlace);
+          setSizeKeys(sizeKeysOf(s.shortcuts));
         }
       })
       .catch(() => undefined);
@@ -223,6 +241,7 @@ export default function OverlayApp() {
       setLines(visibleLines(s.captionLines));
       setStyle(s.captionStyle ?? null);
       setPlaced(!!s.captionPlace);
+      setSizeKeys(sizeKeysOf(s.shortcuts));
       setResizing(false);
     });
     return () => {
@@ -394,6 +413,21 @@ export default function OverlayApp() {
   const hit = (!idle && !concealed) || undefined;
   // The captions' own screen-share toggle (in their header), their line (at their foot) and their frame.
   const share = useShareToggle(null);
+  // Small by default (RD-1, ui_compact_floating): the tab and the body in place of the header and the card. Esc, the
+  // pill's Show captions and its More keep hiding them, choosing the language and opening Live Assist.
+  if (ui.flags.ui_compact_floating) {
+    const captions = [
+      ...state.lines.map((line) => ({ key: `l${line.id}`, channel: line.channel === 2 ? 2 : 1, text: line.text, at: line.at })),
+      ...partials.map(([channel, text]) => ({ key: `p${channel}`, channel: channel === "2" ? 2 : 1, text, partial: true })),
+    ];
+    const notes = [languageError, assistError, missing].filter((note): note is string => !!note);
+    return (
+      <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}`} data-testid="caption-card">
+        <CompactCaptions captions={captions} notes={notes} stream={state.message} retry={state.retry} onRetry={retryCaptions} whoSays={whoSays}
+          shown={shown} share={share.view} onShare={share.toggle} keys={sizeKeys} platform={isMac() ? "macos" : "windows"} onDrag={drag} onResize={resize} />
+      </div>
+    );
+  }
   return (
     <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} style={captionStyleVars(style)}>
       <div className={`overlay-card${share.view?.v2 ? ` el-share-frame el-share-frame--${frameOf(share.view)}` : ""}`} data-testid="caption-card">

@@ -851,6 +851,27 @@ describe("Keyboard shortcuts v2", () => {
     expect(screen.getByRole("button", { name: "Change Record now" })).toBeInTheDocument();
   });
 
+  it("Small, Medium and Large window (RD-1): chosen here, held while the captions or the Assistant show, only with them small by default", async () => {
+    respondWith("set_shortcut", ({ action, accelerator }) => ({ ...SETTINGS, shortcuts: { ...SETTINGS.shortcuts, [action as string]: accelerator } }));
+    const compact = (on: boolean) => (entry: SettingEntry) => !entry.requires?.compactFloating || on;
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "shortcuts", seq: 1 }} onHome={vi.fn()} run={run}
+      status={makeStatus({ platform: "windows" })} onUnpaired={vi.fn()} available={compact(true)} /></div>);
+    await act(flushAsync);
+    for (const action of ["small_window", "medium_window", "large_window"]) {
+      const row = document.querySelector(`[data-setting="shortcuts.global.${action}"]`) as HTMLElement;
+      expect(within(row).getByText("Works while the captions or the Assistant show")).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Change Medium window" }));
+    await key({ key: "2", code: "Digit2", ctrlKey: true, altKey: true });
+    expect(callsOf("set_shortcut")).toEqual([{ action: "medium_window", accelerator: "CommandOrControl+Alt+2" }]);
+    cleanup();
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: "shortcuts", seq: 1 }} onHome={vi.fn()} run={run}
+      status={makeStatus({ platform: "windows" })} onUnpaired={vi.fn()} available={compact(false)} /></div>);
+    await act(flushAsync);
+    expect(screen.queryByRole("button", { name: /^Change (Small|Medium|Large) window$/ })).toBeNull();
+    expect(screen.queryByText("Works while the captions or the Assistant show")).toBeNull();
+  });
+
   it("warns when a shortcut is one browsers use", async () => {
     await show("shortcuts");
     // The D3a wording review: who else uses it, never what it does there, so the app's name is the only value.

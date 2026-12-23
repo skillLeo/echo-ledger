@@ -2434,6 +2434,10 @@ export interface PrivacyStatus {
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
   "app:status": AppStatus;
+  /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
+  "floating:size": FloatingSizeNews;
+  /** Small by default: the pointer came over the window's body or its tab, or left them (the windows never take focus). */
+  "floating:pointer": { inside: boolean };
   "ui:flags": UiFlagsAnswer;
   "assist:message": AssistMessage;
   /** "Capture screen now" kept the screen (the pill's flash); `count`: the recording's screens so far. */
