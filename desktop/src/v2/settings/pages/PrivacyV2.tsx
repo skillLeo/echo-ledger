@@ -43,7 +43,7 @@ export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
     api.openExport(exporting.url).catch((e) => setExportError(errorMessage(e)));
   }, [exporting]);
 
-  // Since 2.0.0-bk the export asks for the proof first, as deleting the account does.
+  // Since 2.0.0-bq the export asks for the proof first, as deleting the account does.
   const startExport = () => {
     setExportError(null);
     setProving(true);

@@ -614,7 +614,7 @@ pub async fn account_delete(app: AppHandle, password: Option<String>, otp: Optio
     app.state::<AppState>().api()?.delete_account(password.as_deref(), otp.as_deref()).await
 }
 
-// Export my data starts through `account_call` ("export", 2.0.0-bk): it asks for the proof first, and a refusal comes
+// Export my data starts through `account_call` ("export", 2.0.0-bq): it asks for the proof first, and a refusal comes
 // back whole for the proof dialog. The page asks for its state every 5 seconds.
 #[tauri::command]
 pub async fn account_export_status(app: AppHandle, id: String) -> AppResult<crate::net::models::AccountExport> {

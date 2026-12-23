@@ -42,7 +42,7 @@ pub const ACTIONS: [Action; 21] = [
     Action { name: "two_factor_off", method: "DELETE", path: "account/two-factor" },
     // Storage › Keep recordings for and What to delete (2.0.0-al, STO-A): `{"days"?: 0–3650|null, "scope"?: "audio"|"all"}`.
     Action { name: "retention", method: "PUT", path: "settings/retention" },
-    // Export my data (2.0.0-bk): asks for the proof first, as deleting the account does; the refusal comes back whole.
+    // Export my data (2.0.0-bq): asks for the proof first, as deleting the account does; the refusal comes back whole.
     Action { name: "export", method: "POST", path: "account/export" },
 ];
 

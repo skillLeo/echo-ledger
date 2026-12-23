@@ -353,7 +353,7 @@ describe("Privacy & data v2", () => {
       respond("account_export_open", null);
       await show("privacy");
       fireEvent.click(screen.getByRole("button", { name: "Export my data" }));
-      // This account has two-step on: the proof is a two-step code (2.0.0-bk).
+      // This account has two-step on: the proof is a two-step code (2.0.0-bq).
       const proof = screen.getByRole("dialog", { name: "Confirm it’s you" });
       expect(callsOf("account_call").filter((c) => c.action === "export")).toEqual([]);
       fireEvent.change(within(proof).getByLabelText("Two-step code"), { target: { value: "123456" } });

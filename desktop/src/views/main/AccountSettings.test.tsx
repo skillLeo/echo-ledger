@@ -82,7 +82,7 @@ describe("Privacy & data", () => {
     render(<PrivacyPage account={account} settings={makeSettings({ consentAcknowledged: consent })} onAccount={onAccount} onConsent={onConsent} />);
     return { onAccount, onConsent };
   };
-  // Export my data goes through the account call (2.0.0-bk), so a refusal comes back whole.
+  // Export my data goes through the account call (2.0.0-bq), so a refusal comes back whole.
   const answered = (data: unknown) => ({ ok: true, status: 202, data, code: null, message: null, accepts: [], errorCodes: null, errors: null, retryAfter: null, qr: null });
   const refused = (code: string, accepts: string[] = []) =>
     ({ ok: false, status: 422, data: null, code, message: "Not accepted.", accepts, errorCodes: null, errors: null, retryAfter: null, qr: null });

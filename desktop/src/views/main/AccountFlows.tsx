@@ -204,7 +204,7 @@ function ProofDialog({ kit, account, action, id, title, description, confirm, da
 }
 
 /**
- * Export my data's "Confirm it's you" (2.0.0-bk, the website's words): the proof this account gives, then the export
+ * Export my data's "Confirm it's you" (2.0.0-bq, the website's words): the proof this account gives, then the export
  * the server starts making. Both designs' Privacy pages open it; a refusal asks again, for another proof if need be.
  */
 export function ExportProofDialog({ kit, account, onClose, onExport }: {
