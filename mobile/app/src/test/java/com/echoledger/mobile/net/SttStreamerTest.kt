@@ -653,6 +653,62 @@ class SttStreamerTest {
     }
 
     /**
+     * API 2.0.0-bf: a Soniox or ElevenLabs grant's `max_session_seconds` is what is left of the person's minutes, and the
+     * app ends the stream there (those engines can't), as AssemblyAI ends its own: dropped once, its last words asked for.
+     */
+    @Test
+    fun `a Soniox stream ends at its grant's max_session_seconds as dropped, once, with its end-of-audio frame`() {
+        upgrade(null)
+        val sut = ending(soniox().copy(maxSessionSeconds = 1))
+        sut.start()
+        awaitFrames(1)
+        val opened = System.nanoTime()
+
+        assertEquals(SttCapacity.End.Dropped, awaitEnd())
+        val afterMs = (System.nanoTime() - opened) / 1_000_000
+        assertTrue("ended after $afterMs ms", afterMs in 800..3_000)
+        awaitFrames(2)
+        assertEquals("its last words are asked for", "", texts().last())
+        sut.sendPcm(ByteArray(1_600) { 3 })
+        Thread.sleep(300)
+        assertEquals("nothing after its end", 2, received.size)
+        assertEquals(listOf(SttCapacity.End.Dropped), ends.toList())
+        sut.stop()
+    }
+
+    @Test
+    fun `an ElevenLabs stream ends at its limit too, committing what it heard`() {
+        upgrade("""{"message_type":"session_started"}""")
+        val sut = ending(grant(protocol = "elevenlabs_realtime", frameMs = 100).copy(maxSessionSeconds = 1))
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+
+        assertEquals(SttCapacity.End.Dropped, awaitEnd())
+        awaitFrames(1)
+        assertTrue(texts().last(), texts().last().contains("\"commit\":true"))
+    }
+
+    @Test
+    fun `an AssemblyAI stream is left to end itself at its limit, and a stream stopped first never ends later`() {
+        upgrade(begin)
+        val assembly = ending(grant().copy(maxSessionSeconds = 1))
+        assembly.start()
+        awaitEvent { it == SttEvent.Started }
+        Thread.sleep(1_600)
+        assertTrue("AssemblyAI ends its own: $ends", ends.isEmpty())
+        assertTrue("no Terminate from the app", texts().none { it.contains("Terminate") })
+        assembly.stop()
+
+        upgrade(null)
+        val stopped = ending(soniox().copy(maxSessionSeconds = 1))
+        stopped.start()
+        awaitFrames(2)
+        stopped.stop()
+        Thread.sleep(1_600)
+        assertTrue("stopped before its limit: $ends", ends.isEmpty())
+    }
+
+    /**
      * The desktop's OPEN_TIMEOUT: a provider that takes the stream and never starts it (no Begin) ends it as dropped at
      * the limit, once, so the bubble never says "Connecting…" for ever.
      */
