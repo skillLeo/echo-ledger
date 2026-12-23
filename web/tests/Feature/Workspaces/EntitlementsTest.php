@@ -79,7 +79,9 @@ describe('GET /api/me/entitlements', function () {
                 // Since PR-H06: the free trial while it runs.
                 'trial' => null,
                 // Since 2.0.0-ap: the plan approved to start when this one ends.
-                'next' => null])
+                'next' => null,
+                // Since 2.0.0-bt: the trial page for an account whose sign-up went without the trial (TrialPageTest).
+                'trial_offer' => null])
             ->and(array_keys($body['features']))->toBe(Features::keys())
             ->and($body['features']['record'])->toMatchArray(['enabled' => true, 'cost' => 'free', 'lowest_plan' => null])
             ->and($body['features']['platform_transcription'])->toMatchArray(['enabled' => false, 'name' => 'Transcription on EchoLedger', 'cost' => 'paid', 'lowest_plan' => 'pro_test'])

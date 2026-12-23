@@ -445,8 +445,8 @@ pub fn page_draws(main: crate::lifecycle::Phase) -> bool {
 /// commands; the Window and Help menus set as the app's, so macOS adds the window list, Fill and Center, and the Help
 /// search that finds any item. A bar of the same structure is updated in place, item by item (its words, greying,
 /// ticks), so nothing is rebuilt while a menu is open; only new choices or another layout draw it again. None puts
-/// classic's own bar back (`build`). Elsewhere (Windows) there is no menu bar: the same commands are in the avatar's
-/// menu and the search (3b).
+/// classic's own bar back (`build`). Elsewhere (Windows) there is no menu bar: the same commands are in the title row's
+/// menu (PARITY 46, v2/actions/windowsMenu.ts), the avatar's menu and the search (3b).
 #[tauri::command]
 pub fn app_menu_set(app: AppHandle, bar: Option<MenuBar>) -> Result<(), String> {
     #[cfg(target_os = "macos")]

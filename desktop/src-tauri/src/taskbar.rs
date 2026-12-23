@@ -1,9 +1,11 @@
 //! FIX-12 (PLAN_V2_1_POLISH): EchoLedger on Windows' taskbar and in its notification area.
 //!
-//! - The taskbar's right click (Jump List): a fixed Tasks list, Record now · New voice note · Import audio files… ·
-//!   Call Assistant, each starting EchoLedger.exe with `--action=…`; the single-instance plugin hands a second start's
-//!   arguments to the running app, a first start reads its own. Each runs as the menu bar's command does
-//!   (`native_menu::picked`), so the core records with the window closed.
+//! - The taskbar's right click (Jump List): Tasks that follow the moment as the Mac's Dock menu does, Record now or Stop
+//!   recording · New voice note or Stop voice note · Import audio files… · Call Assistant, and a Hide from screen shares
+//!   group (the four times, Stop hiding while hidden), each starting EchoLedger.exe with `--action=…`; written again when
+//!   the moment changes (`tasks_follow`, from the status). The single-instance plugin hands a second start's arguments to
+//!   the running app, a first start reads its own. Each runs as the menu bar's command does (`native_menu::picked`), so
+//!   the core records with the window closed.
 //! - The taskbar icon: a small red dot while recording (never animated), and the progress of a long import.
 //! - Open with: the audio types EchoLedger takes are added to Explorer's Open with (HKCU …\OpenWithProgids), never made
 //!   EchoLedger's by default; a file opened that way is imported as the Import button's (`dock::opened`, its guard).
@@ -17,13 +19,70 @@ use std::path::PathBuf;
 
 use tauri::{AppHandle, Manager};
 
-/// The Jump List's Tasks, in order: the `--action=` value, Windows' words, and the command it runs.
-pub const JUMP_TASKS: [(&str, &str, &str); 4] = [
-    ("new-recording", "Record now", "file.newRecording"),
-    ("new-voice-note", "New voice note", "file.newVoiceNote"),
-    ("import", "Import audio files…", "file.importAudio"),
-    ("live-assist", ASSISTANT_TASK, "live.openAssistant"),
+/// Every `--action=` value a Jump List entry starts EchoLedger with, and the command it runs: the Tasks' and the Hide
+/// from screen shares group's. Only these are taken from a start's arguments.
+pub const JUMP_ACTIONS: [(&str, &str); 10] = [
+    ("new-recording", "file.newRecording"),
+    ("stop-recording", "live.stopRecording"),
+    ("new-voice-note", "file.newVoiceNote"),
+    ("import", "file.importAudio"),
+    ("live-assist", "live.openAssistant"),
+    ("hide-15", "live.hide15"),
+    ("hide-60", "live.hide60"),
+    ("hide-until-quit", "live.hideUntilQuit"),
+    ("hide-until-off", "live.hideUntilOff"),
+    ("stop-hiding", "live.stopHiding"),
 ];
+
+/// Every task's words, before translation (for the words check).
+pub const JUMP_WORDS: [&str; 6] = ["Record now", "Stop recording", "New voice note", "Stop voice note", "Import audio files…", ASSISTANT_TASK];
+
+/// The moment the Jump List follows, as the Dock's menu does (`dock::dock_lines`): a recording, a voice note into the
+/// microphone, whether this computer records (a viewer's doesn't), and whether the main window is hidden from shares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JumpMoment {
+    pub recording: bool,
+    pub mic_note: bool,
+    pub can_record: bool,
+    pub hiding: bool,
+}
+
+impl JumpMoment {
+    /// Nothing running on a computer that records.
+    pub const IDLE: JumpMoment = JumpMoment { recording: false, mic_note: false, can_record: true, hiding: false };
+}
+
+/// The Jump List's Tasks for the moment, in order (pure): the `--action=` value and Windows' words, before translation.
+/// As the Dock's menu: Record now or Stop recording, New voice note (Stop voice note while one runs, none during another
+/// recording), neither on a viewer's computer; then Import audio files… and Call Assistant, always.
+pub fn jump_tasks(moment: JumpMoment) -> Vec<(&'static str, &'static str)> {
+    let mut tasks = Vec::new();
+    if moment.can_record || moment.recording {
+        tasks.push(if moment.recording { ("stop-recording", "Stop recording") } else { ("new-recording", "Record now") });
+        if !moment.recording || moment.mic_note {
+            tasks.push(("new-voice-note", if moment.mic_note { "Stop voice note" } else { "New voice note" }));
+        }
+    }
+    tasks.push(("import", "Import audio files…"));
+    tasks.push(("live-assist", ASSISTANT_TASK));
+    tasks
+}
+
+/// The Jump List's Hide from screen shares group (pure): the set every menu has in Windows' words
+/// (`native_menu::hide_from_shares`), the four times and Stop hiding while the main window is hidden, as `--action=`
+/// values and words before translation.
+pub fn jump_hide(hiding: bool) -> Vec<(&'static str, &'static str)> {
+    crate::native_menu::hide_from_shares(hiding, false)
+        .into_iter()
+        .filter_map(|line| match line {
+            crate::native_menu::HideLine::Item { id, label } => {
+                let action = crate::native_menu::picked_action(id)?;
+                JUMP_ACTIONS.iter().find(|(_, a)| *a == action).map(|(arg, _)| (*arg, label))
+            }
+            crate::native_menu::HideLine::Separator => None,
+        })
+        .collect()
+}
 
 /// The Jump List's assistant task: it can't follow the moment, so one fixed item, "Call Assistant", that opens the
 /// running session's card or the window's assistant page (`native_menu::CoreStep::Assistant`).
@@ -35,12 +94,18 @@ pub fn jump_title(title: &str, names: bool) -> &str {
     if title == ASSISTANT_TASK && !names { "Start Live Assist" } else { title }
 }
 
+/// The Hide from screen shares entries a write adds (pure): each as its full argument and its words, without the ones
+/// the person removed from the list in this write (`removed`, their arguments).
+pub fn hide_group(hide: &[(&'static str, &'static str)], removed: &[String]) -> Vec<(String, &'static str)> {
+    hide.iter().map(|(arg, title)| (format!("--action={arg}"), *title)).filter(|(arg, _)| !removed.contains(arg)).collect()
+}
+
 /// The command a start's arguments ask for (pure): `--action=new-recording` and so on, only as the start's one argument
 /// (the Jump List's task starts `EchoLedger.exe --action=…` and nothing else); none otherwise.
 pub fn jump_action(args: &[String]) -> Option<&'static str> {
     let [_, only] = args else { return None };
     let wanted = only.strip_prefix("--action=")?;
-    JUMP_TASKS.iter().find(|(arg, _, _)| *arg == wanted).map(|(_, _, action)| *action)
+    JUMP_ACTIONS.iter().find(|(arg, _)| *arg == wanted).map(|(_, action)| *action)
 }
 
 /// Runs a Jump List task as the menu bar's command (its routing: the core's commands with the window closed, the
@@ -352,6 +417,44 @@ pub fn jump_list_again(app: &AppHandle) {
     let _ = app;
 }
 
+/// The moment the Jump List was last asked to follow (none before the status first told it).
+#[cfg(windows)]
+static MOMENT_ASKED: std::sync::Mutex<Option<JumpMoment>> = std::sync::Mutex::new(None);
+
+/// The status changed (`commands::status`): the Jump List written again, on a thread of its own, when its moment did
+/// (a recording or voice note started or stopped, hiding from shares began or ended); the installed app only. The write
+/// reads the moment as it writes (`moment_now`), so the last one shows the moment now.
+pub fn tasks_follow(app: &AppHandle, moment: JumpMoment) {
+    #[cfg(windows)]
+    {
+        if MOMENT_ASKED.lock().unwrap_or_else(|p| p.into_inner()).replace(moment) == Some(moment) {
+            return;
+        }
+        if !std::env::current_exe().is_ok_and(|exe| installed_release(cfg!(debug_assertions), &exe)) {
+            return;
+        }
+        let request = jump_request();
+        let app = app.clone();
+        std::thread::spawn(move || write_jump_list(&app, request, &recent_candidates(&app)));
+    }
+    #[cfg(not(windows))]
+    let _ = (app, moment);
+}
+
+/// The moment now, as the Dock's menu reads it as it opens.
+#[cfg(windows)]
+fn moment_now(app: &AppHandle) -> JumpMoment {
+    let state = app.state::<crate::AppState>();
+    let recording = state.capture.info();
+    let settings = state.settings();
+    JumpMoment {
+        recording: recording.is_some(),
+        mic_note: recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app)),
+        can_record: state.viewer_refusal().is_none(),
+        hiding: crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms()),
+    }
+}
+
 /// The recent recordings the Jump List lists last (their ids and titles, before the ones the person removed are left
 /// out), so a Library sync that changes none of them writes nothing.
 #[cfg(windows)]
@@ -446,7 +549,8 @@ fn write_jump_list(app: &AppHandle, request: u64, candidates: &[crate::net::mode
     let candidates = recent_listed(candidates, signed_in);
     let app_id = app.config().identifier.clone();
     let names = crate::assist::stop::names(app);
-    match win::set_jump_list(&app_id, candidates, app_lock, names) {
+    let moment = moment_now(app);
+    match win::set_jump_list(&app_id, candidates, app_lock, names, moment) {
         Ok(()) => *RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()) = Some(recent_entries(candidates, &[], RECENT_MAX, "", app_lock)),
         Err(e) => eprintln!("[echoledger] the taskbar's Jump List was not set: {e}"),
     }
@@ -463,7 +567,10 @@ mod win {
     use windows::Win32::UI::Shell::{DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellLink};
     use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
-    use super::{JUMP_TASKS, RECENT_TITLE, TRANSCRIBE_WORDS, context_menu_key, context_menu_types, context_menu_values, jump_recording, open_recording_arg, open_with_values, recent_entries, recent_room};
+    use super::{
+        JumpMoment, RECENT_TITLE, TRANSCRIBE_WORDS, context_menu_key, context_menu_types, context_menu_values, hide_group, jump_hide, jump_recording, jump_tasks, open_recording_arg,
+        open_with_values, recent_entries, recent_room,
+    };
 
     /// PKEY_Title, the words a Jump List task shows.
     const PKEY_TITLE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9), pid: 2 };
@@ -495,8 +602,9 @@ mod win {
         }
     }
 
-    /// The recordings the person removed from the list (Windows hands them over at each write; they stay out).
-    fn removed_recordings(removed: &IObjectArray) -> Vec<String> {
+    /// The arguments of the entries the person removed from the list (Windows hands them over at each write; an entry
+    /// added again in the same write would refuse its whole group).
+    fn removed_args(removed: &IObjectArray) -> Vec<String> {
         // SAFETY: on the caller's COM thread; each entry is read and released through its owned wrapper.
         unsafe {
             let count = removed.GetCount().unwrap_or(0);
@@ -506,13 +614,18 @@ mod win {
                     let mut args = [0u16; 512];
                     link.GetArguments(&mut args).ok()?;
                     let len = args.iter().position(|&c| c == 0).unwrap_or(args.len());
-                    jump_recording(&["EchoLedger.exe".into(), String::from_utf16_lossy(&args[..len])])
+                    Some(String::from_utf16_lossy(&args[..len]))
                 })
                 .collect()
         }
     }
 
-    pub fn set_jump_list(app_id: &str, candidates: &[crate::net::models::LibraryItem], app_lock: bool, names: bool) -> windows::core::Result<()> {
+    /// The recordings the person removed from the list (they stay out).
+    fn removed_recordings(removed: &IObjectArray) -> Vec<String> {
+        removed_args(removed).into_iter().filter_map(|arg| jump_recording(&["EchoLedger.exe".into(), arg])).collect()
+    }
+
+    pub fn set_jump_list(app_id: &str, candidates: &[crate::net::models::LibraryItem], app_lock: bool, names: bool, moment: JumpMoment) -> windows::core::Result<()> {
         // SAFETY: COM on this thread of our own, initialised here and, only when that succeeded, uninitialised at its
         // end; every interface is created and released through the windows crate's owned wrappers.
         unsafe {
@@ -524,6 +637,10 @@ mod win {
                 list.SetAppID(&HSTRING::from(app_id))?;
                 let mut slots = 0u32;
                 let removed: IObjectArray = list.BeginList(&mut slots)?;
+                // The moment's Hide from screen shares entries, without the ones the person removed: right above the
+                // Tasks, and first to the room Windows has.
+                let hide = hide_group(&jump_hide(moment.hiding), &removed_args(&removed));
+                let slots = slots.saturating_sub(hide.len() as u32);
                 // The recent recordings first (a group above the Tasks), without the ones the person removed; none while
                 // the app lock is on. A group that can't be added leaves the Tasks as they are.
                 let recent = recent_entries(candidates, &removed_recordings(&removed), recent_room(slots), &crate::words::tr("Recording"), app_lock);
@@ -537,8 +654,19 @@ mod win {
                         eprintln!("[echoledger] the Jump List's recent recordings were not added: {e}");
                     }
                 }
+                if !hide.is_empty() {
+                    let group: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+                    for (arg, title) in &hide {
+                        group.AddObject(&entry(&exe, arg, &crate::words::tr(title), true)?)?;
+                    }
+                    let group: IObjectArray = group.cast()?;
+                    let title = crate::words::tr(crate::native_menu::HIDE_FROM_SHARES_TITLE.0);
+                    if let Err(e) = list.AppendCategory(&HSTRING::from(title.as_str()), &group) {
+                        eprintln!("[echoledger] the Jump List's Hide from screen shares was not added: {e}");
+                    }
+                }
                 let tasks: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
-                for (arg, title, _) in JUMP_TASKS {
+                for (arg, title) in jump_tasks(moment) {
                     // In the window's language (D-252, `words`), as last kept.
                     let title = crate::words::tr(super::jump_title(title, names));
                     tasks.AddObject(&entry(&exe, &format!("--action={arg}"), &title, false)?)?;
@@ -613,8 +741,10 @@ mod tests {
         let write = &code[code.find("fn write_jump_list(app: &AppHandle, request: u64, candidates: &[crate::net::models::LibraryItem]) {").unwrap()..];
         let write = &write[..write.find("\n}\n").unwrap()];
         let lock = write.find("JUMP_LIST.lock()").expect("the lock");
-        assert!(lock < write.find("still_latest(request,").unwrap() && write.find("still_latest(request,").unwrap() < write.find("win::set_jump_list(&app_id, candidates, app_lock, names)").unwrap());
-        for caller in ["pub fn register(app: &AppHandle) {", "pub fn jump_list_again(app: &AppHandle) {", "pub fn recent_maybe_changed(app: &AppHandle", "pub fn recent_now(app: &AppHandle) {"] {
+        assert!(lock < write.find("still_latest(request,").unwrap() && write.find("still_latest(request,").unwrap() < write.find("win::set_jump_list(&app_id, candidates, app_lock, names, moment)").unwrap());
+        // The moment is read as it writes, so the last write shows the moment now.
+        assert!(write.find("let moment = moment_now(app);").unwrap() < write.find("win::set_jump_list(").unwrap());
+        for caller in ["pub fn register(app: &AppHandle) {", "pub fn jump_list_again(app: &AppHandle) {", "pub fn recent_maybe_changed(app: &AppHandle", "pub fn recent_now(app: &AppHandle) {", "pub fn tasks_follow(app: &AppHandle"] {
             let body = &code[code.find(caller).unwrap()..];
             let body = &body[..body.find("\n}\n").unwrap()];
             // The number is taken when the write is asked for, before its thread runs.
@@ -622,8 +752,69 @@ mod tests {
             assert!(asked < body.find("write_jump_list(&app, request,").unwrap_or_else(|| panic!("{caller}")), "{caller}");
         }
         let set = &code[code.find("pub fn set_jump_list(app_id: &str,").unwrap()..];
-        let lines = set.find("for (arg, title, _) in JUMP_TASKS {").unwrap();
+        let lines = set.find("for (arg, title) in jump_tasks(moment) {").unwrap();
         assert!(set[lines..].find("crate::words::tr(super::jump_title(title, names))").is_some_and(|at| at < 200), "each title read as it is written");
+    }
+
+    #[test]
+    fn the_jump_list_follows_the_moment_as_the_dock_s_menu_does() {
+        let m = |recording, mic_note, can_record, hiding| JumpMoment { recording, mic_note, can_record, hiding };
+        let tasks = |moment| jump_tasks(moment).into_iter().map(|(arg, _)| arg).collect::<Vec<_>>();
+        assert_eq!(tasks(m(true, false, true, false)), ["stop-recording", "import", "live-assist"], "a recording: Stop recording");
+        assert_eq!(tasks(m(true, true, true, false)), ["stop-recording", "new-voice-note", "import", "live-assist"]);
+        assert_eq!(jump_tasks(m(true, true, true, false))[1].1, "Stop voice note");
+        assert_eq!(tasks(m(false, false, false, false)), ["import", "live-assist"], "a viewer records nothing");
+        // The same lines as the Dock's for each moment (its words a Mac's, these Windows').
+        let dock_ids = |moment: JumpMoment| {
+            crate::dock::dock_lines(moment.recording, moment.mic_note, moment.can_record, moment.hiding, crate::assist::stop::Assistant::Off, true)
+                .into_iter()
+                .filter_map(|line| match line {
+                    crate::dock::DockLine::Item { id, .. } => crate::native_menu::picked_action(id).map(str::to_string),
+                    _ => None,
+                })
+                .filter(|action| action.starts_with("file.") || action == "live.stopRecording")
+                .collect::<Vec<_>>()
+        };
+        for moment in [JumpMoment::IDLE, m(true, false, true, false), m(true, true, true, true), m(false, false, false, true)] {
+            let ours: Vec<String> = jump_tasks(moment)
+                .into_iter()
+                .filter_map(|(arg, _)| jump_action(&["EchoLedger.exe".into(), format!("--action={arg}")]))
+                .filter(|action| *action != "file.importAudio" && *action != "live.openAssistant")
+                .map(str::to_string)
+                .collect();
+            assert_eq!(ours, dock_ids(moment), "{moment:?}");
+        }
+        // Hide from screen shares: the four times, and Stop hiding while hidden, each a command of the menus.
+        let hide = |hiding| jump_hide(hiding).into_iter().map(|(_, title)| title).collect::<Vec<_>>();
+        assert_eq!(hide(false), ["For 15 minutes", "For 1 hour", "Until I quit", "Until I turn it off"]);
+        assert_eq!(hide(true), ["For 15 minutes", "For 1 hour", "Until I quit", "Until I turn it off", "Stop hiding"]);
+        for (arg, _) in jump_hide(true) {
+            assert!(jump_action(&["EchoLedger.exe".into(), format!("--action={arg}")]).is_some(), "{arg}");
+        }
+        // An entry the person removed in this write is left out (adding it again would refuse the whole group).
+        let group = hide_group(&jump_hide(false), &["--action=hide-60".to_string(), "--open-recording=x".to_string()]);
+        assert_eq!(group.iter().map(|(arg, _)| arg.as_str()).collect::<Vec<_>>(), ["--action=hide-15", "--action=hide-until-quit", "--action=hide-until-off"]);
+        // Each word is one the window translates.
+        let known = crate::words::known();
+        for word in JUMP_WORDS.iter().chain(&[crate::native_menu::HIDE_FROM_SHARES_TITLE.0]) {
+            assert!(known.iter().any(|k| k == word), "{word}");
+        }
+        for moment in [JumpMoment::IDLE, m(true, true, true, true)] {
+            for (_, title) in jump_tasks(moment) {
+                assert!(JUMP_WORDS.contains(&title), "{title}");
+            }
+        }
+        // The status tells it each time; it writes only when the moment changed, and only the installed app.
+        let status = include_str!("commands.rs");
+        assert!(status.contains("crate::taskbar::tasks_follow(app, crate::taskbar::JumpMoment {"));
+        let code = include_str!("taskbar.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let follow = &code[code.find("pub fn tasks_follow(app: &AppHandle").unwrap()..];
+        let follow = &follow[..follow.find("\n}\n").unwrap()];
+        assert!(follow.find(".replace(moment) == Some(moment)").unwrap() < follow.find("installed_release(").unwrap());
+        assert!(follow.contains("std::thread::spawn(move || write_jump_list(&app, request, &recent_candidates(&app)))"));
+        let set = &code[code.find("pub fn set_jump_list(").unwrap()..];
+        assert!(set.find("let hide = hide_group(&jump_hide(moment.hiding), &removed_args(&removed));").unwrap() < set.find("recent_room(slots)").unwrap());
+        assert!(set.contains("group.AddObject(&entry(&exe, arg, &crate::words::tr(title), true)?)?;"), "unpinnable, as the recent ones");
     }
 
     #[test]
@@ -640,7 +831,11 @@ mod tests {
         assert_eq!(jump_action(&with(&["--action=import", r"C:\Users\me\Call.m4a"])), None);
         assert_eq!(jump_action(&with(&["--autostart", "--action=new-recording"])), None);
         assert_eq!(jump_action(&with(&[])), None);
-        assert_eq!(JUMP_TASKS.map(|(_, title, _)| title), ["Record now", "New voice note", "Import audio files…", "Call Assistant"]);
+        assert_eq!(jump_action(&args("--action=stop-recording")), Some("live.stopRecording"));
+        assert_eq!(jump_action(&args("--action=hide-15")), Some("live.hide15"));
+        assert_eq!(jump_action(&args("--action=stop-hiding")), Some("live.stopHiding"));
+        let titles = |m: JumpMoment| jump_tasks(m).into_iter().map(|(_, title)| title).collect::<Vec<_>>();
+        assert_eq!(titles(JumpMoment::IDLE), ["Record now", "New voice note", "Import audio files…", "Call Assistant"]);
         // One fixed item: the running session's card, or the assistant's page; "Start Live Assist" without ca_names.
         assert_eq!(jump_title(ASSISTANT_TASK, true), "Call Assistant");
         assert_eq!(jump_title(ASSISTANT_TASK, false), "Start Live Assist");
@@ -652,7 +847,7 @@ mod tests {
         assert_eq!(assistant_does(CoreStep::AssistantPage, true, false), AssistantDoes::ShowCard);
         assert_eq!(crate::native_menu::route("live.openAssistant", crate::lifecycle::Phase::Absent), crate::native_menu::Route::Core);
         // Each is a command of the action list, with the menu bar's id; recording ones run in the core.
-        for (_, _, action) in JUMP_TASKS {
+        for (_, action) in JUMP_ACTIONS {
             assert!(crate::native_menu::item_id(&crate::native_menu::Pick::of(action)).is_some(), "{action}");
         }
         assert_eq!(crate::native_menu::route("file.newRecording", crate::lifecycle::Phase::Absent), crate::native_menu::Route::Core);
