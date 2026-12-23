@@ -362,12 +362,11 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
                     if (e.actionMasked == MotionEvent.ACTION_UP && kotlin.math.abs(e.rawX - downX) < 8 * density &&
                         kotlin.math.abs(e.rawY - downY) < 8 * density && startH == params.height
                     ) {
-                        // A tap on the box while editing: Done; on "Private · Change", Privacy & data.
-                        if ((view as? TranslateTextView)?.changeAt(e.x, e.y) == true) {
-                            com.echoledger.mobile.ui.v2.components.openShareSettings(context)
-                        } else {
-                            actions.onDone()
-                        }
+                        // A tap on the box while editing: Done; on "Private · Change", Privacy & data, and Done too,
+                        // so the box locks again and never waits unlocked over the game, taking its touches.
+                        val change = (view as? TranslateTextView)?.changeAt(e.x, e.y) == true
+                        actions.onDone()
+                        if (change) com.echoledger.mobile.ui.v2.components.openShareSettings(context)
                     }
                 }
             }

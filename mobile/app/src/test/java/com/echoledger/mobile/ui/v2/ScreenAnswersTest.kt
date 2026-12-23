@@ -175,6 +175,39 @@ class ScreenAnswersTest {
         assertEquals("Add a phone rule.\n\n'phone' => ['nullable'],\n\n---\n\nPlain.", text)
     }
 
+    /** One row of chips (D3): whose answer came last, by the order of the messages (never by when the screen drew them). */
+    @Test
+    fun `screen help's answer is the newest from its first words until the card's next answer`() {
+        fun cardAnswer(id: String, turn: String) = listOf(
+            AssistMessage.SuggestionStart(id, turn, SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
+            AssistMessage.Token(id, "The card's answer."),
+            AssistMessage.SuggestionEnd(id, EndStatus.Done)
+        )
+        val card = AssistCard.reduce(listOf(ready) + cardAnswer("g1", "t1"), CardState(cardV2 = true))
+        assertFalse(card.screenNewest)
+        val words = AssistCard.reduce(listOf(AssistMessage.ScreenAsked(look), AssistMessage.ScreenStart("h1")), card)
+        assertFalse("asked, nothing said yet", words.screenNewest)
+        val first = AssistCard.reduce(words, AssistMessage.SayDelta("h1", "Screen words.", reset = false))
+        assertTrue("its first words", first.screenNewest)
+        val whole = AssistCard.reduce(listOf(AssistMessage.ScreenAnswered(answer("h1", "Screen answer.")), AssistMessage.SuggestionEnd("h1", EndStatus.Done)), first)
+        assertTrue(whole.screenNewest)
+        // The card's next answer: its own chips come back.
+        val next = AssistCard.reduce(cardAnswer("g2", "t2"), whole)
+        assertFalse(next.screenNewest)
+        // A newer look's first words dropped: the earlier answer is the latest again, and the card's stays the newest.
+        val dropped = AssistCard.reduce(
+            listOf(AssistMessage.ScreenAsked(look), AssistMessage.ScreenStart("h2"), AssistMessage.SayDelta("h2", "Half.", reset = false)),
+            next
+        )
+        assertTrue(dropped.screenNewest)
+        val gone = AssistCard.reduce(dropped, AssistMessage.SuggestionEnd("h2", EndStatus.Cancelled))
+        assertEquals("h1", gone.screen.latest!!.suggestionId)
+        assertTrue("still the screen's, as it was when h2 started", gone.screenNewest)
+        // A new session starts with the card's.
+        val again = AssistCard.reduce(AssistCard.reduce(next, AssistMessage.ScreenAnswered(answer("h3", "Third."))), ready.copy(sessionId = "s2"))
+        assertFalse(again.screenNewest)
+    }
+
     @Test
     fun `screen help never touches the card's own answer`() {
         val card = AssistCard.reduce(

@@ -564,14 +564,13 @@ internal fun goalValue(goal: SettingsGoal, settings: AppSettings, signedIn: Bool
         theme + SETTINGS_VALUE_GAP + stringResource(if (urdu) R.string.v2_set_language_ur else R.string.v2_set_language_en)
     }
 
-    // The plan by the server's name, as the profile card names it ("Pro plan", never its badge's capitals); Free while
-    // the server has named none.
+    // The plan by the server's name, as the profile card names it ("Pro plan", never its badge's capitals); while the
+    // server has named none yet, no plan (the row says what is inside), never a guessed one.
     SettingsGoal.Account -> if (signedIn) {
         val plan = settings.plan
         val name = plan.name?.takeIf { it.isNotBlank() }
             ?: plan.key?.takeIf { it.isNotBlank() }?.let { com.echoledger.mobile.core.PlanState.planName(it) }
-            ?: stringResource(R.string.ca_free)
-        stringResource(R.string.v2_set_value_plan, name)
+        name?.let { stringResource(R.string.v2_set_value_plan, it) }
     } else {
         stringResource(R.string.v2_set_value_signed_out)
     }

@@ -100,8 +100,12 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
     private val statusPieces = arrayOf("", STATUS_GAP, "")
     private val statusWidths = FloatArray(3)
 
-    /** Where the line's three pieces start, in drawing order (from the right in Urdu). */
+    /** Where the line's three pieces start, in drawing order (from the right in Urdu); the whole line's start without Change. */
     private var statusX = 0f
+
+    /** The original words' one line over the translation (its start kept, ellipsized at the front) and where it starts. */
+    private var originalLine: CharSequence = ""
+    private var originalLineX = 0f
 
     /** Change's span across the box, for a tap while unlocked. */
     private var changeFrom = 0f
@@ -200,6 +204,13 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         small.typeface = naskh?.takeIf { TranslateLanguages.rtl(originalLanguage) } ?: inter ?: Typeface.DEFAULT
         small.textSize = ORIGINAL_SP * scaled
         small.color = if (onLight) Color.argb(178, 0x1C, 0x20, 0x24) else Color.argb(178, 255, 255, 255)
+        // Measured here, once for each change, never while a frame is drawn.
+        originalLine = if (showOriginal && original.isNotBlank()) {
+            TextUtils.ellipsize(original.takeLast(200), small, width.toFloat(), TextUtils.TruncateAt.START)
+        } else {
+            ""
+        }
+        originalLineX = originalX(this.width.toFloat(), small.measureText(originalLine, 0, originalLine.length), padH(), subtitles, TranslateLanguages.rtl(originalLanguage))
         shareHidden?.let { hidden ->
             // The app's own words, in its own direction; on the light panel the light theme's darker green and red.
             val colour = when {
@@ -249,6 +260,7 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
             } else {
                 words
             }
+            if (statusChange.isEmpty()) statusX = originalX(this.width.toFloat(), status.measureText(statusLine, 0, statusLine.length), padH(), subtitles, rtlApp())
             if (statusChange.isNotEmpty()) {
                 statusPieces[0] = words
                 statusPieces[2] = statusChange
@@ -322,9 +334,8 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         if (shareHidden != null && statusLine.isNotEmpty()) {
             val y = h - padV() - status.descent()
             if (statusChange.isEmpty()) {
-                val x = originalX(w, status.measureText(statusLine, 0, statusLine.length), padH(), subtitles, rtlApp())
-                if (outlined()) canvas.drawText(statusLine, 0, statusLine.length, x, y, statusStroke)
-                canvas.drawText(statusLine, 0, statusLine.length, x, y, status)
+                if (outlined()) canvas.drawText(statusLine, 0, statusLine.length, statusX, y, statusStroke)
+                canvas.drawText(statusLine, 0, statusLine.length, statusX, y, status)
             } else {
                 // "Private", " · ", "Change": three pieces, from the right in Urdu, as built with the line.
                 val rtl = rtlApp()
@@ -338,10 +349,8 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
             }
         }
         var top = padV()
-        if (showOriginal && original.isNotBlank() && notice == null) {
-            val line = TextUtils.ellipsize(original.takeLast(200), small, w - 2 * padH(), TextUtils.TruncateAt.START)
-            val x = originalX(w, small.measureText(line, 0, line.length), padH(), subtitles, TranslateLanguages.rtl(originalLanguage))
-            canvas.drawText(line, 0, line.length, x, top - small.ascent(), small)
+        if (originalLine.isNotEmpty() && notice == null) {
+            canvas.drawText(originalLine, 0, originalLine.length, originalLineX, top - small.ascent(), small)
             top += ORIGINAL_SP * scaled * 1.4f
         }
         val layout = layoutFill
