@@ -56,8 +56,9 @@ describe("Windows' menu (PARITY 46)", () => {
     expect(labels(menu(items, "Window").items!)).toEqual(["Minimize", "Maximize", "— Show recording pill", "Show captions window", "Show Live Assist card"]);
   });
 
-  it("shows Windows' keys and words", () => {
+  it("shows Windows' keys and words, and no icons", () => {
     const items = windowsMenuItems(win, ownSpy());
+    expect(walk(items).filter((i) => i.icon)).toEqual([]);
     expect(byAction(items, "app.settings").shortcut).toBe("Ctrl+,");
     expect(byAction(items, "edit.copy").shortcut).toBe("Ctrl+C");
     expect(byAction(items, "view.fullScreen").shortcut).toBe("F11");

@@ -11,7 +11,7 @@
 import { t } from "../../i18n";
 import type { MenuItem } from "../components/Menu";
 import { LINE, MENU_BAR, menuTitleWords, type Layout, type MenuChoices } from "./menuBar";
-import { CONDITIONS, actionIcon, actionLabel, available, canRun, findAction, keysOf, menuShortcut, namesIn, personKeys, runAction, type ActionContext } from "./registry";
+import { CONDITIONS, actionLabel, available, canRun, findAction, keysOf, menuShortcut, namesIn, personKeys, runAction, type ActionContext } from "./registry";
 
 /** macOS's own items with no meaning on Windows: not in its menu. */
 export const MAC_ONLY: ReadonlySet<string> = new Set([
@@ -83,7 +83,8 @@ export function windowsMenuItems(ctx: ActionContext, own: WindowsOwn, choices: M
     const person = personKeys(id, at);
     const keys = person === undefined ? keysOf(action, "windows", namesIn(at)) : person && menuShortcut(person, "windows");
     return {
-      action: id, label: WINDOWS_WORDS[id] ? t(WINDOWS_WORDS[id]) : actionLabel(id, at), icon: actionIcon(id, at),
+      // Words only, as in the Mac's bar: an icon on a few of a long menu's items reads as unfinished.
+      action: id, label: WINDOWS_WORDS[id] ? t(WINDOWS_WORDS[id]) : actionLabel(id, at),
       shortcut: keys ?? undefined, danger: action.destructive || undefined, disabled: !enabled || undefined,
       checked: action.state?.check ? !!at.state?.[action.state.check] : undefined,
       onPick: field ? () => own.edit(field) : self ? () => self(own) : () => pick(id),
