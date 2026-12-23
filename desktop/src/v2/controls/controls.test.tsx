@@ -773,3 +773,31 @@ describe("the account's storage on the pill (STO-C)", () => {
     expect(screen.queryByTestId("pill-storage")).toBeNull();
   });
 });
+
+describe("the pill in an Urdu window (BA-07, the call menu's words)", () => {
+  afterEach(() => resetLanguageForTests());
+
+  it("its controls and its call menu, the share times included, speak Urdu and nothing on the menu says it is English", async () => {
+    const { setLanguage } = await import("../../i18n");
+    await setLanguage("ur", { root: false });
+    render(<RecordingPill model={{ ...MODEL, assistHidden: true }} actions={{ ...actions(), onShowAssist: vi.fn(), onHideFromShares: vi.fn() }} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Recording 02:14/ }));
+    for (const name of ["ریکارڈنگ روکیں", "روکیں اور محفوظ کریں", "کیپشنز آن کریں", "ابھی اسکرین کیپچر کریں", "مزید"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "مزید" }));
+    const menu = screen.getByRole("menu", { name: "مزید" });
+    expect(menu).not.toHaveAttribute("lang");
+    expect(menuItems(menu)).toEqual([
+      "اس کال کو ٹرانسکرائب کریں", "صرف آڈیو محفوظ کریں", "کیپشنز دکھائیں", "لائیو اسسٹ کارڈ دکھائیں", "ابھی اسکرین کیپچر کریں",
+      "سلائیڈز خود بخود کیپچر کریں", "اسکرین شیئرز سے چھپائیں ›", "روکیں اور حذف کریں",
+    ]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /اسکرین شیئرز سے چھپائیں/ }));
+    const shares = screen.getByRole("menu", { name: "اسکرین شیئرز سے چھپائیں" });
+    // The sub-menu's name sits in its own direction inside the sentence (the catalogue isolates a value).
+    expect(within(shares).getByRole("menuitem", { name: /^\u2068?اسکرین شیئرز سے چھپائیں\u2069?: مزید پر واپس$/ })).toBeInTheDocument();
+    expect(shares).toHaveTextContent("مرکزی ونڈو۔ یہ کنٹرولز ہمیشہ نظر آتے ہیں۔");
+    expect(menuItems(shares)).toEqual(expect.arrayContaining(["15 منٹ کے لیے", "1 گھنٹے کے لیے", "جب تک میں ایپ بند نہ کروں", "جب تک میں بند نہ کروں", "دیکھیں کہ شیئر میں کیا نظر آتا ہے…"]));
+    expect(shares.textContent).not.toMatch(/[A-Za-z]{3,}/);
+  });
+});
