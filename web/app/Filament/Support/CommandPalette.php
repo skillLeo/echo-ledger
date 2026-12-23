@@ -105,6 +105,11 @@ final class CommandPalette implements GlobalSearchProvider
      */
     public static function pageCommands(): array
     {
+        // Only the new shell runs them: the classic console's page stays as it was.
+        if (! ConsoleV2::shell()) {
+            return [];
+        }
+
         return [
             [__('System'), '#el-run=theme-system', __('Appearance'), 'system theme mode appearance auto match'],
             [__('Light'), '#el-run=theme-light', __('Appearance'), 'light theme mode appearance bright day'],

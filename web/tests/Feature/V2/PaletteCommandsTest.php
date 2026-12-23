@@ -23,6 +23,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  */
 beforeEach(function () {
     Filament::setCurrentPanel('app');
+    // The page commands belong to the new shell; the classic console stays as it was.
+    app(InterfaceFlags::class)->set('ui_v2.shell', true, 0, [], [], 'everyone');
+    app(InterfaceFlags::class)->forget();
 });
 
 /** The titles of one category of the palette's answer, as text, with their links. */
@@ -96,6 +99,8 @@ it('offers Ask about what was typed, which opens Ask with the question filled in
 
 it('offers no Ask about where there is no Ask page', function () {
     // The classic console: Ask is on a project's own page.
+    app(InterfaceFlags::class)->set('ui_v2.shell', false, 0, [], [], 'off');
+    app(InterfaceFlags::class)->forget();
     test()->actingAs(Fx::user(), 'web');
 
     expect(Ask::canAccess())->toBeFalse()
@@ -117,7 +122,16 @@ it('runs the page commands in the shell\'s script, the sidebar\'s the same as ['
     test()->actingAs(Fx::user(), 'web');
 
     $html = (string) test()->get('/app')->assertOk()->getContent();
-    expect($html)->toContain('a[href^="#el-run="]')->toContain('window.elToggleSidebar = () =>')
-        ->toContain('if (window.elToggleSidebar()) e.preventDefault();')
+    expect($html)->toContain('.fi-global-search-ctn a[href^="#el-run="]')->toContain('window.elToggleSidebar = () =>')
         ->toContain("new CustomEvent('theme-changed'")->toContain("new CustomEvent('el-help')")->toContain('form.requestSubmit()');
+});
+
+it('leaves the classic console as it was: no page commands, and no script for them', function () {
+    app(InterfaceFlags::class)->set('ui_v2.shell', false, 0, [], [], 'off');
+    app(InterfaceFlags::class)->forget();
+    test()->actingAs(Fx::user(), 'web');
+
+    expect(CommandPalette::pageCommands())->toBe([])
+        ->and(paletteCmdRows('dark', 'Commands'))->not->toContain(['Dark · Appearance', '#el-run=theme-dark'])
+        ->and((string) test()->get('/app')->assertOk()->getContent())->not->toContain('#el-run=')->not->toContain('elToggleSidebar');
 });

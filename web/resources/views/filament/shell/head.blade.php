@@ -110,30 +110,27 @@
         },
     }));
 
-    // [ and the palette's "Hide or show the sidebar": true when there was one to fold.
-    window.elToggleSidebar = () => {
-@if (\App\Filament\Support\ConsoleV2::frame())
-        // With the three levels [ is ⌘\'s twin: the place's panel, as that place remembers it (elV2Frame).
-        const frame = document.querySelector('.v2-frame-inner');
-        const data = frame && window.Alpine ? window.Alpine.$data(frame) : null;
-        if (data && typeof data.togglePanel === 'function') {
-            data.togglePanel();
-            return true;
-        }
-@endif
-        const store = window.Alpine && window.Alpine.store('sidebar');
-        if (! store || store.isMobile) return false;
-        if (store.isOpen) store.close(); else store.open();
-        return true;
-    };
-
     if (! window.elShellKeys) {
         window.elShellKeys = true;
         document.addEventListener('keydown', (e) => {
             if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || window.elTyping(e.target)) return;
             if (document.querySelector('.fi-modal-open[aria-modal="true"]')) return;
             if (e.key === '[') {
-                if (window.elToggleSidebar()) e.preventDefault();
+@if (\App\Filament\Support\ConsoleV2::frame())
+                // With the three levels [ is ⌘\'s twin: the place's panel, as that place remembers it (elV2Frame).
+                const frame = document.querySelector('.v2-frame-inner');
+                const data = frame && window.Alpine ? window.Alpine.$data(frame) : null;
+                if (data && typeof data.togglePanel === 'function') {
+                    e.preventDefault();
+                    data.togglePanel();
+                    return;
+                }
+@endif
+                const store = window.Alpine && window.Alpine.store('sidebar');
+                if (store && ! store.isMobile) {
+                    e.preventDefault();
+                    if (store.isOpen) store.close(); else store.open();
+                }
             } else if (e.key === '?') {
                 e.preventDefault();
                 window.dispatchEvent(new CustomEvent('el-help'));
@@ -147,10 +144,27 @@
             }
         });
 
-        // The palette's commands that run on the page (CommandPalette::pageCommands, PARITY 98): a `#el-run=` link, by
-        // click or Enter. The palette closes first, then the command runs where the person is.
+@if (\App\Filament\Support\ConsoleV2::shell())
+        // [ for the palette's "Hide or show the sidebar" (the new shell only): true when there was one to fold.
+        window.elToggleSidebar = () => {
+@if (\App\Filament\Support\ConsoleV2::frame())
+            const frame = document.querySelector('.v2-frame-inner');
+            const data = frame && window.Alpine ? window.Alpine.$data(frame) : null;
+            if (data && typeof data.togglePanel === 'function') {
+                data.togglePanel();
+                return true;
+            }
+@endif
+            const store = window.Alpine && window.Alpine.store('sidebar');
+            if (! store || store.isMobile) return false;
+            if (store.isOpen) store.close(); else store.open();
+            return true;
+        };
+
+        // The palette's commands that run on the page (CommandPalette::pageCommands, PARITY 98): a `#el-run=` link in
+        // the palette, by click or Enter. The palette closes first, then the command runs where the person is.
         document.addEventListener('click', (e) => {
-            const link = e.target instanceof Element ? e.target.closest('a[href^="#el-run="]') : null;
+            const link = e.target instanceof Element ? e.target.closest('.fi-global-search-ctn a[href^="#el-run="]') : null;
             if (! link) return;
             e.preventDefault();
             const run = link.getAttribute('href').slice('#el-run='.length);
@@ -170,6 +184,7 @@
             }
         }, true);
 
+@endif
         // The Library's keys (P4.4): J and K move through the list, Enter opens (the drawer on a wide screen), X selects,
         // Esc closes the drawer or clears the selection. With the drawer open, J and K show the next one in it.
         const library = () => {
