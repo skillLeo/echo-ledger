@@ -14,6 +14,7 @@ use App\Services\CredentialVault;
 use App\Services\Usage\AiPause;
 use App\Services\Views\TranscriptViews;
 use App\Stt\ScriptCheck;
+use App\Support\WebAddresses;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -34,11 +35,6 @@ final class AutoTitles
 
     /** Words the first-words title takes at most. */
     private const FIRST_WORDS = 8;
-
-    /** Common endings of web addresses that mail apps link without a scheme ("pay.com", "shop.pk"). */
-    private const LINKED_ENDINGS = ['com', 'net', 'org', 'info', 'biz', 'io', 'co', 'ai', 'app', 'dev', 'me', 'xyz', 'site',
-        'online', 'shop', 'store', 'link', 'click', 'top', 'live', 'pro', 'page', 'pk', 'uk', 'us', 'in', 'ae', 'sa', 'de',
-        'ru', 'cn', 'tk', 'ly', 'to', 'gg', 'cc', 'tv', 'ws', 'vip', 'club', 'email', 'support', 'help', 'win', 'work'];
 
     public function __construct(private readonly TitleWriter $writer, private readonly CredentialVault $vault) {}
 
@@ -243,25 +239,15 @@ final class AutoTitles
     }
 
     /**
-     * [$words] without the ones a mail app may turn into a link: a web address (with a scheme, www. or a path), an
-     * email address, or a name ending in a common domain ("pay.com"). "Node.js", "v1.2" and "3.5" stay.
+     * [$words] without the ones a mail app may turn into a link (WebAddresses): a web, email or IP address, or a name
+     * ending in a domain ("pay.com"). "Node.js", "v1.2" and "3.5" stay.
      *
      * @param  list<string>  $words
      * @return list<string>
      */
     private static function withoutAddresses(array $words): array
     {
-        return array_values(array_filter($words, function (string $word): bool {
-            $word = trim($word, " \t\"'“”‘’«»()[]{}<>,،.۔;:!?؟");
-            if (preg_match('#^[a-z][a-z0-9+.-]*://|^www\.|^[^@\s]+@[^@\s]+\.\p{L}{2,}$#iu', $word) === 1) {
-                return false;
-            }
-            if (preg_match('#^(?:[\p{L}\p{N}-]+\.)+(\p{L}{2,24})([/?\#:]\S*)?$#u', $word, $m) !== 1) {
-                return true;
-            }
-
-            return ($m[2] ?? '') === '' && ! in_array(mb_strtolower($m[1]), self::LINKED_ENDINGS, true);
-        }));
+        return array_values(array_filter($words, fn (string $word): bool => ! WebAddresses::in($word)));
     }
 
     private static function fit(string $title): string
