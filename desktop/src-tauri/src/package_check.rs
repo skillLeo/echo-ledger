@@ -1,5 +1,5 @@
-//! The package check (Windows, the Microsoft Store's MSIX): `EchoLedger.exe --smoke-test --package-check=<file>`, run by
-//! CI through the package's execution alias, so it runs as the packaged app (desktop/scripts/msix-check.ps1). It starts
+//! The package check (Windows, the Microsoft Store's MSIX): `EchoLedger.exe --smoke-test --package-check` with
+//! [`OUT_ENV`] naming the results file, run by CI through the package's execution alias, so it runs as the packaged app (desktop/scripts/msix-check.ps1). It starts
 //! as the smoke test does (a temporary folder, no account, no network) and checks, inside the package, what a package
 //! changes:
 //! - the package identity;
@@ -13,6 +13,9 @@
 //!
 //! It writes every result to the file, as JSON, and exits 0 when all passed, [`EXIT_FAILED`] when any did not. The
 //! script decides which may fail where (no sound card: the sound rows). Nothing of it runs outside this mode.
+//!
+//! The file comes only from the environment, never from the command line: a link or a file opened with EchoLedger
+//! reaches its arguments, never its environment. It must be a full path that does not exist yet: nothing is overwritten.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +25,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-pub const ARG: &str = "--package-check=";
+pub const ARG: &str = "--package-check";
+/// The results file: a full path, made new by the check.
+pub const OUT_ENV: &str = "ECHOLEDGER_PACKAGE_CHECK_OUT";
 /// The process whose sound is "one app's" (the script's tone player).
 pub const TONE_PID_ENV: &str = "ECHOLEDGER_PACKAGE_CHECK_TONE_PID";
 /// Some check did not pass (not 2–11: the smoke test's and the Share Check's).
@@ -36,9 +41,17 @@ pub const HEARD: f32 = 0.01;
 /// The test key: held by no shortcut of EchoLedger's (shortcuts.rs) and pressed only by this check.
 pub const TEST_KEY: &str = "Ctrl+Alt+Shift+F9";
 
-/// The file the results go to, when this mode is asked for.
-pub fn requested(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
-    args.into_iter().find_map(|a| a.strip_prefix(ARG).filter(|p| !p.trim().is_empty()).map(PathBuf::from))
+/// The file the results go to, when this mode is asked for (pure): [`ARG`] on the command line and a full path in
+/// [`OUT_ENV`], both.
+pub fn requested(args: impl IntoIterator<Item = String>, out: Option<String>) -> Option<PathBuf> {
+    let out = PathBuf::from(out?.trim());
+    (out.is_absolute() && args.into_iter().any(|a| a == ARG)).then_some(out)
+}
+
+/// Writes the results to a file that does not exist yet (an existing one is an error, never overwritten).
+fn write_new(out: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::OpenOptions::new().write(true).create_new(true).open(out)?.write_all(bytes)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -96,7 +109,7 @@ pub fn drive(app: AppHandle, out: PathBuf) {
             say(&format!("{} {}: {}", if c.pass { "PASS" } else { "FAIL" }, c.name, c.detail));
         }
         let report = serde_json::json!({ "packaged": crate::package::packaged(), "checks": checks });
-        if let Err(e) = std::fs::write(&out, serde_json::to_vec_pretty(&report).unwrap_or_default()) {
+        if let Err(e) = write_new(&out, &serde_json::to_vec_pretty(&report).unwrap_or_default()) {
             say(&format!("failed: the results were not written to {}: {e}", out.display()));
             crate::smoke::end(EXIT_FAILED);
         }
@@ -226,11 +239,30 @@ mod tests {
     }
 
     #[test]
-    fn the_check_runs_only_when_asked_with_a_file() {
-        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test", r"--package-check=C:\t\out.json"])), Some(PathBuf::from(r"C:\t\out.json")));
-        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test"])), None);
-        assert_eq!(requested(args(&["EchoLedger.exe", "--package-check="])), None, "no file, no check");
-        assert_eq!(requested(args(&["EchoLedger.exe", "--autostart"])), None);
+    fn the_check_runs_only_when_asked_with_a_file_from_the_environment_never_the_command_line() {
+        let full = std::env::temp_dir().join("package-check.json");
+        let env = || Some(full.display().to_string());
+        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test", "--package-check"]), env()), Some(full.clone()));
+        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test"]), env()), None, "not asked for");
+        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test", "--package-check"]), None), None, "no file, no check");
+        assert_eq!(requested(args(&["EchoLedger.exe", "--package-check"]), Some(" ".into())), None);
+        assert_eq!(requested(args(&["EchoLedger.exe", "--package-check"]), Some("out.json".into())), None, "a full path only");
+        // A file named on the command line (as a link could) is never taken.
+        let named = format!("--package-check={}", full.display());
+        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test", &named]), None), None);
+        assert_eq!(requested(args(&["EchoLedger.exe", "echoledger://x", "--package-check"]), None), None);
+    }
+
+    #[test]
+    fn the_results_never_overwrite_a_file() {
+        let dir = std::env::temp_dir().join(format!("el-package-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("results.json");
+        write_new(&out, b"first").unwrap();
+        assert!(write_new(&out, b"second").is_err());
+        assert_eq!(std::fs::read(&out).unwrap(), b"first");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -253,6 +285,7 @@ mod tests {
         // Only the smoke test's start reaches it, beside the Share Check.
         let lib = include_str!("lib.rs");
         let smoke = &lib[lib.find("if smoke_test {").unwrap()..];
-        assert!(smoke.find("crate::package_check::requested(std::env::args())").unwrap() < smoke.find("return Ok(());").unwrap());
+        let asked = "crate::package_check::requested(std::env::args(), std::env::var(crate::package_check::OUT_ENV).ok())";
+        assert!(smoke.find(asked).unwrap() < smoke.find("return Ok(());").unwrap());
     }
 }

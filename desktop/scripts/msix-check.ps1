@@ -84,7 +84,10 @@ if ($Sound) {
 
 # ---- The app's own check, inside the package. -----------------------------------------------------------------------
 $json = Join-Path $Report 'package-check.json'
-$process = Start-Process -FilePath $alias -ArgumentList '--smoke-test', "--package-check=$json" -PassThru -RedirectStandardOutput (Join-Path $Report 'package-check-out.txt') -RedirectStandardError (Join-Path $Report 'package-check-err.txt')
+# The results file goes in the environment (never on the command line) and must not exist yet.
+Remove-Item $json -ErrorAction SilentlyContinue
+$env:ECHOLEDGER_PACKAGE_CHECK_OUT = $json
+$process = Start-Process -FilePath $alias -ArgumentList '--smoke-test', '--package-check' -PassThru -RedirectStandardOutput (Join-Path $Report 'package-check-out.txt') -RedirectStandardError (Join-Path $Report 'package-check-err.txt')
 $null = $process.Handle
 if (-not $process.WaitForExit(180000)) { $process.Kill(); Add-Row 'package check' 'FAIL' 'still running after 180 s' }
 Get-Content (Join-Path $Report 'package-check-err.txt') -ErrorAction SilentlyContinue

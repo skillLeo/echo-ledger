@@ -595,7 +595,7 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
                 if smoke::share_check_requested(std::env::args()) {
                     smoke::drive_share_check(handle);
-                } else if let Some(out) = crate::package_check::requested(std::env::args()) {
+                } else if let Some(out) = crate::package_check::requested(std::env::args(), std::env::var(crate::package_check::OUT_ENV).ok()) {
                     // The Microsoft Store's package, checked from inside (CI's MSIX job: package_check.rs).
                     package_check::drive(handle, out);
                 } else {
