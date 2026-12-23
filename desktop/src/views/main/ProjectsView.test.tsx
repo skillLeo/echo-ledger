@@ -423,10 +423,10 @@ describe("Notes", () => {
     try {
       respond("client_screens", null);
       await renderProjects({ aiNotesInPlan: false });
-      expect(screen.getAllByRole("tab").map((t) => tabName(t))).toEqual(["Recordings", "Files", "Notes", "ScreensPro", "AI notesUltra"]);
+      expect(screen.getAllByRole("tab").map((t) => tabName(t))).toEqual(["Recordings", "Files", "Notes", "ScreensPro", "AI notesBusiness"]);
       const ai = screen.getByTestId("locked-tab-ai_notes");
-      expect(ai).toHaveAccessibleName("AI notes, AI notes is in the Ultra plan");
-      expect(ai).toHaveTextContent("AI notesUltra");
+      expect(ai).toHaveAccessibleName("AI notes, AI notes is in the Business plan");
+      expect(ai).toHaveTextContent("AI notesBusiness");
       expect(ai).toHaveAttribute("aria-selected", "false");
       const screens = screen.getByTestId("locked-tab-screens");
       expect(screens).toHaveTextContent("ScreensPro");
@@ -439,7 +439,7 @@ describe("Notes", () => {
       tab("Notes");
       const ask = screen.getByRole("region", { name: "Ask" });
       expect(ask).toHaveTextContent("Ask: answers about this project, from its recordings and files");
-      fireEvent.click(within(ask).getByRole("button", { name: "AI notes, in Ultra" }));
+      fireEvent.click(within(ask).getByRole("button", { name: "AI notes, in Business" }));
       expect(sheet.result.current?.feature).toBe("ai_notes");
       expect(screen.queryByRole("textbox", { name: "Question" })).not.toBeInTheDocument();
       expect(callsOf("client_ask")).toEqual([]);
@@ -452,8 +452,20 @@ describe("Notes", () => {
     }
   });
 
+  it("names a locked tab's plan by its key when the answer does not offer it, never as an empty name", async () => {
+    resetEntitlementsForTests({ ...sampleEntitlements("free"), plans: [] });
+    try {
+      respond("client_screens", null);
+      await renderProjects({ aiNotesInPlan: false });
+      expect(screen.getByTestId("locked-tab-ai_notes")).toHaveAccessibleName("AI notes, AI notes is in the Business plan");
+      expect(screen.getByTestId("locked-tab-screens")).toHaveAccessibleName("Screens, Screen moments is in the Pro plan");
+    } finally {
+      act(() => resetEntitlementsForTests());
+    }
+  });
+
   it("keeps the tabs as they were when the plan has the features or the server sends no entitlements", async () => {
-    resetEntitlementsForTests(sampleEntitlements("ultra"));
+    resetEntitlementsForTests(sampleEntitlements("business"));
     try {
       await renderProjects();
       expect(screen.queryByTestId("locked-tab-ai_notes")).not.toBeInTheDocument();

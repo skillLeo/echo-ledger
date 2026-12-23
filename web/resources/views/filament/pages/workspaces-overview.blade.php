@@ -3,7 +3,7 @@
     <div style="overflow-x:auto">
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
             <thead>
-                <tr style="text-align:left;opacity:.7">
+                <tr style="text-align:left">
                     <th style="padding:.5rem .75rem">{{ __('Workspace') }}</th><th style="padding:.5rem .75rem">{{ __('Plan') }}</th>
                     <th style="padding:.5rem .75rem;text-align:right">{{ __('Members') }}</th><th style="padding:.5rem .75rem;text-align:right">{{ __('Devices') }}</th>
                     <th style="padding:.5rem .75rem;text-align:right">{{ __('Minutes this month') }}</th>

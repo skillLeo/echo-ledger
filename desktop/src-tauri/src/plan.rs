@@ -235,7 +235,7 @@ mod tests {
 
     fn plans() -> Vec<crate::net::models::OfferedPlan> {
         let plan = |key: &str, name: &str| crate::net::models::OfferedPlan { key: key.into(), name: name.into(), ..Default::default() };
-        vec![plan("free", "Free"), plan("pro", "Pro"), plan("business", "Ultra"), plan("unnamed", "  ")]
+        vec![plan("free", "Free"), plan("pro", "Pro"), plan("business", "Business"), plan("unnamed", "  ")]
     }
 
     #[test]
@@ -245,10 +245,10 @@ mod tests {
         // A plan with no live modes (Practice only): the cheapest plan with Live Assist, by its display name.
         let pro = offered_name(&plans, Some("pro"));
         assert_eq!(assist_refusal_in(&english, Some("live_assist"), pro), crate::words::old_name_now("Live Assist is in the Pro plan. Open Settings → Account → Plan & usage to ask for it."));
-        // Deep or Max on Pro: the plan's display name, never the key ("business" is sold as Ultra).
-        let ultra = offered_name(&plans, Some("business"));
-        assert_eq!(ultra, Some("Ultra"));
-        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), ultra), crate::words::old_name_now("This Live Assist mode is in the Ultra plan. Open Settings → Account → Plan & usage to ask for it."));
+        // Deep or Max on Pro: the plan's display name as the server writes it ("Business"), never the key ("business").
+        let business = offered_name(&plans, Some("business"));
+        assert_eq!(business, Some("Business"));
+        assert_eq!(assist_refusal_in(&english, Some("assist_mode"), business), crate::words::old_name_now("This Live Assist mode is in the Business plan. Open Settings → Account → Plan & usage to ask for it."));
         // Not on offer, or no name: the sentence that names no plan.
         assert_eq!(offered_name(&plans, Some("team")), None);
         assert_eq!(offered_name(&plans, Some("unnamed")), None);

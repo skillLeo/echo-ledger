@@ -108,8 +108,12 @@ class Login extends BaseLogin
         if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
             throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
         }
+        // A password signs in only to the account whose stored address is the one typed (User::byEmail).
+        if (User::lookAlikeTaken($email)) {
+            $this->throwFailureValidationException();
+        }
         // The count is the account's: its stored address.
-        $account = User::query()->where('email', $email)->first(['id', 'email']);
+        $account = User::byEmail($email);
         $key = $account instanceof User ? $account->email : $email;
         $guard = app(SignInGuard::class);
         $locked = $guard->lockedFor($key);
@@ -219,7 +223,8 @@ class Login extends BaseLogin
         $codes = app(EmailCodes::class);
         try {
             $row = $codes->check($this->confirmedEmail, (string) ($this->data['code'] ?? ''));
-            $user = User::query()->where('email', $this->confirmedEmail)->first();
+            // Only the account whose stored address is the one the code went to (User::byEmail).
+            $user = User::byEmail($this->confirmedEmail);
             if (! $user instanceof User) {
                 $codes->assertMaySignUp($this->confirmedEmail);
                 $this->signUpToken = $codes->signUpToken($row);
@@ -260,7 +265,8 @@ class Login extends BaseLogin
 
             throw ValidationException::withMessages(['data.code' => self::codeError($e)]);
         }
-        $user = User::query()->where('email', $this->confirmedEmail)->firstOrFail();
+        $user = User::byEmail($this->confirmedEmail);
+        abort_unless($user instanceof User, 404);
         if (! app(TwoFactorCodes::class)->verify($user, trim((string) ($this->data['otp'] ?? '')))) {
             $guard->fail($this->confirmedEmail, $user->id);
 

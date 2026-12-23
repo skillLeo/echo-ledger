@@ -25,6 +25,7 @@ import com.echoledger.mobile.ui.applySecureScreen
 import com.echoledger.mobile.ui.lockAvailability
 import com.echoledger.mobile.ui.promptUnlock
 import com.echoledger.mobile.ui.reconnectUnlockPrompt
+import com.echoledger.mobile.ui.refuseObscuredTouches
 import com.echoledger.mobile.ui.v2.assistant.ApiGetReady
 import com.echoledger.mobile.ui.v2.assistant.AssistantWords
 import com.echoledger.mobile.ui.v2.assistant.Attachment
@@ -59,6 +60,7 @@ class ShareIntoPrepActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.refuseObscuredTouches()
         val words = AppWords.resources(this)
         val app = application as EchoLedgerApp
         lifecycleScope.launch {

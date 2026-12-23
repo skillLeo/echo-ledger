@@ -90,7 +90,7 @@ class Staff extends Page implements HasTable
                         Select::make('staff_role_id')->label('Role')->required()->options(fn (): array => StaffRole::query()->orderBy('id')->pluck('name', 'id')->all()),
                     ])
                     ->action(function (array $data): void {
-                        $user = User::query()->where('email', mb_strtolower(trim((string) $data['email'])))->first();
+                        $user = User::byEmail((string) $data['email']);
                         $role = StaffRole::query()->find((int) $data['staff_role_id']);
                         if (! $user instanceof User || ! $role instanceof StaffRole) {
                             Notification::make()->title('No account has that email')->danger()->send();

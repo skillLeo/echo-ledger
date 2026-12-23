@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptStatus;
+use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Support\SettingsContext;
 use App\Models\CaptureSession;
@@ -106,6 +108,20 @@ it('words the Download window in Urdu', function () {
         ->toContain('PDF (پرنٹ) ایک صفحہ کھولتا ہے جسے براؤزر کے پرنٹ ڈائیلاگ سے PDF کے طور پر محفوظ کیا جا سکتا ہے۔')
         ->toContain('ٹرانسکرپٹ اور اس کی اسکرینز، ہر ایک اپنے لمحے پر، “[Screen 7 at 14:32]” کے لیبل')
         ->not->toContain('Meeting pack (print)')->not->toContain('The print page opens in a new tab');
+});
+
+it('says why a transcript failed, the player and its language in Urdu', function () {
+    // An engine failure (any code it doesn't know reads as one) on a recording whose audio is kept.
+    $this->call->finalTranscript()->firstOrFail()->forceFill(['status' => TranscriptStatus::Failed, 'error_code' => 'provider_error'])->save();
+    $why = 'اس بار اسپیچ انجن اس کی ٹرانسکرپشن نہیں کر سکے۔ آپ کی آڈیو محفوظ ہے: دوبارہ کوشش کریں۔';
+    recordingUrduAs($this, 'ur');
+    foreach (['/app/sessions/'.$this->call->id, '/app/sessions?selected='.$this->call->id] as $url) {
+        expect(recordingUrduHtml($this, $url))->toContain($why)->not->toContain('The speech engines could not transcribe it');
+    }
+
+    $this->call->finalTranscript()->firstOrFail()->forceFill(['status' => TranscriptStatus::Completed, 'error_code' => null])->save();
+    expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))->toContain('class="el-dock" role="group" aria-label="پلیئر"')
+        ->and(TranscriptPlayerEntry::payload($this->call->fresh())['language'])->toBe('انگریزی');
 });
 
 it('keeps the English words exactly as they were', function () {

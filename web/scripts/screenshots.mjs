@@ -505,11 +505,15 @@ const pages = {
     'settings-storage': { path: '/app/settings/storage' },
     'settings-shortcuts': { path: '/app/settings/shortcuts' },
     'settings-profile': { path: '/app/settings/profile' },
+    // The new frame's Account & plan: Profile, Plan & billing (the month's use, once), Sign-in & security on one page.
+    'settings-account': { path: '/app/settings/profile' },
     'settings-security': { path: '/app/settings/security' },
     'settings-activity': { path: '/app/settings/security/activity' },
     'settings-devices': { path: '/app/settings/devices' },
     'settings-privacy': { path: '/app/settings/privacy' },
     'settings-help': { path: '/app/settings/help' },
+    // Settings › Live & overlays: Call Assistant's settings, its page in the frame.
+    'settings-live': { path: '/app/live-assist/settings' },
     'settings-search': { path: '/app/settings', type: { selector: '[data-settings-search]', text: 'dark' } },
     'settings-search-payment': { path: '/app/settings', type: { selector: '[data-settings-search]', text: 'payment' } },
     'settings-search-empty': { path: '/app/settings', type: { selector: '[data-settings-search]', text: 'xyzzy' } },

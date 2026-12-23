@@ -32,7 +32,7 @@ final class InvitationController extends Controller
         }
         $user = Auth::guard('web')->user();
         if (! $user instanceof User) {
-            if (User::query()->where('email', $invitation->email)->exists()) {
+            if (User::byEmail($invitation->email) instanceof User) {
                 return redirect()->guest(Filament::getPanel('app')->getLoginUrl() ?? '/app/login');
             }
 

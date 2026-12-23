@@ -17,13 +17,16 @@ import { spokenParts } from "./NavRail";
 
 /**
  * `mark`: the words of a dot at its end (Setup & health's "needs setup", DES-07), said with its name. `sub`: a line under
- * the name (Storage's use), tinted by its tone (the icon stays as it is), read as the row's description.
+ * the name (Storage's use), tinted by its tone (the icon stays as it is), read as the row's description. The line on
+ * screen is drawn by the stylesheet from a copy readers skip, and the words they hear are out of sight: the row's own
+ * on-screen words stay just its name, so its name says all it shows (WCAG 2.5.3, label in name).
  */
 function Row({ icon, label, current, onClick, end, strong, mark, sub }: {
   icon?: IconType; label: string; current?: boolean; onClick: () => void; end?: ReactNode; strong?: boolean; mark?: string; sub?: StorageSummary | null;
 }) {
   const subId = useId();
   const name = <span className="el-nav-item__label" dir="auto">{label}</span>;
+  const tone = sub?.tone ? ` el-storage-value--${sub.tone}` : "";
   return (
     <li>
       <button type="button" className={`el-nav-item el-nav-item--row${sub ? " el-nav-item--two-lines" : ""}`} aria-current={current ? "page" : undefined}
@@ -32,7 +35,8 @@ function Row({ icon, label, current, onClick, end, strong, mark, sub }: {
         {sub ? (
           <span className="el-nav-item__text">
             {name}
-            <span id={subId} className={`el-nav-item__sub el-caption${sub.tone ? ` el-storage-value--${sub.tone}` : ""}`} dir={lineDir(sub.text)}>{sub.text}</span>
+            <span id={subId} className={`el-nav-item__sub el-caption el-visually-hidden${tone}`} dir={lineDir(sub.text)}>{sub.text}</span>
+            <span className={`el-nav-item__line el-caption${tone}`} data-line={sub.text} dir={lineDir(sub.text)} aria-hidden="true" />
           </span>
         ) : name}
         {end !== undefined && end !== null && <>{" "}<span className={`el-nav-item__count el-caption el-num${strong ? " el-nav-item__count--strong" : " el-nav-item__count--quiet"}`}>{end}</span></>}

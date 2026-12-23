@@ -85,6 +85,7 @@ final class AuditLog
         'light_line_changed' => 'Light line changed',
         'assist_view_as_changed' => 'Call Assistant View as changed',
         'test_email_sent' => 'Test email sent',
+        'mail_server_changed' => 'Mail server changed',
         // Since v1.6: plans and a person's own features and limits.
         'entitlements_changed' => 'Features and limits changed for a person',
         'transcription_key_set' => 'Own transcription key saved',

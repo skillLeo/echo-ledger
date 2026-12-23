@@ -19,11 +19,11 @@ function plan(key: string, name: string, change: OfferedPlan["change"], price_pk
   return { key, name, badge: null, color: null, price: null, price_pkr, description: null, features: [], limits: {}, change };
 }
 
-/** Business, with Free and Pro below it and Ultra above. */
+/** Business, with Free and Pro below it and Enterprise (a made-up plan) above. */
 function onBusiness(overrides: Partial<Entitlements> = {}): Entitlements {
   return makeEntitlements({
     plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null },
-    plans: [plan("free", "Free", "lower", 0), plan("pro", "Pro", "lower", 2999), plan("business", "Business", "current", 12499), plan("ultra", "Ultra", "higher", 24999)],
+    plans: [plan("free", "Free", "lower", 0), plan("pro", "Pro", "lower", 2999), plan("business", "Business", "current", 12499), plan("enterprise", "Enterprise", "higher", 24999)],
     ...overrides,
   });
 }
@@ -48,7 +48,7 @@ function lowerPreview(overrides: Partial<PlanChangePreview> = {}): PlanChangePre
 describe("the plans each group lists", () => {
   it("takes the server's change: higher above, lower below, nearest first", () => {
     const e = onBusiness();
-    expect(plansAbove(e).map((p) => p.key)).toEqual(["ultra"]);
+    expect(plansAbove(e).map((p) => p.key)).toEqual(["enterprise"]);
     expect(plansBelow(e).map((p) => p.key)).toEqual(["pro", "free"]);
   });
 
@@ -122,7 +122,7 @@ describe("what a lower plan changes", () => {
   });
 
   it("a higher plan says only a shorter keeping", () => {
-    const rows = changeRows(lowerPreview({ change: "higher", plan: plan("ultra", "Ultra", "higher") }), onBusiness());
+    const rows = changeRows(lowerPreview({ change: "higher", plan: plan("enterprise", "Enterprise", "higher") }), onBusiness());
     expect(rows.map((r) => r.id)).toEqual(["keep"]);
   });
 

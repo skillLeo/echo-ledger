@@ -415,16 +415,16 @@ const SCREENS = [
   // upgrade flow with the bank details and the receipts. `screen` carries the plan (`&plan=`) and a request's stage.
   ["settings-overview-free", "settings&plan=free", settingsReady],
   ["settings-overview-pro", "settings&plan=pro", settingsReady],
-  ["settings-overview-ultra", "settings&plan=ultra", settingsReady],
+  ["settings-overview-ultra", "settings&plan=business", settingsReady],
   ["settings-overview-pro-pending", "settings&plan=pro&request=awaiting_payment", settingsReady],
   ["settings-overview-deleting", "settings&plan=free&deleting=1", settingsReady],
   ["settings-narrow", "settings&plan=free", settingsReady, { width: 860, height: 560 }],
   // The Settings list at the owner's 1000 pt window, the search focused (its ring and the switches whole), a plan with no
   // monthly limit (no empty bar), and the same at 200 % text (the page zoomed twice: half the room in points).
-  ["settings-1000", "settings&plan=ultra&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1000, height: 700 }],
-  ["settings-1100", "settings&plan=ultra&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1100, height: 740 }],
-  ["settings-text200", "settings&plan=ultra&unlimited=1", settingsReady, { width: 1100, height: 740, scale: 2 }],
-  ["settings-narrow-text200", "settings&plan=ultra&unlimited=1", settingsReady, { width: 860, height: 560, scale: 2 }],
+  ["settings-1000", "settings&plan=business&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1000, height: 700 }],
+  ["settings-1100", "settings&plan=business&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1100, height: 740 }],
+  ["settings-text200", "settings&plan=business&unlimited=1", settingsReady, { width: 1100, height: 740, scale: 2 }],
+  ["settings-narrow-text200", "settings&plan=business&unlimited=1", settingsReady, { width: 860, height: 560, scale: 2 }],
   ["settings-search-recovered", "settings&plan=free", async (page) => {
     await settingsReady(page);
     await page.getByRole("textbox", { name: "Search settings" }).fill("recovered recording");
@@ -450,7 +450,7 @@ const SCREENS = [
   // Settings' list and search, the sidebar's Search button and a banner with Learn more open, at the
   // smallest window and at 200 % text.
   ...[["", { width: 860, height: 560 }], ["-text200", { width: 1100, height: 740, scale: 2 }], ["-narrow-text200", { width: 860, height: 560, scale: 2 }]].flatMap(([size, viewport]) => [
-    [`review-settings-list${size || "-narrow"}`, "settings&plan=ultra&unlimited=1", settingsReady, viewport],
+    [`review-settings-list${size || "-narrow"}`, "settings&plan=business&unlimited=1", settingsReady, viewport],
     [`review-settings-search${size || "-narrow"}`, "settings&plan=free", async (page) => {
       await settingsReady(page);
       await page.getByRole("textbox", { name: "Search settings" }).fill("lock");
@@ -482,7 +482,7 @@ const SCREENS = [
     await page.locator("[data-testid=all-features]").scrollIntoViewIfNeeded();
   }],
   ["plan-pro-near", "settings&plan=pro&near=1", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
-  ["plan-ultra", "settings&plan=ultra", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
+  ["plan-ultra", "settings&plan=business", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
   ["plan-request-awaiting", "settings&plan=free&request=awaiting_payment", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
   ["plan-request-needs-receipt", "settings&plan=free&request=needs_receipt", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
   ["plan-request-declined", "settings&plan=free&request=declined", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],

@@ -59,7 +59,7 @@
                 <p style="opacity:.6">No usage in this period.</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                    <thead><tr style="text-align:left;opacity:.7"><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Workspaces</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Cost</th></tr></thead>
+                    <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Workspaces</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Cost</th></tr></thead>
                     <tbody>
                         @foreach ($plans as $plan)
                             <tr><td style="{{ $cell }}">{{ $plan['plan'] }}</td><td style="{{ $num }}">{{ $plan['workspaces'] }}</td><td style="{{ $num }}">{{ number_format($plan['minutes'], 1) }}</td><td style="{{ $num }}">${{ number_format($plan['cost_usd'], 2) }}</td></tr>
@@ -96,7 +96,7 @@
         @else
             <div style="overflow-x:auto">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                    <thead><tr style="text-align:left;opacity:.7"><th style="padding:.5rem .75rem">Provider</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens read</th><th style="{{ $head }}">Tokens written</th><th style="{{ $head }}">Cost</th></tr></thead>
+                    <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Provider</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens read</th><th style="{{ $head }}">Tokens written</th><th style="{{ $head }}">Cost</th></tr></thead>
                     <tbody>
                         @foreach ($report['providers'] as $provider)
                             <tr style="font-weight:600">
@@ -128,7 +128,7 @@
         @else
             <div style="overflow-x:auto">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                    <thead><tr style="text-align:left;opacity:.7"><th style="padding:.5rem .75rem">Workspace</th><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens</th><th style="{{ $head }}">Cost</th><th style="{{ $head }}">Plan minutes</th><th style="{{ $head }}">Plan storage</th><th style="{{ $head }}">AI credits</th></tr></thead>
+                    <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Workspace</th><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens</th><th style="{{ $head }}">Cost</th><th style="{{ $head }}">Plan minutes</th><th style="{{ $head }}">Plan storage</th><th style="{{ $head }}">AI credits</th></tr></thead>
                     <tbody>
                         @foreach ($report['workspaces'] as $workspace)
                             <tr>

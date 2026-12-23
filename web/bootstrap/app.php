@@ -2,6 +2,7 @@
 
 use App\Exceptions\ApiExceptionRenderer;
 use App\Http\Controllers\HealthzController;
+use App\Http\Middleware\CloudflareClientAddress;
 use App\Http\Middleware\SecurityHeaders;
 use App\Services\Health\ErrorAlerts;
 use App\Support\SitePricing;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
 use League\OAuth2\Server\Exception\OAuthServerException;
+use Sentry\Laravel\Integration;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -34,6 +36,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // link this server emails (the web server's half is in docs/DEPLOY_VPS.md). These are regular expressions, hence
         // the anchors. Laravel skips this in local and in tests; Security/ReleaseReviewTest.php runs it as production does.
         $middleware->trustHosts(fn (): array => ['^'.preg_quote((string) parse_url((string) config('app.url'), PHP_URL_HOST)).'$'], subdomains: false);
+        // The visitor's address and https only from the proxies in config/trustedproxy.php (none unless TRUSTED_PROXIES is
+        // set, Cloudflare's ranges with TRUSTED_PROXIES=cloudflare). Never a forwarded host, port or prefix.
+        $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
+        // Before that: from Cloudflare, X-Forwarded-For becomes Cloudflare's own CF-Connecting-IP alone.
+        $middleware->prepend(CloudflareClientAddress::class);
         // API clients and the connector's /mcp get 401 JSON; browsers go to the Filament login.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*', 'mcp') ? null : route('filament.app.auth.login'));
         // nosniff, Referrer-Policy, framing, HSTS and the console CSP on every answer.
@@ -53,6 +60,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->report(function (Throwable $e): void {
             ErrorAlerts::exception($e);
         });
+        // Errors to Sentry when SENTRY_LARAVEL_DSN is set, cleaned first (config/sentry.php); nothing is sent without it.
+        Integration::handles($exceptions);
         // Never put secrets or audio into logs/flash data.
         $exceptions->dontFlash(['current_password', 'password', 'password_confirmation', 'pairing_code', 'token']);
     })->create();

@@ -4,20 +4,26 @@ declare(strict_types=1);
 
 namespace App\Services\Workspaces;
 
+use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\Recording;
+use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
+use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Models\WorkspaceInvitation;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
+use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
 use Illuminate\Support\Facades\DB;
 
@@ -110,11 +116,67 @@ final class PlanLimits
         return (float) app(ClientWorkspace::class)->budget($workspaceId)['spent_usd'];
     }
 
+    /**
+     * Whether the month's minutes are used; since launch (2.3) the minutes of the transcripts on their way count too
+     * (minutesInFlight), so many uploads or streams started near the limit cannot all pass.
+     */
     public function minutesReached(int $workspaceId, ?int $userId = null): bool
     {
         $limit = $this->limit($workspaceId, 'monthly_minutes', $userId);
 
-        return $limit !== null && $this->minutesUsed($workspaceId) >= $limit;
+        return $limit !== null && $this->minutesUsed($workspaceId) + $this->minutesInFlight($workspaceId) >= $limit;
+    }
+
+    /**
+     * The month's minutes left (since launch, 2.3): the limit less the minutes used and those on their way, or null with
+     * no limit. With [$before], only the transcripts started before it count as on their way (minutesInFlight).
+     */
+    public function minutesLeft(int $workspaceId, ?int $userId = null, ?Transcript $before = null): ?float
+    {
+        $limit = $this->limit($workspaceId, 'monthly_minutes', $userId);
+
+        return $limit === null ? null : (float) $limit - $this->minutesUsed($workspaceId) - $this->minutesInFlight($workspaceId, null, $before);
+    }
+
+    /**
+     * The estimated plan minutes of the workspace's (or one person's) final transcripts started and not finished yet:
+     * the ledger counts a transcript only when it completes. Each counts its length rounded up to the minute, times the
+     * channels its engine bills; nothing for the person's own key or an engine on the device. Since launch (2.3) here
+     * (it was Transcribe later's), and with [$before] only those started before that transcript, never it: of two
+     * started at once the first runs, and the second counts the first.
+     */
+    public function minutesInFlight(int $workspaceId, ?int $userId = null, ?Transcript $before = null): int
+    {
+        $running = [TranscriptStatus::Pending->value, TranscriptStatus::Submitted->value, TranscriptStatus::Processing->value, TranscriptStatus::AwaitingDevice->value];
+        $minutes = 0;
+        Transcript::query()->where('kind', TranscriptKind::Final->value)->whereIn('status', $running)
+            ->whereIn('capture_session_id', CaptureSession::acrossPeople()->where('workspace_id', $workspaceId)
+                ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->select('id'))
+            ->when($before !== null, fn ($q) => $q->whereKeyNot($before->id)->where(fn ($w) => $w->where('created_at', '<', $before->created_at)
+                ->orWhere(fn ($same) => $same->where('created_at', $before->created_at)->where('id', '<', $before->id))))
+            ->with(['captureSession' => fn ($q) => $q->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class]), 'captureSession.recordings'])
+            ->limit(1000)->get()
+            ->each(function (Transcript $t) use (&$minutes): void {
+                $provider = $t->providerKey();
+                $session = $t->getRelation('captureSession');
+                if ($provider === null || ! $session instanceof CaptureSession || ! UsageLedger::isBillable($provider) || (bool) (($t->meta ?? [])['own_key'] ?? false)) {
+                    return;
+                }
+                $minutes += self::estimatedMinutes($session, $provider);
+            });
+
+        return $minutes;
+    }
+
+    /** What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one). */
+    public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
+    {
+        $primary = $session->relationLoaded('recordings')
+            ? $session->recordings->first(fn ($r) => $r->role === RecordingRole::Primary)
+            : $session->recordings()->where('role', RecordingRole::Primary->value)->first();
+        $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
+
+        return (int) ceil(max(0, $ms) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
     }
 
     /** `403 budget_exceeded`: the code devices already handle for the monthly limit, so older builds behave. */

@@ -68,7 +68,7 @@ final class EmailCodes
     public function start(string $email): array
     {
         $email = self::normalize($email);
-        $user = User::query()->where('email', $email)->first();
+        $user = User::byEmail($email);
         $google = $this->google->configured();
         if ($user instanceof User) {
             return [
@@ -88,8 +88,9 @@ final class EmailCodes
         if (! $this->signUp->allows($email)) {
             throw new ApiError(403, 'sign_up_closed', 'Sign-up is closed on this server. Ask the owner for an invitation.');
         }
-        // Since the security review of 2.0.0-l: an address reserved for an account's restore window (EmailChange).
-        if (! $this->gate->allows($email) || EmailChange::isReserved($email)) {
+        // Since the security review of 2.0.0-l: an address reserved for an account's restore window (EmailChange). And
+        // an address the database takes for an account's while it is spelled otherwise: never a second account for it.
+        if (! $this->gate->allows($email) || EmailChange::isReserved($email) || User::lookAlikeTaken($email)) {
             throw new ApiError(422, 'email_not_allowed', 'This email address cannot be used to sign up. Use your usual email address.');
         }
     }
@@ -106,7 +107,8 @@ final class EmailCodes
     public function send(string $email, ?string $turnstileToken, ?string $ip, bool $requireTurnstile = false): array
     {
         $email = self::normalize($email);
-        $exists = User::query()->where('email', $email)->exists();
+        $user = User::byEmail($email);
+        $exists = $user instanceof User;
         $human = false;
         if (! $exists) {
             $this->assertMaySignUp($email);
@@ -120,7 +122,10 @@ final class EmailCodes
             $this->assertSignUpQuota($ip);
         }
 
-        return DB::transaction(function () use ($email, $exists, $ip, $human): array {
+        // An account's code goes to its own stored address, never to the address as typed.
+        $to = $user instanceof User ? $user->email : $email;
+
+        return DB::transaction(function () use ($email, $exists, $ip, $human, $to): array {
             $last = EmailCode::query()->where('email', $email)->latest('id')->lockForUpdate()->first();
             if ($last instanceof EmailCode && $last->created_at->gt(now()->subSeconds(self::RESEND_SECONDS))) {
                 $wait = max(1, self::RESEND_SECONDS - (int) $last->created_at->diffInSeconds(now()));
@@ -150,7 +155,7 @@ final class EmailCodes
             ]);
             // Sent at once (the sync connection), not on the next queue run: a code that waits a minute (production's queue
             // runs from the scheduler) makes people tap Send again.
-            Mail::to($email)->queue((new EmailCodeMail($code, $exists ? self::SIGN_IN : self::SIGN_UP, self::CODE_MINUTES))->onConnection('sync'));
+            Mail::to($to)->queue((new EmailCodeMail($code, $exists ? self::SIGN_IN : self::SIGN_UP, self::CODE_MINUTES))->onConnection('sync'));
 
             return ['resend_after' => self::RESEND_SECONDS, 'expires_in' => self::CODE_MINUTES * 60];
         });

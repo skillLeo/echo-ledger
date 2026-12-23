@@ -183,10 +183,11 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
     <section className="el-group" data-testid="upgrade-request" data-stage={stage} id="setting-plan.request" data-setting="plan.request" tabIndex={-1}>
       <Card>
         <div className="el-plan-card" role="status">
-          {/* Named by what it shows (the title, then the stage), so the spoken name starts with the visible words. */}
+          {/* Named by what it shows (the title, then the stage), so the spoken name starts with the visible words; the two
+              apart (a space the row's flex doesn't draw), never one word run together. */}
           <button type="button" className="el-plan-card__head el-plan-card__head--link" onClick={onOpen}
             aria-label={t(":title, :status. Opens the request", { title: card.title, status: card.tag })}>
-            <span className="el-title-s">{card.title}</span>
+            <span className="el-title-s">{card.title}</span>{" "}
             <Badge tone={card.tone}>{card.tag}</Badge>
           </button>
           <div className="el-plan-card__body el-secondary">{card.body}</div>
@@ -202,9 +203,9 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
   );
 }
 
-/** Every feature: Free | Pro | Ultra, a tick where a plan has one, limits as values. */
+/** Every feature: Free | Pro | Business, a tick where a plan has one, limits as values. */
 function FeatureTable({ e }: { e: Entitlements }) {
-  // Plan names are names (LEAD 23): Free as written, in every language.
+  // Plan names are names (LEAD 23): Free as written, in every language, and marked so (translate="no").
   const freeName = planName(e.plan?.key === "free" ? e.plan : { key: "free", name: "" });
   const columns: { key: string; name: string; has: (f: string) => boolean; limits: Record<string, number | null | undefined> }[] = [
     { key: "free", name: freeName, has: (f) => e.features[f]?.cost !== "paid", limits: e.plan?.key === "free" ? Object.fromEntries(Object.entries(e.limits).map(([k, v]) => [k, v.limit])) : {} },
@@ -217,7 +218,7 @@ function FeatureTable({ e }: { e: Entitlements }) {
       <Card>
         <div className="el-table-wrap">
           <table className="el-table" aria-label={t("Every feature")} data-testid="all-features">
-            <thead><tr><th scope="col"><span className="el-visually-hidden">{t("Feature")}</span></th>{columns.map((c) => <th key={c.key} scope="col">{c.name}{c.key === e.plan?.key && <span className="el-secondary"> {t("(yours)")}</span>}</th>)}</tr></thead>
+            <thead><tr><th scope="col"><span className="el-visually-hidden">{t("Feature")}</span></th>{columns.map((c) => <th key={c.key} scope="col"><bdi translate="no">{c.name}</bdi>{c.key === e.plan?.key && <span className="el-secondary"> {t("(yours)")}</span>}</th>)}</tr></thead>
             <tbody>
               {Object.keys(e.features).map((f) => (
                 <tr key={f} data-testid={`feature-${f}`}>

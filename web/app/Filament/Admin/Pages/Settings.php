@@ -9,11 +9,16 @@ use App\Enums\SttUseCase;
 use App\Filament\Admin\SttRefusalBanner;
 use App\Filament\Pages\Security;
 use App\Filament\Resources\Devices\DeviceResource;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Mail\MailServerChangedMail;
 use App\Mail\TestMail;
+use App\Models\User;
 use App\Rules\CertificatePin;
 use App\Rules\ProviderEndpoint;
+use App\Services\Accounts\WebProof;
+use App\Services\ActivityFeed;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayToken;
@@ -24,6 +29,7 @@ use App\Services\Entitlements\UnusualUsage;
 use App\Services\Help\SupportMessages;
 use App\Services\MailSettings;
 use App\Services\RetentionPolicy;
+use App\Services\Screens\ScreenDescriptions;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
 use App\Services\SettingsSearch;
@@ -31,6 +37,8 @@ use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
+use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\DialectHint;
@@ -56,6 +64,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Components\Form;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -63,6 +72,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -154,7 +164,15 @@ class Settings extends Page
             'client_ai_monthly_usd' => (float) ($all['client_ai.monthly_usd'] ?? 5.0),
             'claude_model' => (string) ($all['claude.model'] ?? 'claude-sonnet-5-5'),
             'views_short_model' => is_string($all['views.short_model'] ?? null) ? $all['views.short_model'] : null,
+            'views_monthly_usd' => array_key_exists('views.monthly_usd', $all)
+                ? (is_numeric($all['views.monthly_usd']) && (float) $all['views.monthly_usd'] > 0 ? (float) $all['views.monthly_usd'] : null)
+                : TranscriptViews::DEFAULT_MONTHLY_USD,
+            'views_max_chars' => is_numeric($all['views.max_chars'] ?? null) && (int) $all['views.max_chars'] >= 1000 ? (int) $all['views.max_chars'] : TranscriptViews::DEFAULT_MAX_CHARS,
+            'views_edit_wait_seconds' => is_numeric($all['views.edit_wait_seconds'] ?? null)
+                ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $all['views.edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens_describe' => (bool) ($all['screens.describe'] ?? true),
+            'screens_describe_monthly' => is_numeric($all[ScreenDescriptions::MONTHLY_SETTING] ?? null) && (int) $all[ScreenDescriptions::MONTHLY_SETTING] > 0
+                ? (int) $all[ScreenDescriptions::MONTHLY_SETTING] : null,
             'live_translate_game_target' => (string) ($all['live_translate.game_target'] ?? 'en'),
             'live_translate_game_spoken' => array_values(array_intersect(array_keys(self::LIVE_TRANSLATE_LANGUAGES), (array) ($all['live_translate.game_spoken'] ?? ['ar', 'en']))),
             'live_translate_game_speed' => (string) ($all['live_translate.game_speed'] ?? 'fastest'),
@@ -235,10 +253,15 @@ class Settings extends Page
         $minutes = $all['budget.monthly_minutes'] ?? null;
         $usd = $all['budget.monthly_usd'] ?? null;
         $warn = $all['budget.warn_percent'] ?? null;
+        $aiStop = $all['budget.ai_stop_percent'] ?? null;
         $state = [
             'monthly_minutes' => is_int($minutes) && $minutes >= 1 ? $minutes : null,
             'monthly_usd' => (is_int($usd) || is_float($usd)) && $usd >= 0.01 ? $usd : null,
             'warn_percent' => is_int($warn) && $warn >= 1 && $warn <= 100 ? $warn : 80,
+            'ai_stop_percent' => is_int($aiStop) && $aiStop >= 1 && $aiStop <= 100 ? $aiStop : 90,
+            'open_live_sessions' => is_numeric($all[SttGrants::SETTING] ?? null)
+                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $all[SttGrants::SETTING])) : SttGrants::DEFAULT_OPEN,
+            'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? false),
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
         foreach (self::priceFields() as $field => [$provider, $useCase]) {
@@ -373,6 +396,15 @@ class Settings extends Page
                                 ->helperText('The Claude model that writes the views (key on API Credentials → Anthropic). An hour of Urdu call costs about US$0.50 with Sonnet, about US$1 with Opus.'),
                             Select::make('views_short_model')->label('Views of short notes (3 minutes or less)')->options(self::CLAUDE_MODELS)->placeholder('Same as above')->columnSpan(2)
                                 ->helperText('A cheaper model for the views of voice notes and short calls, for example Claude Haiku 5.5. Pick it only when it is as good on your own notes.'),
+                            // Since launch (2.3): the views' own limits (TranscriptViews), side by side on a row of their own.
+                            Grid::make(3)->columnSpanFull()->schema([
+                                TextInput::make('views_monthly_usd')->label('Views budget per workspace (US$ a month)')->numeric()->minValue(0.5)->maxValue(1000)->step(0.5)->nullable()
+                                    ->helperText('A workspace\'s views stop for the month when they cost this much, and start again next month. Leave empty for no limit. Default $15.'),
+                                TextInput::make('views_max_chars')->label('Longest transcript for views (characters)')->integer()->minValue(1000)->maxValue(1_000_000)->required()
+                                    ->helperText('A longer transcript is read in its own words only. 120,000 by default, about two hours of call, which fits in one run.'),
+                                TextInput::make('views_edit_wait_seconds')->label('Wait after an edit (seconds)')->integer()->minValue(0)->maxValue(TranscriptViews::MAX_EDIT_WAIT_SECONDS)->required()
+                                    ->helperText('The views are made again once the transcript has not been edited for this long, so many edits in a row make them once. 0 makes them after every edit. Default 120.'),
+                            ]),
                             Select::make('views_default_ur')->label('Open Urdu calls as')->required()
                                 ->options(['original' => 'Original (as transcribed)', 'roman' => 'Roman Urdu', 'urdu' => 'اردو', 'english' => 'English'])
                                 ->helperText('Roman Urdu is made as soon as the transcript is ready; the original is always one tap away.'),
@@ -403,6 +435,9 @@ class Settings extends Page
                         ->schema([
                             Toggle::make('screens_describe')->label('Describe screens')
                                 ->helperText('Claude Haiku reads the text on each screen and writes one line about it (key on API Credentials → Anthropic), so screens are found by search and placed in Copy for AI and the meeting pack. Billed to AI usage: well under a tenth of a US cent a screen. Off: screens keep only the text the person\'s Mac or Windows computer read on them (no Claude, no cost).'),
+                            // Since launch (2.3): a spend limit (ScreenDescriptions::MONTHLY_SETTING), empty by default.
+                            TextInput::make('screens_describe_monthly')->label('Screens described per workspace (a month)')->integer()->minValue(1)->maxValue(1_000_000)->nullable()
+                                ->helperText('After this many in a month, a workspace\'s new screens keep only the text the computer read on them until next month. Leave empty for no limit (the default).'),
                         ]),
                     $this->section('assemblyai')->collapsible()->columns(2)->schema([
                         Select::make('assemblyai_region')->label('Data region')->options(['us' => 'US (default)', 'eu' => 'EU'])->required(),
@@ -523,6 +558,16 @@ class Settings extends Page
                                 ->numeric()->minValue(0.01)->step(0.01)->nullable(),
                             TextInput::make('warn_percent')->label('Warn at (%)')
                                 ->integer()->minValue(1)->maxValue(100)->default(80)->required(),
+                            // Since launch (2.3): the AI features stop first, so the end of the month is kept for transcription.
+                            TextInput::make('ai_stop_percent')->label('AI stops at (% of the US$ limit)')
+                                ->integer()->minValue(1)->maxValue(100)->default(90)->required()
+                                ->helperText('Views, screen descriptions, project AI and Live Assist pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
+                            // Since launch (2.3): live sessions whose usage has not come yet (SttGrants).
+                            TextInput::make('open_live_sessions')->label('Live sessions open per person')
+                                ->integer()->minValue(SttGrants::MIN_OPEN)->maxValue(SttGrants::MAX_OPEN)->default(SttGrants::DEFAULT_OPEN)->required()
+                                ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet, counted once per device and kind (an app\'s retries count as one). One more waits until one ends. Default 6.'),
+                            Toggle::make('charge_unreported')->label('Count a live session that never sends its usage at its full length')->columnSpanFull()
+                                ->helperText('On: once such a session has run out, it counts as the longest it could last (at most 3 hours, or what was left that month; a Live Translate key at most 10 minutes). Off (the default): only the usage the apps send counts. Today\'s apps send nothing for a session that never connected, so leave it off until they do.'),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
@@ -574,17 +619,29 @@ class Settings extends Page
                     $this->section('email')->columns(2)
                         ->description('Every email goes through this server: confirmations, password resets, invitations, sign-in alerts, exports. Empty server: the mailer of the server\'s .env file. The DNS records that keep these emails out of spam are in docs/EMAIL_DNS.md.')
                         ->schema([
+                            // The server and its password: staff who may change provider keys only (the stored password goes
+                            // there, and so does every sign-in code), with "Confirm it's you" first (persist()).
                             TextInput::make('mail_host')->label('SMTP server')->placeholder('smtp.example.com')->maxLength(255)
-                                ->regex('/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/')->validationMessages(['regex' => 'Enter a host name such as smtp.example.com.']),
-                            TextInput::make('mail_port')->label('Port')->integer()->minValue(1)->maxValue(65535)->required(),
-                            Select::make('mail_encryption')->label('Encryption')->options(MailSettings::ENCRYPTIONS)->selectablePlaceholder(false)->required(),
-                            TextInput::make('mail_username')->label('User')->maxLength(255)->autocomplete('off'),
+                                ->regex('/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/')->validationMessages(['regex' => 'Enter a host name such as smtp.example.com.'])
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer())
+                                ->helperText(fn (): string => self::mayChangeMailServer()
+                                    ? 'Changing the server, its password or the From address asks you to confirm it\'s you, and every super admin hears of it.'
+                                    : 'Only staff who may change provider keys can change the server, its password and the From address.'),
+                            TextInput::make('mail_port')->label('Port')->integer()->minValue(1)->maxValue(65535)->required()
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer()),
+                            Select::make('mail_encryption')->label('Encryption')->options(MailSettings::ENCRYPTIONS)->selectablePlaceholder(false)->required()
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer()),
+                            TextInput::make('mail_username')->label('User')->maxLength(255)->autocomplete('off')
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer()),
                             TextInput::make('mail_password')->label('Password')->password()->maxLength(500)->autocomplete('new-password')
                                 ->placeholder('Leave empty to keep it')
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer())
                                 ->helperText(fn (): string => 'Stored encrypted like the API credentials, never shown again. Now: '.app(CredentialVault::class)->describe(...MailSettings::VAULT).'.'),
                             Toggle::make('mail_password_forget')->label('Remove the stored password')->default(false)
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer())
                                 ->visible(fn (): bool => app(CredentialVault::class)->has(...MailSettings::VAULT)),
                             TextInput::make('mail_from_address')->label('From address')->email()->maxLength(255)->placeholder('echoledger@example.com')
+                                ->disabled(fn (): bool => ! self::mayChangeMailServer())
                                 ->helperText('Use an address of a domain whose DNS records allow this server (SPF, DKIM, DMARC).'),
                             TextInput::make('mail_from_name')->label('From name')->maxLength(100)->placeholder(Brand::name()),
                             // Since v1.8 P6.4: the apps' and the console's Contact support.
@@ -601,6 +658,17 @@ class Settings extends Page
                                             ->default(fn (): ?string => auth()->user()?->email),
                                     ])
                                     ->action(fn (array $data) => $this->sendTestEmail((string) ($data['to'] ?? ''))),
+                                Action::make('confirmMailServer')->label('Confirm it\'s you')->icon(Heroicon::OutlinedShieldCheck)->color('gray')
+                                    ->visible(fn (): bool => self::mayChangeMailServer() && ! ConfirmItsYou::done())
+                                    ->modalHeading('Confirm it\'s you')
+                                    ->modalDescription(fn (): string => 'Needed to change the mail server, its password or the From address, for 10 minutes. '.ConfirmItsYou::line())
+                                    ->modalSubmitActionLabel('Confirm')
+                                    ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                                    ->schema(fn (): array => [ConfirmItsYou::field()])
+                                    ->action(function (array $data, Schema $schema): void {
+                                        ConfirmItsYou::confirm($data, $schema);
+                                        Notification::make()->title('Confirmed')->body('Save within 10 minutes to change the mail server.')->success()->send();
+                                    }),
                             ])->key('smtp-actions')->columnSpanFull(),
                         ]),
                 ]),
@@ -669,12 +737,15 @@ class Settings extends Page
         }
         RateLimiter::hit('test-email:'.auth()->id(), 60);
         $state = $this->form->getRawState();
+        $saved = app(SettingsRepository::class)->all();
+        // Staff who may not change the server test the saved one, whatever the page holds.
+        $may = self::mayChangeMailServer();
         $values = [
-            'mail.host' => $state['mail_host'] ?? null,
-            'mail.port' => $state['mail_port'] ?? null,
-            'mail.encryption' => $state['mail_encryption'] ?? null,
-            'mail.username' => $state['mail_username'] ?? null,
-            'mail.from_address' => $state['mail_from_address'] ?? null,
+            'mail.host' => $may ? $state['mail_host'] ?? null : $saved['mail.host'] ?? null,
+            'mail.port' => $may ? $state['mail_port'] ?? null : $saved['mail.port'] ?? null,
+            'mail.encryption' => $may ? $state['mail_encryption'] ?? null : $saved['mail.encryption'] ?? null,
+            'mail.username' => $may ? $state['mail_username'] ?? null : $saved['mail.username'] ?? null,
+            'mail.from_address' => $may ? $state['mail_from_address'] ?? null : $saved['mail.from_address'] ?? null,
             'mail.from_name' => $state['mail_from_name'] ?? null,
         ];
         $host = trim((string) $values['mail.host']);
@@ -683,7 +754,13 @@ class Settings extends Page
 
             return;
         }
+        if (MailSettings::server($values) !== MailSettings::server($saved) && ! self::encryptionAllowed($values)) {
+            Notification::make()->title(self::PLAIN_SMTP_REFUSED)->danger()->send();
+
+            return;
+        }
         $password = match (true) {
+            ! $may => app(CredentialVault::class)->get(...MailSettings::VAULT),
             filled($state['mail_password'] ?? null) => (string) $state['mail_password'],
             (bool) ($state['mail_password_forget'] ?? false) => null,
             default => app(CredentialVault::class)->get(...MailSettings::VAULT),
@@ -836,6 +913,134 @@ class Settings extends Page
         }
     }
 
+    /** What a save of a mail server without encryption on a public host answers. */
+    private const PLAIN_SMTP_REFUSED = 'Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.';
+
+    /** What a save that changes the mail server answers without a recent "Confirm it's you". */
+    private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server, its password or the From address needs it.';
+
+    /**
+     * Whether the signed-in staff member may change the mail server and its password (SW-23): the stored password goes
+     * to that server, and so does every sign-in code, so it takes the provider keys permission, not only settings.
+     */
+    private static function mayChangeMailServer(): bool
+    {
+        return StaffAccess::can('credentials.manage');
+    }
+
+    /**
+     * Whether the server of [$values] may be used: with encryption, or without it only on this machine or a private
+     * network (plain AUTH sends the password in clear).
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private static function encryptionAllowed(array $values): bool
+    {
+        [$host, , , $encryption] = MailSettings::server($values);
+
+        return $encryption !== 'none' || $host === '' || MailSettings::isPrivateHost($host);
+    }
+
+    /**
+     * What a save does to the mail server: null for staff who may not change it (its fields are locked, and an imported
+     * file cannot change it either), else its values, a new password or none, whether the stored one goes, and whether
+     * any of that changes the server. A change needs a "Confirm it's you" from the last 10 minutes and encryption
+     * (except on a private network); otherwise nothing is saved.
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $before
+     * @return array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}|null
+     */
+    private function mailServerChange(array $state, array $before): ?array
+    {
+        if (! self::mayChangeMailServer()) {
+            return null;
+        }
+        $values = [
+            'mail.host' => filled($state['mail_host'] ?? null) ? mb_strtolower(trim((string) $state['mail_host'])) : null,
+            'mail.port' => (int) ($state['mail_port'] ?? 587) ?: 587,
+            'mail.encryption' => isset(MailSettings::ENCRYPTIONS[$state['mail_encryption'] ?? '']) ? $state['mail_encryption'] : 'tls',
+            'mail.username' => filled($state['mail_username'] ?? null) ? trim((string) $state['mail_username']) : null,
+            'mail.from_address' => filled($state['mail_from_address'] ?? null) ? trim((string) $state['mail_from_address']) : null,
+        ];
+        $password = filled($state['mail_password'] ?? null) ? (string) $state['mail_password'] : null;
+        $forget = $password === null && (bool) ($state['mail_password_forget'] ?? false) && app(CredentialVault::class)->has(...MailSettings::VAULT);
+        $changed = MailSettings::server($values) !== MailSettings::server($before) || $password !== null || $forget
+            || $values['mail.from_address'] !== ($before['mail.from_address'] ?? null);
+        if ($changed && ! self::encryptionAllowed($values)) {
+            throw ValidationException::withMessages(['data.mail_encryption' => self::PLAIN_SMTP_REFUSED]);
+        }
+        if ($changed && ! WebProof::fresh()) {
+            throw ValidationException::withMessages(['data.mail_host' => self::MAIL_PROOF_NEEDED]);
+        }
+
+        return ['values' => $values, 'password' => $password, 'forget' => $forget, 'changed' => $changed];
+    }
+
+    /**
+     * Saves [$change] (mailServerChange()): the server's values and its password in the credential vault (its change is
+     * in the audit log there). The super admins were told before anything was saved (persist()).
+     *
+     * @param  array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}|null  $change
+     */
+    private function saveMailServer(SettingsRepository $settings, ?array $change): void
+    {
+        if ($change === null) {
+            return;
+        }
+        $settings->setMany($change['values']);
+        $vault = app(CredentialVault::class);
+        [$provider, $key] = MailSettings::VAULT;
+        if ($change['password'] !== null) {
+            $vault->put($provider, $key, $change['password'], (int) auth()->id());
+        } elseif ($change['forget']) {
+            $vault->forget($provider, $key);
+        }
+    }
+
+    /**
+     * The email to every super admin about a mail server change, sent at once through the server and sender it was
+     * before, as nothing new is saved yet (a server that cannot send does not stop the save); the same in their bell,
+     * which needs no mail server; and the change in the audit log.
+     *
+     * @param  array<string, mixed>  $before
+     * @param  array{values: array<string, mixed>, password: ?string, forget: bool, changed: bool}  $change
+     */
+    private function tellSuperAdmins(array $before, array $change): void
+    {
+        $user = auth()->user();
+        $by = $user instanceof User ? "{$user->name} ({$user->email})" : 'Someone';
+        $name = function (array $settings): string {
+            [$host, $port, $user, $encryption] = MailSettings::server($settings);
+
+            return $host === '' ? 'the server\'s own mailer (its .env file)' : "{$host}:{$port} (".($user === '' ? 'no user' : "user {$user}").", {$encryption})";
+        };
+        [$from, $to] = [$name($before), $name($change['values'])];
+        $at = now()->utc()->format('j M Y, H:i').' UTC';
+        // Every part that changed is named: a new password must not hide a new sender, or the other way round.
+        $sender = fn (array $settings): string => filled($settings['mail.from_address'] ?? null) ? (string) $settings['mail.from_address'] : 'the server\'s own (its .env file)';
+        [$senderBefore, $senderAfter] = [$sender($before), $sender($change['values'])];
+        $parts = array_values(array_filter([
+            MailSettings::server($before) !== MailSettings::server($change['values']) ? "the mail server (it was {$from}; it is now {$to})" : null,
+            $change['password'] !== null ? 'the password of the mail server' : null,
+            $change['forget'] ? 'the stored password of the mail server (there is none now)' : null,
+            $senderBefore !== $senderAfter ? "the sender of every email (it was {$senderBefore}; it is now {$senderAfter})" : null,
+        ]));
+        $line = "{$by} changed ".implode(', and ', $parts)." on {$at}. The mail server is {$to}.";
+        app(AuditLog::class)->record('mail_server_changed', (int) auth()->id(), null, Str::limit("Mail server: {$from} → {$to}; sender: {$senderBefore} → {$senderAfter}", 250, '…'),
+            ['from' => $from, 'to' => $to, 'sender_before' => $senderBefore, 'sender_after' => $senderAfter, 'password_changed' => $change['password'] !== null, 'password_removed' => $change['forget']]);
+        $mail = new MailServerChangedMail($line, self::getUrl(panel: 'admin'));
+        app(MailSettings::class)->apply(); // the server it was, still saved
+        foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
+            app(ActivityFeed::class)->post($admin, ActivityFeed::SERVER_PROBLEM, 'The mail server was changed', $line, null, 'heroicon-o-shield-exclamation', url: $mail->url);
+            try {
+                Mail::to($admin->email)->sendNow(clone $mail);
+            } catch (Throwable $e) {
+                Log::warning('Mail server change email not sent', ['admin' => $admin->id, 'error' => $e::class]);
+            }
+        }
+    }
+
     public function save(SettingsRepository $settings): void
     {
         $this->persist($settings);
@@ -847,6 +1052,12 @@ class Settings extends Page
     {
         $state = $this->form->getState();
         $before = $settings->all();
+        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
+        // too, so the email goes with the server and sender as they were.
+        $mail = $this->mailServerChange($state, $before);
+        if ($mail !== null && $mail['changed']) {
+            $this->tellSuperAdmins($before, $mail);
+        }
         // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server
         // that still stores one has been reading it as Universal-3.6 Pro; this save writes that down, and says so.
         $oldModel = $before['assemblyai.streaming_model'] ?? null;
@@ -874,7 +1085,11 @@ class Settings extends Page
             'client_ai.monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'claude.model' => in_array($state['claude_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['claude_model'] : 'claude-sonnet-5-5',
             'views.short_model' => in_array($state['views_short_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['views_short_model'] : null,
+            'views.monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
+            'views.max_chars' => filled($state['views_max_chars'] ?? null) ? max(1000, min(1_000_000, (int) $state['views_max_chars'])) : TranscriptViews::DEFAULT_MAX_CHARS,
+            'views.edit_wait_seconds' => filled($state['views_edit_wait_seconds'] ?? null) ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $state['views_edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens.describe' => (bool) ($state['screens_describe'] ?? true),
+            ScreenDescriptions::MONTHLY_SETTING => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
             'views.default_ur' => in_array($state['views_default_ur'] ?? null, ['original', 'roman', 'urdu', 'english'], true) ? $state['views_default_ur'] : 'roman',
             'views.default_en' => in_array($state['views_default_en'] ?? null, ['original', 'urdu'], true) ? $state['views_default_en'] : 'original',
             'views.default_ar' => in_array($state['views_default_ar'] ?? null, ['original', 'english', 'urdu'], true) ? $state['views_default_ar'] : 'original',
@@ -886,11 +1101,6 @@ class Settings extends Page
             'display.timezone' => in_array($state['display_timezone'] ?? null, timezone_identifiers_list(), true) ? $state['display_timezone'] : 'UTC',
             'abuse.hours_per_day' => max(1, min(168, (int) ($state['abuse_hours_per_day'] ?? UnusualUsage::DEFAULT_HOURS))),
             'console.members' => (bool) ($state['console_members'] ?? true),
-            'mail.host' => filled($state['mail_host'] ?? null) ? mb_strtolower(trim((string) $state['mail_host'])) : null,
-            'mail.port' => (int) ($state['mail_port'] ?? 587) ?: 587,
-            'mail.encryption' => isset(MailSettings::ENCRYPTIONS[$state['mail_encryption'] ?? '']) ? $state['mail_encryption'] : 'tls',
-            'mail.username' => filled($state['mail_username'] ?? null) ? trim((string) $state['mail_username']) : null,
-            'mail.from_address' => filled($state['mail_from_address'] ?? null) ? trim((string) $state['mail_from_address']) : null,
             'mail.from_name' => filled($state['mail_from_name'] ?? null) ? trim((string) $state['mail_from_name']) : null,
             'support.email' => filled($state['support_email'] ?? null) ? mb_strtolower(trim((string) $state['support_email'])) : null,
             'assemblyai.region' => $state['assemblyai_region'],
@@ -917,6 +1127,10 @@ class Settings extends Page
             'budget.monthly_minutes' => filled($state['monthly_minutes'] ?? null) ? (int) $state['monthly_minutes'] : null,
             'budget.monthly_usd' => filled($state['monthly_usd'] ?? null) ? round((float) $state['monthly_usd'], 2) : null,
             'budget.warn_percent' => filled($state['warn_percent'] ?? null) ? (int) $state['warn_percent'] : 80,
+            'budget.ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
+            SttGrants::SETTING => filled($state['open_live_sessions'] ?? null)
+                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
+            SttGrants::CHARGE_SETTING => (bool) ($state['charge_unreported'] ?? false),
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',
@@ -933,14 +1147,7 @@ class Settings extends Page
                 ? (string) parse_url((string) RelayToken::url((string) $state['relay_url']), PHP_URL_HOST)
                 : null,
         ]);
-        // The SMTP password goes to the credential vault (its change is in the audit log there); empty keeps it.
-        $vault = app(CredentialVault::class);
-        [$provider, $key] = MailSettings::VAULT;
-        if (filled($state['mail_password'] ?? null)) {
-            $vault->put($provider, $key, (string) $state['mail_password'], (int) auth()->id());
-        } elseif (($state['mail_password_forget'] ?? false) && $vault->has($provider, $key)) {
-            $vault->forget($provider, $key);
-        }
+        $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;
         app(MailSettings::class)->apply();
