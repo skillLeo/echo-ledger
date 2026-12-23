@@ -315,8 +315,8 @@ class AppServiceProvider extends ServiceProvider
                     ->label(static fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])));
         });
 
-        // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).
-        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->displayTimezone());
+        // Times are stored in UTC and shown in the signed-in person's zone, else the site's (read lazily: no query at boot).
+        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->consoleTimezone());
 
         // Console passwords: 12 characters with letters and numbers, and not one known from a data leak (Settings, the
         // reset page and the apps' PUT /api/account/password all validate with Password::default();
