@@ -575,6 +575,16 @@ pub fn screen_target_or_default(value: Option<&str>) -> &'static str {
 }
 
 impl Settings {
+    /// The sign-in of `before` again (its server, pins, device and sign-in id), every other setting as it is now: what a
+    /// sign-in that could not be taken over leaves.
+    pub fn keep_sign_in_of(&mut self, before: &Settings) {
+        self.server_url = before.server_url.clone();
+        self.pins = before.pins.clone();
+        self.device_id = before.device_id.clone();
+        self.device_name = before.device_name.clone();
+        self.sign_in_id = before.sign_in_id.clone();
+    }
+
     /// "After each call" as Settings shows it (Don't record calls when calls are not recorded by themselves).
     pub fn after_each_call(&self) -> AfterEachCall {
         if !self.auto_mode {

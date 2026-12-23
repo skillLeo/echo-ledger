@@ -185,6 +185,9 @@ pub struct AppState {
     pub prefs_drain: crate::call_prefs::Drain,
     /// The server said who this computer is signed in as (or that it has no accounts) this run.
     pub owner_checked: AtomicBool,
+    /// The sign-in's number this run, moved on by every sign-in and sign-out under the queue lock (what was asked for
+    /// in one sign-in is told from what a later one asks, [`owner::SignIn`]), and the account each that ended was.
+    sign_ins: owner::SignIns,
     /// Signed updates from the server (v1.5): the status, the one running job, the update ready to install.
     pub updates: updates::Updates,
     /// What the system does not let the running recording use, and what it holds without it (Phase 1B).
@@ -290,6 +293,7 @@ impl AppState {
             rule_offer: Mutex::new(crate::call_prefs::OfferSlot::default()),
             prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
+            sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
             permission_memory: Mutex::new(permission_memory),
@@ -462,17 +466,49 @@ impl AppState {
         owner::current(&self.data_dir, self.lock_settings().server_url.as_deref())
     }
 
-    /// The API client and the account it signs in as, read together under the queue lock (a sign-in changes both under
-    /// it): what a token asked with this client is granted to.
-    pub fn api_with_owner(&self) -> AppResult<(ApiClient, Option<owner::Owner>)> {
+    /// The API client and the sign-in it is (its number and account), read together under the queue lock (a sign-in
+    /// or sign-out changes them under it): what a token asked with this client is granted to.
+    pub fn api_signed_in(&self) -> AppResult<(ApiClient, owner::SignIn)> {
         let _guard = self.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        Ok((self.api()?, self.owner()))
+        Ok((self.api()?, self.signed_in_locked()))
     }
 
-    /// The account signed in now, read under the queue lock (as a sign-in changes it).
-    pub fn owner_now(&self) -> Option<owner::Owner> {
+    /// The sign-in here now, read under the queue lock.
+    pub fn signed_in_now(&self) -> owner::SignIn {
         let _guard = self.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        self.owner()
+        self.signed_in_locked()
+    }
+
+    /// The sign-in here now; the caller holds the queue lock. Signed in while a token is in place: after a sign-out the
+    /// account is still named (`account.json` is kept until the next sign-in), but nobody is signed in.
+    pub fn signed_in_locked(&self) -> owner::SignIn {
+        let signed_in = self.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+        owner::SignIn { number: self.sign_in_number(), signed_in, owner: self.owner() }
+    }
+
+    /// The sign-in's number now (a key asked for in an earlier one is not asked for: `translate::asking_in`).
+    pub fn sign_in_number(&self) -> u64 {
+        self.sign_ins.number()
+    }
+
+    /// The sign-in here ends (a sign-out, or a sign-in that replaces it) as `ended_as`, the account it was, read before
+    /// anything of the next one is in place; the caller holds the queue lock.
+    pub fn end_sign_in(&self, ended_as: Option<owner::Owner>) {
+        self.sign_ins.end(ended_as);
+    }
+
+    /// The account sign-in `number` was as it ended this run (as far as known then); none while it is the one here.
+    pub fn ended_as(&self, number: u64) -> Option<owner::Owner> {
+        self.sign_ins.ended_as(number)
+    }
+
+    /// The sign-in a sign-in that could not be taken over leaves (`before`, the settings as they were): its server,
+    /// pins, device and sign-in id again, nothing else touched.
+    pub fn restore_sign_in(&self, before: &Settings) {
+        let restored = self.update_settings(|s| s.keep_sign_in_of(before));
+        if let Err(e) = restored {
+            eprintln!("[echoledger] the sign-in before could not be kept on disk: {e}");
+        }
     }
 
     pub fn api(&self) -> AppResult<ApiClient> {

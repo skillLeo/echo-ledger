@@ -499,6 +499,9 @@ async fn unless_stopped<T>(stop: &AtomicBool, wake: &Notify, work: impl std::fut
 /// What Live Translate says when the app's sound ended without a reason given.
 pub const STOPPED_HEARING: &str = "Live Translate stopped hearing this app. Start it again to go on.";
 
+/// A Start that someone signing in or out overtook: it does not go on as the sign-in before.
+pub const SIGNED_IN_SINCE: &str = "You signed in or out while Live Translate started. Start it again to go on.";
+
 /// Why the capture ended on its own (pure): none when the person stopped it; the capture's reason, else
 /// [`STOPPED_HEARING`].
 pub fn ended_reason(stopped_by_person: bool, result: Result<(), String>) -> Option<String> {
@@ -517,8 +520,8 @@ fn end_if_current(stop: &Arc<AtomicBool>) -> Option<u64> {
     }
 }
 
-/// Starts Live Translate for `pid`; `fetch_token` asks the server for a temporary Soniox key as `owner`, the account
-/// read with its API client: every key's report is that account's.
+/// Starts Live Translate for `pid`; `fetch_token` asks the server for a temporary Soniox key in `sign_in`, the sign-in
+/// read with its API client (and asks none once it ended, [`asking_in`]): every key's report is its account's.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
 #[allow(clippy::too_many_arguments)]
 pub fn start<F, Fut>(
@@ -527,7 +530,7 @@ pub fn start<F, Fut>(
     name: String,
     mode: Mode,
     speed: Speed,
-    owner: Option<crate::owner::Owner>,
+    sign_in: crate::owner::SignIn,
     fetch_token: F,
 ) -> Result<(), String>
 where
@@ -573,7 +576,7 @@ where
     {
         // Every key gets its one usage report (API 2.0.0-bx), one that comes after Stop too.
         let usage = crate::actions::usage_sink(&app);
-        let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), owner.clone());
+        let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), sign_in.clone());
         let emit = move |f: &Feed| {
             let _ = app.emit(FEED_EVENT, f);
         };
@@ -587,7 +590,7 @@ where
             speed,
             fetch_token,
             usage,
-            owner,
+            sign_in,
         ));
         Ok(())
     }
@@ -595,7 +598,7 @@ where
 
 /// The session: frames to Soniox while someone speaks, its replies to the window (`emit`). Ends at once on `stop`, even
 /// mid-connect or in a back-off, and drops the capture's queue as it goes. Each key fetched gets one report to `usage`
-/// ([`KeyUsage`]), checkpointed while its stream is open, as `owner`'s (the account its keys are asked for as).
+/// ([`KeyUsage`]), checkpointed while its stream is open, as `sign_in`'s (the sign-in its keys are asked for in).
 #[allow(clippy::too_many_arguments)]
 async fn run_session<F, Fut>(
     emit: impl Fn(&Feed) + Send + Sync,
@@ -607,7 +610,7 @@ async fn run_session<F, Fut>(
     speed: Speed,
     fetch_token: F,
     usage: UsageSink,
-    owner: Option<crate::owner::Owner>,
+    sign_in: crate::owner::SignIn,
 ) where
     F: Fn() -> Fut + Send + Sync,
     Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
@@ -645,7 +648,7 @@ async fn run_session<F, Fut>(
             }
         };
         // The key's one report goes when `key` does, however its stream ends (API 2.0.0-bx).
-        let mut key = KeyUsage::new(mode, token.grant_id.clone(), owner.clone(), usage.clone());
+        let mut key = KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone());
         let connect = tokio_tungstenite::connect_async_tls_with_config(
             token.websocket_url.as_str(),
             None,
@@ -794,14 +797,14 @@ struct KeyUsage {
     mode: Mode,
     report_id: String,
     grant_id: Option<String>,
-    owner: Option<crate::owner::Owner>,
+    sign_in: crate::owner::SignIn,
     connected: Option<Instant>,
     usage: UsageSink,
 }
 
 impl KeyUsage {
-    fn new(mode: Mode, grant_id: Option<String>, owner: Option<crate::owner::Owner>, usage: UsageSink) -> Self {
-        Self { mode, report_id: uuid::Uuid::new_v4().to_string(), grant_id, owner, connected: None, usage }
+    fn new(mode: Mode, grant_id: Option<String>, sign_in: crate::owner::SignIn, usage: UsageSink) -> Self {
+        Self { mode, report_id: uuid::Uuid::new_v4().to_string(), grant_id, sign_in, connected: None, usage }
     }
 
     /// Its stream opened: its time counts from now.
@@ -818,27 +821,44 @@ impl KeyUsage {
     /// Kept while its stream is open, so a crash costs what it streamed up to here.
     fn checkpoint(&self) {
         if self.connected.is_some() {
-            self.usage.send(UsageStep::Checkpoint(self.report(), self.owner.clone()));
+            self.usage.send(UsageStep::Checkpoint(self.report(), self.sign_in.clone()));
         }
     }
 }
 
 impl Drop for KeyUsage {
     fn drop(&mut self) {
-        self.usage.send(UsageStep::Final(self.report(), self.owner.clone()));
+        self.usage.send(UsageStep::Final(self.report(), self.sign_in.clone()));
+    }
+}
+
+/// `fetch_token` asked only while sign-in `number` lasts (`now` reads the number of the sign-in here): once someone signed
+/// in or out, no key is asked for as the sign-in before; the session hears [`SIGNED_IN_SINCE`] until the stop the sign-in
+/// sends ends it.
+pub fn asking_in<N, F, Fut>(number: u64, now: N, fetch_token: F) -> impl Fn() -> futures_util::future::BoxFuture<'static, Result<LiveTranslateToken, String>> + Send + Sync
+where
+    N: Fn() -> u64 + Send + Sync + 'static,
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
+{
+    move || {
+        if now() != number {
+            return Box::pin(async { Err(SIGNED_IN_SINCE.to_string()) });
+        }
+        Box::pin(fetch_token())
     }
 }
 
 /// `fetch_token` whose key is reported even when the session no longer waits for it (API 2.0.0-bx): each request runs
 /// on by itself, and a key that comes after Stop (or the capture's end) let the session go gets its 0 ms report. The
-/// session sees the answer it waited for, as before. Every key is `owner`'s, the account it is asked for as.
-fn reporting_late_keys<F, Fut>(fetch_token: F, mode: Mode, usage: UsageSink, owner: Option<crate::owner::Owner>) -> impl Fn() -> futures_util::future::BoxFuture<'static, Result<LiveTranslateToken, String>> + Send + Sync
+/// session sees the answer it waited for, as before. Every key is `sign_in`'s, the sign-in it is asked for in.
+fn reporting_late_keys<F, Fut>(fetch_token: F, mode: Mode, usage: UsageSink, sign_in: crate::owner::SignIn) -> impl Fn() -> futures_util::future::BoxFuture<'static, Result<LiveTranslateToken, String>> + Send + Sync
 where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
 {
     move || {
-        let asked = AskedKey { request: Some(tokio::spawn(fetch_token())), mode, usage: usage.clone(), owner: owner.clone() };
+        let asked = AskedKey { request: Some(tokio::spawn(fetch_token())), mode, usage: usage.clone(), sign_in: sign_in.clone() };
         Box::pin(asked.answer())
     }
 }
@@ -849,7 +869,7 @@ struct AskedKey {
     request: Option<tokio::task::JoinHandle<Result<LiveTranslateToken, String>>>,
     mode: Mode,
     usage: UsageSink,
-    owner: Option<crate::owner::Owner>,
+    sign_in: crate::owner::SignIn,
 }
 
 impl AskedKey {
@@ -865,11 +885,11 @@ impl AskedKey {
 impl Drop for AskedKey {
     fn drop(&mut self) {
         let Some(request) = self.request.take() else { return };
-        let (mode, usage, owner) = (self.mode, self.usage.clone(), self.owner.take());
+        let (mode, usage, sign_in) = (self.mode, self.usage.clone(), std::mem::take(&mut self.sign_in));
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 if let Ok(Ok(token)) = request.await {
-                    drop(KeyUsage::new(mode, token.grant_id, owner, usage));
+                    drop(KeyUsage::new(mode, token.grant_id, sign_in, usage));
                 }
             });
         }
@@ -1049,7 +1069,7 @@ mod tests {
         let (usage, kept) = kept_usage(Duration::from_secs(30));
         let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), Mode::Game, Speed::default(), || async {
             Err::<LiveTranslateToken, String>("No server".into())
-        }, usage, None));
+        }, usage, crate::owner::SignIn::default()));
         // The token fails: the session backs off (2 s) and reads nothing, so the capture's queue fills.
         let until = Instant::now() + Duration::from_secs(5);
         while !(feed.lock().unwrap().status == "reconnecting" && queue.upgrade().is_some_and(|q| q.capacity() == 0)) {
@@ -1186,7 +1206,7 @@ mod tests {
         let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
-        }, usage, None));
+        }, usage, crate::owner::SignIn::default()));
         let pressed = if in_handshake {
             Instant::now()
         } else {
@@ -1274,7 +1294,7 @@ mod tests {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }
-        }, usage, None));
+        }, usage, crate::owner::SignIn::default()));
         until("the failed key is reported", || !finals(&kept).is_empty());
         // Reported before the back-off (2 s), not after it.
         assert_eq!(fetched.load(Ordering::SeqCst), 1);
@@ -1322,7 +1342,7 @@ mod tests {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }
-        }, usage, None));
+        }, usage, crate::owner::SignIn::default()));
         until("the first key's stream ended and was reported", || finals(&kept).len() == 1);
         // Someone speaks again: a new key, a new stream.
         tx.try_send(speech()).unwrap();
@@ -1352,7 +1372,7 @@ mod tests {
             },
             Mode::Watch,
             usage,
-            None,
+            crate::owner::SignIn::default(),
         );
         let (stop, wake) = (AtomicBool::new(false), Notify::new());
         runtime.block_on(async {
@@ -1367,7 +1387,7 @@ mod tests {
         assert_eq!((report.streamed_ms, report.grant_id.as_deref(), report.use_case.as_str()), (0, Some("G9"), "watch_translate"));
         // A key the session takes is its own: nothing is reported for it here.
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let fetch = reporting_late_keys(|| async { Ok(key_for("wss://example.test", "G10")) }, Mode::Game, usage, None);
+        let fetch = reporting_late_keys(|| async { Ok(key_for("wss://example.test", "G10")) }, Mode::Game, usage, crate::owner::SignIn::default());
         let token = runtime.block_on(async { fetch().await }).unwrap();
         assert_eq!(token.grant_id.as_deref(), Some("G10"));
         runtime.block_on(async { tokio::time::sleep(Duration::from_millis(100)).await });
@@ -1375,28 +1395,28 @@ mod tests {
         // The app's session asks through it.
         let source = include_str!("mod.rs");
         let start = &source[source.find("pub fn start<").unwrap()..source.find("/// The session: frames to Soniox").unwrap()];
-        assert!(start.contains("let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), owner.clone());"), "{start}");
+        assert!(start.contains("let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), sign_in.clone());"), "{start}");
         let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
         assert_eq!(session.matches("KeyUsage::new(").count(), 1, "one report per key fetched");
     }
 
     #[test]
     fn a_key_s_reports_are_the_account_s_it_was_asked_for_as() {
-        use crate::owner::Owner;
-        let a = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
-        let owners = |kept: &Arc<Mutex<Vec<UsageStep>>>| -> Vec<Option<Owner>> {
+        use crate::owner::{Owner, SignIn};
+        let a = SignIn { number: 1, signed_in: true, owner: Some(Owner::new("https://ledger.example.test", Some("ayesha@example.test"))) };
+        let owners = |kept: &Arc<Mutex<Vec<UsageStep>>>| -> Vec<SignIn> {
             kept.lock().unwrap().iter().map(|step| match step {
-                UsageStep::Checkpoint(_, owner) | UsageStep::Final(_, owner) => owner.clone(),
+                UsageStep::Checkpoint(_, sign_in) | UsageStep::Final(_, sign_in) => sign_in.clone(),
             }).collect()
         };
-        // The session's account, read with its API client at start: whoever signs in while its stream runs, its
+        // The session's sign-in, read with its API client at start: whoever signs in while its stream runs, its
         // checkpoint and its report stay Ayesha's.
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let mut key = KeyUsage::new(Mode::Game, Some("G1".into()), Some(a.clone()), usage);
+        let mut key = KeyUsage::new(Mode::Game, Some("G1".into()), a.clone(), usage);
         key.connected();
         key.checkpoint();
         drop(key);
-        assert_eq!(owners(&kept), [Some(a.clone()), Some(a.clone())]);
+        assert_eq!(owners(&kept), [a.clone(), a.clone()]);
         // A key that comes after Stop let the session go: Ayesha's too.
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let (usage, kept) = kept_usage(Duration::from_secs(30));
@@ -1407,22 +1427,65 @@ mod tests {
             },
             Mode::Watch,
             usage,
-            Some(a.clone()),
+            a.clone(),
         );
         runtime.block_on(async {
             drop(fetch());
             tokio::time::sleep(Duration::from_millis(300)).await;
         });
-        assert_eq!(owners(&kept), [Some(a)]);
-        // In the app: the account is read with the client at start, never when a key comes.
+        assert_eq!(owners(&kept), [a]);
+        // In the app: the sign-in is read with the client at start, never when a key comes.
         let source = include_str!("mod.rs");
         let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
-        assert!(session.contains("KeyUsage::new(mode, token.grant_id.clone(), owner.clone(), usage.clone())"), "{session}");
+        assert!(session.contains("KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone())"), "{session}");
         let commands = include_str!("../commands.rs");
         let begin = &commands[commands.find("pub async fn translate_start(").unwrap()..];
         let begin = &begin[..begin.find("\n}\n").unwrap()];
-        assert!(begin.contains("let (api, owner) = state.api_with_owner()?;"), "{begin}");
-        assert!(begin.contains("crate::translate::start(app.clone(), pid, name, mode, speed, owner, fetch)"), "{begin}");
+        assert!(begin.contains("let (api, sign_in) = state.api_signed_in()?;"), "{begin}");
+        assert!(begin.contains("crate::translate::start(app.clone(), pid, name, mode, speed, sign_in, fetch)"), "{begin}");
+    }
+
+    #[test]
+    fn a_start_that_someone_signing_in_or_out_overtook_asks_no_key_and_does_not_go_on() {
+        // Security review: the sign-in can change while the window is made; no key is asked for as the one before.
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let here = Arc::new(std::sync::atomic::AtomicU64::new(7));
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fetch = {
+            let (here, asked) = (here.clone(), asked.clone());
+            asking_in(7, move || here.load(Ordering::SeqCst), move || {
+                asked.fetch_add(1, Ordering::SeqCst);
+                async { Ok(key_for("wss://example.test", "G1")) }
+            })
+        };
+        runtime.block_on(async {
+            assert_eq!(fetch().await.unwrap().grant_id.as_deref(), Some("G1"), "the same sign-in: asked");
+            // Someone signs out (or in as anyone): the next key is not asked for.
+            here.store(8, Ordering::SeqCst);
+            assert_eq!(fetch().await.unwrap_err(), SIGNED_IN_SINCE);
+            // Even signing in again: what the start read was the sign-in before.
+            here.store(9, Ordering::SeqCst);
+            assert!(fetch().await.is_err());
+        });
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "one request, in the sign-in it was asked for in");
+        // In the app: the sign-in is read with the client; each key is asked through `asking_in`; the sign-in is read
+        // again once the window is made, before the session registers, and once more after (a stop the sign-in sent
+        // before the session registered found nothing to stop).
+        let commands = include_str!("../commands.rs");
+        let begin = &commands[commands.find("pub async fn translate_start(").unwrap()..];
+        let begin = &begin[..begin.find("\n}\n").unwrap()];
+        let at = |needle: &str| begin.find(needle).unwrap_or_else(|| panic!("{needle}: {begin}"));
+        let read = at("let (api, sign_in) = state.api_signed_in()?;");
+        let fetch = at("crate::translate::asking_in(number,");
+        let window = at("crate::overlay::create_translate_window(&builder, watch)");
+        let before = at("if state.sign_in_number() != number {");
+        let start = at("crate::translate::start(app.clone(), pid, name, mode, speed, sign_in, fetch)");
+        let after = start + begin[start..].find("if state.sign_in_number() != number {").expect("checked after it registered");
+        let hotkeys = at("crate::translate::register_hotkeys(&app);");
+        assert!(read < fetch && fetch < window && window < before && before < start && start < after && after < hotkeys, "{begin}");
+        for check in [&begin[before..start], &begin[after..hotkeys]] {
+            assert!(check.contains("crate::translate::stop(&app);") && check.contains("return Err(AppError::msg(crate::translate::SIGNED_IN_SINCE));"), "{check}");
+        }
     }
 
     #[test]

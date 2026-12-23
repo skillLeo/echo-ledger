@@ -2742,28 +2742,29 @@ pub fn queue_upload(app: &AppHandle, item: PendingUpload) -> AppResult<bool> {
 
 /// Appends a streaming usage report to `usage.json` (sent by the worker once the server speaks v1.1) and drops its
 /// run's checkpoint in the same step (API 2.0.0-bx). Called when a captions, dictation, practice or Live Translate run
-/// ends, and for a grant no stream used. `owner` is the account its token was granted to: with another one signed in
-/// now, the report waits for it (`held.json`) instead of going under this one.
-pub fn queue_usage_report(app: &AppHandle, report: UsageReport, owner: Option<&crate::owner::Owner>) -> AppResult<()> {
+/// ends, and for a grant no stream used. `sign_in` is the sign-in its token was asked for in, with its account: with
+/// another account signed in now, the report waits for it (`held.json`) instead of going under this one, and one whose
+/// account was not known waits too once someone else signed in (`owner::whose`).
+pub fn queue_usage_report(app: &AppHandle, report: UsageReport, sign_in: &crate::owner::SignIn) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    // Read before the queue lock (the settings have their own); the account itself is read under it, as a sign-in
-    // changes it under it.
-    let server = state.settings().server_url;
     {
+        // The account signed in now is read under the queue lock, as a sign-in changes it under it.
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        let current = crate::owner::current(&state.data_dir, server.as_deref());
-        crate::net::uploader::finish_report(&state.data_dir, report, owner, current.as_ref())?;
+        let now = state.signed_in_locked();
+        let (owner, switched) = crate::owner::whose(sign_in, &now, state.ended_as(sign_in.number).as_ref());
+        crate::net::uploader::finish_report(&state.data_dir, report, owner.as_ref(), now.owner.as_ref(), switched)?;
     }
     state.upload_notify.notify_one();
     Ok(())
 }
 
 /// Keeps a streaming run's report as it would be sent now in `streaming.json` (API 2.0.0-bx), replacing its checkpoint
-/// before, so a crash costs what the run streamed up to here ([`recover_usage_checkpoints`]); `owner` as above.
-pub fn keep_usage_checkpoint(app: &AppHandle, report: UsageReport, owner: Option<&crate::owner::Owner>) -> AppResult<()> {
+/// before, so a crash costs what the run streamed up to here ([`recover_usage_checkpoints`]); `sign_in` as above.
+pub fn keep_usage_checkpoint(app: &AppHandle, report: UsageReport, sign_in: &crate::owner::SignIn) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-    crate::net::uploader::keep_checkpoint(&state.data_dir, report, owner, crate::net::uploader::StreamingCheckpoints::this_start())
+    let (owner, switched) = crate::owner::whose(sign_in, &state.signed_in_locked(), state.ended_as(sign_in.number).as_ref());
+    crate::net::uploader::keep_checkpoint(&state.data_dir, report, owner.as_ref(), switched, crate::net::uploader::StreamingCheckpoints::this_start())
 }
 
 /// Where a streaming run's usage goes (API 2.0.0-bx): a checkpoint about every 30 s while it streams, then its report,
@@ -2773,8 +2774,8 @@ pub fn usage_sink(app: &AppHandle) -> crate::net::uploader::UsageSink {
     let app = app.clone();
     UsageSink::new(CHECKPOINT_EVERY, move |step| {
         let kept = match step {
-            UsageStep::Checkpoint(report, owner) => keep_usage_checkpoint(&app, report, owner.as_ref()),
-            UsageStep::Final(report, owner) => queue_usage_report(&app, report, owner.as_ref()),
+            UsageStep::Checkpoint(report, sign_in) => keep_usage_checkpoint(&app, report, &sign_in),
+            UsageStep::Final(report, sign_in) => queue_usage_report(&app, report, &sign_in),
         };
         if let Err(e) = kept {
             eprintln!("[echoledger] usage report not queued: {e}");
@@ -3144,7 +3145,8 @@ async fn run_upload_cycle(app: &AppHandle) {
     if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
         return;
     }
-    let Ok(api) = state.api() else { return };
+    // The client and its sign-in's number together: an account read with it counts only in that sign-in.
+    let Ok((api, sign_in)) = state.api_signed_in() else { return };
     let config = match api.config().await {
         Ok(config) => {
             state.apply_config(config.clone());
@@ -3167,7 +3169,9 @@ async fn run_upload_cycle(app: &AppHandle) {
         return;
     }
     if unknown {
-        current = crate::owner::learn(&state, &api).await;
+        // Someone signed in or out while it was asked: this round ends, and the next goes as that sign-in.
+        let Ok(learned) = crate::owner::learn(&state, &api, sign_in.number).await else { return };
+        current = learned;
         pending_uploads = uploads.sendable(current.as_ref());
         emit_uploads(app);
     }
@@ -3716,15 +3720,16 @@ mod streaming_usage_tests {
         // under the same lock.
         let queue = body(code, "pub fn queue_usage_report(");
         let held = queue.find("queue_lock.lock()").unwrap();
-        let current = queue.find("let current = crate::owner::current(&state.data_dir, server.as_deref());").expect("the account signed in now");
-        let finish = queue.find("finish_report(&state.data_dir, report, owner, current.as_ref())?").unwrap();
-        assert!(held < current && current < finish, "{queue}");
+        let current = queue.find("let now = state.signed_in_locked();").expect("the sign-in here now");
+        let whose = queue.find("crate::owner::whose(sign_in, &now, state.ended_as(sign_in.number).as_ref());").expect("whose it is");
+        let finish = queue.find("finish_report(&state.data_dir, report, owner.as_ref(), now.owner.as_ref(), switched)?").unwrap();
+        assert!(held < current && current < whose && whose < finish, "{queue}");
         let keep = body(code, "pub fn keep_usage_checkpoint(");
         assert!(keep.find("queue_lock.lock()") < keep.find("keep_checkpoint(") && keep.contains("StreamingCheckpoints::this_start()"), "{keep}");
         // Each step carries the account its token was asked for as; the sink never reads who is signed in later.
         let sink = body(code, "pub fn usage_sink(");
-        assert!(sink.contains("UsageStep::Checkpoint(report, owner) => keep_usage_checkpoint(&app, report, owner.as_ref())"), "{sink}");
-        assert!(sink.contains("UsageStep::Final(report, owner) => queue_usage_report(&app, report, owner.as_ref())"), "{sink}");
+        assert!(sink.contains("UsageStep::Checkpoint(report, sign_in) => keep_usage_checkpoint(&app, report, &sign_in)"), "{sink}");
+        assert!(sink.contains("UsageStep::Final(report, sign_in) => queue_usage_report(&app, report, &sign_in)"), "{sink}");
         assert!(!sink.contains("owner()"), "{sink}");
     }
 }
