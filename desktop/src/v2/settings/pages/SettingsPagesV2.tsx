@@ -43,9 +43,9 @@ function targetOf(goal: { page: string; setting: string | null }, seq: number, g
   return { id: goal.page, seq, how: group && entryOf(group) === goal.page ? "top" : "part" };
 }
 
-/** The Mac's menu bar icon, its timer and the Dock's number, under their own title; Windows' notification area icon and its timer under theirs. */
+/** The Mac's menu bar icon, its timer and the Dock's number, under their own title; Windows' notification area icon, its timer and the taskbar icon's number under theirs. */
 const ICON_IDS: readonly string[] = ["app.menu_bar_icon", "app.menu_bar_timer", "app.dock_badge"];
-const TRAY_IDS: readonly string[] = ["app.tray_icon", "app.tray_timer"];
+const TRAY_IDS: readonly string[] = ["app.tray_icon", "app.tray_timer", "app.taskbar_badge"];
 
 export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true }: {
   section: { id: string; seq: number };
@@ -227,7 +227,7 @@ function GroupParts({ group, available, body, settings, onSettings, onHelp }: {
         <>
           {own.length > 0 && <Group>{own.map(row)}</Group>}
           {icons.length > 0 && <Group title={t("Menu bar & Dock")}>{icons.map(row)}</Group>}
-          {tray.length > 0 && <Group title={t("Notification area")}>{tray.map(row)}</Group>}
+          {tray.length > 0 && <Group title={t("Taskbar")}>{tray.map(row)}</Group>}
         </>
       ) });
       continue;
