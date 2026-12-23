@@ -591,6 +591,11 @@ grant can still report up to that time on two channels, so one account can use u
 **Spend limits (since 2.3).** Each one is a setting you can change at any time; a change applies to the next thing that
 starts, never to one already running.
 
+- **Ask the backup model after (ms)** (Settings → Call Assistant connection, empty by default): when the answer model
+  has said nothing after this long during a call, the backup model is asked too and the first to answer is used; both
+  are paid for. Empty, it is worked out each hour from the answer model's first words over the last 7 days, so about
+  1 answer in 20 asks both, between 800 and 2,200 ms (1,200 until 200 answers are counted). 0 never asks the backup
+  early. **Call Assistant stats** shows the value in use and where it comes from.
 - **Monthly limit (minutes and US$)** (Settings → Storage → Monthly limit): besides what the usage ledger has counted, it
   counts the recordings whose final transcript is still being made, on every workspace, at their estimated length and
   price. A recording that would pass the limit with those sent before it fails with "budget exceeded" (Retry once there

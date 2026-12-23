@@ -144,7 +144,8 @@ return [
     ],
 
     // The routes' timing (relay.toml [routes]): ask the answer's fallback too when the model has sent nothing after
-    // `hedge_after_ms` (0: never); Go deeper at most every `deeper_gap_ms`; refresh the answer model's cached prefix after
+    // `hedge_after_ms` (0: never; since launch only the default: App\Services\Assist\HedgeTiming works it out from the
+    // answers' first words, or takes the admin's value); Go deeper at most every `deeper_gap_ms`; refresh the answer model's cached prefix after
     // `idle_refresh_secs` of quiet, and Go deeper's (cached an hour) after `deeper_refresh_secs`.
     'route_timing' => ['hedge_after_ms' => 1200, 'deeper_gap_ms' => 5000, 'idle_refresh_secs' => 270, 'deeper_refresh_secs' => 3000],
 
