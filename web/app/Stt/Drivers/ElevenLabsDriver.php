@@ -82,9 +82,11 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         $expires = now()->addMinutes(14);
         $grants = [];
 
-        // Since 2.0.0-by ElevenLabs ends the session the token opens at the grant's length itself; since 2.0.0-bz only
-        // while short grants are on (off, a grant may last 3 hours and the app ends the stream, as before 2.0.0-by).
-        $ends = $request->maxSessionSeconds !== null && app(SttGrants::class)->shortGrants();
+        // Since 2.0.0-by ElevenLabs ends the session the token opens at the grant's length itself. Since 2.0.0-bz, with
+        // short grants off, not at a full three hours (the app ends the stream there, as before 2.0.0-by), only when
+        // what is left makes the grant shorter.
+        $ends = $request->maxSessionSeconds !== null
+            && (app(SttGrants::class)->shortGrants() || $request->maxSessionSeconds < SttGrants::LONG_SESSION_SECONDS);
         // Tokens are single-use and realtime audio is mono: one token per channel.
         foreach ($request->channels as $channel) {
             $path = '/v1/single-use-token/realtime_scribe'.($ends ? '?max_session_duration_seconds='.max(1, (int) $request->maxSessionSeconds) : '');

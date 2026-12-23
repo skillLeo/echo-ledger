@@ -247,7 +247,7 @@ describe('ElevenLabs', function () {
         Http::assertSent(fn (HttpRequest $r) => $r->method() === 'POST' && $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds=900' && $r->hasHeader('xi-api-key', 'xi_test_key_1234567890'));
     });
 
-    it('asks ElevenLabs for no session length while short grants are off, and gives the app three hours (2.0.0-bz)', function () {
+    it('asks ElevenLabs for no session length at a full three hours while short grants are off, and for what is left when less (2.0.0-bz)', function () {
         app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, false);
 
         $response = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']])->assertOk();
@@ -255,6 +255,13 @@ describe('ElevenLabs', function () {
         expect($response->json('grants.0.max_session_seconds'))->toBe(10800);
         Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe');
         Http::assertNotSent(fn (HttpRequest $r) => str_contains($r->url(), 'max_session_duration_seconds'));
+
+        // Fewer minutes left than that: ElevenLabs still ends the session there itself.
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 10);
+        $short = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']])->assertOk();
+        $length = $short->json('grants.0.max_session_seconds');
+        expect($length)->toBeLessThan(10800);
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds='.$length);
     });
 
     it('repeats the keyterms parameter rather than indexing it, and URL-encodes each', function () {
