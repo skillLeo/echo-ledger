@@ -675,8 +675,12 @@ impl Settings {
         // "Until I quit" ended when the last run did: this launch starts with the main window shown in screen shares.
         settings.main_share_hide = crate::privacy::share::at_launch(settings.main_share_hide);
         for action in crate::shortcuts::ADDED_LATER {
-            if let Some(accelerator) = action.default_accelerator() {
-                settings.shortcuts.entry(action).or_insert_with(|| accelerator.to_string());
+            if let Some(accelerator) = action.default_accelerator()
+                && !settings.shortcuts.contains_key(&action)
+            {
+                // Keys the person already gave another action stay theirs: the new one starts cleared, never a clash.
+                let taken = settings.shortcuts.iter().any(|(other, keys)| *other != action && crate::shortcuts::same_keys(keys, accelerator));
+                settings.shortcuts.insert(action, if taken { String::new() } else { accelerator.to_string() });
             }
         }
         // Default keys that moved (Stop and save: ⌃⌥⌘R on a Mac): an old default follows, once; a chosen key stays.

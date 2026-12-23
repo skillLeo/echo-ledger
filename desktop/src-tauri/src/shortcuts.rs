@@ -253,7 +253,7 @@ pub fn move_defaults(keys: &mut HashMap<Action, String>, from: u32) {
 
 /// Whether two accelerators are the same keys (pure): parsed, as [`duplicates`] compares them; as written when one
 /// does not parse.
-fn same_keys(a: &str, b: &str) -> bool {
+pub fn same_keys(a: &str, b: &str) -> bool {
     match (parse(a), parse(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
