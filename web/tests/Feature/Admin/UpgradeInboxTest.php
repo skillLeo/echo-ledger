@@ -22,6 +22,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 uses(ApiClient::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
     Mail::fake();
     $this->ana = Fx::user(['name' => 'Ana', 'email' => 'ana@example.test']);
     Workspace::query()->whereKey($this->ana->current_workspace_id)->update(['plan_id' => Plan::free()->id]);

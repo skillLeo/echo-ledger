@@ -12,6 +12,7 @@ use App\Models\Client;
 use App\Models\LabelList;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
@@ -206,6 +207,7 @@ it('pins, renames and deletes a project from its menu; another person\'s project
 });
 
 it('empties the person\'s own Trash here, from Trash\'s menu and the page, asking first', function () {
+    WebProof::remember(); // erasing and handing over ask Confirm it's you (Accounts/ConsoleFreshProofTest)
     $device = Fx::device($this->owner);
     $binned = Fx::session($this->owner, $device);
     $binned->delete();

@@ -270,7 +270,7 @@ final class TranscribeFinalJob implements ShouldQueue
         } catch (ProviderJobFailed $e) {
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
         } catch (RequestException $e) {
-            // Since v1.8.1: Groq refusing the person's own key is theirs to fix in Account → Transcription key; another
+            // Since v1.8.1: Groq refusing the person's own key is theirs to fix in Settings › Transcription key; another
             // try with the same key, or another engine, cannot help.
             if ((bool) (($transcript->meta ?? [])['own_key'] ?? false) && in_array($e->response->status(), [401, 403], true)) {
                 $store->fail($transcript, TranscriptErrorCode::OwnKeyRejected->message().' '.TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::OwnKeyRejected);

@@ -1,6 +1,14 @@
 @php
     $data = $entry->getPlayerData();
     $audioTrash = $entry->audioTrash();
+    // The new Library's own parts of the player (v2.0); the classic page's stays as it was, byte for byte.
+    $offers = \App\Filament\Support\ConsoleV2::library();
+    $addTerm = "\n            // The words an edit brought in, one at a time into the vocabulary (the apps' VocabularyOfferV2).\n"
+        ."            async addTerm(term) {\n"
+        ."                this.vocab = this.vocab.filter((t) => t !== term);\n"
+        ."                try { const result = await \$wire.addToVocabulary(term); if (result && result.error) this.error = result.error; }\n"
+        ."                catch (e) { this.error = ".\Illuminate\Support\Js::from(__('The word could not be added. Try again.'))."; }\n"
+        ."            },";
 @endphp
 <x-dynamic-component :component="$getEntryWrapperView()" :entry="$entry">
     <div class="el-player" wire:ignore tabindex="0" role="group"
@@ -12,7 +20,7 @@
         x-data="{
             d: @js($data), active: -1, word: -1, raf: null, playing: false, now: 0, rate: 1, skipSilence: false, follow: true,
             editing: false, saving: null, error: null, copied: null, view: 'original', find: '', hitAt: 0, peaks: null,
-            learn: [], deciding: null, panel: 'transcript', shot: null, picked: false,
+            learn: [],{!! $offers ? ' vocab: [], vocabProject: null,' : '' !!} deciding: null, panel: 'transcript', shot: null, picked: false,
             init() {
                 // Show as: open in the default view (Settings) when it is made for this recording.
                 if (this.d.views && this.d.views.status === 'ready' && this.d.views.default && this.d.views[this.d.views.default]) this.view = this.d.views.default;
@@ -143,7 +151,7 @@
                 this.saving = i; this.error = null;
                 try {
                     const next = await $wire.saveSegment(i, text);
-                    if (next && next.error) { this.error = next.error; } else if (next) { this.load(next); this.learn = next.learn || []; }
+                    if (next && next.error) { this.error = next.error; } else if (next) { this.load(next); this.learn = next.learn || [];{!! $offers ? ' this.vocab = next.vocab || []; this.vocabProject = next.vocab_project || null;' : '' !!} }
                 } catch (e) { this.error = @js(__('The change could not be saved. Try again.')); }
                 this.saving = null;
             },
@@ -154,7 +162,7 @@
                 if (!yes || !rule) return;
                 try { const result = await $wire.learnRule(rule.from, rule.to); if (result && result.error) this.error = result.error; }
                 catch (e) { this.error = @js(__('The rule could not be saved. Try again.')); }
-            },
+            },{!! $offers ? $addTerm : '' !!}
             // Suggested fixes: Accept changes the words in that line (an edit), Dismiss only hides the mark.
             suggFor(i) { return this.view === 'original' && !this.editing ? (this.d.suggestions || []).filter(s => s.line === i) : []; },
             async decide(id, accept) {
@@ -467,7 +475,7 @@
                 <button type="button" class="el-btn" x-on:click="teach(ri, true)">{{ __('Yes') }}</button>
                 <button type="button" class="el-btn el-btn-text" x-on:click="teach(ri, false)">{{ __('No') }}</button>
             </div>
-        </template>
+        </template>{!! $offers ? view('filament.v2.vocabulary-offer')->render() : '' !!}
 
         <p class="el-error" role="alert" x-show="error" x-text="error"></p>
 

@@ -41,6 +41,7 @@ require_once __DIR__.'/../Support/migration_steps.php';
 uses(ApiClient::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     app(SettingsRepository::class)->set('upgrade.payment_instructions', 'JazzCash 0300 0000000');
     Plan::query()->where('key', 'pro')->update(['price_amount' => 2999, 'currency' => 'PKR', 'price_label' => null]);

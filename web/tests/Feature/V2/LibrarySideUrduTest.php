@@ -17,6 +17,7 @@ use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\Screen;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
@@ -291,6 +292,7 @@ it('words the restore and delete-now actions, the window and their notices in Ur
     // deleted again). Each notice is checked as soon as it is sent: Filament reads them once.
     $check = function (string $language, array $window, string $restored, string $erased): void {
         librarySideAs($this, $language);
+        WebProof::remember(); // erasing and handing over ask Confirm it's you (Accounts/ConsoleFreshProofTest)
         $record = CaptureSession::onlyTrashed()->firstOrFail();
         $erase = TestAction::make('eraseNow')->table($record);
         Livewire::test(RecentlyDeleted::class)->assertActionExists($erase, fn (Action $a): bool => [$a->getLabel(), $a->getModalHeading(), $a->getModalDescription()] === $window);

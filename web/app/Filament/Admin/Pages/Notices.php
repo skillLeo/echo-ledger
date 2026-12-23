@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Services\AuditLog;
 use App\Services\SettingsRepository;
@@ -84,6 +85,8 @@ class Notices extends Page
                     ->placeholder(PlatformNotices::maintenanceMessage()),
                 DateTimePicker::make('maintenance_until')->label('Expected back (optional)')->seconds(false),
             ]),
+            // "Confirm it's you" before the save (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
+            ConfirmItsYou::field(),
         ]);
     }
 
@@ -99,6 +102,8 @@ class Notices extends Page
     {
         abort_unless(StaffAccess::can('settings.manage'), 403);
         $data = $this->form->getState();
+        ConfirmItsYou::confirm($data, $this->form);
+        unset($data['proof']);
         $text = trim((string) ($data['text'] ?? ''));
         $time = fn (mixed $v): ?string => filled($v) ? Carbon::parse((string) $v)->toAtomString() : null;
         $on = (bool) ($data['maintenance_on'] ?? false);

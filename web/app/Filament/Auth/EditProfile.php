@@ -6,6 +6,7 @@ namespace App\Filament\Auth;
 
 use App\Filament\Auth\Settings\ManagesAccountPages;
 use App\Filament\Auth\Settings\ManagesAppPages;
+use App\Filament\Auth\Settings\ManagesCallsPage;
 use App\Filament\Auth\Settings\ManagesPlanPage;
 use App\Filament\Auth\Settings\ManagesSecurityPages;
 use App\Filament\Concerns\DismissesSetupChecklist;
@@ -44,6 +45,7 @@ class EditProfile extends BaseEditProfile
     use DismissesSetupChecklist;
     use ManagesAccountPages;
     use ManagesAppPages;
+    use ManagesCallsPage;
     use ManagesPlanPage;
     use ManagesSecurityPages;
     use WatchesPairing;
@@ -212,6 +214,7 @@ class EditProfile extends BaseEditProfile
             'devices' => $this->devicesData(),
             'privacy' => $this->privacyData(),
             'notifications' => $this->notificationsData(),
+            'calls' => $this->callsData(),
             'appearance', 'language' => $this->appearanceData(),
             'storage' => $this->storageData(),
             'transcription-key' => $this->keyData(),
@@ -258,7 +261,7 @@ class EditProfile extends BaseEditProfile
 
     /** Heroicons (outline) of the root rows, one family with the console's chrome. */
     public const ICONS = [
-        'language' => 'heroicon-o-language', 'transcription-key' => 'heroicon-o-key', 'appearance' => 'heroicon-o-swatch', 'notifications' => 'heroicon-o-bell',
+        'calls' => 'heroicon-o-phone', 'language' => 'heroicon-o-language', 'transcription-key' => 'heroicon-o-key', 'appearance' => 'heroicon-o-swatch', 'notifications' => 'heroicon-o-bell',
         'storage' => 'heroicon-o-archive-box', 'shortcuts' => 'heroicon-o-command-line', 'profile' => 'heroicon-o-user', 'plan' => 'heroicon-o-credit-card',
         'security' => 'heroicon-o-shield-check', 'devices' => 'heroicon-o-device-phone-mobile', 'workspace' => 'heroicon-o-user-group',
         'privacy' => 'heroicon-o-circle-stack', 'help' => 'heroicon-o-question-mark-circle',

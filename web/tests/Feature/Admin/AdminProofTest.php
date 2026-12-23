@@ -3,14 +3,27 @@
 declare(strict_types=1);
 
 use App\Filament\Admin\Pages\ApiCredentials;
+use App\Filament\Admin\Pages\AppVersions;
+use App\Filament\Admin\Pages\InterfaceFlagsPage;
+use App\Filament\Admin\Pages\Notices;
+use App\Filament\Admin\Pages\Plans;
+use App\Filament\Admin\Pages\PromoCodesPage;
+use App\Filament\Admin\Pages\Settings;
+use App\Filament\Admin\Pages\SignUpSettings;
 use App\Filament\Admin\Pages\Staff;
 use App\Filament\Admin\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Models\Plan;
+use App\Models\PromoCode;
 use App\Models\StaffRole;
+use App\Services\Accounts\SignUp;
 use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
+use App\Services\SettingsTransfer;
+use App\Services\Usage\SttGrants;
 use Filament\Facades\Filament;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -125,4 +138,86 @@ it('keeps the proof to the person who gave it', function () {
     $this->actingAs($other, 'web');
     expect(WebProof::fresh())->toBeFalse();
     Livewire::test(ApiCredentials::class)->assertSee('Code from your authenticator app');
+});
+
+it('asks for it before the sign-up, notices, app versions and interface flags settings are saved', function () {
+    $page = Livewire::test(SignUpSettings::class)->fillForm(['mode' => SignUp::ANYONE])->call('save')->assertHasErrors(['data.proof']);
+    expect(app(SignUp::class)->mode())->toBe(SignUp::NOBODY);
+    foreach ([Notices::class, AppVersions::class, InterfaceFlagsPage::class] as $settingsPage) {
+        Livewire::test($settingsPage)->call('save')->assertHasErrors(['data.proof']);
+    }
+
+    $page->fillForm(['mode' => SignUp::ANYONE, 'proof' => adminCode()])->call('save')->assertHasNoErrors();
+    expect(app(SignUp::class)->mode())->toBe(SignUp::ANYONE);
+});
+
+it('asks for it before a settings file is imported', function () {
+    $file = UploadedFile::fake()->createWithContent('settings.json', (string) json_encode(['format' => SettingsTransfer::FORMAT, 'version' => 1, 'settings' => ['retention.days' => 7]]));
+
+    Livewire::test(Settings::class)->callAction('importSettings', ['file' => $file])->assertHasActionErrors(['proof' => 'required']);
+});
+
+it('asks for it before a customer\'s features, storage or devices change', function () {
+    $page = fn () => Livewire::test(ViewCustomer::class, ['record' => $this->customer->id]);
+    $page()->callAction('overrides', ['override_feature_ai_notes' => 'on'])->assertHasActionErrors(['proof' => 'required']);
+    expect($this->customer->fresh()->entitlement_overrides)->toBeNull();
+    $page()->callAction('signOutEverywhere')->assertHasActionErrors(['proof' => 'required']);
+
+    $page()->callAction('overrides', ['override_feature_ai_notes' => 'on', 'proof' => adminCode()])->assertHasNoActionErrors();
+    expect($this->customer->fresh()->entitlement_overrides['features']['ai_notes'] ?? null)->toBeTrue();
+});
+
+it('asks for it before a staff role is made or deleted', function () {
+    Livewire::test(Staff::class)->callTableAction('newRole', null, ['name' => 'Moderator'])->assertHasTableActionErrors(['proof' => 'required']);
+    expect(StaffRole::query()->where('key', 'moderator')->exists())->toBeFalse();
+    $role = StaffRole::query()->create(['key' => 'helper', 'name' => 'Helper', 'permissions' => [], 'is_system' => false]);
+
+    $page = Livewire::test(Staff::class)->call('deleteRole', $role->id)->assertActionMounted('confirmItsYou');
+    expect($role->fresh())->not->toBeNull();
+    $page->fillForm(['proof' => adminCode()])->call('callMountedAction');
+    expect($role->fresh())->toBeNull();
+});
+
+it('asks for it before plans and promo codes change', function () {
+    $pro = Plan::query()->where('key', 'pro')->firstOrFail();
+    Livewire::test(Plans::class)->callTableAction('archive', $pro)->assertHasTableActionErrors(['proof' => 'required']);
+    expect($pro->fresh()->isArchived())->toBeFalse();
+
+    Livewire::test(PromoCodesPage::class)->callAction('create', ['code' => 'SPRING', 'plan' => 'pro', 'percent' => 20, 'months' => 1])
+        ->assertHasActionErrors(['proof' => 'required']);
+    expect(PromoCode::query()->count())->toBe(0);
+});
+
+it('asks for it before a spend limit changes, and saves after the code; other settings need none', function () {
+    app(SettingsRepository::class)->set('budget.monthly_usd', 50.0);
+    $page = Livewire::test(Settings::class)->set('data.monthly_usd', null)->call('save')->assertActionMounted('confirmItsYou');
+    expect(app(SettingsRepository::class)->get('budget.monthly_usd'))->toEqual(50.0);
+    $page->fillForm(['proof' => adminCode()])->call('callMountedAction')->assertHasNoErrors();
+    expect(app(SettingsRepository::class)->get('budget.monthly_usd'))->toBeNull();
+
+    session()->forget(WebProof::SESSION);
+    Livewire::test(Settings::class)->set('data.retention_days', 45)->call('save')->assertActionNotMounted('confirmItsYou')->assertHasNoErrors();
+    expect(app(SettingsRepository::class)->get('retention_days'))->toBe(45);
+});
+
+it('changes no price the US$ limit counts with, no live sessions open and no charging switch without it', function () {
+    $prices = app(SettingsRepository::class)->get('budget.prices');
+    $open = app(SettingsRepository::class)->get(SttGrants::SETTING);
+    foreach ([['price__assemblyai__live_captions', 0], ['open_live_sessions', SttGrants::MAX_OPEN], ['charge_unreported', true]] as [$field, $value]) {
+        Livewire::test(Settings::class)->set("data.{$field}", $value)->call('save')->assertActionMounted('confirmItsYou');
+    }
+
+    expect(app(SettingsRepository::class)->get('budget.prices'))->toBe($prices)
+        ->and(app(SettingsRepository::class)->get(SttGrants::SETTING))->toBe($open)
+        ->and((bool) app(SettingsRepository::class)->get(SttGrants::CHARGE_SETTING))->toBeFalse();
+});
+
+it('asks for it before a plan\'s feature box changes, and changes it after the code', function () {
+    $plan = Plan::query()->whereNull('archived_at')->firstOrFail();
+    $feature = Plan::FEATURES[0];
+    $before = $plan->featureMap()[$feature];
+    $plans = Livewire::test(Plans::class)->call('toggleFeature', $plan->id, $feature)->assertActionMounted('confirmItsYou');
+    expect($plan->fresh()->featureMap()[$feature])->toBe($before);
+    $plans->fillForm(['proof' => adminCode()])->call('callMountedAction');
+    expect($plan->fresh()->featureMap()[$feature])->toBe(! $before);
 });

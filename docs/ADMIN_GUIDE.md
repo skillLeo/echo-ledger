@@ -397,6 +397,15 @@ Server settings (`.env`):
   With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
   keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
   it is.
+- **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
+  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
+    `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
+    card), `v21_panel_flyout` (the panel opens over the page under 1200 px), `v21_zoom` (zoom in Settings ›
+    Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
+    language); and `call_rules` (After each call, and the rules per contact and app);
+  - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
+    `ca_privacy_v2`, and `v21_win_titlebar` (the desktop's own title row on Windows);
+  - `aud_win10_follow` stays on, as it starts.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
@@ -937,6 +946,9 @@ gets only the kind of error.
 | Database migrations | None pending (`php artisan migrate --force`). |
 | Anti-bot check (Turnstile) | In production: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
 | Session cookie (Secure) | In production: the session cookie goes over HTTPS only. That is the default there; `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, so set it to `true`, then `php artisan config:cache`. |
+| Debug mode (APP_DEBUG) | Off in production and on any public address, whatever `APP_ENV` says: `APP_DEBUG=false` in `web/.env`, then `php artisan config:cache`. Its error pages would show code and settings to anyone. |
+| Environment (APP_ENV) | `production`, spelled exactly so: "Production", "prod" or "production " leave Laravel's production behaviour off. `local`, `dev` or `testing` only on a machine of your own (localhost, a `.test` name); `staging` is fine on an address of its own, where the checks above and below still count it as production. |
+| Sessions in the database | In production and on any public address: `SESSION_DRIVER=database` in `web/.env` and the `sessions` table (`php artisan migrate --force`). Only there can "Sign out everywhere", a password change or a staff sign-out end a browser's session. |
 | Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
 | Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
