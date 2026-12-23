@@ -356,13 +356,36 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
 
-  it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues only", () => {
+  it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues and re-runs only", () => {
     const alert = read("workflows/ci-alert.yml");
     expect(alert).toContain("workflows: [Desktop (macOS), Desktop (Windows), Web, Relay, Repository checks]");
     expect(alert).toContain("github.event.workflow_run.event == 'push'");
+    // Working branches such as v16-web start with "v" too: the job needs a dot, the step the exact name or a real tag.
     expect(alert).toContain("startsWith(github.event.workflow_run.head_branch, 'v')");
+    expect(alert).toContain("contains(github.event.workflow_run.head_branch, '.')");
+    expect(alert).toMatch(/case "\$REF" in\n\s+v1\.1\) ;;\n\s+v\[0-9\]\*\.\[0-9\]\*\.\[0-9\]\*\) gh api "repos\/\$REPO\/git\/ref\/tags\/\$REF" --silent 2>\/dev\/null \|\| exit 0 ;;\n\s+\*\) exit 0 ;;/);
     expect(alert).toContain("github.event.workflow_run.conclusion != 'cancelled'");
-    expect(alert.slice(alert.indexOf("\npermissions:"), alert.indexOf("\nconcurrency:"))).toBe("\npermissions:\n  issues: write\n");
+    const perms = alert.slice(alert.indexOf("\npermissions:"), alert.indexOf("\nconcurrency:"));
+    expect(perms.split("\n").filter((l) => /^\s+\w+: \w+$/.test(l))).toEqual(["  issues: write", "  actions: write"]);
     expect(alert).not.toContain("uses:");
+  });
+
+  it("the alert never drops a result and never opens two issues", () => {
+    const alert = read("workflows/ci-alert.yml");
+    // One run at a time (GitHub keeps only the newest waiting one), and each run rebuilds every line from the latest
+    // runs on v1.1 and the release tags, so the last run sees every result.
+    expect(alert).toMatch(/concurrency:\n\s+group: ci-alert\n\s+cancel-in-progress: false/);
+    for (const wf of ["desktop-mac.yml", "desktop-windows.yml", "web.yml", "relay.yml", "repo-checks.yml"]) {
+      expect(alert).toContain(wf);
+      expect(existsSync(join(github, "workflows", wf)), wf).toBe(true);
+    }
+    expect(alert).toContain('gh run list -R "$REPO" --workflow "$wf" --branch "$ref" --event push');
+    // Only an issue the workflow opened itself is reused, and the owner stays assigned.
+    expect(alert).toContain('.author.is_bot == true and .author.login == \\"app/github-actions\\"');
+    expect(alert).toContain('--assignee "$OWNER"');
+    expect(alert).toContain('--add-assignee "$OWNER"');
+    // A job that never got a runner is re-run (at most twice), not reported.
+    expect(alert).toMatch(/\[ "\$ATTEMPT" -lt 3 \]/);
+    expect(alert).toContain('gh run rerun "$RUN_ID" -R "$REPO" --failed');
   });
 });
