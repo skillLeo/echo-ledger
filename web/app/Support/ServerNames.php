@@ -74,12 +74,14 @@ final class ServerNames
         if (! $request instanceof Request) {
             return self::main();
         }
+        // Asked of a copy: Symfony refuses a malformed Host once per request, and that refusal belongs to the host
+        // check, which answers 400.
+        $probe = clone $request;
         try {
-            $host = $request->getHost();
-            $port = (int) $request->getPort();
-            $default = $request->getScheme() === 'https' ? 443 : 80;
+            $host = $probe->getHost();
+            $port = (int) $probe->getPort();
+            $default = $probe->getScheme() === 'https' ? 443 : 80;
         } catch (SuspiciousOperationException) {
-            // A malformed Host: the main name here, and the host check answers 400 in a moment.
             return self::main();
         }
 

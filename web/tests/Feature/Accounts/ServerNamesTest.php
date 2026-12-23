@@ -8,6 +8,7 @@ use App\Services\Assist\Http\HttpBlock;
 use App\Services\PairingService;
 use App\Services\ShareLinks;
 use App\Support\ServerNames;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
 use Tests\Feature\Security\Support\ApiClient;
@@ -64,11 +65,15 @@ it('makes links on the name the request came to, and on the main name for any ot
     'a made-up Host' => ['https://evil.test/app', 'https://echoledger.test'],
 ]);
 
-it('gives the main name to a malformed Host instead of failing', function () {
-    $request = Request::create('https://second.test/app');
+it('gives the main name to a malformed Host and leaves the 400 to the host check', function () {
+    app()['env'] = 'production';
+    $request = Request::create('https://second.test/app/password-reset/request');
     $request->headers->set('HOST', 'bad host!');
+    app()->instance('request', $request);
+    AppServiceProvider::useAppUrl(app());
 
-    expect(ServerNames::forRequest($request))->toBe('https://echoledger.test');
+    expect(url('/app'))->toBe('https://echoledger.test/app')
+        ->and(app(Kernel::class)->handle($request)->getStatusCode())->toBe(400);
 });
 
 it('tells an app the name it signed in on, so it stays there', function () {
