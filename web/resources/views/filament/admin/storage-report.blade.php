@@ -22,8 +22,9 @@
         </div>
     </div>
     @if ($hot)
-        <div role="alert" style="padding:.75rem 1rem;border-radius:.75rem;background:#fef2f2;color:#991b1b;font-size:.875rem">
+        {{-- The theme's danger banner: its soft red and icon follow light and dark (BW-54). --}}
+        <div class="el-banner el-banner-danger" role="alert">@svg('heroicon-o-exclamation-circle', ['aria-hidden' => 'true'])<span class="el-banner-body">
             The server disk is {{ rtrim(rtrim(number_format($disk['percent'], 1), '0'), '.') }}% full. Add disk space or lower the plans' storage before it fills: once it is full, nobody's recordings can be saved. The super admins are emailed once a day while it lasts.
-        </div>
+        </span></div>
     @endif
 </div>
