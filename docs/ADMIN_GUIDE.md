@@ -242,7 +242,8 @@ reports.
   as long as the practice ran; anything beyond that, or once Practice's budget is used up, counts as dictation. The
   server's monthly limit in US dollars (Settings › Monthly limit) counts it too, and stops it like dictation.
 - **Screen help looks a month** (Live Assist section of each plan): how many pictures of a window each person may send
-  to the Assistant in a month when they use Screen help. Defaults: Free 5, Pro 60, Business 200 per person. A look
+  to the Assistant in a month when they use Screen help. Screen help is off at launch (`ca_screen_help` stays off
+  until you decide), so nobody uses looks yet. Defaults: Free 5, Pro 60, Business 200 per person. A look
   counts when a new picture went to the Assistant and it answered (fully or in part). These don't count: a question
   without the screen, the same picture sent again, and a look that failed, was stopped or was replaced by a newer one
   before any words came. When the looks run out, questions without the screen still work. You (the super admin) have
@@ -271,7 +272,8 @@ reports.
   modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
-    screen help has no looks. People see the change the next time their app asks for a call.
+    screen help has no looks. People see the change the next time their app asks for a call. Both switches matter
+    only once the `ca_screen_help` and `ca_project_folder` flags are on; both are off at launch.
   When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
   then captions keep working without answers. Those 10 minutes are set in the server's config only (each plan's
   `grace_seconds` in `config/assist.php`, 10 minutes on every plan), not in Admin › Plans: the plan numbers CA-A10
@@ -291,7 +293,7 @@ reports.
   **Call Assistant: screen help** (`ca_screen_help`) is on for everyone, and the project folder row only while
   `ca_project_folder` is, so no plan offers what people can't use yet. The counts themselves apply either way.
 - **Show on my phone** (since 2.3): **Interface flags › Call Assistant: Show on my phone** (`ca_phone_view`) is off
-  until you turn it on. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
+  until you turn it on, and stays off at launch until you decide. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
   the person's signed-in phone follows that call's card, read-only, with no cost of its own. Turning it off stops new
   phones and, within 15 minutes, any phone already following. It works only with the dedicated relay, once the relay
   reports that it supports the phone's view; on shared hosting the desktop doesn't offer it.
@@ -362,7 +364,9 @@ Server settings (`.env`):
   or website using the microphone), `ca_privacy_v2` (every EchoLedger window is private in calls by default, each with
   its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
   phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
-  up a change the next time they read their settings; "Switch back to classic" leaves these as they are.
+  up a change the next time they read their settings; "Switch back to classic" leaves these as they are. At launch
+  `ca_card_v2` and `ca_prep_v2` are on for everyone, and the other three stay off until you decide
+  (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch flags").
 - **Their voice on Windows 10** (since 2.3): **Interface flags › Desktop on Windows 10: Their voice recorded from the
   speaker or headphones the call app plays on** (`aud_win10_follow`) is the one flag that is on until you turn it off.
   With it, the desktop on a Windows 10 computer records the other side of the call from the speaker or headphones the
