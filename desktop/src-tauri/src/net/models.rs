@@ -1438,9 +1438,13 @@ pub struct PaymentState {
     pub accepts: Vec<String>,
 }
 
-/// One bank account the money goes to.
+/// One account the money goes to: the bank account, or since 2.0.0-bw a JazzCash mobile account (`method`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentAccount {
+    /// `bank` or `jazzcash` (its `title` is the account's name, `account_number` 03 and 9 digits, no branch or IBAN).
+    /// An older server sends none: the page reads that as a bank.
+    #[serde(default, deserialize_with = "lenient")]
+    pub method: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub bank: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
