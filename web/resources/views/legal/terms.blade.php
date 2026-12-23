@@ -1,6 +1,7 @@
 @extends('site.layout')
 
 @section('title', 'Terms of Service · '.\App\Support\Brand::name())
+@section('description', 'The terms for using '.\App\Support\Brand::name().': your account, recording other people, your recordings, plans and payment, refunds and fair use.')
 
 @php
     $company = \App\Support\Company::legalName();

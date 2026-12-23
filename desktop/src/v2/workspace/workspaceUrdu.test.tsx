@@ -25,7 +25,7 @@ import { textsIn } from "../../i18n/rawText";
 import ur from "../../i18n/ur.json";
 import { MEMORY_KINDS, memoryGroups, summaryLine, WorkspaceV2 } from "./WorkspaceV2";
 import { fileLine } from "./FilesTab";
-import { memberRows } from "./MembersTab";
+import { memberRows, memberRowsOf } from "./MembersTab";
 import { PROJECT_SORTS } from "./RecordingsTab";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -150,6 +150,8 @@ beforeEach(() => {
   respond("client_rules", { data: [{ id: 7, kind: "title", value: "Qureshi" }] });
   respond("search_library", { data: [], next_page: null });
   respond("account_get", ACCOUNT);
+  // A server before 2.0.0-bp, unless a test answers.
+  respond("project_members", null);
 });
 afterEach(async () => {
   await flushAsync();
@@ -188,6 +190,9 @@ describe("a project's page: every word has its Urdu, and English is as it was", 
       .toEqual(["Markdown · 1 page · 0.1 MB", "Text · 0.1 MB", "Reading…", "Couldn't read it: Scanned image", "Word"]);
     expect(memberRows([link({ audience: "people", people: ["sara@acme.pk"] })], [{ item: sentTo("s1", null, "sara@acme.pk") as never, from: { id: "c1", name: "Qureshi Textiles" } }]))
       .toEqual([{ key: "sara@acme.pk", who: "sara@acme.pk", email: null, how: "Sent with Qureshi Textiles · can open it until you stop sharing; Through a share link" }]);
+    expect(memberRowsOf([{ name: "Sara Khan", email: "Sara@acme.pk", avatar_url: null, avatar_version: null, avatar_color: 1,
+      ways: [{ via: "sent", project: null }, { via: "link", project: { id: "c1", name: "Qureshi Textiles" } }] }]))
+      .toEqual([{ key: "sara@acme.pk", who: "Sara Khan", email: "Sara@acme.pk", how: "Sent to them · can open it until you stop sharing; Through a share link of Qureshi Textiles" }]);
     expect([dragLabel(["Kick-off"]), dragLabel([null]), dragLabel(["a", "b", "c"])]).toEqual(["Moving “Kick-off”", "Moving “recording”", "Moving 3 recordings"]);
     expect(budgetLine(WS.ai)).toBe("AI this month: $1.20 of $5.00 · this project $0.40");
     expect([NO_AI_NOTES, noAiNotes()]).toEqual([
@@ -208,6 +213,8 @@ describe("a project's page: every word has its Urdu, and English is as it was", 
       .toEqual([`Markdown · ${iso(1)} صفحہ · ${iso("0.1 MB")}`, `ٹیکسٹ · ${iso("0.1 MB")}`, "پڑھی جا رہی ہے…", `پڑھی نہیں جا سکی: ${iso("Scanned image")}`, "Word"]);
     expect(memberRows([link({ audience: "people", people: ["sara@acme.pk"] })], [{ item: sentTo("s1", null, "sara@acme.pk") as never, from: { id: "c1", name: "Qureshi Textiles" } }])[0].how)
       .toBe(`${iso("Qureshi Textiles")} کو بھیج دیا گیا · جب تک آپ شیئر کرنا بند نہ کریں، وہ اسے کھول سکتے ہیں؛ شیئر لنک کے ذریعے`);
+    expect(memberRowsOf([{ name: null, email: "sara@acme.pk", avatar_url: null, avatar_version: null, avatar_color: 1,
+      ways: [{ via: "link", project: { id: "c1", name: "Qureshi Textiles" } }] }])[0].how).toBe(`${iso("Qureshi Textiles")} کے شیئر لنک کے ذریعے`);
     expect([dragLabel(["Kick-off"]), dragLabel([null]), dragLabel(["a", "b", "c"])])
       .toEqual([`“${iso("Kick-off")}” منتقل ہو رہی ہے`, "ریکارڈنگ منتقل ہو رہی ہے", `${iso(3)} ریکارڈنگز منتقل ہو رہی ہیں`]);
     expect(budgetLine(WS.ai)).toBe(`اس مہینے اے آئی: ${iso("$5.00")} میں سے ${iso("$1.20")} · یہ پروجیکٹ ${iso("$0.40")}`);
@@ -479,6 +486,21 @@ describe("a project's page in Urdu", () => {
     expect(send).toHaveAttribute("title", "جب تک آپ شیئر کرنا بند نہ کریں، وہ اسے کھول سکتے ہیں، صرف پڑھنے کے لیے اور ہمیشہ تازہ");
     expect(within(panel()).getByRole("button", { name: "شیئر کریں" })).toBeInTheDocument();
     expect(latinWords(wordsOf(panel()))).toEqual([]);
+  });
+
+  it("Members from the server (2.0.0-bp): a link of the project it sits in, in Urdu", async () => {
+    const folder = { id: "c0", name: "Qureshi Group" };
+    respond("project_members", { people: [{ name: null, email: "sara@acme.pk", avatar_url: null, avatar_version: null, avatar_color: 1, ways: [{ via: "link", project: folder }] }],
+      links: [{ ...link({ id: "l1", audience: "people", people: ["sara@acme.pk"], view_count: 3 }), project: folder }] });
+    await urdu();
+    await show();
+    await openTab("ممبرز");
+    const rows = within(screen.getByRole("list", { name: "ممبرز" })).getAllByRole("listitem")
+      .map((r) => [r.querySelector(".el-row__title")?.textContent, r.querySelector(".el-row__meta")?.textContent]);
+    expect(rows[1]).toEqual(["sara@acme.pk", `${iso("Qureshi Group")} کے شیئر لنک کے ذریعے`]);
+    const links = within(screen.getByRole("list", { name: "شیئر لنکس" })).getAllByRole("listitem").map((r) => r.querySelector(".el-row__meta")?.textContent ?? "");
+    expect(links).toEqual([`${iso("Qureshi Group")} کا لنک · ${iso(3)} بار دیکھا گیا`]);
+    expect(within(screen.getByRole("list", { name: "شیئر لنکس" })).getAllByRole("listitem")[0].querySelector(".el-row__meta-text > span")).toHaveAttribute("dir", "rtl");
   });
 
   it("Members of a project shared with nobody: only you, and why", async () => {

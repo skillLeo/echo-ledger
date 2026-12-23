@@ -11,6 +11,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Support\ServerNames;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\NewAccessToken;
@@ -89,7 +90,7 @@ final class PairingService
     {
         return (string) json_encode([
             'v' => 1,
-            'url' => rtrim((string) config('app.url'), '/'),
+            'url' => ServerNames::current(),
             'code' => self::normalize($displayCode),
             'pins' => $this->settings->pins(),
         ], JSON_UNESCAPED_SLASHES);

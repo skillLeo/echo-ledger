@@ -55,8 +55,19 @@ pub fn follow_with(app: &AppHandle, waiting: usize) {
     if changed {
         let _ = app.run_on_main_thread(move || mac::draw_badge(badge_label(count)));
     }
-    #[cfg(not(target_os = "macos"))]
+    // Windows: the taskbar icon's overlay (PARITY 37), the recording dot first.
+    #[cfg(windows)]
+    if changed {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || crate::taskbar::overlay(&handle, handle.state::<crate::AppState>().capture.is_recording()));
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = changed;
+}
+
+/// The number shown now (0 before the first), for the taskbar's overlay (Windows).
+pub fn shown() -> u32 {
+    u32::try_from(SHOWN.load(Ordering::SeqCst)).unwrap_or(0)
 }
 
 /// Paths of audio files opened with EchoLedger (pure): file URLs only, whatever their case.

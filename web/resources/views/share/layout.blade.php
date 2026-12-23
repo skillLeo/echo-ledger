@@ -6,6 +6,24 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="referrer" content="no-referrer">
     <title>@yield('title', 'Shared transcript') · @brand</title>
+    {{-- The preview a chat app shows for a shared link, as WhatsApp, Slack or iMessage fetch the page: the same for every
+         /s/, /p/ and /r/ link and for every state of one, with no recording or project title, no name and no transcript.
+         No og:url either: the link's address holds its token. --}}
+    @php($previewTitle = 'Shared on '.\App\Support\Brand::name())
+    @php($previewText = 'Someone shared this link with you on '.\App\Support\Brand::name().'.')
+    <meta name="description" content="{{ $previewText }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="@brand">
+    <meta property="og:title" content="{{ $previewTitle }}">
+    <meta property="og:description" content="{{ $previewText }}">
+    <meta property="og:image" content="{{ asset('og-share.png') }}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="{{ $previewTitle }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ $previewTitle }}">
+    <meta name="twitter:description" content="{{ $previewText }}">
+    <meta name="twitter:image" content="{{ asset('og-share.png') }}">
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" href="{{ asset('favicon.ico') }}">
     <style>
