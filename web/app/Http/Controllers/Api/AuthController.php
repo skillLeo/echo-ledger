@@ -67,6 +67,8 @@ final class AuthController extends Controller
             'purpose' => ['nullable', 'string', Rule::in([EmailCodes::SIGN_IN, EmailCodes::SIGN_UP])],
             'turnstile' => ['nullable', 'string', 'max:2048'],
         ]);
+        // Its answer also says whether an account exists (sign-up closed): a lookup, as for every address alike.
+        SignInNetwork::takeLookup($request->ip());
 
         return response()->json($codes->send($data['email'], $data['turnstile'] ?? null, $request->ip()), 202);
     }

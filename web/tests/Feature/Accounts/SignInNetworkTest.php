@@ -105,6 +105,20 @@ it('shares one network\'s hour of address lookups between the apps and the conso
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])->postJson('/api/auth/start', ['email' => 'person1@example.test'])->assertOk();
 });
 
+it('counts asking for a code as a lookup too, the same for an account and a new address', function () {
+    Fx::user(['email' => 'person1@example.test', 'password' => 'correct-password-123']);
+    $key = SignInNetwork::key('lookups', '127.0.0.1');
+    $this->postJson('/api/auth/code', ['email' => 'person1@example.test'])->assertStatus(202);
+    expect(RateLimiter::attempts($key))->toBe(1);
+
+    foreach (range(2, SignInNetwork::LOOKUPS_PER_HOUR) as $i) {
+        RateLimiter::hit($key, 3600);
+    }
+    $this->travel(61)->seconds();
+    $this->postJson('/api/auth/code', ['email' => 'person1@example.test'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->postJson('/api/auth/code', ['email' => 'nobody.yet@example.test'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+});
+
 it('counts the codes asked for by one network, an IPv6 address by its /64', function () {
     signInNetworkPeople(EmailCodes::PER_IP_HOUR + 1);
     $codes = app(EmailCodes::class);
