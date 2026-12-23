@@ -20,6 +20,7 @@ use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
+use App\Support\ServerNames;
 use Closure;
 use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Facades\Filament;
@@ -217,7 +218,7 @@ final class PublicShareController extends Controller
         }
         $panel = Filament::getPanel('app');
         $notification = app(VerifyEmail::class);
-        $notification->url = $panel->getVerifyEmailUrl($viewer);
+        $notification->url = ServerNames::onMain(fn (): string => $panel->getVerifyEmailUrl($viewer));
         $viewer->notify($notification);
         $request->session()->put('url.intended', url($base));
 

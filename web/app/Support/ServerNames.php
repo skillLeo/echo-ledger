@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
+use Symfony\Component\Mime\Email;
 
 /**
  * The names this server answers to: APP_URL, the main one, where links made for other people point (emails, share
@@ -15,6 +18,9 @@ use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
  */
 final class ServerNames
 {
+    /** The container key of the root useRoot() last gave links (null: the request's own). */
+    private const ROOT = 'echoledger.links_root';
+
     /** The main name: APP_URL without the slash at the end. */
     public static function main(): string
     {
@@ -92,5 +98,65 @@ final class ServerNames
     public static function current(): string
     {
         return self::forRequest(app()->bound('request') ? app('request') : null);
+    }
+
+    /** Makes links start with [$root] (scheme://host[:port]) from now on; null leaves them to the request. */
+    public static function useRoot(?string $root): void
+    {
+        app()->instance(self::ROOT, $root);
+        URL::forceRootUrl($root);
+        URL::forceScheme($root === null ? null : (parse_url($root, PHP_URL_SCHEME) ?: null));
+    }
+
+    /**
+     * What [$make] returns, with its links made on the main name: a link someone else opens later (a share link, an
+     * email's) lands there whichever name it was asked for on. A server with one name runs [$make] as it is.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $make
+     * @return T
+     */
+    public static function onMain(Closure $make): mixed
+    {
+        if (count(self::all()) < 2) {
+            return $make();
+        }
+        $before = app()->bound(self::ROOT) ? app(self::ROOT) : null;
+        self::useRoot(self::main());
+        try {
+            return $make();
+        } finally {
+            self::useRoot($before);
+        }
+    }
+
+    /**
+     * [$text] with its links to the older names on the main name instead. A signed link stays as it is: its signature
+     * covers its name (those are made with onMain()).
+     */
+    public static function linksOnMain(string $text): string
+    {
+        $main = self::main();
+        foreach (array_slice(self::all(), 1) as $name) {
+            $text = (string) preg_replace_callback('~'.preg_quote($name, '~').'(?![\w.-]|:\d)([^\s"\'<>]*)~i',
+                fn (array $m): string => str_contains($m[1], 'signature=') ? $m[0] : $main.$m[1], $text);
+        }
+
+        return $text;
+    }
+
+    /** Moves the links of an email about to be sent to the main name (linksOnMain()). */
+    public static function mailOnMain(Email $message): void
+    {
+        if (count(self::all()) < 2) {
+            return;
+        }
+        if (is_string($html = $message->getHtmlBody())) {
+            $message->html(self::linksOnMain($html), $message->getHtmlCharset() ?? 'utf-8');
+        }
+        if (is_string($text = $message->getTextBody())) {
+            $message->text(self::linksOnMain($text), $message->getTextCharset() ?? 'utf-8');
+        }
     }
 }

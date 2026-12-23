@@ -90,6 +90,7 @@ use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
@@ -103,7 +104,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Translation\Translator;
@@ -189,9 +189,7 @@ class AppServiceProvider extends ServiceProvider
     public static function useAppUrl(Application $app): void
     {
         if (! $app->environment('local') && ! $app->runningUnitTests()) {
-            $root = ServerNames::current();
-            URL::forceRootUrl($root);
-            URL::forceScheme(parse_url($root, PHP_URL_SCHEME) ?: null);
+            ServerNames::useRoot(ServerNames::current());
         }
     }
 
@@ -259,6 +257,8 @@ class AppServiceProvider extends ServiceProvider
                 app(MailSettings::class)->apply();
             }
         });
+        // An email's links point to the main name, whichever name the person used when it was asked for.
+        Event::listen(MessageSending::class, fn (MessageSending $event) => ServerNames::mailOnMain($event->message));
         // Since the deploy preflight: each queue's worker marks itself alive as it waits for jobs (Uptime::workerBeat).
         // Void and never throwing: the worker pauses when a Looping listener answers false, and stops on an error.
         Event::listen(Looping::class, static function (Looping $event): void {
