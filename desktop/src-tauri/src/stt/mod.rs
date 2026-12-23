@@ -1,6 +1,7 @@
 //! Live captions controller: mints a token from the server (never holds provider keys), opens one provider
 //! session per channel, and fans caption events out to the overlay and main window. Every run (sockets opened
-//! together, closed by stop, pause or the end of the recording) is reported once to `usage.json` (A5.4).
+//! together, closed by stop, pause or the end of the recording) is reported once to `usage.json` (A5.4), naming its
+//! token's grant, and checkpointed while it streams so a crash costs what it streamed (API 2.0.0-bx).
 
 pub mod captions;
 pub mod echo;
@@ -24,6 +25,7 @@ use tokio::sync::watch;
 use crate::audio::types::Channel;
 use crate::error::{AppError, AppResult};
 use crate::net::models::UsageReport;
+use crate::net::uploader::{UsageSink, UsageStep};
 use captions::{CaptionEvent, CaptionHub, FinalTurn, Heard};
 use protocol::SttEvent;
 use stream::SessionUsage;
@@ -66,8 +68,10 @@ pub fn token_error(use_case: &str, e: AppError) -> AppError {
 /// The usage report of one run (pure): `streamed_ms` is the longest socket (provider seconds × 1000 when known,
 /// else the measured open time), `channels` the sockets that were opened. A run none of whose sockets opened (the
 /// connect failed, or it ended first) reports 0 ms on its channels, so the server closes its grant at nothing instead
-/// of counting it at its full length (API 2.0.0-bf). `None` with no grant: no provider, or no socket asked for.
-pub fn usage_report(use_case: &str, provider: &str, session_id: Option<String>, sockets: &[SessionUsage], ended_at: &str) -> Option<UsageReport> {
+/// of counting it at its full length (API 2.0.0-bf). Every report names the run's token's grant, `grant_id` (API
+/// 2.0.0-bx; none from a server that keeps none), and keeps the run's `report_id`, its checkpoints' too. `None` with no
+/// grant: no provider, or no socket asked for.
+pub fn usage_report(report_id: &str, use_case: &str, provider: &str, session_id: Option<String>, grant_id: Option<String>, sockets: &[SessionUsage], ended_at: &str) -> Option<UsageReport> {
     if sockets.is_empty() || provider.is_empty() {
         return None;
     }
@@ -76,46 +80,129 @@ pub fn usage_report(use_case: &str, provider: &str, session_id: Option<String>, 
     let streamed_ms = opened.iter().map(|s| s.streamed_ms()).max().unwrap_or(0).min(MAX_STREAMED_MS);
     let channels = if opened.is_empty() { sockets.len() } else { opened.len() };
     Some(UsageReport {
-        report_id: uuid::Uuid::new_v4().to_string(),
+        report_id: report_id.to_string(),
         use_case: use_case.to_string(),
         provider: provider.to_string(),
         session_id,
         streamed_ms,
         channels: channels.clamp(1, 2) as u8,
         ended_at: ended_at.to_string(),
+        grant_id,
     })
+}
+
+/// The 0 ms report of a grant no socket will use (pure apart from its new `report_id`): on its channels, naming its
+/// grant (API 2.0.0-bx), so the server closes it at nothing.
+fn unopened_report(use_case: &str, session_id: Option<String>, granted: &Granted, ended_at: &str) -> Option<UsageReport> {
+    let sockets = vec![SessionUsage::default(); granted.grants.len()];
+    let provider = granted.provider.clone().unwrap_or_default();
+    usage_report(&uuid::Uuid::new_v4().to_string(), use_case, &provider, session_id, granted.grant_id.clone(), &sockets, ended_at)
 }
 
 /// Queues the 0 ms report of a grant no socket will use (a run that ended while its token came), so the server closes
 /// it at nothing.
 fn unopened(app: &AppHandle, use_case: &str, session_id: Option<String>, granted: &Granted) {
-    let sockets = vec![SessionUsage::default(); granted.grants.len()];
-    let provider = granted.provider.clone().unwrap_or_default();
-    if let Some(report) = usage_report(use_case, &provider, session_id, &sockets, &chrono::Utc::now().to_rfc3339())
+    if let Some(report) = unopened_report(use_case, session_id, granted, &chrono::Utc::now().to_rfc3339())
         && let Err(e) = crate::actions::queue_usage_report(app, report)
     {
         eprintln!("[echoledger] usage report not queued: {e}");
     }
 }
 
-/// Sockets of one run and what they reported so far.
+/// Sockets of one run and what they reported so far. Its checkpoints and its final report have one `report_id` and name
+/// its token's grant (API 2.0.0-bx): one token is one grant, whatever its channels.
 struct RunUsage {
+    report_id: String,
     use_case: String,
     provider: String,
     session_id: Option<String>,
-    expected: usize,
-    done: Vec<SessionUsage>,
+    grant_id: Option<String>,
+    /// Each socket's clock (set when it opened) and, once it ended, what it used.
+    sockets: Vec<(Arc<stream::OpenClock>, Option<SessionUsage>)>,
+    /// Told when the last socket ended: its checkpoints stop.
+    ended: Arc<Notify>,
 }
 
 impl RunUsage {
-    /// Records one socket; returns the run's report once every socket has ended.
-    fn finish_one(&mut self, usage: SessionUsage) -> Option<UsageReport> {
-        self.done.push(usage);
-        if self.done.len() < self.expected {
+    fn new(use_case: String, session_id: Option<String>, provider: String, grant_id: Option<String>, sockets: usize) -> Self {
+        Self {
+            report_id: uuid::Uuid::new_v4().to_string(),
+            use_case,
+            provider,
+            session_id,
+            grant_id,
+            sockets: (0..sockets).map(|_| (Arc::new(stream::OpenClock::default()), None)).collect(),
+            ended: Arc::new(Notify::new()),
+        }
+    }
+
+    /// The clock socket `index` sets when it opens.
+    fn clock(&self, index: usize) -> Arc<stream::OpenClock> {
+        self.sockets.get(index).map(|(clock, _)| clock.clone()).unwrap_or_default()
+    }
+
+    /// Every socket has ended (its report is on its way).
+    fn finished(&self) -> bool {
+        self.sockets.iter().all(|(_, used)| used.is_some())
+    }
+
+    fn report(&self, sockets: &[SessionUsage], ended_at: &str) -> Option<UsageReport> {
+        usage_report(&self.report_id, &self.use_case, &self.provider, self.session_id.clone(), self.grant_id.clone(), sockets, ended_at)
+    }
+
+    /// Records socket `index`'s end; returns the run's report once every socket has ended.
+    fn finish_one(&mut self, index: usize, usage: SessionUsage) -> Option<UsageReport> {
+        if let Some((_, used)) = self.sockets.get_mut(index) {
+            *used = Some(usage);
+        }
+        if !self.finished() {
             return None;
         }
-        usage_report(&self.use_case, &self.provider, self.session_id.clone(), &self.done, &chrono::Utc::now().to_rfc3339())
+        self.ended.notify_one();
+        let used: Vec<SessionUsage> = self.sockets.iter().filter_map(|(_, used)| *used).collect();
+        self.report(&used, &chrono::Utc::now().to_rfc3339())
     }
+
+    /// The run's report as it would be sent now, its checkpoint (API 2.0.0-bx): sockets that ended as they ended, open
+    /// ones so far. None before any socket opened (nothing streamed yet) or once the run ended (its report is on its way).
+    fn checkpoint(&self, ended_at: &str) -> Option<UsageReport> {
+        if self.finished() {
+            return None;
+        }
+        let so_far: Vec<SessionUsage> = self
+            .sockets
+            .iter()
+            .map(|(clock, used)| used.unwrap_or(SessionUsage { open_ms: clock.open_ms().unwrap_or(0), provider_session_s: None }))
+            .collect();
+        if !so_far.iter().any(SessionUsage::opened) {
+            return None;
+        }
+        self.report(&so_far, ended_at)
+    }
+}
+
+/// About every `sink.every` while a run streams, its report as it would be sent now is kept (API 2.0.0-bx), so a crash
+/// costs what it streamed up to there. Kept under the run's lock, which its last socket's end takes too: no checkpoint
+/// is kept once its final report is on its way, which drops the one before.
+fn spawn_checkpoints(run: Arc<Mutex<RunUsage>>, sink: UsageSink) {
+    let ended = run.lock().unwrap_or_else(|p| p.into_inner()).ended.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + sink.every, sink.every);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                () = ended.notified() => return,
+                _ = ticks.tick() => {}
+            }
+            let run = run.lock().unwrap_or_else(|p| p.into_inner());
+            if run.finished() {
+                return;
+            }
+            if let Some(report) = run.checkpoint(&chrono::Utc::now().to_rfc3339()) {
+                sink.send(UsageStep::Checkpoint(report));
+            }
+        }
+    });
 }
 
 struct Live {
@@ -162,6 +249,8 @@ pub fn reported_as(use_case: &str, session_id: Option<String>, usage: Option<&Us
 struct Granted {
     provider: Option<String>,
     grants: Vec<(Channel, crate::net::models::Grant)>,
+    /// The grant the server keeps for the token (API 2.0.0-bx), named by the run's every report.
+    grant_id: Option<String>,
 }
 
 /// One run's provider sockets still open (also after `stop`, until they have closed).
@@ -322,13 +411,8 @@ impl LiveCaptions {
         names: Option<terms::TermsListener>,
     ) -> (Senders, Vec<watch::Sender<bool>>, Arc<RunOpen>) {
         let (reported_use_case, reported_session) = reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()));
-        let run = Arc::new(Mutex::new(RunUsage {
-            use_case: reported_use_case,
-            provider: granted.provider.clone().unwrap_or_default(),
-            session_id: reported_session,
-            expected: granted.grants.len(),
-            done: Vec::new(),
-        }));
+        let run = Arc::new(Mutex::new(RunUsage::new(reported_use_case, reported_session, granted.provider.clone().unwrap_or_default(), granted.grant_id.clone(), granted.grants.len())));
+        let sink = crate::actions::usage_sink(app);
         let provider = granted.provider.clone();
         let mut options = stream::SessionOptions::for_use_case(use_case);
         if let Some(hooks) = &hooks {
@@ -347,16 +431,20 @@ impl LiveCaptions {
         // The run is started for the stream once every socket of it is: a busy refusal of one beside another let in
         // still counts toward Soniox (CA-A9).
         let set = Arc::new(one_stream::SetStarts::new(granted.grants.len()));
-        for (channel, grant) in granted.grants {
+        if !granted.grants.is_empty() {
+            spawn_checkpoints(run.clone(), sink.clone());
+        }
+        for (index, (channel, grant)) in granted.grants.into_iter().enumerate() {
             let (pcm_tx, pcm_rx) = unbounded_channel::<Vec<u8>>();
             let (stop_tx, stop_rx) = watch::channel(false);
             let handle = app.clone();
             let stream_start = Instant::now();
-            let (run, running, idle, open, set) = (run.clone(), self.running.clone(), self.idle.clone(), open.clone(), set.clone());
+            let (run, sink, running, idle, open, set) = (run.clone(), sink.clone(), self.running.clone(), self.idle.clone(), open.clone(), set.clone());
             let said_started = std::sync::atomic::AtomicBool::new(false);
             let recording = record_turns.clone();
             let probe = probing.then(latency::Probe::new_registered);
-            let options = options.clone().with_probe(probe.clone());
+            let clock = run.lock().unwrap_or_else(|p| p.into_inner()).clock(index);
+            let options = options.clone().with_probe(probe.clone()).with_clock(clock);
             let hooks = hooks.clone();
             let (use_case, use_case_name, provider) = (use_case.to_string(), use_case.to_string(), provider.clone());
             running.fetch_add(1, Ordering::SeqCst);
@@ -413,11 +501,10 @@ impl LiveCaptions {
                     }
                     (None, Ok(())) => {}
                 }
-                let report = run.lock().unwrap_or_else(|p| p.into_inner()).finish_one(usage);
-                if let Some(report) = report
-                    && let Err(e) = crate::actions::queue_usage_report(&handle, report)
-                {
-                    eprintln!("[echoledger] usage report not queued: {e}");
+                // The run's last socket: its report, which drops its checkpoint (API 2.0.0-bx).
+                let report = run.lock().unwrap_or_else(|p| p.into_inner()).finish_one(index, usage);
+                if let Some(report) = report {
+                    sink.send(UsageStep::Final(report));
                 }
                 open.closed_one();
                 if running.fetch_sub(1, Ordering::SeqCst) == 1 {
@@ -522,10 +609,15 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
             channels.contains(&channel).then_some((channel, grant))
         })
         .collect();
-    if grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
+    let granted = Granted { provider: token.provider, grants, grant_id: token.grant_id };
+    if granted.grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
+        // No socket will use it: a grant the server keeps is settled at nothing (API 2.0.0-bx).
+        if granted.grant_id.is_some() {
+            unopened(app, use_case, session_id, &granted);
+        }
         return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
     }
-    Ok(Granted { provider: token.provider, grants })
+    Ok(granted)
 }
 
 /// Whether a run of `use_case` listens for a Call Assistant session's names (pure): a recording's live captions only.
@@ -770,16 +862,82 @@ mod tests {
     fn a_run_whose_sockets_never_opened_reports_nothing_used_so_the_server_closes_its_grant() {
         let at = "2026-12-23T04:00:00Z";
         let never = [SessionUsage::default(); 2];
-        let report = usage_report("live_captions", "assemblyai", Some("s1".into()), &never, at).expect("a report of 0 ms");
+        let report = usage_report("r1", "live_captions", "assemblyai", Some("s1".into()), Some("G1".into()), &never, at).expect("a report of 0 ms");
         assert_eq!((report.streamed_ms, report.channels), (0, 2));
         assert_eq!((report.use_case.as_str(), report.provider.as_str(), report.session_id.as_deref()), ("live_captions", "assemblyai", Some("s1")));
+        assert_eq!((report.report_id.as_str(), report.grant_id.as_deref()), ("r1", Some("G1")), "it names its token's grant (API 2.0.0-bx)");
         // A socket that opened: its own time, as before (the one that never did adds nothing).
         let one = [SessionUsage { open_ms: 4_000, provider_session_s: None }, SessionUsage::default()];
-        let report = usage_report("dictation", "soniox", None, &one, at).unwrap();
-        assert_eq!((report.streamed_ms, report.channels), (4_000, 1));
+        let report = usage_report("r2", "dictation", "soniox", None, None, &one, at).unwrap();
+        assert_eq!((report.streamed_ms, report.channels, report.grant_id), (4_000, 1, None));
         // No grant: nothing to close.
-        assert!(usage_report("live_captions", "", None, &never, at).is_none());
-        assert!(usage_report("live_captions", "assemblyai", None, &[], at).is_none());
+        assert!(usage_report("r3", "live_captions", "", None, None, &never, at).is_none());
+        assert!(usage_report("r4", "live_captions", "assemblyai", None, None, &[], at).is_none());
+    }
+
+    #[test]
+    fn a_token_s_grant_is_read_and_named_by_the_0_ms_report_of_a_run_that_never_streamed() {
+        use crate::net::models::{Grant, SttTokenResponse};
+        let token: SttTokenResponse = serde_json::from_value(serde_json::json!({
+            "provider": "assemblyai", "mode": "cloud", "expires_at": null, "grants": [], "grant_id": "01JGRANT00000000000000000A"
+        }))
+        .unwrap();
+        assert_eq!(token.grant_id.as_deref(), Some("01JGRANT00000000000000000A"));
+        let older: SttTokenResponse = serde_json::from_value(serde_json::json!({"provider": "assemblyai", "mode": "cloud", "expires_at": null})).unwrap();
+        assert_eq!(older.grant_id, None, "a server that keeps no grant");
+        // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
+        let at = "2026-12-23T04:00:00Z";
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id };
+        let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
+        assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
+        assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
+        // None: left out of what is sent, so the server matches it by time as before.
+        let older = Granted { grant_id: None, ..granted };
+        let sent = serde_json::to_value(unopened_report("live_captions", Some("s1".into()), &older, at).unwrap()).unwrap();
+        assert!(sent.get("grant_id").is_none(), "{sent}");
+        assert_eq!(sent["streamed_ms"], 0);
+    }
+
+    #[test]
+    fn a_run_s_checkpoints_and_its_final_report_share_one_report_id_and_its_token_s_grant() {
+        use futures_util::FutureExt;
+        let at = "2026-12-23T04:00:00Z";
+        let mut run = RunUsage::new("live_captions".into(), Some("s1".into()), "assemblyai".into(), Some("G1".into()), 2);
+        assert!(run.checkpoint(at).is_none(), "nothing streamed yet: nothing to keep");
+        // The system audio's socket opened 40 s ago.
+        run.clock(1).opened_at(Instant::now() - Duration::from_secs(40));
+        let first = run.checkpoint(at).expect("a checkpoint while it streams");
+        assert_eq!((first.grant_id.as_deref(), first.channels, first.session_id.as_deref(), first.ended_at.as_str()), (Some("G1"), 1, Some("s1"), at));
+        assert!((40_000..45_000).contains(&first.streamed_ms), "streamed so far: {first:?}");
+        // The microphone's opened too, later.
+        run.clock(0).opened_at(Instant::now() - Duration::from_secs(10));
+        let second = run.checkpoint(at).unwrap();
+        assert_eq!((second.report_id.as_str(), second.channels), (first.report_id.as_str(), 2));
+        assert!(second.streamed_ms >= first.streamed_ms);
+        // The microphone's ends first: as it ended; the other still so far.
+        assert!(run.finish_one(0, SessionUsage { open_ms: 10_000, provider_session_s: None }).is_none());
+        let third = run.checkpoint(at).unwrap();
+        assert_eq!((third.report_id.as_str(), third.channels), (first.report_id.as_str(), 2));
+        assert!(third.streamed_ms >= 40_000, "{third:?}");
+        // The last socket's end: the run's report, under the same id, naming the same grant; no checkpoint after it.
+        let last = run.finish_one(1, SessionUsage { open_ms: 41_000, provider_session_s: Some(42) }).expect("the run's report");
+        assert_eq!((last.report_id.as_str(), last.grant_id.as_deref(), last.streamed_ms, last.channels), (first.report_id.as_str(), Some("G1"), 42_000, 2));
+        assert!(run.checkpoint(at).is_none(), "its report is on its way");
+        assert!(run.ended.notified().now_or_never().is_some(), "its checkpoints are told to stop");
+        // Another run: another id.
+        assert_ne!(RunUsage::new("dictation".into(), None, "soniox".into(), None, 1).report_id, first.report_id);
+        // In the app: each socket sets its clock, the run is checkpointed while it streams, and its last socket's end
+        // sends the final report (which drops the checkpoint); a checkpoint is kept under the run's lock, never after
+        // the run ended.
+        let src = include_str!("mod.rs");
+        let spawn = &src[src.find("    fn spawn_sockets(").unwrap()..src.find("    /// Asks every session to terminate").unwrap()];
+        for step in ["spawn_checkpoints(run.clone(), sink.clone());", ".with_clock(clock);", ".finish_one(index, usage);", "sink.send(UsageStep::Final(report));"] {
+            assert!(spawn.contains(step), "{step}");
+        }
+        let ticker = &src[src.find("fn spawn_checkpoints(").unwrap()..src.find("/// The PCM senders of a run's sockets").unwrap()];
+        let locked = ticker.find("let run = run.lock()").expect("under the run's lock");
+        let finished = ticker.find("if run.finished() {").expect("never after the run ended");
+        assert!(locked < finished && finished < ticker.find("sink.send(UsageStep::Checkpoint(report));").unwrap(), "{ticker}");
     }
 
     #[test]

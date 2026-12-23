@@ -213,7 +213,8 @@ async fn stt_token_requests_name_the_channels_and_the_sample_rate() {
     let r = &server.requests()[0];
     assert_eq!(
         r.json(),
-        json!({"use_case": "live_captions", "channels": ["me", "client"], "client_id": "01JB8Q4C1D2E3F4G5H6J7K8M9N", "sample_rate": 16000, "protocols": ["soniox_rt"]})
+        json!({"use_case": "live_captions", "channels": ["me", "client"], "client_id": "01JB8Q4C1D2E3F4G5H6J7K8M9N", "sample_rate": 16000, "protocols": ["soniox_rt"],
+               "reports_all": true})
     );
 
     client(&server)
@@ -275,15 +276,38 @@ async fn a_busy_start_s_wait_is_read_from_the_body_when_the_header_is_missing() 
 #[test]
 fn the_stt_token_body_is_built_from_what_is_known() {
     use desktop_lib::net::api::stt_token_body;
+    // Every one says the app reports every grant it is given (API 2.0.0-bx).
     assert_eq!(
         stt_token_body("practice", &["me"], Some("C1"), Some("S1"), Some("ur"), true),
         json!({"use_case": "practice", "channels": ["me"], "client_id": "C1", "sample_rate": 16000, "session_id": "S1",
-               "language": "ur", "protocols": ["soniox_rt"], "fallback": "soniox"})
+               "language": "ur", "protocols": ["soniox_rt"], "fallback": "soniox", "reports_all": true})
     );
     assert_eq!(
         stt_token_body("dictation", &["me"], None, None, None, false),
-        json!({"use_case": "dictation", "channels": ["me"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt"]})
+        json!({"use_case": "dictation", "channels": ["me"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt"], "reports_all": true})
     );
+}
+
+#[tokio::test]
+async fn a_live_translate_key_is_asked_for_reporting_every_key_and_its_grant_is_read() {
+    // API 2.0.0-bx: `reports_all: true` in the body, `grant_id` in the answer (none from a server before it).
+    use desktop_lib::net::api::live_translate_token_body;
+    assert_eq!(
+        live_translate_token_body("watch", "ur", &["ar".to_string()]),
+        json!({"mode": "watch", "target_language": "ur", "language_hints": ["ar"], "reports_all": true})
+    );
+    let answer = json!({"provider": "soniox", "api_key": "temp:abc", "expires_at": "2026-12-23T04:10:00+00:00",
+        "websocket_url": "wss://stt-rt.soniox.com/transcribe-websocket", "model": "stt-rt-v5",
+        "translation": {"type": "one_way", "target_language": "en"}, "language_hints": ["ar"],
+        "budget": {"used_usd": 0.9, "limit_usd": 10.0, "warn": false, "reached": false}, "grant_id": "01JGRANT0000000000000000LT"});
+    let server = MockServer::start(Router::new().fixed("POST", "/api/live-translate/token", Reply::json(200, answer.clone())));
+    let key = client(&server).live_translate_token("game", "en", &["ar".to_string()]).await.unwrap();
+    assert_eq!(key.grant_id.as_deref(), Some("01JGRANT0000000000000000LT"));
+    assert_eq!(server.requests()[0].json(), json!({"mode": "game", "target_language": "en", "language_hints": ["ar"], "reports_all": true}));
+    let mut older = answer;
+    older.as_object_mut().unwrap().remove("grant_id");
+    let server = MockServer::start(Router::new().fixed("POST", "/api/live-translate/token", Reply::json(200, older)));
+    assert_eq!(client(&server).live_translate_token("game", "en", &[]).await.unwrap().grant_id, None);
 }
 
 #[tokio::test]
@@ -342,7 +366,8 @@ async fn a_practice_s_speech_token_names_practice_and_its_session_and_its_refusa
     client(&server).stt_token("practice", &["me"], None, Some("01JASSISTPRACTICE000000001"), Some("ur")).await.unwrap();
     assert_eq!(
         server.requests()[0].json(),
-        json!({"use_case": "practice", "session_id": "01JASSISTPRACTICE000000001", "channels": ["me"], "client_id": null, "sample_rate": 16000, "language": "ur", "protocols": ["soniox_rt"]})
+        json!({"use_case": "practice", "session_id": "01JASSISTPRACTICE000000001", "channels": ["me"], "client_id": null, "sample_rate": 16000, "language": "ur", "protocols": ["soniox_rt"],
+               "reports_all": true})
     );
     // Out of Practice time: a stop. The practice ended on the server: parked. Asked once each.
     let refusals = [
@@ -378,7 +403,8 @@ async fn live_caption_tokens_name_the_open_session_when_there_is_one() {
         .unwrap();
     assert_eq!(
         server.requests()[0].json(),
-        json!({"use_case": "live_captions", "session_id": "01JB8QA0M1X2C3V4B5N6M7K8J9", "channels": ["me", "client"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt"]})
+        json!({"use_case": "live_captions", "session_id": "01JB8QA0M1X2C3V4B5N6M7K8J9", "channels": ["me", "client"], "client_id": null, "sample_rate": 16000, "protocols": ["soniox_rt"],
+               "reports_all": true})
     );
 }
 
@@ -539,6 +565,7 @@ async fn usage_reports_are_posted_and_duplicates_are_success() {
         streamed_ms: 61_000,
         channels: 2,
         ended_at: "2026-10-24T09:43:00Z".into(),
+        grant_id: None,
     };
     let c = client(&server);
     let first = c.report_usage(&report).await.unwrap();

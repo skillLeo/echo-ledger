@@ -3,8 +3,10 @@
 //! only once the server reports every artifact `ready` (A6.DR8). Streaming usage reports (`usage.json`) and
 //! server sessions to delete (`discards.json`) are queued next to it.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
@@ -1040,6 +1042,111 @@ impl UsageQueue {
             self.items.drain(..excess);
         }
     }
+}
+
+/// A streaming run's usage on its way (API 2.0.0-bx): checkpoints while it streams, then its one report.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UsageStep {
+    /// The report as it would be sent now (the `report_id` its final report will have, `streamed_ms` so far), kept in
+    /// `streaming.json`: a run a crash ends costs what it streamed up to there ([`recover_checkpoints`]).
+    Checkpoint(UsageReport),
+    /// The run's report, queued in `usage.json` with its checkpoint dropped in the same step ([`finish_report`]).
+    Final(UsageReport),
+}
+
+/// About this often while a stream is open, its run's checkpoint is kept (API 2.0.0-bx).
+pub const CHECKPOINT_EVERY: Duration = Duration::from_secs(30);
+
+/// Where a streaming run's usage goes ([`UsageStep`]), and how often it is checkpointed while it streams
+/// (`crate::actions::usage_sink` in the app; a list in tests).
+#[derive(Clone)]
+pub struct UsageSink {
+    pub every: Duration,
+    send: Arc<dyn Fn(UsageStep) + Send + Sync>,
+}
+
+impl UsageSink {
+    pub fn new(every: Duration, send: impl Fn(UsageStep) + Send + Sync + 'static) -> Self {
+        Self { every, send: Arc::new(send) }
+    }
+
+    pub fn send(&self, step: UsageStep) {
+        (self.send)(step)
+    }
+}
+
+/// One run's checkpoint: its report as it would be sent now, and the start of the app whose run kept it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Checkpoint {
+    /// [`StreamingCheckpoints::this_start`] of the app that kept it: only another start's are left over from a crash; a
+    /// run of this one is still streaming, and its own final report replaces its checkpoint.
+    pub start: String,
+    pub report: UsageReport,
+}
+
+/// The checkpoints of streaming runs still open (`streaming.json`, API 2.0.0-bx), by `report_id`: each is replaced by
+/// the next, and dropped when its final report is queued. One left by an earlier start of the app is that run's report
+/// up to its last checkpoint, moved to `usage.json` at the next start.
+#[derive(Default, Serialize, Deserialize)]
+pub struct StreamingCheckpoints {
+    #[serde(default)]
+    pub items: BTreeMap<String, Checkpoint>,
+}
+
+impl StreamingCheckpoints {
+    pub fn load(path: &Path) -> Self {
+        load_json(path)
+    }
+
+    pub fn save(&self, path: &Path) -> AppResult<()> {
+        save_json(path, self)
+    }
+
+    /// This start of the app: a new id each time it starts, kept with every checkpoint its runs keep.
+    pub fn this_start() -> &'static str {
+        static START: OnceLock<String> = OnceLock::new();
+        START.get_or_init(|| uuid::Uuid::new_v4().to_string())
+    }
+}
+
+/// Keeps `report` as its run's checkpoint in `checkpoints`, replacing the one before (the caller holds the queue lock).
+pub fn keep_checkpoint(checkpoints: &Path, report: UsageReport, start: &str) -> AppResult<()> {
+    let mut kept = StreamingCheckpoints::load(checkpoints);
+    kept.items.insert(report.report_id.clone(), Checkpoint { start: start.to_string(), report });
+    kept.save(checkpoints)
+}
+
+/// Queues a run's report in `usage` and drops its checkpoint, in that order (the caller holds the queue lock): a crash
+/// between the two leaves both under one `report_id`, which the queue and the server take once.
+pub fn finish_report(checkpoints: &Path, usage: &Path, report: UsageReport) -> AppResult<()> {
+    let report_id = report.report_id.clone();
+    let mut queue = UsageQueue::load(usage);
+    queue.push(report);
+    queue.save(usage)?;
+    let mut kept = StreamingCheckpoints::load(checkpoints);
+    if kept.items.remove(&report_id).is_some() {
+        kept.save(checkpoints)?;
+    }
+    Ok(())
+}
+
+/// At start (the caller holds the queue lock): every checkpoint another start of the app left, whose run a crash or a
+/// forced quit ended, goes to `usage` as that run's report up to its last checkpoint, under its own `report_id`. This
+/// start's are left alone. Returns how many moved.
+pub fn recover_checkpoints(checkpoints: &Path, usage: &Path, start: &str) -> AppResult<usize> {
+    let mut kept = StreamingCheckpoints::load(checkpoints);
+    let (left, own): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut kept.items).into_iter().partition(|(_, c)| c.start != start);
+    kept.items = own;
+    if left.is_empty() {
+        return Ok(0);
+    }
+    let mut queue = UsageQueue::load(usage);
+    for checkpoint in left.values() {
+        queue.push(checkpoint.report.clone());
+    }
+    queue.save(usage)?;
+    kept.save(checkpoints)?;
+    Ok(left.len())
 }
 
 /// Server sessions to delete (`discards.json`): discarded recordings whose session was already opened.

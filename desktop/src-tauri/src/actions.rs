@@ -2740,20 +2740,53 @@ pub fn queue_upload(app: &AppHandle, item: PendingUpload) -> AppResult<bool> {
     Ok(true)
 }
 
-/// Appends a streaming usage report to `usage.json` (sent by the worker once the server speaks v1.1). Called when
-/// a captions or dictation run ends.
-#[allow(dead_code)] // the caption and dictation runs report their periods through this
+/// Appends a streaming usage report to `usage.json` (sent by the worker once the server speaks v1.1) and drops its
+/// run's checkpoint in the same step (API 2.0.0-bx). Called when a captions, dictation, practice or Live Translate run
+/// ends, and for a grant no stream used.
 pub fn queue_usage_report(app: &AppHandle, report: UsageReport) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let path = paths::usage(&state.data_dir);
     {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        let mut queue = UsageQueue::load(&path);
-        queue.push(report);
-        queue.save(&path)?;
+        crate::net::uploader::finish_report(&paths::streaming(&state.data_dir), &paths::usage(&state.data_dir), report)?;
     }
     state.upload_notify.notify_one();
     Ok(())
+}
+
+/// Keeps a streaming run's report as it would be sent now in `streaming.json` (API 2.0.0-bx), replacing its checkpoint
+/// before, so a crash costs what the run streamed up to here ([`recover_usage_checkpoints`]).
+pub fn keep_usage_checkpoint(app: &AppHandle, report: UsageReport) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    crate::net::uploader::keep_checkpoint(&paths::streaming(&state.data_dir), report, crate::net::uploader::StreamingCheckpoints::this_start())
+}
+
+/// Where a streaming run's usage goes (API 2.0.0-bx): a checkpoint about every 30 s while it streams, then its report.
+/// A file that cannot be written is said in the log; the run goes on.
+pub fn usage_sink(app: &AppHandle) -> crate::net::uploader::UsageSink {
+    use crate::net::uploader::{CHECKPOINT_EVERY, UsageSink, UsageStep};
+    let app = app.clone();
+    UsageSink::new(CHECKPOINT_EVERY, move |step| {
+        let kept = match step {
+            UsageStep::Checkpoint(report) => keep_usage_checkpoint(&app, report),
+            UsageStep::Final(report) => queue_usage_report(&app, report),
+        };
+        if let Err(e) = kept {
+            eprintln!("[echoledger] usage report not queued: {e}");
+        }
+    })
+}
+
+/// Every checkpoint a streaming run of an earlier start left (a crash or a forced quit ended it) goes to `usage.json`
+/// as that run's report up to its last checkpoint (API 2.0.0-bx). Run at start, before the usage queue is first drained;
+/// the caller holds the queue lock.
+fn recover_usage_checkpoints(data_dir: &std::path::Path) {
+    let start = crate::net::uploader::StreamingCheckpoints::this_start();
+    match crate::net::uploader::recover_checkpoints(&paths::streaming(data_dir), &paths::usage(data_dir), start) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("[echoledger] {n} live session(s) cut short by the last run queued for their usage report"),
+        Err(e) => eprintln!("[echoledger] live sessions cut short by the last run not queued: {e}"),
+    }
 }
 
 /// The end of a call, for every device (contract 2.0.0-z): when a recording that has an open server session (captions
@@ -3039,6 +3072,8 @@ pub fn spawn_upload_worker(app: AppHandle) {
         let state = app.state::<crate::AppState>();
         let path = paths::uploads(&state.data_dir);
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        // And a live session it cut short is reported up to its last checkpoint, before the usage queue is drained.
+        recover_usage_checkpoints(&state.data_dir);
         let mut queue = UploadQueue::load(&path);
         let mut changed = false;
         for item in queue.items.iter_mut().filter(|i| i.state == states::UPLOADING) {
@@ -3645,6 +3680,39 @@ mod start_up_tests {
         let gate = outside.find("if !ready_or_queue(&OUTSIDE, args) || app.try_state::<crate::AppState>().is_none() {").expect("gated");
         assert!(gate < outside.find("handle_links(app, args)").unwrap() && gate < outside.find(".state::<crate::AppState>()").unwrap());
         assert!(lib.contains("tauri_plugin_single_instance::init(|app, argv, _cwd| actions::show_main_from_outside(app, &argv))"));
+    }
+}
+
+#[cfg(test)]
+mod streaming_usage_tests {
+    fn code() -> &'static str {
+        include_str!("actions.rs").split("\n#[cfg(test)]\nmod ").next().unwrap()
+    }
+
+    fn body<'a>(code: &'a str, start: &str) -> &'a str {
+        let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn a_run_a_crash_cut_short_is_queued_at_start_and_a_final_report_drops_its_checkpoint_in_one_step() {
+        // API 2.0.0-bx: leftover checkpoints go to usage.json under the queue lock, before the worker first drains it.
+        let code = code();
+        let worker = body(code, "pub fn spawn_upload_worker(");
+        let lock = worker.find("let _guard = state.queue_lock.lock()").expect("the queue lock");
+        let recover = worker.find("recover_usage_checkpoints(&state.data_dir);").expect("at start");
+        let drains = worker.find("run_upload_cycle(&app).await;").expect("the first drain");
+        assert!(lock < recover && recover < drains, "{worker}");
+        let recovers = body(code, "fn recover_usage_checkpoints(");
+        assert!(recovers.contains("StreamingCheckpoints::this_start()"), "never a run of this start, still streaming");
+        // The final report and the drop of its checkpoint, under one lock; a checkpoint under the same lock.
+        let queue = body(code, "pub fn queue_usage_report(");
+        let held = queue.find("queue_lock.lock()").unwrap();
+        assert!(held < queue.find("finish_report(&paths::streaming(&state.data_dir), &paths::usage(&state.data_dir), report)?").unwrap(), "{queue}");
+        let keep = body(code, "pub fn keep_usage_checkpoint(");
+        assert!(keep.find("queue_lock.lock()") < keep.find("keep_checkpoint(") && keep.contains("StreamingCheckpoints::this_start()"), "{keep}");
+        let sink = body(code, "pub fn usage_sink(");
+        assert!(sink.contains("UsageStep::Checkpoint(report) => keep_usage_checkpoint(&app, report)") && sink.contains("UsageStep::Final(report) => queue_usage_report(&app, report)"), "{sink}");
     }
 }
 
