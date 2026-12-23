@@ -83,7 +83,10 @@ const TranscriptLine = memo(function TranscriptLine({ segment: s, index: i, acti
       <span className="el-segment__who">
         {turn === "start" ? (
           <span className="el-segment__name">
-            <Avatar initials={speakerInitial(s.speaker)} size="sm" />
+            {/* Its colour from the whole name, which the avatars' one hash reads trimmed (as an Activity person's): two
+                speakers who share an initial get different colours where the eight allow, and a name gets the same one in
+                every turn and every recording. A speaker with no name keeps the colour it had. */}
+            <Avatar initials={speakerInitial(s.speaker)} size="sm" seed={s.speaker} />
             <span className="el-segment__speaker" dir="auto">{s.speaker}</span>
           </span>
         ) : <span className={turn === "cont" ? "el-segment__speaker el-visually-hidden" : "el-segment__speaker"} dir="auto">{s.speaker}</span>}

@@ -10,7 +10,8 @@ import { Toast, ToastRegion, toastDuration } from "./Toast";
 import { Chip, FilterBar } from "./FilterBar";
 import { List, ListRow } from "./ListRow";
 import { Segmented, Tabs } from "./Tabs";
-import { Player, Transcript, clock } from "./media";
+import { Player, Transcript, clock, type Segment } from "./media";
+import { avatarColour } from "./layout";
 import { MicIcon } from "./icons";
 
 afterEach(() => vi.useRealTimers());
@@ -350,5 +351,28 @@ describe("Player and Transcript", () => {
     expect(plays[2]).toHaveAccessibleName("Play from 0:06 · [Acme] Sara");
     fireEvent.click(plays[1]);
     expect(onPlayLine).toHaveBeenCalledWith(1);
+  });
+
+  it("a speaker's avatar colour comes from the whole name: two who share an initial differ, and a name keeps its colour", () => {
+    /** Each turn's avatar in a grouped transcript of these speakers, in order: its letter (or "person") and its colour. */
+    const avatarsOf = (speakers: string[]) => {
+      const segments: Segment[] = speakers.map((speaker, i) => ({ speaker, start: i * 3, text: `Line ${i + 1}.` }));
+      const { unmount } = render(<Transcript label="Transcript" grouped segments={segments} />);
+      const seen = [...document.querySelectorAll(".el-segment--start .el-avatar")].map((a) => ({ letter: a.textContent || "person", colour: a.getAttribute("data-colour") }));
+      unmount();
+      return seen;
+    };
+    const call = avatarsOf(["Ali Raza", "Ayesha Khan", "Ali Raza", ""]);
+    expect(call.map((a) => a.letter)).toEqual(["A", "A", "A", "person"]);
+    // Two speakers who share an initial: two colours.
+    expect(call[1].colour).not.toBe(call[0].colour);
+    // One name, one colour: in every turn of the call...
+    expect(call[2].colour).toBe(call[0].colour);
+    // ...and in another recording, with other speakers, in another order, and with spaces around the name.
+    const another = avatarsOf(["Bilal Usmani", "Ayesha Khan", " Ali Raza "]);
+    expect(another[1].colour).toBe(call[1].colour);
+    expect(another[2].colour).toBe(call[0].colour);
+    // Only named speakers changed: the one with no name keeps the person icon's colour, as before.
+    expect(call[3].colour).toBe(String(avatarColour(null, "")));
   });
 });
