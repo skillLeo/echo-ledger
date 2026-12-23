@@ -675,6 +675,8 @@ trait ManagesAppPages
                 // With the three levels [ is the twin of ⌘\ (below); the sidebar it folded is the old one's.
                 ...(ConsoleV2::frame() ? [] : [['[', __('Fold the sidebar to icons, and back')]]),
                 ['?', __('Help & shortcuts')],
+                // The apps' Keyboard shortcuts key too (library-keys: ElLibraryKeysCore.commandKey).
+                ...(ConsoleV2::library() ? [[$mac ? '⌘ /' : 'Ctrl /', __('Help & shortcuts')]] : []),
                 ['Esc', __('Close a panel, a menu or a dialog')],
                 // Since docs/PLAN_NAV_3_LEVELS.md section 0 (the new Library's frame): Back and Forward, as the apps have them.
                 ...(ConsoleV2::library() ? [[$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')]] : []),
@@ -700,6 +702,12 @@ trait ManagesAppPages
                     ['Right-click', __('The recording\'s menu, or the selection\'s')],
                     // Since 2.0.0-p (docs/PLAN_LIBRARY_FILTERS.md section 5): the filters, the search and the places.
                     ['F', __('Open or close the filters (while the Library has focus)')],
+                    // The recording commands' keys, as the apps' (library-keys: ElLibraryKeysCore.commandKey).
+                    [$mac ? '⌥⌘ F' : 'Ctrl Shift F', __('Open or close the filters')],
+                    [$mac ? '⇧⌘ L' : 'Ctrl Shift L', __('Mark as important, or not')],
+                    [$mac ? '⇧⌘ U' : 'Ctrl Shift U', __('Mark as unread, or read')],
+                    ['F2', __('Rename the recording')],
+                    [$mac ? '⌘ I' : 'Alt Enter', __('Show the recording on the right')],
                     [$mac ? '⌘ F' : 'Ctrl F', __('Search titles, transcripts and projects in the Library')],
                     ...(ConsoleV2::frame() ? [] : [[$mac ? '⌘ 1…9  ⌥ 1…9' : 'Ctrl 1…9  Alt 1…9', __('Open the sidebar\'s first nine places')]]),
                 ] : []),
@@ -707,6 +715,13 @@ trait ManagesAppPages
             __('On a recording') => [
                 ['Space', __('Play or pause')],
                 ['←  →', __('Back or forward 5 seconds (Shift: 10)')],
+                ...(ConsoleV2::library() ? [
+                    [$mac ? '⇧⌘ L' : 'Ctrl Shift L', __('Mark as important, or not')],
+                    [$mac ? '⇧⌘ U' : 'Ctrl Shift U', __('Mark as unread, or read')],
+                    ['F2', __('Rename the recording')],
+                    [$mac ? '⇧⌘ E' : 'Ctrl Shift E', __('Download')],
+                    [$mac ? '⌘ ⌫' : 'Delete', __('Delete the recording (Undo in the notice)')],
+                ] : []),
             ],
         ];
     }
