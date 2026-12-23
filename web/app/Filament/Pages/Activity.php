@@ -181,6 +181,7 @@ class Activity extends Page
         $groups = ['needs' => [], 'today' => [], 'earlier' => []];
         $notifications = $this->user()?->notifications()->latest()->limit(self::LIMIT)->get() ?? collect();
         $people = ConsoleV2::any() ? $this->peopleOf($notifications) : [];
+        $inLibrary = $this->user() instanceof User ? NoticeTargets::inLibrary($notifications) : [];
         foreach ($notifications as $notification) {
             // In the reader's language (W-218); notifications made before keep their stored words.
             $item = [...ActivityFeed::payload($notification), ...ActivityFeed::localized($notification)];
@@ -189,7 +190,7 @@ class Activity extends Page
             $locale = app()->getLocale();
             $item['own_direction'] = $locale === 'en' ? ['title' => false, 'body' => false] : ActivityFeed::notSaidIn($notification, $locale);
             $at = $notification->created_at?->copy()->setTimezone($zone);
-            $target = $this->user() instanceof User ? NoticeTargets::forNotification($notification, $this->user()) : null;
+            $target = $this->user() instanceof User ? NoticeTargets::forNotification($notification, $this->user(), $inLibrary) : null;
             // In the console's language (W-213: "17 نومبر 2026 · 11:42 صبح"; English reads exactly as before).
             $item += [
                 'time' => $at === null ? '' : ($at->gte($today) ? ConsoleDates::time($at, Shell::timeFormat()) : ConsoleDates::day($at)),
