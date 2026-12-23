@@ -25,6 +25,7 @@ use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -404,7 +405,7 @@ class WorkspaceSettings extends Page implements HasTable
             return;
         }
         RateLimiter::hit($key, 3600);
-        $email = Str::lower(trim($data['email']));
+        $email = EmailAddress::normalize($data['email']);
         $user = User::query()->where('email', $email)->first();
         // While nobody may sign up, an address without an account gets one with a one-time password and joins at once
         // (B20); everyone else gets an invitation link (since v1.5).
@@ -420,7 +421,7 @@ class WorkspaceSettings extends Page implements HasTable
     {
         $workspace = $this->workspaceOrFail();
         // Since the security review of 2.0.0-l: an address reserved for an account's restore window is nobody's.
-        if (EmailChange::isReserved($email)) {
+        if (EmailChange::isReserved($email) || ! EmailAddress::isAscii($email)) {
             Notification::make()->title(__('That address is not available. Use another one.'))->danger()->send();
 
             return;

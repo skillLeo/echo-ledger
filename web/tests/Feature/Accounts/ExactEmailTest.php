@@ -31,18 +31,6 @@ require_once __DIR__.'/Support/account_helpers.php';
 | the same). The production database compares text without accents or case, so these tests compare that way too.
 */
 
-/** On SQLite, the database's comparison as production's: case and accents ignored, ß as ss. */
-function foldingComparison(bool $on): void
-{
-    if (DB::connection()->getDriverName() !== 'sqlite') {
-        return; // MariaDB and MySQL compare this way already.
-    }
-    $fold = static fn (string $s): string => mb_strtolower((string) preg_replace('/\p{Mn}/u', '', (string) Normalizer::normalize(str_replace('ß', 'ss', $s), Normalizer::FORM_D)));
-    DB::connection()->getPdo()->sqliteCreateCollation('BINARY', $on ? static fn (string $a, string $b): int => strcmp($fold($a), $fold($b)) : static fn (string $a, string $b): int => strcmp($a, $b));
-    // LOWER() too, for a query that compares LOWER(email): SQLite's own folds A to Z only, as the one put back does.
-    DB::connection()->getPdo()->sqliteCreateFunction('LOWER', $on ? static fn (?string $s): ?string => $s === null ? null : $fold($s) : static fn (?string $s): ?string => $s === null ? null : strtolower($s), 1);
-}
-
 beforeEach(function () {
     Filament::setCurrentPanel('app');
     Mail::fake();
@@ -65,8 +53,8 @@ it('compares like production here: another spelling finds the account in the dat
 });
 
 it('sends no sign-in code for another spelling of an account\'s address, and none to it', function () {
-    $this->postJson('/api/auth/start', ['email' => 'owner@gmäil.com'])->assertStatus(422)->assertJsonPath('code', 'email_not_allowed');
-    $this->postJson('/api/auth/code', ['email' => 'owner@gmäil.com'])->assertStatus(422)->assertJsonPath('code', 'email_not_allowed');
+    $this->postJson('/api/auth/start', ['email' => 'ówner@gmail.com'])->assertStatus(422)->assertJsonPath('code', 'email_not_allowed');
+    $this->postJson('/api/auth/code', ['email' => 'ówner@gmail.com'])->assertStatus(422)->assertJsonPath('code', 'email_not_allowed');
 
     Mail::assertNotQueued(EmailCodeMail::class);
 });
@@ -93,14 +81,14 @@ it('signs no one in with the account\'s password under another spelling', functi
 });
 
 it('takes another spelling at the console\'s first step as an address that cannot be used', function () {
-    Livewire::test(Login::class)->fillForm(['email' => 'owner@gmäil.com'])->call('authenticate')->assertHasErrors(['data.email']);
+    Livewire::test(Login::class)->fillForm(['email' => 'ówner@gmail.com'])->call('authenticate')->assertHasErrors(['data.email']);
 
     Mail::assertNotQueued(EmailCodeMail::class);
     $this->assertGuest('web');
 });
 
 it('neither links nor makes an account for a Google address spelled like an account\'s', function () {
-    fakeGoogle(id: 'google-sub-9', email: 'owner@gmäil.com');
+    fakeGoogle(id: 'google-sub-9', email: 'ówner@gmail.com');
 
     $this->get('/auth/google/callback')->assertStatus(422)->assertSee('This address cannot be used');
     $this->assertGuest('web');

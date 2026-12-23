@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\CredentialVault;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Laravel\Socialite\Contracts\Factory;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
@@ -43,4 +44,16 @@ function fakeGoogle(string $id = 'google-sub-1', string $email = 'person@example
     $factory = Mockery::mock(Factory::class);
     $factory->shouldReceive('driver')->with('google')->andReturn($provider);
     Socialite::swap($factory);
+}
+
+/** On SQLite, the database's comparison as production's: case and accents ignored, ß as ss. */
+function foldingComparison(bool $on): void
+{
+    if (DB::connection()->getDriverName() !== 'sqlite') {
+        return; // MariaDB and MySQL compare this way already.
+    }
+    $fold = static fn (string $s): string => mb_strtolower((string) preg_replace('/\p{Mn}/u', '', (string) Normalizer::normalize(str_replace('ß', 'ss', $s), Normalizer::FORM_D)));
+    DB::connection()->getPdo()->sqliteCreateCollation('BINARY', $on ? static fn (string $a, string $b): int => strcmp($fold($a), $fold($b)) : static fn (string $a, string $b): int => strcmp($a, $b));
+    // LOWER() too, for a query that compares LOWER(email): SQLite's own folds A to Z only, as the one put back does.
+    DB::connection()->getPdo()->sqliteCreateFunction('LOWER', $on ? static fn (?string $s): ?string => $s === null ? null : $fold($s) : static fn (?string $s): ?string => $s === null ? null : strtolower($s), 1);
 }

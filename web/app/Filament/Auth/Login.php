@@ -423,6 +423,17 @@ class Login extends BaseLogin
         return EmailCodes::normalize(is_string($this->data['email'] ?? null) ? $this->data['email'] : '');
     }
 
+    /**
+     * The password is checked for the account whose stored address is the one typed (User::byEmail).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function getCredentialsFromFormData(#[\SensitiveParameter] array $data): array
+    {
+        return ['email' => User::byEmail($this->email())->email ?? $this->email(), 'password' => $data['password']];
+    }
+
     public function form(Schema $schema): Schema
     {
         $turnstile = app(Turnstile::class);
