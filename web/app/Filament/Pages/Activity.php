@@ -105,7 +105,7 @@ class Activity extends Page
                 ->visible(fn (): bool => $this->user()?->unreadNotifications()->exists() === true)
                 ->action(function (): void {
                     $this->user()?->unreadNotifications()->update(['read_at' => now()]);
-                    app(ActionBadge::class)->forget();
+                    $this->readChanged();
                 }),
         ];
     }
@@ -142,7 +142,15 @@ class Activity extends Page
         $notification = $this->user()?->notifications()->find($id);
         if ($notification instanceof DatabaseNotification) {
             $notification->markAsRead();
+            $this->readChanged();
         }
+    }
+
+    /** The rail's "needs you" count follows at once, not on the next page (BW-57): read again, and the rail redrawn. */
+    private function readChanged(): void
+    {
+        app(ActionBadge::class)->forget();
+        $this->dispatch('refresh-sidebar');
     }
 
     /** UX-22 3b: an Activity item's right-click menu: Open · Mark as read | Retry (an upload that failed). */
