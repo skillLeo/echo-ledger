@@ -876,6 +876,16 @@ Replace `<server>` with the console's address.
 | SEC-9 | Fail the console sign-in six times for one email, then enter the right password. | Refused for about 15 minutes, in plain words. |
 | SEC-10 | **Sign out everywhere** with the console open in a second browser. | The second browser goes to the sign-in page on its next click. |
 
+### Desktop: EchoLedger's icon in the notification area and its timer (PARITY 38 and 39; Windows)
+
+The settings are the Mac's "Show EchoLedger in the menu bar" and "Show timer in the menu bar".
+
+| # | Check | Expected |
+|---|---|---|
+| TRAY-1 | Turn "Show EchoLedger" off while idle; start a recording; stop it. | The icon goes at once, comes back while recording, and goes again when the recording ends. |
+| TRAY-2 | Record with the timer setting on and hover the icon; pause; then turn the timer off while recording. | The tooltip says "EchoLedger — Recording · 0:42" and counts up (Paused · … while paused); with the timer off it says "EchoLedger — recording" at once. After Stop it is plain "EchoLedger". |
+| TRAY-3 | Icon off, nothing recording, "When I close the window" on Keep running, first ✕ since install (or `closeTipShown` false). | "EchoLedger is still running" says to start EchoLedger again and quit with Ctrl+K, with no word about an icon. With the icon on it says to right-click the icon. Urdu too. |
+
 ### Desktop: the "Record?" prompt's second look (CA-A6, interface flag `ca_mic_prompt_v2`; Mac and Windows)
 
 With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
