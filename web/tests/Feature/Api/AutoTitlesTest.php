@@ -155,3 +155,20 @@ it('makes a web address in a title unlinkable in the transcript emails, a caller
         ->and(WebAddresses::unlinked('Node.js call, v1.2'))->toBe('Node.js call, v1.2')
         ->and(WebAddresses::unlinked('see https://evil.example/pay'))->toBe('see https：//evil․example/pay');
 });
+
+it('finds an address with an international ending, marks in its name, or invisible characters by a dot (SW-34)', function (string $text) {
+    expect(WebAddresses::in($text))->toBeTrue()
+        ->and(WebAddresses::unlinked('Pay at '.$text))->toStartWith('Pay at ')->not->toContain('.')->not->toContain('@');
+})->with([
+    'an xn-- ending' => 'evil.xn--p1ai/pay',
+    'an ending with marks' => 'evil.भारत/pay',
+    'a name with marks' => 'पेमेंट.com/pay',
+    'a zero-width space before the dot' => "evil\u{200B}.example/pay",
+    'a soft hyphen after the dot' => "evil.\u{00AD}example/pay",
+    'word joiners in an email address' => "ali\u{2060}@evil\u{2060}.com",
+]);
+
+it('still leaves words that only look a little like an address (SW-34)', function () {
+    expect(WebAddresses::unlinked('e.g. v1.2, 3.5 lakh, i.e. Node.js'))->toBe('e.g. v1.2, 3.5 lakh, i.e. Node.js')
+        ->and(WebAddresses::unlinked('میٹنگ کا خلاصہ، کل۔'))->toBe('میٹنگ کا خلاصہ، کل۔');
+});

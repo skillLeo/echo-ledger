@@ -89,6 +89,13 @@ it('makes a bare web address in a device\'s, an app\'s or a passkey\'s name unli
     'the passkeys a reset removed' => [fn (string $name) => new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '', 'https://app.example.test/app/profile', removedPasskeys: [$name])],
 ]);
 
+it('keeps an invisible character by the dot from bringing the link back in the security emails', function (string $name) {
+    // The security emails drop invisible characters from a name: the address is made unlinkable after that.
+    $html = html_entity_decode((new SecurityChangeMail(SecurityChangeMail::APP_CONNECTED, $name, 'https://app.example.test/app/profile'))->render(), ENT_QUOTES | ENT_HTML5);
+
+    expect($html)->toContain('Support at')->not->toContain('evil.example');
+})->with(["Support at evil\u{200B}.example/pay", "Support at evil.\u{00AD}example/pay", "Support at evil\u{2060}.example/pay"]);
+
 it('makes a bare web address in a customer\'s name unlinkable in the staff emails', function (Closure $make) {
     $mail = $make(SEC_BARE);
 
