@@ -99,6 +99,11 @@ class ApiCredentials extends Page
                 Text::make(rtrim((string) config('app.url'), '/').'/api/webhooks/freemius')
                     ->fontFamily(FontFamily::Mono)->copyable()
                     ->extraAttributes(['style' => 'overflow-wrap: anywhere; word-break: break-all;']),
+                // Freemius sends the person back here after paying (its checkout's success redirect).
+                Text::make('Freemius return address after checkout (card payments):'),
+                Text::make(rtrim((string) config('app.url'), '/').route('filament.app.pages.upgrade.card-done', absolute: false))
+                    ->fontFamily(FontFamily::Mono)->copyable()
+                    ->extraAttributes(['style' => 'overflow-wrap: anywhere; word-break: break-all;']),
             ]),
         ];
 

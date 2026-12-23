@@ -12,9 +12,7 @@ use App\Models\UpgradeRequest;
 use App\Models\User;
 use App\Models\WebhookEvent;
 use App\Models\Workspace;
-use App\Services\CardPayments\CardCheckout;
 use App\Services\CredentialVault;
-use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Support\WebAddresses;
@@ -49,15 +47,6 @@ beforeEach(function () {
 });
 
 afterEach(fn () => Carbon::setTestNow());
-
-/** [$user]'s Pro request that went to card checkout. */
-function fsxStartedRequest(User $user, string $plan = 'pro'): UpgradeRequest
-{
-    $request = app(UpgradeRequests::class)->create($user, (int) $user->current_workspace_id, $plan, null);
-    app(CardCheckout::class)->start($user, $request);
-
-    return $request->fresh();
-}
 
 /** The workspace's plan key and end, as stored. */
 function fsxPlanOf(Workspace $workspace): array

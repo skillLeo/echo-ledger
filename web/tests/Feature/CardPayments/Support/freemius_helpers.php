@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Models\UpgradeRequest;
+use App\Models\User;
+use App\Services\CardPayments\CardCheckout;
 use App\Services\CardPayments\Freemius;
 use App\Services\CredentialVault;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use Illuminate\Testing\TestResponse;
 
@@ -93,4 +97,24 @@ function fsxPost(object $test, array|string $event, ?string $signature = null): 
     }
 
     return $test->call('POST', '/api/webhooks/freemius', [], [], [], $server, $body);
+}
+
+/** [$user]'s request for [$plan] that went to card checkout (CardCheckout::start()). */
+function fsxStartedRequest(User $user, string $plan = 'pro'): UpgradeRequest
+{
+    $request = app(UpgradeRequests::class)->create($user, (int) $user->current_workspace_id, $plan, null);
+    app(CardCheckout::class)->start($user, $request);
+
+    return $request->fresh();
+}
+
+/**
+ * The address Freemius's checkout sends the person back to: [$params] added to the return page's address (or
+ * [$base]), then the signature Freemius adds: the HMAC of the whole address with the secret key.
+ */
+function fsxReturnUrl(array $params, string $secret = FSX_SECRET, ?string $base = null): string
+{
+    $url = ($base ?? url('/app/settings/plan/card-payment')).'?'.http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+
+    return $url.'&signature='.hash_hmac('sha256', $url, $secret);
 }
