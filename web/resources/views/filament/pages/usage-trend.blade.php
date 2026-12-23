@@ -5,7 +5,7 @@
 @endphp
 <x-filament::section :heading="__('Last six months')">
     <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('Last six months') }}">
-        <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+        <table style="width:100%;font-size:.875rem;border-collapse:collapse">
             <tbody>
                 @foreach ($trend as $month)
                     <tr>

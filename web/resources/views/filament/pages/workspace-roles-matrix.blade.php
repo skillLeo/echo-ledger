@@ -6,7 +6,7 @@
 @endphp
 <x-filament::section :heading="__('What each role may do')" :description="__('Each person\'s recordings and projects are theirs alone, owners and admins included, until they share them.')" collapsible collapsed data-workspace-roles>
     <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('What each role may do') }}">
-        <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+        <table style="width:100%;font-size:.875rem;border-collapse:collapse">
             <thead>
                 <tr>
                     <th style="padding:.5rem .75rem;text-align:start;font-weight:500">{{ __('workspace_context.roles_may') }}</th>
@@ -26,7 +26,7 @@
                                 @elseif ($value === 'no')
                                     <input type="checkbox" disabled aria-label="{{ __(':label: no', ['label' => __($label)]) }}" style="width:1.1rem;height:1.1rem">
                                 @else
-                                    <span style="font-size:.8rem;color:var(--text-muted)">{{ __($value) }}</span>
+                                    <span style="font-size:.8125rem;color:var(--text-muted)">{{ __($value) }}</span>
                                 @endif
                             </td>
                         @endforeach

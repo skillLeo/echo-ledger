@@ -15,7 +15,7 @@
             <img src="{{ $state['qr'] }}" alt="Sign-in QR code" style="width:13rem;height:13rem;display:block">
         </div>
     @endif
-    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:2rem;letter-spacing:.3em;font-weight:700" x-show="state === 'waiting'">
+    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:2rem;letter-spacing:.3em;font-weight:600" x-show="state === 'waiting'">
         {{ $state['code'] ?? '' }}
     </div>
     <p role="status" aria-live="polite" style="font-weight:600;text-align:center">
@@ -23,7 +23,7 @@
         <span x-show="state === 'signed_in'" x-cloak style="color:rgb(22 163 74)" x-text="'✓ ' + name + ' signed in'"></span>
         <span x-show="state === 'expired'" x-cloak>This code has expired. Close and make a new one.</span>
     </p>
-    <div style="font-size:.8rem;color:var(--text-muted);text-align:center" x-show="state === 'waiting'">
+    <div style="font-size:.8125rem;color:var(--text-muted);text-align:center" x-show="state === 'waiting'">
         Server: {{ $state['url'] ?? '' }}<br>
         It works once, for 10 minutes.
     </div>

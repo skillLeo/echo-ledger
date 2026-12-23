@@ -5,12 +5,12 @@
      the new console the heading rows are marked (v2-plain-thead) for their contrast, the same way. --}}
 <x-filament::section :heading="__('Pending invitations')" :description="($plan ? $plan.' ' : '').__('Each email link works once, for its address only, until it ends. Resend makes a new link; the old one stops working.')">
     @if ($invitations === [])
-        <p style="font-size:.85rem;color:var(--text-muted);margin:0">{{ __('No invitation is waiting.') }}</p>
+        <p style="font-size:.875rem;color:var(--text-muted);margin:0">{{ __('No invitation is waiting.') }}</p>
     @else
         {{-- W-220: the box that scrolls holds the table's hidden "Actions" too (position), so on a phone the page
              itself never scrolls sideways (right to left it shifted the page and showed the hidden panel). --}}
         <div style="overflow-x:auto;position:relative" tabindex="0" role="region" aria-label="{{ __('Pending invitations') }}">
-            <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+            <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                 <thead>
                     <tr style="text-align:left;color:var(--text-muted)"<?php if ($v2 ?? false): ?> class="v2-plain-thead"<?php endif; ?>>
                         <th style="padding:.5rem .75rem">{{ __('Email') }}</th><th style="padding:.5rem .75rem">{{ __('Role') }}</th>
@@ -37,10 +37,10 @@
 {{-- Invite links (since v1.8 P6.3): open ones, with Revoke. --}}
 <x-filament::section :heading="__('Invite links')" :description="__('Anyone with one of these links can join until it ends. The address was shown once, when it was made.')">
     @if ($links === [])
-        <p style="font-size:.85rem;color:var(--text-muted);margin:0">{{ __('No invite link is open.') }}</p>
+        <p style="font-size:.875rem;color:var(--text-muted);margin:0">{{ __('No invite link is open.') }}</p>
     @else
         <div style="overflow-x:auto;position:relative" tabindex="0" role="region" aria-label="{{ __('Invite links') }}">
-            <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+            <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                 <thead>
                     <tr style="text-align:left;color:var(--text-muted)"<?php if ($v2 ?? false): ?> class="v2-plain-thead"<?php endif; ?>>
                         <th style="padding:.5rem .75rem">{{ __('Role') }}</th><th style="padding:.5rem .75rem">{{ __('Made by') }}</th><th style="padding:.5rem .75rem">{{ __('People') }}</th>

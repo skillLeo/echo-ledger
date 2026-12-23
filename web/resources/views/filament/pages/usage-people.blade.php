@@ -11,7 +11,7 @@
         <p style="color:var(--text-muted)">{{ __('Nobody has used anything in this period.') }}</p>
     @else
         <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('By person') }}">
-            <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+            <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                 <thead><tr style="text-align:left;color:var(--text-muted)"<?php if ($v2 ?? false): ?> class="v2-plain-thead"<?php endif; ?>><th style="padding:.5rem .75rem">{{ __('Person') }}</th><th style="{{ $head }}">{{ __('Minutes') }}</th><th style="{{ $head }}">{{ __('Tokens read') }}</th><th style="{{ $head }}">{{ __('Tokens written') }}</th><th style="{{ $head }}">{{ __('Cost') }}</th><th style="{{ $head }}">{{ __('% of plan minutes') }}</th></tr></thead>
                 <tbody>
                     @foreach ($people as $person)

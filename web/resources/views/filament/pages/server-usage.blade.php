@@ -28,8 +28,8 @@
             ['Budget this month', $budget['budget'] === null ? 'No alert' : '$'.number_format($budget['spent'], 2).' of $'.number_format($budget['budget'], 2), $budget['budget'] === null ? 'Set one with Budget alert' : number_format((float) $budget['percent'], 1).'% used; alerts at 80% and 100%'],
         ] as [$label, $value, $hint])
             <x-filament::section compact>
-                <div style="font-size:.8rem;color:var(--text-muted)">{{ $label }}</div>
-                <div style="font-size:1.6rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
+                <div style="font-size:.8125rem;color:var(--text-muted)">{{ $label }}</div>
+                <div style="font-size:1.5rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
                 <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
             </x-filament::section>
         @endforeach
@@ -58,7 +58,7 @@
             @if ($plans === [])
                 <p style="color:var(--text-muted)">No usage in this period.</p>
             @else
-                <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                     <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Workspaces</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Cost</th></tr></thead>
                     <tbody>
                         @foreach ($plans as $plan)
@@ -72,7 +72,7 @@
             @if ($top === [])
                 <p style="color:var(--text-muted)">No usage in this period.</p>
             @else
-                <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                     <tbody>
                         @foreach ($top as $person)
                             @php $link = $customerUrl($person['id']); @endphp
@@ -95,7 +95,7 @@
             <p style="color:var(--text-muted)">No usage in this period.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By provider">
-                <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                     <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Provider</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens read</th><th style="{{ $head }}">Tokens written</th><th style="{{ $head }}">Cost</th></tr></thead>
                     <tbody>
                         @foreach ($report['providers'] as $provider)
@@ -127,7 +127,7 @@
             <p style="color:var(--text-muted)">No usage in this period.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By workspace">
-                <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                     <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Workspace</th><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens</th><th style="{{ $head }}">Cost</th><th style="{{ $head }}">Plan minutes</th><th style="{{ $head }}">Plan storage</th><th style="{{ $head }}">AI credits</th></tr></thead>
                     <tbody>
                         @foreach ($report['workspaces'] as $workspace)
@@ -151,7 +151,7 @@
     {{-- Since v1.8 P4.1: what screen moments really take, per meeting hour. --}}
     <x-filament::section heading="Screen moments" description="Recordings with screens that started in this period. Numbers only." data-usage-screens>
         @if ($screens['screens'] === 0)
-            <p style="font-size:.85rem;color:var(--text-muted);margin:0">No screens in this period.</p>
+            <p style="font-size:.875rem;color:var(--text-muted);margin:0">No screens in this period.</p>
         @else
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem">
                 @foreach ([
@@ -161,7 +161,7 @@
                     ['Storage per hour', $screens['mb_per_hour'] !== null ? number_format($screens['mb_per_hour'], 1).' MB' : '—', 'pictures and thumbnails'],
                 ] as [$label, $value, $hint])
                     <div>
-                        <div style="font-size:.8rem;color:var(--text-muted)">{{ $label }}</div>
+                        <div style="font-size:.8125rem;color:var(--text-muted)">{{ $label }}</div>
                         <div style="font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
                         <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
                     </div>

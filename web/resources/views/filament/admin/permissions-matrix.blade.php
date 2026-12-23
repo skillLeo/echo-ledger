@@ -5,7 +5,7 @@
 @endphp
 <x-filament::section heading="Permissions" description="Tick what each role may do. It applies at once to everyone with the role." data-permissions-matrix>
     <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Permissions">
-        <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+        <table style="width:100%;font-size:.875rem;border-collapse:collapse">
             <thead>
                 <tr>
                     <th style="padding:.5rem .75rem;text-align:left;font-weight:500">May</th>
