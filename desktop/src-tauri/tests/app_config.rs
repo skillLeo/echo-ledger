@@ -171,6 +171,11 @@ fn the_main_window_capability_covers_only_the_main_window_on_the_supported_platf
     let main = json("capabilities/default.json");
     assert_eq!(main["windows"], serde_json::json!(["main"]));
     assert_eq!(main["platforms"], serde_json::json!(["windows", "macOS"]));
+    // F11 and the page's own Close (PARITY 45), with or without the Windows title row (whose buttons come at run time).
+    let granted = main["permissions"].as_array().unwrap();
+    for permission in ["core:window:allow-set-fullscreen", "core:window:allow-close"] {
+        assert!(granted.contains(&serde_json::json!(permission)), "the main window lacks {permission}");
+    }
 }
 
 // ---- Packaging -------------------------------------------------------------------------------------------------
