@@ -24,7 +24,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const iso = (value: string | number) => `${FSI}${value}${PDI}`;
 /** Latin letters but the names kept as they are (brands, plans, EchoLedger): what an Urdu line must not have. */
-const KEPT = ["WhatsApp Business", "WhatsApp", "Meet", "Zoom", "Teams", "EchoLedger", "Ultra", "Pro", "Free"];
+const KEPT = ["WhatsApp Business", "WhatsApp", "Meet", "Zoom", "Teams", "EchoLedger", "Business", "Pro", "Free"];
 const latinIn = (words: string) => /[A-Za-z]/.test(KEPT.reduce((rest, name) => rest.split(name).join(""), stripIsolates(words)));
 const urdu = () => act(() => setLanguage("ur", { root: false }));
 const setWidth = (width: number) => {
@@ -104,18 +104,18 @@ describe("the palette's own commands in Urdu", () => {
   });
 
   it("a locked command's hidden line: the feature in its plan, its name in Urdu where the catalogue has it, the plan's name Latin", async () => {
-    expect([lockedWords("Team workspace", "Ultra"), lockedWords("Team workspace", null)]).toEqual([", Team workspace is in Ultra", ", Team workspace is in a paid plan"]);
+    expect([lockedWords("Team workspace", "Business"), lockedWords("Team workspace", null)]).toEqual([", Team workspace is in Business", ", Team workspace is in a paid plan"]);
     await urdu();
-    expect(lockedWords("Team workspace", "Ultra")).toBe(`، ${iso("ٹیم ورک اسپیس")}، ${iso("Ultra")} میں ہے`);
+    expect(lockedWords("Team workspace", "Business")).toBe(`، ${iso("ٹیم ورک اسپیس")}، ${iso("Business")} میں ہے`);
     expect(stripIsolates(lockedWords("Team workspace", null))).toBe("، ٹیم ورک اسپیس، کسی پیڈ پلان میں ہے");
     expect(stripIsolates(lockedWords("Live Translate", "Pro"))).toBe("، لائیو ترجمہ، Pro میں ہے");
     // A name the catalogue doesn't have stays as the server wrote it.
-    expect(stripIsolates(lockedWords("Team rooms", "Ultra"))).toBe("، Team rooms، Ultra میں ہے");
+    expect(stripIsolates(lockedWords("Team rooms", "Business"))).toBe("، Team rooms، Business میں ہے");
     resetEntitlementsForTests(sampleEntitlements("free"));
     render(<CommandPalette status={makeStatus()} onClose={vi.fn()} onGo={vi.fn()} run={vi.fn()} onOpenRecording={vi.fn()} extra={{ invite: vi.fn() }} />);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "invite" } });
     const row = screen.getByRole("option", { name: /لوگوں کو ورک اسپیس میں دعوت دیں/ });
-    expect(stripIsolates(row.querySelector(".sr-only")?.textContent ?? "")).toBe("، ٹیم ورک اسپیس، Ultra میں ہے");
+    expect(stripIsolates(row.querySelector(".sr-only")?.textContent ?? "")).toBe("، ٹیم ورک اسپیس، Business میں ہے");
   });
 });
 

@@ -2,8 +2,8 @@
 // overlay/follow.rs does): ⋯ open with Show on my phone (and with it on: its tick), the line while the phone is still
 // to open, and while it follows the call; Settings › Call Assistant's Let my phone press Help me now. English and Urdu
 // (right to left), light and dark, into docs/design/screens/desktop/phone-view/. The run fails when the item or a line
-// is missing, the row of chips leaves the card's foot for the line, or an Urdu line has Latin letters (the app's name
-// aside).
+// is missing, the row of chips leaves the card's foot for the line, an Urdu line has Latin letters (the app's name
+// aside), or ⋯ is not whole in the window or scrolls inside.
 //   node scripts/phoneView.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
-import { followCard } from "./followCard.mjs";
+import { followCard, menuWhole } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "phone-view");
@@ -63,6 +63,11 @@ try {
         await followCard(page, 560, 440);
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
+        // ⋯ with Show on my phone in it: whole in the window, nothing scrolled inside it.
+        if (view.startsWith("menu")) {
+          const cut = await menuWhole(page);
+          if (cut) problems.push(`${name}: ${cut}`);
+        }
         // The row's room under it to the card's end (the window follows the card, so the line makes both taller).
         const row = await page.locator(".el-assist__chips").boundingBox();
         const whole = await card.boundingBox();

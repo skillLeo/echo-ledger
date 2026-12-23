@@ -60,6 +60,16 @@ it('saves the defaults on the page, and a new prep starts with them, in the cons
         ->set('mountedActions.0.data.meeting_type', 'interview')->assertSchemaStateSet(['mode' => 'fast', 'language_help' => 'roman_urdu']);
 });
 
+it('reads as settings, not a form to fill: every choice always has a value, so no field is starred', function () {
+    $device = assistPerson('pro');
+    $this->actingAs($device->user->fresh(), 'web');
+
+    expect((string) $this->get(AssistSettings::getUrl())->assertOk()->getContent())->toContain('Language help')->not->toContain('fi-fo-field-label-required-mark');
+    // Still needed: a choice taken away is refused, and nothing is saved.
+    Livewire::test(AssistSettings::class)->set('data.interview.hint_level', null)->call('save')->assertHasErrors(['data.interview.hint_level']);
+    expect($device->user->fresh()->assist_settings)->toBeNull();
+});
+
 it('is not there without the flag, and the small read-only console changes nothing', function () {
     $this->actingAs(assistPerson('pro', flag: false)->user->fresh(), 'web');
     $this->get(AssistSettings::getUrl())->assertForbidden();

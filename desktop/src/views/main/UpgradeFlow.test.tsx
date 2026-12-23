@@ -50,7 +50,7 @@ describe("step 1: Upgrade", () => {
     expect(sheet()).toHaveAccessibleName("Upgrade");
     expect(sheet()).toHaveTextContent("You're on Free.");
     const radios = within(sheet()).getAllByRole("radio");
-    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(["Pro, Rs 2,999 a month, selected", "Ultra, Rs 12,499 a month"]);
+    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(["Pro, Rs 2,999 a month, selected", "Business, Rs 12,499 a month"]);
     expect(radios[0]).toHaveClass("chosen");
     expect(radios.every((r) => !r.getAttribute("style"))).toBe(true);
     expect(within(sheet()).getByText("To pay").parentElement).toHaveTextContent("Rs 2,999");
@@ -58,10 +58,10 @@ describe("step 1: Upgrade", () => {
     expect(sheet()).toHaveTextContent("You'll see our bank details on the next screen.");
   });
 
-  it("opens on the plan a locked feature needs, and Pro sees only Ultra with what happens to its days", () => {
+  it("opens on the plan a locked feature needs, and Pro sees only Business with what happens to its days", () => {
     const sheet = open(sampleEntitlements("free"), {}, "live_translate");
-    expect(sheet()).toHaveTextContent("Live Translate is in Ultra. You're on Free.");
-    expect(within(sheet()).getByRole("radio", { name: /^Ultra, .*selected/ })).toBeInTheDocument();
+    expect(sheet()).toHaveTextContent("Live Translate is in Business. You're on Free.");
+    expect(within(sheet()).getByRole("radio", { name: /^Business, .*selected/ })).toBeInTheDocument();
     act(() => closeUpgradeSheet());
     cleanup();
     const pro = open(sampleEntitlements("pro"));
@@ -107,16 +107,16 @@ describe("step 1: Upgrade", () => {
   it("shows why a request didn't go, inline, and keeps the choices", async () => {
     fail("upgrade_request_create", "This plan isn't available right now. Please choose another.");
     const sheet = open(sampleEntitlements("free"));
-    fireEvent.click(within(sheet()).getByRole("radio", { name: /^Ultra/ }));
-    fireEvent.click(within(sheet()).getByRole("button", { name: "Request Ultra" }));
+    fireEvent.click(within(sheet()).getByRole("radio", { name: /^Business/ }));
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Request Business" }));
     expect(await within(sheet()).findByRole("alert")).toHaveTextContent("This plan isn't available right now. Please choose another.");
-    expect(within(sheet()).getByRole("radio", { name: /^Ultra/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(sheet()).getByRole("radio", { name: /^Business/ })).toHaveAttribute("aria-checked", "true");
   });
 
   it("applies a promo code: the struck price, the line under it, and the code sent; another plan's code says so", async () => {
     respondWith("promo_code_check", ({ code }) => (code === "SAVE50"
       ? { result: "valid", check: { code: "SAVE50", plan: "pro", plan_name: "Pro", percent: 50, price: "Rs 2,999 a month", final_price: "Rs 1,500 a month", free: false, months: 1 } }
-      : { result: "other_plan", plan: "ultra", message: "This code is for Ultra." }));
+      : { result: "other_plan", plan: "business", message: "This code is for Business." }));
     respond("upgrade_request_create", makeUpgradeRequest("awaiting_payment"));
     const sheet = open(sampleEntitlements("free"));
     fireEvent.click(within(sheet()).getByRole("button", { name: /^Promo code/ }));
@@ -130,7 +130,7 @@ describe("step 1: Upgrade", () => {
     expect(within(sheet()).getByText("Rs 2,999").tagName).toBe("S");
     expect(sheet()).toHaveTextContent("for the first month");
     // Another plan: the code doesn't apply there and isn't sent.
-    fireEvent.click(within(sheet()).getByRole("radio", { name: /^Ultra/ }));
+    fireEvent.click(within(sheet()).getByRole("radio", { name: /^Business/ }));
     expect(within(sheet()).getByRole("alert")).toHaveTextContent("This code is for Pro.");
     fireEvent.click(within(sheet()).getByRole("radio", { name: /^Pro/ }));
     fireEvent.click(within(sheet()).getByRole("button", { name: "Request Pro" }));

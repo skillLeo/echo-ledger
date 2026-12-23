@@ -8,8 +8,8 @@
  * EchoLedger console theme: the phone's design system (docs/DESIGN_SYSTEM.md, mobile/.../ui/Tokens.kt) on every
  * page. The colour tokens below use the phone's names and values (Radix slate, both themes designed); since launch
  * (2.3) the accent is the brand's teal from tokens/ (resources/css/tokens.css, the accent roles), and the speakers are
- * as in the new console (me in the accent, the other side in the text colour), so the classic console has no indigo
- * left. Filament's own palettes are the same colours (App\Filament\Support\Palette). Filament's component rules live
+ * the speaker roles there, as in the apps (you in blue, the other side in green; their values until the roles are in
+ * tokens.css), so the classic console has no indigo left. Filament's own palettes are the same colours (App\Filament\Support\Palette). Filament's component rules live
  * in CSS layers; the rules here are unlayered, so they win without !important.
  */
 :root {
@@ -34,8 +34,8 @@
     --success: #1e7b53;
     --warning: #9a5a00;
     --warning-fill: #ffc53d;
-    --me: #0f6e6a;
-    --client: #1c2024;
+    --me: var(--el-role-speaker-me, #2b63c6);
+    --client: var(--el-role-speaker-them, #00715d);
 
     /* 4-pt scale (Space.s0 … s7) */
     --space-0: 2px;
@@ -90,8 +90,8 @@
     --success: #3dd68c;
     --warning: #ffca16;
     --warning-fill: #ffc53d;
-    --me: #3fb8af;
-    --client: #edeef0;
+    --me: var(--el-role-speaker-me, #9cc0ff);
+    --client: var(--el-role-speaker-them, #0bd8b6);
     --shadow-float: none;
 }
 
@@ -529,6 +529,11 @@ thead .fi-ta-selection-cell {
     border: 0;
 }
 
+/* A coloured callout's text in the muted text colour: Filament fades it to 75 %, under 4.5 to 1 on the dark tint. */
+.fi-callout.fi-color .fi-callout-description {
+    color: var(--text-muted);
+}
+
 /* The plain tables on the Usage, Workspace and Accuracy Lab pages have the same header. */
 .fi-section-content table th {
     font-size: 12px;
@@ -557,6 +562,17 @@ thead .fi-ta-selection-cell {
     .fi-ta-cell:has(.fi-ta-actions),
     .fi-ta-cell:has(.fi-ta-record-checkbox) {
         padding-block: 12px;
+    }
+}
+
+/* Settings › Sign-in activity on a phone: the day and the event's name take a second line rather than push the table
+   past the screen's edge (who did it and the IP address show from a tablet's width up). */
+@media (max-width: 639.98px) {
+    .el-sign-in-activity .fi-ta-cell-event .fi-badge {
+        overflow: visible;
+        white-space: normal;
+        text-overflow: clip;
+        text-align: start;
     }
 }
 
@@ -1148,8 +1164,14 @@ thead .fi-ta-selection-cell {
     border-radius: var(--radius-full);
     font-size: 15px;
     font-weight: 600;
-    color: var(--tile, var(--accent-text));
+    /* The project's own colour, darker on light and lighter on dark: at least 4.5 to 1 on its tint for any colour the
+       picker allows, from white to black (WCAG 1.4.3). */
+    color: color-mix(in oklab, var(--tile, var(--accent)) 55%, black);
     background-color: color-mix(in srgb, var(--tile, var(--accent)) 14%, transparent);
+}
+
+.dark .el-avatar {
+    color: color-mix(in oklab, var(--tile, var(--accent)) 40%, white);
 }
 
 .el-avatar-sm {
@@ -2083,7 +2105,7 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 .el-file-status.el-tone-info {
-    color: var(--client);
+    color: var(--text);
 }
 
 /* ================================================================== recording page */
@@ -4703,7 +4725,8 @@ html[data-density='compact'] .el-library .fi-ta-cell {
 
 .fi-simple-main .fi-simple-header-heading {
     font-size: 24px;
-    line-height: 30px;
+    font-weight: 600;
+    line-height: 32px;
     letter-spacing: -0.3px;
 }
 
@@ -4716,6 +4739,54 @@ html[data-density='compact'] .el-library .fi-ta-cell {
 /* In Urdu (a visitor reading the page in Urdu, filament.visitor.urdu-face) Nastaliq's letters rise well above the line:
    room under the logo, the title and its line in the Urdu sizes of tokens/ (title 24/44, caption 14/28), and a taller
    Continue so its words sit inside the button, the other ways (Passkey, Google) as tall beside it. */
+/* Terms and Privacy under the console's pages and the sign-in card (filament.legal-links): the caption size and the muted
+   text colour, as the language picker beside them; in Urdu the Urdu caption (14/28), as the picker's اردو. */
+.el-legal-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-4);
+    padding: var(--space-4);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-muted);
+}
+
+.el-legal-links a {
+    text-decoration: underline;
+}
+
+html[lang='ur'] .el-legal-links {
+    font-size: 14px;
+    line-height: 28px;
+}
+
+/* Every field on the card is needed, so none carries the red star (red is kept for errors, recording and deleting; the
+   inputs still say they are required). */
+.fi-simple-main .fi-fo-field-label-required-mark {
+    display: none;
+}
+
+/* The two-step code's six boxes: the other fields' line and corners (not the theme's large radius Filament's boxes
+   take), as wide together as the button under them. */
+.fi-simple-main .fi-one-time-code-input-ctn {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    width: 100%;
+}
+
+.fi-simple-main .fi-one-time-code-input-ctn > .fi-one-time-code-input-digit {
+    width: 100%;
+    height: 48px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-field);
+    background-color: var(--surface);
+}
+
+.fi-simple-main .fi-one-time-code-input-ctn > .fi-one-time-code-input-digit:focus {
+    border-color: var(--accent);
+}
+
 html[lang='ur'] .fi-simple-main .fi-logo {
     margin-bottom: var(--space-6);
 }

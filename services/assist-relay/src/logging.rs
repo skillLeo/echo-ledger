@@ -5,6 +5,8 @@
 use tracing::Subscriber;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::registry::LookupSpan;
 
 const LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 
@@ -16,7 +18,7 @@ pub fn filter(level: &str) -> EnvFilter {
 }
 
 /// The relay's subscriber writing to `writer` (standard output in the binary, a buffer in the redaction test).
-pub fn subscriber<W>(level: &str, writer: W) -> impl Subscriber + Send + Sync
+pub fn subscriber<W>(level: &str, writer: W) -> impl Subscriber + for<'a> LookupSpan<'a> + Send + Sync
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
@@ -31,8 +33,16 @@ where
         .finish()
 }
 
+/// The relay's subscriber with the error reports' layer (error_reports.rs), which sees what the level lets through.
+pub fn with_reports<W>(level: &str, writer: W) -> impl Subscriber + Send + Sync
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    subscriber(level, writer).with(crate::error_reports::layer())
+}
+
 pub fn init(level: &str) {
-    let _ = tracing::subscriber::set_global_default(subscriber(level, std::io::stdout));
+    let _ = tracing::subscriber::set_global_default(with_reports(level, std::io::stdout));
 }
 
 #[cfg(test)]

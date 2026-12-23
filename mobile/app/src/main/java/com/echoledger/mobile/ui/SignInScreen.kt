@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -58,6 +57,7 @@ import androidx.core.content.ContextCompat
 import com.echoledger.mobile.core.PairingPayload
 import com.echoledger.mobile.core.SignInFlow
 import com.echoledger.mobile.core.SignInFlow.Step
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.OutlinedTextField
 import com.echoledger.mobile.ui.design.TextButton
 import kotlinx.coroutines.delay

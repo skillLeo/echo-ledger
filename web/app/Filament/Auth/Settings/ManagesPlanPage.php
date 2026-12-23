@@ -70,6 +70,8 @@ trait ManagesPlanPage
         $planNames = UpgradeFlow::planNames($history->pluck('plan')->all());
         $trial = app(Entitlements::class)->trialMinutesLeft($context->workspaceId(), $context->user->id);
         $owner = $context->flag('member') && $workspace !== null ? User::query()->find(Entitlements::ownerOf($workspace->id)) : null;
+        // A change waiting to start (a lower plan from the day this one ends).
+        $waiting = Entitlements::nextPayload($context->workspaceId());
 
         return [
             'plan' => $plan,
@@ -89,7 +91,8 @@ trait ManagesPlanPage
             'footer' => match (true) {
                 $trialEnd !== null && Trials::keptDays($paid) !== null => __('After your trial you are on :plan again. Then recordings older than :days days move to Trash; we email you 3 days before, and anything you keep forever stays. There is nothing to cancel.', ['plan' => $paid->name, 'days' => Trials::keptDays($paid)]),
                 $trialEnd !== null => __('After your trial you are on :plan again. Your recordings stay. There is nothing to cancel.', ['plan' => $paid->name]),
-                ! $free && $expires !== null => __('Your plan stops on :date. There is nothing to cancel.', ['date' => UpgradeFlow::longDay($expires)]),
+                // Not while a change waits: the plan moves then (the line above says so), and Cancel this change is there.
+                ! $free && $expires !== null && $waiting === null => __('Your plan stops on :date. There is nothing to cancel.', ['date' => UpgradeFlow::longDay($expires)]),
                 default => null,
             },
             'trial' => $trial > 0 ? __(':minutes trial minutes left', ['minutes' => number_format($trial)]) : null,
@@ -104,7 +107,7 @@ trait ManagesPlanPage
             // Since 2.0.0-ap: Change plan, to a plan below this one (the nearest chosen), and the change waiting to start.
             'changeUrl' => $context->flag('can_change_plan') ? UpgradeFlow::chooseUrl(($lowerPlans = $context->lowerPlans()) !== [] ? $lowerPlans[array_key_last($lowerPlans)]->key : null) : null,
             'cancelChange' => $context->flag('can_cancel_change'),
-            'nextLine' => ($waiting = Entitlements::nextPayload($context->workspaceId())) !== null
+            'nextLine' => $waiting !== null
                 ? __('Your plan moves to :plan on :date.', ['plan' => $waiting['name'], 'date' => UpgradeFlow::longDay($waiting['starts_at'])]) : null,
             'request' => $showCard ? UpgradeFlow::card($request) : null,
             'requestUrl' => $request !== null ? UpgradeFlow::statusUrl($request) : null,

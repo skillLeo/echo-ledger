@@ -79,9 +79,12 @@ final class PromoCodes
         $promo = preg_match(PromoCode::PATTERN, $code) === 1
             ? PromoCode::query()->where('code', $code)->when($lock, fn ($q) => $q->lockForUpdate())->first() : null;
         $plan = $promo instanceof PromoCode ? Plan::query()->where('key', $promo->plan)->where('on_offer', true)->whereNull('archived_at')->first() : null;
+        // Locked (a request being made): the uses are read under the lock too. A plain read in the transaction sees its first
+        // snapshot (MariaDB), taken before the code's row was locked, so two people could both take the last use.
+        $uses = fn () => $promo->uses()->when($lock, fn ($q) => $q->lockForUpdate());
         if (! $promo instanceof PromoCode || ! $plan instanceof Plan || ! $promo->active || $promo->hasEnded()
-            || ($promo->max_uses !== null && $promo->uses()->count() >= $promo->max_uses)
-            || ($promo->one_per_person && $promo->uses()->where('user_id', $user->id)->exists())) {
+            || ($promo->max_uses !== null && $uses()->count() >= $promo->max_uses)
+            || ($promo->one_per_person && $uses()->where('user_id', $user->id)->exists())) {
             throw new ApiError(422, 'invalid_promo_code', self::INVALID);
         }
 

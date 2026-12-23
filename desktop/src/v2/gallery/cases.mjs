@@ -6,18 +6,6 @@ export const FLAGS = "ui_v2.ask,ui_v2.shell,ui_v2.library,ui_v2.settings,ui_v2.s
 // app as people will see it add these to FLAGS.
 export const LAUNCH_FLAGS = "ca_card_v2,ca_prep_v2,ca_names,ca_tiers";
 export const app = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}`;
-export const nav = (name) => async (page) => {
-  const rail = page.locator('nav[data-nav="main"]');
-  const item = rail.getByRole("button", { name, exact: true });
-  if (await item.count()) {
-    await item.first().click();
-  } else {
-    // A narrow window keeps the places that don't fit in the rail's ⋯ More.
-    await rail.getByRole("button", { name: /^More|^مزید/ }).first().click();
-    await page.getByRole("menuitem", { name, exact: true }).first().click();
-  }
-  await page.waitForTimeout(1200);
-};
 /** The app as people will see it: the v2 screens' FLAGS with the launch's (LAUNCH_FLAGS). Every case opens it. */
 export const appAtLaunch = (screen) => `${app(screen)},${LAUNCH_FLAGS}`;
 /** Every Call Assistant flag (src/v2/flags.ts CA_FLAG_NAMES, held to it by flags.test.ts), as the owner turns them on together. */
@@ -26,6 +14,125 @@ export const CA_FLAGS = "ca_screen_help,ca_project_folder,ca_mic_prompt_v2,ca_pr
 export const caFlags = (own) => (process.env.CA_FLAGS_ON === "1" ? CA_FLAGS : own);
 /** Where a picture script writes with CA_FLAGS_ON=1: docs/design/screens/desktop/ca-flags-on/<name>. */
 export const caFlagsFolder = (name) => (process.env.CA_FLAGS_ON === "1" ? `ca-flags-on/${name}` : null);
+
+// How each app screen is reached in the launch's app, shared by the checks (CASES below, a11y.mjs): a rail place by its
+// id, Home from the palette, a recording from the Library's list, Settings by its group in the panel.
+const rail = (page) => page.locator('nav[data-nav="main"]');
+/** The rail places' English names at launch, for a short window that keeps a place in ⋯ More. */
+const PLACE_NAMES = { library: "Library", projects: "Projects", live: "Tools", coach: "Assistant", ask: "Ask", activity: "Activity", settings: "Settings" };
+/**
+ * A narrow window's panel, opened over the page (the rail's current place opens it), is closed again: the page under it
+ * is what a step goes on with.
+ */
+export const closePanel = async (page) => {
+  const close = page.locator(".el-panel--flyout").getByRole("button", { name: "Close panel", exact: true }).first();
+  if (await close.isVisible().catch(() => false)) {
+    await close.click();
+    await page.waitForTimeout(400);
+  }
+};
+/** A rail place by its id (NavRail's data-place), whatever the launch calls it: "live" is Tools, "coach" Assistant. */
+export const place = (id) => async (page) => {
+  const item = rail(page).locator(`[data-place="${id}"]`).first();
+  if (PLACE_NAMES[id] && !(await item.isVisible().catch(() => false))) {
+    await rail(page).getByRole("button", { name: /^More|^مزید/ }).first().click();
+    await page.getByRole("menuitem", { name: PLACE_NAMES[id], exact: true }).first().click();
+  } else await item.click();
+  await page.waitForTimeout(1200);
+  await closePanel(page);
+};
+/** A command by its words in the palette (Ctrl+K): Home is no longer a rail place (REC-04) but the palette's "Home". */
+export const palette = (words) => async (page) => {
+  await closePanel(page);
+  await page.keyboard.press("Control+K");
+  await page.waitForTimeout(400);
+  await page.keyboard.type(words);
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1200);
+  await closePanel(page);
+};
+export const steps = (...all) => async (page, lang) => {
+  for (const step of all) await step(page, lang);
+};
+export const click = (name, wait = 900) => async (page) => {
+  await page.getByRole("button", { name, exact: true }).first().click();
+  await page.waitForTimeout(wait);
+};
+export const tab = (name, wait = 800) => async (page) => {
+  await page.getByRole("tab", { name, exact: true }).first().click();
+  await page.waitForTimeout(wait);
+};
+/** An item of the place's panel by its name (Trash, Live Translate): a narrow window's panel opened for it, then closed. */
+export const fromPanel = (name, wait = 900) => async (page) => {
+  const item = page.locator(".el-panel").getByRole("button", { name, exact: true }).first();
+  if (!(await item.isVisible().catch(() => false))) {
+    await page.locator(".el-root").getByRole("button", { name: /^Show the .* panel$|پینل دکھائیں/ }).first().click();
+    await page.waitForTimeout(500);
+  }
+  await item.click();
+  await page.waitForTimeout(wait);
+  await closePanel(page);
+};
+/** The Library's first recording (its row, by the recording it opens). */
+export const firstRecording = steps(place("library"), async (page) => {
+  await page.locator("button[data-row-id]").first().click();
+  await page.waitForTimeout(1200);
+});
+/** The sample recording with screen moments. */
+export const northwind = steps(place("library"), click("Weekly sync with Northwind", 1500));
+/** Its first screen moment, opened from the Screens strip. */
+export const screenMoment = steps(northwind, async (page) => {
+  await page.locator(".el-screens-strip").getByRole("button").first().click();
+  await page.waitForTimeout(800);
+});
+/** Call Assistant's hub, a Job interview's Get ready opened (by its kind, in any language). */
+export const prep = steps(place("coach"), async (page) => {
+  await page.locator('.el-hub-choice[data-kind="interview"]').click();
+  await page.waitForTimeout(800);
+});
+/**
+ * Settings is two levels: a group from the panel's list (a narrow window's panel opened for it, then closed), whose page
+ * holds its pages as sections. `section` scrolls one into view; `open` opens a row's own page (Replacements) by its name;
+ * `press` presses a control by its selector (a row's own, by its setting id).
+ */
+export const settings = (group, { section, open, press } = {}) => async (page) => {
+  const inPanel = page.locator(".el-panel").getByRole("button", { name: group, exact: true }).first();
+  if (!(await inPanel.isVisible().catch(() => false))) {
+    const show = page.locator(".el-shell__main").getByRole("button", { name: "Show groups", exact: true }).first();
+    const toggle = page.locator(".el-root").getByRole("button", { name: /^Show the .* panel$|پینل دکھائیں/ }).first();
+    await ((await show.isVisible().catch(() => false)) ? show : toggle).click();
+    await page.waitForTimeout(500);
+  }
+  await inPanel.click();
+  await page.getByRole("heading", { name: group, exact: true }).first().waitFor();
+  const close = page.locator(".el-panel--flyout").getByRole("button", { name: "Close panel", exact: true }).first();
+  if (await close.isVisible().catch(() => false)) await close.click();
+  await page.waitForTimeout(900);
+  if (section) await page.getByRole("heading", { name: section, exact: true }).first().scrollIntoViewIfNeeded();
+  if (open) await click(open)(page);
+  if (press) {
+    await page.locator(press).first().click();
+    await page.waitForTimeout(500);
+  }
+};
+/** Shortcuts & start-up with Dictation's global shortcut listening for new keys. */
+export const changeDictation = settings("Shortcuts & start-up", { press: '[data-setting="shortcuts.global.dictation"] button[aria-pressed]' });
+/** Plan & usage on Free with every feature shown. */
+export const everyFeature = steps(settings("Account & plan", { section: "Plan & usage" }), async (page) => {
+  await page.getByRole("button", { name: "See every feature" }).first().click();
+  await page.waitForTimeout(500);
+});
+/** Help (the palette opens it at every width: the rail has it only when there is room) and its Guides. */
+export const help = palette("Help");
+export const guides = steps(help, tab("Guides"));
+/** A guide that opens one of its pages (Mac check) by words in its name. */
+const guide = (words) => steps(guides, async (page) => {
+  await page.getByRole("button", { name: words }).first().click();
+  await page.waitForTimeout(900);
+});
+/** Help's Mac check guide. */
+export const macCheck = guide("Mac check");
 
 /** Whether a gallery page was opened in Urdu (its steps then use the Urdu words). */
 const urdu = (page) => new URL(page.url()).searchParams.get("lang") === "ur";
@@ -74,78 +181,69 @@ export const CASES = [
     await page.locator('[data-case="hover"] .el-split__main').hover();
     await page.waitForTimeout(200);
   }],
-  ["a-library", "app", appAtLaunch("library"), ["en"]],
-  ["a-recording", "app", appAtLaunch("library"), ["en"], async (page) => { await page.locator(".el-row__hit").first().click(); await page.waitForTimeout(1200); }],
-  ["a-recording-screens", "app", appAtLaunch("library"), ["en"], async (page) => { await page.getByRole("button", { name: "Weekly sync with Northwind", exact: true }).click(); await page.waitForTimeout(1500); }],
-  ["a-screen-viewer", "app", appAtLaunch("library"), ["en"], async (page) => { await page.getByRole("button", { name: "Weekly sync with Northwind", exact: true }).click(); await page.waitForTimeout(1500); await page.getByRole("region", { name: /screens?$/ }).getByRole("button").first().click(); await page.waitForTimeout(800); }],
-  ["a-trash", "app", appAtLaunch("library"), ["en"], async (page) => { await page.getByRole("button", { name: "Trash", exact: true }).click(); await page.waitForTimeout(1200); }],
-  ["a-home", "app", appAtLaunch("library"), ["en"], nav("Home")],
-  // The launch's names (LAUNCH_FLAGS): Live is Tools, Coach is the Assistant (its page the hub, where a prep starts).
-  ["a-live", "app", appAtLaunch("library"), ["en"], nav("Tools")],
-  ["a-live-translate", "app", appAtLaunch("library"), ["en"], async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Tools", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
-  ["a-live-translate-ended", "app", `${appAtLaunch("library")}&translate=ended`, ["en"], async (page) => { await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Tools", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "Live Translate", exact: true }).click(); await page.waitForTimeout(800); }],
-  ["a-ask", "app", appAtLaunch("library"), ["en"], nav("Ask")],
-  ["a-workspace", "app", appAtLaunch("project"), ["en"], async (page) => {
-    await page.getByRole("button", { name: "Acme Holdings", exact: true }).first().click();
-    await page.waitForTimeout(1200);
-    await page.getByRole("tab", { name: "Memory & instructions" }).click();
-    await page.waitForTimeout(800);
-  }],
-  ["a-workspace-menu", "app", appAtLaunch("project"), ["en"], async (page) => {
-    await page.getByRole("button", { name: "Acme Holdings", exact: true }).first().click();
-    await page.waitForTimeout(1200);
-    await page.getByRole("button", { name: "Project menu" }).click();
-    await page.waitForTimeout(300);
-  }],
-  ["a-prep", "app", `${appAtLaunch("library")}&assistant=1`, ["en"], async (page) => { await page.locator('nav[data-nav="main"] .el-rail__item[data-place="coach"]').click(); await page.waitForTimeout(1200); await page.locator(".el-hub-choice", { hasText: "Job interview" }).click(); await page.waitForTimeout(800); }],
+  ["a-library", "app", appAtLaunch("library"), ["en"], place("library")],
+  ["a-recording", "app", appAtLaunch("library"), ["en"], firstRecording],
+  ["a-recording-screens", "app", appAtLaunch("library"), ["en"], northwind],
+  ["a-screen-viewer", "app", appAtLaunch("library"), ["en"], screenMoment],
+  ["a-trash", "app", appAtLaunch("library"), ["en"], fromPanel("Trash", 1200)],
+  ["a-home", "app", appAtLaunch("library"), ["en"], palette("Home")],
+  // The launch's names (LAUNCH_FLAGS): Live is Tools, Coach is Call Assistant (its page the hub, where a prep starts).
+  ["a-live", "app", appAtLaunch("library"), ["en"], place("live")],
+  ["a-live-translate", "app", appAtLaunch("library"), ["en"], steps(place("live"), fromPanel("Live Translate", 800))],
+  ["a-live-translate-ended", "app", `${appAtLaunch("library")}&translate=ended`, ["en"], steps(place("live"), fromPanel("Live Translate", 800))],
+  ["a-ask", "app", appAtLaunch("library"), ["en"], place("ask")],
+  ["a-workspace", "app", appAtLaunch("project"), ["en"], steps(click("Acme Holdings", 1200), tab("Memory & instructions"))],
+  ["a-workspace-menu", "app", appAtLaunch("project"), ["en"], steps(click("Acme Holdings", 1200), async (page) => { await page.getByRole("button", { name: "Project menu" }).click(); await page.waitForTimeout(300); })],
+  ["a-prep", "app", `${appAtLaunch("library")}&assistant=1`, ["en"], prep],
   ["a-settings", "app", appAtLaunch("settings"), ["en"]],
-  ["a-settings-page", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.locator(".el-row__hit").first().click(); await page.waitForTimeout(1200); }],
-  ["a-setup", "app", appAtLaunch("settings-mac"), ["en"], async (page) => { await page.getByRole("button", { name: "Setup & health" }).click(); await page.waitForTimeout(1500); }],
-  ["a-help", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Help", exact: true }).click(); await page.waitForTimeout(1200); }],
-  ["a-help-guide", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Help", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("button", { name: "After a call", exact: true }).click(); await page.waitForTimeout(800); }],
-  ["a-whats-new", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Help", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("tab", { name: "What's new" }).click(); await page.waitForTimeout(800); }],
-  ["a-contact", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Help", exact: true }).click(); await page.waitForTimeout(1200); await page.getByRole("tab", { name: "Contact support" }).click(); await page.waitForTimeout(500); }],
-  ["a-set-voice", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Voice notes & dictation", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-replacements", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Voice notes & dictation", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Replacements", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-snippets", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Voice notes & dictation", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Snippets", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-history", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Voice notes & dictation", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Recent dictations", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-captions", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Captions", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-caption-style", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Captions", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Style", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-calls", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Calls & meetings", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-call-sites", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Calls & meetings", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Call sites", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-language", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Language", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-words", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Custom words", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-key", "app", `${appAtLaunch("settings")}&plan=free`, ["en"], async (page) => { await page.getByRole("button", { name: "Transcription key", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-privacy", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Privacy & data", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-consent", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Privacy & data", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Recording consent", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-delete", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Privacy & data", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Delete my account", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-lock", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "App lock", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-pin", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "App lock", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "PIN", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-security", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Sign-in & security", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-activity", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Sign-in & security", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Sign-in activity", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-share", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Screen-share privacy", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-share-mac", "app", appAtLaunch("settings-mac"), ["en"], async (page) => { await page.getByRole("button", { name: "Screen-share privacy", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-share-check", "app", appAtLaunch("settings-mac"), ["en"], async (page) => { await page.getByRole("button", { name: "Screen-share privacy", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Check screen-share privacy", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-notifications", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Notifications", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-mic", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Microphone & audio", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-mic-mac", "app", appAtLaunch("settings-mac"), ["en"], async (page) => { await page.getByRole("button", { name: "Microphone & audio", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-screen", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], async (page) => { await page.getByRole("button", { name: "Screen moments", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-excluded", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], async (page) => { await page.getByRole("button", { name: "Screen moments", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Never capture these apps", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-storage", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], async (page) => { await page.getByRole("button", { name: "Storage", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-appearance", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Appearance", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-shortcuts", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-shortcuts-mac", "app", appAtLaunch("settings-mac"), ["en"], async (page) => { await page.getByRole("button", { name: "Keyboard shortcuts", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Change Dictation", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-profile", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Profile", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-plan-free", "app", `${appAtLaunch("settings")}&plan=free`, ["en"], async (page) => { await page.getByRole("button", { name: "Plan & usage", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: /^See every feature/ }).click(); await page.waitForTimeout(500); }],
-  ["a-set-plan-pro", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], async (page) => { await page.getByRole("button", { name: "Plan & usage", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-plan-request", "app", `${appAtLaunch("settings")}&plan=free&request=awaiting_payment`, ["en"], async (page) => { await page.getByRole("button", { name: "Plan & usage", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-plan-near", "app", `${appAtLaunch("settings")}&plan=pro&near=1`, ["en"], async (page) => { await page.getByRole("button", { name: "Plan & usage", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-devices", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "Devices", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-about", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "About", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-technical", "app", appAtLaunch("settings"), ["en"], async (page) => { await page.getByRole("button", { name: "About", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: "Technical details", exact: true }).click(); await page.waitForTimeout(900); }],
-  ["a-set-mac-check", "app", appAtLaunch("settings-mac"), ["en"], async (page) => { await page.getByRole("button", { name: "Help", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: /^Mac check/ }).first().click(); await page.waitForTimeout(900); }],
-  ["a-set-mac-check-report", "app", appAtLaunch("settings-mac-check"), ["en"], async (page) => { await page.getByRole("button", { name: "Help", exact: true }).click(); await page.waitForTimeout(900); await page.getByRole("button", { name: /^Mac check/ }).first().click(); await page.waitForTimeout(900); }],
-  ["a-controls", "app", appAtLaunch("controls"), ["en"], async (page) => { await page.getByRole("button", { name: /Show the controls/ }).click(); await page.waitForTimeout(400); }],
+  ["a-settings-page", "app", appAtLaunch("settings"), ["en"], settings("Recording")],
+  ["a-setup", "app", appAtLaunch("settings-mac"), ["en"], settings("Setup & health")],
+  ["a-help", "app", appAtLaunch("settings"), ["en"], help],
+  ["a-help-guide", "app", appAtLaunch("settings"), ["en"], steps(guides, click("After a call", 800))],
+  ["a-whats-new", "app", appAtLaunch("settings"), ["en"], steps(help, tab("What's new"))],
+  ["a-contact", "app", appAtLaunch("settings"), ["en"], steps(help, tab("Contact support", 500))],
+  ["a-set-voice", "app", appAtLaunch("settings"), ["en"], settings("Recording", { section: "Voice notes & dictation" })],
+  ["a-set-replacements", "app", appAtLaunch("settings"), ["en"], settings("Recording", { open: "Replacements" })],
+  ["a-set-snippets", "app", appAtLaunch("settings"), ["en"], settings("Recording", { open: "Snippets" })],
+  ["a-set-history", "app", appAtLaunch("settings"), ["en"], settings("Recording", { open: "Recent dictations" })],
+  ["a-set-captions", "app", appAtLaunch("settings"), ["en"], settings("Tools & overlays", { section: "Captions" })],
+  ["a-set-caption-style", "app", appAtLaunch("settings"), ["en"], settings("Tools & overlays", { open: "Style" })],
+  ["a-set-calls", "app", appAtLaunch("settings"), ["en"], settings("Recording", { section: "Calls & meetings" })],
+  ["a-set-call-sites", "app", appAtLaunch("settings"), ["en"], settings("Recording", { open: "Call sites" })],
+  ["a-set-language", "app", appAtLaunch("settings"), ["en"], settings("Transcription & language", { section: "Language" })],
+  ["a-set-words", "app", appAtLaunch("settings"), ["en"], settings("Transcription & language", { section: "Custom words" })],
+  ["a-set-key", "app", `${appAtLaunch("settings")}&plan=free`, ["en"], settings("Transcription & language", { section: "Transcription key" })],
+  ["a-set-privacy", "app", appAtLaunch("settings"), ["en"], settings("Privacy & data")],
+  ["a-set-consent", "app", appAtLaunch("settings"), ["en"], settings("Privacy & data", { open: "Recording consent" })],
+  ["a-set-delete", "app", appAtLaunch("settings"), ["en"], settings("Privacy & data", { open: "Delete my account" })],
+  ["a-set-lock", "app", appAtLaunch("settings"), ["en"], settings("Privacy & data", { section: "App lock" })],
+  ["a-set-pin", "app", appAtLaunch("settings"), ["en"], settings("Privacy & data", { open: "PIN" })],
+  ["a-set-security", "app", appAtLaunch("settings"), ["en"], settings("Account & plan", { section: "Sign-in & security" })],
+  ["a-set-activity", "app", appAtLaunch("settings"), ["en"], settings("Account & plan", { open: "Sign-in activity" })],
+  ["a-set-share", "app", appAtLaunch("settings"), ["en"], settings("Tools & overlays", { section: "Screen-share privacy" })],
+  ["a-set-share-mac", "app", appAtLaunch("settings-mac"), ["en"], settings("Tools & overlays", { section: "Screen-share privacy" })],
+  ["a-set-share-check", "app", appAtLaunch("settings-mac"), ["en"], settings("Tools & overlays", { open: "Check screen-share privacy" })],
+  ["a-set-notifications", "app", appAtLaunch("settings"), ["en"], settings("Notifications")],
+  ["a-set-mic", "app", appAtLaunch("settings"), ["en"], settings("Recording", { section: "Microphone & audio" })],
+  ["a-set-mic-mac", "app", appAtLaunch("settings-mac"), ["en"], settings("Recording", { section: "Microphone & audio" })],
+  ["a-set-screen", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], settings("Recording", { section: "Screen moments" })],
+  ["a-set-excluded", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], settings("Recording", { open: "Never capture these apps" })],
+  ["a-set-storage", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], settings("Storage")],
+  ["a-set-appearance", "app", appAtLaunch("settings"), ["en"], settings("Appearance")],
+  ["a-set-shortcuts", "app", appAtLaunch("settings"), ["en"], settings("Shortcuts & start-up", { section: "Keyboard shortcuts" })],
+  ["a-set-shortcuts-mac", "app", appAtLaunch("settings-mac"), ["en"], changeDictation],
+  ["a-set-profile", "app", appAtLaunch("settings"), ["en"], settings("Account & plan", { section: "Profile" })],
+  ["a-set-plan-free", "app", `${appAtLaunch("settings")}&plan=free`, ["en"], everyFeature],
+  ["a-set-plan-pro", "app", `${appAtLaunch("settings")}&plan=pro`, ["en"], settings("Account & plan", { section: "Plan & usage" })],
+  ["a-set-plan-request", "app", `${appAtLaunch("settings")}&plan=free&request=awaiting_payment`, ["en"], settings("Account & plan", { section: "Plan & usage" })],
+  ["a-set-plan-near", "app", `${appAtLaunch("settings")}&plan=pro&near=1`, ["en"], settings("Account & plan", { section: "Plan & usage" })],
+  ["a-set-devices", "app", appAtLaunch("settings"), ["en"], settings("Account & plan", { section: "Devices" })],
+  ["a-set-about", "app", appAtLaunch("settings"), ["en"], settings("About & help", { section: "About" })],
+  ["a-set-technical", "app", appAtLaunch("settings"), ["en"], settings("About & help", { open: "Technical details" })],
+  ["a-set-mac-check", "app", appAtLaunch("settings-mac"), ["en"], macCheck],
+  ["a-set-mac-check-report", "app", appAtLaunch("settings-mac-check"), ["en"], macCheck],
+  // The controls canvas is taller than the window (the pill below its fold, where nothing scrolls): opened by its keys.
+  ["a-controls", "app", appAtLaunch("controls"), ["en"], async (page) => { await page.getByRole("button", { name: /Show the controls/ }).press("Enter"); await page.waitForTimeout(400); }],
 ];
 
 /**
