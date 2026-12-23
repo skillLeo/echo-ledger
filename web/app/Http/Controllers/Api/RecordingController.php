@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\UploadStatus;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RecordingUploadResource;
@@ -19,6 +20,7 @@ use App\Services\Workspaces\PlanLimits;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -46,10 +48,8 @@ final class RecordingController extends Controller
         $recording = $uploads->storeChunk($recording, (int) $index, (string) $request->header('Upload-Chunk-Sha256', ''), $body);
         // SW-09: the first chunk shows what the file is. Anything but a sound or video container is not stored or sent
         // to an engine, as on the website and through request links (since 2.0.0-bk).
-        if ((int) $index === 0 && ! ConsoleUploads::firstChunkIsMedia($recording)) {
-            $uploads->discard($recording, 'not_audio');
-
-            throw new ApiError(422, 'not_audio', ConsoleUploads::notMediaMessage());
+        if ((int) $index === 0) {
+            $this->assertMedia($recording, $uploads);
         }
 
         return response()->json([
@@ -73,6 +73,11 @@ final class RecordingController extends Controller
             $session = CaptureSession::acrossPeople()->withTrashed()->find($recording->capture_session_id);
             $longest = max((int) ($recording->duration_ms ?? 0), (int) ($session->duration_ms ?? 0));
             app(PlanLimits::class)->assertFileMinutes($device->workspace_id, $longest > 0 ? $longest : null, $device->user_id);
+        }
+        // Checked again here, as the website does: a chunk 0 stored while its own check was still running is caught.
+        if (! in_array($recording->upload_status, [UploadStatus::Assembling, UploadStatus::Ready], true)
+            && Storage::disk('recordings')->exists($recording->partsDirectory().'/0.part')) {
+            $this->assertMedia($recording, $uploads);
         }
         $outcome = $uploads->markComplete($recording);
 
@@ -159,5 +164,16 @@ final class RecordingController extends Controller
         return Recording::query()
             ->whereHas('captureSession', fn ($q) => $q->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->whereNull('deleted_at'))
             ->findOrFail($id);
+    }
+
+    /** SW-09: refuses (and discards) an upload whose chunk 0 is not a sound or video container (422 not_audio). */
+    private function assertMedia(Recording $recording, ChunkedUploadService $uploads): void
+    {
+        if (ConsoleUploads::firstChunkIsMedia($recording)) {
+            return;
+        }
+        $uploads->discard($recording, 'not_audio');
+
+        throw new ApiError(422, 'not_audio', ConsoleUploads::notMediaMessage());
     }
 }

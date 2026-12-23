@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\UploadStatus;
 use App\Models\Recording;
+use App\Services\ChunkedUploadService;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Api\Support\Fixtures;
@@ -79,4 +80,15 @@ it('gives the same answer when the same file is sent again', function () {
     [$id] = deviceMediaFirstChunk($this, $junk);
 
     $this->postChunk($id, 0, $junk)->assertStatus(422)->assertJsonPath('code', 'not_audio');
+});
+
+it('checks chunk 0 again when the upload is finished, so one stored while its own check ran is caught', function () {
+    $junk = random_bytes(4096);
+    $create = $this->createSession($junk)->assertSuccessful();
+    $id = (string) $create->json('recordings.0.id');
+    // Stored without the chunk request's check, as when a finish arrives while that check is still running.
+    app(ChunkedUploadService::class)->storeChunk(Recording::query()->withoutGlobalScopes()->findOrFail($id), 0, hash('sha256', $junk), fopen('data://text/plain;base64,'.base64_encode($junk), 'rb'));
+
+    $this->postJson("/api/recordings/{$id}/complete")->assertStatus(422)->assertJsonPath('code', 'not_audio');
+    expect(Recording::query()->withoutGlobalScopes()->findOrFail($id)->upload_status)->toBe(UploadStatus::Failed);
 });
