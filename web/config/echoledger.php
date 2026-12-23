@@ -21,6 +21,13 @@ return [
     */
     'recordings_key' => env('ECHOLEDGER_RECORDINGS_KEY'),
 
+    /*
+    | Older names of this server that keep working beside APP_URL (comma-separated, e.g. https://old.example.com): no
+    | redirect, an app signed in there stays there, links made there follow that name. Emails and share links use APP_URL.
+    | App\Support\ServerNames.
+    */
+    'other_urls' => array_values(array_filter(array_map('trim', explode(',', (string) env('ECHOLEDGER_OTHER_URLS', ''))))),
+
     // Defaults; the admin overrides these on the Settings page (settings table).
     'retention_days' => (int) env('ECHOLEDGER_RETENTION_DAYS', 30),
 

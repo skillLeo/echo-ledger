@@ -14,6 +14,7 @@ use App\Services\Accounts\SignUp;
 use App\Services\DeviceConfigPayload;
 use App\Support\Api\AccountRules;
 use App\Support\ClientCountry;
+use App\Support\ServerNames;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -43,7 +44,7 @@ final class AuthController extends Controller
             'browser_sign_in' => true,
             // Since v1.6: email codes, and the server's own address (the apps keep "Use a different server" under Advanced).
             'code' => true,
-            'server' => rtrim((string) config('app.url'), '/'),
+            'server' => ServerNames::current(),
             // Since 2.0.0-l: what a new password needs, so the apps can say so before sending (the server still decides).
             'password_rules' => AccountRules::passwordRules(),
         ]);
