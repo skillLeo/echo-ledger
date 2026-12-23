@@ -139,7 +139,9 @@ final class EmailCodes
             }
             $hourAgo = now()->subHour();
             $byEmail = EmailCode::query()->where('email', $email)->where('created_at', '>', $hourAgo)->oldest('id')->get(['created_at']);
-            $byIp = $ip === null ? collect() : EmailCode::query()->where('ip', $ip)->where('created_at', '>', $hourAgo)->oldest('id')->get(['created_at']);
+            // The codes of one network (an IPv6 address by its /64: IpNetwork), which is what a code keeps.
+            $network = $ip === null ? null : IpNetwork::of($ip);
+            $byIp = $network === null ? collect() : EmailCode::query()->where('ip', $network)->where('created_at', '>', $hourAgo)->oldest('id')->get(['created_at']);
             foreach ([[$byEmail, self::PER_EMAIL_HOUR], [$byIp, self::PER_IP_HOUR]] as [$rows, $max]) {
                 if ($rows->count() >= $max) {
                     $wait = max(1, (int) now()->diffInSeconds($rows->first()->created_at->copy()->addHour()));
@@ -155,7 +157,7 @@ final class EmailCodes
                 'purpose' => $exists ? self::SIGN_IN : self::SIGN_UP,
                 'code_hash' => self::hash($email, $code),
                 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
-                'ip' => $ip,
+                'ip' => $network,
                 'human_checked_at' => $human ? now() : null,
             ]);
             // Sent at once (the sync connection), not on the next queue run: a code that waits a minute (production's queue
