@@ -128,6 +128,7 @@ const ISO_WEB_BYPASS = [
     'account.email.restore' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.email.restore.store' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.export.download' => 'signed, expiring link of one person\'s own data export',
+    'account.timezone' => 'the signed-in person\'s own time zone, kept once from their browser: no workspace data',
     'student.confirm' => 'signed, expiring link mailed to one person\'s own university address (since PR-H06): names that address, no workspace data',
     'student.confirm.store' => 'signed, expiring link mailed to one person\'s own university address (since PR-H06): confirms only that person\'s own address',
     'ai-exports.download' => 'signed, expiring link of one person\'s own For AI export (since 2.1)',
