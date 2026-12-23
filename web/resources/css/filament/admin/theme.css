@@ -1500,6 +1500,14 @@ thead .fi-ta-selection-cell {
     background-color: var(--danger-soft);
 }
 
+/* A text button that can't be used now looks it, as a disabled pill does: dimmed, no hand, no highlight. */
+.el-text-btn:disabled,
+.el-text-btn:disabled:hover {
+    opacity: 0.6;
+    cursor: default;
+    background-color: transparent;
+}
+
 .el-text-btn svg {
     width: 16px;
     height: 16px;

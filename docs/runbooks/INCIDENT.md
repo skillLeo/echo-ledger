@@ -36,7 +36,7 @@ or costs jump. Simple steps, in order. Keep calm, one step at a time.
 | What | First step |
 |---|---|
 | Website down | Hostinger's status page and hPanel. `/healthz` says which part. Cloudflare error 521/522: the hosting does not answer; 526: the hosting's certificate. |
-| Just after a deploy | Roll back as the deploy's own notes say (code first; the database only if its notes say so). |
+| Just after a deploy | Roll back as docs/runbooks/ROLLBACK.md says: the web first, then the relay; the code and its migrations first, the database only if the owner decides. |
 | Someone may see another person's data | Turn the feature off (Admin → Interface flags) or put the site in maintenance: `php artisan down`. Keep the logs. Start the user notice below (72 hours). |
 | A key or password leaked | Change it now (table below). Then look for misuse in the provider's dashboard. |
 | AI or speech costs jump | Turn the provider key off in its dashboard (or delete it in Admin → API Credentials); the features using it stop. Then find the account causing it (Admin → Usage). |

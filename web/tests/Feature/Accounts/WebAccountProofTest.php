@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Auth\AppAuthentication;
 use App\Filament\Auth\EditProfile;
 use App\Mail\EmailCodeMail;
 use App\Mail\SecurityChangeMail;
@@ -479,5 +480,60 @@ describe('Forgot password?', function () {
             ->not->toContain('<b>Intruder</b>');
         expect((new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED, 'Chrome on macOS', 'https://echoledger.test/app/settings/security', web: true))->render())
             ->toContain('A Google account was linked to your account on the EchoLedger website in')->toContain('Chrome on macOS');
+    });
+});
+
+describe('two-step sign-in changes', function () {
+    /** [$user] with two-step sign-in on, its secret returned (no code of it used yet). */
+    function twoStepMailsEnrol(User $user): string
+    {
+        $provider = AppAuthentication::make()->recoverable();
+        $secret = $provider->generateSecret();
+        $provider->saveSecret($user, $secret);
+        $provider->saveRecoveryCodes($user, $provider->generateRecoveryCodes());
+
+        return $secret;
+    }
+
+    it('emails the account holder when two-step sign-in is turned on', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->call('setUpTwoStep')->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()
+            ->assertActionMounted('setUpAppAuthentication');
+        $secret = decrypt($page->instance()->mountedActions[0]['arguments']['encrypted'])['secret'];
+        $page->setActionData(['code' => accountsTotp($user->fresh(), $secret)])->callMountedAction()->assertHasNoActionErrors();
+
+        expect($user->fresh()->hasTwoFactor())->toBeTrue();
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($user->email)
+            && $m->change === SecurityChangeMail::TWO_FACTOR_ON && $m->web);
+    });
+
+    it('emails the account holder when new recovery codes are made', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $secret = twoStepMailsEnrol($user);
+        $this->actingAs($user->fresh(), 'web');
+        securityPage()->mountAction('regenerateAppAuthenticationRecoveryCodes')
+            ->setActionData(['code' => accountsTotp($user->fresh(), $secret), 'password' => 'a-long-password-1'])->callMountedAction()->assertHasNoActionErrors();
+
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($user->email)
+            && $m->change === SecurityChangeMail::RECOVERY_CODES && $m->web);
+    });
+
+    it('emails the account holder when two-step sign-in is turned off', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $secret = twoStepMailsEnrol($user);
+        $this->actingAs($user->fresh(), 'web');
+        securityPage()->mountAction('disableAppAuthentication')
+            ->setActionData(['code' => accountsTotp($user->fresh(), $secret), 'password' => 'a-long-password-1'])->callMountedAction()->assertHasNoActionErrors();
+
+        expect($user->fresh()->hasTwoFactor())->toBeFalse();
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($user->email)
+            && $m->change === SecurityChangeMail::TWO_FACTOR_OFF && $m->web && ! $m->bySupport);
+    });
+
+    it('says when support turned two-step sign-in off', function () {
+        $html = (new SecurityChangeMail(SecurityChangeMail::TWO_FACTOR_OFF, '', 'https://echoledger.test/app/settings/security', bySupport: true))->render();
+
+        expect(strip_tags($html))->toContain('Two-step sign-in was turned off for your account by EchoLedger support, at the request of someone who said they were you.');
     });
 });

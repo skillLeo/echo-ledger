@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,7 +92,8 @@ fun V2LiveTab(
             // Call Assistant, named for what it is, first: the interview and meeting coach (its hub with `ca_prep_v2`).
             if (assistant != null) {
                 val onCall = com.echoledger.mobile.ui.v2.assistant.onCallLine()
-                com.echoledger.mobile.ui.v2.assistant.AssistantHub(assistant.hub.copy(onCall = onCall), assistant)
+                val recording = com.echoledger.mobile.recording.RecordingService.live.collectAsState().value.active
+                com.echoledger.mobile.ui.v2.assistant.AssistantHub(assistant.hub.copy(onCall = onCall, recording = recording), assistant)
             } else if (liveAssist) {
                 CoachCard { onOpen(LiveEntry.LiveAssist) }
             }

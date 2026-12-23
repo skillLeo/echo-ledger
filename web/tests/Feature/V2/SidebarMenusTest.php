@@ -3,15 +3,15 @@
 declare(strict_types=1);
 
 use App\Enums\SessionStatus;
-use App\Enums\TranscriptKind;
-use App\Enums\TranscriptStatus;
 use App\Enums\WorkspaceRole;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
+use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Resources\Clients\Pages\ViewClient;
 use App\Livewire\Shell\Sidebar;
+use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\SessionOpen;
 use App\Models\Workspace;
@@ -43,7 +43,7 @@ beforeEach(function () {
 });
 
 /** A recording with its audio and no transcript: one Audio only lists. */
-function sidebarMenusAudioOnly(object $test, string $title): App\Models\CaptureSession
+function sidebarMenusAudioOnly(object $test, string $title): CaptureSession
 {
     $session = Fx::session($test->owner, $test->device, ['title' => $title, 'status' => SessionStatus::Completed, 'duration_ms' => 60_000]);
     Fx::readyRecording($session, 'audio of '.$title);
@@ -135,6 +135,21 @@ it('opens a project\'s Instructions & memory, Request files… with the project 
     Livewire::test(Sidebar::class)->call('objectAction', 'project', 'project.requestFiles', (string) $theirs->id)->assertNoRedirect();
     Livewire::withQueryParams(['action' => 'create', 'actionArguments' => ['project' => (string) $theirs->id]])->test(RequestLinksPage::class)->call('mountDefaultActions')
         ->assertSchemaStateSet(['client_id' => null]);
+});
+
+it('lets Members… (the Sent to sheet) send to a teammate from its own footer, as its empty line says (BW-39)', function () {
+    $page = Livewire::withQueryParams(['action' => 'sentTo'])->test(ViewClient::class, ['record' => $this->project->id])->call('mountDefaultActions')
+        ->assertSet('mountedActions.0.name', 'sentTo')
+        ->assertActionVisible('sendTeammate');
+    expect($page->instance()->getAction([['name' => 'sentTo'], ['name' => 'sendTeammate']])?->getLabel())->toBe('Send to a teammate');
+
+    // It opens the page's own Send to a teammate in the sheet's place.
+    $page->callAction('sendTeammate')->assertActionMounted('send')->assertCount('mountedActions', 1);
+
+    // The same sheet on a recording's page.
+    $session = Fx::session($this->owner, $this->device, ['title' => 'Kick-off', 'status' => SessionStatus::Completed]);
+    Livewire::test(ViewCaptureSession::class, ['record' => $session->id])->mountAction('sentTo')->assertActionVisible('sendTeammate')
+        ->callAction('sendTeammate')->assertActionMounted('send')->assertCount('mountedActions', 1);
 });
 
 it('builds the place menu as the apps do (the Node test of the menu)', function () {

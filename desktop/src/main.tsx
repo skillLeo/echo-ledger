@@ -90,7 +90,8 @@ api
       watchTitleDoubleClick(a.platform);
     }
     // Windows with v21_win_titlebar: the page draws the title row and the window's buttons (wintitle.rs).
-    if (label === "main" && a.platform === "windows") watchWinTitlebar(api.windowTitlebar, (follow) => listenTo<boolean>("window:titlebar", follow));
+    // F11's full screen takes the row away meanwhile.
+    if (label === "main" && a.platform === "windows") watchWinTitlebar(api.windowTitlebar, (follow) => listenTo<boolean>("window:titlebar", follow), undefined, undefined, isFullscreen);
   })
   .catch(() => undefined);
 if (label === "main") api.setWindowTheme(getThemeChoice()).catch(() => undefined);

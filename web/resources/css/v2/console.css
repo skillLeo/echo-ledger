@@ -1027,8 +1027,8 @@ button.v2-row:hover {
     }
 }
 
-/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices and More types.
-   The choice chosen last has the accent ring. */
+/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices, More types,
+   Coming up and Past sessions. The choice chosen last has the accent ring. */
 .v2-hub {
     display: flex;
     flex-direction: column;
@@ -1116,6 +1116,23 @@ button.v2-hub-choice:hover {
 
 .v2-hub-more .v2-link {
     font-size: var(--el-text-body-size);
+}
+
+.v2-hub-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-8);
+}
+
+.v2-hub-row {
+    display: flex;
+    align-items: center;
+    padding-inline-end: var(--el-space-8);
+}
+
+.v2-hub-row > .v2-row {
+    flex: 1;
+    min-width: 0;
 }
 
 @media (max-width: 720px) {
@@ -1433,6 +1450,14 @@ button.v2-hub-choice:hover {
     white-space: pre-line;
 }
 
+/* Copy answer and Clear the answer, right under it (the apps' Ask) */
+.v2-answer-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4);
+}
+
 /* PR-H08: rate or report an answer, quiet under it */
 .v2-answer-foot {
     display: flex;
@@ -1460,11 +1485,13 @@ button.v2-hub-choice:hover {
 }
 
 .v2-rate-btn:focus-visible,
+.v2-answer-copy:focus-visible,
 .v2-answer-report:focus-visible {
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
     outline-offset: var(--el-focus-width);
 }
 
+.v2-answer-copy,
 .v2-answer-report,
 .v2-answer-reported {
     display: inline-flex;
@@ -1477,11 +1504,13 @@ button.v2-hub-choice:hover {
     font-size: var(--el-text-caption-size);
 }
 
+.v2-answer-copy:hover,
 .v2-answer-report:hover {
     background-color: var(--el-role-bg-subtle);
     color: var(--el-role-text-primary);
 }
 
+.v2-answer-copy .v2-icon,
 .v2-answer-report .v2-icon,
 .v2-answer-reported .v2-icon {
     width: var(--el-icon-sm);
@@ -4936,4 +4965,83 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
 .v2-plain-thead {
     opacity: 1 !important;
     color: var(--el-role-text-secondary);
+}
+
+/* RTX-01: the one line over the transcript about improving it (the apps' ImproveBanner) */
+.v2-improve {
+    align-items: center;
+}
+
+.v2-improve-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-width: 0;
+}
+
+.v2-improve > .v2-icon {
+    flex-shrink: 0;
+    color: var(--el-role-text-secondary);
+}
+
+/* RTX-01: More › Versions, one row per version (its language and day), Use this version at the end (the apps' VersionsDialog) */
+.v2-versions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-12);
+}
+
+.v2-versions-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.v2-versions-row {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-12);
+    padding-block: var(--el-space-12);
+    border-block-end: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+
+.v2-versions-row:last-child {
+    border-block-end: 0;
+}
+
+.v2-versions-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-width: 0;
+}
+
+.v2-versions-language {
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-versions-problem {
+    color: var(--el-role-danger-default);
+}
+
+/* UX-09: a project's Members tab (the apps' MembersTab): a link's tile as wide as a person's avatar, the note under who
+   can open it, then Share and Send */
+.v2-members .v2-row-tile {
+    width: var(--el-desktop-avatar-list);
+    height: var(--el-desktop-avatar-list);
+}
+
+.v2-members-note {
+    margin-top: var(--el-space-8);
+    padding-inline: var(--el-space-4);
+}
+
+.v2-members-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
 }

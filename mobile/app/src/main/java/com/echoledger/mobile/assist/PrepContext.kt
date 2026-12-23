@@ -29,7 +29,9 @@ class PrepContext(
     /** The prep's own answer style, mode and language help, for the session's settings. */
     val hintLevel: String?,
     val mode: String?,
-    val languageHelp: String?
+    val languageHelp: String?,
+    /** Your notes for the card while the connection is down (V23-27): from Get ready's result; null before it, or with none. */
+    val notes: CallNotes? = null
 ) {
     override fun toString(): String = "PrepContext(prepared: ${prepared != null})"
 
@@ -82,7 +84,8 @@ class PrepContext(
                 meetingType = meetingType(prep.meetingType),
                 hintLevel = prep.hintLevel.takeIf { it in HINT_LEVELS },
                 mode = prep.mode.ifBlank { null },
-                languageHelp = prep.languageHelp.ifBlank { null }
+                languageHelp = prep.languageHelp.ifBlank { null },
+                notes = CallNotes.of(understood)
             )
         }
 

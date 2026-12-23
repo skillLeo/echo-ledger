@@ -392,6 +392,11 @@ Server settings (`.env`):
   back to the default speaker the next time it reads its settings, and the people and workspaces on your lists keep
   the fix, for testing. An older server that doesn't send it leaves the fix on. It isn't a Call Assistant flag:
   "Switch back to classic" leaves it as it is.
+- **Small windows in calls** (since 2.3): **Interface flags › Desktop: the windows shown in calls (captions and the
+  Call Assistant card) small by default, in sizes S, M and L** (`ui_compact_floating`) is off until you turn it on.
+  With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
+  keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
+  it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
@@ -939,8 +944,8 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
-| Anti-bot check (Turnstile) | In production: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
-| Session cookie (Secure) | In production: the session cookie goes over HTTPS only. That is the default there; `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, so set it to `true`, then `php artisan config:cache`. |
+| Anti-bot check (Turnstile) | In production and on any public address, whatever `APP_ENV` says: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
+| Session cookie (Secure) | In production and on any public address, whatever `APP_ENV` says: the session cookie goes over HTTPS only. That is the default in production; elsewhere, or when `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, set it to `true`, then `php artisan config:cache`. |
 | Debug mode (APP_DEBUG) | Off in production and on any public address, whatever `APP_ENV` says: `APP_DEBUG=false` in `web/.env`, then `php artisan config:cache`. Its error pages would show code and settings to anyone. |
 | Environment (APP_ENV) | `production`, spelled exactly so: "Production", "prod" or "production " leave Laravel's production behaviour off. `local`, `dev` or `testing` only on a machine of your own (localhost, a `.test` name); `staging` is fine on an address of its own, where the checks above and below still count it as production. |
 | Sessions in the database | In production and on any public address: `SESSION_DRIVER=database` in `web/.env` and the `sessions` table (`php artisan migrate --force`). Only there can "Sign out everywhere", a password change or a staff sign-out end a browser's session. |
@@ -991,7 +996,8 @@ reads, and sees only what that person can open in the apps.
 **Admin panel → Device reports** (super admin) lists what people chose to send from **Send to my admin** on the phone's Device
 check or the Mac's Run Mac check: the maker, model, system version, app version and each check's result. Nothing is sent
 unless the person taps it. Use it to see what works on your team's phones. The list of checks a teammate should run is in
-[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check".
+[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check". A report goes 90 days after its device last sent one, and at once
+with its device.
 
 ## 9b. Screen-share checks (since v1.8.1)
 

@@ -193,10 +193,11 @@ mod tests {
 
     #[test]
     fn the_rows_permissions_exist_only_once_the_flag_is_on() {
-        // With the flag off the main window has no window-button or Snap Layouts permission: none is compiled in.
+        // With the flag off the main window has no row-button or Snap Layouts permission: none is compiled in. Closing is
+        // the one it always has (the page's own Close, PARITY 45), so the row's capability names it again.
         for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities")).unwrap().flatten() {
             let text = std::fs::read_to_string(file.path()).unwrap();
-            for permission in ["snap-layout", "allow-minimize", "allow-toggle-maximize", "allow-close"] {
+            for permission in ["snap-layout", "allow-minimize", "allow-toggle-maximize"] {
                 assert!(!text.contains(permission), "{} grants {permission}", file.path().display());
             }
         }

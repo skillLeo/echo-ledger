@@ -63,4 +63,16 @@
     <!-- The recording notification's one action, by the Call Assistant's state. -->
     <string name="cv2_notify_get_help">اس کال میں مدد لیں</string>
     <string name="cv2_notify_show_card">کال اسسٹنٹ کارڈ دکھائیں</string>
+    <!-- V23-27: the call's own lines under the chips (the desktop's words). -->
+    <string name="cv2_other_silent">مجھے ابھی دوسرے شخص کی آواز نہیں آ رہی۔</string>
+    <string name="cv2_fix_it">ٹھیک کریں</string>
+    <string name="cv2_reconnecting_notes">دوبارہ جڑ رہا ہے۔ آپ کے نوٹس آف لائن بھی کام کرتے ہیں۔</string>
+    <string name="cv2_reconnecting">دوبارہ جڑ رہا ہے…</string>
+    <string name="cv2_connected_again">دوبارہ جڑ گیا۔</string>
+    <string name="cv2_your_notes">آپ کے نوٹس</string>
+    <string name="cv2_hide_notes">نوٹس چھپائیں</string>
+    <string name="cv2_notes_opening">آپ کی شروعات</string>
+    <string name="cv2_notes_intro">آپ کا تعارف</string>
+    <string name="cv2_notes_stories">آپ کی کہانیاں</string>
+    <string name="cv2_notes_ask">پوچھنے کے سوالات</string>
 </resources>
