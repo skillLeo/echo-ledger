@@ -5027,3 +5027,21 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
 .v2-versions-problem {
     color: var(--el-role-danger-default);
 }
+
+/* UX-09: a project's Members tab (the apps' MembersTab): a link's tile as wide as a person's avatar, the note under who
+   can open it, then Share and Send */
+.v2-members .v2-row-tile {
+    width: var(--el-desktop-avatar-list);
+    height: var(--el-desktop-avatar-list);
+}
+
+.v2-members-note {
+    margin-top: var(--el-space-8);
+    padding-inline: var(--el-space-4);
+}
+
+.v2-members-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
+}

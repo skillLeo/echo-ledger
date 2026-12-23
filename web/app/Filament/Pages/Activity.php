@@ -173,7 +173,7 @@ class Activity extends Page
     /** @return array<string, mixed> */
     protected function getViewData(): array
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $today = Carbon::now($zone)->startOfDay();
         $groups = ['needs' => [], 'today' => [], 'earlier' => []];
         $notifications = $this->user()?->notifications()->latest()->limit(self::LIMIT)->get() ?? collect();
