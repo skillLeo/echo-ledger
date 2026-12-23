@@ -292,19 +292,23 @@ pub fn keeps_windows(macos: bool) -> bool {
     macos
 }
 
-/// One of the check's windows at `at`: the one kept from the last run, put there and shown again ([`keeps_windows`]);
-/// else built. A kept one has the capture flag the setting wants now: `apply_all` sets it on every registered window
-/// that exists, hidden or not, whenever the setting changes (as for the Live Assist card kept built for its session).
+/// One of the check's windows at `at`: the one kept from the last run, put there, shown again ([`keeps_windows`]) and
+/// its page loaded again, so it says it drew for this run as a new one does (a page that drew last time proves nothing
+/// now); else built. One that won't show or reload is closed and built again. A kept one has the capture flag the
+/// setting wants now: `apply_all` sets it on every registered window that exists, hidden or not, whenever the setting
+/// changes (as for the Live Assist card kept built for its session).
 async fn open_patch(app: &AppHandle, label: &'static str, kind: Kind, at: (f64, f64)) -> Result<tauri::WebviewWindow, String> {
-    let Some(window) = app.get_webview_window(label) else {
-        return build_patch_blocking(app, label, kind, at).await;
-    };
-    let _ = window.set_size(tauri::LogicalSize::new(PATCH.0, PATCH.1));
-    let _ = window.set_position(tauri::LogicalPosition::new(at.0, at.1));
-    let _ = window.show();
-    #[cfg(target_os = "macos")]
-    crate::overlay::macos::keep_above_everything(&window);
-    Ok(window)
+    if let Some(window) = app.get_webview_window(label) {
+        let _ = window.set_size(tauri::LogicalSize::new(PATCH.0, PATCH.1));
+        let _ = window.set_position(tauri::LogicalPosition::new(at.0, at.1));
+        if window.show().is_ok() && window.reload().is_ok() {
+            #[cfg(target_os = "macos")]
+            crate::overlay::macos::keep_above_everything(&window);
+            return Ok(window);
+        }
+        let _ = window.destroy();
+    }
+    build_patch_blocking(app, label, kind, at).await
 }
 
 /// [`build_patch`] on a blocking thread: a build waits for the main thread to make its webview, never on an async worker
@@ -537,9 +541,8 @@ async fn run_inner(app: &AppHandle, why: Why) -> AppResult<View> {
     if !allowed {
         methods.push(MethodResult { method: "sck".into(), result: Outcome::Error, reason: Some("permission_missing".into()), counts: None, detail: None, blank: false });
     } else {
-        // A window kept from the last run (a Mac) drew then; a new one says so once it has.
-        let kept: Vec<&str> = [CHECK_TEST, CHECK_CONTROL].into_iter().filter(|label| app.get_webview_window(label).is_some()).collect();
-        privacy.drawn_labels.lock().unwrap_or_else(|p| p.into_inner()).retain(|label| kept.contains(&label.as_str()));
+        // Each window says it drew for this run, a kept one too (its page loads again).
+        privacy.drawn_labels.lock().unwrap_or_else(|p| p.into_inner()).clear();
         let spots = places(app);
         let (test_at, control_at) = spots[0];
         let test = open_patch(app, CHECK_TEST, Kind::Test, test_at).await.map_err(|e| AppError::msg(format!("The test window could not open: {e}")))?;
@@ -1248,20 +1251,25 @@ mod tests {
         let run = &code[code.find("pub async fn run(app: &AppHandle, why: Why)").unwrap()..];
         let run = &run[..run.find("\n}\n").unwrap()];
         assert!(run.contains("if keeps_windows(cfg!(target_os = \"macos\")) {\n                let _ = w.hide();\n            } else {\n                let _ = w.destroy();"));
-        // The next run takes the kept windows (their pages drew already) rather than build two more.
+        // The next run takes the kept windows rather than build two more, and each must say it drew for this run: a kept
+        // page that drew last time proves nothing now (one not on screen would read as hidden).
         let inner = &code[code.find("async fn run_inner(").unwrap()..];
+        let inner = &inner[..inner.find("\n}\n").unwrap()];
         assert!(inner.contains("let test = open_patch(app, CHECK_TEST, Kind::Test, test_at)"));
         assert!(inner.contains("let control = open_patch(app, CHECK_CONTROL, Kind::Control, control_at)"));
-        assert!(!inner[..inner.find("\n}\n").unwrap()].contains("build_patch_blocking("));
-        assert!(inner.contains(".retain(|label| kept.contains(&label.as_str()));"));
+        assert!(!inner.contains("build_patch_blocking("));
+        let cleared = inner.find("privacy.drawn_labels.lock().unwrap_or_else(|p| p.into_inner()).clear();").expect("drawn cleared each run");
+        assert!(cleared < inner.find("let test = open_patch(").unwrap());
+        assert!(!inner.contains(".retain("), "nothing from the last run counts as drawn");
         let open = &code[code.find("async fn open_patch(").unwrap()..];
         let open = &open[..open.find("\n}\n").unwrap()];
-        assert!(open.contains("return build_patch_blocking(app, label, kind, at).await;"), "built when none is kept");
-        // Shown again where this run puts it, at its size; its capture flag follows the setting while it is kept, as every
-        // registered window's does.
-        for line in ["window.set_size(tauri::LogicalSize::new(PATCH.0, PATCH.1));", "window.set_position(tauri::LogicalPosition::new(at.0, at.1));", "window.show();"] {
+        // Shown again where this run puts it, at its size, and its page loaded again; one that won't is closed and built
+        // again, as is a missing one. Its capture flag follows the setting while it is kept, as every registered
+        // window's does.
+        for line in ["window.set_size(tauri::LogicalSize::new(PATCH.0, PATCH.1));", "window.set_position(tauri::LogicalPosition::new(at.0, at.1));", "if window.show().is_ok() && window.reload().is_ok() {", "let _ = window.destroy();"] {
             assert!(open.contains(line), "{line}");
         }
+        assert!(open.trim_end().ends_with("build_patch_blocking(app, label, kind, at).await"), "built when none is kept or the kept one failed");
         let all = include_str!("mod.rs");
         let all = &all[all.find("pub fn apply_all<").unwrap()..];
         assert!(all.contains("for (label, kind) in privacy.registered() {\n        let Some(window) = app.get_webview_window(&label) else { continue };"));
