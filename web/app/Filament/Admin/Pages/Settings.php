@@ -1062,21 +1062,30 @@ class Settings extends Page
     }
 
     /**
-     * The spend limits as [$state] would save them: the server's monthly limits and when AI stops, the monthly AI
-     * budgets and the plan's limits. A change needs a "Confirm it's you" from the last 10 minutes: with someone else's
-     * staff session, emptying one would open spending without a limit.
+     * The spend limits as [$state] would save them: the server's monthly limits and when AI stops, the live sessions
+     * one person may have open and whether one that never reports counts, the prices the US$ limit counts with, the
+     * monthly AI budgets and the plan's limits. A change needs a "Confirm it's you" from the last 10 minutes: with
+     * someone else's staff session, emptying a limit or setting a price to 0 would open spending without a limit.
      *
      * @param  array<string, mixed>  $state
-     * @return array<string, int|float|null>
+     * @return array<string, int|float|bool|null>
      */
     private static function spendLimits(array $state): array
     {
         $int = fn (string $key): ?int => filled($state[$key] ?? null) ? (int) $state[$key] : null;
+        $prices = self::pricesFromState($state);
+        $limits = [];
+        foreach (self::priceFields() as $field => [$provider, $useCase]) {
+            $limits[$field] = $prices[$provider][$useCase];
+        }
 
-        return [
+        return [...$limits,
             'monthly_minutes' => $int('monthly_minutes'),
             'monthly_usd' => filled($state['monthly_usd'] ?? null) ? round((float) $state['monthly_usd'], 2) : null,
             'ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
+            'open_live_sessions' => filled($state['open_live_sessions'] ?? null)
+                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
+            'charge_unreported' => (bool) ($state['charge_unreported'] ?? false),
             'client_ai_monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'views_monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
             'screens_describe_monthly' => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
@@ -1203,9 +1212,8 @@ class Settings extends Page
             'budget.monthly_usd' => $spend['monthly_usd'],
             'budget.warn_percent' => filled($state['warn_percent'] ?? null) ? (int) $state['warn_percent'] : 80,
             'budget.ai_stop_percent' => $spend['ai_stop_percent'],
-            SttGrants::SETTING => filled($state['open_live_sessions'] ?? null)
-                ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
-            SttGrants::CHARGE_SETTING => (bool) ($state['charge_unreported'] ?? false),
+            SttGrants::SETTING => $spend['open_live_sessions'],
+            SttGrants::CHARGE_SETTING => $spend['charge_unreported'],
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',

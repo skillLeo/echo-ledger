@@ -21,6 +21,7 @@ use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\SettingsTransfer;
+use App\Services\Usage\SttGrants;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
@@ -197,6 +198,18 @@ it('asks for it before a spend limit changes, and saves after the code; other se
     session()->forget(WebProof::SESSION);
     Livewire::test(Settings::class)->set('data.retention_days', 45)->call('save')->assertActionNotMounted('confirmItsYou')->assertHasNoErrors();
     expect(app(SettingsRepository::class)->get('retention_days'))->toBe(45);
+});
+
+it('changes no price the US$ limit counts with, no live sessions open and no charging switch without it', function () {
+    $prices = app(SettingsRepository::class)->get('budget.prices');
+    $open = app(SettingsRepository::class)->get(SttGrants::SETTING);
+    foreach ([['price__assemblyai__live_captions', 0], ['open_live_sessions', SttGrants::MAX_OPEN], ['charge_unreported', true]] as [$field, $value]) {
+        Livewire::test(Settings::class)->set("data.{$field}", $value)->call('save')->assertActionMounted('confirmItsYou');
+    }
+
+    expect(app(SettingsRepository::class)->get('budget.prices'))->toBe($prices)
+        ->and(app(SettingsRepository::class)->get(SttGrants::SETTING))->toBe($open)
+        ->and((bool) app(SettingsRepository::class)->get(SttGrants::CHARGE_SETTING))->toBeFalse();
 });
 
 it('asks for it before a plan\'s feature box changes, and changes it after the code', function () {

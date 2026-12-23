@@ -6,6 +6,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\Settings;
 use App\Models\SttGrant;
 use App\Models\UsageLedgerEntry;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\SettingsRepository;
@@ -469,6 +470,7 @@ describe('Live Translate', function () {
 
 it('lets the admin set the live sessions one person may hold and turn the charge on and off (off by default)', function () {
     $this->actingAs(Fx::superAdmin(), 'web');
+    WebProof::remember(); // spend limits ask Confirm it's you (Security/AdminSpendProofTest)
     Filament::setCurrentPanel('app');
 
     Livewire::test(Settings::class)->assertFormSet(['open_live_sessions' => 6, 'charge_unreported' => false])
