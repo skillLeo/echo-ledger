@@ -14,6 +14,7 @@ pub mod floating;
 pub mod follow;
 pub mod geometry;
 pub mod hud;
+pub mod in_call;
 pub mod keyboard;
 pub mod pill_life;
 pub mod place;
@@ -1766,6 +1767,16 @@ fn still_empty(asked: u64) -> bool {
 /// The after-call toast and chip (v1.5): the window shows `state`; with nothing in it the window goes after
 /// [AFTER_CALL_GRACE], unless something new is shown first.
 pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallState) {
+    // RD-1: in a call with the small windows' flag on, it waits while the "Record?" prompt shows ([`in_call`]), with the
+    // newest state; once there is nothing to show, nothing waits.
+    if state.is_empty() {
+        in_call::forget(REVIEW, "after_call");
+    } else {
+        let (later, newest) = (app.clone(), state.clone());
+        if in_call::waits(app, REVIEW, "after_call", move || show_after_call(&later, &newest)) {
+            return;
+        }
+    }
     let asked = AFTER_CALL_SHOWN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     if state.is_empty() {
         lifecycle::emit(app, REVIEW, "aftercall:state", state);
@@ -1817,6 +1828,14 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
 
 /// The "Record?" prompt's second look, in its own window (built when needed; on the screen once it is drawn).
 pub fn show_prompt<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    // RD-1: in a call with the small windows' flag on, it waits while the after-call window shows ([`in_call`]).
+    if let Ok(payload) = serde_json::to_value(&payload) {
+        let later = app.clone();
+        let kept = payload.clone();
+        if in_call::waits(app, MIC_PROMPT, "ask", move || show_prompt(&later, kept)) {
+            return;
+        }
+    }
     lifecycle::show(app, MIC_PROMPT, "ask");
     lifecycle::emit(app, MIC_PROMPT, "ask:show", payload);
 }
@@ -1828,6 +1847,13 @@ pub fn hide_prompt(app: &AppHandle) {
 
 /// The "ask" chip for an unrecognised call app (the prompt's first look) shares the after-call window.
 pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    // RD-1: in a call with the small windows' flag on, it waits while the "Record?" prompt shows ([`in_call`]).
+    if let Ok(payload) = serde_json::to_value(&payload) {
+        let later = app.clone();
+        if in_call::waits(app, REVIEW, "ask", move || show_ask(&later, payload)) {
+            return;
+        }
+    }
     let small = review_floor() != REVIEW_SIZE;
     REVIEW_ASKING.store(true, std::sync::atomic::Ordering::SeqCst);
     lifecycle::show(app, REVIEW, "ask");
