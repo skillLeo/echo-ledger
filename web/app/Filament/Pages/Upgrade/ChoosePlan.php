@@ -6,6 +6,7 @@ namespace App\Filament\Pages\Upgrade;
 
 use App\Exceptions\ApiError;
 use App\Filament\Auth\EditProfile;
+use App\Filament\Support\AssistantPlanRows;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\UpgradeFlow;
 use App\Models\Plan;
@@ -385,6 +386,8 @@ class ChoosePlan extends Page
             'lowerCards' => $lowerCards,
             'title' => $lowerCards !== [] ? __('Change plan') : __('upgrade_context.page_title'),
             'change' => $change,
+            // Call Assistant's counts and features on the plan in use and the one chosen (ca_tiers), as the apps' sheet.
+            'assistant' => AssistantPlanRows::for($context, $selected),
             'lower' => $lower,
             'noPayment' => $noPayment,
             'waitingLine' => $waiting !== null ? __('Your plan moves to :plan on :date.', ['plan' => $waiting['name'], 'date' => UpgradeFlow::longDay($waiting['starts_at'])]) : null,
