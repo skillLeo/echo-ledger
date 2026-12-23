@@ -781,13 +781,26 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
     }
 }
 
-/** For the tab's hub: the recording under way and its time, while no assistant is on it. */
+/**
+ * Whether "Get help on this call" is what the assistant's button does now (pure): a call is recorded and no assistant is
+ * on it, the start screen's own case for starting on the call ([com.echoledger.mobile.ui.v2.assist.V2AssistStart]).
+ */
+fun helpsOnCall(recordingSessionId: String?, active: Any?): Boolean = recordingSessionId != null && active == null
+
+/** [helpsOnCall] now, followed as the recording and the session change: the hub's, the Record sheet's and the Live tab's one condition. */
 @Composable
-fun onCallLine(): String? {
+fun helpOnCallOffered(): Boolean {
     val recording by AssistHub.recordingSessionId.collectAsState()
     val active by AssistHub.active.collectAsState()
+    return helpsOnCall(recording, active)
+}
+
+/** For the tab's hub: the recording under way and its time, while no assistant is on it ([helpOnCallOffered]). */
+@Composable
+fun onCallLine(): String? {
+    val offered = helpOnCallOffered()
     val live by RecordingService.live.collectAsState()
-    if (recording == null || active != null) return null
+    if (!offered) return null
     val time = PrepRules.clock(live.elapsedMs / 1000)
     return androidx.compose.ui.res.stringResource(R.string.ca_on_call) + " · " + time
 }

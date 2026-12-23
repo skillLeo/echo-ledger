@@ -71,6 +71,9 @@ final class ClientWorkspace
     /** A file's `error` when its stored original cannot be read. */
     public const UNREADABLE = 'The file could not be read.';
 
+    /** An upload whose first bytes are not the type its name or its declared type says. */
+    public const NOT_WHAT_IT_SAYS = 'This file is not what its name says.';
+
     /**
      * `409 ai_unavailable`: no AI key on the server. Plain words for whoever reads it in an app (since v1.8.1, D-129);
      * the person who runs the server finds the key on API Credentials.
@@ -613,15 +616,48 @@ final class ClientWorkspace
 
     // ---- Files -----------------------------------------------------------------------------------------------------
 
-    /** Stores an uploaded file encrypted and reads its text on the queue. */
+    /**
+     * Stores an uploaded file encrypted and reads its text on the queue. It is kept as what its own first bytes are
+     * (DocumentText::sniff), never only as what the upload says: the console's upload says nothing useful. A Word file
+     * whose body would unpack into too much is refused here too.
+     */
     public function addFile(Client $client, UploadedFile $upload, int $userId): ClientFile
     {
-        $mime = self::fileType($upload->getClientMimeType(), $upload->getClientOriginalName());
-        if ($mime === null) {
-            throw new ApiError(422, 'validation_failed', 'Add a PDF, Word (.docx), text or Markdown file.', ['errors' => ['file' => ['Add a PDF, Word (.docx), text or Markdown file.']]]);
+        $name = $upload->getClientOriginalName() ?: 'File';
+        $declared = self::fileType($upload->getClientMimeType(), $name);
+        if ($declared === null) {
+            throw self::refusedFile('Add a PDF, Word (.docx), text or Markdown file.');
+        }
+        $path = (string) $upload->getRealPath();
+        $mime = DocumentText::sniff((string) file_get_contents($path), $declared);
+        $body = $mime === DocumentText::DOCX ? self::wordFileBodySize($path) : null;
+        if ($mime === null || ($mime === DocumentText::DOCX && $body === null)) {
+            throw self::refusedFile(self::NOT_WHAT_IT_SAYS);
+        }
+        if ($body !== null && $body > self::MAX_WORD_BODY_BYTES) {
+            throw self::refusedFile(self::WORD_TOO_LARGE);
         }
 
-        return $this->storeFile($client, (string) $upload->getRealPath(), $upload->getClientOriginalName() ?: 'File', $mime, (int) $upload->getSize(), $userId);
+        return $this->storeFile($client, $path, $name, $mime, (int) $upload->getSize(), $userId);
+    }
+
+    private static function refusedFile(string $message): ApiError
+    {
+        return new ApiError(422, 'validation_failed', $message, ['errors' => ['file' => [$message]]]);
+    }
+
+    /** How many bytes the Word file at [$path] says its body unpacks to; null when it is no Word file. */
+    private static function wordFileBodySize(string $path): ?int
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($path, ZipArchive::RDONLY) !== true) {
+            return null;
+        }
+        try {
+            return DocumentText::wordBodySize($zip);
+        } finally {
+            $zip->close();
+        }
     }
 
     /**

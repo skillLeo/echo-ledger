@@ -180,12 +180,15 @@ class CardV2PartTwoShotsTest : ScreenTest() {
         // which then cuts its last lines), inside the window and above the chips; the body scrolls to the chips.
         val window = compose.onNodeWithTag("shot").fetchSemanticsNode().boundsInRoot
         val chips = compose.onNodeWithTag(CARD_V2_CHIPS_TAG).fetchSemanticsNode().boundsInRoot
-        val label = compose.onNodeWithText(V2Testing.resources(language(urdu)).getString(R.string.v2_assist_consent_label)).fetchSemanticsNode()
-        for ((name, node) in listOf("the consent sentence" to compose.onNodeWithTag(CARD_V2_CONSENT_TAG).fetchSemanticsNode(), "its label" to label)) {
+        val labelWords = V2Testing.resources(language(urdu)).getString(R.string.v2_assist_consent_label)
+        val label = compose.onNodeWithText(labelWords).fetchSemanticsNode()
+        val sentence = compose.onNodeWithTag(CARD_V2_CONSENT_TAG).fetchSemanticsNode()
+        for ((name, node) in listOf("the consent sentence" to sentence, "its label" to label)) {
             val laid = mutableListOf<TextLayoutResult>()
             node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(laid)
             val shown = node.boundsInRoot
-            assertFalse("$name is cut: ${laid.firstOrNull()?.size} in $shown", laid.isEmpty() || laid.first().didOverflowHeight || shown.height < 1)
+            val cut = laid.isEmpty() || laid.first().didOverflowHeight || shown.height < 1
+            assertFalse("$name is cut: ${laid.firstOrNull()?.size} in $shown", cut)
             assertTrue("$name is in the window: $shown in $window", shown.top >= window.top - 1 && shown.bottom <= window.bottom + 1)
             // The chips under it, when not scrolled out of the window below (then nothing is shown of them).
             assertTrue("$name is above the chips: $shown, chips $chips", chips.height < 1 || shown.bottom <= chips.top + 1)
@@ -516,6 +519,7 @@ class CardV2PartTwoShotsTest : ScreenTest() {
     fun recordingLargestText() {
         RuntimeEnvironment.setFontScale(2f)
         shots("recording-largest-text", en(), urdu = false, width = 360, call = bilal(false))
+        helpMeNowWhole(urdu = false)
     }
 
     @Test
@@ -523,6 +527,18 @@ class CardV2PartTwoShotsTest : ScreenTest() {
     fun recordingLargestTextUrdu() {
         RuntimeEnvironment.setFontScale(2f)
         shots("recording-largest-text", ur(), urdu = true, width = 360, call = bilal(true))
+        helpMeNowWhole(urdu = true)
+    }
+
+    /** Help me now whole where the card first shows (never cut at its foot), and the answer's first line with it. */
+    private fun helpMeNowWhole(urdu: Boolean) {
+        val words = V2Testing.resources(language(urdu)).getString(R.string.v2_assist_help_now)
+        val button = compose.onNode(hasText(words) and hasClickAction()).fetchSemanticsNode()
+        val card = compose.onNodeWithTag(CARD_V2_TAG).fetchSemanticsNode().boundsInRoot
+        val shown = button.boundsInRoot
+        assertTrue("$words whole: $shown of ${button.size} in $card", shown.height >= button.size.height - 1 && shown.bottom <= card.bottom)
+        val answer = compose.onNodeWithTag(com.echoledger.mobile.ui.v2.assist.CARD_V2_ANSWER_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue("room for the answer: $answer", answer.height >= 80 * compose.density.density)
     }
 
     @Test

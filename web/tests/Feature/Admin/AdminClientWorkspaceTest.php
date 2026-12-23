@@ -170,6 +170,13 @@ describe('files', function () {
         expect(ClientFile::query()->count())->toBe(0);
     });
 
+    it('keeps a file as what its own bytes are: a file named .pdf that is no PDF is refused', function () {
+        workspacePage($this, 'files')->set('upload', UploadedFile::fake()->createWithContent('scope.pdf', "# Scope\nLogin"))
+            ->assertHasErrors(['upload' => ClientWorkspace::NOT_WHAT_IT_SAYS]);
+
+        expect(ClientFile::query()->count())->toBe(0);
+    });
+
     it('adds pasted instructions, shows each file\'s status and removes a file', function () {
         Queue::fake();
         workspacePage($this, 'files')->set('instructionsName', 'From the email')->set('instructions', 'Phase one only')->call('addInstructions')->assertHasNoErrors();

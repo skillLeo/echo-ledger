@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ShareLink;
 use App\Services\Views\TranscriptViews;
+use App\Support\EmailAddress;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
@@ -112,7 +113,7 @@ final class ShareLinks
     {
         $clean = [];
         foreach ($people as $email) {
-            $value = is_string($email) ? mb_strtolower(trim($email)) : '';
+            $value = is_string($email) ? EmailAddress::normalize($email) : '';
             if ($value !== '' && filter_var($value, FILTER_VALIDATE_EMAIL) !== false && ! in_array($value, $clean, true)) {
                 $clean[] = $value;
             }
