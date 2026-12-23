@@ -1,6 +1,7 @@
 package com.echoledger.mobile.account
 
 import com.echoledger.mobile.data.AccountDto
+import com.echoledger.mobile.data.AccountExportDto
 import com.echoledger.mobile.data.AccountSecurityDto
 import com.echoledger.mobile.data.AddedPasskeyDto
 import com.echoledger.mobile.data.AvatarDto
@@ -105,6 +106,9 @@ class AccountActions(private val api: suspend () -> ApiClient?) {
 
     /** `DELETE /api/account` with the password or the authenticator code: when it will be deleted. */
     suspend fun deleteAccount(password: String?, otp: String?): AccountResult<String?> = run { it.deleteAccount(password, otp) }
+
+    /** Export my data with the proof the sheet asked for: the export being made, or why not (a wrong password or code). */
+    suspend fun startExport(proof: Proof): AccountResult<AccountExportDto> = run { it.startExport(proof) }
 
     suspend fun avatarImage(url: String): ByteArray? = run { it.avatarImage(url) }.valueOrNull
 }
