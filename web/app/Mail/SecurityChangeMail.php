@@ -71,6 +71,8 @@ final class SecurityChangeMail extends AccountMail
         public readonly array $removedPasskeys = [],
         /** Whether a password reset unlinked Google too */
         public readonly bool $googleUnlinked = false,
+        /** Whether support made the change (two-step sign-in reset for someone who lost their authenticator) */
+        public readonly bool $bySupport = false,
     ) {}
 
     protected function subjectLine(): string
@@ -93,8 +95,11 @@ final class SecurityChangeMail extends AccountMail
             'deviceText' => self::plain($this->device),
             'passkeyText' => $this->passkey !== null ? self::plain($this->passkey) : null,
             // Where the change was made: the app on a device, or since QA-H03 the website in a browser.
-            'whereText' => $this->web ? 'on the '.self::plain(Brand::name()).' website in **'.self::plain($this->device).'**'
-                : 'from the '.self::plain(Brand::name()).' app on **'.self::plain($this->device).'**',
+            'whereText' => match (true) {
+                $this->bySupport => 'by **'.self::plain(Brand::name()).' support**, at the request of someone who said they were you',
+                $this->web => 'on the '.self::plain(Brand::name()).' website in **'.self::plain($this->device).'**',
+                default => 'from the '.self::plain(Brand::name()).' app on **'.self::plain($this->device).'**',
+            },
             'googleUnlinked' => $this->googleUnlinked,
             'removedText' => array_map(fn (string $name): string => '“'.self::plain($name).'”', $this->removedPasskeys),
             'securityUrl' => $this->securityUrl,
