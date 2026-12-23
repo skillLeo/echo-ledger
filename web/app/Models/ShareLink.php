@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
+use App\Support\EmailAddress;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -112,7 +113,7 @@ class ShareLink extends Model
     /** Whether a person signed in with this email may open a people-only link. */
     public function allows(?string $email): bool
     {
-        return $email !== null && in_array(mb_strtolower(trim($email)), $this->people ?? [], true);
+        return $email !== null && in_array(EmailAddress::normalize($email), $this->people ?? [], true);
     }
 
     /** @return array<string, mixed> */

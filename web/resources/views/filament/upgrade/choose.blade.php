@@ -46,6 +46,15 @@
             @endif
         @endif
 
+        {{-- Call Assistant on your plan, and on the plan chosen when it has its own (ca_tiers). --}}
+        @foreach ($assistant as $group)
+            <x-el.section :title="$group['title']" data-plan-assistant="{{ $group['id'] }}">
+                @foreach ($group['rows'] as $row)
+                    <x-el.row :title="$row['title']" :value="$row['value']" :sub="$row['sub']" data-row="assistant-{{ $row['id'] }}" />
+                @endforeach
+            </x-el.section>
+        @endforeach
+
         @if ($studentLine && ! $noPayment)
             <p class="el-prose" style="padding:0;margin:12px 0 0;color:var(--success)" role="status" data-student-price>{{ $studentLine }}</p>
         @endif

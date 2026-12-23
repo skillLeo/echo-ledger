@@ -69,6 +69,8 @@ trait ManagesAppPages
                 'clock' => ['appearance.clock', ['12h' => '12-hour', '24h' => '24-hour']],
                 'layout' => ['appearance.library_view', Shell::LAYOUTS],
             ],
+            // The rail is the three-level frame's: its switch is there only (null hides it).
+            'compactRail' => ConsoleV2::frame() ? $prefs['compact_rail'] : null,
             'languages' => ['' => 'Automatic', 'en' => 'English', 'ur' => 'Urdu', 'ar' => 'Arabic'],
             // Since 2.0.0-g: the design switch both ways (classic: Try the new design; v2: Switch back to classic).
             'design' => app(InterfaceFlags::class)->design($this->account()),
@@ -103,6 +105,29 @@ trait ManagesAppPages
     }
 
     /**
+     * Settings › Appearance › Compact rail (icons only), the apps' setting: saved at once and followed at once, by the
+     * frame's attribute (filament.v2.frame); every icon keeps its name in its tooltip and for assistive tools.
+     */
+    public function setCompactRail(bool $on): bool
+    {
+        if (! ConsoleV2::frame() || ! Shell::remember($this->account(), 'compact_rail', $on)) {
+            return false;
+        }
+        $this->account()->refresh();
+        SettingsContext::forget();
+        $this->skipRender();
+        $this->js($this->compactRailScript($on));
+
+        return true;
+    }
+
+    /** Draws the rail with its icons only, or with their names, without drawing the page again. */
+    private function compactRailScript(bool $on): string
+    {
+        return 'document.getElementById("fi-main-sidebar")?.toggleAttribute("data-compact-rail", '.json_encode($on).')';
+    }
+
+    /**
      * "Reset to defaults" at the end of a page: only the settings on that page that the registry marks resettable. On a
      * group's page each section's Reset names its page ({ page: 'language' }); only the group's own pages can be named.
      */
@@ -115,7 +140,8 @@ trait ManagesAppPages
             ->action(function (array $arguments): void {
                 $user = $this->account();
                 $page = $this->pageToReset($arguments);
-                $columns = ['appearance.sidebar' => 'style', 'appearance.density' => 'density', 'appearance.clock' => 'clock', 'appearance.library_view' => 'layout', 'transcription.language' => 'language'];
+                $columns = ['appearance.sidebar' => 'style', 'appearance.density' => 'density', 'appearance.clock' => 'clock', 'appearance.library_view' => 'layout',
+                    'appearance.compact_rail' => 'compact_rail', 'transcription.language' => 'language'];
                 foreach (SettingsRegistry::entries() as $entry) {
                     if (($entry['page'] ?? null) !== $page || ($entry['resettable'] ?? false) !== true) {
                         continue;
@@ -141,6 +167,7 @@ trait ManagesAppPages
                     $prefs['style'] = ConsoleV2Nav::style($user);
                 }
                 $this->js('document.getElementById("fi-main-sidebar")?.setAttribute("data-style", '.json_encode($prefs['style']).'); document.documentElement.dataset.density = '.json_encode($prefs['density']));
+                $this->js($this->compactRailScript($prefs['compact_rail']));
                 Notification::make()->title(__(':page reset to defaults', ['page' => __(SettingsRegistry::pageTitle($page))]))->success()->send();
             });
     }
@@ -675,6 +702,8 @@ trait ManagesAppPages
                 // With the three levels [ is the twin of ⌘\ (below); the sidebar it folded is the old one's.
                 ...(ConsoleV2::frame() ? [] : [['[', __('Fold the sidebar to icons, and back')]]),
                 ['?', __('Help & shortcuts')],
+                // The apps' Keyboard shortcuts key too (library-keys: ElLibraryKeysCore.commandKey).
+                ...(ConsoleV2::library() ? [[$mac ? '⌘ /' : 'Ctrl /', __('Help & shortcuts')]] : []),
                 ['Esc', __('Close a panel, a menu or a dialog')],
                 // Since docs/PLAN_NAV_3_LEVELS.md section 0 (the new Library's frame): Back and Forward, as the apps have them.
                 ...(ConsoleV2::library() ? [[$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')]] : []),
@@ -700,6 +729,12 @@ trait ManagesAppPages
                     ['Right-click', __('The recording\'s menu, or the selection\'s')],
                     // Since 2.0.0-p (docs/PLAN_LIBRARY_FILTERS.md section 5): the filters, the search and the places.
                     ['F', __('Open or close the filters (while the Library has focus)')],
+                    // The recording commands' keys, as the apps' (library-keys: ElLibraryKeysCore.commandKey).
+                    [$mac ? '⌥⌘ F' : 'Ctrl Shift F', __('Open or close the filters')],
+                    [$mac ? '⇧⌘ L' : 'Ctrl Shift L', __('Mark as important, or not')],
+                    [$mac ? '⇧⌘ U' : 'Ctrl Shift U', __('Mark as unread, or read')],
+                    ['F2', __('Rename the recording')],
+                    [$mac ? '⌘ I' : 'Alt Enter', __('Show the recording on the right')],
                     [$mac ? '⌘ F' : 'Ctrl F', __('Search titles, transcripts and projects in the Library')],
                     ...(ConsoleV2::frame() ? [] : [[$mac ? '⌘ 1…9  ⌥ 1…9' : 'Ctrl 1…9  Alt 1…9', __('Open the sidebar\'s first nine places')]]),
                 ] : []),
@@ -707,6 +742,13 @@ trait ManagesAppPages
             __('On a recording') => [
                 ['Space', __('Play or pause')],
                 ['←  →', __('Back or forward 5 seconds (Shift: 10)')],
+                ...(ConsoleV2::library() ? [
+                    [$mac ? '⇧⌘ L' : 'Ctrl Shift L', __('Mark as important, or not')],
+                    [$mac ? '⇧⌘ U' : 'Ctrl Shift U', __('Mark as unread, or read')],
+                    ['F2', __('Rename the recording')],
+                    [$mac ? '⇧⌘ E' : 'Ctrl Shift E', __('Download')],
+                    [$mac ? '⌘ ⌫' : 'Delete', __('Delete the recording (Undo in the notice)')],
+                ] : []),
             ],
         ];
     }

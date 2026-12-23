@@ -2176,6 +2176,24 @@ html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
     gap: var(--el-space-16);
 }
 
+/* A moment's Delete screen (it asks first): at the end of its footer, in the danger colour. */
+.v2-moment-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-4);
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--el-role-danger-default);
+    font: inherit;
+    cursor: pointer;
+}
+
+.v2-moment-delete:hover {
+    text-decoration: underline;
+}
+
 .v2-moment-foot .v2-link {
     display: inline-flex;
     align-items: center;
@@ -3731,6 +3749,23 @@ button.v2-row-tile:focus-visible,
     display: flex;
     justify-content: center;
     width: 100%;
+}
+
+/* The compact rail (Settings › Appearance › Compact rail, the apps' setting): icons only, each place 40 px tall, and the
+   rail as wide as ever. Every name stays for assistive tools (hidden the way .v2-sr is) and in its tooltip. */
+.v2-frame[data-compact-rail] .v2-rail-item {
+    justify-content: center;
+    min-height: var(--el-space-40);
+    padding-block: 0;
+}
+
+.v2-frame[data-compact-rail] .v2-rail-label {
+    position: absolute;
+    width: var(--el-border-hairline);
+    height: var(--el-border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* W-230: Filament moves its sidebar with `translate`, and at rest (0) that still makes the sidebar the box a menu with

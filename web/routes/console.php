@@ -53,6 +53,8 @@ Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('assist:relay-check')->everyFiveMinutes()->withoutOverlapping(5);
 
 Schedule::command('stt:reconcile')->everyFiveMinutes()->withoutOverlapping(10);
+// Since launch (SW-14): the temp-file sweep on its own line too, so a failing reconcile step never skips it.
+Schedule::command('files:sweep-temp')->everyTenMinutes()->withoutOverlapping(10);
 // Since launch (2.3): a live session whose usage report never came counts at its full length once it ran out (SttGrants).
 Schedule::command('stt:charge-unreported')->everyFiveMinutes()->withoutOverlapping(10);
 // Since ADM-01: AssemblyAI refused live sessions for no credit or a bad key: the super admins are emailed, at most once a day.

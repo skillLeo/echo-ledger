@@ -1,6 +1,6 @@
 {{--
-    Settings › Appearance: the theme (this browser), the sidebar, the density, 12- or 24-hour times and the Library as a
-    list or a table. Each is saved the moment it is chosen; a check says so beside it.
+    Settings › Appearance: the theme (this browser), the sidebar, the density, 12- or 24-hour times, the Library as a
+    list or a table and, in the new frame, the compact rail. Each is saved the moment it is chosen; a check says so beside it.
 --}}
 <x-el.section>
     <div class="el-set-row is-stacked" id="setting-appearance.theme" tabindex="-1" data-setting="appearance.theme"
@@ -34,6 +34,20 @@
             </span>
         </div>
     @endforeach
+<?php if ($compactRail !== null): ?>
+        {{-- The apps' Compact rail (icons only), in the three-level frame: saved and followed at once; the check says so.
+             In plain PHP, so the classic page carries no block markers for it. --}}
+        @php($railEntry = \App\Services\Accounts\SettingsRegistry::byId()['appearance.compact_rail'])
+        <button type="button" class="el-set-row" id="setting-appearance.compact_rail" data-setting="appearance.compact_rail" role="switch"
+            aria-checked="{{ $compactRail ? 'true' : 'false' }}" x-bind:aria-checked="on ? 'true' : 'false'"
+            x-data="{ on: @js($compactRail), saved: false,
+                flip() { const next = ! this.on; this.saved = false; $wire.setCompactRail(next).then((ok) => { if (ok) { this.on = next; this.saved = true; setTimeout(() => this.saved = false, 2000) } }) } }"
+            x-on:click="flip()" data-compact-rail-switch>
+            <span class="el-set-text"><span class="el-set-title">{{ __($railEntry['title']) }}</span><span class="el-set-sub">{{ __($railEntry['description']) }}</span></span>
+            <span class="el-set-saved" x-show="saved" x-cloak aria-hidden="true">@svg('heroicon-m-check')</span>
+            <span class="el-toggle" aria-hidden="true"></span>
+        </button>
+<?php endif; ?>
 </x-el.section>
 @if ($design['can_try'])
     {{-- Since 2.0.0-g: the design switch, from classic. --}}
