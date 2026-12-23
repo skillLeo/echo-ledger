@@ -420,11 +420,11 @@ export default function OverlayApp() {
       ...state.lines.map((line) => ({ key: `l${line.id}`, channel: line.channel === 2 ? 2 : 1, text: line.text, at: line.at })),
       ...partials.map(([channel, text]) => ({ key: `p${channel}`, channel: channel === "2" ? 2 : 1, text, partial: true })),
     ];
-    const notes = [languageError, assistError, share.problem, missing].filter((note): note is string => !!note);
+    const notes = [languageError, assistError, missing].filter((note): note is string => !!note);
     // Auto-hide fades it out as it does the full window, and its clicks go through meanwhile.
     return (
       <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}${idle ? " el-fcap-root--idle" : ""}`} data-testid="caption-card">
-        <CompactCaptions captions={captions} notes={notes} stream={state.message} retry={state.retry} onRetry={retryCaptions} whoSays={whoSays}
+        <CompactCaptions captions={captions} notes={notes} warning={share.problem} stream={state.message} retry={state.retry} onRetry={retryCaptions} whoSays={whoSays}
           shown={shown} share={share.view} onShare={share.toggle} keys={sizeKeys} platform={isMac() ? "macos" : "windows"} onDrag={drag} onResize={resize} />
       </div>
     );

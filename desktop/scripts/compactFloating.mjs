@@ -1,9 +1,10 @@
 // RD-1: the in-call windows small by default (flag ui_compact_floating): the captions window and the Call Assistant
 // card at S, M and L, with the tab shown (the pointer over the window), in light and dark, English and Urdu, in the
 // screens fixture. Each window alone at the frame the core gives it ((body + 48) x (32 + body + 40), the body's Urdu
-// height for Urdu captions), into docs/design/screens/desktop/rd1/<window>-<size>-<lang>-<theme>.png.
-// The run fails when the body isn't at (24, 32) at its size, a caption line is cut at the body's edge, or the tab
-// doesn't show.
+// height for Urdu captions), into docs/design/screens/desktop/rd1/<window>-<size>-<lang>-<theme>.png; the captions at S
+// and M again with hiding from screen shares failed (<window>-<size>-warn-…), their warning pinned above the lines.
+// The run fails when the body isn't at (24, 32) at its size, a caption line is cut at the body's edge, the tab doesn't
+// show, or the share warning isn't whole inside the body above the lines.
 //   node scripts/compactFloating.mjs            (WINDOWS=captions takes one window, SIZES=S,M one size)
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -48,9 +49,9 @@ const problems = [];
 try {
   for (const kind of WINDOWS) {
     for (const size of SIZES) {
-      for (const lang of ["en", "ur"]) {
+      for (const warn of kind === "captions" && size !== "L" ? [false, true] : [false]) for (const lang of ["en", "ur"]) {
         for (const theme of ["light", "dark"]) {
-          const name = `${kind}-${size}-${lang}-${theme}`;
+          const name = `${kind}-${size}${warn ? "-warn" : ""}-${lang}-${theme}`;
           const urdu = lang === "ur" && kind === "captions" && size !== "L";
           const box = FLOAT_BOX[kind][size];
           const body = { width: box.width, height: urdu ? URDU_CAPTIONS_HEIGHT[size] : box.height };
@@ -59,7 +60,7 @@ try {
           page.setDefaultTimeout(30_000);
           await page.addInitScript((p) => Object.defineProperty(Navigator.prototype, "platform", { get: () => p, configurable: true }), "MacIntel");
           // The core's side: the saved size, a size asked for (its news back), the tab's place; and the captions' channel.
-          await page.addInitScript(({ size: saved, urdu: u }) => {
+          await page.addInitScript(({ size: saved, urdu: u, warn: failed }) => {
             let real;
             const w = window;
             Object.defineProperty(w, "__TAURI_INTERNALS__", { configurable: true, get: () => real, set(v) {
@@ -69,11 +70,15 @@ try {
                 if (cmd === "floating_state") return Promise.resolve({ size: saved, urdu: u });
                 if (cmd === "floating_size") { setTimeout(() => w.fixtureEmit?.("floating:size", { size: args.size, urdu: args.urdu }), 0); return Promise.resolve({ size: args.size, urdu: args.urdu }); }
                 if (cmd === "floating_tab_rect") return Promise.resolve(null);
+                if (cmd === "privacy_window_share" && failed) {
+                  return Promise.resolve({ which: "captions", shown: false, inCall: true, chosen: false, toggle: true, v2: true, state: "hidden", line: "could_not_hide",
+                    lineWords: "Couldn't hide from screen shares", badge: "Shown in screen shares", switchLabel: "Show this window in screen shares" });
+                }
                 if (cmd === "subscribe_captions") w.__captions = args.onEvent;
                 return inner(cmd, args, o);
               } });
             } });
-          }, { size, urdu });
+          }, { size, urdu, warn });
           const appLang = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
           await page.goto(`${base}scripts/screens/index.html?screen=controls-card&screens=on&theme=${theme}&platform=macos&uiflags=${FLAGS},${LAUNCH_FLAGS},ui_compact_floating${appLang}`);
           await page.locator(".el-fwin").first().waitFor();
@@ -106,12 +111,17 @@ try {
             const lines = [...el.querySelectorAll(".el-fcap__line")].map((l) => l.getBoundingClientRect());
             const stack = el.querySelector(".el-fcap__stack")?.getBoundingClientRect();
             const lowest = lines.length ? Math.max(...lines.map((r) => r.bottom)) : 0;
-            return { x: b.left - at.left, y: b.top - at.top, w: b.width, h: b.height, tab: getComputedStyle(tab).opacity, cut: stack ? lowest > stack.bottom + 0.5 || lowest > b.bottom - 2 : false, lines: lines.length };
+            const w = el.querySelector(".el-fcap__warn")?.getBoundingClientRect();
+            const box = el.querySelector(".el-fcap__lines")?.getBoundingClientRect();
+            const warnOk = w ? w.top >= b.top && w.bottom <= (box?.top ?? b.bottom) + 0.5 && w.height > 0 && (!stack || stack.top >= w.bottom - 0.5) : null;
+            return { x: b.left - at.left, y: b.top - at.top, w: b.width, h: b.height, tab: getComputedStyle(tab).opacity, cut: stack ? lowest > stack.bottom + 0.5 || lowest > b.bottom - 2 : false, lines: lines.length, warnOk };
           });
           if (Math.round(m.x) !== 24 || Math.round(m.y) !== 32) problems.push(`${name}: the body is at (${m.x}, ${m.y}), not (24, 32)`);
           if (Math.round(m.w) !== body.width || Math.round(m.h) !== body.height) problems.push(`${name}: the body is ${m.w}x${m.h}, not ${body.width}x${body.height}`);
           if (m.tab !== "1") problems.push(`${name}: the tab doesn't show (opacity ${m.tab})`);
           if (m.cut) problems.push(`${name}: the newest line runs past the body's edge`);
+          if (warn && m.warnOk !== true) problems.push(`${name}: the share warning isn't whole above the lines (${m.warnOk})`);
+          if (!warn && m.warnOk !== null) problems.push(`${name}: a share warning shows with nothing wrong`);
           await win.screenshot({ path: join(out, `${name}.png`), omitBackground: true });
           console.log(`${name}: ${frame.width}x${frame.height}, ${m.lines} lines`);
           await page.close();

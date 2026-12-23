@@ -224,7 +224,7 @@ export function ShareToggle({ view, onToggle, compact = false, testId = "share-t
   const word = hidden ? t("Private") : t("Visible");
   return (
     <button type="button" role="switch" aria-checked={hidden} className={`share-toggle share-toggle--${hidden ? "private" : "visible"}${compact ? " share-toggle--compact" : ""}`}
-      data-hit={hit || undefined} data-testid={testId} aria-label={t(TOGGLE_LABEL)} title={`${word} · ${t(view.switchLabel)}`} onClick={onToggle}>
+      data-hit={hit || undefined} data-testid={testId} data-tone={lineTone(view.line)} aria-label={t(TOGGLE_LABEL)} title={`${word} · ${t(view.switchLabel)}`} onClick={onToggle}>
       <Icon size={13} />
       {!compact && <span className="share-toggle-label" aria-hidden="true">{word}</span>}
     </button>

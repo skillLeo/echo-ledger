@@ -51,9 +51,24 @@
 .el-fcap[data-urdu="true"] { --el-fcap-line: 1.9; }
 .el-fcap[data-urdu="true"]:not([data-size="L"]):not([data-size="custom"]) { --el-fcap-size: 18px; }
 
+/* The share warning sits above the lines and keeps its place: the lines give up a row for it at S and M. */
+.el-fcap__inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.el-fcap__warn {
+  flex: none;
+  padding: var(--el-space-8) var(--el-space-16) 0;
+  font-size: var(--el-text-caption-size);
+}
+/* English keeps its rows under it; Nastaliq's taller rows give one up. */
+.el-fcap[data-urdu="true"][data-size="S"] .el-fcap__inner[data-warn="true"] { --el-fcap-rows: 1; }
+.el-fcap[data-urdu="true"][data-size="M"] .el-fcap__inner[data-warn="true"] { --el-fcap-rows: 2; }
 .el-fcap__lines {
   box-sizing: border-box;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   padding-inline: var(--el-space-16);
   display: flex;
   flex-direction: column;
@@ -125,7 +140,8 @@
   line-height: var(--el-text-caption-line);
   color: var(--el-role-text-secondary);
 }
-.el-fcap__share { margin: 0 0 var(--el-space-4); flex: none; }
+.el-fcap__share { margin: 0; }
+.el-fcap__note--warn { color: var(--el-role-danger-default); }
 .el-fcap__retry {
   margin-inline-start: var(--el-space-8);
   padding: 0;

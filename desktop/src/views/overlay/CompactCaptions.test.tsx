@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import OverlayApp from "./OverlayApp";
-import { callsOf, emitEvent, flushAsync, pushChannelMessage, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, emitEvent, fail, flushAsync, pushChannelMessage, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeSettings } from "../../test/fixtures";
 import type { WindowShareView } from "../../lib/ipc";
 
@@ -114,6 +114,35 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     await emitEvent("privacy:changed", null);
     await act(flushAsync);
     expect(screen.getByTestId("floating-body")).toHaveAttribute("data-share", "private");
+    expect(screen.queryByTestId("share-line")).toBeNull();
+  });
+
+  it.each(["S", "M"] as const)("at %s the share warning stays in sight above the lines, however many there are, and the lock says it isn't confirmed", async (size) => {
+    respond("privacy_window_share", shareView({ line: "could_not_hide", lineWords: "Couldn't hide from screen shares" }));
+    const { container } = await show(size);
+    for (let i = 1; i <= 8; i++) await pushChannelMessage(final(i % 2 ? 2 : 1, `Line ${i}`, i * 10_000));
+    const warning = screen.getByTestId("compact-share-warning");
+    expect(warning).toContainElement(screen.getByTestId("share-line"));
+    // Outside the stack that clips old lines at the top, and the lines give it a row.
+    expect(container.querySelector(".el-fcap__stack")).not.toContainElement(warning);
+    expect(warning.nextElementSibling).toHaveClass("el-fcap__lines");
+    expect(container.querySelector(".el-fcap__inner")).toHaveAttribute("data-warn", "true");
+    expect(screen.getByTestId("floating-tab-share")).toHaveAttribute("data-tone", "failed");
+    expect(screen.getByTestId("floating-body")).toHaveAttribute("data-share", "visible");
+  });
+
+  it("a toggle that fails says why above the lines, not among them", async () => {
+    respond("privacy_window_share", shareView({ shown: true, state: "shown", line: "visible", lineWords: "Visible · others can see this in screen shares and recordings" }));
+    fail("privacy_window_share_set", "The system refused");
+    const { container } = await show("S");
+    for (let i = 1; i <= 6; i++) await pushChannelMessage(final(2, `Line ${i}`, i * 10_000));
+    await emitEvent("floating:pointer", { inside: true });
+    fireEvent.click(screen.getByTestId("floating-tab-share"));
+    await act(flushAsync);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("The system refused");
+    expect(screen.getByTestId("compact-share-warning")).toContainElement(alert);
+    expect(container.querySelector(".el-fcap__stack")).not.toContainElement(alert);
     expect(screen.queryByTestId("share-line")).toBeNull();
   });
 
