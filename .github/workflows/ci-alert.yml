@@ -12,6 +12,8 @@ on:
     types: [completed]
 
 permissions:
+  # To check that a release tag really is a tag (a private repository hides refs from a token without it).
+  contents: read
   issues: write
   # Only to re-run a job GitHub cancelled because no runner was free (no test failed): see the step.
   actions: write

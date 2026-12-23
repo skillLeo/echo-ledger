@@ -366,7 +366,7 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(alert).toMatch(/case "\$REF" in\n\s+v1\.1\) ;;\n\s+v\[0-9\]\*\.\[0-9\]\*\.\[0-9\]\*\) gh api "repos\/\$REPO\/git\/ref\/tags\/\$REF" --silent 2>\/dev\/null \|\| exit 0 ;;\n\s+\*\) exit 0 ;;/);
     expect(alert).toContain("github.event.workflow_run.conclusion != 'cancelled'");
     const perms = alert.slice(alert.indexOf("\npermissions:"), alert.indexOf("\nconcurrency:"));
-    expect(perms.split("\n").filter((l) => /^\s+\w+: \w+$/.test(l))).toEqual(["  issues: write", "  actions: write"]);
+    expect(perms.split("\n").filter((l) => /^\s+\w+: \w+$/.test(l))).toEqual(["  contents: read", "  issues: write", "  actions: write"]);
     expect(alert).not.toContain("uses:");
   });
 
