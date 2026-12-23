@@ -318,7 +318,9 @@ The console in the browser has the computer app's frame.
 - **The top bar:** your workspace and your role there (the other workspaces you belong to are one click away); the
   search box, "Search recordings, transcripts, pages… or type a command" (**Ctrl+K**, **⌘K** on a Mac): type a word to
   find it in your transcripts, a page's name, or a command: **Record now** (the console does not record calls: it
-  opens the apps' page, or on a phone a voice note), **Upload**, **New project**, **Invite**, **New request link**; **+**
+  opens the apps' page, or on a phone a voice note), **Upload**, **New project**, **Invite**, **New request link**,
+  **System**, **Light** or **Dark**, **Hide or show the sidebar**, **Keyboard shortcuts** and **Sign out**; with the new
+  design, **Ask about "…"** opens Ask with what you typed as the question (it is asked when you press **Ask**); **+**
   for **Upload files**, **New project** and **Request link**; the bell; help; and the menu under your initials:
   **Account**, **Plan & usage**, **Workspace** (owners and admins), the **Admin panel** (staff only), the theme and
   **Sign out**.

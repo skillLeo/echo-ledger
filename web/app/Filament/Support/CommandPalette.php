@@ -8,6 +8,7 @@ use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Dashboard as AdminDashboard;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Auth\EditProfile;
+use App\Filament\Pages\Ask;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\RequestLinksPage;
@@ -40,7 +41,9 @@ use Throwable;
  * The console's command palette (Ctrl / Cmd + K, v1.1): pages and actions to go to, recordings whose title or
  * transcript matches (opening at the moment that matched), and projects. Since v1.6 (P4.3) it is the top bar's
  * "Search recordings, transcripts, pages… or type a command": the commands (Record now, Upload, New project,
- * Invite, Request link) and every page of Find a page, each only for whoever may use it.
+ * Invite, Request link) and every page of Find a page, each only for whoever may use it. Since PARITY 98, as on the
+ * computer, it also runs the commands of the page itself (the appearance, the sidebar, the keyboard shortcuts, Sign out)
+ * and offers Ask about "…" for what was typed.
  */
 final class CommandPalette implements GlobalSearchProvider
 {
@@ -51,11 +54,11 @@ final class CommandPalette implements GlobalSearchProvider
         if ($query === '') {
             return $results;
         }
-        $actions = array_filter(self::actions(), fn (array $c): bool => self::matches($query, $c[0].' '.$c[3]));
+        $actions = array_filter([...self::actions(), ...self::pageCommands()], fn (array $c): bool => self::matches($query, $c[0].' '.$c[3]));
         if ($actions !== []) {
             // The line about a command sits beside its name, quiet (Filament would write a details label before it).
             $results->category('Commands', array_map(fn (array $c): GlobalSearchResult => new GlobalSearchResult(
-                new HtmlString(e($c[0]).'<span class="el-palette-hint"> · '.e($c[2]).'</span>'), $c[1]), array_values($actions)));
+                new HtmlString(e($c[0]).($c[2] !== '' ? '<span class="el-palette-hint"> · '.e($c[2]).'</span>' : '')), $c[1]), array_values($actions)));
         }
         // Since v1.7 every individual setting, from the same index as Settings' own search, with where it is.
         $context = SettingsContext::current();
@@ -83,8 +86,33 @@ final class CommandPalette implements GlobalSearchProvider
         if ($clients !== []) {
             $results->category('Projects', $clients);
         }
+        // Since PARITY 98: Ask opens with the question filled in; it is asked only when the person presses Ask, so a
+        // link costs no AI by itself.
+        if (mb_strlen($query) >= 2 && Ask::canAccess()) {
+            $results->category('Ask', [new GlobalSearchResult(__('Ask about “:q”', ['q' => $query]), Ask::getUrl(['q' => mb_substr($query, 0, 500)], panel: 'app'))]);
+        }
 
         return $results;
+    }
+
+    /**
+     * What the palette runs on the page itself (PARITY 98, the computer's command list): System, Light or Dark, the
+     * sidebar ([), the keyboard shortcuts (?) and Sign out. Each is a `#el-run=` link that the shell's script runs where
+     * it is (filament/shell/head.blade.php), without loading a page. Found by its words in the console's language and
+     * in English.
+     *
+     * @return list<array{0: string, 1: string, 2: string, 3: string}> label, link, a line about it, the words it answers to
+     */
+    public static function pageCommands(): array
+    {
+        return [
+            [__('System'), '#el-run=theme-system', __('Appearance'), 'system theme mode appearance auto match'],
+            [__('Light'), '#el-run=theme-light', __('Appearance'), 'light theme mode appearance bright day'],
+            [__('Dark'), '#el-run=theme-dark', __('Appearance'), 'dark theme mode appearance night'],
+            [__('Hide or show the sidebar'), '#el-run=sidebar', '[', 'hide show sidebar fold collapse expand menu panel'],
+            [__('Keyboard shortcuts'), '#el-run=shortcuts', '?', 'keyboard shortcuts keys hotkeys help'],
+            [__('Sign out'), '#el-run=sign-out', '', 'sign out log logout leave'],
+        ];
     }
 
     /** @return list<array{0: string, 1: string, 2: string}> label, url, words it answers to */
