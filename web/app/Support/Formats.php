@@ -104,6 +104,6 @@ final class Formats
             return null;
         }
 
-        return Carbon::parse($at)->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        return Carbon::parse($at)->setTimezone(app(SettingsRepository::class)->consoleTimezone());
     }
 }

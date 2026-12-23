@@ -80,7 +80,7 @@ describe('GET /api/me/entitlements', function () {
                 'trial' => null,
                 // Since 2.0.0-ap: the plan approved to start when this one ends.
                 'next' => null,
-                // Since 2.0.0-br: the trial page for an account whose sign-up went without the trial (TrialPageTest).
+                // Since 2.0.0-bs: the trial page for an account whose sign-up went without the trial (TrialPageTest).
                 'trial_offer' => null])
             ->and(array_keys($body['features']))->toBe(Features::keys())
             ->and($body['features']['record'])->toMatchArray(['enabled' => true, 'cost' => 'free', 'lowest_plan' => null])

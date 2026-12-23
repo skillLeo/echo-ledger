@@ -93,7 +93,7 @@ class PromoCodesPage extends Page implements HasTable
     public function table(Table $table): Table
     {
         $plans = fn (): array => Plan::query()->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all();
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
             ->query(fn () => PromoCode::query()->withCount('uses'))

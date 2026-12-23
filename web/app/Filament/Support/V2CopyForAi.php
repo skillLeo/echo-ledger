@@ -75,7 +75,7 @@ final class V2CopyForAi
      */
     public static function header(CaptureSession $session, array $people, ?string $view = null): string
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $at = $session->started_at->copy()->setTimezone($zone);
         $final = $session->relationLoaded('finalTranscript') ? $session->finalTranscript : $session->finalTranscript()->first();
         $chip = LanguageChoice::chip($final->language ?? $session->language);

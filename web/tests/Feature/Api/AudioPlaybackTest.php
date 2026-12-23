@@ -60,6 +60,28 @@ describe('the signed URL', function () {
         $this->get($url)->assertForbidden();
     });
 
+    it('lasts 30 minutes for a desktop app, which asks for a fresh link once per open, until that setting comes down', function () {
+        $this->freezeTime();
+        [$desktop, $token] = $this->enroll($this->device->user, platform: 'macos');
+        $session = $this->makeReadySession($desktop, Fixtures::audio(2048));
+        $url = $this->asToken($token)->getJson("/api/sessions/{$session->id}")->assertOk()->json('playback_url');
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        expect((int) $query['expires'])->toBe(now()->addMinutes(30)->getTimestamp());
+
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+        $this->travel(29)->minutes();
+        $this->get($url)->assertOk();
+        $this->travel(2)->minutes();
+        $this->get($url)->assertForbidden();
+
+        config(['echoledger.desktop_media_link_minutes' => 10]);
+        $this->freezeTime();
+        $short = $this->asToken($token)->getJson("/api/sessions/{$session->id}")->assertOk()->json('playback_url');
+        parse_str((string) parse_url($short, PHP_URL_QUERY), $again);
+        expect((int) $again['expires'])->toBe(now()->addMinutes(10)->getTimestamp());
+    });
+
     it('honours a changed validity period', function () {
         config(['echoledger.playback_url_minutes' => 5]);
         $this->freezeTime();

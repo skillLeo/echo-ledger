@@ -220,6 +220,14 @@ with a recording turns on **Support access** in their profile for 1 hour, 1 day 
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
 or when they press **Stop now**.
 
+### Time zones
+
+Each person reads times in their own time zone. The console takes it from their browser on their first visit (only
+while they have none), and they can change it in **Settings → Profile → Time zone**. Their tables, recording pages,
+date filters, emails and exports use it; exports name the zone. Admin panel → Settings → **Time zone** is the site's:
+people who have no zone of their own see it, and plan months, usage limits and staff statistics count in it.
+Timestamps stay stored in UTC.
+
 ## 4. Plans (super admin)
 
 **Admin panel → Plans.** Prices are only shown until billing comes (backlog): the apps show **Price a month** with its

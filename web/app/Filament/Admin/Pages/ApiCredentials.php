@@ -200,7 +200,7 @@ class ApiCredentials extends Page
         );
         $until = $pacer->blockedUntil($id);
         if ($until !== null) {
-            $line .= ' Groq asked to wait until '.$until->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('g:i A').'.';
+            $line .= ' Groq asked to wait until '.$until->setTimezone(app(SettingsRepository::class)->consoleTimezone())->format('g:i A').'.';
         }
 
         return $line;

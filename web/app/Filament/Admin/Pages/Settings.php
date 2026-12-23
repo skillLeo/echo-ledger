@@ -324,7 +324,7 @@ class Settings extends Page
                         Select::make('display_timezone')->label('Time zone')
                             ->options(array_combine(timezone_identifiers_list(), timezone_identifiers_list()))
                             ->searchable()->required()
-                            ->helperText('Times in this console are shown in this zone, in 12-hour AM/PM format. Recordings are stored in UTC.'),
+                            ->helperText('The site\'s zone: people who have not set their own (Settings → Profile) see times in it, in 12-hour AM/PM format, and plan months count in it. Recordings are stored in UTC.'),
                     ]),
                     $this->section('vocabulary')
                         ->description('Words the engines should know, and corrections made to every new final transcript. Each project can add its own on its page.')
