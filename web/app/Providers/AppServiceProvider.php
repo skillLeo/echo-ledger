@@ -202,7 +202,7 @@ class AppServiceProvider extends ServiceProvider
 
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
         // change reaches it); outside one (a queued job, a command) each use reads afresh.
-        Event::listen(RouteMatched::class, fn () => $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)));
+        Event::listen(RouteMatched::class, fn () => $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest()));
         Event::listen(RequestHandled::class, fn () => $this->app->forgetInstance(Entitlements::class));
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
