@@ -488,11 +488,11 @@ impl AppState {
     /// `usage` is authoritative again).
     pub fn apply_config(&self, config: ServerConfig, read_for: &ReadFor) {
         let stored = self.settings().pins;
-        if net::pinning::follow_server(&stored, &config.pins) != stored && self.read_for() == *read_for {
+        if net::pinning::follow_server(&stored, config.pins.as_deref()) != stored && self.read_for() == *read_for {
             // Checked again under the settings' lock: a sign-in noted meanwhile keeps its own pins.
             let _ = self.update_settings(|s| {
                 if s.server_url == read_for.server_url && s.sign_in_id == read_for.sign_in {
-                    s.pins = net::pinning::follow_server(&s.pins, &config.pins);
+                    s.pins = net::pinning::follow_server(&s.pins, config.pins.as_deref());
                 }
             });
         }

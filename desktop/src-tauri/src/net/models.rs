@@ -45,9 +45,10 @@ pub struct ServerConfig {
     pub providers: HashMap<String, ProviderConfig>,
     #[serde(default)]
     pub captions: CaptionsConfig,
-    /// The server's own public keys (the device security list).
+    /// The server's own public keys (the device security list). Absent or null: the server said nothing about them, and
+    /// the stored pins stay; only a list, even an empty one, is followed (`net::pinning::follow_server`).
     #[serde(default)]
-    pub pins: Vec<String>,
+    pub pins: Option<Vec<String>>,
     /// The Live Assist relay host's public keys, its key and a backup (contract 1.9.0-g): sent while `live_assist` is on
     /// for the person. Empty or missing means Live Assist can't connect yet; never the server's `pins`.
     #[serde(default, deserialize_with = "lenient_list")]

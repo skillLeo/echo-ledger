@@ -448,11 +448,27 @@ fn pin(byte: u8) -> String {
 #[test]
 fn the_server_s_list_wins_when_empty_or_readable_and_one_with_no_readable_pin_keeps_the_stored_ones() {
     let (a, b) = (pin(1), pin(2));
-    assert_eq!(follow_server(&[a.clone(), b.clone()], &[]), Vec::<String>::new(), "an empty list ends pinning");
-    assert_eq!(follow_server(std::slice::from_ref(&a), std::slice::from_ref(&b)), vec![b.clone()], "a new set replaces the stored one");
-    assert_eq!(follow_server(&[], &[a.clone(), b.clone()]), vec![a.clone(), b.clone()], "pins arrive where there were none");
-    assert_eq!(follow_server(std::slice::from_ref(&a), &["sha256/short".into(), "nonsense".into()]), vec![a.clone()], "no readable pin keeps them");
-    assert_eq!(follow_server(&[], &[]), Vec::<String>::new(), "nothing stored, nothing sent");
+    let some = |list: &[String]| follow_server(&[a.clone(), b.clone()], Some(list));
+    assert_eq!(some(&[]), Vec::<String>::new(), "an empty list ends pinning");
+    assert_eq!(follow_server(std::slice::from_ref(&a), Some(std::slice::from_ref(&b))), vec![b.clone()], "a new set replaces the stored one");
+    assert_eq!(follow_server(&[], Some(&[a.clone(), b.clone()])), vec![a.clone(), b.clone()], "pins arrive where there were none");
+    assert_eq!(follow_server(std::slice::from_ref(&a), Some(&["sha256/short".into(), "nonsense".into()])), vec![a.clone()], "no readable pin keeps them");
+    assert_eq!(follow_server(&[], Some(&[])), Vec::<String>::new(), "nothing stored, nothing sent");
+    // An answer that says nothing about pins (an older or broken server) never ends pinning.
+    assert_eq!(follow_server(&[a.clone(), b.clone()], None), vec![a.clone(), b.clone()], "no list keeps them");
+    let read = |pins: Option<serde_json::Value>| {
+        let mut config: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/server/config_200_with_pins.json")).unwrap();
+        let object = config.as_object_mut().unwrap();
+        object.remove("pins");
+        if let Some(pins) = pins {
+            object.insert("pins".into(), pins);
+        }
+        serde_json::from_value::<crate::net::models::ServerConfig>(config).unwrap().pins
+    };
+    assert_eq!(read(None), None, "absent");
+    assert_eq!(read(Some(serde_json::Value::Null)), None, "null");
+    assert_eq!(read(Some(serde_json::json!([]))), Some(vec![]), "an empty list is a list");
+    assert_eq!(read(Some(serde_json::json!([a]))), Some(vec![a.clone()]));
 }
 
 #[test]
@@ -460,7 +476,7 @@ fn every_config_read_moves_the_pins_with_the_server_but_never_onto_a_later_sign_
     let dir = tempfile::tempdir().unwrap();
     let state = crate::AppState::load(dir.path().to_path_buf(), true);
     let (a, b) = (pin(1), pin(2));
-    let config = |pins: Vec<String>| crate::net::models::ServerConfig { pins, ..Default::default() };
+    let config = |pins: Vec<String>| crate::net::models::ServerConfig { pins: Some(pins), ..Default::default() };
     state.note_sign_in("https://ledger.example.test", &[a.clone(), b.clone()], "dev-a", "Work laptop").unwrap();
     // An empty list ends pinning (before a move behind a CDN): the next client is built without them.
     state.apply_config(config(vec![]), &state.read_for());
@@ -469,6 +485,8 @@ fn every_config_read_moves_the_pins_with_the_server_but_never_onto_a_later_sign_
     assert_eq!(state.settings().pins, vec![b.clone()], "a new set replaces them");
     state.apply_config(config(vec!["sha256/short".into()]), &state.read_for());
     assert_eq!(state.settings().pins, vec![b.clone()], "a list with no readable pin keeps them");
+    state.apply_config(crate::net::models::ServerConfig::default(), &state.read_for());
+    assert_eq!(state.settings().pins, vec![b.clone()], "a config with no pins list keeps them");
     // A read that started before another sign-in lands after it: the new sign-in keeps its own pins.
     let before = state.read_for();
     state.note_sign_in("https://other.example.test", std::slice::from_ref(&a), "dev-b", "Work laptop").unwrap();
@@ -486,7 +504,7 @@ fn the_sign_in_and_every_config_read_take_the_server_s_pins_by_the_same_rule() {
     let commands = include_str!("../../commands.rs");
     let adopt = &commands[commands.find("async fn adopt_registration(").unwrap()..];
     let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
-    assert!(adopt.contains("let final_pins = crate::net::pinning::follow_server(&pins, &registered.config.pins);"), "{adopt}");
+    assert!(adopt.contains("let final_pins = crate::net::pinning::follow_server(&pins, registered.config.pins.as_deref());"), "{adopt}");
     // Each read of the config names the sign-in it was started for, taken before the request goes out.
     for (name, code) in [("lib.rs", include_str!("../../lib.rs")), ("actions.rs", include_str!("../../actions.rs")), ("commands.rs", commands)] {
         let code = code.split("#[cfg(test)]").next().unwrap();

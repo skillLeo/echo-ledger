@@ -290,7 +290,7 @@ fn this_platform() -> &'static str {
 async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate::net::models::RegisterResponse, pins: Vec<String>) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
     // The server's list wins over the pairing code's, which may be older; one with no readable pin keeps the code's.
-    let final_pins = crate::net::pinning::follow_server(&pins, &registered.config.pins);
+    let final_pins = crate::net::pinning::follow_server(&pins, registered.config.pins.as_deref());
     // Whose token this is; an account that could not be read now is asked for again by the upload worker.
     let account = ApiClient::new(api.base_url(), &final_pins, Some(registered.token.clone()))?.account().await;
     state.owner_checked.store(account.is_ok(), std::sync::atomic::Ordering::SeqCst);
