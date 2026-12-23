@@ -64,8 +64,8 @@ final class DeviceSignInController extends Controller
             'proof' => WebProof::fresh() ? null : (AccountProof::accepts($user)[0] ?? 'password'),
             'codeSent' => $request->session()->get(self::CODE_SENT) === true,
         ]);
-        // The approval form sends the browser on to the app's own link; the console's policy allows only this site.
-        $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", "form-action 'self' echoledger:", SecurityHeaders::CONSOLE_CSP));
+        // The approval form sends the browser on to the app's own link; the page's policy allows only this site.
+        $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", "form-action 'self' echoledger:", SecurityHeaders::publicCsp()));
 
         return $response;
     }
