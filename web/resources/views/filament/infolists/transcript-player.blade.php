@@ -4,7 +4,7 @@
 @endphp
 <x-dynamic-component :component="$getEntryWrapperView()" :entry="$entry">
     <div class="el-player" wire:ignore tabindex="0" role="group"
-        aria-label="Transcript player. Space or K plays and pauses, J and L jump 10 seconds, the arrow keys 5 seconds."
+        aria-label="{{ __('Transcript player. Space or K plays and pauses, J and L jump 10 seconds, the arrow keys 5 seconds.') }}"
         x-on:keydown="onKey($event)"
         x-on:el-transcript-updated.window="load($event.detail)"
         x-on:el-seek.window="seekTo($event.detail.ms)"
@@ -144,7 +144,7 @@
                 try {
                     const next = await $wire.saveSegment(i, text);
                     if (next && next.error) { this.error = next.error; } else if (next) { this.load(next); this.learn = next.learn || []; }
-                } catch (e) { this.error = 'The change could not be saved. Try again.'; }
+                } catch (e) { this.error = @js(__('The change could not be saved. Try again.')); }
                 this.saving = null;
             },
             // Always write X as Y for this project? (after an edit of a recording in a project)
@@ -153,7 +153,7 @@
                 this.learn = this.learn.filter((r, k) => k !== index);
                 if (!yes || !rule) return;
                 try { const result = await $wire.learnRule(rule.from, rule.to); if (result && result.error) this.error = result.error; }
-                catch (e) { this.error = 'The rule could not be saved. Try again.'; }
+                catch (e) { this.error = @js(__('The rule could not be saved. Try again.')); }
             },
             // Suggested fixes: Accept changes the words in that line (an edit), Dismiss only hides the mark.
             suggFor(i) { return this.view === 'original' && !this.editing ? (this.d.suggestions || []).filter(s => s.line === i) : []; },
@@ -162,7 +162,7 @@
                 try {
                     const next = await $wire.decideFix(id, accept);
                     if (next && next.error) { this.error = next.error; } else if (next) { this.load(next); }
-                } catch (e) { this.error = 'That suggestion could not be saved. Try again.'; }
+                } catch (e) { this.error = @js(__('That suggestion could not be saved. Try again.')); }
                 this.deciding = null;
             },
             // Show as: a view that is not made yet is made on the queue; the page swaps it in when it is ready.
@@ -173,7 +173,7 @@
                 // Since v1.6.2: a view the plan leaves out opens the upgrade sheet.
                 if (this.d.views_locked) { $wire.mountAction('upgradeViews'); return; }
                 try { const views = await $wire.makeViews(); if (views) { this.d.views = views; if (this.viewReady(v)) this.view = v; } }
-                catch (e) { this.error = 'The views could not be started. Try again.'; }
+                catch (e) { this.error = @js(__('The views could not be started. Try again.')); }
             },
             // Same text format as the desktop and Android apps: '[m:ss] Speaker: text', speaker omitted when there is only one.
             // Copies mark unsure words as [?word] (or the console style); Copy for AI starts with the note line (plan A4).
@@ -263,7 +263,8 @@
                 const to = i + 1 < this.d.segments.length ? this.d.segments[i + 1].start_ms : Infinity;
                 return (this.d.screens || []).filter(s => s.at_ms >= from && s.at_ms < to);
             },
-            screenLabel(s) { return 'Screen ' + s.index + ' · ' + this.clock(s.at_ms); },
+            screenLabel(s) { return @js(__('Screen :n')).replace(':n', s.index) + ' · ' + this.clock(s.at_ms); },
+            openScreenLabel(s) { return @js(__('Open Screen :n at :clock')).replace(':n', s.index).replace(':clock', this.clock(s.at_ms)); },
             shotLine(s) { return '[Screen ' + s.index + ' at ' + this.clock(s.at_ms) + (s.description ? ': ' + s.description : '') + ']'; },
             openShot(k) { this.shot = k; this.$nextTick(() => this.$refs.shotClose && this.$refs.shotClose.focus()); },
             moveShot(step) { const n = (this.d.screens || []).length; if (this.shot !== null) this.shot = Math.min(n - 1, Math.max(0, this.shot + step)); },
@@ -438,7 +439,7 @@
                 <button type="button" lang="ur" x-show="viewOffered('urdu')" x-on:click="pickView('urdu')" :aria-pressed="view === 'urdu'" :data-unmade="viewReady('urdu') ? null : ''">اردو</button>
                 <button type="button" x-show="viewOffered('english')" x-on:click="pickView('english')" :aria-pressed="view === 'english'" :data-unmade="viewReady('english') ? null : ''">{{ __('English') }}</button>
                 <button type="button" x-on:click="pickView('original')" :aria-pressed="view === 'original'">{{ __('Original') }}</button>
-                @if (($data['views_locked'] ?? false) && ($viewsBadge = \App\Filament\Support\PlanLock::lowestBadge('views')))<button type="button" class="el-views-lock" x-show="d.views_locked" x-cloak x-on:click="$wire.mountAction('upgradeViews')" aria-label="Roman Urdu, English and Urdu views are not in your plan. See plans" data-views-locked>{!! $viewsBadge->toHtml() !!}</button>@endif
+                @if (($data['views_locked'] ?? false) && ($viewsBadge = \App\Filament\Support\PlanLock::lowestBadge('views')))<button type="button" class="el-views-lock" x-show="d.views_locked" x-cloak x-on:click="$wire.mountAction('upgradeViews')" aria-label="{{ __('Roman Urdu, English and Urdu views are not in your plan. See plans') }}" data-views-locked>{!! $viewsBadge->toHtml() !!}</button>@endif
             </span>
         </div>
 
@@ -448,21 +449,21 @@
                 <input type="search" x-model="find" x-on:input="hitAt = 0" x-on:keydown.enter.prevent="findMove($event.shiftKey ? -1 : 1)" x-on:keydown.escape="find = ''"
                     placeholder="{{ __('Find') }}" aria-label="{{ __('Find in the transcript') }}">
                 <span class="el-find-count" x-show="find.trim().length > 1" x-text="hits().length ? (hitAt + 1) + {{ Js::from(__(' of ')) }} + hits().length : {{ Js::from(__('None')) }}"></span>
-                <button type="button" x-show="hits().length > 1" x-on:click="findMove(-1)" aria-label="Previous match"><span class="el-i el-i-up" aria-hidden="true"></span></button>
-                <button type="button" x-show="hits().length > 1" x-on:click="findMove(1)" aria-label="Next match"><span class="el-i el-i-down" aria-hidden="true"></span></button>
+                <button type="button" x-show="hits().length > 1" x-on:click="findMove(-1)" aria-label="{{ __('Previous match') }}"><span class="el-i el-i-up" aria-hidden="true"></span></button>
+                <button type="button" x-show="hits().length > 1" x-on:click="findMove(1)" aria-label="{{ __('Next match') }}"><span class="el-i el-i-down" aria-hidden="true"></span></button>
             </label>
             <span class="el-spacer"></span>
             <button type="button" class="el-btn" x-show="d.editable && view === 'original'" x-on:click="editing = !editing" :aria-pressed="editing" x-text="editing ? {{ Js::from(__('Done editing')) }} : {{ Js::from(__('Edit text')) }}"></button>
             <button type="button" class="el-btn" x-show="d.segments.length" x-on:click="copy(false)" x-text="copied === 'text' ? {{ Js::from(__('Copied')) }} : {{ Js::from(__('Copy text')) }}"></button>
             <button type="button" class="el-btn" x-show="d.segments.length" x-on:click="copy(true)" x-text="copied === 'times' ? {{ Js::from(__('Copied')) }} : (copied === 'failed' ? {{ Js::from(__('Copy failed')) }} : {{ Js::from(__('Copy with timestamps')) }})"></button>
-            <button type="button" class="el-btn el-btn-text" x-show="d.segments.length" x-on:click="copy(false, true)" title="Unsure words marked [?word], with a first line that tells an AI what the marks mean" x-text="copied === 'ai' ? {{ Js::from(__('Copied')) }} : {{ Js::from(__('Copy for AI')) }}"></button>
-            <span class="el-sr" role="status" aria-live="polite" x-text="copied === 'failed' ? 'Copy failed' : (copied ? 'Copied to the clipboard' : (saving !== null ? 'Saving' : ''))"></span>
+            <button type="button" class="el-btn el-btn-text" x-show="d.segments.length" x-on:click="copy(false, true)" title="{{ __('Unsure words marked [?word], with a first line that tells an AI what the marks mean') }}" x-text="copied === 'ai' ? {{ Js::from(__('Copied')) }} : {{ Js::from(__('Copy for AI')) }}"></button>
+            <span class="el-sr" role="status" aria-live="polite" x-text="copied === 'failed' ? {{ Js::from(__('Copy failed')) }} : (copied ? {{ Js::from(__('Copied to the clipboard')) }} : (saving !== null ? {{ Js::from(__('Saving')) }} : ''))"></span>
         </div>
 
         {{-- After an edit of a recording in a project: teach the project the words that were wrong. --}}
         <template x-for="(r, ri) in learn" :key="'learn' + ri">
             <div class="el-learn" role="status">
-                <span>Always write “<strong x-text="r.from"></strong>” as “<strong x-text="r.to"></strong>” for <span x-text="r.client_name"></span>?</span>
+                <span>{!! __('Always write :from as :to for :project?', ['from' => '“<strong x-text="r.from"></strong>”', 'to' => '“<strong x-text="r.to"></strong>”', 'project' => '<span x-text="r.client_name"></span>']) !!}</span>
                 <button type="button" class="el-btn" x-on:click="teach(ri, true)">{{ __('Yes') }}</button>
                 <button type="button" class="el-btn el-btn-text" x-on:click="teach(ri, false)">{{ __('No') }}</button>
             </div>
@@ -470,9 +471,9 @@
 
         <p class="el-error" role="alert" x-show="error" x-text="error"></p>
 
-        <div class="el-chips" x-show="d.markers.length || d.pauses.length" aria-label="Bookmarks and pauses">
+        <div class="el-chips" x-show="d.markers.length || d.pauses.length" aria-label="{{ __('Bookmarks and pauses') }}">
             <template x-for="(m, i) in d.markers" :key="'mc' + i">
-                <button type="button" class="el-chip" x-on:click="seekTo(m.at_ms)" :aria-label="'Play from the bookmark at ' + clock(m.at_ms)">
+                <button type="button" class="el-chip" x-on:click="seekTo(m.at_ms)" :aria-label="{{ Js::from(__('Play from the bookmark at :time')) }}.replace(':time', clock(m.at_ms))">
                     <span class="el-time" x-text="clock(m.at_ms)"></span><span x-text="m.tag || {{ Js::from(__('Bookmark')) }}"></span><span class="el-note" x-show="m.note" x-text="m.note"></span>
                 </button>
             </template>
@@ -482,22 +483,22 @@
         </div>
 
         {{-- Screen moments (v1.5): the transcript with the screens between its lines, or all of them as a gallery. --}}
-        <div class="el-panels" role="tablist" aria-label="Transcript and screens" x-show="(d.screens || []).length" x-cloak>
+        <div class="el-panels" role="tablist" aria-label="{{ __('Transcript and screens') }}" x-show="(d.screens || []).length" x-cloak>
             <button type="button" role="tab" :aria-selected="panel === 'transcript'" x-on:click="panel = 'transcript'">{{ __('Transcript') }}</button>
             <button type="button" role="tab" :aria-selected="panel === 'screens'" x-on:click="panel = 'screens'" x-text="{{ Js::from(__('Screens ')) }} + (d.screens || []).length">{{ __('Screens') }}</button>
         </div>
-        <div class="el-gallery" x-show="panel === 'screens'" x-cloak aria-label="Screens of this recording">
+        <div class="el-gallery" x-show="panel === 'screens'" x-cloak aria-label="{{ __('Screens of this recording') }}">
             <template x-for="(s, k) in (d.screens || [])" :key="'g' + s.id">
-                <button type="button" class="el-screen" x-on:click="openShot(k)" :aria-label="'Open ' + screenLabel(s)">
+                <button type="button" class="el-screen" x-on:click="openShot(k)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">
                     <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                 </button>
             </template>
         </div>
         <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">{{ __('No transcript yet.') }}</div>
-        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)" aria-label="Transcript. Choose a line to play from there.">
+        <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)" aria-label="{{ __('Transcript. Choose a line to play from there.') }}">
             <template x-for="s in screensAt(-1)" :key="'sb' + s.id">
-                <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="'Open ' + screenLabel(s)">
+                <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">
                     <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                 </button>
@@ -512,14 +513,14 @@
                                 <template x-if="!editing">
                                     <button type="button" class="el-line" :data-active="active === i ? '' : null" :aria-current="active === i ? 'true' : null" x-on:click="seekTo(d.segments[i].start_ms)"
                                         :data-hit="isHit(i) ? '' : null"
-                                        :data-u="d.segments[i].uncertain ? '' : null" :title="d.segments[i].uncertain ? 'The engine was not sure of this line. Click to hear it.' : null">
+                                        :data-u="d.segments[i].uncertain ? '' : null" :title="d.segments[i].uncertain ? {{ Js::from(__('The engine was not sure of this line. Click to hear it.')) }} : null">
                                         <template x-if="useWords(i)">
                                             <span><template x-for="(w, wi) in d.segments[i].words" :key="wi"><span><span class="el-w" :data-on="active === i && word === wi ? '' : null"
-                                                :data-u="w.u ? '' : null" :title="w.u ? 'Not sure of this word. Click to hear it.' : null"
+                                                :data-u="w.u ? '' : null" :title="w.u ? {{ Js::from(__('Not sure of this word. Click to hear it.')) }} : null"
                                                 x-on:click="if (w.u) { $event.stopPropagation(); seekTo(w.s); }" x-text="w.t"></span> </span></template></span>
                                         </template>
                                         <template x-if="!useWords(i)"><span><template x-for="(p, pi) in lineParts(i)" :key="pi"><span :class="p.u || p.s !== undefined ? 'el-w' : null" :data-u="p.u ? '' : null"
-                                            :data-sugg="p.s !== undefined ? '' : null" :data-f="p.f ? '' : null" :title="p.s !== undefined ? 'A suggested fix: see below the line' : null" x-text="p.t"></span></template><span class="el-kept" x-show="keptLine(i)" title="This line could not be written in the view, so it shows the words as transcribed."> · original words</span></span></template>
+                                            :data-sugg="p.s !== undefined ? '' : null" :data-f="p.f ? '' : null" :title="p.s !== undefined ? {{ Js::from(__('A suggested fix: see below the line')) }} : null" x-text="p.t"></span></template><span class="el-kept" x-show="keptLine(i)" title="{{ __('This line could not be written in the view, so it shows the words as transcribed.') }}"> · original words</span></span></template>
                                     </button>
                                 </template>
                                 <template x-for="s in suggFor(i)" :key="'sg' + s.id">
@@ -533,12 +534,12 @@
                                     <p class="el-check" dir="auto"><span class="el-check-who" x-text="d.segments[i].check.label + ' heard:'"></span> <span x-text="d.segments[i].check.text"></span></p>
                                 </template>
                                 <template x-if="editing">
-                                    <textarea class="el-edit" rows="2" :aria-label="'Line at ' + clock(d.segments[i].start_ms)" :disabled="saving === i"
+                                    <textarea class="el-edit" rows="2" :aria-label="{{ Js::from(__('Line at :time')) }}.replace(':time', clock(d.segments[i].start_ms))" :disabled="saving === i"
                                         x-init="$el.value = d.segments[i].text" x-on:blur="save(i, $el.value)"
                                         x-on:keydown.ctrl.enter.prevent="$el.blur()" x-on:keydown.meta.enter.prevent="$el.blur()"></textarea>
                                 </template>
                                 <template x-for="s in screensAt(i)" :key="'sc' + s.id">
-                                    <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="'Open ' + screenLabel(s)">
+                                    <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                                         <img :src="s.thumb" alt="" loading="lazy">
                                         <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                                     </button>
@@ -551,7 +552,7 @@
         </div>
 
         {{-- A screen opened large, with the screens before and after it. --}}
-        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="Screen" x-trap.noscroll="shot !== null" x-on:click.self="shot = null">
+        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="{{ __('Screen') }}" x-trap.noscroll="shot !== null" x-on:click.self="shot = null">
             <template x-if="shot !== null && d.screens[shot]">
                 <figure class="el-shot-box">
                     <img :src="d.screens[shot].image" :alt="screenLabel(d.screens[shot]) + (d.screens[shot].description ? ': ' + d.screens[shot].description : '')">
@@ -570,29 +571,29 @@
         @if ($data['audio_url'])
             <div class="el-dock" role="group" aria-label="{{ __('Player') }}">
                 <audio x-ref="audio" preload="metadata" src="{{ $data['audio_url'] }}"></audio>
-                <button type="button" class="el-play" x-on:click="toggle()" :aria-label="playing ? 'Pause' : 'Play'">
+                <button type="button" class="el-play" x-on:click="toggle()" :aria-label="playing ? {{ Js::from(__('Pause')) }} : {{ Js::from(__('Play')) }}">
                     <span class="el-i el-i-play" x-show="!playing" aria-hidden="true"></span>
                     <span class="el-i el-i-pause" x-show="playing" x-cloak aria-hidden="true"></span>
                 </button>
-                <button type="button" class="el-back" x-on:click="jump(-10)" aria-label="Back 10 seconds">−10</button>
-                <button type="button" class="el-fwd" x-on:click="jump(10)" aria-label="Forward 10 seconds">+10</button>
+                <button type="button" class="el-back" x-on:click="jump(-10)" aria-label="{{ __('Back 10 seconds') }}">−10</button>
+                <button type="button" class="el-fwd" x-on:click="jump(10)" aria-label="{{ __('Forward 10 seconds') }}">+10</button>
                 <span class="el-time el-now" x-text="clock(now)"></span>
-                <div class="el-wave" x-on:click="onTimeline($event)" role="slider" aria-label="Position" aria-valuemin="0" :aria-valuemax="Math.round(d.duration_ms / 1000)"
-                    :aria-valuenow="Math.round(now / 1000)" :aria-valuetext="clock(now) + ' of ' + clock(d.duration_ms)">
+                <div class="el-wave" x-on:click="onTimeline($event)" role="slider" aria-label="{{ __('Position') }}" aria-valuemin="0" :aria-valuemax="Math.round(d.duration_ms / 1000)"
+                    :aria-valuenow="Math.round(now / 1000)" :aria-valuetext="{{ Js::from(__(':now of :total')) }}.replace(':now', clock(now)).replace(':total', clock(d.duration_ms))">
                     <div class="el-wave-bars"><template x-for="(h, bi) in bars()" :key="'w' + bi"><span :style="'height:' + h + '%'"></span></template></div>
                     <div class="el-wave-played" :style="'clip-path: inset(0 ' + (100 - parseFloat(pct(now))) + '% 0 0)'"><div class="el-wave-bars"><template x-for="(h, bi) in bars()" :key="'p' + bi"><span :style="'height:' + h + '%'"></span></template></div></div>
                     <template x-for="(p, i) in d.pauses" :key="'p' + i"><span class="el-tick el-tick-pause" :style="'left:' + pct(p.at_ms)"></span></template>
                     <template x-for="(m, i) in d.markers" :key="'m' + i"><span class="el-tick" :style="'left:' + pct(m.at_ms)"></span></template>
                 </div>
                 <span class="el-time el-total" x-text="clock(d.duration_ms)"></span>
-                <select class="el-speed" x-on:change="setRate($event.target.value)" aria-label="Playback speed">
+                <select class="el-speed" x-on:change="setRate($event.target.value)" aria-label="{{ __('Playback speed') }}">
                     <template x-for="r in [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]" :key="r"><option :value="r" :selected="r === rate" x-text="r + '×'"></option></template>
                 </select>
                 <div class="el-more" x-data="{ open: false }" x-on:click.outside="open = false" x-on:keydown.escape.stop="open = false">
-                    <button type="button" class="el-icon" x-on:click="open = !open" :aria-expanded="open" aria-label="Player options"><span class="el-i el-i-sliders" aria-hidden="true"></span></button>
+                    <button type="button" class="el-icon" x-on:click="open = !open" :aria-expanded="open" aria-label="{{ __('Player options') }}"><span class="el-i el-i-sliders" aria-hidden="true"></span></button>
                     <div class="el-more-panel" x-show="open" x-cloak x-transition.opacity>
-                        <label><input type="checkbox" x-model="skipSilence"> Skip silence</label>
-                        <label><input type="checkbox" x-model="follow"> Follow</label>
+                        <label><input type="checkbox" x-model="skipSilence"> {{ __('Skip silence') }}</label>
+                        <label><input type="checkbox" x-model="follow"> {{ __('Follow') }}</label>
                     </div>
                 </div>
             </div>
