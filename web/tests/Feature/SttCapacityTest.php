@@ -146,7 +146,8 @@ it('gives Soniox the same answer shape, with the key in the first frame and neve
     // Each key opens a stream within a minute, the shortest Soniox's key takes for it, and only the real-time stream.
     $response->assertJsonPath('expires_at', now()->addSeconds(60)->toAtomString())->assertJsonPath('grants.1.redeem_by', now()->addSeconds(60)->toAtomString());
     $keyRequests = Http::recorded(fn (ClientRequest $request): bool => str_contains($request->url(), 'api.soniox.com'))->map(fn (array $sent): array => $sent[0]->data())->values();
-    expect($keyRequests->all())->toBe(array_fill(0, 2, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 60]));
+    // Since 2.0.0-by each key opens one stream, which Soniox ends at the grant's length (three hours here) itself.
+    expect($keyRequests->all())->toBe(array_fill(0, 2, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 60, 'single_use' => true, 'max_session_duration_seconds' => 10800]));
     // Soniox's starts never count against AssemblyAI's minute.
     expect(capacityCount())->toBe(4);
 });

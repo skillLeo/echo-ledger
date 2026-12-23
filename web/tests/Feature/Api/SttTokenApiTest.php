@@ -240,7 +240,8 @@ describe('ElevenLabs', function () {
             // 50 ms frames, as AssemblyAI's (words reach the screen sooner; both apps take 50 to 250).
             ->and($grants[0]['audio'])->toBe(['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 50]);
         Http::assertSentCount(2);
-        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'POST' && $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe' && $r->hasHeader('xi-api-key', 'xi_test_key_1234567890'));
+        // Since 2.0.0-by ElevenLabs ends the token's session at that length itself.
+        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'POST' && $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds=10800' && $r->hasHeader('xi-api-key', 'xi_test_key_1234567890'));
     });
 
     it('repeats the keyterms parameter rather than indexing it, and URL-encodes each', function () {

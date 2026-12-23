@@ -121,6 +121,19 @@ describe('the length of a session', function () {
         expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(20 * 60 + 300);
     });
 
+    it('gives an app that reports every grant at most 15 minutes a grant, and still less when less is left (2.0.0-by)', function () {
+        // Nothing to limit it: 15 minutes, which AssemblyAI ends it at; an older app still gets three hours.
+        expect(sgDictation($this, all: true)->assertOk()->json('grants.0.max_session_seconds'))->toBe(900);
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'max_session_duration_seconds=900'));
+        expect(sgGrants($this)->last()->length_seconds)->toBe(900);
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(10800);
+
+        // Five minutes left: those and five more, under the 15.
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 100);
+        sgSpent($this, 95);
+        expect(sgDictation($this, all: true)->assertOk()->json('grants.0.max_session_seconds'))->toBe(5 * 60 + 300);
+    });
+
     it('keeps each grant with its full length and until when its report counts', function () {
         $this->freezeTime();
         app(SettingsRepository::class)->set('budget.monthly_minutes', 100);
@@ -306,8 +319,9 @@ describe('the charge of a grant whose report never came', function () {
             'source' => 'server', 'use_case' => 'dictation', 'provider' => 'assemblyai', 'duration_ms' => 600_000, 'channels' => 1, 'billed_ms' => 600_000,
             'model' => SttGrants::CHARGE_MODEL, 'billable' => true,
         ])
-            // A 3-hour grant: 10 minutes at $0.45 an hour, so an honest app that crashed and was never reopened pays little.
-            ->and($grant->length_seconds)->toBe(10_800)
+            // A 15-minute grant (2.0.0-by): 10 minutes at $0.45 an hour, so an honest app that crashed and was never
+            // reopened pays little.
+            ->and($grant->length_seconds)->toBe(900)
             ->and($charge->cost_usd)->toEqualWithDelta(0.075, 1e-6)
             ->and($charge->occurred_at->toDateTimeString())->toBe($minted->toDateTimeString())
             ->and($grant->fresh()->charged_at)->not->toBeNull()->and($grant->fresh()->charged_ms)->toBe(600_000);
@@ -323,7 +337,8 @@ describe('the charge of a grant whose report never came', function () {
         sgSpent($this, 960);
         sgDictation($this, all: true)->assertOk();
         $grant = sgGrants($this)->sole();
-        expect($grant->length_seconds)->toBe(40 * 60 + 300);
+        // 40 minutes left, but at most 15 a grant for an app that reports every grant (2.0.0-by).
+        expect($grant->length_seconds)->toBe(900);
         $this->travelTo($grant->open_until->copy()->addHour());
         $this->artisan('stt:charge-unreported')->assertSuccessful();
 
@@ -466,13 +481,15 @@ describe('Live Translate', function () {
     it('gives a key for at most what the month\'s budget leaves, plus five minutes, and keeps it', function () {
         $this->freezeTime();
         sgTranslate($this)->assertOk()->assertJsonPath('expires_at', now()->addSeconds(600)->toAtomString());
-        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 600);
+        // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (here its 300 minutes).
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 600
+            && $r['max_session_duration_seconds'] === 18000 && ! isset($r['single_use']));
 
         // $0.01 left of $1 at $0.18 an hour: 200 seconds, and five minutes more.
         app(SettingsRepository::class)->set('live_translate.monthly_usd', 1.0);
         sgSpent($this, 0, 0.99, 'game_translate');
         sgTranslate($this)->assertOk()->assertJsonPath('expires_at', now()->addSeconds(500)->toAtomString());
-        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 500);
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 500 && $r['max_session_duration_seconds'] === 500);
 
         $key = sgGrants($this)->last();
         expect($key->only(['kind', 'use_case', 'provider', 'channels', 'length_seconds']))->toMatchArray(['kind' => 'translate', 'use_case' => 'game_translate', 'provider' => 'soniox', 'channels' => 1, 'length_seconds' => 500])

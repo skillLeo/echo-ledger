@@ -225,8 +225,8 @@ it('grants a fallback live stream per channel, each with its own temporary key i
     $this->freezeTime();
     $keys = 0;
     Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => function (HttpRequest $request) use (&$keys) {
-        // A key only for the real-time stream, opened within a minute (Soniox scopes a key by use and expiry only).
-        expect($request->data())->toBe(['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 60])
+        // A key only for one real-time stream, opened within a minute (since 2.0.0-by: one stream; with no length, none).
+        expect($request->data())->toBe(['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 60, 'single_use' => true])
             ->and($request->header('Authorization')[0])->toBe('Bearer soniox_test_key_1234567890');
 
         return Http::response(['api_key' => 'temp:key-'.(++$keys), 'expires_at' => now()->addMinutes(10)->toIso8601String()], 201);
@@ -265,4 +265,7 @@ it('names in every channel\'s grant the longest session the person has left, whi
     $grant = app(SonioxDriver::class)->streamingGrant(new StreamingRequest(SttUseCase::LiveCaptions, ['me', 'client'], 16000, 'ur', [], maxSessionSeconds: 2100))->toArray();
 
     expect(array_column($grant['grants'], 'max_session_seconds'))->toBe([2100, 2100]);
+    // Since 2.0.0-by Soniox itself ends each key's one stream there, whatever the app does.
+    Http::assertSentCount(2);
+    Http::assertSent(fn (HttpRequest $r) => $r['max_session_duration_seconds'] === 2100 && $r['single_use'] === true);
 });
