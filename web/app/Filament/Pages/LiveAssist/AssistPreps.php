@@ -113,7 +113,7 @@ class AssistPreps extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
             ->query(fn (): Builder => AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with(['project', 'documents']))
@@ -196,7 +196,7 @@ class AssistPreps extends Page implements HasTable
                     }),
                 TextInput::make('title')->label(__('Title'))->placeholder(__('Interview at Acme'))->maxLength(200),
                 TextInput::make('counterpart')->label(__('assist_context.with_person'))->placeholder(__('Sara Khan'))->maxLength(200),
-                DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->displayTimezone())
+                DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->consoleTimezone())
                     ->helperText(__('Leave empty to start it whenever you like.')),
             ]),
             Section::make(__('More options'))->compact()->collapsible()->collapsed()->schema([
@@ -230,7 +230,7 @@ class AssistPreps extends Page implements HasTable
         return [
             ...$prep->only(['meeting_type', 'counterpart', 'company', 'goals', 'done', 'not_done', 'to_discuss', 'instructions', 'hint_level', 'mode', 'language_help']),
             'title' => $prep->title, 'client_id' => $prep->client_id, 'file_ids' => $prep->documents->pluck('id')->all(),
-            'scheduled_at' => $prep->scheduled_at?->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('Y-m-d H:i:s'),
+            'scheduled_at' => $prep->scheduled_at?->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone())->format('Y-m-d H:i:s'),
         ];
     }
 

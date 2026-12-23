@@ -209,7 +209,7 @@ class ListCaptureSessions extends ListRecords
         // the calls waiting for their decision, which now live only in Needs you; Untranscribed and Not transcribed are
         // the place Audio only (docs/PLAN_V2_1_POLISH.md section 1: one name, one definition).
         $tab = (string) $this->activeTab;
-        $week = Carbon::now(app(SettingsRepository::class)->displayTimezone())->startOfWeek(Carbon::MONDAY);
+        $week = Carbon::now(app(SettingsRepository::class)->consoleTimezone())->startOfWeek(Carbon::MONDAY);
         $filters += match ($tab) {
             'today' => ['date' => ['op' => 'is', 'values' => ['today']]],
             'this_week' => ['date' => ['op' => 'is', 'values' => ['custom'], 'from' => $week->toDateString(), 'to' => $week->copy()->addDays(6)->toDateString()]],

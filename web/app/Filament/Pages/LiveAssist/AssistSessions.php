@@ -103,7 +103,7 @@ class AssistSessions extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
             ->query(fn (): Builder => AssistSession::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with('prep'))

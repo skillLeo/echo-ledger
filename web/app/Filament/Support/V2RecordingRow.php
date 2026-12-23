@@ -48,7 +48,7 @@ final class V2RecordingRow
      */
     public static function for(CaptureSession $session): array
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $at = $session->started_at->copy()->setTimezone($zone);
         $labels = $session->relationLoaded('labels') ? $session->labels->map(fn (SessionLabel $l): string => $l->label)->all() : [];
         $with = $session->client->name ?? (filled($session->caller_name) ? $session->caller_name : null);

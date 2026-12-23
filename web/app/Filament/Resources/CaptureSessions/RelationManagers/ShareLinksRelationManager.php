@@ -47,7 +47,7 @@ class ShareLinksRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
         // W-201: the table fits the page at 1024 px in both designs. The dates have their time on a second line, Made by
         // and Downloads are wide-only columns, and the row's actions are in one ⋮ menu. The new frame dates by its one
         // date rule, in the console's language (only the new frame has another); classic keeps "Nov 17, 2026".

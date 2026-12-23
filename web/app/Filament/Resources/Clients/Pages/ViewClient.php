@@ -150,7 +150,7 @@ class ViewClient extends ViewRecord
     {
         $count = $this->client()->captureSessions()->count();
         $last = $this->client()->captureSessions()->max('started_at');
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
 
         return match (true) {
             $count === 0 => __('No recordings yet'),
@@ -315,7 +315,7 @@ class ViewClient extends ViewRecord
             'client_id' => $client->id,
             'kind' => $this->memoryKind,
             'text' => trim($this->memoryText),
-            'happened_on' => now(app(SettingsRepository::class)->displayTimezone())->toDateString(),
+            'happened_on' => now(app(SettingsRepository::class)->consoleTimezone())->toDateString(),
             'pinned' => false,
             'source_type' => 'user',
         ]);
@@ -471,7 +471,7 @@ class ViewClient extends ViewRecord
     {
         $client = $this->client();
         $service = app(ClientWorkspace::class);
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $data = [
             'client' => $client,
             'tab' => $this->tab,
