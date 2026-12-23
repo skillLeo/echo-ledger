@@ -715,10 +715,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun deleteAccount(password: String?, otp: String?): String? =
         workspaceCall("The account could not be deleted.") { it.deleteAccount(password, otp) }
 
-    suspend fun startExport(): com.echoledger.mobile.data.AccountExportDto? = workspaceCall("The export could not be started.") {
-        it.startExport()
-    }
-
     suspend fun exportStatus(id: String): com.echoledger.mobile.data.AccountExportDto? =
         workspaceCall("The export could not be checked.") { it.exportStatus(id) }
 
