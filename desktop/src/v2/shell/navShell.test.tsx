@@ -291,6 +291,42 @@ describe("the three levels", () => {
     }
   });
 
+  it("a high zoom: More's and the avatar's menus, with no whole room over or under their buttons, open beside the rail whole, clear of the Mac window buttons", () => {
+    setWidth(1440);
+    Object.defineProperty(window, "innerHeight", { value: 370, configurable: true, writable: true });
+    window.dispatchEvent(new Event("resize"));
+    const rect = (left: number, top: number, right: number, bottom: number) => ({ x: left, y: top, left, top, right, bottom, width: right - left, height: bottom - top, toJSON: () => ({}) }) as DOMRect;
+    // One place and More in the rail (150 px for 56 px items); More at 160 and the avatar at 306, each as wide as the
+    // rail; the window buttons' spot at the top left (a Mac window at 200%); More's menu 168 tall, the avatar's 300.
+    const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("el-rail__places")) return rect(0, 0, 72, 150);
+      if (this.classList.contains("el-rail__item")) return rect(0, 0, 72, 56);
+      if (this.classList.contains("el-rail__lights")) return rect(3, 8, 33, 18);
+      if (this.classList.contains("el-menu-anchor")) return this.closest(".el-rail__me") ? rect(0, 306, 71, 362) : rect(0, 160, 71, 216);
+      if (this.getAttribute("role") === "menu") {
+        const [left, top] = [parseFloat((this as HTMLElement).style.left) || 0, parseFloat((this as HTMLElement).style.top) || 0];
+        return rect(left, top, left + 224, top + (this.getAttribute("aria-label") === "More places" ? 168 : 300));
+      }
+      return rect(0, 0, 0, 0);
+    });
+    try {
+      render(<App />);
+      fireEvent.click(rail().getByRole("button", { name: /^More, / }));
+      // 142 px under More and 130 over it below the spot: beside the rail, level with More, whole (no scrolling).
+      const more = screen.getByRole("menu", { name: "More places" });
+      expect([more.style.left, more.style.top, more.style.overflowY]).toEqual(["75px", "160px", ""]);
+      fireEvent.keyDown(more, { key: "Escape" });
+      fireEvent.click(rail().getByRole("button", { name: "Account, Ayesha Khan" }));
+      // Its foot level with the avatar's (362 − 300), whole.
+      const account = screen.getByRole("menu", { name: "Account, Ayesha Khan" });
+      expect([account.style.left, account.style.top, account.style.overflowY]).toEqual(["75px", "62px", ""]);
+    } finally {
+      box.mockRestore();
+      Object.defineProperty(window, "innerHeight", { value: 900, configurable: true, writable: true });
+      act(() => { window.dispatchEvent(new Event("resize")); });
+    }
+  });
+
   it("a high zoom in the least window (UX-07): when not even More fits whole, the places go into the avatar's menu with Activity's badge on the avatar", () => {
     setWidth(1440);
     Object.defineProperty(window, "innerHeight", { value: 280, configurable: true, writable: true });

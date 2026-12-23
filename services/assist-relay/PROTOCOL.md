@@ -26,7 +26,7 @@ Authorization: Bearer <assist token>
   | 401 | `token_missing`, `token_invalid`, `token_expired` | No token, a bad one (signature, audience, claims, an algorithm other than HS256, older than the newest this session used), or an expired one |
   | 403 | `wrong_session` | The session belongs to someone else (for a companion token: another person's, or another workspace's) |
   | 409 | `session_not_live` | A companion token for a session that isn't running on this relay (since 1.10.4) |
-  | 503 | `relay_busy` | The relay holds `max_connections` sockets already: try again with backoff |
+  | 503 | `relay_busy` | The relay holds `max_connections` sockets already, or (without the header) `max_awaiting_auth` sockets still waiting for their `auth`: try again with backoff |
   | 429 | (from nginx) | The per-address limits in front of the relay (DEPLOY.md) |
 
   A failed first-message `auth` is an `error` with `fatal: true` (one of the codes above), then close `4401` (`4403`
@@ -48,6 +48,8 @@ Authorization: Bearer <assist token>
   with `1009`. Unknown fields are ignored; an unknown `type` gets `error bad_message` and the connection stays.
 - The relay pings every 20 s. A connection that sends nothing (not even a pong) for 60 s is closed with `4408`.
 - At most 40 messages a second, bursts of 80; the rest are dropped with `error rate_limited` (at most one a second).
+  Every data frame counts, text or binary (a binary frame within the limit gets `error bad_message`; beyond it, it is
+  dropped like any other).
 - `GET /healthz` answers `200 {"status": "ok", "version": "…", "contract": "1.10.5", "features": ["companion"]}` (no
   token, no session data). Since 1.10.5 it names its contract and features: `companion`, it takes a phone's token
   ("The phone's view"); the server mints one only for a relay that lists it. `assist-relay --check-health` reads only

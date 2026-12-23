@@ -85,6 +85,7 @@ final class AuditLog
         'light_line_changed' => 'Light line changed',
         'assist_view_as_changed' => 'Call Assistant View as changed',
         'test_email_sent' => 'Test email sent',
+        'mail_server_changed' => 'Mail server changed',
         // Since v1.6: plans and a person's own features and limits.
         'entitlements_changed' => 'Features and limits changed for a person',
         'transcription_key_set' => 'Own transcription key saved',
@@ -103,6 +104,8 @@ final class AuditLog
         'payment_details_changed' => 'Payment details changed',
         // Since v1.6.2: promo codes.
         'promo_code_used' => 'Promo code used',
+        // Since the launch check: a request sent with a code that is not valid.
+        'promo_code_refused' => 'Promo code refused',
         // Since PR-H06: the free trial and the student offer.
         'trial_started' => 'Free trial started',
         'trial_ended' => 'Free trial ended',

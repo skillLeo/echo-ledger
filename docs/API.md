@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-be (2026-12-22; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-bf (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-bf (proposed 2026-12-23, accepted when merged; built on 2.0.0-be): spend limits for launch. **Live sessions:** an AssemblyAI grant of `POST /api/stt/token` names in `max_session_seconds` what is left of the person's monthly minutes (a practice: of Practice's budget) and of the server's monthly limit (minutes and US$), on each channel, plus 5 minutes, at most 10 800 (AssemblyAI ends the session there; before, always 10 800); a Soniox or ElevenLabs grant names the same, and the app is to end the stream there (before: `null`). The server keeps each grant of an engine it pays for. A person may hold 6 of them (Admin › Settings › Storage › Monthly limit › Live sessions open per person, 1 to 50) with no usage report that have not run out (the token's time to open, the longest session and 5 minutes), counted once per device and kind (`captions`, `dictation`, a practice, Live Translate), so a device's retries are one and a token for a device and kind that has one open adds none; past that `stt/token` and `live-translate/token` grant nothing and answer `429 live_sessions_open` ("Too many live sessions are open on your account. Stop captions or dictation on your other devices, then try again in a few minutes.") with `Retry-After` (15 to 600 seconds, until the first of them runs out) and `retry_after_ms`. A grant with no report 30 minutes after it ran out is counted once at its full length (a usage row with `report_id` `grant/{id}`, `source: "server"` and `model: "unreported session"`, on its channels, priced as its use case, in the month it was given; a practice's in Practice's budget); a report that comes after that counts only the time past what was counted. A report closes the device's older grants of the same kind with no report (a start stopped before its socket opened, a reconnect) at nothing. Admin › Settings › Storage › Monthly limit › Count a live session that never sends its usage at its full length is off by default (today's apps send no report for a session that never connected); off, such grants close at nothing, and turning it on later counts none of them. `live-translate/token`'s Soniox key lasts 10 minutes, less when Live Translate's budget has less than that left (what is left plus 5 minutes; `expires_at` says when). A key with no report is counted at its own lifetime in Live Translate's budget; a key the phone fetched while a stream ran is closed by that stream's report. **AI pause:** when the month's spend reaches 90% of the server's monthly US$ limit (Admin › Settings › Storage › Monthly limit › AI stops at, 1 to 100%), new AI work pauses while recording and transcription go on to the limit itself: views answer `409 views_unavailable` ("Views are paused for now: this month's AI limit is reached. Try again later."); client workspace AI (notes, brief, memory, Ask, suggested fixes, reading a PDF) `403 ai_budget_reached` ("AI is paused for now: …"); `POST /api/assist/sessions`, Ask about a call and Get ready `402 budget_exhausted` with `reason: "ai_paused"` (`fallback` as for a spent allowance); suggestions asked for and Practice's questions get the stream error `budget_exhausted`; a relay token refreshed meanwhile has `budget.cents_left: 0` and `screen_looks_left: 0`; call reports and automatic titles wait (a title is then the first words); a screen shared meanwhile is not described (it keeps the text the device read on it). An answer on its way is never cut. Live Translate keeps its own budget. **Views:** a workspace's views cost at most US$15 a month (Admin › Settings › Recording › Engine per language › Views budget per workspace; empty for none), past which `POST /api/transcripts/{id}/views` answers `409 views_unavailable` ("This month's views are used up for this workspace. They start again next month; the transcript is here in its own words."); a transcript of more than 120 000 characters gets none (Longest transcript for views; "This transcript is too long for views. Read and search it in its own words."); the reason is kept as the views' `failed` `error`. After an edit the views are made once the transcript has not changed for 2 minutes (Wait after an edit, 0 to 600 seconds; `status: "making"` meanwhile, and a `POST` makes them at once), so a run of edits makes them once. A run's usage row is written before each request at its worst case and set right after it, so a run stopped at its time limit is counted. **Minutes on their way:** the plan's monthly minutes count the final transcripts still being made (at their estimate, as Transcribe later's starts did since 2.0.0-j), oldest first: a final transcript that would pass the limit with those started before it fails with `error_code` `budget_exceeded` (Retry once there is room), so recordings uploaded at once near the limit cannot together pass it. Additions only, besides shorter sessions and keys.
 2.0.0-be (proposed 2026-12-22, accepted when merged; built on 2.0.0-bd): the switch of the desktop's Windows 10 fix for Their voice. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `aud_win10_follow`: while it is `true`, the desktop on Windows 10 records Their voice (the other side of the call) from the speaker or headphones the call app plays on, not only from the default one. It is the one flag that starts on: `true` for everyone until the admin sets it to `off` in Admin › Interface flags (then only the admin's lists, workspaces and share of accounts get it), no `opt_in`, and "Switch back to classic" leaves it as it is. Unlike every other flag, the desktop reads it as `true` when it is missing (an older server). It is not a Call Assistant flag. Additions only.
 2.0.0-bd (proposed 2026-12-22, accepted when merged; built on 2.0.0-bc): the Call Assistant's switches the apps read. `ui_flags` (`GET /api/config`, `GET /api/account/ui`) gains `ca_project_folder` (desktop screen help may read the call's project folder, on plans with that feature), `ca_mic_prompt_v2` (the desktop's "Record?" prompt's second look), `ca_privacy_v2` (every EchoLedger window private in calls by default, each with its own switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result): each off, or everyone, the admin's lists, no `opt_in`, like the v2.1 flags, and "Switch back to classic" leaves them as they are. The apps already read them; until now the server never sent them, so they were off. `false` from an older server. `GET /api/me/entitlements` `call_assistant.tiers` and Get ready's tiers follow each plan's **Standard model** and **Best model** switches in Admin › Plans (by default as before; the live modes don't change), and the Light lines of live calls and Get ready are settings there (90% by default; docs/API_ASSIST.md 1.10.7). Additions only.
 2.0.0-bc (proposed 2026-12-22, accepted when merged; built on 2.0.0-ba, after 2.0.0-bb; docs/API_ASSIST.md 1.10.6): a running Call Assistant session's prep names and terms only in an AssemblyAI captions token. `POST /api/stt/token` for `live_captions` of the recording a running (not Practice) session sits beside gives the prep's terms only when the grant is AssemblyAI's, whose open stream takes them back at the session's end; an ElevenLabs grant (its terms in `ws_url`) and a Soniox grant in a busy AssemblyAI's place (its terms in `init_messages`) carry the project's and the server's `keyterms` only, as for plain captions. No new fields.
@@ -133,7 +134,7 @@ Every addition below is marked **(since v1.1)**.
 | 507 | `storage_full` | Since 2.0.0-al: the person's storage is full or the upload would pass it, counting uploads still under way (message `Storage full: new recordings can't be saved to your account. Free up space or get more storage.`); body as in "Storage (since 2.0.0-al)". Only to apps from 2.2.0 (by the call's `X-App-Version` since 2.0.0-ao, else `app_version`; desktop and phone), browsers, the console and request links: an app before 2.2.0 (every 2.0.x and 2.1.x) gets the same message and fields as `403 limit_reached` (from v1.6) or `403 storage_limit_reached` (before v1.6) | Keep the recording on the device (at most `full_device_days` days), offer Free up space and Get more storage; send it again once `GET /api/v1/storage` shows room |
 | 403 | `device_limit_reached` | Since B20: pairing would pass the workspace plan's devices (message `Device limit reached — raise it in Settings`) | Show the message; do not retry |
 | 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker) | Permanent; show the message |
-| 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits | Show the message; client notes and Ask wait until next month or a higher budget |
+| 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits; since 2.0.0-bf also while the server's AI is paused ("AI is paused for now: this month's AI limit is reached. Try again later.") | Show the message; client notes and Ask wait until next month or a higher budget |
 | 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`) | Hide the feature; show the message once |
 | 403 | `seat_limit_reached` | Since v1.5: an invitation would pass the plan's seats | Show the message |
 | 404 | `not_found` | Unknown route | Permanent |
@@ -167,7 +168,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `current_device` | `DELETE devices/{id}` for the device making the request | Sign out in the device's own settings |
 | 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript | Permanent for those recordings |
 | 409 | `duplicate_recording` | `POST /api/sessions` with `skip_duplicate`: the same file (by SHA-256) is already a live recording of this workspace; `session_id` names it (since v1.4) | Mark the import as skipped (already in the Library); do not retry |
-| 409 | `views_unavailable` | `transcripts/{id}/views`: the transcript is not finished, or no Anthropic key is set (since v1.2) | Add the key, or wait for the transcript |
+| 409 | `views_unavailable` | `transcripts/{id}/views`: the transcript is not finished, or no Anthropic key is set (since v1.2); since 2.0.0-bf also the server's AI paused, the workspace's views budget for the month used up, or a transcript too long for views (the `message` says which) | Add the key, or wait for the transcript; otherwise show the `message` |
 | 409 | `audio_in_trash` | Since 2.0.0-al: `sessions/{id}/retranscribe`, Transcribe or a copy of a recording whose audio is in the Trash (`audio_deleted_at`) | Offer Restore audio (`POST /api/sessions/{id}/audio/restore`) |
 | 409 | `audio_gone` | Since 2.0.0-al: `sessions/{id}/audio/restore` after the Trash let go of the audio | Permanent: the audio is erased; the transcript stays |
 | 409 | `cannot_retranscribe` | `sessions/{id}/retranscribe`: the recording's audio is not on the server (not uploaded yet, or erased; since v1.2) | Retry once the upload has finished |
@@ -189,6 +190,7 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `view_not_found` | Since 2.0.0-p: no saved view of the person's has this id (another person's view answers the same) | Read `GET /api/views` again |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
 | 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt"]` or `fallback: "soniox"`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
+| 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report on other devices or kinds (6 by default, once per device and kind; Admin › Settings › Storage › Monthly limit › Live sessions open per person). `Retry-After` (15 to 600) is the seconds until the first of them runs out, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 1.8.1-b the `message` is "Live captions are not set up on the server yet. Ask your admin." (or "Dictation …" for dictation); it never names an engine | Show the message; retry later |
 
@@ -372,7 +374,7 @@ account in the console (Profile → Devices → "Sign in a device", the QR of `P
   one ZIP with every recording's audio, transcripts (all views made), screens, project files and notes, and a
   `manifest.json`; since 2.0.0-c also a `live-assist/` folder (settings, preps, and every Live Assist session with its
   lines, suggestions, facts, summary, report and usage, from every workspace), and since 2.0.0-p a `library.json` with
-  the person's lists and saved views of every workspace (the manifest's `library` names it). The link works for 24 hours; the account's email gets it too.
+  the person's lists and saved views of every workspace (the manifest's `library` names it). The export is kept for 24 hours. Each answer's link works for 10 minutes and once: ask again for a new one when it is used or old. The account's email gets a link to Privacy & data in the console, which asks for the sign-in and "Confirm it's you".
 
 ### Workspaces, roles and privacy (since v1.5)
 Every account has its own personal workspace (it is the owner). A team is a workspace with members; a person can
@@ -436,8 +438,11 @@ they use the production server and keep "Use a different server" under Advanced.
 - `POST /api/auth/code` — public, throttled: `{"email", "purpose": "sign_in" | "sign_up", "turnstile": "…" | null}` →
   `202 {"resend_after": 60, "expires_in": 600}` and a 6-digit code by email (valid 10 minutes; a new code replaces the
   old one). Again before 60 s: `429 resend_too_soon` with `Retry-After`; at most 5 codes an hour per email and 20 per
-  IP (`429 too_many_attempts`); sign-ups per IP a day (Admin → Sign-up, default 5): `429 sign_up_limit`. `turnstile`
-  is required on the web sign-up page when Turnstile is set (`422 turnstile_failed`); the apps send none.
+  IP (`429 too_many_attempts`); sign-ups per network a day (Admin → Sign-up, default 5; an IPv4 address, or an IPv6
+  address's /64; Google sign-ups count too): `429 sign_up_limit`. `turnstile`
+  is required on the web sign-up page when Turnstile is set (`422 turnstile_failed`); the apps send none. While
+  Turnstile is on, a sign-up whose code was sent without a passing `turnstile` answer starts without the free trial
+  (see "Free trial and student offer (since 2.0.0-aq)").
 - `POST /api/auth/code/verify` — public, throttled: `{"email", "code", "otp": null, "name", "platform",
   "app_version", "os_version", "install_id"}` (the device fields as in `POST /api/auth/password`):
   - an existing account: `201` exactly like `POST /api/auth/password` (`device`, `token`, `token_expires_at`,
@@ -649,7 +654,11 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
 ### Free trial and student offer (since 2.0.0-aq)
 - **Trial.** Every account made by sign-up (the console, the apps' email code, Google) gets the trial's plan (Pro,
   config `site.trial`) on its own workspace for 7 days, unless its email address (lower case, without a `+` part, a
-  Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. The
+  Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. While the
+  server's anti-bot check (Turnstile) is on, only sign-ups that passed it (a code sent with a passing `turnstile`
+  answer) or came through Google get it; the apps send no answer, so their email-code sign-ups start on the
+  server's sign-up plan with `plan.trial` `null`. At most 3 trials start a day from one network (Admin → Sign-up;
+  an IPv4 address, or an IPv6 address's /64); later sign-ups from it that day start without one. Clients need no change. The
   workspace keeps its own plan; the trial's plan applies over a plan that costs nothing until `ends_at`, and then
   stops at once. The hourly run closes it and posts `plan_trial`. A plan bought during the trial wins over it. A
   running trial in `GET /api/me/entitlements`:
@@ -1083,7 +1092,10 @@ not counted in the transcription limit). Errors: `403 budget_exceeded` (Live Tra
 `"continue_over_budget": true` once they chose to continue this month, up to twice the budget; a member, or anyone past
 that, gets `403 budget_exceeded` whatever the flag says), `503 provider_not_configured` (no
 Soniox key), `502 provider_error` (Soniox refused: the message says whether the key, the credit or Soniox itself is
-the problem).
+the problem). Since 2.0.0-bf the key lasts 10 minutes or, when Live Translate's budget (twice it, once someone chose to
+continue) has less than that left, what is left plus 5 minutes (`expires_at` says when); the key is kept as a live
+session (`POST /api/stt/token`'s `429 live_sessions_open` applies, counted with the person's captions and dictation), and
+one with no report is counted at its own lifetime in Live Translate's budget ("Streaming grants" below).
 
 ### `POST /api/stt/token` — `stt:token`, throttled (30/min/device)
 ```json
@@ -1132,8 +1144,19 @@ the problem).
   not `recording` or too old → `409 session_not_recording`.
 - Monthly limit **(since v1.1)**: when `usage.limit_reached` is true, every use case answers
   `403 {"message": "Monthly transcription limit reached", "code": "budget_exceeded"}` and no provider is called.
+- **Since 2.0.0-bf (launch):** an engine the server pays for (AssemblyAI, ElevenLabs, Soniox) gets no grant while the
+  person holds the most live sessions with no usage report that have not run out (6 by default, Admin › Settings › Storage ›
+  Monthly limit › Live sessions open per person, 1 to 50; each lasts the token's time to open, its longest session and
+  5 minutes; counted once per device and kind, so a device's retries are one, and one more of a device and kind that has
+  one open is always granted): `429 live_sessions_open` with `Retry-After` (15 to 600 seconds, until the first runs out) and
+  `retry_after_ms`. An AssemblyAI grant's `max_session_seconds` is what is left of the person's monthly minutes (a
+  practice: of Practice's budget) and of the server's monthly limit (minutes and US$), on each channel, plus 5 minutes,
+  at most 10 800; AssemblyAI ends the session there, and the token asked for next is checked like any start. A Soniox
+  or ElevenLabs grant names the same `max_session_seconds`; those engines cannot end a stream themselves, so the app
+  is to end it there (before 2.0.0-bf: `null`). Each such
+  grant is kept; `POST /api/usage` says what happened to it (below, "Streaming grants").
 - Checks run in this order: validation → session → client (`404 client_not_found`) → captions `off` (200 below) →
-  monthly limit → provider.
+  monthly limit → live sessions open (since 2.0.0-bf) → provider.
 ```json
 // 200 — AssemblyAI (protocol assemblyai_v3)
 {"provider": "assemblyai", "mode": "cloud", "expires_at": "2026-10-24T09:01:00+00:00",
@@ -1150,7 +1173,8 @@ the problem).
 - `soniox` **(since 2.0.0-ba)** → `protocol: "soniox_rt"`, `ws_url: "wss://stt-rt.soniox.com/transcribe-websocket"`,
   one temporary key per grant (60 seconds to open the stream, as AssemblyAI's token; an open stream is not cut when
   it expires; Soniox scopes the key to its real-time stream, nothing narrower), so
-  `redeem_by` = `expires_at`; `max_session_seconds: null`; `frame_ms: 50`; `init_messages` holds one object, the
+  `redeem_by` = `expires_at`; `max_session_seconds` as above (the app is to end the stream there); `frame_ms: 50`;
+  `init_messages` holds one object, the
   stream's configuration, which the app sends as the **first** text frame right after the socket opens (Soniox sends
   nothing first), then binary PCM: `{"api_key": "temp:…", "model": "stt-rt-v5", "audio_format": "pcm_s16le",
   "sample_rate": 16000, "num_channels": 1, "enable_endpoint_detection": true, "language_hints": ["ur", "en"],
@@ -1225,6 +1249,23 @@ device answers `403 not_allowed`.
   35 days in the past or 5 minutes in the future are clamped. It decides the month the usage counts in.
 - Reports are accepted even when the monthly limit is reached. `billed_ms = streamed_ms × channels`;
   `cost_usd = billed_ms / 3 600 000 × price(provider, use_case)` from the price table at the time of the report.
+
+**Streaming grants (since 2.0.0-bf).** The server keeps each grant of an engine it pays for (`stt/token` for captions,
+dictation and a practice's speech; `live-translate/token`'s key) for 40 days. A report is matched to the device's grant
+of its kind (captions, dictation, practice or Live Translate) and engine given last before its streaming began (2
+minutes' slack for the device's clock), else the oldest still open, and closes the device's older grants of that kind
+with no report at nothing (a start stopped before its socket opened, a reconnect: an app streams one session of a kind
+at a time). A Live Translate report also closes one key the phone fetched while that stream ran. A grant still with no
+report 30 minutes after it ran out (its time to open, its longest session and 5 minutes; a Live Translate key: its
+lifetime, the 5 hours a stream may run and 5 minutes) is counted once at its full length: a usage row of the grant's
+person, device and use case with `report_id` `grant/{id}`, `source: "server"`, `model: "unreported session"` and
+`streamed_ms` its longest session (`max_session_seconds`, or for an engine that names none what was left of the
+person's minutes and the server's limit plus 5 minutes, at most 3 hours; a Live Translate key: its own lifetime), on
+its channels, in the month it was given; a practice's at dictation's price with `billed_ms: 0` in Practice's budget. A report that comes after that
+counts only the time past what was counted. This charge runs only with Admin › Settings › Storage › Monthly limit › Count a
+live session that never sends its usage at its full length on (off by default); off, such grants close at nothing (turning
+it on later counts none of them). A report
+under no grant counts as before.
 
 ### `POST /api/v1/stt/refusals` — `stt:token`, throttled (12/min/device) (24/min/person) (since 2.0.0-ad)
 Refused live sessions (ADM-01): an app tells the server that AssemblyAI refused one of its live sessions, so the admin
@@ -2557,7 +2598,15 @@ text) use the default view once it is `ready` and the original words before; Cop
 
 ### `POST /api/transcripts/{id}/views` — `sessions:write` (since v1.2)
 Starts making the views on the queue: `202` with the state (`making`), or `200` when they are ready.
-`409 views_unavailable` when the transcript is not finished or no Anthropic key is set. `GET /api/transcripts/{id}/export`
+`409 views_unavailable` when the transcript is not finished or no Anthropic key is set. Since 2.0.0-bf also, with the
+reason in `message` (kept as the views' `failed` `error`): the server's AI paused ("Views are paused for now: this
+month's AI limit is reached. Try again later."); the workspace's views this month at their budget (Admin › Settings ›
+Recording › Engine per language › Views budget per workspace, US$15 by default, empty for none: "This month's views are used up for this workspace.
+They start again next month; the transcript is here in its own words."); a transcript of more than 120 000 characters
+(Longest transcript for views: "This transcript is too long for views. Read and search it in its own words."). After an
+edit the views are made once the transcript has not changed for 2 minutes (Wait after an edit, 0 to 600 seconds), so a
+run of edits makes them once; the state reads `making` meanwhile, and a `POST` makes them at once. Each run's usage row
+is written before each request at its worst case and set right after it, so a run stopped at its time limit is counted. `GET /api/transcripts/{id}/export`
 takes `view=roman|english|urdu` to export a ready view instead of the original words, and `POST /api/sessions/{id}/shares`
 takes `view` (share links have `view`): the page opens in that view once it is made, with a label, and in the original
 words until then.
@@ -3528,7 +3577,17 @@ the usage ledger:
 - The month is the calendar month in the console's display time zone. The limit applies to the whole server.
 - When the limit is reached: `stt/token` → `403 budget_exceeded`; a final transcript that has not been submitted
   yet is not submitted and fails with `error_code` `budget_exceeded` (it can be retried from the console after the
-  limit is raised); sockets already open are not cut. Devices read `usage` from `GET /api/config` (and from the
+  limit is raised); sockets already open are not cut. Since 2.0.0-bf a final transcript fails so too when it would
+  pass the plan's monthly minutes together with the final transcripts started before it and not finished yet (at
+  their estimate), so recordings uploaded at once near the limit cannot together pass it.
+- **AI pause (since 2.0.0-bf):** once the month's spend reaches a share of the US$ limit (Settings → Storage → Monthly limit →
+  AI stops at, 90% by default, 1 to 100), every new paid AI action is refused when it starts, while recording,
+  captions, dictation and transcripts go on to the limit itself: views (`409 views_unavailable`), client workspace AI
+  (`403 ai_budget_reached`), a new Live Assist or Practice session, Ask about a call and Get ready (`402
+  budget_exhausted` with `reason: "ai_paused"`), suggestions and Practice's questions (stream error
+  `budget_exhausted`), screen descriptions, call reports and automatic titles; a relay token refreshed meanwhile has
+  nothing to spend (`budget.cents_left: 0`, `screen_looks_left: 0`). An answer on its way finishes. Live Translate has
+  its own budget and is not paused. Devices read `usage` from `GET /api/config` (and from the
   `POST /api/usage` answer) to show the limit on every screen.
 
 ---

@@ -155,6 +155,25 @@ describe('an upgrade request with a code', function () {
         expect(UpgradeRequest::query()->count())->toBe(0)->and(PromoCodeUse::query()->count())->toBe(0);
     });
 
+    it('counts a code sent with a request as a try, as Apply does, so a request is no way past the limit', function () {
+        promo(['code' => 'FREEPRO100', 'percent' => 100]);
+        for ($i = 0; $i < PromoCodes::PER_MINUTE; $i++) {
+            app(PromoCodes::class)->countTry($this->person, '10.0.0.1');
+        }
+
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro', 'promo_code' => 'FREEPRO100'])->assertStatus(429)
+            ->assertJsonPath('code', 'rate_limited');
+        expect(UpgradeRequest::query()->count())->toBe(0)
+            ->and(Workspace::query()->findOrFail($this->person->current_workspace_id)->plan->key)->toBe('free');
+    });
+
+    it('writes a code that is not valid, sent with a request, in the audit log', function () {
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro', 'promo_code' => 'wrong-code'])->assertStatus(422)
+            ->assertJsonPath('code', 'invalid_promo_code');
+
+        expect(AuditEvent::query()->where('event', 'promo_code_refused')->where('user_id', $this->person->id)->sole()->summary)->toContain('WRONG-CODE');
+    });
+
     it('switches the plan on at once at 100 %, for the code\'s months, with nothing to pay', function () {
         $this->travelTo(now()->startOfMinute());
         promo(['code' => 'ULTRAFREE', 'plan' => 'business', 'percent' => 100, 'months' => 3]);

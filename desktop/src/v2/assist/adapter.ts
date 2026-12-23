@@ -135,6 +135,15 @@ export type AssistMessage =
   /** Practice: the answer said in Urdu, as simple first-person English. */
   | { type: "practice_english"; question_id: string; text: string }
   | { type: "screen_error"; code: string; message: string; retry: boolean; suggestion_id: string | null }
+  /** The core's (V23-27): a call recorded 10 s with nothing from the other side (`on`), or now they are heard.
+   * `can_retry`: this computer opens the call's system side again without a restart (a Mac's Try again). */
+  | { type: "other_silent"; on: boolean; can_retry?: boolean }
+  /** The core's (V23-27): the connection has been down 5 s (`on`: Your notes are offered), or is back. */
+  | { type: "offline"; on: boolean }
+  /** The core's (V23-27): the prep's notes for when the connection is down, held on this computer. */
+  | ({ type: "notes" } & YourNotes)
+  /** The core's (V23-27): the microphone hears the other side through the speakers; said once on this computer. */
+  | { type: "headphones" }
   /** The plan stopped a Go deeper (1.10.1, V23-21): `tier_locked` (the plan has no Go deeper, or not `tier`) or
    * `deeper_used_up` (this month's Go deeper is used up). A code; the card holds the words (card.ts, planLineWords).
    * Screen help's own (`feature`, or its own Go deeper) stay with its panel: the core never sends them here. */
@@ -143,6 +152,10 @@ export type AssistMessage =
   | { type: "companion"; offered: boolean; connected: boolean }
   /** The core's: Show on my phone was turned off during this call (`ca_phone_view`); the phone's view is closed. */
   | { type: "companion_off" };
+
+/** Your notes (V23-27): the opening (a client meeting's) or the introduction (an interview's), up to 3 stories with one
+ * line each, and up to 5 questions to ask them. */
+export type YourNotes = { opening: string | null; intro: string | null; stories: { title: string; line: string | null }[]; ask: string[] };
 
 /** How the relay asks in a practice (V23-23). */
 export type PracticeLevel = "gentle" | "real" | "tough";

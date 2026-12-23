@@ -217,7 +217,7 @@ class V2ActivityTest : ScreenTest() {
         show()
         await("Couldn't load activity. Check the connection.")
         answer = ActivityResponse()
-        compose.onNode(hasText("Retry") and hasClickAction()).performClick()
+        compose.onNode(hasText("Try again") and hasClickAction()).performClick()
         await("You're all caught up")
         assertEquals(2, loads)
     }

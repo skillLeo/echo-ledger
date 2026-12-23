@@ -284,8 +284,104 @@ describe('the follow-up review', function () {
         securityPage()->call('removePasskey', $only->id)->assertNotified('This passkey is your only way to sign in');
         expect(Passkey::query()->whereKey($only->id)->exists())->toBeTrue();
 
+        // With a recent "Confirm it's you" (removing a passkey asks for one since the pre-launch audit, below).
         $second = passkeyRow($user, 'Second key');
+        WebProof::remember();
         securityPage()->call('removePasskey', $second->id)->assertNotified('Passkey removed');
+    });
+});
+
+/*
+| The pre-launch audit (S2): removing a passkey in the console asked for nothing and told nobody. Now it takes the same
+| proof as adding one (10 minutes in this browser), in the Remove dialog itself, and emails the account holder.
+*/
+describe('removing a passkey', function () {
+    it('asks for the password in the dialog without a recent proof, refuses a wrong one, then removes it and emails the owner', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $key = passkeyRow($user, 'Old phone');
+        $this->actingAs($user->fresh(), 'web');
+
+        // The page's own call, without a recent proof, opens the dialog instead of removing it.
+        $page = securityPage()->call('removePasskey', $key->id)->assertActionMounted('removePasskey');
+        expect(Passkey::query()->whereKey($key->id)->exists())->toBeTrue()
+            ->and((string) $page->instance()->getMountedAction()->getModalDescription())->toBe('It will no longer sign you in. To remove it, enter your password.');
+
+        $page->setActionData(['proof' => ''])->callMountedAction()->assertHasActionErrors(['proof' => 'required']);
+        $page->setActionData(['proof' => 'not-my-password'])->callMountedAction()->assertHasActionErrors(['proof' => 'That password is wrong.']);
+        expect(Passkey::query()->whereKey($key->id)->exists())->toBeTrue();
+        Mail::assertNotQueued(SecurityChangeMail::class);
+
+        $page->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Passkey removed');
+        expect(Passkey::query()->whereKey($key->id)->exists())->toBeFalse()
+            ->and(AuditEvent::query()->where('event', 'passkey_removed')->where('user_id', $user->id)->exists())->toBeTrue();
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($user->email)
+            && $m->change === SecurityChangeMail::PASSKEY_REMOVED && $m->passkey === 'Old phone' && $m->web);
+    });
+
+    it('removes with no field within 10 minutes of a proof, and asks again after them', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        [$first, $second] = [passkeyRow($user, 'Laptop'), passkeyRow($user, 'Tablet')];
+        $this->actingAs($user->fresh(), 'web');
+        WebProof::remember();
+
+        $page = securityPage()->mountAction('removePasskey', ['passkey' => $first->id])->assertActionMounted('removePasskey');
+        expect((string) $page->instance()->getMountedAction()->getModalDescription())->toBe('It will no longer sign you in.');
+        $page->callMountedAction()->assertHasNoActionErrors()->assertNotified('Passkey removed');
+        expect(Passkey::query()->whereKey($first->id)->exists())->toBeFalse();
+        Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->change === SecurityChangeMail::PASSKEY_REMOVED && $m->passkey === 'Laptop');
+
+        $this->travel(11)->minutes();
+        securityPage()->callAction('removePasskey', [], ['passkey' => $second->id])->assertHasActionErrors(['proof' => 'required']);
+        expect(Passkey::query()->whereKey($second->id)->exists())->toBeTrue();
+    });
+
+    it('takes an authenticator code with two-step on, and an emailed code from an account with neither', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        [, $recovery] = accountsEnrolTotp($user);
+        $key = passkeyRow($user, 'Phone');
+        $this->actingAs($user->fresh(), 'web');
+        $page = securityPage()->mountAction('removePasskey', ['passkey' => $key->id]);
+        expect((string) $page->instance()->getMountedAction()->getModalDescription())->toBe('It will no longer sign you in. To remove it, enter a code from your authenticator app.');
+        $page->setActionData(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasActionErrors(['proof']);
+        $page->setActionData(['proof' => $recovery[0]])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Passkey removed');
+
+        $google = User::factory()->create(['google_id' => 'google-sub-5']);
+        $google->forceFill(['has_password' => false])->save();
+        $only = passkeyRow($google, 'Work key');
+        $this->actingAs($google->fresh(), 'web');
+        $page = securityPage()->mountAction('removePasskey', ['passkey' => $only->id]);
+        expect((string) $page->instance()->getMountedAction()->getModalDescription())->toBe('It will no longer sign you in. To remove it, enter the code we just emailed you.');
+        $code = '';
+        Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code, $google): bool {
+            $code = $mail->hasTo($google->email) ? $mail->code : $code;
+
+            return true;
+        });
+        $page->setActionData(['proof' => $code])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Passkey removed');
+        expect(Passkey::query()->whereKey($only->id)->exists())->toBeFalse();
+    });
+
+    it('opens no dialog and emails no code for the passkey that is the only way in', function () {
+        $user = User::factory()->create();
+        $user->forceFill(['has_password' => false])->save();
+        $only = passkeyRow($user, 'Only key');
+        $this->actingAs($user->fresh(), 'web');
+
+        securityPage()->mountAction('removePasskey', ['passkey' => $only->id])->assertActionNotMounted('removePasskey')
+            ->assertNotified('This passkey is your only way to sign in');
+        Mail::assertNotQueued(EmailCodeMail::class);
+        expect(Passkey::query()->whereKey($only->id)->exists())->toBeTrue();
+    });
+
+    it('never removes another account\'s passkey', function () {
+        $user = User::factory()->create(['password' => 'a-long-password-1']);
+        $theirs = passkeyRow(User::factory()->create(), 'Their key');
+        $this->actingAs($user->fresh(), 'web');
+        WebProof::remember();
+
+        securityPage()->call('removePasskey', $theirs->id)->assertNotNotified('Passkey removed');
+        expect(Passkey::query()->whereKey($theirs->id)->exists())->toBeTrue();
+        Mail::assertNotQueued(SecurityChangeMail::class);
     });
 });
 

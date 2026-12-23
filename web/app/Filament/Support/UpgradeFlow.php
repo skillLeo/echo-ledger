@@ -19,6 +19,7 @@ use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Support\AssistName;
 use App\Support\Formats;
@@ -393,8 +394,9 @@ final class UpgradeFlow
     }
 
     /**
-     * "This month": the minutes (a meter on a plan with minutes; the person's own key on Free), storage, devices,
-     * team members (when the plan has seats) and uploads a day (from 80 %).
+     * "This month", the one place Settings shows the month's use (under Plan & billing; the Overview shows part of it):
+     * the minutes (a meter on a plan with minutes; the person's own key on Free), Call Assistant's time, Screen help's
+     * looks, storage, devices, team members (when the plan has seats) and uploads a day (from 80 %).
      *
      * @return list<array{id: string, title: string, value: string, percent: int|null, tone: string, line: string|null, link: array{label: string, url: string}|null, after: string|null, label: string}>
      */
@@ -438,10 +440,18 @@ final class UpgradeFlow
         if ($assist !== null) {
             $out[] = $assist;
         }
+        $looks = self::screenHelpMeter($context, $buyer, $upgradeUrl);
+        if ($looks !== null) {
+            $out[] = $looks;
+        }
 
-        $storage = (array) ($limits['storage_bytes'] ?? []);
-        $meter = self::meter((int) ($storage['used'] ?? 0), isset($storage['limit']) ? (int) $storage['limit'] : null);
-        $value = self::ofLimit(Formats::size((int) ($storage['used'] ?? 0)), isset($storage['limit']) ? Formats::size((int) $storage['limit']) : null);
+        // The person's storage as Settings › Storage and its panel line say it (StorageAccount: the counter uploads are
+        // checked against, of the plan, bonus and add-ons), so Settings has one number for it.
+        $account = app(StorageAccount::class);
+        $used = $account->usedBytes($context->user->id);
+        $total = $account->totalBytes($context->user->id);
+        $meter = self::meter($used, $total);
+        $value = self::ofLimit(Formats::size($used), $total !== null ? Formats::size($total) : null);
         $out[] = ['id' => 'plan.usage.storage', 'title' => 'Storage', 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
             'line' => $meter['percent'] !== null && $meter['percent'] >= 100 ? ($buyer ? __("New recordings can't upload until you free up space or upgrade.") : __("New recordings can't upload until you free up space.")) : null,
             'link' => null, 'after' => null, 'label' => __('Storage, :value used', ['value' => $value])];
@@ -526,6 +536,39 @@ final class UpgradeFlow
         return ['id' => 'plan.usage.live_assist', 'title' => AssistName::key('Call Assistant', $context->user), 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
             'line' => $line.($practice !== null ? ' · '.$practice : ''), 'link' => $near && $buyer ? ['label' => __('Upgrade'), 'url' => $upgradeUrl] : null, 'after' => null,
             'label' => $name('Call Assistant in calls, :value', ['value' => $value])];
+    }
+
+    /**
+     * Screen help's looks this month (CA-A10: the pictures of a window sent to Call Assistant), while the ca_screen_help
+     * flag is on for the person: what is left of the plan's looks and the bar filling as they are used, from the same
+     * numbers as GET /api/me/entitlements' `limits.screen_looks`. "No limit" without a bar for the super admin; nothing
+     * on a plan without looks.
+     *
+     * @return array{id: string, title: string, value: string, percent: int|null, tone: string, line: string|null, link: array{label: string, url: string}|null, after: string|null, label: string}|null
+     */
+    private static function screenHelpMeter(SettingsContext $context, bool $buyer, string $upgradeUrl): ?array
+    {
+        $workspace = $context->workspaceId();
+        if ($workspace <= 0 || ! $context->flag('ca_screen_help')) {
+            return null;
+        }
+        $looks = app(AssistPlans::class)->screenMeter($workspace, (int) $context->user->id);
+        if ($looks['limit'] === null) {
+            return ['id' => 'plan.usage.screen_help', 'title' => 'Screen help', 'value' => __('No limit'), 'percent' => null, 'tone' => 'neutral',
+                'line' => null, 'link' => null, 'after' => null, 'label' => __('Screen help, :value', ['value' => __('No limit')])];
+        }
+        if ($looks['limit'] <= 0) {
+            return null;
+        }
+        $left = max(0, $looks['limit'] - $looks['used']);
+        $meter = self::meter($looks['used'], $looks['limit']);
+        $value = __(':left of :limit looks left', ['left' => number_format($left), 'limit' => number_format($looks['limit'])]);
+        $near = $meter['percent'] !== null && $meter['percent'] >= 80;
+
+        return ['id' => 'plan.usage.screen_help', 'title' => 'Screen help', 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
+            'line' => $left <= 0 ? __('Used up until :date.', ['date' => ConsoleDates::format(self::resetsAt($looks['resets_at']), 'j M', 'j F')]) : null,
+            'link' => $near && $buyer ? ['label' => __('Upgrade'), 'url' => $upgradeUrl] : null, 'after' => null,
+            'label' => __('Screen help, :value', ['value' => $value])];
     }
 
     /** "4 MB of 1 GB" · "1 GB میں سے 4 MB", or the amount alone when there is no limit. */

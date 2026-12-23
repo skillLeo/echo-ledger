@@ -226,12 +226,12 @@ try {
           await page.locator('nav[data-nav="main"]').waitFor();
           await page.waitForTimeout(2500);
           await page.locator('nav[data-nav="main"] .el-rail__item', { hasText: w.rail }).first().click();
-          await page.locator(".el-hub-now").waitFor();
-          await shot("on-call", ".el-hub-now");
+          await page.locator(".el-hub-now:not(.el-hub-check)").waitFor();
+          await shot("on-call", ".el-hub-now:not(.el-hub-check)");
           await page.close();
         }
         if (wanted("plan-rows")) {
-          page = await open(size, theme, lang, "screen=settings&plan=ultra&plandown=1");
+          page = await open(size, theme, lang, "screen=settings&plan=business&plandown=1");
           await page.locator("[data-v2=settings]").first().waitFor();
           await page.waitForTimeout(1000);
           await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: "plan" })));

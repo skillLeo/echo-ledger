@@ -109,6 +109,10 @@ class Login extends BaseLogin
         if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
             throw ValidationException::withMessages(['data.email' => self::suspended()]);
         }
+        // A password signs in only to the account whose stored address is the one typed (User::byEmail).
+        if (User::lookAlikeTaken($email)) {
+            $this->throwFailureValidationException();
+        }
         $guard = app(SignInGuard::class);
         $locked = $guard->lockedFor($email);
         if ($locked > 0) {
@@ -193,7 +197,8 @@ class Login extends BaseLogin
         $codes = app(EmailCodes::class);
         try {
             $row = $codes->check($this->confirmedEmail, (string) ($this->data['code'] ?? ''));
-            $user = User::query()->where('email', $this->confirmedEmail)->first();
+            // Only the account whose stored address is the one the code went to (User::byEmail).
+            $user = User::byEmail($this->confirmedEmail);
             if (! $user instanceof User) {
                 $codes->assertMaySignUp($this->confirmedEmail);
                 $this->signUpToken = $codes->signUpToken($row);
@@ -234,7 +239,8 @@ class Login extends BaseLogin
 
             throw ValidationException::withMessages(['data.code' => self::codeError($e)]);
         }
-        $user = User::query()->where('email', $this->confirmedEmail)->firstOrFail();
+        $user = User::byEmail($this->confirmedEmail);
+        abort_unless($user instanceof User, 404);
         if (! app(TwoFactorCodes::class)->verify($user, trim((string) ($this->data['otp'] ?? '')))) {
             $guard->fail($this->confirmedEmail, $user->id);
 
@@ -255,20 +261,21 @@ class Login extends BaseLogin
         $codes = app(EmailCodes::class);
         $ip = request()->ip();
         try {
-            $codes->assertSignUpQuota($ip);
-            $user = DB::transaction(function () use ($codes, $state): User {
-                $email = $codes->redeemSignUpToken((string) $this->signUpToken);
+            // One of the network's new accounts for today, taken first and given back when none is made.
+            $user = $codes->withSignUpPlace($ip, fn (): User => DB::transaction(function () use ($codes, $state, $ip): User {
+                $code = $codes->redeemSignUp((string) $this->signUpToken);
+                $email = $code->email;
                 if (User::query()->where('email', $email)->exists()) {
                     throw new ApiError(422, 'invalid_code', 'An account with this email exists already. Sign in instead.', ['account' => 'existing']);
                 }
                 $codes->assertMaySignUp($email);
                 $user = app(SignUp::class)->create(['name' => (string) $state['name'], 'email' => $email, 'password' => Str::password(40)],
-                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true);
+                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip);
                 // The profile step showed the recording-consent words with the Terms.
                 $user->forceFill(['consent_seen_at' => now()])->save();
 
                 return $user;
-            });
+            }));
         } catch (ApiError $e) {
             $this->signUpToken = null;
             $this->step = self::STEP_EMAIL;
@@ -276,7 +283,6 @@ class Login extends BaseLogin
 
             return null;
         }
-        $codes->countSignUp($ip);
         Filament::auth()->login($user);
         session()->regenerate();
         $this->redirect(GetTheApps::getUrl(panel: 'app'));

@@ -142,6 +142,9 @@ fn privacy_settings_open_the_right_system_page() {
     assert_eq!(privacy_settings_url("sound", true), Some("x-apple.systempreferences:com.apple.Sound-Settings.extension"));
     assert_eq!(privacy_settings_url("software_update", true), Some("x-apple.systempreferences:com.apple.Software-Update-Settings.extension"));
     assert_eq!(privacy_settings_url("sound", false), None);
+    // V23-27's Fix it: the other side of a call is System Audio Recording on a Mac, the sound output on Windows.
+    assert_eq!(privacy_settings_url("call_audio", true), privacy_settings_url("system_audio", true));
+    assert_eq!(privacy_settings_url("call_audio", false), Some("ms-settings:sound"));
 }
 
 #[test]
@@ -730,4 +733,17 @@ fn screen_help_s_settings_never_leave_in_an_export_or_come_in_from_one() {
     patch.apply(&mut s);
     assert!(!s.assist_screen_help && s.screen_help_target == "auto", "an imported file never turns screen help on");
     assert_eq!(s.caption_lines, 3);
+}
+
+#[test]
+fn check_my_setup_stops_when_the_main_window_is_minimised_or_hidden_and_takes_the_core_s_run_numbers() {
+    let source = include_str!("../commands.rs");
+    let check = body_of(source, "pub async fn assist_setup_check(");
+    assert!(check.contains("main_put_away(&emitter)"), "the check looks at the main window as it runs");
+    assert!(check.contains("check::stop(Some(run))"), "a put-away window stops this run");
+    let put_away = body_of(source, "fn main_put_away(");
+    assert!(put_away.contains("is_minimized()") && put_away.contains("is_visible()"), "minimised and hidden both count");
+    assert!(put_away.contains("crate::lifecycle::MAIN"), "the main window, not the card");
+    assert!(body_of(source, "pub fn assist_setup_check_start(").contains("setup_check::next_run()"), "the start call gives the core's number");
+    assert!(!source.contains("fn main_hidden("), "no second main_hidden beside privacy::share::main_hidden");
 }

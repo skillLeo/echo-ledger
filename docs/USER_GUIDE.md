@@ -230,7 +230,8 @@ confirmed, and you get an email and a notification.
 **Free Pro trial (since 2.2).** A new account gets Pro free for 7 days, with no payment details: transcription
 without a key, Call Assistant and everything else in Pro. **Account → Plan & billing** says how many days are left. When
 it ends you are on Free again, with every recording kept; there is nothing to cancel. To stay on Pro, press
-**Upgrade to Pro** there. The trial is once per person.
+**Upgrade to Pro** there. The trial is once per person. It starts when you sign up on the website or with Google; on
+some servers an account made in the apps with an email code starts on Free.
 
 **Student price (since 2.2).** Students get 30% off Pro. In **Account → Plan & billing → Student offer** press
 **Add**, type your university email (ending in .edu, .edu.pk, .ac.uk and similar) and press **Send link**. Open the
@@ -282,8 +283,8 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   closes, **/** searches, **N** starts or stops a voice note, **Space** plays or pauses, **←** and **→** jump 5 seconds
   (**Shift** with them 10), **?** lists them all.
 - **Shortcuts that work in any app**, such as **Record now** and **Hide EchoLedger windows**, are under **Global
-  shortcuts** (in **Keyboard shortcuts**, or **Account → Preferences**); change or clear them there. Two more are there
-  for the Call Assistant (section 6c):
+  shortcuts** (in **Keyboard shortcuts**, or **Account → Preferences**); change or clear them there. Two more come
+  with the Call Assistant's screen help, which is not on yet (section 6c):
   - **Help me now**: **Ctrl+Alt+H**, or **⌃⌥H** on a Mac. Works during calls only.
   - **Look at screen**: **Ctrl+Alt+Shift+L**, or **⌃⌥⌘L** on a Mac. Works during calls only.
 - **Account** has tabs: **Profile**, **Password & sign-in methods**, **Devices**, **Notifications**, **Preferences**
@@ -449,8 +450,8 @@ Captions show what you and the other person say, while you talk.
 
 ### Private notes (since v1.8.1)
 
-**Private in calls (2.1, as it reaches your account).** During a call, a recording or Call Assistant, EchoLedger's windows
-are private: the Call Assistant card, the captions, the recording controls and the main window are left out of screen
+**Private in calls (coming soon; not on yet).** Once it reaches your account: during a call, a recording or Call
+Assistant, EchoLedger's windows are private: the Call Assistant card, the captions, the recording controls and the main window are left out of screen
 shares, screenshots and recordings. You still see them as usual.
 
 - Each of those windows has its own **Private** switch: in the card's and the captions' header, a small lock on the
@@ -587,7 +588,7 @@ account). It is the same prep the computer and phone apps use.
 
 ## 6c. Call Assistant on the computer: check your setup, and help during the call
 
-This is in the Mac and Windows apps, as the new Call Assistant page reaches your account.
+This is in the Mac and Windows apps.
 
 **Check my setup.** Before a call, check that EchoLedger hears you and the other side. On the Call Assistant page,
 press **Check** next to **Check my setup** (under **Your setup**), or **Check my setup** on the page's first card. It
@@ -625,7 +626,8 @@ takes about 20 seconds. Nothing is recorded and no minutes are used.
 - **Your microphone hears the other person through your speakers. Headphones stop that.** This shows once on this
   computer; **OK** closes it.
 
-**Shortcuts during a call.** While the Call Assistant helps on a call with screen help on, two keys work from any app:
+**Shortcuts during a call (coming soon, with screen help).** Screen help is not on yet. Once it reaches your account,
+two keys work from any app while the Call Assistant helps on a call:
 
 - **Help me now**: **Ctrl+Alt+H** on Windows, **⌃⌥H** (Control-Option-H) on a Mac. It does what the card's **Help me
   now** button does.

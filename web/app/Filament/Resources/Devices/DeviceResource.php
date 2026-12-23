@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Devices;
 use App\Enums\SourceDevice;
 use App\Filament\Concerns\FullConsoleOnly;
 use App\Filament\Resources\Devices\Pages\ListDevices;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\V2Tables;
 use App\Models\Device;
@@ -20,8 +21,8 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\ViewField;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
@@ -138,10 +139,19 @@ class DeviceResource extends Resource
             Action::make('signInAgain')->label(__('Sign in again'))->icon(Heroicon::OutlinedQrCode)->color('gray')
                 ->visible(fn (Device $record): bool => $record->user_id === (int) auth()->id() && $record->status() !== Device::ACTIVE)
                 ->modalHeading(fn (Device $record): string => __('Sign in :name again', ['name' => $record->readableName()]))
-                ->modalDescription(__('Open the :app app on that device and scan the QR code, or type the code. It works once, on that device only, and expires in 10 minutes.', ['app' => Brand::name()]))
+                ->modalDescription(fn (): string => ConfirmItsYou::done() ? __('Open the :app app on that device and scan the QR code, or type the code. It works once, on that device only, and expires in 10 minutes.', ['app' => Brand::name()]) : ConfirmItsYou::line())
+                // The app keeps a lasting token: "Confirm it's you" first (ConfirmItsYou), then the code.
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
                 ->fillForm(fn (Device $record, ListDevices $livewire): array => $livewire->signInAgainForm($record))
-                ->schema([ViewField::make('pairing')->view(ConsoleV2::shell() ? 'filament.v2.pair-device' : 'filament.pair-device')->hiddenLabel()])
-                ->modalSubmitAction(false)->modalCancelActionLabel(__('Done'))->modalWidth('md'),
+                ->schema(ListDevices::pairingSchema())
+                ->modalSubmitAction(fn (Action $action) => ConfirmItsYou::done() ? false : $action->label(__('Continue')))
+                ->modalCancelActionLabel(fn (): string => ConfirmItsYou::done() ? __('Done') : __('Cancel'))->modalWidth('md')
+                // After the proof the same window shows the code: filled in, and kept open.
+                ->action(function (Device $record, ListDevices $livewire, array $data, Schema $schema, Action $action): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    $schema->fill($livewire->signInAgainForm($record));
+                    $action->halt();
+                }),
             Action::make('signOut')->label(__('Sign out'))->icon(Heroicon::OutlinedArrowRightStartOnRectangle)->color('danger')
                 ->authorize(fn (Device $record): bool => Gate::allows('delete', $record))
                 ->visible(fn (Device $record): bool => $record->signed_out_at === null)

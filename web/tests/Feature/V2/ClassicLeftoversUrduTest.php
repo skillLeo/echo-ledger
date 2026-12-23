@@ -10,6 +10,7 @@ use App\Models\Plan;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
 use App\Services\InterfaceFlags;
+use App\Services\Storage\StorageMeter;
 use App\Stt\LanguageChoice;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\App;
@@ -108,7 +109,7 @@ const LEFTOVER_ENGLISH = [
         // W-213: the classic Library's day headings, places, menus, filters, rows and upload panel.
         'Sunday, Nov 15', 'Saturday, Nov 14', '="Date: Today"', '="Date: Yesterday"', 'This week', 'Voice notes', 'Shared with me',
         'All recordings', 'All folders', 'Group by', 'Sort by', 'App / Type', 'Recently opened', 'Name A–Z', '="Library view"',
-        'Source device', 'Source app', 'Bookmark tag', 'Has bookmarks', 'Until', '="Filters (0 active)"',
+        'Source device', 'Source app', 'Bookmark tag', 'Has bookmarks', 'Until', '="Filters, 0 active"',
         'Add label', 'Remove label', 'Stop keeping', 'Keep forever', 'Pin to the top', 'Send to WhatsApp…', 'No audio', '="Uploaded: done',
         'Failed uploads (1)', 'See why', '="Dismiss"', '="With the selected recordings"', '="recordings"', 'Library - EchoLedger',
         'Drop sound or video files here, or', 'choose files', 'each file becomes its own recording, titled from its name', 'Clear the list',
@@ -297,9 +298,13 @@ it('says a limited plan\'s meters in Urdu: amounts of their limits, the near, pa
             'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()]);
     };
     // Free: the storage full (2 GB stored on the 2 GB plan; 1 GB until STO-B), so its line shows; the devices of their limit.
+    // The person's storage is the biggest plan among their workspaces (STO-B), so their other workspace is on Free too.
     $plan('free');
+    $this->owner->workspaces()->whereKeyNot($workspace)->update(['plan_id' => Plan::query()->where('key', 'free')->value('id')]);
     $full = Fx::readyRecording(Fx::session($this->owner), 'full');
     $full->forceFill(['stored_size_bytes' => 2 * 1024 ** 3])->save();
+    // Counted as an upload counts it: the person's counter is what Settings and the uploads read.
+    app(StorageMeter::class)->refresh($this->owner->id);
     $english = ['Your Groq key', 'Not added.', 'Add key', ' of 2 GB', ' of 2', "New recordings can't upload", '="Storage, ', '="Devices, ', '="Transcription, '];
     foreach (['settings', 'settings-plan'] as $page) {
         $html = leftoverPage($this, true, 'ur', $page);

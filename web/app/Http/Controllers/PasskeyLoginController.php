@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Filament\Auth\Login;
 use App\Services\AuditLog;
 use App\Services\Passkeys;
 use Filament\Facades\Filament;
@@ -31,6 +32,12 @@ final class PasskeyLoginController extends Controller
         $data = $request->validate(['credential' => ['required', 'array']]);
         $user = $this->passkeys->verifyLogin(json_encode($data['credential'], JSON_THROW_ON_ERROR));
         $panel = Filament::getPanel('app');
+        // Since the pre-launch audit, as the password sign-in: a suspended account is told why, and stays out.
+        if ($user !== null && $user->isSuspended()) {
+            $audit->record('login_failed', $user->id, null, 'Sign-in with a passkey refused: the account is suspended');
+
+            return response()->json(['message' => __(Login::SUSPENDED)], 422);
+        }
         if ($user === null || ! $user->canAccessPanel($panel)) {
             $audit->record('login_failed', $user?->id, null, 'Sign-in with a passkey failed');
 

@@ -9,20 +9,26 @@ use App\Mail\TrialEndedMail;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\Turnstile;
 use App\Services\ActivityFeed;
 use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
+use App\Support\IpNetwork;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * The free Pro trial (PR-H06): a new account's own workspace has the trial plan (Pro) for 7 days from sign-up, with
  * no payment details. Once per person: the email address and the Google account a trial was given to are kept as
- * keyed hashes (`trial_claims`), so deleting the account and signing up again starts on Free.
+ * keyed hashes (`trial_claims`), so deleting the account and signing up again starts on Free. Not open to scripts
+ * (the pre-launch audit's S0): while the anti-bot check is on, only a sign-up that passed it or came through Google
+ * gets the trial, and at most so many trials a day start from one network (Admin › Sign-up, 3 unless set).
  *
  * The workspace keeps its own plan; Entitlements::plan() lays the trial plan over a plan that costs nothing until the
  * trial's end, so the trial stops on the minute. The hourly run (echoledger:end-trials, endDue()) then closes it and
@@ -37,7 +43,20 @@ final class Trials
 
     public const GOOGLE = 'google';
 
-    public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit) {}
+    /** Admin › Sign-up › Free trials a day from one network. */
+    public const PER_IP_SETTING = 'trial.per_ip_day';
+
+    public const DEFAULT_PER_IP_DAY = 3;
+
+    public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit, private readonly Turnstile $turnstile) {}
+
+    /** The trials that may start a day from one network (IP address): Admin › Sign-up, 3 unless set. */
+    public function perIpDay(): int
+    {
+        $value = $this->settings->get(self::PER_IP_SETTING, self::DEFAULT_PER_IP_DAY);
+
+        return is_numeric($value) ? max(1, min(1000, (int) $value)) : self::DEFAULT_PER_IP_DAY;
+    }
 
     /** Whether new accounts get the trial now. */
     public function on(): bool
@@ -113,28 +132,61 @@ final class Trials
 
     /**
      * Starts the trial on [$workspace], the new account's own, when the trial is on, its plan is on offer and neither
-     * the address nor the Google account had one. Called inside the sign-up's transaction. Returns whether it started.
+     * the address nor the Google account had one. While the anti-bot check is on, only when the sign-up passed it or
+     * came through Google ([$checked]); and only while [$ip] has not started today's trials. A sign-up left out keeps
+     * its trial unclaimed. Called inside the sign-up's transaction. Returns whether it started.
      */
-    public function startFor(User $user, Workspace $workspace): bool
+    public function startFor(User $user, Workspace $workspace, bool $checked = false, ?string $ip = null): bool
     {
         $plan = self::plan();
         if (! $this->on() || ! $plan instanceof Plan || $this->claimed($user->email, $user->google_id)) {
             return false;
         }
+        if (! $checked && $this->turnstile->active()) {
+            return false;
+        }
+        // The network's place for today is taken first, in one atomic count, and given back when the trial does not
+        // start: two sign-ups at the same moment cannot both pass a check made before either counted.
+        $slot = $ip !== null ? self::ipKey($ip) : null;
+        if ($slot !== null && RateLimiter::hit($slot, 86400) > $this->perIpDay()) {
+            RateLimiter::decrement($slot, 86400);
+
+            return false;
+        }
         try {
             // A savepoint: a duplicate (two sign-ups with one address at once) leaves the sign-up's transaction usable.
             DB::transaction(fn () => $this->remember($user));
+            $workspace->forceFill(['trial_started_at' => now(), 'trial_ends_at' => now()->addDays(self::days()), 'trial_ended_at' => null])->save();
         } catch (UniqueConstraintViolationException) {
             // Two sign-ups with one address at the same moment: the other one has it.
+            self::giveBack($slot);
+
             return false;
+        } catch (Throwable $e) {
+            self::giveBack($slot);
+
+            throw $e;
         }
-        $workspace->forceFill(['trial_started_at' => now(), 'trial_ends_at' => now()->addDays(self::days()), 'trial_ended_at' => null])->save();
         app(Entitlements::class)->forget();
         $this->audit->record('trial_started', $user->id, $workspace, "{$plan->name} trial for ".self::days().' days');
         app(ActivityFeed::class)->post($user, 'plan_trial', ActivityFeed::line('Your :days-day :plan trial has started', ['days' => self::days(), 'plan' => $plan->name]),
             ActivityFeed::line('Everything in :plan is on until :date. No payment needed.', ['plan' => $plan->name, 'date' => self::day($workspace->trial_ends_at)]), null, 'heroicon-o-sparkles');
 
         return true;
+    }
+
+    /** The day's count of trials started from [$ip]'s network (IpNetwork: an IPv6 address by its /64), under a hash of it. */
+    private static function ipKey(string $ip): string
+    {
+        return 'trials-per-ip:'.hash('sha256', IpNetwork::of($ip));
+    }
+
+    /** A place taken for a trial that did not start. */
+    private static function giveBack(?string $slot): void
+    {
+        if ($slot !== null) {
+            RateLimiter::decrement($slot, 86400);
+        }
     }
 
     /** Keeps the account's address and Google account as having had a trial (also when a Google account is linked). */

@@ -120,63 +120,15 @@ Keep the last three releases and delete older folders.
 
 ## 5. The systemd unit
 
-`/etc/systemd/system/assist-relay.service`:
+The unit is one file in the repository, `deploy/relay/assist-relay.service`: the settings the relay needs (the user,
+the secret as an encrypted credential, restarts, a 15 s stop, `MemoryMax=2G`, the sandbox) and the limits
+deploy/relay/HARDENING.md explains. Its comments say why each line is there. Copy it to the VPS as it is, and again
+whenever it changes; the only edit made on the VPS is the rotation line of section 2, for the length of a rotation:
 
 ```
-[Unit]
-Description=EchoLedger Live Assist relay
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-Type=exec
-User=assist-relay
-Group=assist-relay
-EnvironmentFile=/etc/assist-relay/relay.env
-LoadCredentialEncrypted=relay_secret:/etc/credstore.encrypted/relay_secret
-# Only during a secret rotation (section 2, steps 2 to 5):
-# LoadCredentialEncrypted=relay_secret_previous:/etc/credstore.encrypted/relay_secret_previous
-ExecStart=/opt/assist-relay/current/assist-relay
-Restart=on-failure
-RestartSec=2
-# Exit code 2 is a settings error: restarting will not fix it.
-RestartPreventExitStatus=2
-# SIGTERM: every app gets close 1012 and reconnects; the relay waits up to 5 s for them, then exits 0.
-KillSignal=SIGTERM
-TimeoutStopSec=15
-LimitNOFILE=65536
-MemoryMax=2G
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=assist-relay
-
-# Hardening: the relay only needs to listen, connect out over TCP and read the system's CA certificates.
-NoNewPrivileges=yes
-CapabilityBoundingSet=
-AmbientCapabilities=
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectClock=yes
-ProtectHostname=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectProc=invisible
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictNamespaces=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
-SystemCallFilter=@system-service
-UMask=0077
-
-[Install]
-WantedBy=multi-user.target
+scp deploy/relay/assist-relay.service <vps>:/tmp/assist-relay.service
+# on the VPS
+sudo install -o root -g root -m 0644 /tmp/assist-relay.service /etc/systemd/system/assist-relay.service
 ```
 
 ```
@@ -201,6 +153,8 @@ map $http_upgrade $connection_upgrade {
     default upgrade;
     ''      close;
 }
+
+server_tokens off;    # nginx's version stays out of every header and error page
 
 # Per address: open relay connections, and new connections a minute (a WebSocket is one request when it opens).
 limit_conn_zone $binary_remote_addr zone=relay_conn:10m;
@@ -262,9 +216,10 @@ sudo nginx -t && sudo systemctl reload nginx
   connections and 30 new ones a minute (bursts of 20) per address leave room for an office or a mobile network
   where many people share one public address (carrier NAT is common in Pakistan), while one address can't hold the
   relay's capacity. Beyond them nginx answers `429` before the relay sees anything. The relay has its own ceiling for
-  everyone together, `max_connections` in `[limits]` (1000, phones included; `503 relay_busy` beyond it). Each
-  session needs 0.35 to 0.55 MiB measured and, estimated, at most about 1 MiB, so 1000 fit in the unit's
-  `MemoryMax=2G`. Raise both together, with the VPS's memory, if real traffic comes close.
+  everyone together, `max_connections` in `[limits]` (1000, phones included; `503 relay_busy` beyond it), and of
+  those, `max_awaiting_auth` (100) for sockets opened without the header that haven't sent their `auth` yet, so
+  sockets that never sign in can't fill it. Each session needs 0.35 to 0.55 MiB measured and, estimated, at most
+  about 1 MiB, so 1000 fit in the unit's `MemoryMax=2G`. Raise both together, with the VPS's memory, if real traffic comes close.
 - nginx sets `TCP_NODELAY` on WebSocket proxying by default (`tcp_nodelay on`). Keep it on. Without it, small frames
   wait for acknowledgements and add tens of milliseconds per suggestion (LOADTEST.md).
 - `--reuse-key` keeps the TLS key across renewals, so a public-key pin stays valid. If the apps pin the relay's key as

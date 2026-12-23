@@ -158,6 +158,7 @@ it('gives each device and person half the account, never less than one start of 
 
 it('throttles one device to thirty tokens a minute with Retry-After, whatever the account allows', function () {
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 10000);
+    manyOpenGrants();
     $device = Device::factory()->create();
     $body = ['use_case' => 'live_captions', 'session_id' => captionsFor($device)['session_id'], 'channels' => ['me']];
     foreach (range(1, 30) as $_) {
@@ -170,6 +171,7 @@ it('throttles one device to thirty tokens a minute with Retry-After, whatever th
 
 it('lets a paid account start many sessions a minute, as one device may ask for thirty tokens', function () {
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 200);
+    manyOpenGrants();
     $device = Device::factory()->create();
     $body = captionsFor($device);
     foreach (range(1, 30) as $_) {

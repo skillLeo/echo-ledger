@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "./MainApp";
-import { activityReporter, LockScreen } from "./LockScreen";
+import { activityReporter, LockScreen, SYSTEM_LABEL, systemUnlockName } from "./LockScreen";
 import { DevicesPage, LockPage, SignInActivityPage, eventLine } from "./SecuritySettings";
 import type { LockStatus } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -138,7 +138,7 @@ describe("privacy & security settings", () => {
     respond("lock_status", lockStatus({ locked: false, enabled: false, hasPin: false }));
     respond("lock_set_pin", lockStatus({ locked: false, enabled: false, hasPin: true }));
     const patch = vi.fn(async () => true);
-    render(<LockPage settings={makeSettings({ appLock: true })} patch={patch} run={run} />);
+    render(<LockPage settings={makeSettings({ appLock: true })} patch={patch} run={run} platform="windows" />);
     expect(await screen.findByText(/Set a PIN first/)).toBeInTheDocument();
     expect(document.getElementById("setting-lock.pin")).toHaveTextContent("PINNot set");
     fireEvent.click(screen.getByRole("button", { name: /^PIN/ }));
@@ -157,6 +157,41 @@ describe("privacy & security settings", () => {
     respond("lock_now", lockStatus());
     fireEvent.click(screen.getByRole("button", { name: "Lock now" }));
     await waitFor(() => expect(callsOf("lock_now")).toHaveLength(1));
+  });
+
+  it("the lines name each system unlock by its own name, so new words on its button can't change a sentence", async () => {
+    const labels = SYSTEM_LABEL as Record<string, string>;
+    const kept = { ...labels };
+    labels.touch_id = "Unlock with Touch ID";
+    labels.windows_hello = "Sign in with Windows Hello";
+    try {
+      expect([systemUnlockName("touch_id", "macos"), systemUnlockName(null, "macos"), systemUnlockName(null, "windows"), systemUnlockName(null, "other")])
+        .toEqual(["Touch ID", "Touch ID", "Windows Hello", null]);
+      respond("lock_status", lockStatus({ locked: false, enabled: true, hasPin: false, osMethod: "touch_id" }));
+      render(<LockPage settings={makeSettings({ appLock: true })} patch={vi.fn(async () => true)} run={run} platform="macos" />);
+      expect(await screen.findByText("Touch ID or your PIN unlocks it. Recording keeps running while it's locked.")).toBeInTheDocument();
+      expect(screen.getByText("Set a PIN first. It unlocks the app whenever Touch ID isn't available.")).toBeInTheDocument();
+    } finally {
+      Object.assign(labels, kept);
+    }
+  });
+
+  it("the PIN line names this computer's own unlock only: Touch ID on a Mac, Windows Hello on Windows", async () => {
+    const patch = vi.fn(async () => true);
+    for (const [platform, mine, other] of [["macos", "Touch ID", "Windows Hello"], ["windows", "Windows Hello", "Touch ID"]] as const) {
+      for (const osMethod of [null, platform === "macos" ? "touch_id" : "windows_hello"] as const) {
+        respond("lock_status", lockStatus({ locked: false, enabled: false, hasPin: false, osMethod }));
+        render(<LockPage settings={makeSettings({ appLock: true })} patch={patch} run={run} platform={platform} />);
+        expect(await screen.findByText(`Set a PIN first. It unlocks the app whenever ${mine} isn't available.`)).toBeInTheDocument();
+        expect(document.body).not.toHaveTextContent(other);
+        cleanup();
+      }
+    }
+    // A system with no unlock of its own: the PIN is the way in, and no system is named.
+    respond("lock_status", lockStatus({ locked: false, enabled: false, hasPin: false }));
+    render(<LockPage settings={makeSettings({ appLock: true })} patch={patch} run={run} platform="other" />);
+    expect(await screen.findByText("Set a PIN first. It unlocks the app.")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Touch ID|Windows Hello/);
   });
 
   it("lists devices, signs another one out after asking, and shows recent activity", async () => {

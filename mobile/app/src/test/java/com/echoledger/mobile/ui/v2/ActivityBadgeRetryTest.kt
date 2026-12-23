@@ -292,7 +292,7 @@ class ActivityBadgeRetryTest : ScreenTest() {
             outcome = RetryAllOutcome(requestedAt = null, here = 1, offline = true)
         )
         await("1 recording didn't finish uploading")
-        compose.onNode(hasText("Retry") and hasClickAction()).performClick()
+        compose.onNode(hasText("Try again") and hasClickAction()).performClick()
         said("Trying again on this phone. You're offline, so your other devices weren't asked.")
     }
 

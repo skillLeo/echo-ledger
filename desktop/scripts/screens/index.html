@@ -5,7 +5,8 @@
     <title>EchoLedger screens</title>
     <style>
       /* The floating windows on one canvas, over a neutral backdrop like a desktop. */
-      .screens-canvas { height: 100%; display: grid; place-content: center; gap: 28px; padding: 40px; background: var(--bg); }
+      /* "safe": windows taller than the page start at its top (scrolled to), never above it where nothing can reach them. */
+      .screens-canvas { height: 100%; display: grid; place-content: safe center; gap: 28px; padding: 40px; background: var(--bg); }
       .screens-window { position: relative; }
     </style>
   </head>

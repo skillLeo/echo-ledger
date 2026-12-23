@@ -38,6 +38,19 @@ function rgba(value) {
   throw new Error(`unsupported colour ${value}`);
 }
 
+/**
+ * A value that names another property of the same set (`var(--text)`, `var(--x, #fff)`) as that property's value, so a
+ * colour defined as another one compares by what it draws. Up to 5 steps; an unknown name keeps its fallback.
+ */
+function resolve(set, value) {
+  for (let step = 0; step < 5 && typeof value === "string"; step += 1) {
+    const ref = value.match(/^var\(--([\w-]+)(?:,\s*([^)]+))?\)$/);
+    if (!ref) break;
+    value = set[ref[1]] ?? ref[2]?.trim();
+  }
+  return value;
+}
+
 const kebab = (name) => name.replace(/([a-z])([A-Z0-9])/g, "$1-$2").toLowerCase();
 
 function kotlinColours(name) {
@@ -49,10 +62,11 @@ function kotlinColours(name) {
 
 function assertSame(theme, a, b, labels) {
   for (const name of COLOURS) {
-    assert.ok(a[name] && b[name], `${theme}: --${name} missing in ${!a[name] ? labels[0] : labels[1]}`);
-    const [x, y] = [rgba(a[name]), rgba(b[name])];
-    assert.deepEqual(x.slice(0, 3), y.slice(0, 3), `${theme}: --${name} differs (${labels[0]} ${a[name]}, ${labels[1]} ${b[name]})`);
-    assert.ok(Math.abs(x[3] - y[3]) <= 0.01, `${theme}: --${name} alpha differs (${a[name]} / ${b[name]})`);
+    const [p, q] = [resolve(a, a[name]), resolve(b, b[name])];
+    assert.ok(p && q, `${theme}: --${name} missing in ${!p ? labels[0] : labels[1]}`);
+    const [x, y] = [rgba(p), rgba(q)];
+    assert.deepEqual(x.slice(0, 3), y.slice(0, 3), `${theme}: --${name} differs (${labels[0]} ${a[name]}${a[name] === p ? "" : ` = ${p}`}, ${labels[1]} ${b[name]}${b[name] === q ? "" : ` = ${q}`})`);
+    assert.ok(Math.abs(x[3] - y[3]) <= 0.01, `${theme}: --${name} alpha differs (${p} / ${q})`);
   }
 }
 
@@ -64,6 +78,16 @@ const themes = {
     phone: kotlinColours("LightColors"),
   },
 };
+
+test("a colour named by another property of the same set compares by the colour it draws", () => {
+  const set = { text: "#edeef0", me: "var(--text)", deep: "var(--me)", gone: "var(--nope, #3fb8af)", loop: "var(--loop)" };
+  assert.equal(resolve(set, set.me), "#edeef0");
+  assert.equal(resolve(set, set.deep), "#edeef0");
+  assert.equal(resolve(set, set.gone), "#3fb8af");
+  assert.equal(resolve(set, "#111113"), "#111113");
+  assert.equal(resolve(set, set.loop), "var(--loop)");
+  assert.deepEqual(rgba(resolve(themes.dark.desktop, themes.dark.desktop.me)).slice(0, 3), rgba(resolve(themes.dark.desktop, themes.dark.desktop.text)).slice(0, 3));
+});
 
 for (const [theme, apps] of Object.entries(themes)) {
   test(`${theme} colours: desktop and web match`, () => assertSame(theme, apps.desktop, apps.web, ["desktop", "web"]));

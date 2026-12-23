@@ -28,7 +28,6 @@ use App\Services\Assist\AssistBudgetAlerts;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\UnusualUsage;
 use App\Services\Library\ReadyNotices;
-use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\PlanLimits;
@@ -42,6 +41,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -128,8 +128,7 @@ final class ActivityFeed
         Screen::created(fn (Screen $s) => $feed()->planLimitChanged($s->workspace_id, self::LIMIT_STORAGE));
         Device::created(fn (Device $d) => $feed()->post($d->user, 'device_paired', self::line(':name signed in', ['name' => $d->readableName()]), self::line('It can now record, sync and see the library.'), null, $d->sourceDevice() === SourceDevice::Desktop ? 'heroicon-o-computer-desktop' : 'heroicon-o-device-phone-mobile'));
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => $feed()->budgetChanged($e));
-        // Since v1.6 (P2.6): the server's monthly budget alert for staff.
-        UsageLedgerEntry::created(fn () => app(CostAlerts::class)->check());
+        // The server's monthly budget alert for staff (since v1.6, P2.6) runs hourly since launch (usage:spend-alerts).
         // Since PR-C02: a person's Call Assistant spend past 80% of their month's budget, for staff.
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => app(AssistBudgetAlerts::class)->check($e));
         // Since v1.8 (P0 0.2): an app found a call it did not record. A repeated event is no new row, so no new item.
@@ -803,6 +802,26 @@ final class ActivityFeed
             'title' => is_array($lines) && $valid($lines['title'] ?? null) ? self::text($lines['title']) : $payload['title'],
             'body' => is_array($lines) && $valid($lines['body'] ?? null) ? self::text($lines['body']) : $payload['body'],
         ];
+    }
+
+    /**
+     * Which of localized()'s words are not said in [$locale]: words kept as they were written (a recording's title as
+     * typed, or a notification made before W-218 in English), or a line [$locale] has no words for. The page lets them
+     * take their own direction, so in Urdu an English full stop stays at the end of its sentence and an Urdu title still
+     * reads right to left.
+     *
+     * @return array{title: bool, body: bool}
+     */
+    public static function notSaidIn(DatabaseNotification $n, string $locale): array
+    {
+        $lines = $n->data['viewData']['lines'] ?? null;
+        $asWritten = function (string $field) use ($lines, $locale): bool {
+            $line = is_array($lines) ? ($lines[$field] ?? null) : null;
+
+            return ! is_array($line) || ! is_string($line['key'] ?? null) || ! Lang::has($line['key'], $locale, false);
+        };
+
+        return ['title' => $asWritten('title'), 'body' => $asWritten('body')];
     }
 
     /** @return array<string, mixed> */

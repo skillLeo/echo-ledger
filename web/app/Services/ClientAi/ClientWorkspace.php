@@ -27,6 +27,7 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
+use App\Services\Usage\AiPause;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\SttManager;
 use Illuminate\Database\Eloquent\Builder;
@@ -125,6 +126,10 @@ final class ClientWorkspace
     {
         if (! $this->configured()) {
             throw new ApiError(409, 'ai_unavailable', self::NOT_SET_UP);
+        }
+        // Since launch (2.3): nothing new while the month's AI spend is at its stop (AiPause).
+        if (AiPause::on()) {
+            throw new ApiError(403, 'ai_budget_reached', __(AiPause::AI));
         }
         $budget = $this->budget($workspaceId);
         if ($budget['spent_usd'] >= $budget['budget_usd']) {
