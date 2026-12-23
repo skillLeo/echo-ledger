@@ -204,6 +204,41 @@ describe("Windows' own title row (UX-20, v21_win_titlebar)", () => {
     expect(winTitlebarOn(), "nothing after it stopped").toBe(true);
   });
 
+  it("steps aside in full screen (F11) and comes back after, the newest answer counting", async () => {
+    let follow: (on: boolean) => void = () => undefined;
+    let full = false;
+    const stop = watchWinTitlebar(async () => true, async (f) => { follow = f; return () => undefined; }, root, window, async () => full);
+    await flush();
+    expect(winTitlebarOn()).toBe(true);
+    full = true;
+    window.dispatchEvent(new Event("resize"));
+    await flush();
+    expect(winTitlebarOn(), "full screen").toBe(false);
+    // The flag turned on again while in full screen: still none until it ends.
+    follow(true);
+    expect(winTitlebarOn()).toBe(false);
+    full = false;
+    window.dispatchEvent(new Event("resize"));
+    await flush();
+    expect(winTitlebarOn(), "back from full screen").toBe(true);
+    // An early answer that lands late is dropped.
+    const answers: ((on: boolean) => void)[] = [];
+    const slow = watchWinTitlebar(async () => true, async () => () => undefined, root, window, () => new Promise((r) => { answers.push(r); }));
+    stop();
+    await flush();
+    window.dispatchEvent(new Event("resize"));
+    answers[1](false);
+    answers[0](true);
+    await flush();
+    expect(winTitlebarOn()).toBe(true);
+    slow();
+    // Without the flag full screen changes nothing.
+    const off = watchWinTitlebar(async () => false, async () => () => undefined, root, window, async () => false);
+    await flush();
+    expect(winTitlebarOn()).toBe(false);
+    off();
+  });
+
   it("tells the parts that draw it once per change, and the hook follows", () => {
     const told = vi.fn();
     window.addEventListener(WIN_TITLEBAR_EVENT, told);
@@ -221,7 +256,7 @@ describe("Windows' own title row (UX-20, v21_win_titlebar)", () => {
 
   it("main.tsx asks the core on Windows only, in the main window", () => {
     const main = read("..", "main.tsx");
-    expect(main).toContain('if (label === "main" && a.platform === "windows") watchWinTitlebar(api.windowTitlebar, (follow) => listenTo<boolean>("window:titlebar", follow));');
+    expect(main).toContain('if (label === "main" && a.platform === "windows") watchWinTitlebar(api.windowTitlebar, (follow) => listenTo<boolean>("window:titlebar", follow), undefined, undefined, isFullscreen);');
     const rust = read("..", "..", "src-tauri", "src", "wintitle.rs");
     expect(rust).toContain('pub const EVENT: &str = "window:titlebar";');
   });

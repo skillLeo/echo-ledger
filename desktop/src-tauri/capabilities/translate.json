@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "translate",
+  "description": "Live Translate window: its own commands only",
+  "windows": ["translate"],
+  "platforms": ["windows", "macOS"],
+  "permissions": [
+    "window-translate"
+  ]
+}

@@ -9,7 +9,7 @@ use std::thread;
 
 use desktop_lib::stt::one_stream::{
     BACKOFF, CAPACITY_WAITS, CONNECTING, FALLBACK_AFTER, FALLBACK_WITHIN, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
-    Phase, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
+    Phase, RECONNECTS_PER_WINDOW, RECONNECT_WINDOW, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
 };
 use desktop_lib::stt::practice_mic::PracticeRelay;
 use desktop_lib::stt::shared::{Carrier, PRACTICE_PARK_MAX, PRACTICE_URDU_LANGUAGE, PracticeHold, PracticeMic, Resume, SharedStream};
@@ -207,16 +207,22 @@ fn a_channel_always_let_in_beside_one_always_dropped_before_it_starts_ends_in_ca
     assert_eq!(shown, [Shown::Reconnecting, Shown::Reconnecting, Shown::Unavailable, Shown::Unavailable, Shown::Unavailable]);
     assert_eq!(UNAVAILABLE_AFTER, 3);
     assert_eq!(plan.phase(), Phase::GaveUp);
-    // A set that starts whole before each drop: each start clears the failures, as before.
+    // A set that starts whole before each drop: each start clears the failures, as before (reconnecting, never
+    // unavailable); a fourth reconnect within RECONNECT_WINDOW waits for the window (5, 5, 5 s, then held back).
     let mut whole = StreamPlan::default();
     whole.want(Feature::Captions, t0);
     let mut at = t0;
-    for _ in 0..UNAVAILABLE_AFTER + 2 {
+    for i in 0..UNAVAILABLE_AFTER as usize + 2 {
         whole.started(at + secs(1));
         whole.ended(Ended::Dropped, at + secs(2));
         assert_eq!(whole.shown(Feature::Captions), Shown::Reconnecting);
         let until = whole.due().expect("a wait");
-        assert_eq!(until.saturating_duration_since(at + secs(2)), BACKOFF[0]);
+        let wait = until.saturating_duration_since(at + secs(2));
+        if i < RECONNECTS_PER_WINDOW {
+            assert_eq!(wait, BACKOFF[0]);
+        } else if i == RECONNECTS_PER_WINDOW {
+            assert!(wait > secs(250), "{wait:?}");
+        }
         at = until;
         assert_eq!(whole.tick(at), vec![Step::Open]);
     }
@@ -450,6 +456,89 @@ fn a_queued_start_says_starting_and_waits_without_counting_as_a_failure() {
     }
     plan.started(now);
     assert_eq!(plan.shown(Feature::Captions), Shown::Live);
+}
+
+/// Opens of a stream that each start, then drop `live` later, from `from` to `until`, a second at a time: when each
+/// opened.
+fn flapping(plan: &mut StreamPlan, from: Instant, until: Instant, live: Duration, end: fn(&mut StreamPlan, Instant)) -> Vec<Instant> {
+    let mut opens: Vec<Instant> = Vec::new();
+    let mut started: Option<Instant> = None;
+    let mut now = from;
+    while now < until {
+        now += secs(1);
+        if opens.last() == Some(&(now - secs(1))) {
+            plan.started(now);
+            started = Some(now);
+        }
+        if started.is_some_and(|at| now - at >= live) {
+            end(plan, now);
+            started = None;
+        }
+        if plan.tick(now).contains(&Step::Open) {
+            opens.push(now);
+        }
+        if started.is_none() && opens.last() != Some(&now) {
+            let shown = plan.shown(Feature::Captions);
+            assert!(matches!(shown, Shown::Reconnecting | Shown::Connecting), "{shown:?} at {:?}", now - from);
+        }
+    }
+    opens
+}
+
+fn at_most_per_window(opens: &[Instant]) {
+    for (i, at) in opens.iter().enumerate() {
+        let within = opens[i..].iter().take_while(|later| later.duration_since(*at) < RECONNECT_WINDOW).count();
+        assert!(within <= RECONNECTS_PER_WINDOW, "{within} reconnects within {RECONNECT_WINDOW:?} from open {i} of {}", opens.len());
+    }
+}
+
+#[test]
+fn a_link_that_drops_right_after_each_start_reconnects_at_most_three_times_in_five_minutes() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0 + secs(1));
+    // Every session the provider starts drops two seconds later, for fifteen minutes: each start clears the failures,
+    // so the back-off alone would reopen one every few seconds.
+    plan.ended(Ended::Dropped, t0 + secs(3));
+    let opens = flapping(&mut plan, t0 + secs(3), t0 + secs(903), secs(2), |plan, now| {
+        plan.ended(Ended::Dropped, now);
+    });
+    at_most_per_window(&opens);
+    assert_eq!(opens.len(), 9, "it keeps reconnecting, three every five minutes: {}", opens.len());
+    assert_eq!(opens[0], t0 + secs(3) + BACKOFF[0], "the first reconnects wait only the back-off");
+    assert_ne!(plan.phase(), Phase::GaveUp);
+}
+
+#[test]
+fn sleep_or_network_changes_over_and_over_reconnect_at_most_three_times_in_five_minutes() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0 + secs(1));
+    plan.interrupt(t0 + secs(2));
+    let opens = flapping(&mut plan, t0 + secs(2), t0 + secs(602), secs(3), |plan, now| {
+        plan.interrupt(now);
+    });
+    at_most_per_window(&opens);
+    assert_eq!(opens.len(), 6, "{}", opens.len());
+    assert_eq!(opens[0], t0 + secs(3), "the first reconnect is at once");
+}
+
+#[test]
+fn a_long_call_whose_session_reaches_the_providers_time_limit_reconnects_each_time() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0 + secs(1));
+    // Ten-minute sessions for an hour: one reconnect every ten minutes, never held back.
+    plan.ended(Ended::Dropped, t0 + secs(601));
+    let opens = flapping(&mut plan, t0 + secs(601), t0 + secs(3_600), secs(600), |plan, now| {
+        plan.ended(Ended::Dropped, now);
+    });
+    assert_eq!(opens.len(), 5);
+    let gaps: Vec<u64> = opens.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect();
+    assert!(gaps.iter().all(|gap| *gap == 600 + 1 + BACKOFF[0].as_secs()), "{gaps:?}");
 }
 
 #[test]

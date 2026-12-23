@@ -61,6 +61,8 @@
 .el-hub-choice__top .el-badge { margin-inline-start: auto; }
 .el-hub-choice__top .el-badge + .el-hub-choice__check { margin-inline-start: 0; }
 .el-hub-choice__name, .el-hub-choice__line { margin: 0; }
+/* A type card's line breaks evenly, so no word stands alone on its last line (the Urdu lines especially). */
+.el-hub-choice__line { text-wrap: pretty; }
 
 .el-hub-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4); margin: 0 0 var(--el-space-20); }
 

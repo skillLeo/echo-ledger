@@ -101,6 +101,14 @@ pub const FALLBACK_WITHIN: Duration = Duration::from_secs(120);
 /// From this many failures in a row on, the window says captions aren't available (a last try may still follow).
 pub const UNAVAILABLE_AFTER: u32 = 3;
 
+/// Reconnects of a stream that was live (a drop, the provider's time limit, sleep, a network change): at most this many
+/// in any [`RECONNECT_WINDOW`]; one more waits, still reconnecting, until the window allows it. A link that drops right
+/// after each start would otherwise open a new provider session every few seconds, each start clearing the back-off.
+/// Tries that fail before their session starts keep the growing [`BACKOFF`] and then stop; the provider's busy refusals
+/// keep their own waits (CA-A9: no session runs).
+pub const RECONNECTS_PER_WINDOW: usize = 3;
+pub const RECONNECT_WINDOW: Duration = Duration::from_secs(300);
+
 /// Starts the person asks for: at most this many in any [`START_WINDOW`] (each start opens one socket per channel, and
 /// a free AssemblyAI account opens 5 a minute).
 pub const STARTS_PER_WINDOW: usize = 2;
@@ -171,11 +179,14 @@ pub struct StreamPlan {
     /// Since when practice has been held back (its card muted or paused, the question read aloud): its session sends
     /// only KeepAlive meanwhile, and ends once the hold passes [`LINGER`] ([`StreamPlan::hold_practice`]).
     held_since: Option<Instant>,
+    /// When the stream reconnected within the last [`RECONNECT_WINDOW`], and whether the next open is a reconnect.
+    reconnects: VecDeque<Instant>,
+    reconnect_next: bool,
 }
 
 impl Default for StreamPlan {
     fn default() -> Self {
-        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None, held_since: None }
+        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0, went_live: false, capacity: None, busy: 0, last_open: None, refused_start: None, held_since: None, reconnects: VecDeque::new(), reconnect_next: false }
     }
 }
 
@@ -356,6 +367,9 @@ impl StreamPlan {
                 self.busy = 0;
                 self.failures += 1;
                 self.phase = match BACKOFF.get(self.failures as usize - 1) {
+                    // A session that had started (it cleared the failures): the back-off starts again from its
+                    // shortest wait, so only the window keeps its reconnects apart.
+                    Some(wait) if self.went_live && self.failures == 1 => Phase::Waiting { until: self.reconnect_at(now + *wait) },
                     Some(wait) => Phase::Waiting { until: now + *wait },
                     None => Phase::GaveUp,
                 };
@@ -480,7 +494,8 @@ impl StreamPlan {
             self.phase = Phase::Idle;
             self.forget();
         } else {
-            self.phase = Phase::Waiting { until: now };
+            let until = if self.went_live { self.reconnect_at(now) } else { now };
+            self.phase = Phase::Waiting { until };
         }
         vec![Step::Terminate]
     }
@@ -500,8 +515,24 @@ impl StreamPlan {
         matches!(self.phase, Phase::Opening { .. } | Phase::Open | Phase::Waiting { .. })
     }
 
-    /// Nothing carried over to the next start: failures, whether it went live, the provider's busy refusals.
+    /// When a stream that was live reopens, from `at` on: within [`RECONNECTS_PER_WINDOW`] a [`RECONNECT_WINDOW`] of the
+    /// reconnects it made. Its open counts as one ([`StreamPlan::open`]).
+    fn reconnect_at(&mut self, at: Instant) -> Instant {
+        while self.reconnects.front().is_some_and(|then| at.saturating_duration_since(*then) >= RECONNECT_WINDOW) {
+            self.reconnects.pop_front();
+        }
+        self.reconnect_next = true;
+        match self.reconnects.len().checked_sub(RECONNECTS_PER_WINDOW) {
+            Some(oldest) => at.max(self.reconnects[oldest] + RECONNECT_WINDOW),
+            None => at,
+        }
+    }
+
+    /// Nothing carried over to the next start: failures, whether it went live, the provider's busy refusals, its
+    /// reconnects.
     fn forget(&mut self) {
+        self.reconnects.clear();
+        self.reconnect_next = false;
         self.failures = 0;
         self.went_live = false;
         self.capacity = None;
@@ -539,6 +570,9 @@ impl StreamPlan {
     }
 
     fn open(&mut self, now: Instant) -> Vec<Step> {
+        if std::mem::take(&mut self.reconnect_next) {
+            self.reconnects.push_back(now);
+        }
         self.starts.push_back(now);
         self.last_open = Some(now);
         self.opened_total += 1;

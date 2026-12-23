@@ -725,6 +725,7 @@ class ViewCaptureSession extends ViewRecord
                         $this->retryAction(),
                         // RTX-01: the apps' Improve (More › Re-transcribe…), through the same TranscriptImprover as their API.
                         $this->improveAction(),
+                        $this->versionsAction(),
                         $this->secondEngineAction(),
                         $this->compareAction(),
                         $this->compareEnginesAction(),

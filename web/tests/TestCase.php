@@ -7,6 +7,7 @@ use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationManager;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -15,6 +16,12 @@ use Symfony\Component\HttpFoundation\Response;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * Whether Password::defaults()' leaked-password check asks Have I Been Pwned (faked with Http::fake()) in this test.
+     * Off: every password passes it, and no test reaches the real service.
+     */
+    protected bool $checksLeakedPasswords = false;
+
     /**
      * Whether signing someone in (actingAs) also counts as their "Confirm it's you" in this browser (WebProof), for tests
      * of what an admin window does once the proof is given; asking for it has its own tests (AdminProofTest).
@@ -34,6 +41,14 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->app->extend(UncompromisedVerifier::class, fn (UncompromisedVerifier $verifier): UncompromisedVerifier => $this->checksLeakedPasswords ? $verifier : new class implements UncompromisedVerifier
+        {
+            public function verify($data): bool
+            {
+                return true;
+            }
+        });
 
         // Console pages link the Vite-built theme (C3); tests never need the built assets.
         $this->withoutVite();

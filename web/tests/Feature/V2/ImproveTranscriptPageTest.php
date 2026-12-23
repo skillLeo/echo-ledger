@@ -267,7 +267,7 @@ it('offers nothing in a read-only console, or for a recording without its audio'
 
     $this->call->recordings()->update(['upload_status' => 'failed']);
     expect(improvePage($this))->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\'');
-    improvePageComponent($this)->assertActionHidden('improve');
+    improvePageComponent($this)->assertActionHidden('improve')->assertActionHidden('versions');
 });
 
 it('puts Re-transcribe… in the new page\'s More, and keeps the classic page\'s banner and Re-transcribe as…', function () {
@@ -275,7 +275,7 @@ it('puts Re-transcribe… in the new page\'s More, and keeps the classic page\'s
 
     $classic = improvePage($this, v2: false);
     expect($classic)->toContain('Backup engine — Re-transcribe?')->toContain('mountAction(\'retranscribe_as\'')
-        ->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\'');
+        ->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\'')->not->toContain('mountAction(\'versions\'');
 });
 
 it('says the line in Urdu', function () {
@@ -294,4 +294,72 @@ it('opens Improve\'s sheet from the new page\'s language chip, as the apps\' chi
     improvePageComponent($this)->callAction('improve', data: ['language' => '', 'speakers' => 'auto']);
     expect(improvePage($this))->not->toContain($chip)->not->toContain('mountAction(\'improve\', {}');
     improvePageComponent($this)->assertActionHidden('improve');
+});
+
+it('lists the versions once an Improve replaced the transcript, and Use this version makes the earlier one the transcript again', function () {
+    $quick = $this->call->finalTranscript->id;
+    improvePageComponent($this)->assertActionHidden('versions');
+
+    improvePageComponent($this)->callAction('improve', data: ['language' => '', 'speakers' => 'auto']);
+    $job = RetranscribeJob::query()->where('capture_session_id', $this->call->id)->sole();
+    improvePageFinish($job);
+    expect($this->call->fresh()->finalTranscript->id)->toBe($job->transcript_id);
+
+    expect(improvePage($this))->toContain('mountAction(\'versions\', {}')->toContain('Versions');
+
+    improvePageComponent($this)
+        ->mountAction('versions')
+        ->assertMountedActionModalSee(['Versions', 'Current', 'Use this version', 'Kept until'])
+        ->assertMountedActionModalSeeHtml('data-use-version="'.$quick.'"')
+        // The current one has no button.
+        ->assertMountedActionModalDontSeeHtml('data-use-version="'.$job->transcript_id.'"')
+        ->call('useTranscriptVersion', $quick)
+        ->assertSet('versionProblem', null)
+        ->assertActionNotMounted('versions')
+        ->assertDispatched('el-transcript-updated');
+
+    expect($this->call->fresh()->finalTranscript->id)->toBe($quick)
+        // The better one is now the earlier version: it can be used again.
+        ->and(collect(app(TranscriptImprover::class)->versions($this->call->fresh()))->firstWhere('transcript_id', $job->transcript_id)['current'])->toBeFalse();
+});
+
+it('says why a version could not be used, and leaves the transcript as it is', function () {
+    improvePageComponent($this)->callAction('improve', data: ['language' => '', 'speakers' => 'auto']);
+    $first = RetranscribeJob::query()->where('capture_session_id', $this->call->id)->sole();
+    improvePageFinish($first);
+    $quick = $first->previous_transcript_id;
+    $current = $this->call->fresh()->finalTranscript->id;
+
+    // Its days ran out while the dialog was open: it says so, and that none is left, until it is closed.
+    $page = improvePageComponent($this)->mountAction('versions');
+    $earlier = Transcript::query()->findOrFail($quick);
+    $earlier->forceFill(['meta' => [...($earlier->meta ?? []), 'kept_until' => now()->subMinute()->toAtomString()]])->save();
+    $page->call('useTranscriptVersion', $quick)
+        ->assertSet('versionProblem', 'gone')->assertActionMounted('versions')
+        ->assertMountedActionModalSee(['Couldn\'t switch to this version.', 'That version is no longer kept.', 'There are no earlier versions.']);
+    $page->call('unmountAction')->assertActionHidden('versions');
+    $earlier->forceFill(['meta' => [...$earlier->meta, 'kept_until' => now()->addDay()->toAtomString()]])->save();
+
+    // While another Improve runs: Re-transcribe… waits (the line has Cancel), and a switch says why.
+    RateLimiter::clear('improve:'.$this->owner->id);
+    improvePageComponent($this)->callAction('improve', data: ['language' => '', 'speakers' => 'auto']);
+    improvePageComponent($this)->assertActionHidden('improve')->assertActionVisible('versions')
+        ->mountAction('versions')->call('useTranscriptVersion', $quick)
+        ->assertSet('versionProblem', 'busy')
+        ->assertMountedActionModalSee('Another change to this recording is still being made. Try again in a moment.');
+
+    expect($this->call->fresh()->finalTranscript->id)->toBe($current);
+});
+
+it('puts Versions in Urdu', function () {
+    improvePageComponent($this)->callAction('improve', data: ['language' => '', 'speakers' => 'auto']);
+    improvePageFinish(RetranscribeJob::query()->where('capture_session_id', $this->call->id)->sole());
+
+    expect(improvePage($this, language: 'ur'))->toContain('mountAction(\'versions\', {}')->toContain(__('Versions', [], 'ur'))
+        ->and(__('Versions', [], 'ur'))->not->toBe('Versions');
+
+    // The dialog too, the language's name included.
+    improvePageComponent($this)->mountAction('versions')
+        ->assertMountedActionModalSee([__('English', [], 'ur'), __('Current', [], 'ur'), __('Use this version', [], 'ur')])
+        ->assertMountedActionModalDontSee('English');
 });

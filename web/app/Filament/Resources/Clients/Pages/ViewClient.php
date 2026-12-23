@@ -20,6 +20,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\ProjectMembers;
 use App\Filament\Support\RecordingRow;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -136,7 +137,7 @@ class ViewClient extends ViewRecord
     public function mount(int|string $record): void
     {
         parent::mount($record);
-        if (! array_key_exists($this->tab, self::TABS)) {
+        if (! array_key_exists($this->tab, $this->tabs())) {
             $this->tab = 'overview';
         }
     }
@@ -197,9 +198,19 @@ class ViewClient extends ViewRecord
 
     public function setTab(string $tab): void
     {
-        if (array_key_exists($tab, self::TABS)) {
+        if (array_key_exists($tab, $this->tabs())) {
             $this->tab = $tab;
         }
+    }
+
+    /**
+     * The tabs: the new look adds Members (UX-09, the apps' MembersTab) to the person's own project.
+     *
+     * @return array<string, string>
+     */
+    private function tabs(): array
+    {
+        return self::TABS + (ConsoleV2::library() && $this->client()->user_id === auth()->id() ? ['members' => 'Members'] : []);
     }
 
     // ---- Overview ----------------------------------------------------------------------------------------------
@@ -475,7 +486,7 @@ class ViewClient extends ViewRecord
         $data = [
             'client' => $client,
             'tab' => $this->tab,
-            'tabs' => self::TABS,
+            'tabs' => $this->tabs(),
             // Since v1.6 (P4.4): the tabs with their counts, as in the desktop app.
             'tabCounts' => [
                 'recordings' => $client->captureSessions()->count(),
@@ -504,6 +515,7 @@ class ViewClient extends ViewRecord
             'rules' => ['rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
             'files' => ['files' => ClientFile::query()->where('client_id', $client->id)->latest()->get()],
+            'members' => ['members' => ProjectMembers::of($client, self::person())],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
             // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.
             'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,
