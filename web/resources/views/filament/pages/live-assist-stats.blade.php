@@ -20,9 +20,9 @@
             ['Errors', $pct($stats['error_share']), 'of the suggestions'],
         ] as [$label, $value, $hint])
             <x-filament::section compact>
-                <div style="font-size:.8rem;opacity:.7">{{ $label }}</div>
+                <div style="font-size:.8rem;color:var(--text-muted)">{{ $label }}</div>
                 <div style="font-size:1.5rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
-                <div style="font-size:.75rem;opacity:.7">{{ $hint }}</div>
+                <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
             </x-filament::section>
         @endforeach
     </div>
@@ -40,7 +40,7 @@
     @endphp
     <x-filament::section :heading="__('Speed and cost by route')" :description="__('First word p50 / p90: from the end of their question to the first word (the relay), and to the first word on screen (the apps).')" data-assist-routes>
         @if ($stats['routes'] === [])
-            <p style="margin:0;opacity:.7">{{ __('No Call Assistant in this period.') }}</p>
+            <p style="margin:0;color:var(--text-muted)">{{ __('No Call Assistant in this period.') }}</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('Speed and cost by route') }}"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">{{ __('Route') }}</th>
@@ -56,7 +56,7 @@
                 </tbody>
             </table></div>
             @if ($stats['timed_cut'] !== null)
-                <p style="margin:.75rem 0 0;font-size:.8rem;opacity:.7" data-assist-timed-cut>{{ __('Timed from the newest :count calls only: :day may be incomplete and earlier days are left out.', ['count' => number_format(\App\Services\Assist\AssistStats::MAX_TIMED_ROWS), 'day' => \Illuminate\Support\Carbon::parse($stats['timed_cut'])->format('j M')]) }}</p>
+                <p style="margin:.75rem 0 0;font-size:.8rem;color:var(--text-muted)" data-assist-timed-cut>{{ __('Timed from the newest :count calls only: :day may be incomplete and earlier days are left out.', ['count' => number_format(\App\Services\Assist\AssistStats::MAX_TIMED_ROWS), 'day' => \Illuminate\Support\Carbon::parse($stats['timed_cut'])->format('j M')]) }}</p>
             @endif
         @endif
     </x-filament::section>
@@ -81,7 +81,7 @@
     <x-filament::section :heading="__('Cost by route and plan')" :description="__('What each route cost on each plan, and what each budget paid.')" data-assist-route-plans>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem;margin-bottom:1rem">
             @foreach (\App\Services\Assist\AssistStats::BUDGETS as $key => $label)
-                <div><div style="font-size:.8rem;opacity:.7">{{ __($label) }}</div>
+                <div><div style="font-size:.8rem;color:var(--text-muted)">{{ __($label) }}</div>
                     <div style="font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $usd($stats['budgets'][$key]) }}</div></div>
             @endforeach
         </div>
@@ -132,7 +132,7 @@
             @foreach ([[__('Refusals'), $stats['refusals']], [__('Errors'), $stats['errors']]] as [$label, $list])
                 <h3 style="font-weight:600;margin:.75rem 0 .35rem;font-size:.85rem">{{ $label }}</h3>
                 @if ($list === [])
-                    <p style="margin:0;opacity:.7;font-size:.85rem">{{ __('None') }}</p>
+                    <p style="margin:0;color:var(--text-muted);font-size:.85rem">{{ __('None') }}</p>
                 @else
                     <ul style="margin:0;padding-inline-start:1.25rem;list-style:disc;font-size:.85rem">
                         @foreach ($list as $code => $count)<li><code>{{ $code }}</code>: {{ number_format($count) }}</li>@endforeach
@@ -144,7 +144,7 @@
 
     <x-filament::section heading="By plan" description="The sold plan the session started on, with the Call Assistant tier it gives." data-assist-plans>
         @if ($stats['plans'] === [])
-            <p style="margin:0;opacity:.7">No Call Assistant in this period.</p>
+            <p style="margin:0;color:var(--text-muted)">No Call Assistant in this period.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By plan"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Plan</th><th scope="col" style="padding:.5rem .75rem">Tier</th>
@@ -164,7 +164,7 @@
 
     <x-filament::section heading="By model" data-assist-models>
         @if ($stats['models'] === [])
-            <p style="margin:0;opacity:.7">No model calls in this period.</p>
+            <p style="margin:0;color:var(--text-muted)">No model calls in this period.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By model"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Model</th>
@@ -172,7 +172,7 @@
                     <th scope="col" style="{{ $head }}">Written</th><th scope="col" style="{{ $head }}">Output</th><th scope="col" style="{{ $head }}">Cache hits</th><th scope="col" style="{{ $head }}">Cost</th></tr></thead>
                 <tbody>
                 @foreach ($stats['models'] as $row)
-                    <tr><td style="{{ $cell }}">{{ $row['model'] }} <span style="opacity:.6">{{ $row['provider'] }}</span></td>
+                    <tr><td style="{{ $cell }}">{{ $row['model'] }} <span style="color:var(--text-muted)">{{ $row['provider'] }}</span></td>
                         <td style="{{ $num }}">{{ number_format($row['calls']) }}</td><td style="{{ $num }}">{{ $tokens($row['input_tokens']) }}</td>
                         <td style="{{ $num }}">{{ $tokens($row['cached_tokens']) }}</td><td style="{{ $num }}">{{ $tokens($row['written_tokens']) }}</td>
                         <td style="{{ $num }}">{{ $tokens($row['output_tokens']) }}</td><td style="{{ $num }}">{{ $pct($row['cache_hit_percent']) }}</td>
@@ -185,7 +185,7 @@
 
     <x-filament::section heading="Cost per hour by mode" description="A session's model calls count with its mode; Practice apart." data-assist-modes>
         @if ($stats['modes'] === [])
-            <p style="margin:0;opacity:.7">No sessions in this period.</p>
+            <p style="margin:0;color:var(--text-muted)">No sessions in this period.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Cost per hour by mode"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Mode</th><th scope="col" style="{{ $head }}">Sessions</th>

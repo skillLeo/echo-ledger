@@ -1,7 +1,7 @@
 @php
     $t = $report['totals'];
     $head = 'padding:.5rem .75rem;text-align:right';
-    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);';
+    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
     $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;';
     $percent = fn (?float $p): string => $p === null ? '—' : number_format($p, 1).'%';
 @endphp
@@ -28,9 +28,9 @@
             ['Budget this month', $budget['budget'] === null ? 'No alert' : '$'.number_format($budget['spent'], 2).' of $'.number_format($budget['budget'], 2), $budget['budget'] === null ? 'Set one with Budget alert' : number_format((float) $budget['percent'], 1).'% used; alerts at 80% and 100%'],
         ] as [$label, $value, $hint])
             <x-filament::section compact>
-                <div style="font-size:.8rem;opacity:.7">{{ $label }}</div>
+                <div style="font-size:.8rem;color:var(--text-muted)">{{ $label }}</div>
                 <div style="font-size:1.6rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
-                <div style="font-size:.75rem;opacity:.6">{{ $hint }}</div>
+                <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
             </x-filament::section>
         @endforeach
     </div>
@@ -38,7 +38,7 @@
     @php $most = max(0.1, ...array_map(fn (array $d): float => $d['minutes'], $daily ?: [['minutes' => 0.0]])); @endphp
     <x-filament::section heading="Minutes per day" description="{{ $from }} to {{ $to }}" data-usage-daily>
         @if ($daily === [])
-            <p style="opacity:.6">No days in this period.</p>
+            <p style="color:var(--text-muted)">No days in this period.</p>
         @else
             <div style="display:flex;align-items:flex-end;gap:2px;height:9rem;overflow-x:auto" role="list" tabindex="0" aria-label="Minutes per day">
                 @foreach ($daily as $day)
@@ -49,14 +49,14 @@
                     </div>
                 @endforeach
             </div>
-            <div style="display:flex;justify-content:space-between;font-size:.75rem;opacity:.6;margin-top:.25rem"><span>{{ $daily[0]['label'] }}</span><span>{{ $daily[count($daily) - 1]['label'] }}</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:.75rem;color:var(--text-muted);margin-top:.25rem"><span>{{ $daily[0]['label'] }}</span><span>{{ $daily[count($daily) - 1]['label'] }}</span></div>
         @endif
     </x-filament::section>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));gap:1rem">
         <x-filament::section heading="By plan" data-usage-plans>
             @if ($plans === [])
-                <p style="opacity:.6">No usage in this period.</p>
+                <p style="color:var(--text-muted)">No usage in this period.</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Workspaces</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Cost</th></tr></thead>
@@ -70,14 +70,14 @@
         </x-filament::section>
         <x-filament::section heading="Top customers" description="By cost in this period." data-usage-top>
             @if ($top === [])
-                <p style="opacity:.6">No usage in this period.</p>
+                <p style="color:var(--text-muted)">No usage in this period.</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <tbody>
                         @foreach ($top as $person)
                             @php $link = $customerUrl($person['id']); @endphp
                             <tr>
-                                <td style="{{ $cell }}">@if ($link)<a href="{{ $link }}" style="text-decoration:underline">{{ $person['name'] }}</a>@else{{ $person['name'] }}@endif<div style="font-size:.75rem;opacity:.6">{{ $person['email'] }}</div></td>
+                                <td style="{{ $cell }}">@if ($link)<a href="{{ $link }}" style="text-decoration:underline">{{ $person['name'] }}</a>@else{{ $person['name'] }}@endif<div style="font-size:.75rem;color:var(--text-muted)">{{ $person['email'] }}</div></td>
                                 <td style="{{ $num }}">{{ number_format($person['minutes'], 1) }} min</td>
                                 <td style="{{ $num }}">${{ number_format($person['cost_usd'], 2) }}</td>
                             </tr>
@@ -92,7 +92,7 @@
 
     <x-filament::section heading="By provider" description="Anthropic is Show as, project AI and screen descriptions together, with each use below it.">
         @if ($report['providers'] === [])
-            <p style="opacity:.6">No usage in this period.</p>
+            <p style="color:var(--text-muted)">No usage in this period.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By provider">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
@@ -107,7 +107,7 @@
                                 <td style="{{ $num }}">${{ number_format($provider['cost_usd'], 2) }}</td>
                             </tr>
                             @foreach ($provider['use_cases'] as $useCase)
-                                <tr style="opacity:.75">
+                                <tr style="color:var(--text-muted)">
                                     <td style="{{ $cell }}padding-left:1.75rem">{{ $useCase['label'] }}</td>
                                     <td style="{{ $num }}">{{ number_format($useCase['minutes'], 1) }}</td>
                                     <td style="{{ $num }}">{{ number_format($useCase['input_tokens']) }}</td>
@@ -124,7 +124,7 @@
 
     <x-filament::section heading="By workspace" description="The period's numbers, and how much of its plan each workspace has used this month.">
         @if ($report['workspaces'] === [])
-            <p style="opacity:.6">No usage in this period.</p>
+            <p style="color:var(--text-muted)">No usage in this period.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By workspace">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
@@ -151,7 +151,7 @@
     {{-- Since v1.8 P4.1: what screen moments really take, per meeting hour. --}}
     <x-filament::section heading="Screen moments" description="Recordings with screens that started in this period. Numbers only." data-usage-screens>
         @if ($screens['screens'] === 0)
-            <p style="font-size:.85rem;opacity:.7;margin:0">No screens in this period.</p>
+            <p style="font-size:.85rem;color:var(--text-muted);margin:0">No screens in this period.</p>
         @else
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:1rem">
                 @foreach ([
@@ -161,9 +161,9 @@
                     ['Storage per hour', $screens['mb_per_hour'] !== null ? number_format($screens['mb_per_hour'], 1).' MB' : '—', 'pictures and thumbnails'],
                 ] as [$label, $value, $hint])
                     <div>
-                        <div style="font-size:.8rem;opacity:.7">{{ $label }}</div>
+                        <div style="font-size:.8rem;color:var(--text-muted)">{{ $label }}</div>
                         <div style="font-size:1.25rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
-                        <div style="font-size:.75rem;opacity:.7">{{ $hint }}</div>
+                        <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
                     </div>
                 @endforeach
             </div>

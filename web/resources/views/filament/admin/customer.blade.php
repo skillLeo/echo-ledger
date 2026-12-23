@@ -1,18 +1,18 @@
 {{-- Admin panel → a customer (since v1.6, P2.2): metadata and usage only; recordings only while Support access is on. --}}
 @php
-    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);';
-    $head = 'padding:.5rem .75rem;text-align:left;opacity:.7;font-weight:500';
-    $kpi = 'display:flex;flex-direction:column;gap:.25rem;padding:1rem;border:1px solid var(--gray-200);border-radius:.75rem';
+    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
+    $head = 'padding:.5rem .75rem;text-align:left;color:var(--text-muted);font-weight:500';
+    $kpi = 'display:flex;flex-direction:column;gap:.25rem;padding:1rem;border:1px solid var(--border);border-radius:.75rem';
     $percent = $stats['plan_percent'];
 @endphp
 <div style="display:flex;flex-direction:column;gap:1.5rem">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem" data-customer-kpis>
-        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Minutes this month</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ number_format($stats['minutes'], 1) }}</span></div>
-        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Cost this month</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">${{ number_format($stats['cost_usd'], 2) }}</span></div>
-        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Of the plan's minutes</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $percent === null ? 'No limit' : rtrim(rtrim(number_format($percent, 1), '0'), '.').'%' }}</span></div>
-        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Storage</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ \App\Support\Formats::size($stats['storage_bytes']) }}</span></div>
-        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Devices signed in</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $stats['devices'] }}</span></div>
-        <div style="{{ $kpi }}"><span style="font-size:.8rem;opacity:.7">Recordings</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ number_format($stats['recordings']) }}</span></div>
+        <div style="{{ $kpi }}"><span style="font-size:.8rem;color:var(--text-muted)">Minutes this month</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ number_format($stats['minutes'], 1) }}</span></div>
+        <div style="{{ $kpi }}"><span style="font-size:.8rem;color:var(--text-muted)">Cost this month</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">${{ number_format($stats['cost_usd'], 2) }}</span></div>
+        <div style="{{ $kpi }}"><span style="font-size:.8rem;color:var(--text-muted)">Of the plan's minutes</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $percent === null ? 'No limit' : rtrim(rtrim(number_format($percent, 1), '0'), '.').'%' }}</span></div>
+        <div style="{{ $kpi }}"><span style="font-size:.8rem;color:var(--text-muted)">Storage</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ \App\Support\Formats::size($stats['storage_bytes']) }}</span></div>
+        <div style="{{ $kpi }}"><span style="font-size:.8rem;color:var(--text-muted)">Devices signed in</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $stats['devices'] }}</span></div>
+        <div style="{{ $kpi }}"><span style="font-size:.8rem;color:var(--text-muted)">Recordings</span><span style="font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums">{{ number_format($stats['recordings']) }}</span></div>
     </div>
 
     @if ($stats['providers'] !== [])
@@ -33,7 +33,7 @@
             {!! \App\Filament\Support\PlanLock::badgeFor($plan, locked: false)->toHtml() !!} {{ $plan->name }}
             @if ($planUntil) · until {{ $planUntil->format('M j, Y') }}, then the default plan @endif
         </p>
-        <p style="font-size:.85rem;opacity:.8;margin-top:.5rem">Their own features and limits: {{ $overrides }}</p>
+        <p style="font-size:.85rem;color:var(--text-muted);margin-top:.5rem">Their own features and limits: {{ $overrides }}</p>
     </x-filament::section>
 
     {{-- Since STO-B: the person's storage, sizes and counts only. --}}
@@ -50,7 +50,7 @@
             · {{ $storage['level'] === null ? 'No alert' : $levelNames[$storage['level']] }}
         </p>
         @if ($storage['percent'] !== null)
-            <div style="height:.5rem;border-radius:999px;background:var(--gray-200);margin:.5rem 0;overflow:hidden" role="img" aria-label="{{ $storage['percent'] }}% used">
+            <div style="height:.5rem;border-radius:999px;background:var(--surface-3);margin:.5rem 0;overflow:hidden" role="img" aria-label="{{ $storage['percent'] }}% used">
                 <div style="height:100%;width:{{ min(100, $storage['percent']) }}%;background:{{ $barColor }}"></div>
             </div>
         @endif
@@ -63,7 +63,7 @@
                 <tr><td style="{{ $cell }}">Recordings</td><td style="{{ $cell }}text-align:right;font-variant-numeric:tabular-nums">{{ number_format($storage['recordings']) }}</td></tr>
             </tbody>
         </table>
-        <p style="font-size:.85rem;opacity:.8;margin-top:.5rem">
+        <p style="font-size:.85rem;color:var(--text-muted);margin-top:.5rem">
             Plan {{ $storage['plan'] === null ? 'Unlimited' : $fmt($storage['plan']) }}{{ $storage['own'] ? ' (their own limit)' : '' }}
             · bonus {{ $fmt($storage['bonus']) }} · add-ons {{ $fmt($storage['addons']) }}
         </p>
@@ -76,7 +76,7 @@
                             <td style="{{ $cell }}">{{ $fmt($bonus->bytes) }}</td>
                             <td style="{{ $cell }}">{{ $bonus->expires_at?->format('M j, Y') ?? 'No end' }}{{ $bonus->expires_at?->isPast() ? ' (ended)' : '' }}</td>
                             <td style="{{ $cell }}" dir="auto">{{ $bonus->reason }}</td>
-                            <td style="{{ $cell }}opacity:.7">{{ $bonus->grantedBy?->name ?? '—' }}</td>
+                            <td style="{{ $cell }}color:var(--text-muted)">{{ $bonus->grantedBy?->name ?? '—' }}</td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -102,7 +102,7 @@
 
     <x-filament::section heading="Devices" compact>
         @if ($devices->isEmpty())
-            <p style="font-size:.85rem;opacity:.7">No devices.</p>
+            <p style="font-size:.85rem;color:var(--text-muted)">No devices.</p>
         @else
             <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Devices">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
@@ -142,11 +142,11 @@
 
     <x-filament::section heading="Recordings" compact data-customer-recordings>
         @if (! $support)
-            <p style="font-size:.85rem;opacity:.8">Recordings and transcripts are private. The person can let support see them for a while from their profile (Support access); each look is then in the activity log.</p>
+            <p style="font-size:.85rem;color:var(--text-muted)">Recordings and transcripts are private. The person can let support see them for a while from their profile (Support access); each look is then in the activity log.</p>
         @else
             <p style="font-size:.85rem;margin-bottom:.5rem">Support access is on until {{ $supportUntil?->format('M j, Y H:i') }}. Every recording you open is in the activity log.</p>
             @if ($recordings->isEmpty())
-                <p style="font-size:.85rem;opacity:.7">No recordings.</p>
+                <p style="font-size:.85rem;color:var(--text-muted)">No recordings.</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <tbody>
@@ -165,12 +165,12 @@
 
     <x-filament::section heading="Notes" description="For staff only." compact>
         @forelse ($notes as $note)
-            <div style="{{ $loop->first ? '' : 'border-top:1px solid var(--gray-200);' }}padding:.5rem 0">
-                <p style="font-size:.8rem;opacity:.7">{{ $note->author?->name ?? 'Someone' }} · {{ $note->created_at->format('M j, Y H:i') }}</p>
+            <div style="{{ $loop->first ? '' : 'border-top:1px solid var(--border);' }}padding:.5rem 0">
+                <p style="font-size:.8rem;color:var(--text-muted)">{{ $note->author?->name ?? 'Someone' }} · {{ $note->created_at->format('M j, Y H:i') }}</p>
                 <p style="font-size:.9rem;white-space:pre-wrap" dir="auto">{{ $note->body }}</p>
             </div>
         @empty
-            <p style="font-size:.85rem;opacity:.7">No notes yet.</p>
+            <p style="font-size:.85rem;color:var(--text-muted)">No notes yet.</p>
         @endforelse
     </x-filament::section>
 
@@ -178,7 +178,7 @@
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
             <tbody>
                 @forelse ($audit as $event)
-                    <tr><td style="{{ $cell }}white-space:nowrap">{{ $event->created_at->format('M j, H:i') }}</td><td style="{{ $cell }}">{{ \App\Services\AuditLog::forStaff($event) }}</td><td style="{{ $cell }}opacity:.7">{{ $event->actor }}</td></tr>
+                    <tr><td style="{{ $cell }}white-space:nowrap">{{ $event->created_at->format('M j, H:i') }}</td><td style="{{ $cell }}">{{ \App\Services\AuditLog::forStaff($event) }}</td><td style="{{ $cell }}color:var(--text-muted)">{{ $event->actor }}</td></tr>
                 @empty
                     <tr><td style="{{ $cell }}">Nothing yet.</td></tr>
                 @endforelse

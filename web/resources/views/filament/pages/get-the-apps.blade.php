@@ -13,7 +13,7 @@
                     </li>
                 @endforeach
             </ul>
-            <p style="margin-top:.75rem;font-size:.875rem;opacity:.75">{!! __('Every build, with its size and fingerprint: :link.', ['link' => '<a class="underline" href="'.e(route('downloads')).'">'.e(__('downloads page')).'</a>']) !!}</p>
+            <p style="margin-top:.75rem;font-size:.875rem;color:var(--text-muted)">{!! __('Every build, with its size and fingerprint: :link.', ['link' => '<a class="underline" href="'.e(route('downloads')).'">'.e(__('downloads page')).'</a>']) !!}</p>
         @endif
     </x-filament::section>
     <x-filament::section>

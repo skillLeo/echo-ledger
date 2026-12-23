@@ -23,7 +23,7 @@
         <span x-show="state === 'signed_in'" x-cloak style="color:rgb(22 163 74)" x-text="'✓ ' + name + ' signed in'"></span>
         <span x-show="state === 'expired'" x-cloak>This code has expired. Close and make a new one.</span>
     </p>
-    <div style="font-size:.8rem;opacity:.7;text-align:center" x-show="state === 'waiting'">
+    <div style="font-size:.8rem;color:var(--text-muted);text-align:center" x-show="state === 'waiting'">
         Server: {{ $state['url'] ?? '' }}<br>
         It works once, for 10 minutes.
     </div>

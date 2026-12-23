@@ -13,7 +13,7 @@
 
         return [$pct, $color];
     };
-    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);';
+    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
     $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;';
     // Every engine together (since v1.8.1, W-001).
     $all = $report['all'];
@@ -32,9 +32,9 @@
             [__('Signed-in devices'), (string) $plan['devices']['used'], $plan['devices']['limit'] === null ? __('No limit') : __('of :limit', ['limit' => $plan['devices']['limit']])],
         ] as [$label, $value, $hint])
             <x-filament::section compact>
-                <div style="font-size:.8rem;opacity:.7">{{ $label }}</div>
+                <div style="font-size:.8rem;color:var(--text-muted)">{{ $label }}</div>
                 <div style="font-size:1.6rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $iso($value) }}</div>
-                <div style="font-size:.75rem;opacity:.6">{{ $hint }}</div>
+                <div style="font-size:.75rem;color:var(--text-muted)">{{ $hint }}</div>
             </x-filament::section>
         @endforeach
     </div>
@@ -60,12 +60,12 @@
                         <span style="font-variant-numeric:tabular-nums">{{ $limit === null ? __(':used · no limit', ['used' => $amount((float) $used, 1)]) : __(':used of :limit', ['used' => number_format((float) $used, 1), 'limit' => $amount((float) $limit, $unit === ' US$' ? 2 : 0)]) }}</span>
                     </div>
                     <div role="progressbar" aria-label="{{ $label }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (int) round($pct ?? 0) }}"
-                         style="height:.5rem;border-radius:999px;background:var(--gray-200);overflow:hidden;margin-top:.35rem">
+                         style="height:.5rem;border-radius:999px;background:var(--surface-3);overflow:hidden;margin-top:.35rem">
                         <div style="height:100%;width:{{ $pct ?? 0 }}%;background:{{ $color }};border-radius:999px"></div>
                     </div>
                 </div>
             @endforeach
-            <div style="font-size:.75rem;opacity:.6">
+            <div style="font-size:.75rem;color:var(--text-muted)">
                 {{ __('Owners get a notification at :warn% and at 100%. At the limit, live captions and new transcripts stop until the limit is raised or the month ends.', ['warn' => $server['warn_at_percent'] ?? 80]) }}
                 @if ($settingsUrl)
                     <a href="{{ $settingsUrl }}" style="text-decoration:underline">{{ __('Change limits and rates in Settings') }}</a>
@@ -86,7 +86,7 @@
         {{-- Since v1.8.1 (W-001) every engine together: which provider did what is for the admin panel only. --}}
         <x-filament::section :heading="__('Totals')" :description="__('Billed minutes: audio minutes × billed channels. Per recorded hour: what an hour of recording cost (final transcripts).')">
             @if (! $anyUsage)
-                <p style="opacity:.6">{{ __('No usage in :month.', ['month' => $report['label']]) }}</p>
+                <p style="color:var(--text-muted)">{{ __('No usage in :month.', ['month' => $report['label']]) }}</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse" data-usage-totals>
                     <tbody>
@@ -94,7 +94,7 @@
                         <tr><td style="{{ $cell }}">{{ __('Final') }}</td><td style="{{ $num }}">{{ __(':n min', ['n' => $min($all['final_minutes'])]) }}</td></tr>
                         <tr><td style="{{ $cell }}">{{ __('Recordings') }}</td><td style="{{ $num }}">{{ number_format($all['recordings']) }}</td></tr>
                         <tr><td style="{{ $cell }}">{{ __('Per recorded hour') }}</td><td style="{{ $num }}">{{ $all['per_hour_usd'] === null ? '—' : '$'.number_format($all['per_hour_usd'], 3) }}</td></tr>
-                        <tr><td style="{{ $cell }}">{{ __('Cost') }}</td><td style="{{ $num }}">{{ $usd($all['cost_usd']) }}@if ($shows($all['check_usd']))<div style="font-size:.7rem;opacity:.6">{{ __('incl. :amount Double-check', ['amount' => $usd($all['check_usd'])]) }}</div>@endif</td></tr>
+                        <tr><td style="{{ $cell }}">{{ __('Cost') }}</td><td style="{{ $num }}">{{ $usd($all['cost_usd']) }}@if ($shows($all['check_usd']))<div style="font-size:.7rem;color:var(--text-muted)">{{ __('incl. :amount Double-check', ['amount' => $usd($all['check_usd'])]) }}</div>@endif</td></tr>
                     </tbody>
                 </table>
             @endif
@@ -102,7 +102,7 @@
 
         <x-filament::section :heading="__('By device')">
             @if ($report['devices'] === [])
-                <p style="opacity:.6">{{ __('No billable minutes in :month.', ['month' => $report['label']]) }}</p>
+                <p style="color:var(--text-muted)">{{ __('No billable minutes in :month.', ['month' => $report['label']]) }}</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <tbody>
@@ -116,7 +116,7 @@
 
         <x-filament::section :heading="__('Top projects')">
             @if ($report['clients'] === [])
-                <p style="opacity:.6">{{ __('No billable minutes for a project in :month.', ['month' => $report['label']]) }}</p>
+                <p style="color:var(--text-muted)">{{ __('No billable minutes for a project in :month.', ['month' => $report['label']]) }}</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <tbody>
@@ -130,12 +130,12 @@
 
         <x-filament::section :heading="__('Per language')" :description="__('What each language\'s recordings cost this month: transcription, the double-check of short notes and the views.')">
             @if (($report['languages'] ?? []) === [])
-                <p style="opacity:.6">{{ __('No billable minutes in :month.', ['month' => $report['label']]) }}</p>
+                <p style="color:var(--text-muted)">{{ __('No billable minutes in :month.', ['month' => $report['label']]) }}</p>
             @else
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <tbody>
                         @foreach ($report['languages'] as $row)
-                            <tr><td style="{{ $cell }}">{{ $row['label'] }}</td><td style="{{ $num }}">{{ $row['recordings'] === 1 ? __(':n recording', ['n' => 1]) : __(':n recordings', ['n' => $row['recordings']]) }}</td><td style="{{ $num }}">{{ __(':n min', ['n' => $min($row['minutes'])]) }}</td><td style="{{ $num }}">{{ $usd($row['cost_usd']) }}@if ($shows($row['check_usd'])) <span style="opacity:.6">{{ __('(check :amount)', ['amount' => $usd($row['check_usd'])]) }}</span>@endif</td></tr>
+                            <tr><td style="{{ $cell }}">{{ $row['label'] }}</td><td style="{{ $num }}">{{ $row['recordings'] === 1 ? __(':n recording', ['n' => 1]) : __(':n recordings', ['n' => $row['recordings']]) }}</td><td style="{{ $num }}">{{ __(':n min', ['n' => $min($row['minutes'])]) }}</td><td style="{{ $num }}">{{ $usd($row['cost_usd']) }}@if ($shows($row['check_usd'])) <span style="color:var(--text-muted)">{{ __('(check :amount)', ['amount' => $usd($row['check_usd'])]) }}</span>@endif</td></tr>
                         @endforeach
                     </tbody>
                 </table>

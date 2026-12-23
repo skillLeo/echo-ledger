@@ -11,7 +11,7 @@
     };
 @endphp
 <x-filament::section compact data-hedge-source="{{ $h['source'] }}">
-    <div style="font-size:.8rem;opacity:.7">Backup model asked after</div>
+    <div style="font-size:.8rem;color:var(--text-muted)">Backup model asked after</div>
     <div style="font-size:1.5rem;font-weight:600;font-variant-numeric:tabular-nums">{{ $value }}</div>
-    <div style="font-size:.75rem;opacity:.7">{{ \App\Services\Assist\HedgeTiming::SOURCES[$h['source']] }}: {{ $hint }}</div>
+    <div style="font-size:.75rem;color:var(--text-muted)">{{ \App\Services\Assist\HedgeTiming::SOURCES[$h['source']] }}: {{ $hint }}</div>
 </x-filament::section>
