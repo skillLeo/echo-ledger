@@ -4984,3 +4984,46 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     flex-shrink: 0;
     color: var(--el-role-text-secondary);
 }
+
+/* RTX-01: More › Versions, one row per version (its language and day), Use this version at the end (the apps' VersionsDialog) */
+.v2-versions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-12);
+}
+
+.v2-versions-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.v2-versions-row {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-12);
+    padding-block: var(--el-space-12);
+    border-block-end: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+
+.v2-versions-row:last-child {
+    border-block-end: 0;
+}
+
+.v2-versions-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-width: 0;
+}
+
+.v2-versions-language {
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-versions-problem {
+    color: var(--el-role-danger-default);
+}
