@@ -73,7 +73,10 @@ fun EchoTextField(
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = singleLine,
-        textStyle = type.body.copy(color = if (enabled) c.textPrimary else c.textDisabled),
+        // The face follows what is typed: a Latin name or address on an Urdu screen in the Latin face, as everywhere
+        // else (Nastaliq's own Latin letters are serif). Empty, the screen's own, so nothing moves before the first key.
+        textStyle = (if (value.isEmpty()) type.body else type.content(value, type.body))
+            .copy(color = if (enabled) c.textPrimary else c.textDisabled),
         cursorBrush = SolidColor(c.accent),
         keyboardOptions = if (secret) keyboardOptions.copy(keyboardType = KeyboardType.Password) else keyboardOptions,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,

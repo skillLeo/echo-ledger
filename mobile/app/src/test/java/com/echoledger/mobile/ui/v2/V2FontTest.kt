@@ -88,14 +88,34 @@ class V2FontTest {
         assertEquals(FontFamily.Default, family("Payment in 45 days"))
     }
 
+    /** A field's face follows what is typed: a Latin name on an Urdu screen in Inter (Nastaliq's Latin is serif), Urdu in Nastaliq. */
+    @Test
+    fun aLatinNameTypedOnAnUrduScreenIsInTheLatinFace() {
+        language = EchoLanguage.Urdu
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = language, phoneFont = phoneFont) {
+                androidx.compose.foundation.layout.Column {
+                    com.echoledger.mobile.ui.v2.components.EchoTextField("Ayesha Siddiqui", {}, label = "نام")
+                    com.echoledger.mobile.ui.v2.components.EchoTextField("عائشہ صدیقی", {}, label = "دوسرا نام")
+                }
+            }
+        }
+        assertEquals(Inter, family("Ayesha Siddiqui"))
+        assertEquals(UrduNastaliq, family("عائشہ صدیقی"))
+    }
+
     /** On the Urdu screens the Latin words inside a line (a name, Pro, EchoLedger, GB) keep the Latin face, the rest Nastaliq. */
     @Test
     fun latinWordsInsideAnUrduLineKeepTheLatinFace() {
         val line = "Ayesha Siddiqui · Pro · 212 / 300 منٹ استعمال ہوئے"
         val urdu = com.echoledger.mobile.ui.v2.theme.EchoV2Type(UrduNastaliq, Inter, urdu = true).latinRuns(line)
         assertEquals(line, urdu.text)
-        assertEquals(listOf("Ayesha Siddiqui", "Pro"), urdu.spanStyles.map { line.substring(it.start, it.end) })
-        assertEquals(listOf<FontFamily?>(Inter, Inter), urdu.spanStyles.map { it.item.fontFamily })
+        // The " · " between the parts too, so its spaces are a word's gap, not Nastaliq's hair.
+        assertEquals(listOf("Ayesha Siddiqui", " · ", "Pro", " · "), urdu.spanStyles.map { line.substring(it.start, it.end) })
+        assertEquals(listOf<FontFamily?>(Inter, Inter, Inter, Inter), urdu.spanStyles.map { it.item.fontFamily })
+        val kept = "12 ریکارڈنگز میں 1.4 GB · 30 دن تک رکھی جاتی ہیں"
+        val storage = com.echoledger.mobile.ui.v2.theme.EchoV2Type(UrduNastaliq, Inter, urdu = true).latinRuns(kept)
+        assertEquals(listOf("GB", " · "), storage.spanStyles.map { kept.substring(it.start, it.end) })
         // A line with no Latin letters, and any line on the English screens, stays as it is.
         assertEquals(
             0,

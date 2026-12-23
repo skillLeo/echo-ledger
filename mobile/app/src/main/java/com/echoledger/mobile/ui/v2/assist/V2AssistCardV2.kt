@@ -980,7 +980,8 @@ private fun SessionLine(call: (() -> CardCall?)?, words: String, onFirstLine: (I
         if (at != null) {
             // Digits of one width, so the name doesn't move as the seconds go.
             withStyle(SpanStyle(fontFamily = EchoV2.type.latin, fontFeatureSettings = "tnum")) { append(PillMachine.timer(at.elapsedMs)) }
-            append(CardV2.SEPARATOR)
+            // In the Latin face too: Nastaliq's spaces are a hair wide, so in Urdu the dot touched the name.
+            withStyle(SpanStyle(fontFamily = EchoV2.type.latin)) { append(CardV2.SEPARATOR) }
         }
         append(EchoV2.type.latinRuns(words))
     }
@@ -1163,7 +1164,11 @@ private fun PlanLine(hint: CardHint?, onSeen: () -> Unit, onSeePlans: () -> Unit
         Modifier
             .then(
                 if (words != null) {
-                    Modifier.padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s8).fillMaxWidth().testTag(CARD_V2_PLAN_TAG)
+                    // space.12 under the buttons above it, so it reads as its own line, not the button's caption.
+                    Modifier
+                        .padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s8, top = EchoTokens.Space.s12)
+                        .fillMaxWidth()
+                        .testTag(CARD_V2_PLAN_TAG)
                 } else {
                     Modifier
                 }
@@ -1227,11 +1232,13 @@ private fun Answer(text: String, onTwoLines: (Int) -> Unit = {}) {
         val first: ((TextLayoutResult) -> Unit)? = if (at == 0) { drawn -> onTwoLines(twoLinesOf(drawn)) } else null
         when (line.kind) {
             // In regular weight, as the desktop's; the face follows the words (Latin, or Nastaliq for Urdu in any screen).
+            // A paragraph after another stands space.8 apart: its lines' own leading is trimmed at its edges, so without
+            // it two paragraphs sat closer than two lines of one.
             CardV2.LineKind.Said -> KeyedText(
                 keyed(line.text),
                 style = EchoV2.type.content(line.text, EchoV2.type.body),
                 color = c.textPrimary,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().then(if (at > 0) Modifier.padding(top = EchoTokens.Space.s8) else Modifier),
                 onLayout = first
             )
 
