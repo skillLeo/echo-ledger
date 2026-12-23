@@ -37,10 +37,7 @@ final class VisitorLanguage
             Cookie::queue(self::COOKIE, $picked, 60 * 24 * 365);
             $language = $picked;
         } else {
-            $kept = $request->cookie(self::COOKIE);
-            $language = is_string($kept) && isset(self::NAMES[$kept])
-                ? $kept
-                : ($request->getPreferredLanguage(array_keys(self::NAMES)) ?? 'en');
+            $language = self::of($request);
         }
 
         if ($language !== App::getLocale()) {
@@ -51,5 +48,13 @@ final class VisitorLanguage
         $response->setVary(['Accept-Language', 'Cookie'], replace: false);
 
         return $response;
+    }
+
+    /** The visitor's language without a `?lang=` on this request: the one they picked, else their browser's, else English. */
+    public static function of(Request $request): string
+    {
+        $kept = $request->cookie(self::COOKIE);
+
+        return is_string($kept) && isset(self::NAMES[$kept]) ? $kept : ($request->getPreferredLanguage(array_keys(self::NAMES)) ?? 'en');
     }
 }
