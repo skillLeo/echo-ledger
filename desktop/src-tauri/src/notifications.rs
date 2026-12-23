@@ -165,6 +165,14 @@ pub fn show(app: &AppHandle, settings: &crate::settings::Settings, category: Cat
         });
         return true;
     }
+    // RD-1: during a call with the small windows' flag on, nothing pops up over it: it waits for the call's end (it is in
+    // Activity already) and shows then if it is among the newest (`overlay::in_call`).
+    let (later, kept, held_title, held_body) = (app.clone(), settings.clone(), title.to_string(), body.to_string());
+    if crate::overlay::in_call::holds(app, move || {
+        show(&later, &kept, category, &held_title, &held_body);
+    }) {
+        return true;
+    }
     let mut builder = app.notification().builder().title(title).body(body);
     if let Some(sound) = sound_name(settings, category, cfg!(target_os = "macos")) {
         builder = builder.sound(sound);
