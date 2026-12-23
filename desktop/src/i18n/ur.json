@@ -2533,6 +2533,8 @@
   "Sent with :name · can open it until you stop sharing": ":name کو بھیج دیا گیا · جب تک آپ شیئر کرنا بند نہ کریں، وہ اسے کھول سکتے ہیں",
   "Sent to them · can open it until you stop sharing": "انہیں بھیجا گیا · جب تک آپ شیئر کرنا بند نہ کریں، کھول سکتے ہیں",
   "Through a share link": "شیئر لنک کے ذریعے",
+  "Through a share link of :name": ":name کے شیئر لنک کے ذریعے",
+  "A link of :name": ":name کا لنک",
   "workspace_context.ways_separator": "؛ ",
   "workspace_context.memory_change": "تبدیلی",
   "Who can open it didn't load": "کون کھول سکتا ہے، یہ لوڈ نہیں ہو سکا",
