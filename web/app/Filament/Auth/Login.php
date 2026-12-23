@@ -153,11 +153,14 @@ class Login extends BaseLogin
         try {
             $response = parent::authenticate();
         } catch (ValidationException $e) {
-            if ($challenged) {
-                $guard->claimedFailed($key, $account?->id);
-            } else {
-                // A wrong password is counted by the sign-in's Failed event (AuditLog), so this try's own place goes back.
-                $guard->release($key);
+            // A wrong password's Failed event (AuditLog) settles this try as one failure; a wrong two-step code is one
+            // too, and a try that checked neither gives its place back.
+            if ($guard->holds($key)) {
+                if ($challenged) {
+                    $guard->claimedFailed($key, $account?->id);
+                } else {
+                    $guard->release($key);
+                }
             }
 
             throw $e;
