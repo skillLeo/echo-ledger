@@ -334,11 +334,11 @@
       }
     },
     "hud": {
-      "$description": "PILL-07: the recording pill and its menus. Always dark, in both themes, like the system's own recording controls: on a Mac over the HUD material, on Windows (and with Reduce transparency) on the solid surface.",
+      "$description": "PILL-07: the recording pill and its menus. Always dark, in both themes, like the system's own recording controls: on a Mac over the HUD material, on Windows 11 the surface at 85 % over the system's blur, on Windows 10 (and with Reduce transparency) on the solid surface.",
       "surface": {
         "$type": "color",
         "$value": "{color.ink.700}",
-        "$description": "Solid: Windows, Reduce transparency, or when the Mac material is missing"
+        "$description": "Solid: Windows 10, Reduce transparency, or when the material is missing; at 85 % over the Windows 11 blur"
       },
       "veil": {
         "$type": "color",

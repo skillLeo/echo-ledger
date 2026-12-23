@@ -1,12 +1,14 @@
 // Settings › Privacy & data in the new look, with today's data and rules (AccountSettings.tsx): the recording consent
-// notice (read and acknowledged, never a switch), Export my data (made on the server, asked about every 5 seconds, its
-// link opened once), and Delete my account (with the password or a two-step code, or on the website), or Cancel
+// notice (read and acknowledged, never a switch), Export my data (after "Confirm it's you", made on the server, asked
+// about every 5 seconds, its link opened once), and Delete my account (with the password or a two-step code, or on the website), or Cancel
 // deletion while it is pending. A server without accounts keeps only the consent notice.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorMessage, type Account, type AccountExport, type AppStatus, type Settings } from "../../../lib/ipc";
 import { rowDateWithYear } from "../../../lib/format";
 import { setting } from "../../../lib/settingsRegistry";
 import { afterDownload, EXPORT_POLL_MS, longDate, openFreshExport } from "../../../views/main/AccountSettings";
+import { ExportProofDialog } from "../../../views/main/AccountFlows";
+import { V2_KIT } from "../accountKit";
 import { ConsentNotice } from "../../../views/main/ConsentNotice";
 import { Button, Dialog, ListRow, TextField } from "../../components";
 import { Group, LinkSetting, type Patch } from "./rows";
@@ -21,6 +23,7 @@ export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
   const [exporting, setExporting] = useState<AccountExport | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [proving, setProving] = useState(false);
   const opened = useRef<string | null>(null);
 
   const making = exporting?.status === "making" ? exporting.id : null;
@@ -40,13 +43,10 @@ export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
     api.openExport(exporting.url).catch((e) => setExportError(errorMessage(e)));
   }, [exporting]);
 
-  const startExport = async () => {
+  // Since 2.0.0-bq the export asks for the proof first, as deleting the account does.
+  const startExport = () => {
     setExportError(null);
-    try {
-      setExporting(await api.startExport());
-    } catch (e) {
-      setExportError(errorMessage(e));
-    }
+    setProving(true);
   };
   const exportLabel = exporting?.status === "making" ? t("Making your export…") : exporting?.status === "ready" ? t("Download your export")
     : exporting?.status === "failed" ? t("Couldn't make the export. Try again") : null;
@@ -81,6 +81,8 @@ export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
         </Group>
       )}
       {deleting && account && <DeleteAccountDialogV2 account={account} onAccount={onAccount} onClose={() => setDeleting(false)} />}
+      {proving && account && <ExportProofDialog kit={V2_KIT} account={account} onClose={() => setProving(false)}
+        onExport={(started) => { setProving(false); setExporting(started); }} />}
     </>
   );
 }

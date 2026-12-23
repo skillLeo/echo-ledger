@@ -183,6 +183,8 @@ final class StorageAddons
         $this->audit->record('storage_addon_requested', $user->id, $request, 'Asked for '.self::label($pack->bytes)." ({$request->reference_code})",
             ['addon_id' => $pack->id, 'bytes' => $pack->bytes, 'period' => $period]);
         $this->tell($request, StorageAddonMail::REQUESTED);
+        // Staff hear of it at once, bell and email, as of a plan request.
+        app(UpgradeRequests::class)->alertStaff($request, UpgradeRequests::ALERT_REQUESTED);
 
         return $request;
     }

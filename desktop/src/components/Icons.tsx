@@ -494,6 +494,7 @@ export const LucideSquareIcon = (p: IconProps) => (
 export const LucideLightbulbIcon = L(["M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5", "M9 18h6", "M10 22h4"]);
 export const LucideExternalLinkIcon = L(["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"]);
 export const LucideChevronRightIcon = L(["m9 18 6-6-6-6"]);
+export const LucideMenuIcon = L(["M4 12h16", "M4 6h16", "M4 18h16"]);
 export const LucideChevronLeftIcon = L(["m15 18-6-6 6-6"]);
 export const LucideTriangleAlertIcon = L(["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"]);
 export const LucideCircleAlertIcon = (p: IconProps) => (

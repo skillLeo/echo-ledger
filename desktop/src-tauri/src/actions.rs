@@ -3102,10 +3102,11 @@ async fn run_upload_cycle(app: &AppHandle) {
     if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
         return;
     }
+    let read_for = state.read_for();
     let Ok(api) = state.api() else { return };
     let config = match api.config().await {
         Ok(config) => {
-            state.apply_config(config.clone());
+            state.apply_config(config.clone(), &read_for);
             config
         }
         Err(AppError::NotPaired) => {
@@ -3494,11 +3495,12 @@ async fn refresh_config(app: &AppHandle) -> bool {
     if !state.is_paired() {
         return false;
     }
+    let read_for = state.read_for();
     let Ok(api) = state.api() else { return false };
     let was_held = state.uploads_held();
     match api.config().await {
         Ok(config) => {
-            state.apply_config(config);
+            state.apply_config(config, &read_for);
             // Back from maintenance: what waited goes now rather than at the next 30-second turn.
             if was_held && !state.uploads_held() {
                 state.upload_notify.notify_one();
