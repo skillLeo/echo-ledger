@@ -191,7 +191,8 @@ describe('the ways across', function () {
         $bobToken = Fx::token($b['device']);
 
         $this->api($bobToken)->postJson("/api/sessions/{$b['session']->id}/send", ['to' => [$b['alice']->email]])->assertCreated();
-        Mail::assertQueued(ShareReceivedMail::class);
+        // The email says which account sent it (SW-34).
+        Mail::assertQueued(ShareReceivedMail::class, fn (ShareReceivedMail $mail): bool => $mail->senderEmail === $b['device']->user->email);
         $this->app['auth']->forgetGuards();
 
         $alice = Fx::token($b['aliceDevice']);

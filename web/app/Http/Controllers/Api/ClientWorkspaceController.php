@@ -16,6 +16,7 @@ use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\Device;
 use App\Services\ClientAi\ClientWorkspace;
+use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -161,7 +162,11 @@ final class ClientWorkspaceController extends Controller
             'language' => ['sometimes', Rule::in(['en', 'roman_urdu'])],
         ]);
 
-        return response()->json(['data' => $this->workspace->ask($client, trim($data['question']), $data['language'] ?? 'en')]);
+        $device = $this->device($request);
+        [$question, $language] = [trim($data['question']), $data['language'] ?? 'en'];
+
+        return response()->json(['data' => AskOnce::answer(['project', $device->user_id, $device->workspace_id, $client->id, $language], $question, AskOnce::key($request),
+            fn (): array => $this->workspace->ask($client, $question, $language))]);
     }
 
     /** GET /api/clients/{id}/bundle?notes=5 — "Copy for AI". */

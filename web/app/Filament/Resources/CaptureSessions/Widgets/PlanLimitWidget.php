@@ -13,7 +13,7 @@ use Filament\Widgets\Widget;
 
 /**
  * "This month's minutes are used up · Plan & usage" above the Library (since v1.6.1): one slim line while the plan's
- * minutes or storage are used up; on Free without a Groq key (since v1.7) "Transcripts use your own Groq key · Add
+ * minutes are used up (full storage has its banner over every page since PARITY); on Free without a Groq key (since v1.7) "Transcripts use your own Groq key · Add
  * key". A notice about something still true: no timer, × and a swipe close it until the next visit.
  */
 class PlanLimitWidget extends Widget
@@ -30,8 +30,8 @@ class PlanLimitWidget extends Widget
     }
 
     /**
-     * Which limit is used up now: 'minutes' (a plan with minutes only; Free has none and uses its own key), 'storage',
-     * or, on Free without a Groq key, 'key'; else none.
+     * Which limit is used up now: 'minutes' (a plan with minutes only; Free has none and uses its own key), or, on Free
+     * without a Groq key, 'key'; else none. Full storage has its own banner over every page (filament.storage-banner).
      */
     public static function reached(): ?string
     {
@@ -43,10 +43,6 @@ class PlanLimitWidget extends Widget
         $minutes = $limits->limit($workspace, 'monthly_minutes', CurrentWorkspace::userId());
         if ($minutes !== null && $minutes > 0 && $limits->minutesReached($workspace, CurrentWorkspace::userId())) {
             return 'minutes';
-        }
-        $storage = $limits->limit($workspace, 'storage_bytes', CurrentWorkspace::userId());
-        if ($storage !== null && $limits->storageUsed($workspace) >= $storage) {
-            return 'storage';
         }
         $context = SettingsContext::current();
 
@@ -62,7 +58,6 @@ class PlanLimitWidget extends Widget
             'limit' => $limit,
             // In the console's language (QA-M13); English as before.
             'label' => match ($limit) {
-                'storage' => __('Your plan\'s storage is full'),
                 'key' => __('Transcripts use your own Groq key.'),
                 default => __('This month\'s minutes are used up'),
             },

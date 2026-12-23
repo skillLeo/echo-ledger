@@ -104,6 +104,7 @@ final class SettingsTransfer
         'live_translate.watch_speed',
         'assist.connection',
         'relay.url',
+        'assist.hedge_after_ms',
     ];
 
     public function __construct(private readonly SettingsRepository $settings) {}

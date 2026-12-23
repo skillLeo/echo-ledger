@@ -196,6 +196,8 @@ fun SessionScreen(
     }
     val clipboard = LocalClipboard.current
     val player = rememberRecordingPlayer(playbackUrl)
+    // A playback link that ran out while the page was open: a new one, and playback goes on at the same spot.
+    player.freshUrl = remember(item.id) { suspend { vm.playbackUrl(item.id) } }
     player.knownMs = item.durationMs ?: 0L
     // The newest version is shown first; the previous one (after Re-transcribe as) is one tap away.
     var version by remember(item.id) { mutableStateOf(TranscriptVersion.CURRENT) }

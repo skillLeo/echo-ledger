@@ -1,4 +1,10 @@
-# Live Assist contract — revision 1.10.9 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23)
+# Live Assist contract — revision 1.10.10 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23)
+
+1.10.10 (one answer for one question; built on 1.10.9; docs/API.md 2.0.0-bg): `POST /api/assist/sessions/{id}/ask`
+takes an optional `Idempotency-Key` header. The same key and question from the same person about the same session
+within 60 seconds gets the first answer again (billed once); without it the same question within 10 seconds does.
+While the first is still being answered the second is `409 ask_in_progress`. A failed request is not kept. Additions
+only; the apps send one key per question, the same on a retry.
 
 1.10.9 (the server's AI pause; built on 1.10.8; docs/API.md 2.0.0-bf): once the month's spend reaches the AI share
 of the server's monthly US$ limit (Admin › Settings › Storage › Monthly limit › AI stops at, 90% by default), nothing new is
@@ -693,7 +699,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   session's own lines, summary and facts; citations are the session's own lines, never the model's words; nothing is
   stored. Billed as usage kind `ask` to the session's allowance (reserved at the worst case before the call). `402
   budget_exhausted`, `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
-  session with nothing said.
+  session with nothing said. Since 1.10.10 a question is answered once: the same `Idempotency-Key` and question within
+  60 seconds, or the same question within 10 seconds without one, gets the first answer; `409 ask_in_progress` while
+  the first is still being answered.
 - `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action` `{"action": "shown" | "used" | "dismissed" |
   "regenerated" | "shorter" | "formal" | "detailed" | "humanized" | "translated"}` → `204` (`shown` with `render_ms` and
   `e2e_ms`, below).
@@ -701,7 +709,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 ### Internal (relay → server)
 Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + body` in `X-Assist-Signature`, with
 `X-Assist-Timestamp` (±60 s); the secret is generated in Admin → API Credentials (`assist_relay`) and given to the relay
-at deploy time. Never reachable with a device token.
+at deploy time. Never reachable with a device token. A request with a query string is refused (401): the signature
+does not cover it.
 - `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay),
   and since 1.10.0 `routes`, which the relay takes in place of its own: `answer`, `deeper_standard` and `deeper_best`,
   each `{"model", "fallback", "options", "max_output_tokens", "first_token_timeout_ms", "stream", "thinking_tokens"}`

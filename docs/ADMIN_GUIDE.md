@@ -218,6 +218,14 @@ with a recording turns on **Support access** in their profile for 1 hour, 1 day 
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
 or when they press **Stop now**.
 
+### Time zones
+
+Each person reads times in their own time zone. The console takes it from their browser on their first visit (only
+while they have none), and they can change it in **Settings → Profile → Time zone**. Their tables, recording pages,
+date filters, emails and exports use it; exports name the zone. Admin panel → Settings → **Time zone** is the site's:
+people who have no zone of their own see it, and plan months, usage limits and staff statistics count in it.
+Timestamps stay stored in UTC.
+
 ## 4. Plans (super admin)
 
 **Admin panel → Plans.** Prices are only shown until billing comes (backlog): the apps show **Price a month** with its
@@ -392,6 +400,20 @@ Server settings (`.env`):
   back to the default speaker the next time it reads its settings, and the people and workspaces on your lists keep
   the fix, for testing. An older server that doesn't send it leaves the fix on. It isn't a Call Assistant flag:
   "Switch back to classic" leaves it as it is.
+- **Small windows in calls** (since 2.3): **Interface flags › Desktop: the windows shown in calls (captions and the
+  Call Assistant card) small by default, in sizes S, M and L** (`ui_compact_floating`) is off until you turn it on.
+  With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
+  keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
+  it is.
+- **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
+  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
+    `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
+    card), `v21_panel_flyout` (the panel opens over the page under 1200 px), `v21_zoom` (zoom in Settings ›
+    Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
+    language); and `call_rules` (After each call, and the rules per contact and app);
+  - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
+    `ca_privacy_v2`, and `v21_win_titlebar` (the desktop's own title row on Windows);
+  - `aud_win10_follow` stays on, as it starts.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
@@ -569,6 +591,17 @@ grant can still report up to that time on two channels, so one account can use u
 **Spend limits (since 2.3).** Each one is a setting you can change at any time; a change applies to the next thing that
 starts, never to one already running.
 
+- **Ask the backup model after (ms)** (Settings → Call Assistant connection, empty by default): when the answer model
+  has said nothing after this long during a call, the backup model is asked too and the first to answer is used; both
+  are paid for. Empty, it is worked out each hour from the answer model's first words over the last 7 days, so about
+  1 answer in 20 asks both, between 800 and 2,200 ms (1,200 until 200 answers are counted). 0 never asks the backup
+  early. **Call Assistant stats** shows the value in use and where it comes from.
+- **Monthly limit (minutes and US$)** (Settings → Storage → Monthly limit): besides what the usage ledger has counted, it
+  counts the recordings whose final transcript is still being made, on every workspace, at their estimated length and
+  price. A recording that would pass the limit with those sent before it fails with "budget exceeded" (Retry once there
+  is room), and live captions and dictation get only what is left after them, so many uploads at once near the limit
+  cannot together pass it. The usage figures show only what was counted.
+
 - **AI stops at (% of the US$ limit)** (Settings → Storage → Monthly limit, 90 by default, 1 to 100): when this month's
   cost reaches this share of the **Monthly limit (US$)**, new AI work pauses for everyone: views, screen descriptions,
   project AI (notes, briefs, memory, Ask, suggested fixes, reading PDFs), automatic titles (a recording keeps its first words as its title),
@@ -606,6 +639,13 @@ starts, never to one already running.
   edited for this long, so many edits in a row make them once. 0 makes them after every edit. Each run of the views is
   counted in Usage before it asks the model, at its worst case, and set right after, so a run that stopped half way is
   counted too.
+- An AI answer that came but cannot be used (the model declined, stopped at its output limit, or did not answer in the
+  asked form) is paid for all the same, so Usage counts it against the same limits: views, screen descriptions and
+  project AI. Each project AI request asks for no more than its purpose needs, with room for the model's thinking,
+  which counts in the same limit: Ask 5,500 output tokens, suggested fixes 6,000, notes, a brief and a PDF's text
+  16,000. An Ask answer cut at its limit is not shown: the person is asked for a narrower question. Like the views,
+  each one is counted in Usage at its worst case before it is sent, and set right after, so requests made at the same
+  moment cannot together go past a workspace's AI credits; one that was lost on its way counts at its worst case.
 - Plan minutes count the transcripts still being made: when several recordings are uploaded at once near the limit,
   the ones that would pass it stop with "The monthly transcription limit was reached." (Retry once there is room)
   instead of all going through.
@@ -729,6 +769,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   the recordings too (see "Backups" below).
 - `php artisan echoledger:heartbeat` every minute: marks the scheduler alive for `/healthz` and pings
   `HEALTHCHECK_PING_URL` when it is set (see "Uptime and error alerts" below).
+- `php artisan echoledger:preflight --report` every hour at :45 (since 2.3): the checks of "Before turning on flags"
+  (section 7e), run as the workers run. A check that still fails a minute later goes to the error alerts with its line:
+  at once when what fails changes, once a day while the same checks fail, and "Preflight passes again" once they all
+  pass. The log gets only the failing checks' names. With no alert address set, nothing is sent.
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -863,7 +907,8 @@ Owner steps (UptimeRobot, free: 50 monitors, a check every 5 minutes):
 
 ### Error alerts
 
-An error the app reports (a 500), a queued job that failed for good, and a backup that did not finish go to:
+An error the app reports (a 500), a queued job that failed for good, a backup that did not finish and a preflight check
+that fails (the hourly run, section 7e) go to:
 
 - `ERROR_ALERT_WEBHOOK_URL`: a webhook. Easiest on a phone: install the free **ntfy** app, subscribe to a long random
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
@@ -899,7 +944,8 @@ cd /var/www/echoledger/web && sudo -u www-data php artisan echoledger:preflight
 ```
 
 It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready`
-(exit 1), so a deploy script can stop there. It says whether a key is set, never the key itself, and never prints a
+(exit 1), so a deploy script can stop there. The scheduler also runs it every hour with `--report`, which sends a check
+that fails to the error alerts (section 7d), so a server that stops being ready between deploys says so. It says whether a key is set, never the key itself, and never prints a
 file's contents. A check that can't run (the database or the cache not answering) says "could not be checked"; the log
 gets only the kind of error.
 
@@ -911,12 +957,35 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
-| Anti-bot check (Turnstile) | In production: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
-| Session cookie (Secure) | In production: the session cookie goes over HTTPS only. That is the default there; `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, so set it to `true`, then `php artisan config:cache`. |
+| Anti-bot check (Turnstile) | In production and on any public address, whatever `APP_ENV` says: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
+| Session cookie (Secure) | In production and on any public address, whatever `APP_ENV` says: the session cookie goes over HTTPS only. That is the default in production; elsewhere, or when `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, set it to `true`, then `php artisan config:cache`. |
+| Debug mode (APP_DEBUG) | Off in production and on any public address, whatever `APP_ENV` says: `APP_DEBUG=false` in `web/.env`, then `php artisan config:cache`. Its error pages would show code and settings to anyone. |
+| Environment (APP_ENV) | `production`, spelled exactly so: "Production", "prod" or "production " leave Laravel's production behaviour off. `local`, `dev` or `testing` only on a machine of your own (localhost, a `.test` name); `staging` is fine on an address of its own, where the checks above and below still count it as production. |
+| Sessions in the database | In production and on any public address: `SESSION_DRIVER=database` in `web/.env` and the `sessions` table (`php artisan migrate --force`). Only there can "Sign out everywhere", a password change or a staff sign-out end a browser's session. |
 | Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
 | Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
 | mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
+
+## 7f. After a release: the downloads check (since 2.3)
+
+Each build goes on the server with `php artisan echoledger:publish-release` (desktop/RELEASE.md has the steps for each
+platform). Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
+"up to date". After publishing, run on the server in the app folder:
+
+```bash
+php artisan echoledger:check-downloads --app-version=2.2.0
+```
+
+It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready` (exit 1):
+
+| Check | What it needs |
+|---|---|
+| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. |
+| Desktop updater (desktop.json) | One version offered to Windows and both Macs, with their files there. A desktop build published without `--signature` is on the page but never offered as an update. |
+| The downloads page, the update manifests, the files | Fetched over `APP_URL` as visitors and the apps get them: the page links each newest build, `desktop.json` and `android.json` answer with the newest versions, and every file downloads (no 404). `APP_URL` must reach the server from itself, as for the PHP health check. |
+
+Without `--app-version` it checks each platform's newest build, whatever its version.
 
 ## 8. Claude and ChatGPT
 
@@ -940,7 +1009,8 @@ reads, and sees only what that person can open in the apps.
 **Admin panel → Device reports** (super admin) lists what people chose to send from **Send to my admin** on the phone's Device
 check or the Mac's Run Mac check: the maker, model, system version, app version and each check's result. Nothing is sent
 unless the person taps it. Use it to see what works on your team's phones. The list of checks a teammate should run is in
-[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check".
+[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check". A report goes 90 days after its device last sent one, and at once
+with its device.
 
 ## 9b. Screen-share checks (since v1.8.1)
 

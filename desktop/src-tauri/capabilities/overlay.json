@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "overlay",
-  "description": "Caption overlay + dictation box: events and dragging only",
-  "windows": ["overlay", "dictation"],
+  "description": "Caption overlay: events, dragging and its own commands",
+  "windows": ["overlay"],
   "platforms": ["windows", "macOS"],
   "permissions": [
     "core:event:default",
     "core:window:default",
-    "core:window:allow-start-dragging"
+    "core:window:allow-start-dragging",
+    "window-overlay"
   ]
 }

@@ -92,7 +92,8 @@ fun V2LiveTab(
             // Call Assistant, named for what it is, first: the interview and meeting coach (its hub with `ca_prep_v2`).
             if (assistant != null) {
                 val onCall = com.echoledger.mobile.ui.v2.assistant.onCallLine()
-                com.echoledger.mobile.ui.v2.assistant.AssistantHub(assistant.hub.copy(onCall = onCall), assistant)
+                val recording = com.echoledger.mobile.recording.RecordingService.live.collectAsState().value.active
+                com.echoledger.mobile.ui.v2.assistant.AssistantHub(assistant.hub.copy(onCall = onCall, recording = recording), assistant)
             } else if (liveAssist) {
                 CoachCard { onOpen(LiveEntry.LiveAssist) }
             }
@@ -194,9 +195,9 @@ private fun CoachCard(onStart: () -> Unit) {
                 Text(stringResource(R.string.v2_coach_body), style = EchoV2.type.meta, color = c.textSecondary)
             }
         }
-        // While a call is recorded it is help on that call, as the hub and the notification say; else it starts Call
-        // Assistant, as the launcher's shortcut says.
-        val inCall = com.echoledger.mobile.assist.AssistHub.recordingSessionId.collectAsState().value != null
+        // While a call is recorded and no assistant is on it, it is help on that call, as the hub and the notification say
+        // (the start screen's one condition); else it starts Call Assistant, as the launcher's shortcut says.
+        val inCall = com.echoledger.mobile.ui.v2.assistant.helpOnCallOffered()
         EchoButton(
             stringResource(if (inCall) R.string.ca_help_on_call else R.string.v2_assist_start),
             onStart,

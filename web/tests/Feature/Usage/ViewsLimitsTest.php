@@ -10,6 +10,7 @@ use App\Jobs\MakeTranscriptViewsJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptEditor;
@@ -281,6 +282,7 @@ describe('the usage row of a run', function () {
 
 it('lets the admin set the views budget, the longest transcript and the wait after an edit', function () {
     $this->actingAs(Fx::superAdmin(), 'web');
+    WebProof::remember(); // spend limits ask Confirm it's you (Security/AdminSpendProofTest)
     Filament::setCurrentPanel('app');
 
     Livewire::test(Settings::class)->assertFormSet(['views_monthly_usd' => 15.0, 'views_max_chars' => 120_000, 'views_edit_wait_seconds' => 120]);

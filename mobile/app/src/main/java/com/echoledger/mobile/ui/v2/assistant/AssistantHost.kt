@@ -59,6 +59,9 @@ sealed interface AssistantPage {
 
     /** A practice; [from]: the prep page it was started from (back to it when it's done). */
     class PracticeOpen(val controller: PracticeController, val from: PrepSession?, val prepId: String?) : AssistantPage
+
+    /** Check my setup (V23-27). */
+    data object SetupCheck : AssistantPage
 }
 
 /**
@@ -220,6 +223,17 @@ class AssistantHost internal constructor(
 
     override fun retry() = refresh()
 
+    /** Check my setup over the tab (V23-27); Back takes it away. */
+    override fun checkSetup() {
+        closePage()
+        page = AssistantPage.SetupCheck
+    }
+
+    /** Check my setup's Back: the hub again. */
+    fun closeCheck() {
+        if (page == AssistantPage.SetupCheck) closePage()
+    }
+
     /**
      * Coming up's Delete, once the person said so: the prep goes on the server (its notes, files and voice notes; their
      * project files and saved CVs stay, and calls started from it keep their reports), and it no longer waits for its
@@ -291,7 +305,7 @@ class AssistantHost internal constructor(
                 p.from?.close()
             }
 
-            null -> Unit
+            AssistantPage.SetupCheck, null -> Unit
         }
         pageScope?.cancel()
         pageScope = null
@@ -663,13 +677,14 @@ class AssistantHost internal constructor(
         ?: key.replaceFirstChar { it.uppercase() }
 
     /**
-     * The app went to the background (or the screen locked): a practice ends, so nothing keeps listening, and a voice
-     * note being recorded is dropped (its file too), so no silence is sent.
+     * The app went to the background (or the screen locked): a practice ends, so nothing keeps listening, a voice note
+     * being recorded is dropped (its file too), so no silence is sent, and Check my setup closes (its microphone too).
      */
     fun stopped() {
         when (val p = page) {
             is AssistantPage.PracticeOpen -> p.controller.end(PracticeEnd.Person)
             is AssistantPage.PrepOpen -> p.session.cancelVoice()
+            AssistantPage.SetupCheck -> closePage()
             null -> Unit
         }
     }
@@ -778,16 +793,47 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
                 againQuestions = page.controller::againQuestions
             )
         }
+
+        AssistantPage.SetupCheck -> {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val graph = remember(context) { AssistantHost.graphOf(context) }
+            val helper = graph?.helper?.state?.collectAsState()?.value
+            val live by RecordingService.live.collectAsState()
+            SetupCheckScreen(
+                capture = com.echoledger.mobile.assist.CallCapture.of(
+                    com.echoledger.mobile.BuildConfig.CAPTURE_HELPER,
+                    android.os.Build.VERSION.SDK_INT,
+                    helper?.connected == true
+                ),
+                recording = live.active,
+                onBack = host::closeCheck,
+                onOpenSetup = { com.echoledger.mobile.ui.v2.assist.openCaptureSetup(context) },
+                modifier = modifier
+            )
+        }
     }
 }
 
-/** For the tab's hub: the recording under way and its time, while no assistant is on it. */
+/**
+ * Whether "Get help on this call" is what the assistant's button does now (pure): a call is recorded and no assistant is
+ * on it, the start screen's own case for starting on the call ([com.echoledger.mobile.ui.v2.assist.V2AssistStart]).
+ */
+fun helpsOnCall(recordingSessionId: String?, active: Any?): Boolean = recordingSessionId != null && active == null
+
+/** [helpsOnCall] now, followed as the recording and the session change: the hub's, the Record sheet's and the Live tab's one condition. */
 @Composable
-fun onCallLine(): String? {
+fun helpOnCallOffered(): Boolean {
     val recording by AssistHub.recordingSessionId.collectAsState()
     val active by AssistHub.active.collectAsState()
+    return helpsOnCall(recording, active)
+}
+
+/** For the tab's hub: the recording under way and its time, while no assistant is on it ([helpOnCallOffered]). */
+@Composable
+fun onCallLine(): String? {
+    val offered = helpOnCallOffered()
     val live by RecordingService.live.collectAsState()
-    if (recording == null || active != null) return null
+    if (!offered) return null
     val time = PrepRules.clock(live.elapsedMs / 1000)
     return androidx.compose.ui.res.stringResource(R.string.ca_on_call) + " · " + time
 }

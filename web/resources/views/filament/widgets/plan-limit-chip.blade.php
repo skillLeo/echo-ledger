@@ -1,4 +1,4 @@
-{{-- The plan's minutes or storage used up (since v1.6.1), or Free without a Groq key (since v1.7): a notice, ×, swipe, no timer. --}}
+{{-- The plan's minutes used up (since v1.6.1; storage has its own banner), or Free without a Groq key (since v1.7): a notice, ×, swipe, no timer. --}}
 <x-filament-widgets::widget>
     @if ($limit !== null)
         <x-notice id="plan-limit" :state="$state" :href="$url" class="el-waiting-chip el-failed-chip" data-plan-limit="{{ $limit }}">

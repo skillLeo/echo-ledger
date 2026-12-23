@@ -15,6 +15,7 @@ use App\Http\Controllers\Auth\EmailRestoreController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\InvitationController;
 use App\Http\Controllers\Auth\JoinController;
+use App\Http\Controllers\BrowserTimezoneController;
 use App\Http\Controllers\ConsoleUploadController;
 use App\Http\Controllers\DownloadsController;
 use App\Http\Controllers\LegacyConsoleRedirect;
@@ -107,7 +108,7 @@ Route::get('/.well-known/assetlinks.json', AppLinksController::class)->name('app
 
 // Decrypted playback for the admin transcript player (HTTP Range supported).
 Route::get('/admin-media/recordings/{recording}', AdminMediaController::class)
-    ->middleware($console)
+    ->middleware([...$console, 'throttle:console-media'])
     ->name('admin.recordings.stream');
 
 // Screen moments (v1.5): a picture or thumbnail from the signed link the API hands out (30 minutes, no token), and on
@@ -119,7 +120,7 @@ Route::get('/screen-media/{screen}/{variant}', [ScreenMediaController::class, 's
     ->middleware(['signed', 'throttle:uploads'])->name('screens.media');
 Route::get('/admin-media/screens/{screen}/{variant}', [ScreenMediaController::class, 'console'])
     ->whereUlid('screen')->whereIn('variant', ['image', 'thumb'])
-    ->middleware($console)->name('admin.screens.media');
+    ->middleware([...$console, 'throttle:console-media'])->name('admin.screens.media');
 
 // Payment receipts (since v1.7): the person's own, on the console; anyone else's id is 404 (PaymentProofMediaController).
 Route::get('/account-media/payment-proofs/{proof}/{variant}', PaymentProofMediaController::class)
@@ -128,13 +129,13 @@ Route::get('/account-media/payment-proofs/{proof}/{variant}', PaymentProofMediaC
 
 // Console exports of a transcript (download; `html` opens for printing to PDF).
 Route::get('/admin-export/transcripts/{transcript}/{format}', AdminExportController::class)
-    ->middleware($console)
+    ->middleware([...$console, 'throttle:console-export'])
     ->name('admin.transcripts.export');
 
 // Export → Meeting pack (v1.5): the transcript with its screens; `html` opens with a Print button, `zip` downloads.
 Route::get('/admin-export/sessions/{session}/pack/{format}', AdminPackController::class)
     ->whereUlid('session')->whereIn('format', ['html', 'zip'])
-    ->middleware($console)
+    ->middleware([...$console, 'throttle:console-pack'])
     ->name('admin.sessions.pack');
 
 // Download → For AI, with screens (since 2.1, AIX-01): the transcript and its screens as a ZIP or a PDF for AI tools.
@@ -205,6 +206,10 @@ Route::middleware([AuthenticateSession::class, 'throttle:account', NoReferrerOnI
 // A notification of the bell opened (since v1.6.1): marked read, then where it is about. Only the person's own.
 Route::get('/notices/{notification}/open', NoticeOpenController::class)
     ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, 'throttle:account'])->name('notices.open');
+
+// The browser's time zone, sent once by a console page while the person has none (BrowserTimezone).
+Route::post('/account/timezone', BrowserTimezoneController::class)
+    ->middleware(['auth:web', AuthenticateSession::class, 'throttle:account'])->name('account.timezone');
 
 // The console's workspace switcher (v1.5): only a workspace the person belongs to.
 Route::post('/admin-workspaces/{workspace}/switch', WorkspaceSwitchController::class)->whereNumber('workspace')

@@ -35,7 +35,7 @@ final class Entitlements
 {
     /** What `403 feature_not_in_plan` says for each feature. */
     public const LOCKED = [
-        'platform_transcription' => 'Transcription on '.Brand::TOKEN.' is not in your plan: add your free Groq key in Account → Transcription key, or upgrade',
+        'platform_transcription' => 'Transcription on '.Brand::TOKEN.' is not in your plan: add your free Groq key in Settings › Transcription key, or upgrade',
         'views' => 'Roman Urdu, English and Urdu views are not in your plan',
         'double_check' => 'Double-check is not in your plan',
         'screen_moments' => 'Screen moments are not in your plan',

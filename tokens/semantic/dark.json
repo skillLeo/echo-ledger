@@ -16,6 +16,11 @@
       "overlay": {
         "$type": "color",
         "$value": "{color.ink.800}"
+      },
+      "panel": {
+        "$type": "color",
+        "$value": "{color.ink.875}",
+        "$description": "Side panels: the sidebar and the player bar"
       }
     },
     "border": {
@@ -26,6 +31,11 @@
       "strong": {
         "$type": "color",
         "$value": "{color.ink.500}"
+      },
+      "control": {
+        "$type": "color",
+        "$value": "{color.ink.700}",
+        "$description": "The line around inputs and secondary buttons, which have no fill. Dark: the row line; light: the strong line, as the default one is too faint for a button."
       }
     },
     "text": {
@@ -66,6 +76,16 @@
       "focus": {
         "$type": "color",
         "$value": "{color.teal.500}"
+      },
+      "tint-selected": {
+        "$type": "color",
+        "$value": "#3FB8AF0D",
+        "$description": "A selected card's wash (the current plan): the accent at 5%"
+      },
+      "tint-playing": {
+        "$type": "color",
+        "$value": "#3FB8AF14",
+        "$description": "The transcript turn now playing: the accent at 8%"
       }
     },
     "record": {
@@ -76,6 +96,11 @@
       "soft": {
         "$type": "color",
         "$value": "{color.red.950}"
+      },
+      "stop": {
+        "$type": "color",
+        "$value": "#3B1219",
+        "$description": "The Stop button on the phone's recording strip, under danger.default text"
       }
     },
     "success": {
@@ -106,6 +131,31 @@
       "soft": {
         "$type": "color",
         "$value": "{color.red.950}"
+      }
+    },
+    "state": {
+      "$description": "Overlays for rows and navigation, laid over any surface",
+      "hover": {
+        "$type": "color",
+        "$value": "#FFFFFF08",
+        "$description": "A row under the pointer"
+      },
+      "selected": {
+        "$type": "color",
+        "$value": "#FFFFFF12",
+        "$description": "The selected navigation item"
+      }
+    },
+    "speaker": {
+      "$description": "Who spoke: the speaker's name in captions and transcripts, and the two sides of the level bars",
+      "me": {
+        "$type": "color",
+        "$value": "#9CC0FF",
+        "$description": "Blue at hue 218: the phone's #9EB1FF and #3A5BC7 sit in the indigo band the design rules leave out (225-300)"
+      },
+      "them": {
+        "$type": "color",
+        "$value": "#0BD8B6"
       }
     },
     "scrim": {
@@ -332,6 +382,11 @@
         "$value": "{color.teal.500}",
         "$description": "Focus ring, a switched-on button's icon, the menu's check and radio marks"
       },
+      "on-accent": {
+        "$type": "color",
+        "$value": "{color.teal.950}",
+        "$description": "Text on the accent in the pill's kind of controls: the chosen S, M or L"
+      },
       "record": {
         "$type": "color",
         "$value": "{color.red.400}",
@@ -341,6 +396,11 @@
         "$type": "color",
         "$value": "{color.amber.400}",
         "$description": "Paused: the dot and the word"
+      },
+      "success": {
+        "$type": "color",
+        "$value": "{color.green.400}",
+        "$description": "A window's lock while it is private"
       },
       "danger": {
         "$type": "color",

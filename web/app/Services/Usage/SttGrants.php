@@ -135,7 +135,7 @@ final class SttGrants
     /**
      * How long, on each channel, a speech grant's streaming may last: what is left of the person's minutes ([$practice]:
      * Practice's budget instead) and of the server's monthly limit (minutes and US$), per channel, plus SLACK_SECONDS;
-     * at most MAX_SESSION_SECONDS.
+     * at most MAX_SESSION_SECONDS. Both count the final transcripts on their way.
      */
     public function sessionSeconds(Device $device, string $kind, SttProviderKey $provider, int $channels, ?AssistSession $practice = null): int
     {
@@ -144,12 +144,14 @@ final class SttGrants
         $price = UsageLedger::isBillable($provider) ? $this->settings->priceFor($provider, $useCase) : 0.0;
         $left = [];
         $server = app(UsageSummary::class)->toArray();
+        // Since 2.0.0-bh less the final transcripts on their way, as the plan's minutes below.
+        $ahead = $server['limit_minutes'] !== null || $server['limit_usd'] !== null ? app(PlanLimits::class)->inFlight(null) : ['minutes' => 0, 'cost_usd' => 0.0];
         // A practice's speech has no billed minutes (its cost counts in the server's spend).
         if ($server['limit_minutes'] !== null && $practice === null) {
-            $left[] = ($server['limit_minutes'] - $server['minutes']) * 60 / $channels;
+            $left[] = ($server['limit_minutes'] - $server['minutes'] - $ahead['minutes']) * 60 / $channels;
         }
         if ($server['limit_usd'] !== null && $price > 0) {
-            $left[] = ($server['limit_usd'] - $server['cost_usd']) / $price * 3600 / $channels;
+            $left[] = ($server['limit_usd'] - $server['cost_usd'] - $ahead['cost_usd']) / $price * 3600 / $channels;
         }
         if ($practice !== null) {
             if ($price > 0) {

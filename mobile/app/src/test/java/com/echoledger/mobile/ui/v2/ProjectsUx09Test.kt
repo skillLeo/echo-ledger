@@ -349,6 +349,46 @@ class ProjectsUx09Test : ScreenTest() {
     }
 
     @Test
+    fun membersFromTheServerCountTheSendsAndLinksOfTheProjectItSitsIn() {
+        WorkspaceFixtures.serve(server, vm, app)
+        val parent = """{"id":"${WorkspaceFixtures.PROJECT}","name":"Qureshi Textiles"}"""
+        server.on(
+            "GET",
+            "/api/clients/${WorkspaceFixtures.FOLDER}/members",
+            FakeServer.json(
+                200,
+                """{"people":[{"name":"Omar Rehman","email":"omar@bilal.pk","avatar_url":null,"avatar_version":null,"avatar_color":2,
+                "ways":[{"via":"sent","project":null},{"via":"link","project":$parent}]},
+                {"name":null,"email":"sara@bilal.pk","avatar_url":null,"avatar_version":null,"avatar_color":null,
+                "ways":[{"via":"link","project":$parent}]}],
+                "links":[{"id":"l1","active":true,"kind":"project","client_id":"${WorkspaceFixtures.PROJECT}","audience":"public",
+                "view_count":2,
+                "project":$parent}]}"""
+            )
+        )
+        page(WorkspaceFixtures.FOLDER)
+        pumpUntil("the folder") { has("Cutting schedule") }
+        press("Members")
+        pumpUntil("the members") { has("Omar Rehman") }
+        // One read: the server counts the project it sits in, as the web's Members tab does.
+        assertEquals(0, server.requestsTo("GET", "/api/shares").size + server.requestsTo("GET", "/api/sent").size)
+        compose.onNodeWithText(
+            "omar@bilal.pk · Sent to them · can open it until you stop sharing; Through a share link of Qureshi Textiles"
+        ).assertExists()
+        assertTrue(
+            compose.onAllNodes(hasText("sara@bilal.pk") and hasText("Through a share link of Qureshi Textiles"))
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        // Anyone with its link, said as that project's, and the link itself under Share links.
+        assertTrue(
+            compose.onAllNodes(hasText("Anyone with the link") and hasText("Through a share link of Qureshi Textiles"))
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(compose.onAllNodes(hasText("A link of Qureshi Textiles", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("Only you and these can open March order. Change who can from Share.").assertExists()
+    }
+
+    @Test
     fun aServerWithoutAProjectsLinksSaysSharingNeedsANewerOne() {
         WorkspaceFixtures.serve(server, vm, app)
         vm.updateSettings { it.copy(account = Owner(server.baseUrl, "ayesha@bilal.pk")) }

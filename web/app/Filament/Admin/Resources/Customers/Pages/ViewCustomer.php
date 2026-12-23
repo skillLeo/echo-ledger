@@ -10,6 +10,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\Support\OverridesForm;
 use App\Filament\Admin\Widgets\CustomerUsageChart;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Models\AdminNote;
@@ -99,8 +100,10 @@ class ViewCustomer extends ViewRecord
                     Select::make('plan_id')->label('Plan')->required()->selectablePlaceholder(false)
                         ->options(fn (): array => Plan::query()->orderBy('sort_order')->orderBy('id')->pluck('name', 'id')->all()),
                     DateTimePicker::make('until')->label('Until (optional)')->seconds(false),
+                    ConfirmItsYou::field(),
                 ])
-                ->action(function (array $data): void {
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $plan = Plan::query()->findOrFail((int) $data['plan_id']);
                     $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
                     $done = app(Customers::class)->changePlan($this->customer(), $plan, $until, $this->staff());
@@ -110,8 +113,10 @@ class ViewCustomer extends ViewRecord
                 ->authorize($manage)
                 ->modalDescription('For this person only, on top of their workspace\'s plan. "The plan\'s" keeps what the plan says.')
                 ->fillForm(fn (): array => OverridesForm::toForm($this->customer()))
-                ->schema(fn (): array => OverridesForm::fields())
-                ->action(function (array $data): void {
+                ->schema(fn (): array => [...OverridesForm::fields(), ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    unset($data['proof']);
                     $user = $this->customer();
                     $user->forceFill(['entitlement_overrides' => OverridesForm::fromForm($data)])->save();
                     app(Entitlements::class)->forget();
@@ -127,8 +132,10 @@ class ViewCustomer extends ViewRecord
                         TextInput::make('gb')->label('Storage (GB)')->numeric()->required()->minValue(0.1)->maxValue(100000)->step(0.5),
                         DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),
                         TextInput::make('reason')->label('Reason')->required()->maxLength(500),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
                         app(StorageAdmin::class)->giveBonus($this->customer(), (float) $data['gb'], $until, (string) $data['reason'], $this->staff());
                         Notification::make()->title('Bonus storage given')->success()->send();
@@ -146,8 +153,10 @@ class ViewCustomer extends ViewRecord
                                     $fail('Write a number of GB, "none" for Unlimited, or leave it empty.');
                                 }
                             }),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         app(StorageAdmin::class)->setLimit($this->customer(), isset($data['gb']) ? (string) $data['gb'] : null, $this->staff());
                         Notification::make()->title('Storage limit saved')->success()->send();
                     }),
@@ -170,8 +179,10 @@ class ViewCustomer extends ViewRecord
                                 ->mapWithKeys(fn (UserAddon $a): array => [$a->id => StorageAddons::label($a->bytes).($a->ends_at !== null ? ' until '.$a->ends_at->format('M j, Y') : '')])->all()),
                         Select::make('reason')->label('Why')->required()->selectablePlaceholder(false)->default('refunded')
                             ->options(['refunded' => 'Refunded', 'ended' => 'Ended for another reason']),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $addon = UserAddon::query()->where('user_id', $this->customer()->id)->findOrFail((int) $data['addon']);
                         app(StorageAddons::class)->end($addon, $this->staff(), (string) $data['reason']);
                         Notification::make()->title('Storage add-on ended')->success()->send();
@@ -199,7 +210,9 @@ class ViewCustomer extends ViewRecord
                     ->visible(fn (): bool => $this->customer()->hasTwoFactor() && $notStaff())
                     ->requiresConfirmation()
                     ->modalDescription('For someone who lost their authenticator and recovery codes: they sign in with their password alone and can set it up again. Make sure it is really them first.')
-                    ->action(function (): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         app(Customers::class)->resetTwoFactor($this->customer(), $this->staff());
                         Notification::make()->title('Two-step sign-in is off for them now')->success()->send();
                     }),
@@ -207,7 +220,9 @@ class ViewCustomer extends ViewRecord
                     ->authorize($support)
                     ->requiresConfirmation()
                     ->modalDescription('Every phone, computer, browser and connected app of theirs is signed out. They can sign in again.')
-                    ->action(function (): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $count = app(Customers::class)->signOutEverywhere($this->customer(), $this->staff());
                         Notification::make()->title($count === 1 ? '1 device signed out' : "{$count} devices signed out")->success()->send();
                     }),
@@ -218,8 +233,9 @@ class ViewCustomer extends ViewRecord
                     ->modalDescription(fn (): string => $this->customer()->isSuspended()
                         ? 'They can sign in again and their devices work again.'
                         : 'They cannot sign in anywhere, and their phones and computers are refused on every call until you restore them.')
-                    ->schema(fn (): array => $this->customer()->isSuspended() ? [] : [TextInput::make('reason')->label('Why (for you)')->maxLength(500)])
-                    ->action(function (array $data): void {
+                    ->schema(fn (): array => [...($this->customer()->isSuspended() ? [] : [TextInput::make('reason')->label('Why (for you)')->maxLength(500)]), ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $on = ! $this->customer()->isSuspended();
                         app(Customers::class)->suspend($this->customer(), $on, $data['reason'] ?? null, $this->staff());
                         Notification::make()->title($on ? 'Suspended' : 'Restored')->success()->send();
@@ -230,7 +246,9 @@ class ViewCustomer extends ViewRecord
                     ->requiresConfirmation()
                     ->modalHeading('Delete this account?')
                     ->modalDescription('As if they asked for it: they are signed out everywhere, get an email with the date, and everything only they own is erased after 7 days. Signing in before then and choosing "Keep my account" cancels it.')
-                    ->action(function (): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         try {
                             $when = app(Customers::class)->delete($this->customer(), $this->staff());
                             Notification::make()->title('Erased on '.$when->format('M j, Y'))->success()->send();

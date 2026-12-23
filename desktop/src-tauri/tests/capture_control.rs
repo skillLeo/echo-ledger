@@ -368,7 +368,8 @@ mod system_side {
         far_side_enabled, has_signal, system_side_problem,
     };
     use std::time::{Duration, Instant};
-    use desktop_lib::audio::platform::{Streams, open_keeping_mic};
+    use desktop_lib::audio::devices::{FIRST_PACKET_WITHIN, STALL_AFTER};
+    use desktop_lib::audio::platform::{Streams, TAP_GAVE_NOTHING, open_keeping_mic, tap_held_back};
     use desktop_lib::permissions::{Access, Kind, OtherSide, Permissions, SYSTEM_NO_SOUND, SYSTEM_NOT_RECORDED, SYSTEM_NOT_RECORDED_REOPEN, missing_with};
 
     const CALL: Streams = Streams { mic: true, system: true };
@@ -605,6 +606,38 @@ mod system_side {
         assert_eq!(asked, 1);
         let both = open_keeping_mic(CALL, |_| Err::<u8, _>("no device".to_string()));
         assert_eq!(both.unwrap_err(), "no device", "the microphone alone could not open either: the recording's error");
+    }
+
+    #[test]
+    fn a_voice_note_of_the_microphone_never_asks_for_the_system_tap() {
+        // A tap that is stuck on this Mac would hold the microphone back with it: the note opens without one.
+        let mut asked = Vec::new();
+        let (stream, failure) = open_keeping_mic(Streams { mic: true, system: false }, |with_tap| {
+            asked.push(with_tap);
+            Ok::<_, String>("microphone")
+        })
+        .expect("the note starts");
+        assert_eq!(asked, [false], "no tap is asked for");
+        assert_eq!((stream, failure), ("microphone", None));
+        let mut asked = 0;
+        let error = open_keeping_mic(Streams { mic: true, system: false }, |_| {
+            asked += 1;
+            Err::<u8, _>("no microphone".to_string())
+        });
+        assert_eq!((error.unwrap_err().as_str(), asked), ("no microphone", 1), "its own error, tried once");
+    }
+
+    #[test]
+    fn a_call_whose_tapped_stream_gave_nothing_records_the_microphone_without_the_tap_after_it() {
+        assert!(tap_held_back(true, CALL, 0, FIRST_PACKET_WITHIN), "not one packet with the tap in the stream");
+        assert!(tap_held_back(true, CALL, 0, STALL_AFTER));
+        assert!(!tap_held_back(true, CALL, 1, FIRST_PACKET_WITHIN), "a stream that ran once is a device's stall, not the tap's");
+        assert!(!tap_held_back(false, CALL, 0, FIRST_PACKET_WITHIN), "already without the tap: nothing more to leave out");
+        assert!(!tap_held_back(true, CALL, 0, STALL_AFTER - Duration::from_millis(1)), "closed early, for a device change");
+        assert!(!tap_held_back(true, Streams { mic: false, system: true }, 0, FIRST_PACKET_WITHIN), "computer sound alone has nothing without its tap");
+        // The streams after it open as a voice note of the microphone does: no tap asked for, and the reason is the warning's.
+        let problem = system_side_problem(&SystemSide { failure: Some(TAP_GAVE_NOTHING.to_string()), ..SystemSide::default() }).expect("said at once");
+        assert_eq!(problem.reason(), format!("the system audio tap did not open: {TAP_GAVE_NOTHING}"));
     }
 
     #[test]

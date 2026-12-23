@@ -9,6 +9,7 @@ use App\Mail\EmailCodeMail;
 use App\Models\EmailCode;
 use App\Models\User;
 use App\Services\SettingsRepository;
+use App\Support\EmailAddress;
 use App\Support\IpNetwork;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -55,7 +56,7 @@ final class EmailCodes
 
     public static function normalize(string $email): string
     {
-        return Str::lower(trim($email));
+        return EmailAddress::normalize($email);
     }
 
     /**
@@ -86,7 +87,11 @@ final class EmailCodes
     public function assertMaySignUp(string $email): void
     {
         if (! $this->signUp->allows($email)) {
-            throw new ApiError(403, 'sign_up_closed', 'Sign-up is closed on this server. Ask the owner for an invitation.');
+            throw new ApiError(403, 'sign_up_closed', 'Sign-up is by invitation only. Ask a workspace owner for an invitation.');
+        }
+        // A new account's address has only ASCII before the @ (its domain is kept in ASCII: EmailAddress).
+        if (! EmailAddress::isAscii($email)) {
+            throw new ApiError(422, 'email_not_allowed', 'Use an address with only the letters A to Z, numbers and . _ - + before the @.');
         }
         // Since the security review of 2.0.0-l: an address reserved for an account's restore window (EmailChange). And
         // an address the database takes for an account's while it is spelled otherwise: never a second account for it.
@@ -122,10 +127,10 @@ final class EmailCodes
             $this->assertSignUpQuota($ip);
         }
 
-        // An account's code goes to its own stored address, never to the address as typed.
-        $to = $user instanceof User ? $user->email : $email;
+        // An account's code is kept under, and mailed to, its own stored address: never the address as typed.
+        $email = $user instanceof User ? $user->email : $email;
 
-        return DB::transaction(function () use ($email, $exists, $ip, $human, $to): array {
+        return DB::transaction(function () use ($email, $exists, $ip, $human): array {
             $last = EmailCode::query()->where('email', $email)->latest('id')->lockForUpdate()->first();
             if ($last instanceof EmailCode && $last->created_at->gt(now()->subSeconds(self::RESEND_SECONDS))) {
                 $wait = max(1, self::RESEND_SECONDS - (int) $last->created_at->diffInSeconds(now()));
@@ -134,7 +139,9 @@ final class EmailCodes
             }
             $hourAgo = now()->subHour();
             $byEmail = EmailCode::query()->where('email', $email)->where('created_at', '>', $hourAgo)->oldest('id')->get(['created_at']);
-            $byIp = $ip === null ? collect() : EmailCode::query()->where('ip', $ip)->where('created_at', '>', $hourAgo)->oldest('id')->get(['created_at']);
+            // The codes of one network (an IPv6 address by its /64: IpNetwork), which is what a code keeps.
+            $network = $ip === null ? null : IpNetwork::of($ip);
+            $byIp = $network === null ? collect() : EmailCode::query()->where('ip', $network)->where('created_at', '>', $hourAgo)->oldest('id')->get(['created_at']);
             foreach ([[$byEmail, self::PER_EMAIL_HOUR], [$byIp, self::PER_IP_HOUR]] as [$rows, $max]) {
                 if ($rows->count() >= $max) {
                     $wait = max(1, (int) now()->diffInSeconds($rows->first()->created_at->copy()->addHour()));
@@ -150,12 +157,12 @@ final class EmailCodes
                 'purpose' => $exists ? self::SIGN_IN : self::SIGN_UP,
                 'code_hash' => self::hash($email, $code),
                 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
-                'ip' => $ip,
+                'ip' => $network,
                 'human_checked_at' => $human ? now() : null,
             ]);
             // Sent at once (the sync connection), not on the next queue run: a code that waits a minute (production's queue
             // runs from the scheduler) makes people tap Send again.
-            Mail::to($to)->queue((new EmailCodeMail($code, $exists ? self::SIGN_IN : self::SIGN_UP, self::CODE_MINUTES))->onConnection('sync'));
+            Mail::to($email)->queue((new EmailCodeMail($code, $exists ? self::SIGN_IN : self::SIGN_UP, self::CODE_MINUTES))->onConnection('sync'));
 
             return ['resend_after' => self::RESEND_SECONDS, 'expires_in' => self::CODE_MINUTES * 60];
         });
@@ -169,11 +176,15 @@ final class EmailCodes
     public function check(string $email, string $code): EmailCode
     {
         $email = self::normalize($email);
+        // An account's code is kept under its stored address (send()).
+        $email = User::byEmail($email)->email ?? $email;
         $code = (string) preg_replace('/\D/', '', $code);
 
         // The wrong try is counted in the transaction and the answer given after it, so the count is kept.
         [$row, $left] = DB::transaction(function () use ($email, $code): array {
-            $row = EmailCode::query()->where('email', $email)->whereNull('used_at')->latest('id')->lockForUpdate()->first();
+            // The database may take another spelling for the address: only a row kept under this one counts.
+            $row = EmailCode::query()->where('email', $email)->whereNull('used_at')->latest('id')->lockForUpdate()->get()
+                ->first(fn (EmailCode $row): bool => $row->email === $email);
             if (! $row instanceof EmailCode || $row->expires_at->isPast() || $row->attempts >= self::MAX_ATTEMPTS) {
                 return [null, null];
             }

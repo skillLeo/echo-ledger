@@ -10,6 +10,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\UnusableAnswer;
 use App\Services\Usage\UsagePeriod;
 use App\Support\UrduText;
 use Illuminate\Support\Facades\Log;

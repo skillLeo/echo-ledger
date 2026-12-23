@@ -534,6 +534,49 @@ async fn a_provider_that_never_confirms_the_end_does_not_hold_the_session_open_f
     );
 }
 
+/// A provider that answers Terminate (`answer`) but never closes the socket itself: when the app's end of it closed,
+/// as the provider sees it.
+async fn closing_is_left_to_the_app(answer: bool) -> (u16, tokio::sync::oneshot::Receiver<std::time::Instant>) {
+    let (closed, closed_at) = tokio::sync::oneshot::channel();
+    let (port, _server) = serve(move |mut ws| async move {
+        ws.send(Message::text(BEGIN)).await.unwrap();
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Text(text))) if answer && text.as_str().contains("Terminate") => {
+                    let _ = ws.send(Message::text(TERMINATION)).await;
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            }
+        }
+        let _ = closed.send(std::time::Instant::now());
+    })
+    .await;
+    (port, closed_at)
+}
+
+#[tokio::test]
+async fn after_stop_the_provider_sees_its_socket_closed_within_two_seconds() {
+    use desktop_lib::stt::stream::TERMINATE_WAIT;
+    for (answer, within) in [(true, Duration::from_secs(2)), (false, TERMINATE_WAIT + Duration::from_secs(1))] {
+        let (port, closed_at) = closing_is_left_to_the_app(answer).await;
+        let client = start_client(grant("assemblyai_v3", port, 50, vec![]));
+        wait_for("Begin", Duration::from_secs(5), || {
+            client.events().contains(&SttEvent::Started)
+        })
+        .await;
+        client.pcm.send(pcm_bytes(3_200, 1)).unwrap();
+        let stopped = std::time::Instant::now();
+        client.stop.send(true).unwrap();
+        let closed = tokio::time::timeout(Duration::from_secs(10), closed_at)
+            .await
+            .expect("the socket is still open 10 s after stop")
+            .unwrap();
+        assert!(closed - stopped <= within, "answer {answer}: closed {:?} after stop", closed - stopped);
+        tokio::time::timeout(Duration::from_secs(1), client.task).await.expect("the session ended").unwrap().unwrap();
+    }
+}
+
 #[tokio::test]
 async fn the_provider_hanging_up_ends_the_session_cleanly() {
     let (port, _server) = serve(|mut ws| async move {

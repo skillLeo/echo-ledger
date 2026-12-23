@@ -15,6 +15,7 @@ use App\Services\Assist\AssistAsk;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
 use Filament\Actions\Action;
@@ -98,7 +99,9 @@ class AssistReportPage extends Page
                     }
                     RateLimiter::hit($key, 60);
                     try {
-                        $answer = app(AssistAsk::class)->ask($this->session(), (string) $data['question']);
+                        $session = $this->session();
+                        $answer = AskOnce::answer(['call', $session->user_id, $session->workspace_id, $session->id], (string) $data['question'], null,
+                            fn (): array => app(AssistAsk::class)->ask($session, (string) $data['question']));
                     } catch (ApiError $e) {
                         Notification::make()->title($e->getMessage())->danger()->url(NoticeTargets::forError($e))->send();
 
@@ -110,7 +113,7 @@ class AssistReportPage extends Page
                 ->visible(fn (): bool => $this->session()->report !== null)
                 ->action(function (): StreamedResponse {
                     $session = $this->session();
-                    $markdown = AssistRecords::markdown(['session_id' => $session->id, ...(array) $session->report], app(SettingsRepository::class)->displayTimezone());
+                    $markdown = AssistRecords::markdown(['session_id' => $session->id, ...(array) $session->report], app(SettingsRepository::class)->consoleTimezone());
 
                     return response()->streamDownload(fn () => print ($markdown), 'live-assist-report-'.$session->started_at->format('Y-m-d').'.md', ['Content-Type' => 'text/markdown; charset=UTF-8']);
                 }),
@@ -170,7 +173,7 @@ class AssistReportPage extends Page
             'report' => $session->report,
             'making' => $session->ended() && $session->report_status === 'queued',
             'meetingType' => __(AssistRecords::MEETING_TYPES[$prep instanceof AssistPrep ? $prep->meeting_type : 'general']),
-            'tz' => app(SettingsRepository::class)->displayTimezone(),
+            'tz' => app(SettingsRepository::class)->consoleTimezone(),
             'answers' => $this->answers,
             'canUseAgain' => $session->report !== null && $own instanceof AssistPrep,
             // The prep the call used, named and linked under From your prep (the person's own, while it is there).

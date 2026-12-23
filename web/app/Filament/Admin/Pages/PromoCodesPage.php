@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
 use App\Models\PromoCode;
@@ -76,11 +77,12 @@ class PromoCodesPage extends Page implements HasTable
         return [
             Action::make('create')->label('New promo code')->icon(Heroicon::OutlinedPlus)
                 ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
-                ->schema(fn (): array => self::form(true))
+                ->schema(fn (): array => [...self::form(true), ConfirmItsYou::field()])
                 // The Plan select shows its first option, so the form starts on it too: an untouched select saved null
                 // ("The plan field is required") while the browser showed a plan.
                 ->fillForm(fn (): array => ['plan' => array_key_first(self::offeredPlans()), 'percent' => 50, 'one_per_person' => true, 'months' => 1, 'active' => true])
-                ->action(function (array $data): void {
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $promo = PromoCode::query()->create([...self::values($data), 'code' => PromoCode::normalize((string) $data['code']), 'created_by' => auth()->id()]);
                     app(AuditLog::class)->record('promo_code_created', (int) auth()->id(), $promo, "Promo code {$promo->code}: {$promo->percent} % off {$promo->plan}");
                     Notification::make()->title(e("{$promo->code} is ready"))->success()->send();
@@ -91,7 +93,7 @@ class PromoCodesPage extends Page implements HasTable
     public function table(Table $table): Table
     {
         $plans = fn (): array => Plan::query()->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all();
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
             ->query(fn () => PromoCode::query()->withCount('uses'))
@@ -123,8 +125,9 @@ class PromoCodesPage extends Page implements HasTable
                 Action::make('edit')->label('Edit')->icon(Heroicon::OutlinedPencilSquare)->color('gray')
                     ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
                     ->fillForm(fn (PromoCode $record): array => $record->only(['plan', 'percent', 'ends_at', 'max_uses', 'one_per_person', 'months', 'active', 'note']))
-                    ->schema(fn (): array => self::form(false))
-                    ->action(function (PromoCode $record, array $data): void {
+                    ->schema(fn (): array => [...self::form(false), ConfirmItsYou::field()])
+                    ->action(function (PromoCode $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $record->update(self::values($data));
                         app(AuditLog::class)->record('promo_code_changed', (int) auth()->id(), $record, "Promo code {$record->code} changed");
                         Notification::make()->title(e("{$record->code} saved"))->success()->send();
@@ -136,7 +139,9 @@ class PromoCodesPage extends Page implements HasTable
                     ->requiresConfirmation()
                     ->modalDescription(fn (PromoCode $record): string => $record->active
                         ? 'Nobody can use it from now on. Requests already made with it keep it.' : 'It can be used again, within its end date and uses.')
-                    ->action(function (PromoCode $record): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (PromoCode $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $record->update(['active' => ! $record->active]);
                         app(AuditLog::class)->record('promo_code_changed', (int) auth()->id(), $record, "Promo code {$record->code} switched ".($record->active ? 'on' : 'off'));
                         Notification::make()->title(e($record->code.($record->active ? ' is on' : ' is off')))->success()->send();

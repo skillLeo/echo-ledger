@@ -36,6 +36,9 @@ object SttProtocol {
 
     const val ASSEMBLYAI_TERMINATE = """{"type":"Terminate"}"""
 
+    /** Keeps an AssemblyAI session open while no audio goes (its inactivity timeout), as the desktop's. */
+    const val ASSEMBLYAI_KEEPALIVE = """{"type":"KeepAlive"}"""
+
     fun parseAssemblyAi(raw: String): SttEvent? {
         val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
         return when (obj.str("type")) {

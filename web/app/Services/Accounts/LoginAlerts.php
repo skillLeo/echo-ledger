@@ -34,7 +34,7 @@ final class LoginAlerts
 
     private function send(User $user, string $what, ?string $ip, ?string $country): void
     {
-        $when = now()->setTimezone($this->settings->displayTimezone())->format('M j, Y \a\t g:i A T');
+        $when = now()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y \a\t g:i A T');
         $devices = EditProfile::settingsUrl('devices');
         Mail::to($user->email)->queue(new LoginAlertMail($what, $when, $ip, $country, $devices));
     }

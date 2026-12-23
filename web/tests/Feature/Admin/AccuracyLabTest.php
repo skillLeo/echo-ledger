@@ -2,18 +2,22 @@
 
 declare(strict_types=1);
 
+use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Filament\Admin\Pages\AccuracyLab as LabPage;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Jobs\MakeTranscriptViewsJob;
 use App\Jobs\ScoreAccuracyJob;
+use App\Models\AuditEvent;
 use App\Models\CaptureSession;
+use App\Models\StaffRole;
 use App\Models\Transcript;
 use App\Services\Accuracy\AccuracyLab;
 use App\Services\Accuracy\ErrorRates;
 use App\Services\Accuracy\ReferenceText;
 use App\Services\CredentialVault;
+use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptStore;
 use App\Services\Views\TranscriptConverter;
@@ -45,6 +49,7 @@ function labRun(CaptureSession $session, string $provider, string $text, int $se
 }
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
     Filament::setCurrentPanel('app');
 });
 
@@ -260,6 +265,20 @@ it('reads TurboScribe and subtitle texts: only the spoken words stay', function 
     expect(fn () => ReferenceText::fromFile($docx, 'call.pdf'))->toThrow(RuntimeException::class, 'Upload a .txt, .srt, .vtt or .docx file.');
 });
 
+it('refuses a reference Word file whose body would unpack into too much, without reading it', function () {
+    $docx = tempnam(sys_get_temp_dir(), 'ref').'.docx';
+    $zip = new ZipArchive;
+    $zip->open($docx, ZipArchive::CREATE);
+    $zip->addFromString('word/document.xml', '<w:document><w:body><w:p><w:r><w:t>'.str_repeat('a', DocumentText::MAX_WORD_BODY_BYTES).'</w:t></w:r></w:p></w:body></w:document>');
+    $zip->close();
+    try {
+        expect(filesize($docx))->toBeLessThan(ReferenceText::MAX_BYTES)
+            ->and(fn () => ReferenceText::fromFile($docx, 'call.docx'))->toThrow(RuntimeException::class, DocumentText::WORD_TOO_LARGE);
+    } finally {
+        @unlink($docx);
+    }
+});
+
 it('takes an uploaded TurboScribe file on the recording page, with a Roman Urdu reference and a category', function () {
     Queue::fake();
     $this->admin = $this->signInAsAdmin();
@@ -347,4 +366,38 @@ it('never reorders the list the other languages share', function () {
     expect($other['winner'])->toBe('groq')
         ->and(app(AccuracyLab::class)->useWinners($this->admin->current_workspace_id))->toBe([])
         ->and(app(SettingsRepository::class)->get('routing.final')['other'])->toBe($routes['other']);
+});
+
+it('applies winners only for staff who may change settings, and writes it in the audit log', function () {
+    Queue::fake();
+    $this->admin = $this->signInAsAdmin();
+    $routes = app(SettingsRepository::class)->get('routing.final');
+    $urdu = labV15Session($this, 'ur');
+    $lab = app(AccuracyLab::class);
+    $lab->setReference($urdu, 'میں کل invoice بھیجوں گا');
+    labV15Run($urdu, 'soniox', 'میں کل invoice بھیجوں گا');
+    labV15Run($urdu, 'groq', 'میں کل انوائس بھیجوں گا');
+    $lab->scoreSession($urdu->refresh());
+
+    // Staff who read device reports see the Lab, but Apply winners changes Settings.
+    $reports = StaffRole::query()->create(['key' => 'reports_only', 'name' => 'Reports only', 'permissions' => ['devices.reports'], 'is_system' => false]);
+    $this->admin->forceFill(['is_super_admin' => false, 'staff_role_id' => $reports->id])->save();
+    $this->actingAs($this->admin->fresh(), 'web');
+    $this->get('/admin/accuracy-lab')->assertOk();
+    $page = Livewire::test(LabPage::class)->assertActionHidden('apply_winners');
+    // Sent by hand, the action still runs nothing.
+    try {
+        $page->call('mountAction', 'apply_winners')->call('callMountedAction');
+    } catch (Throwable) {
+    }
+    expect(app(SettingsRepository::class)->get('routing.final'))->toBe($routes)
+        ->and(AuditEvent::query()->where('event', 'settings_changed')->exists())->toBeFalse();
+
+    $reports->update(['permissions' => ['devices.reports', 'settings.manage']]);
+    $this->actingAs($this->admin->fresh(), 'web');
+    Livewire::test(LabPage::class)->callAction('apply_winners')->assertNotified();
+    expect(app(SettingsRepository::class)->get('routing.final')['ur'][0])->toBe('soniox');
+    $event = AuditEvent::query()->where('event', 'settings_changed')->sole();
+    expect($event->user_id)->toBe($this->admin->id)
+        ->and($event->summary)->toBe('Accuracy Lab winners applied: Urdu → '.SttProviderKey::Soniox->getLabel());
 });
