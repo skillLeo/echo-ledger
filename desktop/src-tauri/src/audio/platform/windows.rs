@@ -635,7 +635,9 @@ pub fn sound_check(tone_pid: Option<u32>, listen: Duration) -> Vec<(&'static str
     let recording = if own { "a recording's system sound (per-app, all but EchoLedger)" } else { "a recording's system sound (all sound)" };
     rows.push((recording, stream(Channel::System, own)));
     named("microphone");
-    rows.push(("microphone", stream(Channel::Mic, false)));
+    // What Windows' privacy switches say, for a microphone that gives nothing (its stream is refused while one is off).
+    let consent = |e: String| format!("{e}; microphone consent: {}", crate::audio::health::microphone_permission());
+    rows.push(("microphone", stream(Channel::Mic, false).map_err(consent)));
     rows
 }
 

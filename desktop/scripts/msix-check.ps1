@@ -65,10 +65,15 @@ if ($Sound) {
   $before = (Get-ItemProperty -Path $consent -Name Value -ErrorAction SilentlyContinue).Value
   New-Item -Path $consent -Force | Out-Null
   Set-ItemProperty -Path $consent -Name Value -Value 'Allow'
+  # Settings' "Let apps access your microphone" for this person: a packaged app needs it too (run 51445620280: the
+  # app's own row said Allow on Server 2022, and the microphone was still refused, "Access is denied").
+  $user = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+  $userBefore = (Get-ItemProperty -Path $user -Name Value -ErrorAction SilentlyContinue).Value
+  if ($userBefore -ne 'Allow') { Set-ItemProperty -Path $user -Name Value -Value 'Allow' }
   $machine = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
   $machineBefore = (Get-ItemProperty -Path $machine -Name Value -ErrorAction SilentlyContinue).Value
-  if ($machineBefore -and $machineBefore -ne 'Allow') { Set-ItemProperty -Path $machine -Name Value -Value 'Allow' }
-  Add-Row 'microphone consent' 'info' "was '$before' for the app and '$machineBefore' for the machine; answered Allow, as a person's yes would"
+  if ($machineBefore -ne 'Allow') { New-Item -Path $machine -Force | Out-Null; Set-ItemProperty -Path $machine -Name Value -Value 'Allow' }
+  Add-Row 'microphone consent' 'info' "was '$before' for the app, '$userBefore' for apps of this person and '$machineBefore' for the machine; answered Allow, as a person's yes would"
 
   # A 440 Hz tone, half loud, played over and over by a process of its own: "one app's sound".
   $rate = 48000; $count = $rate * 5
