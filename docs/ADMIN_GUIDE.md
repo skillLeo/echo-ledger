@@ -141,6 +141,8 @@ network) and counts towards them (since 2.2).
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
   While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
   came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
+  Such an account can start it within the trial's length on the console's trial page (`/app/trial`), which runs the
+  check; the apps show it a button for that page. The daily count per network applies there too.
 - **Free trials a day from one network** (since 2.2): default 3, counted as above. Once that many trials started from one network,
   its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
@@ -1007,6 +1009,10 @@ reads, and sees only what that person can open in the apps.
   emailed when an app connects.
 - **What a person controls:** Account → Devices → Connected apps lists each app with its last use and Disconnect. **Sign out
   everywhere** disconnects them too.
+- **What a workspace owner controls:** Workspace → **AI apps** turns them off for everyone else in that workspace: Allow
+  is refused and the tools answer "Your workspace owner turned off AI apps.", also for apps connected before, and leave
+  out what was sent from that workspace when the person works in another. On unless the owner turns it off; each change
+  is in **Security**.
 - **What you can see:** every tool call is in **Security** (the tool, the arguments without content, the size of the
   answer). "App disconnected: used token came back" means a sign-in token was used twice, so the connection was ended; the
   person connects again. If it keeps happening with one app, check that app first.

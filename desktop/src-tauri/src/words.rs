@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(named("Recording · :time"), "Recording · :time", "a line without the name is left alone");
         assert_eq!(crate::assist::stop::named("Call Assistant is starting.", true), "Call Assistant is starting.", "on: as written");
         let lib = include_str!("lib.rs");
-        let apply = &lib[lib.find("pub fn apply_config(&self, config: ServerConfig) {").unwrap()..];
+        let apply = &lib[lib.find("pub fn apply_config(&self, config: ServerConfig, read_for: &ReadFor) {").unwrap()..];
         assert!(apply[..apply.find("\n    }\n").unwrap()].contains("words::follow_names(config.ui().is_on(\"ca_names\"));"), "the flag as the menus read it");
         // And as soon as the account's flags change here (PUT /api/account/ui), before the config is read again.
         let commands = include_str!("commands.rs");
@@ -413,6 +413,7 @@ mod tests {
             crate::taskbar::TRAY_TIP.0,
             crate::taskbar::TRAY_TIP.1,
             crate::call_guard::STOP_FIRST,
+            crate::app_life::SAVING_REASON,
             crate::after_call_card::MENU_TITLE,
             crate::overlay::pill_life::NOTE_SAVED,
             crate::overlay::pill_life::RECORDING_SAVED,
@@ -439,7 +440,7 @@ mod tests {
         ]
         .into_iter()
         .chain(crate::native_menu::HIDE_FROM_SHARES.iter().flat_map(|(_, _, win, mac)| [*win, *mac]))
-        .chain(crate::taskbar::JUMP_TASKS.iter().map(|(_, title, _)| *title));
+        .chain(crate::taskbar::JUMP_WORDS);
         for line in named {
             assert!(known.iter().any(|k| k == line), "{line:?} is not in src/i18n/coreWords.json");
         }

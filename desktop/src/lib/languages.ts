@@ -250,6 +250,9 @@ export function failureLine(code: string | null | undefined, lang?: Lang): strin
       return t("The transcription service couldn't transcribe this recording.");
     case "provider_not_configured":
       return t("Transcription isn't set up on the server yet. Ask the person who runs the console.");
+    // Contract 2.0.0-bv: the console's Turn off now stopped transcription for a while; Try again once it's back on.
+    case "turned_off":
+      return t("Transcription is turned off for now. Your audio is safe: try again later.");
     case "provider_timeout":
       return t("The transcription service didn't finish in time.");
     case "interrupted":
