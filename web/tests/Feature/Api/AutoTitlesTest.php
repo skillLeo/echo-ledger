@@ -166,6 +166,8 @@ it('finds an address with an international ending, marks in its name, or invisib
     'a zero-width space before the dot' => "evil\u{200B}.example/pay",
     'a soft hyphen after the dot' => "evil.\u{00AD}example/pay",
     'word joiners in an email address' => "ali\u{2060}@evil\u{2060}.com",
+    'an invisible character inside the ending' => "evil.c\u{200B}om/pay",
+    'an invisible character in an IP address' => "10.0.0\u{200B}.1/pay",
 ]);
 
 it('still leaves words that only look a little like an address (SW-34)', function () {

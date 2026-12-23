@@ -112,9 +112,11 @@ final class SecurityChangeMail extends AccountMail
     public static function plain(string $value): string
     {
         $value = (string) preg_replace('/\p{Cf}+/u', '', (string) preg_replace('/[\p{Cc}\p{Zl}\p{Zp}]+/u', ' ', $value));
-        $value = WebAddresses::unlinked(trim((string) preg_replace('/\s+/u', ' ', $value)));
+        // Cut before an address is made unlinkable, so the cut cannot make one ("evil.com1" to "evil.com"); unlinking
+        // keeps the length.
+        $value = WebAddresses::unlinked(mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 80));
 
         // Letters, marks, numbers and spaces stay; anything else (HTML, Markdown, link and URL characters) is a reference.
-        return (string) preg_replace_callback('/[^\p{L}\p{M}\p{N} ]/u', fn (array $m): string => '&#'.mb_ord($m[0]).';', mb_substr($value, 0, 80));
+        return (string) preg_replace_callback('/[^\p{L}\p{M}\p{N} ]/u', fn (array $m): string => '&#'.mb_ord($m[0]).';', $value);
     }
 }

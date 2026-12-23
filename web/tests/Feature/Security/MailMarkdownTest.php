@@ -93,8 +93,10 @@ it('keeps an invisible character by the dot from bringing the link back in the s
     // The security emails drop invisible characters from a name: the address is made unlinkable after that.
     $html = html_entity_decode((new SecurityChangeMail(SecurityChangeMail::APP_CONNECTED, $name, 'https://app.example.test/app/profile'))->render(), ENT_QUOTES | ENT_HTML5);
 
-    expect($html)->toContain('Support at')->not->toContain('evil.example');
-})->with(["Support at evil\u{200B}.example/pay", "Support at evil.\u{00AD}example/pay", "Support at evil\u{2060}.example/pay"]);
+    expect($html)->toContain('Support at')->not->toContain('evil.');
+})->with(["Support at evil\u{200B}.example/pay", "Support at evil.\u{00AD}example/pay", "Support at evil\u{2060}.example/pay",
+    // Cut at 80 characters: "evil.com1" must not become a bare "evil.com".
+    'Support at '.str_repeat('a', 60).' evil.com1']);
 
 it('makes a bare web address in a customer\'s name unlinkable in the staff emails', function (Closure $make) {
     $mail = $make(SEC_BARE);

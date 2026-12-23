@@ -20,10 +20,10 @@ final class WebAddresses
     /** One part of a dotted name: letters with their marks, digits and hyphens. */
     private const LABEL = '[\p{L}\p{M}\p{N}\-]+';
 
-    /** The ending: two or more letters (with their marks), or an international one in its xn-- form. */
-    private const ENDING = '(?:\p{L}[\p{L}\p{M}]+|xn--[a-z0-9\-]+)';
+    /** The ending: two or more letters (with their marks, invisible characters between them), or an xn-- one. */
+    private const ENDING = '(?:\p{L}(?:\p{Cf}*[\p{L}\p{M}])+|xn--[a-z0-9\-]+)';
 
-    private const PATTERN = '~[a-z][a-z0-9+.\-]*://\S*|\bwww\.\S*|[^\s@]+@[^\s@]+'.self::DOT.self::ENDING.'|\b\d{1,3}(?:\.\d{1,3}){3}\b\S*'
+    private const PATTERN = '~[a-z][a-z0-9+.\-]*://\S*|\bwww\.\S*|[^\s@]+@[^\s@]+'.self::DOT.self::ENDING.'|\b\d{1,3}(?:'.self::DOT.'\d{1,3}){3}\b\S*'
         .'|(?<![\p{L}\p{M}\p{N}\-])'.self::LABEL.'(?:'.self::DOT.self::LABEL.')*'.self::DOT.self::ENDING.'(?![\p{L}\p{M}\p{N}\-])\S*~iu';
 
     /** Names that look like an address but are not one, and that titles about work use. */
