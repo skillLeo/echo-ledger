@@ -240,6 +240,43 @@ pub fn tab_answer(output: &str) -> bool {
     output.trim() == "yes"
 }
 
+/// Whether a browser's address-bar text is on a test or exam site (pure; Windows, PARITY 42): its host is one of
+/// [`ASSESSMENT_SITES`] or under one, and a site with a path ("leetcode.com/assessment") has it as the first part of
+/// the address's path, as the Mac's tab script asks. With or without its scheme (Chrome and Edge leave out
+/// `https://`); search words typed in the bar (a space before any `/`) are no address.
+pub fn address_on_test_site(address: &str) -> bool {
+    let lower = address.trim().to_lowercase();
+    let rest = lower.split_once("://").map_or(lower.as_str(), |(_, rest)| rest);
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    if authority.is_empty() || authority.contains(char::is_whitespace) {
+        return false;
+    }
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host.split(':').next().unwrap_or(host).trim_end_matches('.');
+    let first = rest[end..].strip_prefix('/').map(|path| path.split(['/', '?', '#']).next().unwrap_or(""));
+    ASSESSMENT_SITES.iter().any(|site| {
+        let (site_host, path) = site.split_once('/').unwrap_or((site, ""));
+        let on_host = host == site_host || host.strip_suffix(site_host).is_some_and(|sub| sub.ends_with('.'));
+        on_host && (path.is_empty() || first == Some(path))
+    })
+}
+
+/// Whether screen help may read the picked window's address bar (pure; Windows, PARITY 42): a browser's window only,
+/// never a private one: its title says so (Edge's InPrivate, Firefox's Private Browsing), or for a Chromium browser its
+/// accessible name (`accessible`, UI Automation's Name, where Chrome and Brave say Incognito or Private); a Chromium
+/// window whose name can't be read counts as private (fail closed, as the call prompt's sites).
+pub fn address_may_be_read(image: &str, title: &str, accessible: Option<&str>) -> bool {
+    use crate::detect::names;
+    if !crate::detect::classify::is_browser_image(image) || names::private_window(&[title.to_string()]) {
+        return false;
+    }
+    if !names::private_told_by_name(image) {
+        return true;
+    }
+    accessible.is_some_and(|name| !names::private_window(&[name.to_string()]) && !names::private_by_accessible_name(title, name))
+}
+
 // ---- What the other side's words point at --------------------------------------------------------------------
 
 /// Phrases (whole words, lower case) that point at the screen, in English, Roman Urdu and Urdu script (CA-C1).
@@ -1557,9 +1594,11 @@ pub fn take_look(
     }
 }
 
-/// Whether the picked browser window's tab is on a test site (on a Mac, only once the person let EchoLedger read tabs):
-/// asked of the browser with [`test_tab_script`], which answers yes or no; never a private window's, never Safari's
-/// or Arc's. Windows has the title only.
+/// Whether the picked browser window's tab is on a test site, at the person's press only: on a Mac (once the person let
+/// EchoLedger read tabs) asked of the browser with [`test_tab_script`], which answers yes or no, never a private
+/// window's, never Safari's or Arc's; on Windows read from that window's address bar by UI Automation
+/// ([`crate::audio::platform::windows::window_on_test_site`]), never a private window's, the address dropped once it
+/// said yes or no. False when it can't tell: the title and the picture's text decide then.
 fn tab_on_test_site(app: &AppHandle, windows: &[SysWindow], picked: &Picked) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -1574,7 +1613,15 @@ fn tab_on_test_site(app: &AppHandle, windows: &[SysWindow], picked: &Picked) -> 
             .and_then(|(application, _)| test_tab_script(application, &picked.title))
             .is_some_and(|script| ask_browser(&script))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let _ = app;
+        windows
+            .iter()
+            .find(|w| w.id == picked.id)
+            .is_some_and(|w| crate::audio::platform::windows::window_on_test_site(w.id, &w.facts.title, &w.facts.process))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (app, windows, picked);
         false

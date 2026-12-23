@@ -741,6 +741,68 @@ fn read_address_bars(root: u32) -> Vec<String> {
     out
 }
 
+/// Whether screen help's picked browser window `hwnd` shows a test or exam site in its address bar (PARITY 42, the Mac's
+/// tab check): read at the person's press only, from that window alone, once, on a worker of its own (COM's
+/// multithreaded apartment) with UI Automation's own timeouts and [`ADDRESS_BAR_DEADLINE`]. No private window's bar is
+/// read ([`crate::assist::screen_help::address_may_be_read`]: its title, or a Chromium window's accessible name, read
+/// first; a name that can't be read counts as private), nor any window of an app that isn't a browser. The address is
+/// looked at on the worker and dropped there: only the yes or no leaves it, and it is never logged, kept or sent. False
+/// when it can't tell (no bar, too slow, refused): the title and the picture's text decide then. NOT VERIFIED ON
+/// HARDWARE: docs/MANUAL_QA.md lists the check.
+pub fn window_on_test_site(hwnd: isize, title: &str, image: &str) -> bool {
+    // A window that may never be read starts no worker (its accessible name is read on the worker, for Chromium).
+    if !crate::detect::classify::is_browser_image(image) || crate::detect::names::private_window(&[title.to_string()]) {
+        return false;
+    }
+    let (title, image) = (title.to_string(), image.to_string());
+    let (send, answer) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().name("el-test-site".into()).spawn(move || {
+        let _ = send.send(read_test_site(hwnd, &title, &image));
+    });
+    if started.is_err() {
+        return false;
+    }
+    answer.recv_timeout(ADDRESS_BAR_DEADLINE).unwrap_or(false)
+}
+
+fn read_test_site(hwnd: isize, title: &str, image: &str) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomation2, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ToolBarControlTypeId,
+        UIA_ValueValuePropertyId,
+    };
+    use windows::core::{BSTR, Interface};
+
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+        return false;
+    }
+    let read = || -> bool {
+        let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return false };
+        if let Ok(timed) = automation.cast::<IUIAutomation2>() {
+            let _ = unsafe { timed.SetConnectionTimeout(300) };
+            let _ = unsafe { timed.SetTransactionTimeout(300) };
+        }
+        let Ok(window) = (unsafe { automation.ElementFromHandle(HWND(hwnd as *mut core::ffi::c_void)) }) else { return false };
+        // Private or not first: a window that says so, or whose name can't be read, has no bar read.
+        let name = unsafe { window.CurrentName() }.ok().map(|name| name.to_string());
+        if !crate::assist::screen_help::address_may_be_read(image, title, name.as_deref()) {
+            return false;
+        }
+        let condition = |id: i32| unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id)) };
+        let (Ok(toolbar), Ok(edit)) = (condition(UIA_ToolBarControlTypeId.0), condition(UIA_EditControlTypeId.0)) else { return false };
+        // The toolbar first (it comes before the page), then its edit field: the page's own fields are never searched.
+        let Ok(bar) = (unsafe { window.FindFirst(TreeScope_Descendants, &toolbar) }) else { return false };
+        let Ok(field) = (unsafe { bar.FindFirst(TreeScope_Descendants, &edit) }) else { return false };
+        let Ok(value) = (unsafe { field.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }) else { return false };
+        BSTR::try_from(&value).is_ok_and(|address| crate::assist::screen_help::address_on_test_site(&address.to_string()))
+    };
+    let on_test = read();
+    unsafe { CoUninitialize() };
+    on_test
+}
+
 /// Walks up to 8 parents of `pid` and returns the first recognised call app. `identity` maps a pid to
 /// (image file name, package family name); injectable so the walk is testable without live processes.
 pub fn ancestor_app_with(
