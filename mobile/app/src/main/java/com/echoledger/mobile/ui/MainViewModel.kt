@@ -1427,9 +1427,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A project's Members (UX-09): its share links (null: a server without a project's links) and the teammates it was
-     * sent to, and those the projects it sits in ([within]) were sent to, as a send holds its folders. A server without
-     * Sent answers 404: nobody. Null when they couldn't be read.
+     * A project's Members (UX-09): the server's list (since 2.0.0-bp), which counts the sends and open links of the
+     * projects it sits in as the web does. An older server answers 404 `not_found`: then its share links (null: a server
+     * without a project's links) and the teammates it was sent to, and those the projects it sits in ([within]) were
+     * sent to, as a send holds its folders. A server without Sent answers 404: nobody. Null when they couldn't be read.
      */
     suspend fun projectMembers(clientId: String, within: List<ClientDto>): com.echoledger.mobile.ui.v2.workspace.ProjectMembers? =
         withContext(Dispatchers.IO) {
@@ -1440,6 +1441,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: ApiException) {
                     if (e.status == 404) missing else throw e
                 }
+                val members = try {
+                    api.projectMembers(clientId)
+                } catch (e: ApiException) {
+                    // A project that is gone is not an older server.
+                    if (e.status != 404 || e.code == "client_not_found") throw e
+                    null
+                }
+                if (members != null) return@runCatching com.echoledger.mobile.ui.v2.workspace.Members.fromServer(members)
                 // The links and every Sent read (this project's, then each one it sits in) at once, kept in that order.
                 kotlinx.coroutines.coroutineScope {
                     val links = async { orIfMissing(null) { api.projectShares(clientId).data } }
