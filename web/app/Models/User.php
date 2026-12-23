@@ -44,6 +44,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string $name
  * @property string $email
  * @property Carbon|null $email_verified_at
+ * @property string|null $timezone the IANA zone the person reads times in (their browser's, or chosen in Profile); null: the site's
  * @property Carbon|null $retry_requested_at the person's latest Retry all (since 2.0.0-r, BE-03)
  * @property bool $is_super_admin
  * @property int $views_version moves with every change of the person's saved Library views (contract 2.0.0-p)

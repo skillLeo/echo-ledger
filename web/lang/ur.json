@@ -3202,5 +3202,8 @@
     "I understand": "مجھے سمجھ آ گئی",
     "Too many tries. Try again in :seconds seconds.": "بہت زیادہ کوششیں۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔",
     "Ask about “:q”": "“:q” کے بارے میں پوچھیں",
-    "Hide or show the sidebar": "سائیڈ بار چھپائیں یا دکھائیں"
+    "Hide or show the sidebar": "سائیڈ بار چھپائیں یا دکھائیں",
+    "Time zone": "ٹائم زون",
+    "Same as the site (:zone)": "سائٹ والا (:zone)",
+    "Choose a time zone from the list.": "فہرست سے ٹائم زون چنیں۔"
 }
