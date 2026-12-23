@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
@@ -120,6 +121,7 @@ it('lets an invitation count only for its own address', function () {
 
 it('gives staff rights only to the account whose address the admin typed', function () {
     $this->actingAs(Fx::superAdmin(), 'web');
+    WebProof::remember(); // staff changes ask Confirm it's you (Admin/AdminProofTest)
     Filament::setCurrentPanel('admin');
     $support = StaffRole::query()->where('key', 'support')->firstOrFail();
 
