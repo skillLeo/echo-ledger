@@ -55,6 +55,15 @@ it('names every engine that can get live audio in the Live audio paragraph', fun
     expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('ElevenLabs')->toContain('Microsoft Azure Speech');
 });
 
+it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {
+    $page = (string) $this->get('/privacy')->getContent();
+
+    expect($page)->toContain('<strong>On a plan without included transcription</strong> your recordings are transcribed by Groq under your own Groq key')
+        ->toContain('(on a plan without included transcription, under your own Groq key)')
+        ->not->toContain('On the Free plan')
+        ->not->toContain('on the Free plan');
+});
+
 it('names a storage company only when the files are in a bucket', function () {
     expect((string) $this->get('/privacy')->getContent())->not->toContain('storage company');
 

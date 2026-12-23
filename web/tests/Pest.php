@@ -92,7 +92,8 @@ function paidStreamingStarts(): void
  */
 function manyOpenGrants(): void
 {
-    app(SettingsRepository::class)->set(SttGrants::SETTING, SttGrants::MAX_OPEN);
+    app(SettingsRepository::class)->setMany([SttGrants::SETTING => SttGrants::MAX_OPEN,
+        SttGrants::HOUR_SETTING_FREE => SttGrants::MAX_HOUR, SttGrants::HOUR_SETTING_PAID => SttGrants::MAX_HOUR]);
 }
 
 /**

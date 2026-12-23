@@ -475,6 +475,16 @@ class Sweep {
             else if (this.activity.requests !== before.requests) signal = 'request';
             else if ((await this.changes()) !== before.changes) signal = 'changed';
         }
+        if (!signal) {
+            // A busy server answers late, and a press waits behind the page's request still on its way (closing the last
+            // dialog): wait for the page to go quiet before calling the button dead.
+            await this.page.waitForLoadState('networkidle', { timeout: 6_000 }).catch(() => {});
+            if (this.page.url() !== startUrl) signal = 'navigated';
+            else if ((await this.page.locator(DIALOG).count()) > shown.dialogs) signal = 'dialog';
+            else if ((await this.page.locator(MENU).count()) > shown.menus) signal = 'menu';
+            else if (this.activity.requests !== before.requests) signal = 'request';
+            else if ((await this.changes()) !== before.changes) signal = 'changed';
+        }
         if (signal === 'request' || signal === 'changed') {
             // A server answer may still open a dialog or move to another page.
             await this.page.waitForTimeout(900);

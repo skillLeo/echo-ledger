@@ -1164,13 +1164,13 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   };
 
   const remove = async (id: string) => {
-    if (!(await confirmAction({ title: "Delete this recording?", body: `It's deleted with its transcript on every device. You can restore it from Recently deleted for ${hoursWords(keepHours)}.`, confirm: "Delete", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: "Delete this recording?", body: `It's deleted with its transcript on every device. You can restore it from Trash for ${hoursWords(keepHours)}.`, confirm: "Delete", tone: "danger" }))) return;
     try {
       await api.deleteSession(id);
       // Deleting another row from its menu leaves the open recording open.
       setSelected((open) => (open === id ? null : open));
       setItems(await api.library());
-      notify(`Deleted. Restore it from Recently deleted for ${hoursWords(keepHours)}.`, false, { kind: "action", run: () => setBinOpen(true) });
+      notify(`Moved to Trash · kept there for ${hoursWords(keepHours)}`, false, { kind: "action", run: () => setBinOpen(true) });
     } catch (e) {
       notify(errorMessage(e), true);
     }
@@ -1286,7 +1286,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
           : smartFolder ? (shared ? "Recordings and projects teammates sent you." : `${filtered.length} recording${filtered.length === 1 ? "" : "s"} in this smart folder of your Library.`)
             : total === 0 ? "Recordings from your phone, this computer and the web will appear here." : `${total} recording${total === 1 ? "" : "s"} from your phone, this computer and the web.`}
         actions={<>
-          {!shared && <button type="button" className="btn ghost" aria-pressed={binOpen} onClick={() => setBinOpen(!binOpen)}><TrashIcon size={16} />Recently deleted</button>}
+          {!shared && <button type="button" className="btn ghost" aria-pressed={binOpen} onClick={() => setBinOpen(!binOpen)}><TrashIcon size={16} />Trash</button>}
           <button className="btn ghost" onClick={refresh} disabled={loading}><RefreshIcon size={16} />{loading ? "Syncing…" : "Sync"}</button>
           {onImport && (
             <button type="button" className="btn primary" onClick={onImport} title="Voice notes, audio or video files. You can also drop them anywhere in this window.">

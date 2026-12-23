@@ -2970,7 +2970,7 @@ export const api = {
   pillMaterial: (shapes: MaterialShape[], viewport: [number, number]) => invoke<Material>("pill_material", { shapes, viewport }),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
-  /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */
+  /** Undo on the Saved toast: the recording goes (to Trash once it is uploaded). */
   savedUndo: (id: string) => invoke<void>("saved_undo", { id }),
   /** Delete on the after-call card (older windows): the files stay until its Undo time is over. */
   afterCallDiscard: (id: string) => invoke<void>("after_call_discard", { id }),
