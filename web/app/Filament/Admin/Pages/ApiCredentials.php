@@ -146,6 +146,7 @@ class ApiCredentials extends Page
                 'turnstile' => 'Turnstile (optional, the web sign-up\'s check against robots)',
                 'moonshot' => 'Moonshot (Kimi, optional, for Call Assistant later)',
                 'assist_relay' => 'Call Assistant relay',
+                'freemius' => 'Freemius (card payments, optional)',
             })->columns(2)->collapsible()->schema($inputs);
             if ($provider === 'groq') {
                 $section->description(fn (): ?string => self::groqUse());
@@ -166,6 +167,9 @@ class ApiCredentials extends Page
                     ...$inputs,
                 ]);
                 $section->description('Signs the relay tokens and the relay\'s requests to this server. Generate one, or paste one of at least '.RelaySecret::MIN_LENGTH.' characters; the old one keeps working for 15 minutes, so the relay can be given the new one without a gap.');
+            }
+            if ($provider === 'freemius') {
+                $section->description('The product\'s ID (digits) and its public and secret keys, from the Freemius Developer Dashboard. Card payments stay hidden until all three are saved and the card_payments interface flag is on for the person. Each plan\'s Freemius plan ID and the test mode (sandbox) are on Admin › Plans › Card payments.');
             }
             if ($provider === 'google') {
                 $section->description('An OAuth client ID of type "Web application" from the Google Cloud console (APIs & Services → Credentials). Its authorised redirect URI: '.GoogleSignIn::redirectUri().' — Sign in with Google appears on the sign-in page once both values are saved.');
