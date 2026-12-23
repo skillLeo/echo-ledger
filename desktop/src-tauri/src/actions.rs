@@ -3159,6 +3159,8 @@ fn read_round(state: &crate::AppState) -> Round {
     let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
     let signed = state.api_signed_in_locked();
     let checked = state.owner_checked.load(Ordering::SeqCst);
+    // The sign-in a config read in this round is for, taken before its request goes out.
+    let read_for = state.read_for();
     // The work set aside for this account comes back first (safe to repeat): what a hand-over a crash cut short left in
     // held.json goes now.
     if let Ok((_, crate::owner::SignIn { owner: Some(owner), .. })) = &signed
@@ -3178,7 +3180,7 @@ fn read_round(state: &crate::AppState) -> Round {
     Round {
         signed,
         checked,
-        read_for: state.read_for(),
+        read_for,
         usage: UsageQueue::load(&paths::usage(data_dir)).items,
         // With the sessions a call rule's "Don't record" erases from the Trash (2.0.0-w), also one whose deletion a crash
         // kept out of discards.json; none of another account's (they wait for its token).
@@ -4571,7 +4573,7 @@ mod upload_round_tests {
         for needle in [
             "let signed = state.api_signed_in_locked();",
             "let checked = state.owner_checked.load(Ordering::SeqCst);",
-            "read_for: state.read_for(),",
+            "let read_for = state.read_for();",
             "let uploads = UploadQueue::load(&paths::uploads(data_dir));",
             "usage: UsageQueue::load(&paths::usage(data_dir)).items,",
             "DiscardQueue::load(&paths::discards(data_dir)).items,",
