@@ -728,7 +728,8 @@ complain:
 
 - A person deletes their account in the app, in the console or on the public page `/account/delete`. They have
   7 days to change their mind (sign in, **Keep my account**). After that the server erases everything only they own.
-  An owner of a team with other people hands the team over first.
+  An owner of a team with other people hands the team over first. Their own entries in the security log stay 90 days
+  with only the event, its time and a random id (no name, email, address or device), then `model:prune` deletes them.
 - **Export my data** makes a ZIP of everything the person owns. The download link is valid for 24 hours.
 - Both need the hourly commands below.
 
