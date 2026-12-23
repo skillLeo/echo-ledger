@@ -3,7 +3,7 @@
 // new plan first; a plan that keeps recordings for fewer days needs the box ticked. A higher plan goes on to today's
 // upgrade (promo code, note, bank details); a lower one with something to pay goes on to the same payment screens, and
 // Free needs none. Who may not change the plan is told who can. Opened from Settings › Storage and Plan & usage.
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage, type Entitlements, type OfferedPlan, type PlanChangePreview, type UpgradeRequest } from "../../lib/ipc";
 import {
   monthlyPrice, noteUpgradeRequest, openUpgradeSheet, planName, plansAbove, plansBelow, refreshEntitlements, requestStage, useEntitlements,
@@ -90,6 +90,7 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
   const headId = useId();
   const changesId = useId();
   const assistantId = useId();
+  const assistantOtherId = useId();
 
   useEffect(() => {
     if (!chosen) return;
@@ -270,20 +271,31 @@ function Choose({ e, initial, assistantRows }: { e: Entitlements; initial: strin
         )}
         {assistantRows && (() => {
           const assistant = assistantPlanRows(e, plan);
-          return assistant.length > 0 && (
+          // The plan in use's rows under its heading; the plan being looked at's own (Screen help, Best model, Project
+          // folder) under that plan's name, so a Business account looking at Pro never reads Pro's as its own.
+          const other = assistant.find((row) => row.plan)?.plan ?? null;
+          const groups = [
+            { id: assistantId, title: t("Call Assistant on your plan"), rows: assistant.filter((row) => !row.plan) },
+            { id: assistantOtherId, title: other ? t("Call Assistant on :plan", { plan: other }) : "", rows: assistant.filter((row) => !!row.plan) },
+          ].filter((group) => group.rows.length > 0);
+          return groups.length > 0 && (
             <section className="el-change-plan__changes" data-testid="change-plan-assistant">
-              <h3 className="el-caption el-body-strong el-change-plan__head" id={assistantId}>{t("Call Assistant on your plan")}</h3>
-              <ul className="el-change-plan__rows" aria-labelledby={assistantId}>
-                {assistant.map((row) => (
-                  <li key={row.id} className="el-change-row" data-row={`assistant-${row.id}`}>
-                    <span className="el-change-row__main">
-                      <span className="el-change-row__title" dir={lineDir(row.title)}>{row.title}</span>
-                      {row.sub && <span className="el-caption el-change-row__sub" dir={lineDir(row.sub)}>{row.sub}</span>}
-                    </span>
-                    <span className="el-change-row__value el-tabular" dir={lineDir(row.value)}>{row.value}</span>
-                  </li>
-                ))}
-              </ul>
+              {groups.map((group) => (
+                <Fragment key={group.id}>
+                  <h3 className="el-caption el-body-strong el-change-plan__head" id={group.id} dir={lineDir(group.title)}>{group.title}</h3>
+                  <ul className="el-change-plan__rows" aria-labelledby={group.id}>
+                    {group.rows.map((row) => (
+                      <li key={row.id} className="el-change-row" data-row={`assistant-${row.id}`}>
+                        <span className="el-change-row__main">
+                          <span className="el-change-row__title" dir={lineDir(row.title)}>{row.title}</span>
+                          {row.sub && <span className="el-caption el-change-row__sub" dir={lineDir(row.sub)}>{row.sub}</span>}
+                        </span>
+                        <span className="el-change-row__value el-tabular" dir={lineDir(row.value)}>{row.value}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Fragment>
+              ))}
             </section>
           );
         })()}

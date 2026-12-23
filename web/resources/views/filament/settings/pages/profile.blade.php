@@ -3,30 +3,9 @@
     apps' profile too, the same settings as GET and PATCH /api/account: the photo (Add or Change photo…, Remove photo;
     under the new design also the 96 px avatar's camera badge, UX-18),
     the initials' colour when there is no photo (8 swatches, under the new design's colours), and under the new frame
-    the language. Then the workspace (team workspaces only). Since PR-H02, under the new design, first the month's meter (App\Filament\Support\
-    UsageMeter): minutes, the assistant's time and Screen help looks left, a thin bar where there is a limit, the day they start again and, on
-    Free, Upgrade.
+    the language. Then the workspace (team workspaces only). The month's use is shown once, under Plan & billing › This month
+    (UpgradeFlow::meters), not here.
 --}}
-@if ($v2 && $meter !== null)
-    <x-el.section :title="__('This month')" setting="profile.meter">
-        <div class="el-set-row el-meter-row">
-            <span class="el-meter-lines">
-                @foreach ($meter['lines'] as $line)
-                    <span class="el-meter-line">
-                        <span class="el-meter-words">{{ $line['words'] }}</span>
-                        @if ($line['limit'] !== null)
-                            <span class="el-meter-bar{{ $line['high'] ? ' is-high' : '' }}" role="progressbar" aria-label="{{ $line['label'] }}" aria-valuenow="{{ $line['used'] }}" aria-valuemin="0" aria-valuemax="{{ $line['limit'] }}"><span class="el-meter-fill" style="width: {{ $line['percent'] }}%"></span></span>
-                        @endif
-                    </span>
-                @endforeach
-                <span class="el-meter-reset">{{ $meter['resets'] }}</span>
-            </span>
-            @if ($meter['upgrade'] !== null)
-                <a href="{{ $meter['upgrade'] }}" class="el-btn el-btn-primary" data-meter-upgrade>{{ __('Upgrade') }}</a>
-            @endif
-        </div>
-    </x-el.section>
-@endif
 <x-el.section>
     <div class="el-set-row el-profile-photo" id="setting-profile.photo" tabindex="-1" data-setting="profile.photo">
         @if ($v2)

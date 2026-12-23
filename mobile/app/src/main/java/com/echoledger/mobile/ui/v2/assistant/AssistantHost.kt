@@ -38,6 +38,7 @@ import com.echoledger.mobile.assist.PracticeQuestion
 import com.echoledger.mobile.assist.PrepContext
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.ui.showRefusingObscuredTouches
 import com.echoledger.mobile.ui.v2.live.LiveEntry
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import java.io.File
@@ -108,8 +109,8 @@ class AssistantHost internal constructor(
     private var pendingCamera: File? = null
     private var afterMicrophone: (() -> Unit)? = null
 
-    /** The microphone was asked for a quick question's spoken answer (its refusal says so, not a voice note's). */
-    private var afterMicrophoneQuick = false
+    /** The microphone was asked for this quick question's spoken answer (its refusal is said under it, not a voice note's). */
+    private var afterMicrophoneQuick: String? = null
 
     // ---- the hub ----------------------------------------------------------------------------------------------------
 
@@ -368,7 +369,7 @@ class AssistantHost internal constructor(
             mode = mode,
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
+            cardV2 = UiFlags.cardV2(settings.uiFlags),
             onChosen = { choice ->
                 graph.scope.launch {
                     graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }
@@ -575,7 +576,7 @@ class AssistantHost internal constructor(
     override fun speak(key: String) {
         val s = session ?: return
         if (s.page.value.recording != null || s.page.value.hearing != null) return
-        withMicrophone(quick = true) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
+        withMicrophone(quick = key) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 
     /** Files picked for the box asked: copied one after another, each checked against the limits, then sent. */
@@ -622,8 +623,8 @@ class AssistantHost internal constructor(
     private fun micAllowed() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /** Runs [then] once the microphone is allowed ([quick]: for a quick question's spoken answer, not a voice note). */
-    private fun withMicrophone(quick: Boolean = false, then: () -> Unit) {
+    /** Runs [then] once the microphone is allowed ([quick]: the quick question it answers by speaking, not a voice note). */
+    private fun withMicrophone(quick: String? = null, then: () -> Unit) {
         if (micAllowed()) return then()
         afterMicrophone = then
         afterMicrophoneQuick = quick
@@ -637,25 +638,19 @@ class AssistantHost internal constructor(
             then?.invoke()
         } else {
             val s = session
-            val words = if (afterMicrophoneQuick) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic
-            if (s != null) s.error(PrepSession.RESULT, res.getString(words))
+            val quick = afterMicrophoneQuick
+            when {
+                s == null -> Unit
+                quick != null -> s.quickRefused(quick, res.getString(R.string.ca_quick_no_mic))
+                else -> s.error(PrepSession.RESULT, res.getString(R.string.ca_voice_no_mic))
+            }
         }
     }
 
     override fun pickTime() {
         val s = session ?: return
         val at = Calendar.getInstance().apply { s.page.value.atMs?.let { timeInMillis = it } }
-        DatePickerDialog(context, { _, y, m, d ->
-            TimePickerDialog(context, { _, h, min ->
-                val chosen = Calendar.getInstance().apply {
-                    set(y, m, d, h, min, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                s.setAt(chosen.timeInMillis)
-            }, at.get(Calendar.HOUR_OF_DAY), at.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(context)).show()
-        }, at.get(Calendar.YEAR), at.get(Calendar.MONTH), at.get(Calendar.DAY_OF_MONTH)).apply {
-            datePicker.minDate = System.currentTimeMillis() - 60_000
-        }.show()
+        pickDateAndTime(context, at) { s.setAt(it) }
     }
 
     override fun copyConsent() {
@@ -691,6 +686,25 @@ class AssistantHost internal constructor(
         internal fun graphOf(context: Context) =
             (context.applicationContext as? EchoLedgerApp)?.let { app -> runCatching { app.graph }.getOrNull() }
     }
+}
+
+/**
+ * The system's date picker, then its time picker, from [at] and not before now; [onPick] gets the moment chosen. Both
+ * drop taps that come through another app's window.
+ */
+internal fun pickDateAndTime(context: Context, at: Calendar, onPick: (Long) -> Unit) {
+    DatePickerDialog(context, { _, y, m, d ->
+        TimePickerDialog(context, { _, h, min ->
+            val chosen = Calendar.getInstance().apply {
+                set(y, m, d, h, min, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            onPick(chosen.timeInMillis)
+        }, at.get(Calendar.HOUR_OF_DAY), at.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(context))
+            .showRefusingObscuredTouches()
+    }, at.get(Calendar.YEAR), at.get(Calendar.MONTH), at.get(Calendar.DAY_OF_MONTH)).apply {
+        datePicker.minDate = System.currentTimeMillis() - 60_000
+    }.showRefusingObscuredTouches()
 }
 
 /**

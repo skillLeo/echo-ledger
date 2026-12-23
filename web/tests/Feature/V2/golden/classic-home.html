@@ -992,7 +992,7 @@
 </svg>                    <span class="el-sb-label">Settings</span>
                 </a>
                 <button type="button" class="el-sb-item el-sb-collapse" x-on:click="toggle()" x-bind:aria-expanded="rail() ? 'false' : 'true'"
-                    x-bind:aria-label="rail() ? 'Expand the sidebar' : 'Collapse the sidebar'" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
+                    x-bind:aria-label="rail() ? 'Expand the sidebar' : null" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
                     <svg class="el-sb-icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125Z"/>
 </svg>                    <span class="el-sb-label">Collapse sidebar</span>
@@ -1545,18 +1545,52 @@
                         <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[]}" wire:id="WIREID" wire:name="App\Filament\Widgets\SourceStatsOverview" x-intersect="$wire.__lazyLoad(LAZY)"
     role="status"
     aria-busy="true"
-    style="height: 8rem; --col-span-lg: 1 / -1;" class="fi-section fi-loading-section fi-grid-col lg:fi-grid-col-span"
+    style="height: auto; --col-span-lg: 1 / -1;" class="fi-section fi-loading-section fi-grid-col lg:fi-grid-col-span"
 >
     <span class="fi-sr-only">
         Loading...
     </span>
 
     <div aria-hidden="true" class="fi-loading-placeholder-content">
-        <!--[if BLOCK]><![endif]-->            <span aria-hidden="true" class="fi-loading-placeholder">
-    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-sm fi-loading-indicator-default"></svg>
+        <!--[if BLOCK]><![endif]-->            <div class="el-wsk">
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    <div class="el-wsk-grid">
+        <!--[if BLOCK]><![endif]-->            <div class="fi-wi-stats-overview-stat el-wsk-card">
+                <div class="fi-wi-stats-overview-stat-content">
+                    <span class="el-wsk-line el-wsk-label"><span class="el-skeleton"></span></span>
+                    <span class="el-wsk-line el-wsk-value"><span class="el-skeleton"></span></span>
+                    <!--[if BLOCK]><![endif]-->                        <span class="el-wsk-line el-wsk-desc"><span class="el-skeleton"></span></span>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            </div>
+                    <div class="fi-wi-stats-overview-stat el-wsk-card">
+                <div class="fi-wi-stats-overview-stat-content">
+                    <span class="el-wsk-line el-wsk-label"><span class="el-skeleton"></span></span>
+                    <span class="el-wsk-line el-wsk-value"><span class="el-skeleton"></span></span>
+                    <!--[if BLOCK]><![endif]-->                        <span class="el-wsk-line el-wsk-desc"><span class="el-skeleton"></span></span>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            </div>
+                    <div class="fi-wi-stats-overview-stat el-wsk-card">
+                <div class="fi-wi-stats-overview-stat-content">
+                    <span class="el-wsk-line el-wsk-label"><span class="el-skeleton"></span></span>
+                    <span class="el-wsk-line el-wsk-value"><span class="el-skeleton"></span></span>
+                    <!--[if BLOCK]><![endif]-->                        <span class="el-wsk-line el-wsk-desc"><span class="el-skeleton"></span></span>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            </div>
+                    <div class="fi-wi-stats-overview-stat el-wsk-card">
+                <div class="fi-wi-stats-overview-stat-content">
+                    <span class="el-wsk-line el-wsk-label"><span class="el-skeleton"></span></span>
+                    <span class="el-wsk-line el-wsk-value"><span class="el-skeleton"></span></span>
+                    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                </div>
+            </div>
+                    <div class="fi-wi-stats-overview-stat el-wsk-card">
+                <div class="fi-wi-stats-overview-stat-content">
+                    <span class="el-wsk-line el-wsk-label"><span class="el-skeleton"></span></span>
+                    <span class="el-wsk-line el-wsk-value"><span class="el-skeleton"></span></span>
+                    <!--[if BLOCK]><![endif]-->                        <span class="el-wsk-line el-wsk-desc"><span class="el-skeleton"></span></span>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            </div>
+        <!--[if ENDBLOCK]><![endif]-->    </div>
+</div>
 
-    <span>Loading...</span>
-</span>
         <!--[if ENDBLOCK]><![endif]-->    </div>
 </div>
                     </div>
@@ -1591,18 +1625,33 @@
                         <div wire:key="KEY" wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[]}" wire:id="WIREID" wire:name="App\Filament\Widgets\StorageOverview" x-intersect="$wire.__lazyLoad(LAZY)"
     role="status"
     aria-busy="true"
-    style="height: 8rem; --col-span-lg: 1 / -1;" class="fi-section fi-loading-section fi-grid-col lg:fi-grid-col-span"
+    style="height: auto; --col-span-lg: 1 / -1;" class="fi-section fi-loading-section fi-grid-col lg:fi-grid-col-span"
 >
     <span class="fi-sr-only">
         Loading...
     </span>
 
     <div aria-hidden="true" class="fi-loading-placeholder-content">
-        <!--[if BLOCK]><![endif]-->            <span aria-hidden="true" class="fi-loading-placeholder">
-    <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="fi-icon fi-loading-indicator fi-size-sm fi-loading-indicator-default"></svg>
+        <!--[if BLOCK]><![endif]-->            <div class="el-wsk">
+    <!--[if BLOCK]><![endif]-->        <span class="el-wsk-heading"><span class="el-skeleton"></span></span>
+    <!--[if ENDBLOCK]><![endif]-->    <div class="el-wsk-grid">
+        <!--[if BLOCK]><![endif]-->            <div class="fi-wi-stats-overview-stat el-wsk-card">
+                <div class="fi-wi-stats-overview-stat-content">
+                    <span class="el-wsk-line el-wsk-label"><span class="el-skeleton"></span></span>
+                    <span class="el-wsk-line el-wsk-value"><span class="el-skeleton"></span></span>
+                    <!--[if BLOCK]><![endif]-->                        <span class="el-wsk-line el-wsk-desc"><span class="el-skeleton"></span></span>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            </div>
+                    <div class="fi-wi-stats-overview-stat el-wsk-card">
+                <div class="fi-wi-stats-overview-stat-content">
+                    <span class="el-wsk-line el-wsk-label"><span class="el-skeleton"></span></span>
+                    <span class="el-wsk-line el-wsk-value"><span class="el-skeleton"></span></span>
+                    <!--[if BLOCK]><![endif]-->                        <span class="el-wsk-line el-wsk-desc"><span class="el-skeleton"></span></span>
+                    <!--[if ENDBLOCK]><![endif]-->                </div>
+            </div>
+        <!--[if ENDBLOCK]><![endif]-->    </div>
+</div>
 
-    <span>Loading...</span>
-</span>
         <!--[if ENDBLOCK]><![endif]-->    </div>
 </div>
                     </div>
@@ -1648,10 +1697,10 @@
 
             
 
-            <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+            <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
         </div>
 
@@ -1771,7 +1820,7 @@
         <div x-data="{ open: false }" x-on:el-help.window="open = true" x-on:keydown.escape.window="if (open) { open = false; $event.stopPropagation() }">
     <template x-if="open">
         <div class="el-help-backdrop" x-on:click.self="open = false">
-            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-init="$nextTick(() => $el.querySelector('button')?.focus())">
+            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">
                 <header class="el-help-head">
                     <h2 id="el-help-title">Help &amp; shortcuts</h2>
                     <button type="button" class="el-icon-btn" x-on:click="open = false" aria-label="Close"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">

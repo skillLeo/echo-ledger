@@ -83,6 +83,11 @@ export type ListRowProps = {
   title: ReactNode;
   /** One line under the title: source, a snippet, a hint. */
   meta?: ReactNode;
+  /**
+   * The title's and that line's language when it isn't the window's (a server's English guide in the Urdu window):
+   * said for a screen reader's voice and the type. The row's own marks keep the window's.
+   */
+  lang?: string;
   /** A monochrome icon in a neutral circle (recordings) or plain (settings). */
   icon?: IconType;
   iconStyle?: "avatar" | "plain";
@@ -148,7 +153,7 @@ export type ListRowProps = {
  * by the rest; with a control the row is a label for it.
  */
 export function ListRow({
-  title, meta, icon, iconStyle = "avatar", leading, endTop, endBottom, value, control, chevron, onClick, selected, compact, badge, onPointerDown, rowId, label, mark, anchor, disabled, expanded,
+  title, meta, lang, icon, iconStyle = "avatar", leading, endTop, endBottom, value, control, chevron, onClick, selected, compact, badge, onPointerDown, rowId, label, mark, anchor, disabled, expanded,
   onContextMenu, checked, actions, strong, actionsShown = "hover", metaLines = 1, pick, variant = "default", indicators,
 }: ListRowProps) {
   const library = variant === "library";
@@ -184,13 +189,13 @@ export function ListRow({
       {/* The library row keeps the pick box and the mark in its one leading cell. */}
       {library && (pickBox || lead) ? <span className="el-row__lead">{pickBox}{lead}</span> : <>{pickBox}{lead}</>}
       <span className="el-row__main">
-        <span className={`el-row__title${strong || library || (icon && iconStyle === "avatar") ? " el-row__title--strong" : ""}`} id={`${id}-title`} dir={lineDir(title)}>{title}</span>
+        <span className={`el-row__title${strong || library || (icon && iconStyle === "avatar") ? " el-row__title--strong" : ""}`} id={`${id}-title`} dir={lineDir(title)} lang={lang}>{title}</span>
         {(meta || badge || mark) && (
           <span className="el-row__meta el-caption">
             {badge && <span id={`${id}-badge`}>{badge}</span>}
             {mark && <span className="el-row__mark" id={`${id}-mark`}>{mark}</span>}
             {/* D-245: a meta line built of pieces reads right to left in Urdu (piecesDir), plain text as lineDir says. */}
-            {meta && <span className="el-row__meta-text" id={`${id}-meta`} dir={piecesDir(meta)}>{meta}</span>}
+            {meta && <span className="el-row__meta-text" id={`${id}-meta`} dir={piecesDir(meta)} lang={lang}>{meta}</span>}
           </span>
         )}
       </span>

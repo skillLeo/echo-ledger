@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, isLocked, lowestPlan, needsOwnKey, pendingRequest, refreshEntitlements, resetEntitlementsForTests, useEntitlements } from "./entitlements";
+import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, isLocked, lowestPlan, needsOwnKey, pendingRequest, planName, refreshEntitlements, resetEntitlementsForTests, useEntitlements } from "./entitlements";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,9 +29,12 @@ describe("what the plan allows (v1.6)", () => {
     expect(badgeText(lowestPlan(e, "views")!)).toBe("Pro");
     expect(badgeText(lowestPlan(e, "views")!)).not.toMatch(/✦|[A-Z]{3}/);
     expect(badgeText(lowestPlan(e, "ai_notes")!)).toBe("Business");
-    // A lowest plan that is not on offer still gets a badge from its key.
+    // A lowest plan that is not on offer still gets a badge from its key; its stand-in has no name of its own, so
+    // planName decides how the key reads.
     const offerless = makeEntitlements({ plans: [] });
     expect(badgeText(lowestPlan(offerless, "views")!)).toBe("Pro");
+    expect(lowestPlan(offerless, "views")?.name).toBe("");
+    expect(planName(lowestPlan(offerless, "live_translate"))).toBe("Business");
     expect(lowestPlan(offerless, "record")).toBeNull();
   });
 
@@ -94,7 +97,7 @@ describe("All features (v1.6.2)", () => {
     expect(allFeatures(sampleEntitlements("free")).keys).toEqual(Object.keys(real.features));
     expect(featuresSummary(sampleEntitlements("free"))).toBe("Your plan has 6 of 15 features");
     expect(featuresSummary(sampleEntitlements("pro"))).toBe("Your plan has 11 of 15 features");
-    expect(featuresSummary(sampleEntitlements("ultra"))).toBe("Your plan has 15 of 15 features");
+    expect(featuresSummary(sampleEntitlements("business"))).toBe("Your plan has 15 of 15 features");
     expect(featuresSummary(makeEntitlements({ features: { record: { enabled: true, name: null, description: null, cost: "free", lowest_plan: null } } })))
       .toBe("Your plan has 1 of 1 feature");
   });

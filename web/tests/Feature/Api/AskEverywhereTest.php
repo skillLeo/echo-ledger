@@ -325,7 +325,8 @@ it('shares the project Ask\'s limit: 20 questions a minute per person, then 429 
 
     foreach (range(1, 20) as $n) {
         $uri = ['/api/ask', "/api/sessions/{$call->id}/ask", "/api/clients/{$project->id}/ask"][$n % 3];
-        $api->postJson($uri, ['question' => 'When do we launch?'])->assertOk();
+        // A different question each time: the same one again is answered once (AskOnce) and would not reach the AI.
+        $api->postJson($uri, ['question' => "When do we launch? ({$n})"])->assertOk();
     }
     // Another device of the same person counts too.
     foreach (['/api/ask', "/api/sessions/{$call->id}/ask"] as $uri) {

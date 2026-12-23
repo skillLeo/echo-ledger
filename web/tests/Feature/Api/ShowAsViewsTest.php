@@ -101,12 +101,12 @@ it('offers Roman Urdu, اردو and English for Urdu, Urdu for English, English 
         ->and(TranscriptViews::available(urduTranscript($this, '')))->toBe(['roman', 'urdu', 'english']);
 });
 
-it('needs the AI key (saying where to add it, in plain words), then makes the views on the queue once, opening Urdu in Roman Urdu', function () {
+it('needs the AI key (said in plain words, never who runs the server), then makes the views on the queue once, opening Urdu in Roman Urdu', function () {
     Queue::fake();
     $transcript = urduTranscript($this);
 
     $this->postJson("/api/transcripts/{$transcript->id}/views")->assertStatus(409)->assertJsonPath('code', 'views_unavailable')
-        ->assertJsonPath('message', 'Roman Urdu and English views are not set up on this server yet. Whoever runs it adds the AI key under API Credentials: '.rtrim((string) config('app.url'), '/').'/admin/api-credentials');
+        ->assertJsonPath('message', 'Roman Urdu and English views are not set up yet. Try again later.');
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
 
     $this->postJson("/api/transcripts/{$transcript->id}/views")->assertStatus(202)->assertJsonPath('status', 'making');

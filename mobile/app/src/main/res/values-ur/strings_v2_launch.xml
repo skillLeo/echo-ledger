@@ -20,16 +20,12 @@
     <string name="v2_fb_failed">نہیں بھیجا جا سکا۔ کنکشن دیکھ کر دوبارہ کوشش کریں۔</string>
     <string name="v2_fb_not_sent">نہیں بھیجا جا سکا۔ بعد میں دوبارہ کوشش کریں۔</string>
 
-    <string name="v2_rn_title">کالیں ریکارڈ کرنے سے پہلے</string>
-    <string name="v2_rn_body">کچھ جگہوں پر کال میں موجود ہر شخص کی رضامندی ضروری ہوتی ہے۔</string>
     <string name="v2_rn_remind">مجھے یاد دلائیں کہ انہیں بتاؤں</string>
-    <string name="v2_rn_remind_help">تجویز کردہ۔ ہر کال ریکارڈنگ شروع ہونے پر ایک مختصر یاد دہانی۔</string>
-    <string name="v2_rn_self">یہ میری ذمہ داری ہے</string>
-    <string name="v2_rn_self_help">کوئی یاد دہانی نہیں۔ ترتیبات میں اسے آن کر سکتے ہیں۔</string>
+    <string name="v2_rn_remind_line">ہر کال ریکارڈنگ شروع ہونے پر ایک مختصر یاد دہانی۔</string>
     <string name="v2_rn_setting">ریکارڈنگ کی اطلاع</string>
     <string name="v2_rn_setting_help">کال ریکارڈنگ شروع ہونے پر دوسرے شخص کو بتانے کی یاد دہانی۔</string>
     <string name="v2_rn_banner">انہیں بتا دیں کہ آپ ریکارڈ کر رہے ہیں</string>
 
     <string name="v2_coach_title">انٹرویو یا کوئی اہم میٹنگ آنے والی ہے؟</string>
-    <string name="v2_coach_body">کال اسسٹنٹ آپ کا انٹرویو اور میٹنگ کوچ ہے: جب وہ بات کریں تو اسکرین پر نجی مشورے۔</string>
+    <string name="v2_coach_body">انٹرویو یا کلائنٹ کال کی تیاری کریں۔ بات کرتے ہوئے ایک نجی کارڈ پر مدد لیں، جو اسکرین شیئر سے چھپا رہتا ہے۔</string>
 </resources>

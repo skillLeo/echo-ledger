@@ -105,6 +105,8 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
 use League\Flysystem\Filesystem;
 use RuntimeException;
 use Throwable;
@@ -194,6 +196,11 @@ class AppServiceProvider extends ServiceProvider
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
+
+        // A device's token stops working once the device is Expired (90 days without a call, as the devices list says),
+        // not only at its own end (device_token_days); such tokens are removed every day (routes/console.php).
+        Sanctum::authenticateAccessTokensUsing(static fn (PersonalAccessToken $token, bool $isValid): bool => $isValid
+            && (! $token->tokenable instanceof Device || $token->tokenable->status() !== Device::EXPIRED));
 
         // `php artisan about` says whether this PHP has what the server needs (W-INC-1124; echoledger:health in full).
         AboutCommand::add('Server health', static function (): array {
@@ -295,8 +302,14 @@ class AppServiceProvider extends ServiceProvider
         // A table's row actions have a column heading a screen reader says ("Actions", in the console's language;
         // W-229, axe empty-table-header): the word is visually hidden, and theme.css keeps the column as narrow as
         // the empty heading Filament draws without it (.el-actions-heading), so nothing moves on screen.
+        // A table's filter button shows its active-filter count as a badge (none while it is 0, see the theme), and its
+        // accessible name carries that number, so voice control finds it by what it shows (WCAG 2.5.3). A table that
+        // sets its own button keeps it.
         Table::configureUsing(static function (Table $table): void {
-            $table->recordActionsColumnLabel(static fn (): Htmlable => new HtmlString('<span class="el-actions-heading">'.e(__('Actions')).'</span>'));
+            $table->recordActionsColumnLabel(static fn (): Htmlable => new HtmlString('<span class="el-actions-heading">'.e(__('Actions')).'</span>'))
+                ->filtersTriggerAction(static fn (Action $action, Table $table): Action => $action
+                    ->extraAttributes(static fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
+                    ->label(static fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])));
         });
 
         // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).

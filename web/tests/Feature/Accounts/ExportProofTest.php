@@ -56,14 +56,15 @@ describe('Export my data', function () {
     it('shows the ready export\'s link only after a proof, and the window downloads it without making another', function () {
         $user = exportProofUser();
         $export = AccountExport::query()->create(['user_id' => $user->id, 'status' => 'ready', 'path' => 'exports/x.zip', 'bytes' => 10, 'expires_at' => now()->addDay()]);
-        $url = (string) $export->downloadUrl();
+        // Each link is new (10 minutes, one use: ExportLinkTest), so the page and the window are checked for the export's.
+        $url = url('/account/export/'.$export->id.'/download?');
 
-        $page = Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Ready until')->assertDontSeeHtml('href="'.e($url).'"');
+        $page = Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Ready until')->assertDontSeeHtml($url);
         $page->callAction('exportData', ['proof' => 'wrong-password-22'])->assertHasActionErrors(['proof'])->assertNoRedirect();
-        $page->fillForm(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasNoActionErrors()->assertRedirect($url);
+        $page->fillForm(['proof' => 'a-long-password-1'])->callMountedAction()->assertHasNoActionErrors()->assertRedirectContains($url);
         expect(AccountExport::query()->where('user_id', $user->id)->pluck('id')->all())->toBe([$export->id]);
 
-        Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSeeHtml('href="'.e($url).'"');
+        Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSeeHtml('href="'.e($url));
     });
 
     it('emails the code as the window opens for an account with no password and no two-step', function () {

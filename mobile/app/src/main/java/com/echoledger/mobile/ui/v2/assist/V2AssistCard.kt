@@ -223,7 +223,7 @@ fun V2AssistCard(
     closeReport: Int = 0,
     /**
      * Over other apps (the card's own window): its Private or Visible switch in its bar, the line at its bottom and its
-     * border (dashed while Private; CA-A4). None: the card alone, as in a picture of it.
+     * border (tinted only while Visible; CA-A4). None: the card alone, as in a picture of it.
      */
     share: ShareCapture? = null
 ) {
@@ -266,7 +266,7 @@ private fun AssistDot(state: CardState, onExpand: (Boolean) -> Unit, modifier: M
         onClick = { onExpand(true) },
         shape = CircleShape,
         color = c.bgOverlay,
-        // Over other apps the dot's ring says Private (dashed) or Visible (solid), as the open card's border does.
+        // Over other apps the dot's ring is the quiet hairline while Private and the warning colour while Visible, as the open card's border.
         border = if (share == null) BorderStroke(EchoTokens.Border.hairline, c.borderDefault) else null,
         shadowElevation = EchoTokens.Space.s8,
         modifier = modifier

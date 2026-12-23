@@ -2,35 +2,45 @@ package com.echoledger.mobile.ui.v2.assist
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What Live Assist's start screen shows. */
@@ -79,18 +89,7 @@ fun V2AssistStartScreen(
 
                 is AssistStartUi.CanStart -> {
                     Body(stringResource(R.string.v2_assist_start_intro))
-                    Text(stringResource(R.string.v2_assist_consent_label), style = EchoV2.type.label, color = c.textSecondary)
-                    // The sentence to say is English in every language: laid out left to right, so its "?" stays at the end.
-                    // In the system face and laid out left to right, as on the card.
-                    val consent = stringResource(R.string.v2_assist_consent)
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(
-                            consent,
-                            style = EchoV2.type.content(consent, EchoV2.type.body).copy(textDirection = TextDirection.Ltr),
-                            color = c.textPrimary,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    ConsentQuote(stringResource(R.string.v2_assist_consent))
                     ui.problem?.let { Text(it, style = EchoV2.type.body, color = c.danger) }
                     if (ui.busy) {
                         Body(stringResource(R.string.v2_assist_start_busy))
@@ -132,6 +131,61 @@ fun V2AssistStartScreen(
         }
     }
 }
+
+/**
+ * The line to say before a start: its label and the sentence in one tinted block, with Copy at its end (it says Copied
+ * for a moment). The sentence is English in every language: laid out left to right, so its "?" stays at
+ * the end, in the system face, as on the card.
+ */
+@Composable
+private fun ConsentQuote(consent: String) {
+    val c = EchoV2.colors
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(COPIED_MS)
+            copied = false
+        }
+    }
+    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.accentSoft, shape)
+            .padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s8, top = EchoTokens.Space.s12)
+            .testTag(START_CONSENT_TAG),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+    ) {
+        Text(stringResource(R.string.v2_assist_consent_label), style = EchoV2.type.label, color = c.textSecondary)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                consent,
+                style = EchoV2.type.content(consent, EchoV2.type.body).copy(textDirection = TextDirection.Ltr),
+                color = c.textPrimary,
+                modifier = Modifier.fillMaxWidth().padding(end = EchoTokens.Space.s8)
+            )
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            EchoButton(
+                stringResource(if (copied) R.string.cv2_copied else R.string.v2_assist_copy),
+                {
+                    clipboard.setText(AnnotatedString(consent))
+                    copied = true
+                },
+                kind = EchoButtonKind.Quiet,
+                icon = if (copied) EchoIcons.Check else EchoIcons.Copy
+            )
+        }
+    }
+}
+
+/** The start screen's consent block (pictures and tests). */
+const val START_CONSENT_TAG = "assist-start-consent"
+
+/** How long Copy says Copied. */
+private const val COPIED_MS = 2_000L
 
 @Composable
 private fun Body(text: String) {

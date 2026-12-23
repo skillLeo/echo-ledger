@@ -194,6 +194,6 @@ it('bills a lost project AI try as that purpose, so it counts against the projec
 
     $lost = lostTries();
     expect($provider->sent)->toHaveCount(1)->and($lost)->toHaveCount(1)
-        ->and($lost[0]->use_case)->toBe('client_fixes')->and($lost[0]->output_tokens)->toBe(16000)
+        ->and($lost[0]->use_case)->toBe('client_fixes')->and($lost[0]->output_tokens)->toBe(ClaudeClientAi::MAX_OUTPUT['fixes'])
         ->and($lost[0]->model)->toBe(ClaudeClientAi::MODEL);
 });

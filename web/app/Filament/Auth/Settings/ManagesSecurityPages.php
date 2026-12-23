@@ -341,29 +341,72 @@ trait ManagesSecurityPages
             EditProfile::settingsUrl('security'), $passkey, web: true));
     }
 
-    /** Passkeys › Remove, confirmed. */
+    /**
+     * Passkeys › Remove. Since the pre-launch audit with the proof adding one takes (WebProof, 10 minutes in this
+     * browser), asked in this dialog when there is none, and the account holder is emailed, as from the apps.
+     */
     public function removePasskeyAction(): Action
     {
         return Action::make('removePasskey')->label(__('Remove'))->color('danger')
-            ->requiresConfirmation()->modalIcon(null)->modalHeading(__('Remove this passkey?'))
-            ->modalDescription(__('It will no longer sign you in.'))->modalSubmitActionLabel(__('Remove'))
-            ->action(fn (array $arguments) => $this->removePasskey((string) ($arguments['passkey'] ?? '')));
+            ->modalIcon(null)->modalHeading(__('Remove this passkey?'))->modalWidth('md')
+            ->modalDescription(fn (): string => WebProof::fresh() ? __('It will no longer sign you in.')
+                : __('It will no longer sign you in.').' '.match ($this->proofKind()) {
+                    'otp' => __('To remove it, enter a code from your authenticator app.'),
+                    'email_code' => __('To remove it, enter the code we just emailed you.'),
+                    default => __('To remove it, enter your password.'),
+                })
+            // Asked before anything else (no code is emailed for a removal that cannot happen).
+            ->beforeFormFilled(function (array $arguments, Action $action): void {
+                if ($this->refuseIfPasskeyIsTheOnlyWayIn((string) ($arguments['passkey'] ?? ''))) {
+                    $action->cancel();
+                }
+                if (! WebProof::fresh()) {
+                    $this->sendProofCodeWhenNeeded();
+                }
+            })
+            ->schema(fn (): array => WebProof::fresh() ? [] : [$this->proofField()])
+            ->modalSubmitActionLabel(__('Remove'))
+            // No schema while the proof is recent (the dialog has no field then).
+            ->action(function (array $arguments, array $data, ?Schema $schema): void {
+                if (! WebProof::fresh() && $schema instanceof Schema) {
+                    $this->checkProof($data, $schema);
+                    WebProof::remember();
+                }
+                $this->removePasskey((string) ($arguments['passkey'] ?? ''));
+            });
     }
 
+    /** Removes one of the account's passkeys; without a recent proof the Remove dialog asks for it first. */
     public function removePasskey(string $id): void
     {
-        $user = $this->account();
-        // As the apps (AccountSecurityController::removePasskey, 409 last_sign_in_method).
-        $others = Passkey::query()->where('user_id', $user->id)->whereKeyNot($id)->exists();
-        if (! AccountProof::hasPassword($user) && $user->google_id === null && ! $others
-            && Passkey::query()->where('user_id', $user->id)->whereKey($id)->exists()) {
-            Notification::make()->title(__('This passkey is your only way to sign in'))->body(__('Choose a password first.'))->warning()->send();
+        if ($this->refuseIfPasskeyIsTheOnlyWayIn($id)) {
+            return;
+        }
+        if (! WebProof::fresh()) {
+            $this->mountAction('removePasskey', ['passkey' => $id]);
 
             return;
         }
+        $user = $this->account();
+        $name = Passkey::query()->where('user_id', $user->id)->whereKey($id)->value('name');
         if (app(Passkeys::class)->remove($user, $id)) {
+            $this->tellAccountHolder(SecurityChangeMail::PASSKEY_REMOVED, is_string($name) ? $name : null);
             Notification::make()->title(__('Passkey removed'))->success()->send();
         }
+    }
+
+    /** As the apps (AccountSecurityController::removePasskey, 409 last_sign_in_method): says so, and whether it is. */
+    private function refuseIfPasskeyIsTheOnlyWayIn(string $id): bool
+    {
+        $user = $this->account();
+        $others = Passkey::query()->where('user_id', $user->id)->whereKeyNot($id)->exists();
+        if (AccountProof::hasPassword($user) || $user->google_id !== null || $others
+            || ! Passkey::query()->where('user_id', $user->id)->whereKey($id)->exists()) {
+            return false;
+        }
+        Notification::make()->title(__('This passkey is your only way to sign in'))->body(__('Choose a password first.'))->warning()->send();
+
+        return true;
     }
 
     /** Signed-in browsers › Sign out, confirmed. */

@@ -61,7 +61,7 @@ class Register extends Login
     {
         if (! $this->canSignUp()) {
             return $schema->components([
-                Text::make(__('Sign-up on this server is by invitation. Ask the person who runs it, or a workspace owner, to invite you, then open the link they send you.')),
+                Text::make(__('Sign-up is by invitation only. Ask a workspace owner to invite you, then open the link they send you.')),
             ]);
         }
 

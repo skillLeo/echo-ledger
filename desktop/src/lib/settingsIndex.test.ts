@@ -82,9 +82,12 @@ describe("golden queries", () => {
   });
 
   it("pro finds Upgrade, then Profile, never anything that only looks like it", () => {
-    for (const q of ["pro", "ultra", "premium", "price", "upgrade"]) expect(first(q), q).toBe("plan.upgrade");
+    for (const q of ["pro", "ultra", "business", "premium", "price", "upgrade"]) expect(first(q), q).toBe("plan.upgrade");
     expect(ids("pro")[1]).toBe("profile");
     expect(scoreOf("pro", "profile")).toBe(1025);
+    // Business is the top plan's name: the plan first, the call app with it in its name still found.
+    expect(ids("business")).toContain("calls.app.whatsapp_business");
+    expect(first("whatsapp business")).toBe("calls.app.whatsapp_business");
   });
 
   it("plan, package and payment", () => {

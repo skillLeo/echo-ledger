@@ -195,7 +195,7 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
   const discounted = codeFits && promo?.final_price ? Number(promo.final_price.replace(/[^\d]/g, "")) : null;
   const free = codeFits && promo?.free;
   const words = feature ? featureWords(e, feature, "en") : null;
-  const proToUltra = e.plan && e.plan.key !== "free" && e.plan.expires_at;
+  const proToBusiness = e.plan && e.plan.key !== "free" && e.plan.expires_at;
   const footer = (
     <div className="flow-actions">
       <div className="flow-pay">
@@ -219,7 +219,7 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
       {words && lowest
         ? <p>{words.name} is in {planName(lowest)}. You're on {current}.</p>
         : <p>You're on {current}.</p>}
-      {proToUltra && <p className="muted">{chosenName || "The new plan"} starts when we approve your payment. Days left on {current} aren't refunded.</p>}
+      {proToBusiness && <p className="muted">{chosenName || "The new plan"} starts when we approve your payment. Days left on {current} aren't refunded.</p>}
       {plans.length === 0 && <p className="muted">There's no plan above yours to choose.</p>}
       <div className="plan-radios" role="radiogroup" aria-label="Plans">
         {plans.map((p, i) => {

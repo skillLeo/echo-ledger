@@ -2131,6 +2131,7 @@
             scope: config.scope || '',
             flyout: null,
             opener: null,
+            peeking: false,
             narrow: false,
             edge: config.edge || { min: 200, max: 360, close: 160, usual: 260 },
             edges: config.edges || {},
@@ -2371,6 +2372,18 @@
                 if (this.flyouts && ! sidebar.isOpen && this.$root.contains(document.activeElement)) {
                     this.$nextTick(() => document.querySelector('[data-panel-row-toggle]')?.focus());
                 }
+            },
+            // Recordings dragged over the rail's Projects (shell/head's drag): its panel shows over the page while they are
+            // dragged, so they can be let go on one of its projects; the place's own panel comes back when the drag ends.
+            dragPeek(key) {
+                if (! document.body.classList.contains('el-dragging-recordings') || ! this.hasPanel(key) || this.shown() === key) return;
+                this.flyout = key;
+                this.peeking = true;
+            },
+            dragPeekEnd() {
+                if (! this.peeking) return;
+                this.peeking = false;
+                this.flyout = null;
             },
             // A page's "Show groups" (Settings' home): the panel beside the page again, or its flyout.
             showPanel(e) {
@@ -3588,6 +3601,7 @@
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
             x-on:focusin.window="if (flyout !== null && ! $el.contains($event.target) && ! inDialog($event.target)) closeFlyout('outside')"
             x-on:blur.window="if (flyout !== null && document.activeElement?.tagName === 'IFRAME') closeFlyout('outside')"
+            x-on:dragend.window="dragPeekEnd()"
             x-on:el-nav-show-panel.window="showPanel($event)">
             <nav class="v2-rail" aria-label="Places">
                 <a href="https://echoledger.test/app" class="v2-rail-logo"
@@ -3686,7 +3700,7 @@
 <!--[if ENDBLOCK]><![endif]-->                        </li>
                                                                     <li>
                             <!--[if BLOCK]><![endif]-->    <a href="https://echoledger.test/app/clients" class="v2-rail-item"         title="Projects (Ctrl 2)" data-module="projects" data-rail="projects" data-rail-shortcut="2" tabindex="-1"
-        x-on:click="railClick($event, 'projects')" x-effect="expanded($el, 'projects')">
+        x-on:click="railClick($event, 'projects')" x-effect="expanded($el, 'projects')" x-on:dragenter="dragPeek('projects')">
         <span class="v2-rail-icon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 7a2 2 0 0 1 2-2h3.8l2 2.2h7.2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7z" fill="none"/></svg>
 </span>
@@ -4090,7 +4104,7 @@
                 <!--[if BLOCK]><![endif]-->            <div class="v2-sb-group">
                 <p class="v2-panel-group-title">Projects</p>
                 <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <ul class="v2-sb-sub" aria-label="Projects">
-                    <!--[if BLOCK]><![endif]-->                        <li x-bind:hidden="find !== '' && ! 'qureshi textiles'.includes(find.toLowerCase())">
+                    <!--[if BLOCK]><![endif]-->                        <li x-bind:hidden="find !== '' && ! 'qureshi textiles'.includes(find.toLowerCase())"  data-el-drop="project:ULID" >
                             <a href="https://echoledger.test/app/clients/ULID" class="v2-sb-subitem"
                                                                 data-v2-object="project" data-v2-object-id="ULID" data-v2-object-pinned="0" data-v2-object-archived="0" data-project="ULID">
                                 <span class="v2-sb-label"><bdi>Qureshi Textiles</bdi></span>
@@ -5203,10 +5217,10 @@ Request link</span>
 
             
 
-            <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+            <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
         </div>
 
@@ -5326,7 +5340,7 @@ Request link</span>
         <div x-data="{ open: false }" x-on:el-help.window="open = true" x-on:keydown.escape.window="if (open) { open = false; $event.stopPropagation() }">
     <template x-if="open">
         <div class="el-help-backdrop" x-on:click.self="open = false">
-            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-init="$nextTick(() => $el.querySelector('button')?.focus())">
+            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">
                 <header class="el-help-head">
                     <h2 id="el-help-title">Keyboard shortcuts</h2>
                     <button type="button" class="el-icon-btn" x-on:click="open = false" aria-label="Close"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">

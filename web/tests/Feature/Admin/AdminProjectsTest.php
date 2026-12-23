@@ -27,6 +27,7 @@ use App\Services\ShareLinks;
 use App\Services\Sharing\Teammates;
 use App\Services\Workspaces\Workspaces;
 use Carbon\CarbonImmutable;
+use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Str;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
@@ -234,6 +235,9 @@ describe('sharing in the console', function () {
     it('makes a request link shown once, lists it and revokes it', function () {
         $acme = adminProject($this->admin, 'Acme');
 
+        // Since launch (2.3, PR-M10): what the link does, without "a page of this server".
+        $this->panelComponent(RequestLinksPage::class)->assertActionExists('create',
+            fn (Action $action): bool => $action->getModalDescription() === 'Anyone with the link can send you files from their browser, without an account.');
         $this->panelComponent(RequestLinksPage::class)
             ->callAction('create', data: ['title' => 'Send me the drafts', 'client_id' => $acme->id, 'expires' => '604800', 'max_files' => 5, 'max_mb' => 50])
             ->assertHasNoActionErrors()->assertNotified('Request link ready. Copy it now: it is shown only once.');

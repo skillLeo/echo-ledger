@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -165,6 +166,38 @@ class HelpTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         compose.onNodeWithText("No guide matches").assertExists()
+    }
+
+    /** Privacy & data's Learn more: Help opens at its guide, and Back goes back to where the person was. */
+    @Test
+    fun aGuideOpenedFirstGoesBackToWhereThePersonWas() {
+        var back = 0
+        compose.setContent {
+            EchoV2Theme(darkTheme = dark, language = language) {
+                V2HelpScreen(FixtureHelpSource(), onPhoneCheck = {}, onBack = { back++ }, startGuide = "after-a-call")
+            }
+        }
+        compose.onNodeWithText("Read more in the full guide.").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        assertEquals(1, back)
+    }
+
+    /** A guide opened from the list goes back to the list. */
+    @Test
+    fun aGuideOpenedFromTheListGoesBackToTheList() {
+        var back = 0
+        compose.setContent {
+            EchoV2Theme(darkTheme = dark, language = language) {
+                V2HelpScreen(FixtureHelpSource(), onPhoneCheck = {}, onBack = { back++ })
+            }
+        }
+        press("After a call")
+        compose.onNodeWithText("Read more in the full guide.").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Recording WhatsApp calls").assertExists()
+        assertEquals(0, back)
     }
 
     @Test

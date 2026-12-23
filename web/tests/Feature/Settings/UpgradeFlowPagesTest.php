@@ -67,6 +67,15 @@ it('offers only the plans above yours, the next one chosen, or the lowest with t
     expect($page->html())->not->toContain('data-plan-card="pro"')->toContain('data-plan-card="business"');
 });
 
+it('promises bank details on the next screen only when some are saved', function () {
+    // With none saved, Pay shows the general instructions ("We will email you how to pay…"), so the promise would be false.
+    expect(Livewire::test(ChoosePlan::class)->assertSee('Request Pro')->html())->not->toContain('bank details on the next screen');
+
+    flowBankDetails();
+    SettingsContext::forget();
+    expect(Livewire::test(ChoosePlan::class)->html())->toContain(htmlspecialchars("You'll see our bank details on the next screen.", ENT_NOQUOTES));
+});
+
 it('moves to the request while one is open, and never offers Upgrade then', function () {
     $request = flowRequest($this->person);
     $this->get('/app/settings/plan/upgrade')->assertRedirect(UpgradeFlow::statusUrl($request));

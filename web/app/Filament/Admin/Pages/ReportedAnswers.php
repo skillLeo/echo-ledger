@@ -112,7 +112,7 @@ class ReportedAnswers extends Page implements HasTable
             ])
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
                 ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
-                ->label(fn (): string => 'Filters ('.$table->getActiveFiltersCount().' active)'))
+                ->label(fn (): string => 'Filters, '.$table->getActiveFiltersCount().' active'))
             ->filters([
                 SelectFilter::make('reason')->label('Reason')->options(AiFeedback::REASONS),
                 SelectFilter::make('state')->label('Status')->options(self::STATES)

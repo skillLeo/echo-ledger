@@ -58,7 +58,7 @@ final class AccountRules
         if ($rules['numbers'] && preg_match('/\pN/u', $password) !== 1) {
             $problems[] = ['needs_numbers', 'Use at least one number.'];
         }
-        // Since 2.0.0-bg, last and only for an otherwise good password: one known from a data leak (Password::defaults(),
+        // Since 2.0.0-bj, last and only for an otherwise good password: one known from a data leak (Password::defaults(),
         // the same check as the console; a slow or missing answer lets it through).
         $applied = Password::default()->appliedRules();
         if ($problems === [] && $applied['uncompromised']

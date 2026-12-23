@@ -14,6 +14,8 @@
     <string name="v2_live_pill_discard">ضائع کریں</string>
     <string name="v2_live_pill_undo">واپس کریں %1$d</string>
     <string name="v2_live_pill_hide">کنٹرولز چھپائیں</string>
+    <string name="v2_pill_delete_ask">ریکارڈنگ روک کر حذف کر دیں؟</string>
+    <string name="v2_pill_delete_keep">ریکارڈنگ جاری رکھیں</string>
     <string name="v2_live_card_saved">محفوظ ہو گئی</string>
     <string name="v2_live_card_save">آڈیو محفوظ کریں</string>
     <string name="v2_live_card_transcribe">ٹرانسکرائب کریں</string>

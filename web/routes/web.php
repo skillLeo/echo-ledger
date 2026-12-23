@@ -190,7 +190,8 @@ Route::middleware([AuthenticateSession::class, 'throttle:google'])->prefix('/aut
 // Workspace invitations (v1.5): a signed link for one address, 7 days, once.
 Route::middleware([AuthenticateSession::class, 'signed', 'throttle:account', NoReferrerOnInvites::class])->group(function (): void {
     Route::get('/invitations/{token}', [InvitationController::class, 'show'])->name('invitations.show');
-    Route::post('/invitations/{token}', [InvitationController::class, 'accept'])->middleware('auth:web')->name('invitations.accept');
+    // Since the pre-launch audit through AccountGate: a suspended account, or one being deleted, joins nothing.
+    Route::post('/invitations/{token}', [InvitationController::class, 'accept'])->middleware(['auth:web', AccountGate::class])->name('invitations.accept');
 });
 
 // Invite links (v1.8 P6.3): "Join Acme on EchoLedger"; the token is the secret, so no signature.
@@ -198,7 +199,7 @@ Route::middleware([AuthenticateSession::class, 'throttle:account', NoReferrerOnI
     Route::get('/join/{token}', [JoinController::class, 'show'])->name('join.show');
     // From here on the link is in the session, encrypted (App\Services\Accounts\JoinSession): no token in an address.
     Route::get('/join', [JoinController::class, 'resume'])->name('join.resume');
-    Route::post('/join', [JoinController::class, 'accept'])->middleware('auth:web')->name('join.accept');
+    Route::post('/join', [JoinController::class, 'accept'])->middleware(['auth:web', AccountGate::class])->name('join.accept');
 });
 
 // A notification of the bell opened (since v1.6.1): marked read, then where it is about. Only the person's own.
@@ -211,7 +212,7 @@ Route::post('/admin-workspaces/{workspace}/switch', WorkspaceSwitchController::c
 
 Route::middleware([AuthenticateSession::class, 'throttle:account'])->group(function (): void {
     Route::get('/account/delete', [AccountPageController::class, 'deletePage'])->name('account.delete');
-    Route::post('/account/delete', [AccountPageController::class, 'delete'])->middleware('auth:web')->name('account.delete.store');
+    Route::post('/account/delete', [AccountPageController::class, 'delete'])->middleware(['auth:web', AccountGate::class])->name('account.delete.store');
 });
 // Since the security review of 2.0.0-l: the old address's "Put my address back" after an email change; signed, 7 days,
 // no sign-in (whoever changed the address may hold the account). The link shows a page; its button does it.

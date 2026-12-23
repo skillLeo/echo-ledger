@@ -21,6 +21,8 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.FlowStart
 import com.echoledger.mobile.ui.MainViewModel.PlanPreview
+import com.echoledger.mobile.ui.approvedNameOf
+import com.echoledger.mobile.ui.nameOf
 import com.echoledger.mobile.ui.v2.plan.PlanDownFixtures.STARTS
 import com.echoledger.mobile.ui.v2.settings.PlanPage
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -207,12 +209,20 @@ class PlanChangePageTest : ScreenTest() {
         planPage(PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
         waitFor("Your plan moves to Pro on 1 Feb 2027.")
         assertFalse("the plan does not stop then", shown("Your plan stops on"))
-        assertFalse(shown("Upgrade to Ultra"))
         assertFalse("nothing else can be asked while it waits", shown("Lower plans"))
         assertFalse(shown("Higher plans"))
         assertFalse(shown("Choose Free"))
         // One date style on the card: the waiting line as "Paid until".
         assertTrue(shown("Paid until 1 Feb 2027"))
+    }
+
+    @Test
+    fun aChangeWaitingOnProLeavesNoUpgradeEither() {
+        planPage(PlanDownFixtures.onPro(next = PlanNextDto("free", "Free", STARTS)), mutableListOf())
+        waitFor("Your plan moves to Free on 1 Feb 2027.")
+        assertFalse(shown("Upgrade to Business"))
+        assertFalse(shown("Higher plans"))
+        assertFalse(shown("Choose Business"))
     }
 
     @Test
@@ -270,26 +280,58 @@ class PlanChangePageTest : ScreenTest() {
     }
 
     @Test
+    fun anApprovedRequestNamesThePlanItWasApprovedForAsTheServerNamesIt() {
+        val res = com.echoledger.mobile.ui.v2.V2Testing.resources(EchoLanguage.English)
+        val plan = PlanDownFixtures.onPro()
+        val asked = UpgradeRequestDto(id = "r9", plan = "pro", status = "approved")
+        val other = asked.copy(approvedPlan = "business")
+        fun title(r: UpgradeRequestDto) = com.echoledger.mobile.ui.v2.settings.requestWords(
+            res,
+            r,
+            plan.nameOf(r.plan),
+            false,
+            approvedName = plan.approvedNameOf(r, plan.nameOf(r.plan))
+        ).title
+        assertEquals("You're on Pro", title(asked))
+        assertEquals("staff approved Business", "You're on Business", title(other))
+        assertEquals(
+            "You're on Business",
+            com.echoledger.mobile.ui.RequestCopy.card(other, "Pro", false, plan.approvedNameOf(other, "Pro")).title
+        )
+    }
+
+    private fun top(words: String) = compose.onNodeWithText(words).fetchSemanticsNode().boundsInRoot.top
+
+    @Test
     fun planAndUsageListsHigherPlansThenLowerPlans() {
         val flows = mutableListOf<FlowStart>()
-        planPage(PlanDownFixtures.business(), flows)
+        planPage(PlanDownFixtures.onPro(), flows)
         waitFor("Lower plans")
         assertTrue(shown("Higher plans"))
-        val higher = compose.onNodeWithText("Choose Ultra").fetchSemanticsNode().boundsInRoot.top
-        val lowerPro = compose.onNodeWithText("Choose Pro").fetchSemanticsNode().boundsInRoot.top
-        val lowerFree = compose.onNodeWithText("Choose Free").fetchSemanticsNode().boundsInRoot.top
-        assertTrue("higher first, then the nearest lower plan", higher < lowerPro && lowerPro < lowerFree)
+        assertTrue("higher first, then the lower plan", top("Choose Business") < top("Choose Free"))
         compose.onNodeWithText("Choose Free").performClick()
         assertEquals("free", flows.single().planKey)
     }
 
     @Test
+    fun onTheTopPlanTheLowerPlansComeNearestFirst() {
+        val flows = mutableListOf<FlowStart>()
+        planPage(PlanDownFixtures.business(), flows)
+        waitFor("Lower plans")
+        assertFalse("Business is the top plan", shown("Higher plans"))
+        assertTrue("the nearest lower plan first", top("Choose Pro") < top("Choose Free"))
+        compose.onNodeWithText("Choose Pro").performClick()
+        assertEquals("pro", flows.single().planKey)
+    }
+
+    @Test
     fun aMemberSeesNoChangePlanAtAll() {
         val flows = mutableListOf<FlowStart>()
-        planPage(PlanDownFixtures.business(role = "member"), flows)
-        waitFor("Business plan")
+        planPage(PlanDownFixtures.onPro(role = "member"), flows)
+        waitFor("Pro plan")
         assertFalse(shown("Lower plans"))
+        assertFalse(shown("Higher plans"))
         assertFalse(shown("Choose Free"))
-        assertFalse(shown("Choose Ultra"))
+        assertFalse(shown("Choose Business"))
     }
 }

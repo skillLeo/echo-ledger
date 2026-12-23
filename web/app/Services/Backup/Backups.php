@@ -33,10 +33,11 @@ final class Backups
 {
     /**
      * Only these folders are copied, and in them only sealed files (.elr, RecordingCipher): recordings, screens,
-     * project files, payment receipts and profile pictures. Anything else on the disk (upload parts of the apps and of request links,
+     * project files, payment receipts, profile pictures, and the Call Assistant's saved documents (assist-library/) and
+     * prep files (assist-prep/). Anything else on the disk (upload parts of the apps and of request links,
      * plaintext until the whole file is in; account exports; temp files; a folder a later version adds) stays here.
      */
-    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/', 'avatars/'];
+    private const ENCRYPTED_FOLDERS = ['files/', 'screens/', 'client-files/', 'payment-proofs/', 'avatars/', 'assist-library/', 'assist-prep/'];
 
     /** A run removes no more than this share of the copy (and at least this many files) at once: a listing that came back short never empties the backup. */
     private const MAX_REMOVE_SHARE = 0.2;

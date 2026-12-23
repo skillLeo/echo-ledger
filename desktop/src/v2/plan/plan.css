@@ -30,6 +30,8 @@
 .el-plan-pick:has(.el-check:focus-visible) { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
 
 .el-change-plan__changes { display: flex; flex-direction: column; gap: var(--el-space-8); }
+/* A second heading in a section (Call Assistant on Pro after the plan in use's rows) keeps the space of a new part. */
+.el-change-plan__rows + .el-change-plan__head { margin-block-start: var(--el-space-8); }
 .el-change-plan__rows {
   margin: 0; padding: 0; list-style: none;
   border: var(--el-border-hairline) solid var(--el-role-border-default);

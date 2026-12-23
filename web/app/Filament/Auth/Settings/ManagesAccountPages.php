@@ -16,7 +16,6 @@ use App\Filament\Support\PlanLock;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\UpgradeFlow;
-use App\Filament\Support\UsageMeter;
 use App\Models\AccountExport;
 use App\Models\ConnectedApp;
 use App\Models\Device;
@@ -114,8 +113,6 @@ trait ManagesAccountPages
             'v2' => ConsoleV2::any(),
             'appLanguages' => ConsoleV2::shell() ? ConsoleV2::LANGUAGES : null,
             'appLanguage' => Shell::preferences($user)['app_language'],
-            // PR-H02: the month's minutes and Call Assistant time, as the apps show them.
-            'meter' => ConsoleV2::any() ? UsageMeter::for($context) : null,
         ];
     }
 
@@ -146,7 +143,8 @@ trait ManagesAccountPages
         return Action::make('changePhoto')->label(fn (): string => Avatars::of($this->account())['avatar_url'] !== null ? __('Change photo…') : __('Add photo…'))
             ->modalHeading(__('Photo'))->modalDescription(__('JPEG, PNG or WebP, up to 5 MB. It is cut to a square and shown beside your name on every device.'))
             ->modalSubmitActionLabel(__('Save'))->modalWidth('md')->color('gray')
-            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
+            // The three kinds the server keeps, so the file picker offers only those (a phone hands over a JPEG, not HEIC).
+            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->acceptedFileTypes(Avatars::TYPES)->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
             ->action(function (array $data): void {
                 $file = $data['photo'] ?? null;
                 if (! $file instanceof UploadedFile || ! $this->photoChangeAllowed()) {
@@ -161,6 +159,8 @@ trait ManagesAccountPages
                 }
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo changed'))->success()->send();
+                // The page again, so the rail's avatar and the account menu show the new photo too.
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
@@ -201,6 +201,7 @@ trait ManagesAccountPages
                 app(Avatars::class)->remove($this->account());
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo removed'))->success()->send();
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
@@ -447,12 +448,13 @@ trait ManagesAccountPages
         $ready = fn (): ?AccountExport => ($export = app(AccountExports::class)->latest($this->account()))?->downloadable() === true ? $export : null;
 
         return Action::make('exportData')->label('Export my data')
-            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : 'Export my data?')
-            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : 'One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you a link, which works for 24 hours.')
+            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : __('Export my data?'))
+            // The email only says it is ready; the download is here, after "Confirm it's you" (SW-03).
+            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.'))
                 .(ConfirmItsYou::done() ? '' : ' '.ConfirmItsYou::line())))
             ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
             ->schema([ConfirmItsYou::field()])
-            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : 'Make the export')
+            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : __('Make the export'))
             ->action(function (array $data, Schema $schema) use ($ready): void {
                 ConfirmItsYou::confirm($data, $schema);
                 $export = $ready();
@@ -462,7 +464,7 @@ trait ManagesAccountPages
                     return;
                 }
                 app(AccountExports::class)->start($this->account());
-                Notification::make()->title('Making your export')->body('The link comes by email.')->success()->send();
+                Notification::make()->title(__('Making your export'))->body(__('We email you when it is ready.'))->success()->send();
             });
     }
 

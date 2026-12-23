@@ -6,7 +6,7 @@ package com.echoledger.mobile.ui.v2.components
  * sentence under three words gives way to the next; null when nothing is left, and the row then says "No speech".
  */
 fun firstSentence(preview: String?): String? {
-    // Direction marks (U+200E, U+200F) are invisible and would hide a label from the rule.
+    // Direction marks (U+200E, U+200F) take no space on screen and would hide a label from the rule.
     val text = preview.orEmpty().replace(DIRECTION_MARKS, "").replace(WHITESPACE, " ").trim()
     if (text.isEmpty()) return null
 

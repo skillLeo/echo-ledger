@@ -39,11 +39,12 @@ trait DropsRecordings
         $changed = app(LibraryOrganiser::class)->bulk((int) CurrentWorkspace::id(), $ids, $action, $clientId, null, $user instanceof User ? $user : null);
         abort_if($changed === 0, 404);
         Shell::forget();
-        $what = $changed === 1 ? '1 recording' : $changed.' recordings';
         $where = match ($target) {
-            'inbox' => 'Moved '.$what.' to the Inbox',
-            'pinned' => 'Pinned '.$what,
-            default => 'Moved '.$what.' to '.(Client::query()->whereKey($clientId)->value('name') ?? 'the project'),
+            'inbox' => trans_choice('Moved :count recording to the Inbox|Moved :count recordings to the Inbox', $changed),
+            'pinned' => trans_choice('Pinned :count recording|Pinned :count recordings', $changed),
+            default => trans_choice('Moved :count recording to :project|Moved :count recordings to :project', $changed, [
+                'project' => Client::query()->whereKey($clientId)->value('name') ?? __('the project'),
+            ]),
         };
         Notification::make()->title($where)->url(match (true) {
             $target === 'inbox' => CaptureSessionResource::getUrl('index', ['folder' => 'inbox'], panel: 'app'),

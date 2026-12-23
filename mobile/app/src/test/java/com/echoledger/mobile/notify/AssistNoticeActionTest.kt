@@ -30,7 +30,7 @@ import org.robolectric.shadows.ShadowSettings
 
 /**
  * The recording notification's one Call Assistant action (V23-10), by the state: Get help on this call while no
- * session runs, Show assistant card while one does, none for a voice note or without card v2; on its
+ * session runs, Show Call Assistant card while one does, none for a voice note or without card v2; on its
  * own row, so the four buttons never move. Pictures in docs/design/screens/phone/v23-10.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -46,7 +46,12 @@ class AssistNoticeActionTest : AppTest() {
         assertEquals(NoticeAction.ShowCard, AssistQuickStart.noticeAction(on, voiceNote = false, running = true))
         assertNull("none for a voice note", AssistQuickStart.noticeAction(on, voiceNote = true, running = false))
         assertNull(
-            "none without card v2",
+            "none while the server turns card v2 off",
+            AssistQuickStart.noticeAction(AppSettings(uiFlags = mapOf(UiFlags.CARD_V2 to false, UiFlags.LIVE_ASSIST to true)), false, false)
+        )
+        // Card v2 is the card from launch: before the server's flags come (or from one that doesn't send it), it is on.
+        assertEquals(
+            NoticeAction.GetHelp,
             AssistQuickStart.noticeAction(AppSettings(uiFlags = mapOf(UiFlags.LIVE_ASSIST to true)), false, false)
         )
         assertNull(
@@ -77,7 +82,7 @@ class AssistNoticeActionTest : AppTest() {
     }
 
     private fun drawn(action: NoticeAction?): View {
-        val n = Notifications.recording(app, "Recording call with Omar", "Both sides · auto", call = true, assist = action)
+        val n = Notifications.recording(app, "Recording call with Omar", "Both sides recorded", call = true, assist = action)
         val activity = buildActivity(androidx.activity.ComponentActivity::class.java).setup().get()
         val parent = FrameLayout(activity)
         val view = n.bigContentView.apply(activity, parent)
@@ -117,10 +122,10 @@ class AssistNoticeActionTest : AppTest() {
         assertEquals(View.VISIBLE, helpButton.visibility)
         assertEquals("Get help on this call", helpButton.text.toString())
         assertEquals("the four buttons stay put", pauseAt, top(help, R.id.rec_pause))
-        assertTrue("its own row, under the buttons", top(help, R.id.rec_assist) > top(help, R.id.rec_discard))
+        assertTrue("its own row, under the buttons", top(help, R.id.rec_assist) > top(help, R.id.rec_stop))
         assertTrue(helpButton.height >= (48 * app.resources.displayMetrics.density).toInt())
 
-        assertEquals("Show assistant card", drawn(NoticeAction.ShowCard).findViewById<TextView>(R.id.rec_assist).text.toString())
+        assertEquals("Show Call Assistant card", drawn(NoticeAction.ShowCard).findViewById<TextView>(R.id.rec_assist).text.toString())
     }
 
     @Test
@@ -132,7 +137,7 @@ class AssistNoticeActionTest : AppTest() {
             drawn(NoticeAction.GetHelp).findViewById<TextView>(R.id.rec_assist).text.toString()
         )
         assertEquals(
-            "${NoticeWords.RLM}اسسٹنٹ کارڈ دکھائیں",
+            "${NoticeWords.RLM}کال اسسٹنٹ کارڈ دکھائیں",
             drawn(NoticeAction.ShowCard).findViewById<TextView>(R.id.rec_assist).text.toString()
         )
     }

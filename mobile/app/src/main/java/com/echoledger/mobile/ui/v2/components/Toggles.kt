@@ -31,8 +31,8 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 private fun ToggleLabel(label: String, supporting: String?, enabled: Boolean, modifier: Modifier) {
     val c = EchoV2.colors
     Column(modifier, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
-        Text(label, style = EchoV2.type.body, color = if (enabled) c.textPrimary else c.textDisabled)
-        supporting?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) }
+        Text(EchoV2.type.latinRuns(label), style = EchoV2.type.body, color = if (enabled) c.textPrimary else c.textDisabled)
+        supporting?.let { Text(EchoV2.type.latinRuns(it), style = EchoV2.type.meta, color = c.textSecondary) }
     }
 }
 

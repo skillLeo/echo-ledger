@@ -2,9 +2,11 @@
 
 namespace Tests;
 
+use App\Services\Accounts\WebProof;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationManager;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Request;
@@ -19,6 +21,22 @@ abstract class TestCase extends BaseTestCase
      * Off: every password passes it, and no test reaches the real service.
      */
     protected bool $checksLeakedPasswords = false;
+
+    /**
+     * Whether signing someone in (actingAs) also counts as their "Confirm it's you" in this browser (WebProof), for tests
+     * of what an admin window does once the proof is given; asking for it has its own tests (AdminProofTest).
+     */
+    protected bool $provesOnSignIn = false;
+
+    public function be(Authenticatable $user, $guard = null)
+    {
+        parent::be($user, $guard);
+        if ($this->provesOnSignIn) {
+            WebProof::remember();
+        }
+
+        return $this;
+    }
 
     protected function setUp(): void
     {

@@ -12,6 +12,8 @@ final readonly class StreamingRequest
      * @param  list<'me'|'client'>  $channels
      * @param  list<string>  $keyterms  already sanitized client keyterms
      * @param  bool  $assist  captions a running Call Assistant listens to (since V23-32: its turn silence)
+     * @param  int|null  $maxSessionSeconds  since launch (2.3): the longest a session may last, from what the person has
+     *                                       left (App\Services\Usage\SttGrants); null for the engine's own longest
      */
     public function __construct(
         public SttUseCase $useCase,
@@ -20,5 +22,6 @@ final readonly class StreamingRequest
         public ?string $language,
         public array $keyterms,
         public bool $assist = false,
+        public ?int $maxSessionSeconds = null,
     ) {}
 }

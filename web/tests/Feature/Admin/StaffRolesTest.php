@@ -22,6 +22,10 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 uses(InteractsWithDeviceApi::class);
 
+beforeEach(function () {
+    $this->provesOnSignIn = true;
+});
+
 function staffWith(string $role, bool $twoFactor = true): User
 {
     $user = Fx::user();

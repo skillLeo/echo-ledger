@@ -42,7 +42,7 @@
                     </button>
                 </div>
                 @unless ($configured)
-                    <p class="v2-help">{{ __('Ask is not set up on this server yet.') }}</p>
+                    <p class="v2-help">{{ __('Ask is not available yet.') }}</p>
                 @endunless
             </form>
 
