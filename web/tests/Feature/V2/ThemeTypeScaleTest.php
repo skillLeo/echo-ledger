@@ -51,3 +51,79 @@ it('uses the weights 400, 500 and 600 only', function () {
 
     expect($off)->toBe([]);
 });
+
+/**
+ * The sizes the console's views set themselves: in their own <style> blocks, inline, and in the style strings they
+ * build in PHP. Answers [view, selector ('inline' outside a style block), size] for each.
+ *
+ * @return list<array{0: string, 1: string, 2: string}>
+ */
+function viewFontSizes(): array
+{
+    $found = [];
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(resource_path('views/filament')));
+    foreach ($files as $file) {
+        if (! str_ends_with((string) $file, '.blade.php')) {
+            continue;
+        }
+        $view = str_replace(resource_path('views/filament/'), '', (string) $file);
+        $html = (string) file_get_contents((string) $file);
+        preg_match_all('~<style[^>]*>(.*?)</style>~s', $html, $blocks);
+        foreach ($blocks[1] as $css) {
+            preg_match_all('~([^{}]+)\{([^{}]*)\}~', (string) preg_replace('~/\*.*?\*/~s', '', $css), $rules, PREG_SET_ORDER);
+            foreach ($rules as $rule) {
+                preg_match_all('/font-size:\s*([^;}]+)/', $rule[2], $sizes);
+                foreach ($sizes[1] as $size) {
+                    $found[] = [$view, trim((string) preg_replace('/\s+/', ' ', $rule[1])), trim($size)];
+                }
+            }
+        }
+        preg_match_all('/font-size:\s*([^;"\'}]+)/', (string) preg_replace('~<style[^>]*>.*?</style>~s', '', $html), $inline);
+        foreach ($inline[1] as $size) {
+            $found[] = [$view, 'inline', trim($size)];
+        }
+    }
+
+    return $found;
+}
+
+it('sizes the text the console\'s views set themselves from the type scale too', function () {
+    $scale = ['11px', '12px', '13px', '14px', '16px', '20px', '24px', '28px', '32px',
+        '.6875rem', '.75rem', '.8125rem', '.875rem', '1rem', '1.25rem', '1.5rem', '1.75rem', '2rem'];
+    // The transcript's words: 15 (tokens' transcript), Urdu's 19 and Arabic's 18 (their transcript tokens).
+    $transcript = fn (string $view, string $selector, string $size): bool => $view === 'infolists/transcript-player.blade.php'
+        && (bool) preg_match('/\.el-(line|edit)\b/', $selector)
+        && match ($size) {
+            '15px' => ! str_contains($selector, '[lang='),
+            '19px' => str_contains($selector, '[lang="ur"]'),
+            '18px' => str_contains($selector, '[lang="ar"]'),
+            default => false,
+        };
+    // The wordmark is the logo, drawn as it is everywhere, not text in the scale.
+    $wordmarks = ['brand.blade.php', 'admin/brand.blade.php'];
+    // Staff pages and the console's own tables still on rem steps between the scale's: moved with the colours of the
+    // hand-made tables (ui-web/admin-table-lines), then taken off this list.
+    $later = ['admin/customer.blade.php', 'admin/storage-report.blade.php', 'admin/permissions-matrix.blade.php', 'admin/plans-matrix.blade.php',
+        'pages/live-assist-stats.blade.php', 'pages/live-assist-now.blade.php', 'pages/live-assist-hedge.blade.php', 'pages/usage.blade.php',
+        'pages/usage-trend.blade.php', 'pages/usage-people.blade.php', 'pages/server-usage.blade.php', 'pages/accuracy-lab.blade.php',
+        'pages/workspace-invitations.blade.php', 'pages/workspace-roles-matrix.blade.php', 'pages/workspaces-overview.blade.php', 'pair-device.blade.php'];
+
+    $off = [];
+    foreach (viewFontSizes() as [$view, $selector, $size]) {
+        $ok = in_array($size, $scale, true) || str_starts_with($size, 'var(') || $size === 'inherit'
+            || $transcript($view, $selector, $size) || in_array($view, [...$wordmarks, ...$later], true);
+        if (! $ok) {
+            $off[] = "{$view} {$selector}: {$size}";
+        }
+    }
+
+    expect($off)->toBe([]);
+});
+
+it('reads the recording page\'s transcript at the drawer\'s size, 15 on 24, with the speaker at 14', function () {
+    $player = (string) file_get_contents(resource_path('views/filament/infolists/transcript-player.blade.php'));
+
+    expect($player)->toContain('font-size: 15px; line-height: 24px; padding: 2px 8px;')
+        ->toContain('.el-player .el-spk { font-weight: 600; font-size: 14px; }')
+        ->not->toContain('.el-player .el-line { font-size: 16px; line-height: 26px; }');
+});

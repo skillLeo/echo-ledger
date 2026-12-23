@@ -141,6 +141,8 @@ network) and counts towards them (since 2.2).
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
   While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
   came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
+  Such an account can start it within the trial's length on the console's trial page (`/app/trial`), which runs the
+  check; the apps show it a button for that page. The daily count per network applies there too.
 - **Free trials a day from one network** (since 2.2): default 3, counted as above. Once that many trials started from one network,
   its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
@@ -499,7 +501,9 @@ date"). A free plan needs no end date.
 **Receipts (since v1.7).** Each request has a reference code (EL-7K2Q9M) the customer writes in the bank transfer's
 note, and the amount due in rupees (the plan's **Price by bank transfer**, after a promo code). After paying, the
 customer adds up to 3 screenshots or PDFs of the receipt and/or the bank's transaction ID and presses Send; the request
-is then **In review** and staff with the upgrade-requests permission get a notice in the bell. Requests in review are at
+is then **In review**. Staff with the upgrade-requests permission hear of each step at once, by a notice in the bell
+and an email to their address: a new upgrade or storage request, its receipt (and a new one after you asked), and a
+plan a 100% promo code switched on by itself. Requests in review are at
 the top of the list, the oldest receipt first, with the reference, the amount, the transaction ID, the name the money
 came from and the receipts as small pictures: a picture opens full size in a new tab, a PDF always downloads (opening
 a receipt in full is written in the activity log). Pictures are stored again without their metadata, a PDF with a
@@ -617,19 +621,26 @@ starts, never to one already running.
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
   original's description and does not count.
 - **Live sessions open per person** (same section, 6 by default, 1 to 50): captions, dictation and Live Translate one
-  person may have started whose usage report has not come yet, counted once per device and kind (an app's retries
-  that never connected count as one, so a dropped network never locks anyone out). One more is refused until a report
-  comes or one runs out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given
+  person may have started whose usage report has not come yet. A device's first two of one kind count as one (a start
+  and a retry); each one more counts (since 2.0.0-bx). The apps send a report for every start that never connected, so
+  a dropped network locks nobody out. One more is refused until a report comes or one runs out (its longest length and
+  5 minutes); the computer app asks again by itself.
+- **Live sessions started per hour, free plan** and **paid plans** (same section, 20 and 60 by default, 10 to 500;
+  since 2.0.0-bx): the live sessions one person may start in any hour, on all their devices. One more waits until the
+  oldest of them is an hour old. You get an alert (the error alert's webhook or email) when someone reaches 80% of it:
+  look them up in **Customers**. Each live session is also given
   at most what the person has left this month (minutes, or Practice's budget for a practice) and what the server's
-  monthly limit has left, plus 5 minutes, never more than 3 hours: AssemblyAI ends it there.
-- **Count a live session that never sends its usage at its full length** (same section, off by default): a live session
-  whose app never reported how long it streamed counts, 30 minutes after it ran out, as the longest it could have lasted
-  (Usage shows it as "unreported session"; a Live Translate key counts at most its 10 minutes). When the app's report
-  comes later, only what goes beyond that is added. A later report from the same device for the same kind of session
-  clears the older ones that never streamed. Today's apps send no report when a start was stopped before it connected,
-  or when the provider could not be reached; such a start counts at its full length unless the same device streams
-  again within about three hours, so it stays off until the apps report such starts. While it is off those sessions
-  count nothing, and turning it on later does not count the ones in between.
+  monthly limit has left, plus 5 minutes, never more than 15 minutes (since 2.0.0-by; before, 3 hours): the engine ends
+  it there, and the apps move to the next one without losing words (apps built before reconnect, so their captions
+  pause a moment every 15 minutes until they are updated).
+- **Count a live session that never sends its usage** (same section, on by default since 2.0.0-bx): a live session whose
+  app never reported how long it streamed counts, 30 minutes after it ran out, as 10 minutes on each channel (less if it
+  could last less; Usage shows it as "unreported session"). Only apps that report every session count this way: they
+  report a start that never connected, and a session a crash cut short when they open again, so a crash costs what was
+  streamed. Older apps' sessions never count. When the app's report comes later, only what goes beyond the 10 minutes is
+  added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
+  says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
+  runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
@@ -728,7 +739,8 @@ complain:
 
 - A person deletes their account in the app, in the console or on the public page `/account/delete`. They have
   7 days to change their mind (sign in, **Keep my account**). After that the server erases everything only they own.
-  An owner of a team with other people hands the team over first.
+  An owner of a team with other people hands the team over first. Their own entries in the security log stay 90 days
+  with only the event, its time and a random id (no name, email, address or device), then `model:prune` deletes them.
 - **Export my data** makes a ZIP of everything the person owns. The download link is valid for 24 hours.
 - Both need the hourly commands below.
 
@@ -755,8 +767,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan storage:expire-addons` hourly at :20 (since 2.2.0): reminds people 3 days before an add-on ends (with
   **Renew**), marks the ones whose period is over as ended, and tells them. Nothing stored is deleted.
 - `php artisan stt:charge-unreported` every 5 minutes (since 2.3): counts each live session whose app never sent its
-  usage at its full length, 30 minutes after it ran out (see "Spend limits"). Prints how many it counted; with **Count a
-  live session that never sends its usage at its full length** off it only closes them.
+  usage (at most 10 minutes, from apps that report every session), 30 minutes after it ran out (see "Spend limits").
+  Prints how many it counted; with **Count a live session that never sends its usage** off it only closes them.
 - `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
   while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
@@ -1000,6 +1012,10 @@ reads, and sees only what that person can open in the apps.
   emailed when an app connects.
 - **What a person controls:** Account → Devices → Connected apps lists each app with its last use and Disconnect. **Sign out
   everywhere** disconnects them too.
+- **What a workspace owner controls:** Workspace → **AI apps** turns them off for everyone else in that workspace: Allow
+  is refused and the tools answer "Your workspace owner turned off AI apps.", also for apps connected before, and leave
+  out what was sent from that workspace when the person works in another. On unless the owner turns it off; each change
+  is in **Security**.
 - **What you can see:** every tool call is in **Security** (the tool, the arguments without content, the size of the
   answer). "App disconnected: used token came back" means a sign-in token was used twice, so the connection was ended; the
   person connects again. If it keeps happening with one app, check that app first.

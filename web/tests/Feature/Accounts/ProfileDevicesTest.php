@@ -35,6 +35,15 @@ function plantBrowser(User $user, string $id, string $agent = 'Mozilla/5.0 (Wind
     DB::table('sessions')->insert(['id' => $id, 'user_id' => $user->id, 'ip_address' => '203.0.113.5', 'user_agent' => $agent, 'payload' => base64_encode(serialize([])), 'last_activity' => now()->getTimestamp()]);
 }
 
+/** The line under the row titled [$title] on Settings › Sign-in & security ([$html]): when it was last active, and where. */
+function securityRowLine(string $html, string $title): string
+{
+    preg_match('~<span class="el-set-title">'.preg_quote(e($title), '~').'</span>\s*<span class="el-set-sub">([^<]*)</span>~', $html, $row);
+    expect($row)->not->toBeEmpty();
+
+    return trim(html_entity_decode($row[1], ENT_QUOTES | ENT_HTML5));
+}
+
 it('lists the person\'s own devices in every workspace, and nobody else\'s', function () {
     $member = Fx::user(['name' => 'Member']);
     $owner = Fx::user();
@@ -163,7 +172,9 @@ it('shows a console browser\'s country from the account\'s last sign-in at that 
     KnownBrowser::query()->create(['user_id' => Fx::user()->id, 'token_hash' => str_repeat('f', 64), 'label' => 'Firefox', 'ip' => '203.0.113.5', 'country' => 'PK', 'last_used_at' => now()->addMinute()]);
     $this->actingAs($member, 'web');
 
-    $this->get('/app/settings/security')->assertOk()->assertSeeText('AE')->assertDontSeeText('PK');
+    // The browser's own row says it, not anything else on the page (a random token in the page can hold "PK").
+    $line = securityRowLine($this->get('/app/settings/security')->assertOk()->getContent(), 'Chrome on Windows');
+    expect($line)->toEndWith(', AE')->not->toContain('PK');
 });
 
 it('shows the device\'s country when the server\'s proxy names it', function () {

@@ -19,7 +19,7 @@ pub struct Action {
 }
 
 /// Every action the window may ask for; anything else is refused before a request is made.
-pub const ACTIONS: [Action; 20] = [
+pub const ACTIONS: [Action; 21] = [
     Action { name: "security", method: "GET", path: "account/security" },
     Action { name: "proof_code", method: "POST", path: "account/proof-code" },
     Action { name: "name", method: "PATCH", path: "account" },
@@ -42,6 +42,8 @@ pub const ACTIONS: [Action; 20] = [
     Action { name: "two_factor_off", method: "DELETE", path: "account/two-factor" },
     // Storage › Keep recordings for and What to delete (2.0.0-al, STO-A): `{"days"?: 0–3650|null, "scope"?: "audio"|"all"}`.
     Action { name: "retention", method: "PUT", path: "settings/retention" },
+    // Export my data (2.0.0-bq): asks for the proof first, as deleting the account does; the refusal comes back whole.
+    Action { name: "export", method: "POST", path: "account/export" },
 ];
 
 /// The route of `name` with `id` in its path; an unknown action, a missing id or an id that could leave the path is
@@ -55,10 +57,15 @@ pub fn route(name: &str, id: Option<&str>) -> AppResult<(&'static str, String)> 
     Ok((action.method, action.path.replace("{id}", id)))
 }
 
-/// The fields each `PATCH account` action may send: the same route changes the name and the language, so each action
-/// carries only its own field. Retention sends its days, What to delete, or both. Other actions' bodies are as the
-/// window writes them.
-const PATCH_FIELDS: [(&str, &[&str]); 3] = [("name", &["name"]), ("language", &["language"]), ("retention", &["days", "scope"])];
+/// The fields some actions may send: the same `PATCH account` changes the name and the language, so each action
+/// carries only its own field. Retention sends its days, What to delete, or both; Export my data only its proof. Other
+/// actions' bodies are as the window writes them.
+const PATCH_FIELDS: [(&str, &[&str]); 4] = [
+    ("name", &["name"]),
+    ("language", &["language"]),
+    ("retention", &["days", "scope"]),
+    ("export", &["password", "otp", "email_code"]),
+];
 
 /// The longest Keep recordings for may be, in days (0 is Never delete).
 pub const RETENTION_MAX_DAYS: u32 = 3650;
@@ -69,12 +76,16 @@ pub fn retention_scope_ok(scope: &str) -> bool {
 }
 
 /// Whether `body` holds only the fields `action` may send (an action not listed may send any). Retention sends `days`
-/// (0–3650, or `null` for the plan's) and/or `scope`, at least one, and nothing else.
+/// (0–3650, or `null` for the plan's) and/or `scope`, at least one, and nothing else; Export my data one proof.
 pub fn body_ok(action: &str, body: &serde_json::Value) -> bool {
     let Some((_, fields)) = PATCH_FIELDS.iter().find(|(name, _)| *name == action) else { return true };
     let serde_json::Value::Object(map) = body else { return false };
     if !map.keys().all(|k| fields.contains(&k.as_str())) {
         return false;
+    }
+    // Export my data sends one proof, never an empty one (the server checks it).
+    if action == "export" {
+        return map.len() == 1 && map.values().all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()));
     }
     if action != "retention" {
         return true;
@@ -503,6 +514,16 @@ mod tests {
         assert!(!body_ok("language", &serde_json::Value::Null));
         assert!(body_ok("password", &serde_json::json!({"current": "a", "new": "b"})));
         assert_eq!(route("two_factor_off", None).unwrap(), ("DELETE", "account/two-factor".to_string()));
+        // Export my data sends its proof and nothing else.
+        assert_eq!(route("export", None).unwrap(), ("POST", "account/export".to_string()));
+        assert!(body_ok("export", &serde_json::json!({"password": "a"})));
+        assert!(body_ok("export", &serde_json::json!({"otp": "123456"})));
+        assert!(body_ok("export", &serde_json::json!({"email_code": "123456"})));
+        assert!(!body_ok("export", &serde_json::json!({"password": "a", "workspace": 2})));
+        assert!(!body_ok("export", &serde_json::json!({})), "a proof is needed");
+        assert!(!body_ok("export", &serde_json::json!({"password": " "})));
+        assert!(!body_ok("export", &serde_json::json!({"otp": 123456})));
+        assert!(!body_ok("export", &serde_json::Value::Null));
         assert_eq!(route("device_sign_out", Some("01m7zddc7v12m6cg01k9mbxa2h")).unwrap(), ("DELETE", "account/devices/01m7zddc7v12m6cg01k9mbxa2h".to_string()));
         assert_eq!(route("passkey_rename", Some("abc_DEF-1")).unwrap().1, "account/passkeys/abc_DEF-1");
         assert!(route("delete_everything", None).is_err());

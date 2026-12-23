@@ -27,6 +27,7 @@ use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\KnownBrowsers;
 use App\Services\Accounts\LeakedPasswordCheck;
+use App\Services\ActionBadge;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPrepAi;
@@ -44,6 +45,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentReader;
 use App\Services\Documents\PdfTool;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
@@ -69,6 +71,7 @@ use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
 use App\Support\IpNetwork;
+use App\Support\ServerNames;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
@@ -86,23 +89,26 @@ use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
+use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Translation\Translator;
@@ -181,21 +187,36 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Every link this server makes starts with APP_URL, whatever Host a request names (reset, invitation and sign-in
-     * links go out by email). Local and tests keep the request's address: a phone on the desk reaches a laptop by its IP.
+     * Every link this server makes starts with one of its names (ServerNames): the one a request came to, or APP_URL for
+     * any other Host and outside a request. Local and tests keep the request's address: a phone on the desk reaches a
+     * laptop by its IP.
      */
     public static function useAppUrl(Application $app): void
     {
         if (! $app->environment('local') && ! $app->runningUnitTests()) {
-            $root = rtrim((string) config('app.url'), '/');
-            URL::forceRootUrl($root);
-            URL::forceScheme(parse_url($root, PHP_URL_SCHEME) ?: null);
+            ServerNames::useRoot(ServerNames::current());
         }
     }
 
     public function boot(): void
     {
         self::useAppUrl($this->app);
+
+        // One plan read per request while it is handled (a page asks about many features; forget() after a plan
+        // change reaches it), and one bell number (the bell and Activity's menu item); outside a request (a queued
+        // job, a command) each use reads afresh.
+        Event::listen(RouteMatched::class, function (): void {
+            $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest());
+            $this->app->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+        });
+        Event::listen(RequestHandled::class, function (): void {
+            $this->app->forgetInstance(Entitlements::class);
+            $this->app->forgetInstance(ActionBadge::class);
+        });
+        // A notification made, read or removed within the request changes the bell's number.
+        $badgeChanged = fn () => $this->app->bound(ActionBadge::class) ? $this->app->make(ActionBadge::class)->forget() : null;
+        DatabaseNotification::saved($badgeChanged);
+        DatabaseNotification::deleted($badgeChanged);
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
@@ -257,6 +278,8 @@ class AppServiceProvider extends ServiceProvider
                 app(MailSettings::class)->apply();
             }
         });
+        // An email's links point to the main name, whichever name the person used when it was asked for.
+        Event::listen(MessageSending::class, fn (MessageSending $event) => ServerNames::mailOnMain($event->message));
         // Since the deploy preflight: each queue's worker marks itself alive as it waits for jobs (Uptime::workerBeat).
         // Void and never throwing: the worker pauses when a Looping listener answers false, and stops on an error.
         Event::listen(Looping::class, static function (Looping $event): void {

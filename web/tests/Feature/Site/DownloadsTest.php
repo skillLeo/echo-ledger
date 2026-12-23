@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\AppRelease;
+use App\Support\ApkCheck;
 use App\Support\Formats;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
@@ -18,6 +19,14 @@ use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
     Storage::fake('downloads');
+    // These tests publish stand-in files; what the APK check refuses is in PublishReleaseApkCheckTest.
+    app()->instance(ApkCheck::class, new class extends ApkCheck
+    {
+        public function check(string $path): array
+        {
+            return [];
+        }
+    });
 });
 
 /** A build file holding [$contents], named build.<extension> in a folder of its own. */

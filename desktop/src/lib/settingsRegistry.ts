@@ -59,7 +59,7 @@ export interface SettingEntry {
   kind: SettingKind;
   description?: string;
   options?: readonly SettingOption[];
-  /** The title in the new look when it differs ("Trash" for the Bin); searched like the title. */
+  /** The title in the new look when it differs from the classic one; searched like the title. */
   titleV2?: string;
   /** Extra titles searched like the title, never shown ("Transcription language"). */
   aliases?: readonly string[];
@@ -362,7 +362,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "storage", title: "Storage", page: null, root: "App", kind: "page", keywords: ["space", "storage", "disk", "full", "gb"], ru: ["jagah", "memory"], ur: ["جگہ", "اسٹوریج"] },
   { id: "storage.used", title: "Your storage", page: "storage", kind: "info", keywords: ["used space", "quota"] },
   { id: "storage.count", title: "Recordings", page: "storage", kind: "info", keywords: ["number of recordings"] },
-  { id: "storage.bin", title: "Bin", titleV2: "Trash", page: "storage", kind: "info", keywords: ["trash", "deleted", "restore"], ru: ["kachra", "mitaya hua"] },
+  { id: "storage.bin", title: "Trash", page: "storage", kind: "info", keywords: ["trash", "bin", "recently deleted", "deleted", "restore"], ru: ["kachra", "mitaya hua"] },
   // STO-A: kept on the server for the person, the same on the phone, the computer and the web.
   // On an older server (no retention) the row says the days only, as "Recordings kept" did.
   { id: "storage.retention", title: "Keep recordings for", page: "storage", kind: "choice", aliases: ["Recordings kept"],
@@ -452,6 +452,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "help", title: "Help", page: null, root: "Support", kind: "page", description: "Guides, keyboard shortcuts, what's new and contact support",
     keywords: ["support", "help", "problem", "not working"], ru: ["madad", "masla"], ur: ["مدد"] },
   { id: "help.mac_check", title: "Mac check", page: "help", kind: "page", requires: { os: "macos" }, keywords: ["macos permissions", "diagnostics", "report"] },
+  { id: "help.windows_check", title: "Windows check", page: "help", kind: "page", requires: { os: "windows" }, keywords: ["windows permissions", "diagnostics", "report"] },
   { id: "about", title: "About", page: null, root: "Support", kind: "page", keywords: ["version", "app info"] },
   { id: "about.version", title: "Version", page: "about", kind: "info", keywords: ["version", "build"] },
   { id: "about.updates", title: "Check for updates", page: "about", kind: "action", keywords: ["update", "new version", "download"], ru: ["update", "naya"], ur: ["اپ ڈیٹ"] },

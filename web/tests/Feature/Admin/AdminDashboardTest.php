@@ -13,6 +13,7 @@ use App\Models\Workspace;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use Filament\Facades\Filament;
+use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\AccountWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Carbon;
@@ -102,9 +103,26 @@ it('counts sessions per source device with an icon and a text label', function (
         ->and($stats['Desktop']->getValue())->toBe(2)
         ->and($stats['Web']->getValue())->toBe(1)
         ->and($stats['Phone']->getDescription())->toBe('recordings')
+        // One of a kind is one recording, in English and Urdu.
+        ->and($stats['Web']->getDescription())->toBe('recording')
         ->and($stats['Phone']->getIcon())->toBe(SourceDevice::Phone->getIcon())
         ->and($stats['Desktop']->getIcon())->toBe(SourceDevice::Desktop->getIcon())
         ->and($stats['Web']->getIcon())->toBe(SourceDevice::Web->getIcon());
+});
+
+it('says recording for one and recordings for none or more, in Urdu too', function () {
+    $admin = $this->signInAsAdmin();
+    CaptureSession::factory()->count(2)->create(['user_id' => $admin->id, 'source_device' => SourceDevice::Phone]);
+    CaptureSession::factory()->create(['user_id' => $admin->id, 'source_device' => SourceDevice::Web]);
+    app()->setLocale('ur');
+
+    $stats = [];
+    foreach (adminWidgetData(new SourceStatsOverview, 'getStats') as $stat) {
+        $stats[] = (string) $stat->getDescription();
+    }
+
+    // Phone 2, Desktop 0, Web 1, in SourceDevice's order.
+    expect(array_slice($stats, 0, 3))->toBe(['ریکارڈنگز', 'ریکارڈنگز', 'ریکارڈنگ']);
 });
 
 it('only counts the signed-in admin\'s own sessions', function () {
@@ -263,6 +281,11 @@ it('describes the plan\'s minutes and turns red once they are used up', function
     'a plan\'s minutes' => [100.0, 120, false, '100 min', 'of 120 min', 'gray'],
     'used up' => [3000.0, 3000, true, '3,000 min', 'of 3,000 min', 'danger'],
 ]);
+
+// Since BW-17 the card counts the plan's minutes, so it draws a month, not money (Transcribed has the clock).
+it('draws This month with a calendar, not banknotes', function () {
+    expect(SourceStatsOverview::monthStat(0.0, 120, false)->getIcon())->toBe(Heroicon::OutlinedCalendarDays);
+});
 
 // W-204: "0.0 min · $0.00" wrapped after its "·" in a narrow card (Urdu, 720 px). Since BW-17 the card shows minutes
 // only, so there is no "·" left to strand and no amount in dollars.
