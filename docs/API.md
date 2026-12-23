@@ -1158,6 +1158,9 @@ one with no report is counted at its own lifetime in Live Translate's budget ("S
   or ElevenLabs grant names the same `max_session_seconds`; those engines cannot end a stream themselves, so the app
   is to end it there (before 2.0.0-bf: `null`). Each such
   grant is kept; `POST /api/usage` says what happened to it (below, "Streaming grants").
+- **Since launch:** an AssemblyAI stream that receives nothing for 30 seconds, neither audio nor a `KeepAlive`, is closed
+  by AssemblyAI (`inactivity_timeout=30` in `ws_url`; 3006 with "inactivity"; before: 120). The app sends a `KeepAlive`
+  after 10 seconds with nothing to send, and reconnects with a new token after such a close; it is not a refusal.
 - Checks run in this order: validation → session → client (`404 client_not_found`) → captions `off` (200 below) →
   monthly limit → live sessions open (since 2.0.0-bf) → provider.
 ```json
@@ -1166,7 +1169,7 @@ one with no report is counted at its own lifetime in Live Translate's budget ("S
  "keyterms": ["Acme Holdings", "Farah Khan"],
  "grants": [
    {"channel": "me", "transport": "websocket", "protocol": "assemblyai_v3",
-    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=120&token=…",
+    "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&token=…",
     "redeem_by": "2026-10-24T09:01:00+00:00", "max_session_seconds": 10800,
     "audio": {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1, "frame_ms": 50},
     "init_messages": [{"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings", "Farah Khan"]}]},

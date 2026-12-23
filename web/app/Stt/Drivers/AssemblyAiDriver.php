@@ -158,7 +158,9 @@ final class AssemblyAiDriver implements SttProvider
             'speech_model' => $model,
             'encoding' => 'pcm_s16le',
             'sample_rate' => $request->sampleRate,
-            'inactivity_timeout' => 120,
+            // A stream that gets nothing for 30 s, neither audio nor a KeepAlive, ends (3006) and stops costing:
+            // the apps send a KeepAlive after 10 s with nothing to send (ringing with captions open, a pause).
+            'inactivity_timeout' => 30,
             ...$this->turnSettings($model, $request->assist),
             'token' => $token,
         ], '', '&', PHP_QUERY_RFC3986);
