@@ -4,7 +4,7 @@
     $head = 'padding:.5rem .75rem;text-align:center;font-weight:600';
 @endphp
 <x-filament::section heading="Features and plans" description="Tick a box to put a feature in a plan; it applies at once to every workspace on the plan." data-plans-matrix>
-    <div style="overflow-x:auto">
+    <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Features and plans">
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
             <thead>
                 <tr>

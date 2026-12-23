@@ -127,6 +127,8 @@ class Shares extends Page implements HasTable
             ->recordActions(V2Tables::actions($actions))
             ->emptyStateIcon(Heroicon::OutlinedLink)
             ->emptyStateHeading(__('No share links yet'))
-            ->emptyStateDescription(__('Use Share on a recording or a project to make a view-only link.'));
+            ->emptyStateDescription(__('Use Share on a recording or a project to make a view-only link.'))
+            // One main button: links and sends are made from the Library.
+            ->emptyStateActions([Action::make('library')->label(__('Go to your Library'))->icon(Heroicon::OutlinedRectangleStack)->url(CaptureSessionResource::getUrl('index'))]);
     }
 }

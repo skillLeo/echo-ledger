@@ -87,7 +87,7 @@ final class EmailCodes
     public function assertMaySignUp(string $email): void
     {
         if (! $this->signUp->allows($email)) {
-            throw new ApiError(403, 'sign_up_closed', 'Sign-up is closed on this server. Ask the owner for an invitation.');
+            throw new ApiError(403, 'sign_up_closed', 'Sign-up is by invitation only. Ask a workspace owner for an invitation.');
         }
         // A new account's address has only ASCII before the @ (its domain is kept in ASCII: EmailAddress).
         if (! EmailAddress::isAscii($email)) {

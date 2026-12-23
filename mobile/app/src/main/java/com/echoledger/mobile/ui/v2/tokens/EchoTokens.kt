@@ -295,6 +295,9 @@ object EchoTokens {
         val arabicCaption = TextStyle(fontSize = 13.sp, lineHeight = 22.sp, fontWeight = FontWeight(400))
         val arabicTranscript = TextStyle(fontSize = 18.sp, lineHeight = 30.sp, fontWeight = FontWeight(400))
         val bodyMobile = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight(400))
+
+        /** The step a label gets smaller by to fit its place whole (a bottom bar label at large text). */
+        val shrinkStep = 0.5.sp
     }
 
     /** Label colour names and the #RRGGBB the server stores for each (contract 2.0.0-i); Light/Dark.label* draw them. */

@@ -24,7 +24,7 @@
 
         @forelse ($report['languages'] as $language)
             <x-filament::section :heading="$language['label']">
-                <div style="overflow-x:auto">
+                <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ $language['label'] }}">
                     <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                         <thead><tr style="text-align:left">
                             <th style="padding:.5rem .75rem">Engine</th><th style="{{ $head }}">Recordings</th><th style="{{ $head }}">WER</th><th style="{{ $head }}">CER</th>
@@ -60,7 +60,7 @@
 
         @if ($report['recordings'] !== [])
             <x-filament::section heading="Reference recordings">
-                <div style="overflow-x:auto">
+                <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Reference recordings">
                     <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                         <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Recording</th><th style="padding:.5rem .75rem">Category</th><th style="padding:.5rem .75rem">Word error rate per engine (original · Roman Urdu)</th></tr></thead>
                         <tbody>

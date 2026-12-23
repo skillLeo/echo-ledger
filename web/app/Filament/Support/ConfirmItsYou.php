@@ -18,7 +18,8 @@ use SensitiveParameter;
 
 /**
  * "Confirm it's you" inside a console window, before the window makes a code that signs an app into the account (the
- * app keeps a lasting token) or hands out everything the account holds (Export my data). The window asks for the
+ * app keeps a lasting token) or hands out everything the account holds (Export my data); in the admin panel before it
+ * changes API keys, staff roles and permissions, or a customer's plan or account (staff always give a two-step code). The window asks for the
  * proof AccountProof accepts (the password, a two-step code, or a code by email for an account with neither), unless
  * this browser gave one in the last 10 minutes (WebProof). Wrong tries count like failed sign-ins.
  */

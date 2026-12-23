@@ -35,7 +35,7 @@ class RecordingNoticeShotsTest : AppTest() {
     }
 
     /** The expanded recording view as the shade lays it out, the width of a phone's notification. */
-    private fun drawn(title: String = "Recording call with Omar", detail: String = "Both sides · auto · 2 bookmarks"): View {
+    private fun drawn(title: String = "Recording call with Omar", detail: String = "Both sides recorded · 2 bookmarks"): View {
         val n = Notifications.recording(app, title, detail, discarding = true)
         val activity = buildActivity(androidx.activity.ComponentActivity::class.java).setup().get()
         val parent = FrameLayout(activity)
@@ -108,7 +108,7 @@ class RecordingNoticeShotsTest : AppTest() {
             RuntimeEnvironment.setQualifiers(if (dark) "+night" else "+notnight")
             val view = drawn(
                 "Recording call with Muhammad Abdullah Siddiqui Qureshi",
-                "Both sides · auto · 2 bookmarks · Muhammad Abdullah Siddiqui Qureshi Textiles"
+                "Both sides recorded · 2 bookmarks · Muhammad Abdullah Siddiqui Qureshi Textiles"
             )
             val title = view.findViewById<TextView>(R.id.rec_title).layout
             assertEquals("the title's lines", 2, title.lineCount)

@@ -46,7 +46,7 @@ class ResourceNameScanTest {
         assertEquals("the tab", "Assistant", en["v2_live"])
         assertEquals("the tab", "اسسٹنٹ", ur["v2_live"])
         assertEquals("Assistant", en["v2_livetab_title"])
-        assertEquals("کال اسسٹنٹ", ur["v2_livetab_title"])
+        assertEquals("the page, as the tab", "اسسٹنٹ", ur["v2_livetab_title"])
         assertEquals("Tools", en["v2_livetab_tools_section"])
         assertEquals("ٹولز", ur["v2_livetab_tools_section"])
         assertEquals("Call Assistant", en["v2_rs_assist"])

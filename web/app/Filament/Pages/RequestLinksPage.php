@@ -73,7 +73,7 @@ class RequestLinksPage extends Page implements HasTable
 
         return [
             Action::make('create')->label($t('New request link'))->icon(Heroicon::OutlinedPlus)
-                ->modalDescription($t('Anyone with the link can send you files on a page of this server, without an account.'))
+                ->modalDescription($t('Anyone with the link can send you files from their browser, without an account.'))
                 ->schema([
                     // Left empty, the server names it RequestLinks::DEFAULT_TITLE: only the placeholder is in the console's language.
                     TextInput::make('title')->label($t('What you ask for'))->placeholder($t(RequestLinks::DEFAULT_TITLE))->maxLength(200),

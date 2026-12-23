@@ -7,6 +7,7 @@ namespace App\Filament\Admin\Resources\Customers;
 use App\Filament\Admin\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Pages\Usage;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\CaptureSession;
 use App\Models\Device;
@@ -31,6 +32,7 @@ use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Support\Colors\Color;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -242,8 +244,10 @@ class CustomerResource extends Resource
                         ->schema([
                             Select::make('plan_id')->label('Plan')->required()->options(fn (): array => Plan::query()->orderBy('sort_order')->pluck('name', 'id')->all()),
                             DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),
+                            ConfirmItsYou::field(),
                         ])
-                        ->action(function (Collection $records, array $data): void {
+                        ->action(function (Collection $records, array $data, Schema $schema): void {
+                            ConfirmItsYou::confirm($data, $schema);
                             $plan = Plan::query()->findOrFail((int) $data['plan_id']);
                             $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
                             /** @var User $staff */
@@ -257,8 +261,9 @@ class CustomerResource extends Resource
                     BulkAction::make('suspend')->label('Suspend')->icon(Heroicon::OutlinedNoSymbol)->color('danger')
                         ->authorize(fn (): bool => StaffAccess::can('customers.manage'))
                         ->modalDescription('They cannot sign in anywhere and their phones and computers are refused until you restore them. Staff are left out.')
-                        ->schema([TextInput::make('reason')->label('Why (for you)')->maxLength(500)])
-                        ->action(function (Collection $records, array $data): void {
+                        ->schema([TextInput::make('reason')->label('Why (for you)')->maxLength(500), ConfirmItsYou::field()])
+                        ->action(function (Collection $records, array $data, Schema $schema): void {
+                            ConfirmItsYou::confirm($data, $schema);
                             /** @var User $staff */
                             $staff = auth()->user();
                             foreach ($records as $user) {
@@ -270,7 +275,9 @@ class CustomerResource extends Resource
                         }),
                     BulkAction::make('restore')->label('Restore')->icon(Heroicon::OutlinedCheckCircle)
                         ->authorize(fn (): bool => StaffAccess::can('customers.manage'))
-                        ->action(function (Collection $records): void {
+                        ->schema([ConfirmItsYou::field()])
+                        ->action(function (Collection $records, array $data, Schema $schema): void {
+                            ConfirmItsYou::confirm($data, $schema);
                             /** @var User $staff */
                             $staff = auth()->user();
                             foreach ($records as $user) {

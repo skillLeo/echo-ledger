@@ -40,7 +40,7 @@
         @if ($daily === [])
             <p style="opacity:.6">No days in this period.</p>
         @else
-            <div style="display:flex;align-items:flex-end;gap:2px;height:9rem;overflow-x:auto" role="list">
+            <div style="display:flex;align-items:flex-end;gap:2px;height:9rem;overflow-x:auto" role="list" tabindex="0" aria-label="Minutes per day">
                 @foreach ($daily as $day)
                     <div role="listitem" style="flex:1 0 .5rem;display:flex;flex-direction:column;justify-content:flex-end;height:100%">
                         <div role="img" aria-label="{{ $day['label'] }}: {{ number_format($day['minutes'], 1) }} minutes, ${{ number_format($day['cost_usd'], 2) }}"
@@ -94,7 +94,7 @@
         @if ($report['providers'] === [])
             <p style="opacity:.6">No usage in this period.</p>
         @else
-            <div style="overflow-x:auto">
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By provider">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Provider</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens read</th><th style="{{ $head }}">Tokens written</th><th style="{{ $head }}">Cost</th></tr></thead>
                     <tbody>
@@ -126,7 +126,7 @@
         @if ($report['workspaces'] === [])
             <p style="opacity:.6">No usage in this period.</p>
         @else
-            <div style="overflow-x:auto">
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By workspace">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Workspace</th><th style="padding:.5rem .75rem">Plan</th><th style="{{ $head }}">Minutes</th><th style="{{ $head }}">Tokens</th><th style="{{ $head }}">Cost</th><th style="{{ $head }}">Plan minutes</th><th style="{{ $head }}">Plan storage</th><th style="{{ $head }}">AI credits</th></tr></thead>
                     <tbody>

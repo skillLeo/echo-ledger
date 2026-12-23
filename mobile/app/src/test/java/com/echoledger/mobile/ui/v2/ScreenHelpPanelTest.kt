@@ -3,12 +3,14 @@ package com.echoledger.mobile.ui.v2
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -28,9 +30,11 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_CONSENT_TAG
+import com.echoledger.mobile.ui.v2.assist.CARD_V2_HELP_TAG
 import com.echoledger.mobile.ui.v2.assist.CARD_V2_SCREEN_SWITCH_TAG
 import com.echoledger.mobile.ui.v2.assist.CardState
 import com.echoledger.mobile.ui.v2.assist.CodeBlock
+import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.LiveMode
 import com.echoledger.mobile.ui.v2.assist.PlanItem
 import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_AFTER_TAG
@@ -42,6 +46,7 @@ import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_CODE_TAG
 import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_ERROR_TAG
 import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_LOOKED_TAG
 import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_LOOK_TAG
+import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_MORE_TAG
 import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_ONE_LINE_TAG
 import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_QUICK_TAG
 import com.echoledger.mobile.ui.v2.assist.SCREEN_HELP_SEND_ANYWAY_TAG
@@ -56,11 +61,13 @@ import com.echoledger.mobile.ui.v2.assist.ScreenHelpActions
 import com.echoledger.mobile.ui.v2.assist.ScreenHelpUi
 import com.echoledger.mobile.ui.v2.assist.ScreenHelpWords
 import com.echoledger.mobile.ui.v2.assist.ScreenState
+import com.echoledger.mobile.ui.v2.assist.SuggestionKind
 import com.echoledger.mobile.ui.v2.assist.V2AssistCardV2
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Screen help on card v2 (V23-28): nothing of it without its flag or until ⋯ turns it on for the call; the first-time
@@ -238,9 +245,15 @@ class ScreenHelpPanelTest : ScreenTest() {
         var looks by mutableStateOf(kept)
         show { V2AssistCardV2(live, {}, {}, {}, {}, {}, screenHelp = ScreenHelpUi(looks, answered(answer), actions = actions)) }
         compose.onNodeWithContentDescription("Change this answer").assertExists()
-        listOf("Shorter", "More detail", "Explain in Urdu", "Go deeper").forEach {
+        // One row of chips (D3): the answer's three, Explain in Urdu in its ⋯; the card's own three wait.
+        compose.onAllNodesWithText("Shorter").assertCountEquals(1)
+        compose.onNode(hasText("Explain in Urdu") and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).assertDoesNotExist()
+        listOf("Shorter", "More detail").forEach {
             compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).performClick()
         }
+        compose.onNodeWithTag(SCREEN_HELP_MORE_TAG).performClick()
+        compose.onNodeWithText("Explain in Urdu").performClick()
+        compose.onNode(hasText("Go deeper") and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).performClick()
         assertEquals(
             listOf(ScreenHelp.Again.Shorter, ScreenHelp.Again.Detailed, ScreenHelp.Again.Urdu, ScreenHelp.Again.Deeper).map {
                 "again $it sh1"
@@ -252,6 +265,39 @@ class ScreenHelpPanelTest : ScreenTest() {
         compose.waitForIdle()
         compose.onNodeWithText("It's the cache.").assertExists()
         compose.onAllNodesWithContentDescription("Change this answer").assertCountEquals(0)
+        compose.onAllNodesWithTag(SCREEN_HELP_MORE_TAG).assertCountEquals(0)
+    }
+
+    @Test
+    fun `the card's next answer brings its own chips back, and the screen answer's go`() {
+        val answer = ScreenAnswer("sh1", say = "It's the cache.", looked = false)
+        var state by mutableStateOf(live)
+        show { V2AssistCardV2(state, {}, {}, {}, {}, {}, screenHelp = ScreenHelpUi(kept, answered(answer), actions = actions)) }
+        compose.onNode(hasText("Shorter") and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).assertExists()
+        state = AssistCard.reduce(
+            listOf(
+                AssistMessage.Turn("t1", other = true, text = "Is it ready?", final = true),
+                AssistMessage.SuggestionStart("g1", "t1", SuggestionKind.Answer, false, null, LiveMode.Balanced, false),
+                AssistMessage.Token("g1", "Nearly: one more build."),
+                AssistMessage.SuggestionEnd("g1", EndStatus.Done)
+            ),
+            state
+        )
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Shorter").assertCountEquals(1)
+        compose.onNode(hasText("Shorter") and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).assertDoesNotExist()
+        compose.onNodeWithText("It's the cache.").assertExists()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `Look at screen is tonal, so Help me now is the card's one filled button`() {
+        card(live, ui())
+        // Each one's fill, just inside its top edge (no words there).
+        fun fill(tag: String) = compose.onNodeWithTag(tag).captureToImage().toPixelMap().let { it[it.width / 2, 3] }
+        val help = fill(CARD_V2_HELP_TAG)
+        val look = fill(SCREEN_HELP_LOOK_TAG)
+        assertTrue("Look at screen not filled as Help me now: $look and $help", look != help)
     }
 
     @Test

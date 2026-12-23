@@ -60,6 +60,7 @@
     <string name="n_recording">ریکارڈنگ</string>
     <string name="n_rec_call_with">%1$s کے ساتھ کال ریکارڈ ہو رہی ہے</string>
     <string name="n_both_sides">دونوں طرف</string>
+    <string name="n_both_recorded">دونوں طرف کی آواز ریکارڈ ہو رہی ہے</string>
     <string name="n_auto">خودکار</string>
     <string name="n_manual">دستی</string>
     <string name="n_one_track">دونوں آوازیں ایک ٹریک پر</string>

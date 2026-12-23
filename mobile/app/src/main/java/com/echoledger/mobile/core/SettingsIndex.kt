@@ -131,8 +131,14 @@ object SettingsIndex {
         ),
         item("storage.space", "storage", "storage", "Space used", "storage disk space full free up delete"),
         item("storage.kept", "storage", "storage", "How long recordings are kept", "retention deleted bin days"),
-        item("plan.usage", "plan", "plan", "Plan & usage", "plan free pro ultra minutes limits devices storage usage"),
-        item("plan.upgrade", "plan", "plan", "Upgrade", "upgrade pro ultra buy subscribe subscription price premium paid plan khareedna"),
+        item("plan.usage", "plan", "plan", "Plan & usage", "plan free pro business minutes limits devices storage usage"),
+        item(
+            "plan.upgrade",
+            "plan",
+            "plan",
+            "Upgrade",
+            "upgrade pro business buy subscribe subscription price premium paid plan khareedna"
+        ),
         item(
             "plan.pay",
             "plan",

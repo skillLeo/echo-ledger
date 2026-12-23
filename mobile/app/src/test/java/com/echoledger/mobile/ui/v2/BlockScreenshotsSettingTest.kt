@@ -36,22 +36,15 @@ import org.robolectric.annotation.Config
  * Settings › Privacy & data (the owner's decisions, 2.0.5, 2.1's MOM-02 and 2026-12-19's docs/PLAN_CALL_ASSISTANT.md
  * CA-A4): "Block screenshots of EchoLedger" (the app's own screens, off by default), saved and passed on at once, and the
  * note that each live-words window starts Private in a call with its own switch (its words depend on the Android version);
- * no switch for the windows here, no During screen sharing and no Android-version line; and every word of the call choice
- * exactly as docs/v2/copy/call-choice.md has it, in English and Urdu.
+ * no switch for the windows here, no During screen sharing and no Android-version line. Since the launch polish each
+ * line is one or two lines long (Learn more opens the guide with the rest), in English and Urdu.
  */
 class BlockScreenshotsSettingTest : ScreenTest() {
     private val label = "Block screenshots of EchoLedger"
-    private val help = "Off: you can take screenshots of the app, except screens that show keys or recovery codes. " +
-        "On: EchoLedger's own screens can't be captured and are hidden in Recents."
+    private val help = "Keeps EchoLedger's screens out of screenshots and Recents."
     private val title = "Screen shares and recordings"
-    private val note =
-        "In a call, the recording pill, the captions, Call Assistant and Live Translate start Private: hidden in screen " +
-            "shares and recordings, and screenshots keep working. Each window has its own switch to make it Visible until " +
-            "it closes or the call ends. The after-call card always shows."
-    private val noteOld =
-        "In a call, the recording pill, the captions, Call Assistant and Live Translate start Private: hidden in screen " +
-            "shares and recordings, and screenshots are blocked while they are open. Each window has its own switch to " +
-            "make it Visible until it closes or the call ends. The after-call card always shows."
+    private val note = "In a call, the pill, captions, card and Live Translate start Private, each with its own switch."
+    private val noteOld = "In a call, the pill, captions, card and Live Translate start Private and block screenshots while open."
 
     private fun showPage() = show {
         val settings by vm.settings.collectAsState()
@@ -120,12 +113,13 @@ class BlockScreenshotsSettingTest : ScreenTest() {
             }
         }
         // Android 14 (this test's): the note that says Private windows block screenshots.
-        listOf(R.string.cc_block_screens, R.string.cc_block_screens_help, R.string.share_settings_title, R.string.share_settings_note_old)
+        listOf(R.string.cc_block_screens, R.string.v2_priv_block_line, R.string.share_settings_title, R.string.v2_priv_share_note_old)
             .forEach { id -> compose.onNodeWithText(ur.getString(id), useUnmergedTree = true).assertExists() }
         // The plan's words (docs/PLAN_CALL_ASSISTANT.md section 3): Private / Visible.
         assertEquals("نجی", ur.getString(R.string.share_private))
         assertEquals("سب کو نظر آتا ہے", ur.getString(R.string.share_visible))
-        assertEquals("اس ونڈو کو اسکرین شیئرز سے چھپائیں", ur.getString(R.string.share_switch))
+        // The switch's name says what it does, with no "window" (the phone has none to name).
+        assertEquals("اسکرین شیئرز سے چھپائیں", ur.getString(R.string.share_switch))
     }
 
     @Test

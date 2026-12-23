@@ -333,7 +333,7 @@ class PrepSessionTest {
         assertTrue(s.page.value.held)
         data.hold!!.complete(Unit)
         runCurrent()
-        assertEquals("Two weeks", s.page.value.spoken["notice"])
+        assertEquals(Spoken("notice", "Two weeks", 1), s.page.value.spoken)
         assertNull(s.page.value.hearing)
         assertFalse(s.page.value.held)
         assertEquals("no bubble", items, s.page.value.items)
@@ -344,16 +344,102 @@ class PrepSessionTest {
     }
 
     @Test
-    fun `a quick answer where nothing was heard says so, and a full prep's voice notes don't stop it`() = runTest {
+    fun `a quick answer where nothing was heard says so under its question, and a full prep's voice notes don't stop it`() = runTest {
         data.limits = data.limits?.copy(voiceWords = true, voiceNotes = 0)
-        data.heard = ""
+        data.heard = "  "
         val s = session()
         s.addText("job", "A job")
         s.startVoice("extra", quick = "notice")
         s.sendVoice()
         runCurrent()
-        assertEquals(res.getString(R.string.ca_quick_nothing_heard), s.page.value.errors[PrepSession.RESULT])
-        assertNull(s.page.value.spoken["notice"])
+        assertEquals(QuickLine("I couldn't hear your answer. Try again.", error = true), s.page.value.quickLines["notice"])
+        assertNull("never at the foot of the page", s.page.value.errors[PrepSession.RESULT])
+        assertNull(s.page.value.spoken)
+    }
+
+    /** Speaks an answer to quick question [key] and lets the server answer. */
+    private fun TestScope.speak(s: PrepSession, key: String = "notice") {
+        s.startVoice("extra", quick = key)
+        s.sendVoice()
+        runCurrent()
+    }
+
+    @Test
+    fun `each quick answer's refusal is said under its own question, in the desktop's words`() = runTest {
+        data.limits = data.limits?.copy(voiceWords = true, voiceSeconds = 60)
+        val s = session()
+        s.addText("job", "A job")
+        data.refuse["words p1"] = FakeGetReady.refusal(422, """{"code":"voice_unreadable"}""")
+        speak(s)
+        assertEquals("I couldn't hear your answer. Try again.", s.page.value.quickLines["notice"]?.text)
+        // One too long is an answer, never a voice note: the plan's longest from the server.
+        data.refuse["words p1"] = FakeGetReady.refusal(422, """{"code":"voice_too_long"}""")
+        speak(s, "salary")
+        assertEquals(QuickLine("Answers can be up to 1:00.", error = true), s.page.value.quickLines["salary"])
+        assertEquals("the first keeps its own", "I couldn't hear your answer. Try again.", s.page.value.quickLines["notice"]?.text)
+        // A limit says the plan's words; the microphone stays.
+        data.refuse["words p1"] = FakeGetReady.refusal(403, """{"code":"limit_reached","limit":"voice_notes_month","value":100}""")
+        speak(s)
+        assertEquals("You've used this month's 100 voice notes.", s.page.value.quickLines["notice"]?.text)
+        assertTrue(s.quickVoice())
+        // Heard at last: its words for its field, and its line goes.
+        speak(s)
+        assertNull(s.page.value.quickLines["notice"])
+        assertEquals(Spoken("notice", "Two weeks", 1), s.page.value.spoken)
+        s.spokenUsed()
+        assertNull("once", s.page.value.spoken)
+        assertNull(s.page.value.errors[PrepSession.RESULT])
+    }
+
+    @Test
+    fun `when the server can't hear spoken words now the microphones go and that question says to type instead`() = runTest {
+        data.limits = data.limits?.copy(voiceWords = true)
+        val s = session()
+        s.addText("job", "A job")
+        data.refuse["words p1"] = FakeGetReady.refusal(503, """{"code":"voice_not_set_up"}""")
+        speak(s)
+        assertEquals(QuickLine("Speaking isn't available right now. Type your answer.", error = false), s.page.value.quickLines["notice"])
+        assertFalse(s.quickVoice())
+        s.startVoice("extra", quick = "salary")
+        assertNull("nothing records", s.page.value.recording)
+    }
+
+    @Test
+    fun `a new result clears the refusals under the quick questions, the note that speaking is off stays`() = runTest {
+        data.limits = data.limits?.copy(voiceWords = true)
+        val s = session()
+        s.addText("job", "A job")
+        data.refuse["words p1"] = FakeGetReady.refusal(422, """{"code":"voice_unreadable"}""")
+        speak(s, "salary")
+        assertTrue(s.page.value.quickLines.getValue("salary").error)
+        // A change it took (Update my prep, Something wrong? Tell me): the refusal goes with the old result.
+        assertTrue(s.correct("When can you start?\nIn two weeks"))
+        assertEquals(emptyMap<String, QuickLine>(), s.page.value.quickLines)
+        data.refuse["words p1"] = FakeGetReady.refusal(422, """{"code":"voice_unreadable"}""")
+        speak(s, "salary")
+        data.refuse["words p1"] = FakeGetReady.refusal(503, """{"code":"voice_not_set_up"}""")
+        speak(s)
+        assertEquals(setOf("salary", "notice"), s.page.value.quickLines.keys)
+        // Get ready again: only the note stays.
+        s.prepare()
+        runCurrent()
+        assertEquals(setOf("notice"), s.page.value.quickLines.keys)
+        assertFalse(s.page.value.quickLines.getValue("notice").error)
+        // A prepared answer in the person's own words is a new result too.
+        s.quickRefused("salary", "No")
+        assertTrue(s.ownAnswer(0, "My own words"))
+        assertEquals(setOf("notice"), s.page.value.quickLines.keys)
+    }
+
+    @Test
+    fun `typing a new answer takes away its question's line, and only that one`() = runTest {
+        val s = session()
+        s.quickRefused("notice", "I couldn't hear your answer. Try again.")
+        s.quickRefused("salary", "I couldn't hear your answer. Try again.")
+        s.quickTyped("notice")
+        assertEquals(setOf("salary"), s.page.value.quickLines.keys)
+        s.quickTyped("notice")
+        assertEquals(setOf("salary"), s.page.value.quickLines.keys)
     }
 
     @Test

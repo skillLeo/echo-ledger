@@ -5,11 +5,13 @@ import android.graphics.PixelFormat
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -142,18 +144,33 @@ internal object AssistCardWindow {
                     return@setContent
                 }
                 val hidden = LiveWindow.ASSIST in ShareGuard.captureHidden.collectAsState().value
+                // The recording under the card, each second: read only by the header's time.
+                val recording = com.echoledger.mobile.recording.RecordingService.live.collectAsState()
+                val flags = (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.collectAsState()?.value
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(app)) {
                     V2AssistHost(
                         adapter,
-                        Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp),
+                        // Under the screen's height less its top margin and as much below, so the window is never
+                        // taller than the room under its top and the card's answer scrolls within it.
+                        Modifier
+                            .widthIn(max = MAX_WIDTH_DP.dp)
+                            .heightIn(max = (LocalConfiguration.current.screenHeightDp - 2 * TOP_MARGIN_DP).coerceAtLeast(0).dp)
+                            .padding(horizontal = 12.dp),
                         onReporting = { open ->
                             root.reportOpen = open
                             keyboard(open)
                         },
                         closeReport = closeReport.collectAsState().value,
                         share = ShareCapture(hidden, LiveWindow.ASSIST) { ShareGuard.toggleCapture(LiveWindow.ASSIST) },
-                        cardV2 = flag(app, com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2),
+                        // Collected, so the card follows a flag that changes while it shows.
+                        cardV2 = com.echoledger.mobile.ui.v2.shell.UiFlags.cardV2(flags?.uiFlags.orEmpty()),
                         screenHelp = screenHelp(app),
+                        // From the answer on (a ringing call has no time yet).
+                        call = {
+                            recording.value.takeIf { it.active && !it.waitingForAnswer }?.let {
+                                com.echoledger.mobile.ui.v2.assist.CardCall(it.elapsedMs, it.who, it.source)
+                            }
+                        },
                         // After the call, Close on screen help's answers: the card goes (a newer session's card stays).
                         onClose = {
                             if (showing === adapter && AssistHub.active.value !== adapter) {
