@@ -21,6 +21,7 @@ use App\Models\UsageLedgerEntry;
 use App\Models\WorkspaceInvitation;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
+use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
 use App\Services\Usage\UsageLedger;
@@ -147,25 +148,46 @@ final class PlanLimits
      */
     public function minutesInFlight(int $workspaceId, ?int $userId = null, ?Transcript $before = null): int
     {
+        return $this->inFlight($workspaceId, $userId, $before)['minutes'];
+    }
+
+    /**
+     * The final transcripts on their way (minutesInFlight) in estimated minutes and US$ (each at its engine's price for
+     * its use case), for one workspace or person, or with [$workspaceId] null for the whole server: the server's monthly
+     * limit counts them too (since 2.0.0-bh, BudgetGuard). An engine on the device costs nothing and is not read.
+     *
+     * @return array{minutes: int, cost_usd: float}
+     */
+    public function inFlight(?int $workspaceId, ?int $userId = null, ?Transcript $before = null): array
+    {
         $running = [TranscriptStatus::Pending->value, TranscriptStatus::Submitted->value, TranscriptStatus::Processing->value, TranscriptStatus::AwaitingDevice->value];
-        $minutes = 0;
+        $total = ['minutes' => 0, 'cost_usd' => 0.0];
         Transcript::query()->where('kind', TranscriptKind::Final->value)->whereIn('status', $running)
-            ->whereIn('capture_session_id', CaptureSession::acrossPeople()->where('workspace_id', $workspaceId)
-                ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->select('id'))
+            ->whereNotIn('provider', [SttProviderKey::WhisperCppLocal->value, SttProviderKey::ParakeetLocal->value])
+            ->when($workspaceId !== null, fn ($q) => $q->whereIn('capture_session_id', CaptureSession::acrossPeople()->where('workspace_id', $workspaceId)
+                ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->select('id')))
             ->when($before !== null, fn ($q) => $q->whereKeyNot($before->id)->where(fn ($w) => $w->where('created_at', '<', $before->created_at)
                 ->orWhere(fn ($same) => $same->where('created_at', $before->created_at)->where('id', '<', $before->id))))
             ->with(['captureSession' => fn ($q) => $q->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class]), 'captureSession.recordings'])
             ->limit(1000)->get()
-            ->each(function (Transcript $t) use (&$minutes): void {
+            ->each(function (Transcript $t) use (&$total): void {
                 $provider = $t->providerKey();
                 $session = $t->getRelation('captureSession');
                 if ($provider === null || ! $session instanceof CaptureSession || ! UsageLedger::isBillable($provider) || (bool) (($t->meta ?? [])['own_key'] ?? false)) {
                     return;
                 }
-                $minutes += self::estimatedMinutes($session, $provider);
+                $minutes = self::estimatedMinutes($session, $provider);
+                $total['minutes'] += $minutes;
+                $total['cost_usd'] += $this->estimatedCost($session, $provider, $minutes);
             });
 
-        return $minutes;
+        return $total;
+    }
+
+    /** What [$minutes] of a final transcript of [$session] on [$provider] will cost (US$ per audio hour per channel). */
+    public function estimatedCost(CaptureSession $session, SttProviderKey $provider, int $minutes): float
+    {
+        return $minutes / 60 * $this->settings->priceFor($provider, FinalTranscriptCoordinator::useCaseFor($session));
     }
 
     /** What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one). */
