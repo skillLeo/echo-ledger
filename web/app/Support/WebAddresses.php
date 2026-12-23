@@ -10,12 +10,17 @@ namespace App\Support;
  * email escapes it, so automatic titles leave it out and the transcript emails make it unlinkable. A few names that
  * only look like one ("Node.js") stay as they are; "v1.2" and "3.5" never match. Since SW-34 also with an
  * international ending ("xn--p1ai", "भारत"), marks in a name, and invisible characters next to a dot, which a mail
- * app or a later clean-up may drop.
+ * app or a later clean-up may drop. The ideographic and full-width dots (。．｡), which browsers read as dots in an
+ * address, count as dots too; before the ending only with a Latin or xn-- one, so a full stop in Chinese or Japanese
+ * prose is no address.
  */
 final class WebAddresses
 {
-    /** A dot, with any invisible format characters (zero-width space, soft hyphen, word joiner…) next to it. */
-    private const DOT = '\p{Cf}*\.\p{Cf}*';
+    /** A dot or a dot look-alike, with any invisible format characters (zero-width space, soft hyphen, word joiner…) next to it. */
+    private const DOT = '\p{Cf}*[.。．｡]\p{Cf}*';
+
+    /** The dot look-alikes browsers read as a dot in an address: ideographic, full-width and half-width ideographic. */
+    private const LOOK_ALIKE_DOTS = ['。', '．', '｡'];
 
     /** One part of a dotted name: letters with their marks, digits and hyphens. */
     private const LABEL = '[\p{L}\p{M}\p{N}\-]+';
@@ -23,8 +28,11 @@ final class WebAddresses
     /** The ending: two or more letters (with their marks, invisible characters between them), or an xn-- one. */
     private const ENDING = '(?:\p{L}(?:\p{Cf}*[\p{L}\p{M}])+|xn--[a-z0-9\-]+)';
 
-    private const PATTERN = '~[a-z][a-z0-9+.\-]*://\S*|\bwww\.\S*|[^\s@]+@[^\s@]+'.self::DOT.self::ENDING.'|\b\d{1,3}(?:'.self::DOT.'\d{1,3}){3}\b\S*'
-        .'|(?<![\p{L}\p{M}\p{N}\-])'.self::LABEL.'(?:'.self::DOT.self::LABEL.')*'.self::DOT.self::ENDING.'(?![\p{L}\p{M}\p{N}\-])\S*~iu';
+    /** The last dot and the ending: after a dot look-alike only a Latin or xn-- ending. */
+    private const LAST = '(?:\p{Cf}*\.\p{Cf}*'.self::ENDING.'|\p{Cf}*[。．｡]\p{Cf}*(?:[a-z](?:\p{Cf}*[a-z])+|xn--[a-z0-9\-]+))';
+
+    private const PATTERN = '~[a-z][a-z0-9+.\-]*://\S*|\bwww[.。．｡]\S*|[^\s@]+@[^\s@]+'.self::LAST.'|\b\d{1,3}(?:'.self::DOT.'\d{1,3}){3}\b\S*'
+        .'|(?<![\p{L}\p{M}\p{N}\-])'.self::LABEL.'(?:'.self::DOT.self::LABEL.')*'.self::LAST.'(?![\p{L}\p{M}\p{N}\-])\S*~iu';
 
     /** Names that look like an address but are not one, and that titles about work use. */
     private const NOT_ADDRESSES = ['node.js', 'vue.js', 'next.js', 'nuxt.js', 'react.js', 'express.js', 'asp.net'];
@@ -55,7 +63,7 @@ final class WebAddresses
                 return $match;
             }
 
-            return str_replace(['://', '.', '@'], ['：//', '․', '＠'], $match);
+            return str_replace(['://', '.', ...self::LOOK_ALIKE_DOTS, '@'], ['：//', '․', '․', '․', '․', '＠'], $match);
         }, $text);
 
         return $out ?? '';
