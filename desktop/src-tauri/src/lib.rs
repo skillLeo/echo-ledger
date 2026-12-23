@@ -652,6 +652,9 @@ pub fn run() {
             privacy::spawn_recheck(handle.clone());
             #[cfg(target_os = "macos")]
             privacy::watch::spawn(handle.clone());
+            // Windows: the sharing bars, for what follows a share (PARITY 34); nothing leaves the screen there.
+            #[cfg(windows)]
+            privacy::watch::spawn_windows(handle.clone());
             // Screen Recording's kept answer is asked again when EchoLedger comes to the front (back from System Settings).
             #[cfg(target_os = "macos")]
             permissions::macos::watch_activation();
