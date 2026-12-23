@@ -46,7 +46,8 @@ data class ServerConfig(
     val upload: UploadConfig,
     val providers: Map<String, ProviderConfig> = emptyMap(),
     val captions: CaptionsConfig = CaptionsConfig(),
-    val pins: List<String> = emptyList(),
+    /** The server's pins; absent or null says nothing about them, and the stored pins stay (`Pins.fromServer`). */
+    val pins: List<String>? = null,
     /** "1.1" on a v1.1 server; absent on a v1 server (the app then uses the v1 flows). */
     @SerialName("api_version") val apiVersion: String? = null,
     val usage: UsageDto? = null,
