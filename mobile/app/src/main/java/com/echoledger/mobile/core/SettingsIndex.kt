@@ -144,7 +144,8 @@ object SettingsIndex {
             "plan",
             "plan",
             "Payment and receipt",
-            "pay payment bank transfer iban account number receipt screenshot proof transaction jazzcash easypaisa raast"
+            "pay payment bank transfer iban account number receipt screenshot proof transaction jazzcash easypaisa raast " +
+                "jazz cash mobile wallet"
         ),
         item("plan.promo", "plan", "plan", "Promo code", "promo coupon discount code offer"),
         item("account.signin", "account", "", "Sign-in & security", "password email two step sign in login account security"),

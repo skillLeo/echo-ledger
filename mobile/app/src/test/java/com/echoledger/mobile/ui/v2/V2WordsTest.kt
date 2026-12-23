@@ -51,6 +51,32 @@ class V2WordsTest {
         for (key in named) assertEquals(key, elsewhere.first(), ur[key])
     }
 
+    /** JazzCash next to bank transfer (API 2.0.0-bw): the Pay screen's new words are the website's and the computer's Urdu. */
+    @Test
+    fun jazzCashPayWordsAreTheSameUrduAsTheWebsiteAndTheComputer() {
+        val en = strings("values")
+        val ur = strings("values-ur")
+        mapOf(
+            "v2_up_pay_by_bank" to "Pay by bank transfer",
+            "v2_up_pay_by_jazzcash" to "Pay by JazzCash",
+            "v2_up_account_name" to "Account name",
+            "v2_up_jazzcash_number" to "JazzCash number"
+        ).forEach { (key, english) ->
+            assertEquals(key, english, en[key])
+            val elsewhere = urduElsewhere(english)
+            assertEquals("$english: the computer and the website agree", 1, elsewhere.distinct().size)
+            assertEquals(key, elsewhere.first(), ur[key])
+        }
+        // The two lines only the apps say: the computer's Urdu for the same English (its :name is the phone's %1$s).
+        val computer = Json.parseToJsonElement(File("../../desktop/src/i18n/ur.json").readText()).jsonObject
+        for (key in listOf("v2_up_any_jazzcash", "v2_up_name_check")) {
+            val english = en.getValue(key).replace("\\'", "'").replace("%1\$s", ":name")
+            val urdu = computer.getValue(english).jsonPrimitive.content.replace(":name", "%1\$s")
+            assertEquals(key, urdu, ur[key])
+            assertEquals(key, args(en.getValue(key)), args(ur.getValue(key)))
+        }
+    }
+
     /**
      * The place a recording goes to is called Trash, as on the computer (go.trash) and in its Urdu (ردی): never
      * "Recently deleted", in its title or in a line that points to it.

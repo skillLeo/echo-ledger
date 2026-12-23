@@ -810,14 +810,26 @@ data class PaymentDto(
     val accepts: List<String> = listOf("image/jpeg", "image/png", "image/webp", "application/pdf")
 )
 
+/**
+ * One account to pay into. Since 2.0.0-bw each has a [method]: `bank` (as before) or `jazzcash` (a JazzCash mobile
+ * account: [title] its name, [accountNumber] 03 and 9 digits, no branch or IBAN). An older server sends none: a bank.
+ */
 @Serializable
 data class PaymentAccountDto(
     val bank: String? = null,
     val branch: String? = null,
     val title: String? = null,
     @SerialName("account_number") val accountNumber: String? = null,
-    val iban: String? = null
-)
+    val iban: String? = null,
+    val method: String? = null
+) {
+    val isJazzCash: Boolean get() = method == JAZZCASH
+
+    companion object {
+        const val BANK = "bank"
+        const val JAZZCASH = "jazzcash"
+    }
+}
 
 @Serializable
 data class ProofRequestDto(val note: String? = null, val at: String? = null)
