@@ -64,8 +64,11 @@ return [
 
     'pairing_code_minutes' => 10,
 
-    // Audio links for the apps and the console (since 2.0.0-bp, 10 instead of 30): the apps ask for a fresh one on 403.
+    // Audio and screen links for the phone (since 2.0.0-bp, 10 instead of 30): it asks for a fresh one on every 403.
     'playback_url_minutes' => 10,
+    // A desktop app's links stay 30 until a desktop release asks for a fresh one on every 403 (today once per open
+    // recording); then this comes down to 10 (App\Support\MediaLinks).
+    'desktop_media_link_minutes' => 30,
 
     // Plaintext temp files (decrypt for provider upload) live here and are deleted in `finally`.
     'tmp_dir' => storage_path('app/private/tmp'),

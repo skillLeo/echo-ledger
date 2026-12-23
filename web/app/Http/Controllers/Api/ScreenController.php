@@ -19,6 +19,7 @@ use App\Services\Screens\ScreenStore;
 use App\Services\Screens\UnreadablePicture;
 use App\Services\Sharing\Teammates;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\MediaLinks;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -35,7 +36,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class ScreenController extends Controller
 {
-    /** Minutes the signed picture links stay valid (since 2.0.0-bp, 10 instead of 30: the apps ask for fresh ones on 403). */
+    /** Minutes the signed picture links stay valid (since 2.0.0-bp, 10 instead of 30); a desktop app's: MediaLinks. */
     public const LINK_MINUTES = 10;
 
     /** Screens per page of a project's Screens tab. */
@@ -124,7 +125,7 @@ final class ScreenController extends Controller
             throw ValidationException::withMessages(['image' => 'The picture could not be read.']);
         }
 
-        return response()->json(['data' => self::payload($screen, ScreenStore::indexOf($screen), ScreenStore::ordered($session->id)->count(), ScreenAssets::lines($session))], $created ? 201 : 200);
+        return response()->json(['data' => self::payload($screen, ScreenStore::indexOf($screen), ScreenStore::ordered($session->id)->count(), ScreenAssets::lines($session), MediaLinks::minutes($request->user()))], $created ? 201 : 200);
     }
 
     /** GET /api/sessions/{id}/screens — in time order, numbered from 1; also for a recording a teammate sent. */
@@ -133,8 +134,9 @@ final class ScreenController extends Controller
         $session = $this->readableSession($request, $id);
         $screens = ScreenStore::ordered($session->id)->get();
         $lines = ScreenAssets::lines($session);
+        $minutes = MediaLinks::minutes($request->user());
 
-        return response()->json(['data' => $screens->values()->map(fn (Screen $s, int $i): array => self::payload($s, $i + 1, $screens->count(), $lines))->all()]);
+        return response()->json(['data' => $screens->values()->map(fn (Screen $s, int $i): array => self::payload($s, $i + 1, $screens->count(), $lines, $minutes))->all()]);
     }
 
     /** DELETE /api/sessions/{id}/screens/{screen} — the picture and its thumbnail are erased at once. */
@@ -200,13 +202,14 @@ final class ScreenController extends Controller
         $last = $page->last();
         // Each recording's lines once, for what was said around its screens.
         $lines = $sessions->map(fn (CaptureSession $s): array => ScreenAssets::lines($s));
+        $minutes = MediaLinks::minutes($request->user());
 
         return response()->json([
-            'data' => $page->map(function (Screen $screen) use ($sessions, $indexes, $counter, $lines): array {
+            'data' => $page->map(function (Screen $screen) use ($sessions, $indexes, $counter, $lines, $minutes): array {
                 /** @var CaptureSession $session */
                 $session = $sessions[$screen->capture_session_id];
 
-                return self::payload($screen, $indexes[$screen->id] ?? 1, $counter[$screen->capture_session_id] ?? 1, $lines[$session->id] ?? []) + [
+                return self::payload($screen, $indexes[$screen->id] ?? 1, $counter[$screen->capture_session_id] ?? 1, $lines[$session->id] ?? [], $minutes) + [
                     'session_id' => $session->id,
                     'session_title' => $session->displayTitle(),
                     'session_started_at' => $session->started_at->toAtomString(),
@@ -217,15 +220,16 @@ final class ScreenController extends Controller
     }
 
     /**
-     * A screen as the API shows it; the picture links are signed for 30 minutes and need no token. [$count] is how many
-     * the recording has (the file name's digits), [$lines] its transcript's lines (ScreenAssets::lines) for `said`.
+     * A screen as the API shows it; the picture links are signed for [$minutes] (LINK_MINUTES unless given) and need no
+     * token. [$count] is how many the recording has (the file name's digits), [$lines] its transcript's lines
+     * (ScreenAssets::lines) for `said`.
      *
      * @param  list<array{speaker: string, start_ms: int, end_ms: int, text: string}>|null  $lines
      * @return array<string, mixed>
      */
-    public static function payload(Screen $screen, int $index, int $count, ?array $lines = null): array
+    public static function payload(Screen $screen, int $index, int $count, ?array $lines = null, ?int $minutes = null): array
     {
-        $until = now()->addMinutes(self::LINK_MINUTES);
+        $until = now()->addMinutes($minutes ?? self::LINK_MINUTES);
 
         return [
             'id' => $screen->id,

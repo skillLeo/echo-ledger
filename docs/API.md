@@ -4,7 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-bp (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30; a link past its time answers `403`, and the apps ask for a fresh one then (the phone since its fresh-link fix, again after 30 seconds; the desktop once each time a recording is opened); the connector's `get_recording` picture links too. No new fields or codes.
+2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30 when a phone asks; a link past its time answers `403`, and the phone asks for a fresh one then (since its fresh-link fix, again after 30 seconds). A desktop app's links stay 30 minutes until a desktop release asks for a fresh one on every `403` (today it asks once each time a recording is opened); the server's setting then comes down to 10. The connector's `get_recording` picture links are 10 minutes too. No new fields or codes.
 2.0.0-bo (proposed 2026-12-23, accepted when merged; built on 2.0.0-bn): an app's upload is looked at as the website's is. `POST /api/recordings/{id}/chunks` answers `422 not_audio` when chunk 0 is not a sound or video file the server can read; the upload is discarded (`failed`, `received_chunks` `[]`). `complete` answers the same when the file put together is not one. The apps show the message and Retry, as for any other refused upload.
 2.0.0-bn (proposed 2026-12-23, accepted when merged; built on 2.0.0-bm): a new password known from a data leak is refused. `PUT /api/account/password` answers `422 validation_failed` with `errors.new` ["This password has appeared in a data leak. Choose a different one."] and `error_codes.new` [{"code": "password_compromised"}], checked last, only for a password that meets every other rule; an app that doesn't know the code shows the words. The console's Settings and reset page refuse the same passwords. Only the first 5 characters of the password's SHA-1 hash leave the server (Have I Been Pwned's range search); when the service is slow (3 seconds) or down, the password is taken. `password_rules` is unchanged. Additions only.
 2.0.0-bm (proposed 2026-12-23, accepted when merged; built on 2.0.0-bl): the switch of the desktop's small windows in calls. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `ui_compact_floating`: while it is `true`, the desktop shows its windows in calls (the captions window and the Call Assistant card) small by default, with S, M and L sizes; `false` keeps today's windows. Off, or everyone, the admin's lists, no `opt_in`, like the v2.1 flags; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Additions only.
@@ -2145,7 +2145,7 @@ unless a share link of the recording allows downloads.
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
-  order from 1 ("Screen 7"). `image_url` and `thumb_url` are signed links valid for 10 minutes (30 before 2.0.0-bp; thumbnails are 480 px
+  order from 1 ("Screen 7"). `image_url` and `thumb_url` are signed links valid for 10 minutes for a phone (30 for a desktop app, and for all before 2.0.0-bp; thumbnails are 480 px
   wide), on the web route `/screen-media/{screen}/image|thumb` (like `/s/` links, not under `/api/`): fetch them with no
   token; they start no session and set no cookie. The picture keeps the type it was sent in (WebP, PNG or JPEG).
 - `GET /api/sessions/{id}/screens` — `library:read` → `200 {"data": [<screen>]}` in time order;
@@ -2231,7 +2231,7 @@ Library item fields plus `"recordings": [{"id","role","mime","size_bytes","durat
 v1.1, `null` unless `failed`; since v1.5 also `backup_engine`, `backup_reason`, `retry_at` and `retry_reason`, as in
 `GET /api/transcripts/{id}`), `"markers"` and `"pauses"` (since v1.1, shapes as above), `"speaker_names"`
 (since v1.1, see "Editing transcripts") and `"playback_url"`
-(temporary signed URL, 10 min since 2.0.0-bp, 30 before; past it `403`: fetch the session again for a fresh one).
+(temporary signed URL, 10 min for a phone since 2.0.0-bp, 30 for a desktop app and before; past it `403`: fetch the session again for a fresh one).
 
 ### `GET /api/transcripts/{id}` — `library:read`
 `200 {"id","session_id","kind","provider","status","language","model","text","segments":[Segment],"error","error_code","created_at","completed_at","edited_at"}`
