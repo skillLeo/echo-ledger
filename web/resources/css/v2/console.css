@@ -1929,16 +1929,16 @@ html .fi-body .el-player .el-btn:not(.el-btn-text):focus-visible {
     color: var(--el-role-danger-default);
 }
 
-/* The transcript player keeps its own names; they point at the roles here (the speaker colours: you in the accent,
-   the other side in the primary text, as the apps). */
+/* The transcript player keeps its own names; they point at the roles here (the speakers in their own colours, as in
+   the values, and the apps). */
 html .fi-body .el-player,
 html.dark .fi-body .el-player {
     --el-border: var(--el-role-border-default);
     --el-bg: var(--el-role-bg-surface);
     --el-text: var(--el-role-text-primary);
     --el-muted: var(--el-role-text-secondary);
-    --el-me: var(--el-role-accent-text);
-    --el-client: var(--el-role-text-primary);
+    --el-me: var(--me);
+    --el-client: var(--client);
     --el-hover: var(--el-role-bg-subtle);
     --el-active: var(--el-role-accent-soft);
     --el-bar: var(--el-role-accent-default);
@@ -1952,6 +1952,11 @@ html.dark .fi-body .el-player {
     --el-hit: var(--el-role-warning-soft);
     --el-sugg: var(--el-role-accent-text);
     --el-danger: var(--el-role-danger-default);
+}
+
+/* Its text buttons (Copy for AI) used your colour: they keep the accent. */
+html .fi-body .el-player .el-btn-text {
+    color: var(--el-role-accent-text);
 }
 
 html .fi-body .el-player .el-play,
