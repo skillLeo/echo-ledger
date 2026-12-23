@@ -69,6 +69,7 @@ use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
 use App\Support\IpNetwork;
+use App\Support\ServerNames;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
@@ -181,13 +182,14 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Every link this server makes starts with APP_URL, whatever Host a request names (reset, invitation and sign-in
-     * links go out by email). Local and tests keep the request's address: a phone on the desk reaches a laptop by its IP.
+     * Every link this server makes starts with one of its names (ServerNames): the one a request came to, or APP_URL for
+     * any other Host and outside a request. Local and tests keep the request's address: a phone on the desk reaches a
+     * laptop by its IP.
      */
     public static function useAppUrl(Application $app): void
     {
         if (! $app->environment('local') && ! $app->runningUnitTests()) {
-            $root = rtrim((string) config('app.url'), '/');
+            $root = ServerNames::current();
             URL::forceRootUrl($root);
             URL::forceScheme(parse_url($root, PHP_URL_SCHEME) ?: null);
         }

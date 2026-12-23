@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Support;
 
+use App\Support\ServerNames;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Notifications\View\Components\NotificationComponent;
@@ -75,9 +76,8 @@ class Notice extends Notification
         if (str_starts_with($url, '/') && ! str_starts_with($url, '//')) {
             return $url;
         }
-        $base = rtrim((string) config('app.url'), '/');
 
-        return $base !== '' && ($url === $base || str_starts_with($url, $base.'/') || str_starts_with($url, $base.'?')) ? $url : null;
+        return ServerNames::owns($url) ? $url : null;
     }
 
     public function toEmbeddedHtml(): string
