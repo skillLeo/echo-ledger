@@ -58,6 +58,8 @@
     <string name="v2_rec_share_text_failed">The transcript could not be read. Try again.</string>
     <string name="v2_rec_share_link">Share link</string>
     <string name="v2_rec_send">Send to a teammate…</string>
+    <string name="v2_rec_save_audio">Save audio</string>
+    <string name="v2_rec_audio_saved">Audio saved in Downloads</string>
     <string name="v2_rec_whatsapp">Send to WhatsApp</string>
     <string name="v2_rec_whatsapp_business">Send to WhatsApp Business</string>
     <string name="v2_rec_wa_text">Text only</string>

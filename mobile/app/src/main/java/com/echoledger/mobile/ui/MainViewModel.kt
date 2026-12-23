@@ -1068,6 +1068,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Save audio, as on the computer: the recording's voice into Downloads/EchoLedger, named after [title]; true once it
+     * is there, else false and the message (the download's own when that failed).
+     */
+    suspend fun saveAudio(sessionId: String, title: String): Boolean {
+        val file = downloadAudio(sessionId, title) ?: return false
+        val saved = withContext(Dispatchers.IO) {
+            try {
+                com.echoledger.mobile.share.AudioDownloads.save(getApplication<Application>().contentResolver, file)
+            } finally {
+                file.delete()
+            }
+        }
+        if (!saved) _message.value = "The audio could not be saved."
+        return saved
+    }
+
     suspend fun createShare(sessionId: String, expiresIn: Long, password: String?, includeAudio: Boolean): ShareLinkDto? =
         withContext(Dispatchers.IO) {
             runCatching { graph.api()?.createShare(sessionId, expiresIn, password, includeAudio) }

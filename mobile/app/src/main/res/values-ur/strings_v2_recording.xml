@@ -58,6 +58,8 @@
     <string name="v2_rec_share_text_failed">ٹرانسکرپٹ پڑھا نہیں جا سکا۔ دوبارہ کوشش کریں۔</string>
     <string name="v2_rec_share_link">شیئر لنک</string>
     <string name="v2_rec_send">ساتھی کو بھیجیں…</string>
+    <string name="v2_rec_save_audio">آڈیو محفوظ کریں</string>
+    <string name="v2_rec_audio_saved">آڈیو ڈاؤن لوڈز میں محفوظ ہو گئی</string>
     <string name="v2_rec_whatsapp">WhatsApp پر بھیجیں</string>
     <string name="v2_rec_whatsapp_business">WhatsApp Business پر بھیجیں</string>
     <string name="v2_rec_wa_text">صرف متن</string>

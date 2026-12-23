@@ -817,7 +817,9 @@ class ActionsJsonTest {
             R.string.v2_rec_send to emptyArray(),
             R.string.v2_rec_wa_text to emptyArray(),
             R.string.v2_rec_wa_voice to emptyArray(),
-            R.string.v2_rec_wa_link to emptyArray()
+            R.string.v2_rec_wa_link to emptyArray(),
+            // Save audio: the desktop's own line too (its recording menu's, not in actions.json).
+            R.string.v2_rec_save_audio to emptyArray()
         )
 
         /** A line that has an action's words but is not that action ([id]), or says it in Urdu of its own. */

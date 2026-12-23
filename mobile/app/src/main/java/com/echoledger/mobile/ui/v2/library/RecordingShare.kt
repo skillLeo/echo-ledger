@@ -365,6 +365,18 @@ fun RecordingShareSheet(
                         val link = vm.createShare(item.id, 7L * 24 * 3600, null, includeAudio = hasAudio)?.url ?: return@run
                         WhatsAppShare.send(context, WhatsAppShare.textIntent(link, target), say)
                     }
+                },
+                // The sheet stays (and says it's at work) until the file is in Downloads; a failure is said.
+                saveAudio = idle {
+                    working = "audio"
+                    scope.launch {
+                        val saved = vm.saveAudio(item.id, item.title?.takeIf { it.isNotBlank() } ?: "EchoLedger recording")
+                        working = null
+                        if (saved) {
+                            say(context.getString(R.string.v2_rec_audio_saved))
+                            onDismiss()
+                        }
+                    }
                 }
             )
         )
@@ -378,14 +390,17 @@ internal class ShareLineActions(
     val send: () -> Unit,
     val whatsAppText: () -> Unit,
     val whatsAppVoice: () -> Unit,
-    val whatsAppLink: () -> Unit
+    val whatsAppLink: () -> Unit,
+    /** Save audio into Downloads, as the computer's Save audio. */
+    val saveAudio: () -> Unit = {}
 )
 
 /**
  * The share sheet's lines, the phone's own (none is a command of actions.json): Share the transcript, Share link (who may
  * open it, unlike the desktop's Copy link), Send to a teammate (the website's words), and under WhatsApp (or WhatsApp
- * Business, [business]; once the transcript is ready, [whatsApp]) Text only, Text and voice ([hasAudio]) and a Link. While one is at work
- * ([working]: "share", "text", "voice" or "link") it says so and the others wait.
+ * Business, [business]; once the transcript is ready, [whatsApp]) Text only, Text and voice ([hasAudio]) and a Link; Save audio
+ * ([hasAudio]) into Downloads. While one is at work ([working]: "share", "text", "voice", "link" or "audio") it says so and
+ * the others wait.
  */
 @Composable
 internal fun ShareLines(whatsApp: Boolean, business: Boolean, hasAudio: Boolean, working: String?, lines: ShareLineActions) {
@@ -402,6 +417,15 @@ internal fun ShareLines(whatsApp: Boolean, business: Boolean, hasAudio: Boolean,
         )
         MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_share_link), lines.link, enabled = free)
         MenuRow(RecordingIcons.Send, stringResource(R.string.v2_rec_send), lines.send, enabled = free)
+        if (hasAudio) {
+            MenuRow(
+                RecordingIcons.Export,
+                stringResource(R.string.v2_rec_save_audio),
+                lines.saveAudio,
+                busy = loading.takeIf { working == "audio" },
+                enabled = free
+            )
+        }
         if (whatsApp) {
             EchoSectionHeader(stringResource(if (business) R.string.v2_rec_whatsapp_business else R.string.v2_rec_whatsapp))
             MenuRow(

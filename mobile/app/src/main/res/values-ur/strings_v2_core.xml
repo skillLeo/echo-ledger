@@ -166,6 +166,7 @@
     <string name="v2_vm_ws_the_notes_could_not_be_started">نوٹس شروع نہیں ہو سکے۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_deleted">پروجیکٹ حذف نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_screen_could_not_be_deleted">اسکرین حذف نہیں ہو سکی۔</string>
+    <string name="v2_vm_the_audio_could_not_be_saved">آڈیو محفوظ نہیں ہو سکی۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_moved">پروجیکٹ منتقل نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_pinned">پروجیکٹ پن نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_renamed">پروجیکٹ کا نام نہیں بدل سکا۔</string>
