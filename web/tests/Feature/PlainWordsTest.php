@@ -94,8 +94,8 @@ const VENDOR_NAMES_ALLOWED = [
 const VENDOR_STRINGS_ALLOWED = [
     // The phone tells "no key" apart by "Soniox key" (TranslateBudget.kt); only the person who runs the server adds it.
     'app/Http/Controllers/Api/LiveTranslateTokenController.php' => ['Live Translate needs a Soniox key. Add it in API Credentials, then try again.'],
-    // The person's own Groq key, refused by Groq (own_key_rejected): they fix it by name in Account → Transcription key.
-    'app/Enums/TranscriptErrorCode.php' => ['Groq did not accept the person\'s own key.', 'Groq did not accept your key. Check it in Account → Transcription key, then try again.'],
+    // The person's own Groq key, refused by Groq (own_key_rejected): they fix it by name in Settings › Transcription key.
+    'app/Enums/TranscriptErrorCode.php' => ['Groq did not accept the person\'s own key.', 'Groq did not accept your key. Check it in Settings › Transcription key, then try again.'],
     'app/Filament/Support/FailedUpload.php' => ['Groq did not accept your key'],
 ];
 
@@ -138,7 +138,7 @@ it('finds a vendor name and lets the Free plan\'s own Groq key be', function () 
     expect(vendorNamesIn('Ask Claude or ChatGPT'))->toBe(['Claude', 'ChatGPT'])
         ->and(vendorNamesIn('Transcribed by AssemblyAI · universal-2'))->toBe(['AssemblyAI', 'universal-2'])
         ->and(vendorNamesIn('Waiting for Groq Whisper large-v3'))->toBe(['Groq', 'Whisper'])
-        ->and(vendorNamesIn('Add your free Groq key in Account → Transcription key, from console.groq.com'))->toBe([])
+        ->and(vendorNamesIn('Add your free Groq key in Settings › Transcription key, from console.groq.com'))->toBe([])
         ->and(vendorNamesIn('Ask an AI assistant'))->toBe([]);
 });
 
