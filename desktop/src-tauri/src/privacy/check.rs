@@ -255,6 +255,9 @@ pub struct View {
     /// Where the test and control windows are in the picture, as fractions of its size (x, y, w, h).
     pub test_area: Option<[f64; 4]>,
     pub control_area: Option<[f64; 4]>,
+    /// The app whose window stood in front of the test window at every place it tried, when the check measured nothing
+    /// for that ("covered"; a Mac names it, BA-03); none otherwise.
+    pub covered_by: Option<String>,
 }
 
 /// The check windows' size, in window units (points on a Mac, logical pixels elsewhere).
@@ -276,6 +279,29 @@ fn build_patch(app: &AppHandle, label: &str, kind: Kind, at: (f64, f64)) -> taur
     };
     #[cfg(not(target_os = "macos"))]
     let window = build_patch_window(app, label, kind, at)?;
+    #[cfg(target_os = "macos")]
+    crate::overlay::macos::keep_above_everything(&window);
+    Ok(window)
+}
+
+/// Whether the check keeps its two windows between runs, hidden, rather than closing them (pure). A Mac kept every closed
+/// one alive, hidden, until EchoLedger quit (BA-08: one more after each run), so there the two are hidden after a run
+/// and shown again for the next, never more than two. Windows closes them: one shown again there could take the focus
+/// from a meeting.
+pub fn keeps_windows(macos: bool) -> bool {
+    macos
+}
+
+/// One of the check's windows at `at`: the one kept from the last run, put there and shown again ([`keeps_windows`]);
+/// else built. A kept one has the capture flag the setting wants now: `apply_all` sets it on every registered window
+/// that exists, hidden or not, whenever the setting changes (as for the Live Assist card kept built for its session).
+async fn open_patch(app: &AppHandle, label: &'static str, kind: Kind, at: (f64, f64)) -> Result<tauri::WebviewWindow, String> {
+    let Some(window) = app.get_webview_window(label) else {
+        return build_patch_blocking(app, label, kind, at).await;
+    };
+    let _ = window.set_size(tauri::LogicalSize::new(PATCH.0, PATCH.1));
+    let _ = window.set_position(tauri::LogicalPosition::new(at.0, at.1));
+    let _ = window.show();
     #[cfg(target_os = "macos")]
     crate::overlay::macos::keep_above_everything(&window);
     Ok(window)
@@ -307,8 +333,8 @@ fn build_patch_window(app: &AppHandle, label: &str, kind: Kind, at: (f64, f64)) 
     super::window(app, crate::smoke::isolate(builder), label, kind, |b| b)
 }
 
-/// Where the two windows go: side by side in the middle of the main screen (logical units from its corner).
-fn places(app: &AppHandle) -> ((f64, f64), (f64, f64)) {
+/// Where the two windows go on each try (logical units from the main screen's corner): [`spots`] on the main screen.
+fn places(app: &AppHandle) -> [((f64, f64), (f64, f64)); 3] {
     let (origin, size) = app
         .primary_monitor()
         .ok()
@@ -318,9 +344,19 @@ fn places(app: &AppHandle) -> ((f64, f64), (f64, f64)) {
             ((f64::from(m.position().x) / scale, f64::from(m.position().y) / scale), (f64::from(m.size().width) / scale, f64::from(m.size().height) / scale))
         })
         .unwrap_or(((0.0, 0.0), (1280.0, 800.0)));
-    let y = origin.1 + (size.1 - PATCH.1) / 2.0;
+    spots(origin, size)
+}
+
+/// Where the test and the control window go on each try (pure): side by side across the middle of the screen, then a
+/// quarter of the way down, then three quarters. A small window of another app in front of the first place (BA-03: a
+/// 78×21 widget) leaves another one clear, so the check moves there rather than measure nothing.
+pub fn spots(origin: (f64, f64), size: (f64, f64)) -> [((f64, f64), (f64, f64)); 3] {
     let left = origin.0 + size.0 / 2.0 - PATCH.0 - GAP / 2.0;
-    ((left, y), (left + PATCH.0 + GAP, y))
+    let at = |down: f64| {
+        let y = origin.1 + (size.1 * down - PATCH.1 / 2.0).clamp(0.0, (size.1 - PATCH.1).max(0.0));
+        ((left, y), (left + PATCH.0 + GAP, y))
+    };
+    [at(0.5), at(0.25), at(0.75)]
 }
 
 /// A window's frame in the units [`capture::Shot`] uses (points on a Mac, physical pixels on Windows).
@@ -354,16 +390,31 @@ pub type Frame = ((f64, f64), (f64, f64));
 /// Whether something lies over the test window (pure): a window in front of it whose frame overlaps its frame. A covered
 /// test window could read as hidden while it is not, so the check measures nothing then.
 pub fn covered(test: Frame, in_front: &[Frame]) -> bool {
+    covering(test, in_front).is_some()
+}
+
+/// The first of the windows in front of the test window (front to back) that lies over it (pure), if any.
+pub fn covering(test: Frame, in_front: &[Frame]) -> Option<usize> {
     let ((x, y), (w, h)) = test;
-    in_front.iter().any(|((fx, fy), (fw, fh))| *fx < x + w && x < fx + fw && *fy < y + h && y < fy + fh)
+    in_front.iter().position(|((fx, fy), (fw, fh))| *fx < x + w && x < fx + fw && *fy < y + h && y < fy + fh)
+}
+
+/// What a run says covered the test window (pure): in the diagnostics, the app's name when the system gave it (never a
+/// window's title), and the name alone for the page.
+pub fn covered_words(app: Option<&str>) -> (String, Option<String>) {
+    match app.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => (format!("a window of {name} in front of it"), Some(name.to_string())),
+        None => ("a window in front of it".to_string(), None),
+    }
 }
 
 /// The frames (points, the main display's top-left corner at 0, 0) of every visible window in front of window
-/// `number`, from the system's window list (front to back); none when it is not in the list.
+/// `number`, from the system's window list (front to back), each with its app's name (the owner's, which needs no
+/// permission; never the window's title); none when it is not in the list.
 #[cfg(target_os = "macos")]
-fn windows_in_front_of(number: i64) -> Option<Vec<Frame>> {
+fn windows_in_front_of(number: i64) -> Option<Vec<(Frame, Option<String>)>> {
     use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType};
-    use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowNumber};
+    use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowNumber, kCGWindowOwnerName};
 
     fn value<'a>(dict: &'a CFDictionary, key: &CFString) -> Option<&'a CFType> {
         // SAFETY: the key is a CFString; the value, when present, is a CF object the dictionary keeps alive.
@@ -375,7 +426,7 @@ fn windows_in_front_of(number: i64) -> Option<Vec<Frame>> {
     }
     let list = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, 0)?;
     // SAFETY: the window-list keys are constants of CoreGraphics.
-    let (number_key, bounds_key, alpha_key) = unsafe { (kCGWindowNumber, kCGWindowBounds, kCGWindowAlpha) };
+    let (number_key, bounds_key, alpha_key, owner_key) = unsafe { (kCGWindowNumber, kCGWindowBounds, kCGWindowAlpha, kCGWindowOwnerName) };
     let mut front = Vec::new();
     for i in 0..list.count() {
         // SAFETY: the index is in range; each value of this array is a CFDictionary the array keeps alive.
@@ -390,23 +441,28 @@ fn windows_in_front_of(number: i64) -> Option<Vec<Frame>> {
         let Some(bounds) = value(dict, bounds_key).and_then(|v| v.downcast_ref::<CFDictionary>()) else { continue };
         let field = |name: &'static str| number_of(bounds, &CFString::from_static_str(name)).and_then(|n| n.as_f64());
         if let (Some(x), Some(y), Some(w), Some(h)) = (field("X"), field("Y"), field("Width"), field("Height")) {
-            front.push(((x, y), (w, h)));
+            let owner = value(dict, owner_key).and_then(|v| v.downcast_ref::<CFString>()).map(|name| name.to_string());
+            front.push((((x, y), (w, h)), owner));
         }
     }
     None
 }
 
-/// What covers the test window now: none when nothing does, and none of either when the system could not say. On a Mac
-/// the windows in front of it in the window list; on Windows the window hit at its four corners and its middle, named by
-/// its class and whose it is (never its title), with the test window's own frame, so a run can tell a window in front
-/// from a test window the system does not show where it says it is.
-fn test_window_covered(window: &tauri::WebviewWindow, frame: Frame) -> Option<Option<String>> {
+/// What covers the test window now, for the diagnostics and (a Mac) the app's name for the page: none when nothing does,
+/// and none of either when the system could not say. On a Mac the windows in front of it in the window list; on Windows
+/// the window hit at its four corners and its middle, named by its class and whose it is (never its title), with the
+/// test window's own frame, so a run can tell a window in front from a test window the system does not show where it
+/// says it is.
+fn test_window_covered(window: &tauri::WebviewWindow, frame: Frame) -> Option<Option<(String, Option<String>)>> {
     #[cfg(target_os = "macos")]
     {
         let pointer = window.ns_window().ok()?;
         // SAFETY: Tauri hands out the window's own NSWindow, alive while `window` is; the number is a plain read.
         let number = unsafe { &*(pointer as *const objc2_app_kit::NSWindow) }.windowNumber() as i64;
-        windows_in_front_of(number).map(|front| covered(frame, &front).then(|| "a window in front of it".to_string()))
+        windows_in_front_of(number).map(|front| {
+            let frames: Vec<Frame> = front.iter().map(|(frame, _)| *frame).collect();
+            covering(frame, &frames).map(|at| covered_words(front[at].1.as_deref()))
+        })
     }
     #[cfg(windows)]
     {
@@ -428,7 +484,7 @@ fn test_window_covered(window: &tauri::WebviewWindow, frame: Frame) -> Option<Op
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(hit, Some(&raw mut pid));
                 let whose = if pid == GetCurrentProcessId() { "EchoLedger's" } else { "another process's" };
-                Some(format!("at {px:.0},{py:.0} the screen has {whose} window of class {:?}; the test window is at {x:.0},{y:.0} {w:.0}x{h:.0}", String::from_utf16_lossy(&class[..length.min(class.len())])))
+                Some((format!("at {px:.0},{py:.0} the screen has {whose} window of class {:?}; the test window is at {x:.0},{y:.0} {w:.0}x{h:.0}", String::from_utf16_lossy(&class[..length.min(class.len())])), None))
             }
         }))
     }
@@ -439,8 +495,8 @@ fn test_window_covered(window: &tauri::WebviewWindow, frame: Frame) -> Option<Op
     }
 }
 
-/// Runs the Share Check now. One at a time, never while the guided test's card is open; the windows close whatever
-/// happens.
+/// Runs the Share Check now. One at a time, never while the guided test's card is open; the windows close (a Mac: hide,
+/// [`keeps_windows`]) whatever happens.
 pub async fn run(app: &AppHandle, why: Why) -> AppResult<View> {
     if app.get_webview_window(GUIDED_CARD).is_some() {
         return Err(AppError::msg("The test with your phone is still open. Finish it first."));
@@ -451,7 +507,11 @@ pub async fn run(app: &AppHandle, why: Why) -> AppResult<View> {
     let result = run_inner(app, why).await;
     for label in [CHECK_TEST, CHECK_CONTROL] {
         if let Some(w) = app.get_webview_window(label) {
-            let _ = w.destroy();
+            if keeps_windows(cfg!(target_os = "macos")) {
+                let _ = w.hide();
+            } else {
+                let _ = w.destroy();
+            }
         }
         // The check's windows are gone: their read-back no longer speaks for EchoLedger's own windows.
         app.state::<Privacy>().watch.lock().unwrap_or_else(|p| p.into_inner()).forget(label);
@@ -473,13 +533,17 @@ async fn run_inner(app: &AppHandle, why: Why) -> AppResult<View> {
     let allowed = true;
     let mut methods: Vec<MethodResult> = Vec::new();
     let mut best: Option<(capture::Shot, Rect, Rect, Outcome)> = None;
+    let mut covered_by: Option<String> = None;
     if !allowed {
         methods.push(MethodResult { method: "sck".into(), result: Outcome::Error, reason: Some("permission_missing".into()), counts: None, detail: None, blank: false });
     } else {
-        privacy.drawn_labels.lock().unwrap_or_else(|p| p.into_inner()).clear();
-        let (test_at, control_at) = places(app);
-        let test = build_patch_blocking(app, CHECK_TEST, Kind::Test, test_at).await.map_err(|e| AppError::msg(format!("The test window could not open: {e}")))?;
-        let control = build_patch_blocking(app, CHECK_CONTROL, Kind::Control, control_at).await.map_err(|e| AppError::msg(format!("The control window could not open: {e}")))?;
+        // A window kept from the last run (a Mac) drew then; a new one says so once it has.
+        let kept: Vec<&str> = [CHECK_TEST, CHECK_CONTROL].into_iter().filter(|label| app.get_webview_window(label).is_some()).collect();
+        privacy.drawn_labels.lock().unwrap_or_else(|p| p.into_inner()).retain(|label| kept.contains(&label.as_str()));
+        let spots = places(app);
+        let (test_at, control_at) = spots[0];
+        let test = open_patch(app, CHECK_TEST, Kind::Test, test_at).await.map_err(|e| AppError::msg(format!("The test window could not open: {e}")))?;
+        let control = open_patch(app, CHECK_CONTROL, Kind::Control, control_at).await.map_err(|e| AppError::msg(format!("The control window could not open: {e}")))?;
         // Both of the check's own windows by name: the guided card's page says it drew too, and must not count.
         let both_drawn = || {
             let drawn = privacy.drawn_labels.lock().unwrap_or_else(|p| p.into_inner());
@@ -490,18 +554,33 @@ async fn run_inner(app: &AppHandle, why: Why) -> AppResult<View> {
             let _ = tokio::time::timeout(Duration::from_millis(200), privacy.drawn.notified()).await;
         }
         tokio::time::sleep(SETTLE).await;
-        let (Some(test_frame), Some(control_frame)) = (frame_units(&test), frame_units(&control)) else {
+        // A window that never drew shows no colour at all, and one something covers shows what covers it: measuring
+        // either would pass for nothing. Covered, the two move to the next place and look again (BA-03).
+        let drawn = both_drawn();
+        let mut frames = None;
+        let mut covering = None;
+        for (tried, (test_at, control_at)) in spots.iter().enumerate() {
+            if tried > 0 {
+                let _ = test.set_position(tauri::LogicalPosition::new(test_at.0, test_at.1));
+                let _ = control.set_position(tauri::LogicalPosition::new(control_at.0, control_at.1));
+                tokio::time::sleep(SETTLE).await;
+            }
+            frames = frame_units(&test).zip(frame_units(&control));
+            let Some((test_frame, _)) = frames else { break };
+            covering = if drawn { test_window_covered(&test, test_frame).flatten() } else { None };
+            if covering.is_none() {
+                break;
+            }
+        }
+        let Some((test_frame, control_frame)) = frames else {
             return Err(AppError::msg("The check's windows did not open."));
         };
-        // A window that never drew shows no colour at all, and one something covers shows what covers it: measuring
-        // either would pass for nothing.
-        let drawn = both_drawn();
-        let covering = if drawn { test_window_covered(&test, test_frame).flatten() } else { None };
+        covered_by = covering.as_ref().and_then(|(_, app)| app.clone());
         let is_covered = covering.is_some();
         if !drawn {
             diag::log(&state.data_dir, "Privacy check: the check's windows did not draw.");
             methods.push(MethodResult { method: "none".into(), result: Outcome::Error, reason: Some("capture_failed".into()), counts: None, detail: Some("the check's windows did not draw".into()), blank: false });
-        } else if let Some(what) = covering {
+        } else if let Some((what, _)) = covering {
             diag::log(&state.data_dir, "Privacy check: another window covered the test window.");
             methods.push(MethodResult { method: "none".into(), result: Outcome::Error, reason: Some("covered".into()), counts: None, detail: Some(format!("another window covered the test window ({what})")), blank: false });
         }
@@ -580,7 +659,7 @@ async fn run_inner(app: &AppHandle, why: Why) -> AppResult<View> {
         Some(((url, w, h), shot, t, c)) => (Some(url), w, h, Some(fraction(t, shot.frame.width, shot.frame.height)), Some(fraction(c, shot.frame.width, shot.frame.height))),
         None => (None, 0, 0, None, None),
     };
-    Ok(View { result, reason, methods, system, at, picture, width, height, test_area, control_area })
+    Ok(View { result, reason, methods, system, at, picture, width, height, test_area, control_area, covered_by })
 }
 
 /// What to tell the person when a run they did not start changed the result on this system and app version (pure),
@@ -1122,6 +1201,70 @@ mod tests {
         assert!(covered(test, &[((600.0, 440.0), (40.0, 30.0))]), "a small window over the patch");
         assert!(covered(test, &[((0.0, 0.0), (1312.0, 848.0))]), "a full-screen window in front");
         assert!(!covered(test, &[((760.0, 400.0), (24.0, 150.0))]), "touching its edge is not over it");
+    }
+
+    #[test]
+    fn a_covered_check_tries_two_more_places_and_names_the_app_in_front() {
+        // BA-03: a 78×21 widget of another app at 592,412 stood over the middle of a 1312×848 screen, every time.
+        let screen = ((0.0, 0.0), (1312.0, 848.0));
+        let places = spots(screen.0, screen.1);
+        let widget = ((592.0, 412.0), (78.0, 21.0));
+        let test_at = |n: usize| (places[n].0, PATCH);
+        assert!(covered(test_at(0), &[widget]), "the middle, as before");
+        assert_eq!(places[0], ((1312.0 / 2.0 - PATCH.0 - GAP / 2.0, (848.0 - PATCH.1) / 2.0), (1312.0 / 2.0 + GAP / 2.0, (848.0 - PATCH.1) / 2.0)));
+        assert!(!covered(test_at(1), &[widget]) && !covered(test_at(2), &[widget]), "the other two places are clear of it");
+        for (test, control) in places {
+            assert_eq!(control.0 - test.0, PATCH.0 + GAP, "side by side");
+            assert_eq!(control.1, test.1);
+            assert!(test.1 >= 0.0 && test.1 + PATCH.1 <= 848.0, "on the screen: {test:?}");
+        }
+        assert!(places[1].0.1 < places[0].0.1 && places[0].0.1 < places[2].0.1);
+        // A screen too short for three apart keeps them on it.
+        for (test, _) in spots((0.0, 25.0), (800.0, 160.0)) {
+            assert!(test.1 >= 25.0 && test.1 + PATCH.1 <= 185.0, "{test:?}");
+        }
+        // The first window over it is the one named, by its app (never a window's title); without a name, a window.
+        assert_eq!(covering(test_at(0), &[((0.0, 0.0), (1312.0, 25.0)), widget, ((0.0, 0.0), (1312.0, 848.0))]), Some(1));
+        assert_eq!(covered_words(Some("WPS Office")), ("a window of WPS Office in front of it".to_string(), Some("WPS Office".to_string())));
+        assert_eq!(covered_words(Some("  ")), ("a window in front of it".to_string(), None));
+        assert_eq!(covered_words(None).1, None);
+        // The run moves both windows to the next place and looks again, and the page hears whose window it was.
+        let code = include_str!("check.rs");
+        let inner = &code[code.find("async fn run_inner(").unwrap()..];
+        let inner = &inner[..inner.find("\n}\n").unwrap()];
+        assert!(inner.contains("for (tried, (test_at, control_at)) in spots.iter().enumerate() {"));
+        assert!(inner.contains("let _ = test.set_position(tauri::LogicalPosition::new(test_at.0, test_at.1));"));
+        assert!(inner.contains("if covering.is_none() {\n                break;"));
+        assert!(inner.contains("covered_by = covering.as_ref().and_then(|(_, app)| app.clone());"));
+        assert!(inner.contains("control_area, covered_by })"));
+    }
+
+    #[test]
+    fn a_mac_hides_the_check_s_two_windows_after_a_run_and_shows_them_again_for_the_next() {
+        // BA-08: each run on a Mac left one more test window alive, hidden, until EchoLedger quit.
+        assert!(keeps_windows(true));
+        assert!(!keeps_windows(false), "Windows closes them");
+        let code = include_str!("check.rs");
+        let run = &code[code.find("pub async fn run(app: &AppHandle, why: Why)").unwrap()..];
+        let run = &run[..run.find("\n}\n").unwrap()];
+        assert!(run.contains("if keeps_windows(cfg!(target_os = \"macos\")) {\n                let _ = w.hide();\n            } else {\n                let _ = w.destroy();"));
+        // The next run takes the kept windows (their pages drew already) rather than build two more.
+        let inner = &code[code.find("async fn run_inner(").unwrap()..];
+        assert!(inner.contains("let test = open_patch(app, CHECK_TEST, Kind::Test, test_at)"));
+        assert!(inner.contains("let control = open_patch(app, CHECK_CONTROL, Kind::Control, control_at)"));
+        assert!(!inner[..inner.find("\n}\n").unwrap()].contains("build_patch_blocking("));
+        assert!(inner.contains(".retain(|label| kept.contains(&label.as_str()));"));
+        let open = &code[code.find("async fn open_patch(").unwrap()..];
+        let open = &open[..open.find("\n}\n").unwrap()];
+        assert!(open.contains("return build_patch_blocking(app, label, kind, at).await;"), "built when none is kept");
+        // Shown again where this run puts it, at its size; its capture flag follows the setting while it is kept, as every
+        // registered window's does.
+        for line in ["window.set_size(tauri::LogicalSize::new(PATCH.0, PATCH.1));", "window.set_position(tauri::LogicalPosition::new(at.0, at.1));", "window.show();"] {
+            assert!(open.contains(line), "{line}");
+        }
+        let all = include_str!("mod.rs");
+        let all = &all[all.find("pub fn apply_all<").unwrap()..];
+        assert!(all.contains("for (label, kind) in privacy.registered() {\n        let Some(window) = app.get_webview_window(&label) else { continue };"));
     }
 
     #[test]
