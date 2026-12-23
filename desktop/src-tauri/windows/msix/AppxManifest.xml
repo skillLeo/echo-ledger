@@ -43,12 +43,11 @@
         <desktop:Extension Category="windows.startupTask" Executable="EchoLedger.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="EchoLedgerStartup" Enabled="false" DisplayName="EchoLedger" />
         </desktop:Extension>
-        <!-- echoledger://open?link=… and echoledger://signed-in: the link reaches the app as its argument (deep_link.rs). -->
-        <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="echoledger" Parameters="&quot;%1&quot;">
-            <uap:DisplayName>EchoLedger link</uap:DisplayName>
-          </uap:Protocol>
-        </uap:Extension>
+        <!-- echoledger://open?link=… and echoledger://signed-in: the link reaches the app as its argument (deep_link.rs).
+             uap3, as a full-trust app's protocol takes Parameters only there. -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="echoledger" Parameters="&quot;%1&quot;" />
+        </uap3:Extension>
         <!-- Open with and "Transcribe with EchoLedger" for the types EchoLedger imports (files.rs IMPORT_EXTENSIONS), never
              their default app: the file's path is the argument, as taskbar.rs open_with_values gives it. -->
         <uap3:Extension Category="windows.fileTypeAssociation">

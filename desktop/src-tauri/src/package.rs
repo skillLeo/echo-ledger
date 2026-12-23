@@ -215,7 +215,7 @@ mod tests {
     fn the_manifest_declares_what_the_app_counts_on() {
         let manifest = code("windows/msix/AppxManifest.xml");
         assert!(manifest.contains(&format!("TaskId=\"{STARTUP_TASK}\"")), "the StartupTask");
-        assert!(manifest.contains(&format!("<uap:Protocol Name=\"{}\" Parameters=\"&quot;%1&quot;\">", crate::deep_link::SCHEME)), "links reach the app as its argument");
+        assert!(manifest.contains(&format!("<uap3:Protocol Name=\"{}\" Parameters=\"&quot;%1&quot;\" />", crate::deep_link::SCHEME)), "links reach the app as its argument");
         for ext in crate::files::IMPORT_EXTENSIONS {
             assert!(manifest.contains(&format!("<uap:FileType>.{ext}</uap:FileType>")), "Open with and the right-click verb for .{ext}");
         }
