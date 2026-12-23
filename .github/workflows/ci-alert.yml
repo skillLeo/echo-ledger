@@ -43,9 +43,13 @@ jobs:
           RESULT: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -eu
+          # Only v1.1 and release tags (v1.2.3); any other name starting with "v" is ignored.
+          case "$REF" in v1.1 | v[0-9]*.[0-9]*) ;; *) exit 0 ;; esac
           title="v1.1 build failed"
-          num=$(gh issue list -R "$REPO" --state open --limit 50 --json number,title \
-            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          # Only an issue this workflow opened itself (author github-actions) is reused, never one anybody else
+          # opened with the same title.
+          num=$(gh issue list -R "$REPO" --state open --limit 200 --json number,title,author \
+            --jq "[.[] | select(.title == \"$title\" and .author.is_bot == true and .author.login == \"app/github-actions\")][0].number // empty")
           mark="<!-- $WF -->"
           line="$mark $WF on $REF \`${SHA:0:9}\`: $RESULT, [the run]($URL)"
           if [ "$RESULT" = success ]; then
@@ -65,5 +69,5 @@ jobs:
               | gh issue create -R "$REPO" --title "$title" --assignee "$OWNER" --body-file -
           else
             body=$(gh issue view "$num" -R "$REPO" --json body --jq .body | grep -v -F -- "$mark" || true)
-            printf '%s\n%s\n' "$body" "$line" | gh issue edit "$num" -R "$REPO" --body-file -
+            printf '%s\n%s\n' "$body" "$line" | gh issue edit "$num" -R "$REPO" --body-file - --add-assignee "$OWNER"
           fi
