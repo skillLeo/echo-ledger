@@ -114,6 +114,7 @@ public static class ElShots {
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT rect, int size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetInt(IntPtr hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -253,6 +254,22 @@ public static class ElShots {
     public static void SettingChanged(string area) { UIntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x001A, UIntPtr.Zero, area, 2, 3000, out r); }
     /// Window snapping on (SPI_SETWINARRANGING), as Windows has it by default.
     public static bool SnapOn() { return SystemParametersInfo(0x0083, 1, IntPtr.Zero, 3); }
+
+    /// The shell's menus that show (the Start menu, search, the action centre: visible, not cloaked, of some size), or "".
+    public static string ShellOpen() {
+        Aware();
+        var found = new List<string>();
+        foreach (var h in TopLevel()) {
+            if (!IsWindowVisible(h)) continue;
+            string name = ProcessName(Pid(h));
+            if (name != "StartMenuExperienceHost" && name != "SearchHost" && name != "SearchApp" && name != "ShellExperienceHost") continue;
+            int cloaked; if (DwmGetInt(h, 14 /* DWMWA_CLOAKED */, out cloaked, 4) == 0 && cloaked != 0) continue;
+            RECT r; GetWindowRect(h, out r);
+            if (r.Right - r.Left < 100 || r.Bottom - r.Top < 100) continue;
+            found.Add(Class(h) + " (" + name + ")");
+        }
+        return string.Join("; ", found.Distinct());
+    }
 
     /// The app's top-level windows, for the log.
     public static string Windows(uint pid) {
@@ -559,6 +576,7 @@ function Mode-List { $modes -split ' ' | Where-Object { $_ } | ForEach-Object { 
 
 function Start-App {
   $null = Clear-PrivacyScreen
+  $null = Close-ShellMenus
   $script:runs++
   $log = Join-Path $temp "wintitle-app-$($script:runs)"
   $process = Start-Process -FilePath $Exe -PassThru -RedirectStandardOutput "$log-out.txt" -RedirectStandardError "$log-err.txt"
@@ -642,6 +660,8 @@ function Shot([string]$name, $hwnd, [string]$state, [string]$note = '', [switch]
   $cleared = ''
   if (-not $AsIs) {
     if (Clear-PrivacyScreen) { $cleared = 'the first sign-in privacy screen came back and was closed before it' }
+    $menu = Close-ShellMenus
+    if ($menu) { $cleared = (@($cleared, "the shell's $menu was open and was closed before it") | Where-Object { $_ }) -join '; ' }
     $null = Focus-Window $hwnd
     Start-Sleep -Milliseconds 700
   }
@@ -689,6 +709,19 @@ function Clear-PrivacyScreen {
   Start-Sleep -Seconds 2
   Say "Closed WWAHost ($($hosts.Count) process(es))."
   return $true
+}
+# The Start menu (or search) open over everything, as Windows 11's image may leave it after its first sign-in: closed
+# with Escape. What was open, or ''.
+function Close-ShellMenus {
+  $open = [ElShots]::ShellOpen()
+  if (-not $open) { return '' }
+  for ($i = 0; $i -lt 3 -and [ElShots]::ShellOpen(); $i++) {
+    [ElShots]::Keys([byte[]]@(0x1B))
+    Start-Sleep -Milliseconds 800
+  }
+  $left = [ElShots]::ShellOpen()
+  Say "The shell's $open was open: Escape$(if ($left) { " did not close it ($left)" } else { ' closed it' })."
+  return $open
 }
 # The app started again (a theme it doesn't follow while running): its window once it has its row and the Library.
 function Restart-App {
