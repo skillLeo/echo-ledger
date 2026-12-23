@@ -34,6 +34,20 @@ it('lists every processor of recordings and what each receives', function () {
     expect($page)->toContain('What it receives')->toContain(RecordingConsent::TEXT);
 });
 
+it('names every other service that gets data, says what screen help sends, and claims no certificate pinning', function () {
+    $page = (string) $this->get('/privacy')->getContent();
+
+    foreach (['Cloudflare R2 (backup storage)', 'Sentry (EU)', 'Have I Been Pwned', '<h2>Screen help</h2>', '<h2>Connecting Claude or ChatGPT</h2>'] as $part) {
+        expect($page)->toContain($part);
+    }
+    expect($page)->toContain('only when you press Look at screen, its shortcut or Help me now')
+        ->toContain('Anthropic does not use it to train its models.')
+        ->toContain('Soniox does not store live audio or the words it hears')
+        ->toContain('kept 90 days after that with your name, email and internet address removed')
+        ->toContain('under your own Groq key')
+        ->not->toContain('certificate pinning');
+});
+
 it('names a storage company only when the files are in a bucket', function () {
     expect((string) $this->get('/privacy')->getContent())->not->toContain('storage company');
 
