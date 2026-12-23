@@ -223,7 +223,8 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
             ?? throw new InvalidWebhookSignature('ElevenLabs webhook secret is not configured.');
         $rawBody = $request->getContent();
         $header = $request->header('elevenlabs-signature');
-        $payload = ElevenLabsSignature::verify($rawBody, $header, $secret, time());
+        // The app clock, not time(): tests that freeze it then reach the window check with the same second they signed.
+        $payload = ElevenLabsSignature::verify($rawBody, $header, $secret, now()->getTimestamp());
 
         $type = (string) ($payload['type'] ?? '');
         $data = is_array($payload['data'] ?? null) ? $payload['data'] : [];
