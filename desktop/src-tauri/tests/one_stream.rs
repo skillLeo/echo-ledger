@@ -9,7 +9,7 @@ use std::thread;
 
 use desktop_lib::stt::one_stream::{
     BACKOFF, CAPACITY_WAITS, CONNECTING, FALLBACK_AFTER, FALLBACK_WITHIN, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
-    Phase, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
+    Phase, RECONNECTS_PER_WINDOW, RECONNECT_WINDOW, STARTING, SetStarts, Shown, Step, StreamPlan, UNAVAILABLE, UNAVAILABLE_AFTER, classify, message, plain_end, refusal_kind,
 };
 use desktop_lib::stt::practice_mic::PracticeRelay;
 use desktop_lib::stt::shared::{Carrier, PRACTICE_PARK_MAX, PRACTICE_URDU_LANGUAGE, PracticeHold, PracticeMic, Resume, SharedStream};
@@ -207,16 +207,22 @@ fn a_channel_always_let_in_beside_one_always_dropped_before_it_starts_ends_in_ca
     assert_eq!(shown, [Shown::Reconnecting, Shown::Reconnecting, Shown::Unavailable, Shown::Unavailable, Shown::Unavailable]);
     assert_eq!(UNAVAILABLE_AFTER, 3);
     assert_eq!(plan.phase(), Phase::GaveUp);
-    // A set that starts whole before each drop: each start clears the failures, as before.
+    // A set that starts whole before each drop: each start clears the failures, as before (reconnecting, never
+    // unavailable); a fourth reconnect within RECONNECT_WINDOW waits for the window (5, 5, 5 s, then held back).
     let mut whole = StreamPlan::default();
     whole.want(Feature::Captions, t0);
     let mut at = t0;
-    for _ in 0..UNAVAILABLE_AFTER + 2 {
+    for i in 0..UNAVAILABLE_AFTER as usize + 2 {
         whole.started(at + secs(1));
         whole.ended(Ended::Dropped, at + secs(2));
         assert_eq!(whole.shown(Feature::Captions), Shown::Reconnecting);
         let until = whole.due().expect("a wait");
-        assert_eq!(until.saturating_duration_since(at + secs(2)), BACKOFF[0]);
+        let wait = until.saturating_duration_since(at + secs(2));
+        if i < RECONNECTS_PER_WINDOW {
+            assert_eq!(wait, BACKOFF[0]);
+        } else if i == RECONNECTS_PER_WINDOW {
+            assert!(wait > secs(250), "{wait:?}");
+        }
         at = until;
         assert_eq!(whole.tick(at), vec![Step::Open]);
     }
@@ -450,6 +456,89 @@ fn a_queued_start_says_starting_and_waits_without_counting_as_a_failure() {
     }
     plan.started(now);
     assert_eq!(plan.shown(Feature::Captions), Shown::Live);
+}
+
+/// Opens of a stream that each start, then drop `live` later, from `from` to `until`, a second at a time: when each
+/// opened.
+fn flapping(plan: &mut StreamPlan, from: Instant, until: Instant, live: Duration, end: fn(&mut StreamPlan, Instant)) -> Vec<Instant> {
+    let mut opens: Vec<Instant> = Vec::new();
+    let mut started: Option<Instant> = None;
+    let mut now = from;
+    while now < until {
+        now += secs(1);
+        if opens.last() == Some(&(now - secs(1))) {
+            plan.started(now);
+            started = Some(now);
+        }
+        if started.is_some_and(|at| now - at >= live) {
+            end(plan, now);
+            started = None;
+        }
+        if plan.tick(now).contains(&Step::Open) {
+            opens.push(now);
+        }
+        if started.is_none() && opens.last() != Some(&now) {
+            let shown = plan.shown(Feature::Captions);
+            assert!(matches!(shown, Shown::Reconnecting | Shown::Connecting), "{shown:?} at {:?}", now - from);
+        }
+    }
+    opens
+}
+
+fn at_most_per_window(opens: &[Instant]) {
+    for (i, at) in opens.iter().enumerate() {
+        let within = opens[i..].iter().take_while(|later| later.duration_since(*at) < RECONNECT_WINDOW).count();
+        assert!(within <= RECONNECTS_PER_WINDOW, "{within} reconnects within {RECONNECT_WINDOW:?} from open {i} of {}", opens.len());
+    }
+}
+
+#[test]
+fn a_link_that_drops_right_after_each_start_reconnects_at_most_three_times_in_five_minutes() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0 + secs(1));
+    // Every session the provider starts drops two seconds later, for fifteen minutes: each start clears the failures,
+    // so the back-off alone would reopen one every few seconds.
+    plan.ended(Ended::Dropped, t0 + secs(3));
+    let opens = flapping(&mut plan, t0 + secs(3), t0 + secs(903), secs(2), |plan, now| {
+        plan.ended(Ended::Dropped, now);
+    });
+    at_most_per_window(&opens);
+    assert_eq!(opens.len(), 9, "it keeps reconnecting, three every five minutes: {}", opens.len());
+    assert_eq!(opens[0], t0 + secs(3) + BACKOFF[0], "the first reconnects wait only the back-off");
+    assert_ne!(plan.phase(), Phase::GaveUp);
+}
+
+#[test]
+fn sleep_or_network_changes_over_and_over_reconnect_at_most_three_times_in_five_minutes() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0 + secs(1));
+    plan.interrupt(t0 + secs(2));
+    let opens = flapping(&mut plan, t0 + secs(2), t0 + secs(602), secs(3), |plan, now| {
+        plan.interrupt(now);
+    });
+    at_most_per_window(&opens);
+    assert_eq!(opens.len(), 6, "{}", opens.len());
+    assert_eq!(opens[0], t0 + secs(3), "the first reconnect is at once");
+}
+
+#[test]
+fn a_long_call_whose_session_reaches_the_providers_time_limit_reconnects_each_time() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0 + secs(1));
+    // Ten-minute sessions for an hour: one reconnect every ten minutes, never held back.
+    plan.ended(Ended::Dropped, t0 + secs(601));
+    let opens = flapping(&mut plan, t0 + secs(601), t0 + secs(3_600), secs(600), |plan, now| {
+        plan.ended(Ended::Dropped, now);
+    });
+    assert_eq!(opens.len(), 5);
+    let gaps: Vec<u64> = opens.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect();
+    assert!(gaps.iter().all(|gap| *gap == 600 + 1 + BACKOFF[0].as_secs()), "{gaps:?}");
 }
 
 #[test]
@@ -1286,17 +1375,20 @@ fn practice_s_microphone_fails_closed_whenever_nothing_listens() {
     *app.recording.lock().unwrap() = Some("rec-1".into());
     stream.want(&app, Feature::Captions);
     assert!(off(&stream, &stopped), "a call took the stream");
-    // While held back (muted, the question read aloud), the run stays open and so does the microphone.
+    // While held back (muted, the question read aloud), the run stays open and so does the microphone, for a minute:
+    // a hold that passes it ends both.
     let (app, stream, stopped) = live_practice();
-    stream.hold_practice(PracticeHold::Quiet, true);
+    stream.hold_practice(&app, PracticeHold::Quiet, true);
     stream.tick(&app, Instant::now() + PRACTICE_PARK_MAX * 2, false);
     assert!(!stopped.load(Ordering::SeqCst) && stream.practice_mic_on());
+    stream.tick(&app, Instant::now() + LINGER + secs(1), false);
+    assert!(off(&stream, &stopped), "held past the linger");
     // And the end of every Terminate that isn't a change of language stops it (the source keeps it in one place).
     let shared = include_str!("../src/stt/shared.rs");
     let terminate = &shared[shared.find("Step::Terminate => {").unwrap()..];
     assert!(terminate.contains("if self.practice_keep_mic.swap(false, Ordering::SeqCst) {\n                        self.park_practice_mic(app.practice_ms(), Instant::now());\n                    } else {\n                        self.retire_practice_mic();"));
     // A microphone taken off under the stream's lock stops once it is let go: every change, and each tick, stops them.
-    assert_eq!(shared.matches("self.stop_retired();").count(), 6, "change, change_for, the change of language, tick, stop_practice_mic and place_practice_mic");
+    assert_eq!(shared.matches("self.stop_retired();").count(), 7, "change, change_for, the change of language, the hold, tick, stop_practice_mic and place_practice_mic");
 }
 
 #[test]
@@ -1359,22 +1451,22 @@ fn a_held_practice_hears_nothing_and_its_run_stays_open() {
     stream.want(&app, Feature::Practice);
     stream.started(&app, app.last_open());
     assert!(app.hearing());
-    stream.hold_practice(PracticeHold::Quiet, true);
+    stream.hold_practice(&app, PracticeHold::Quiet, true);
     assert!(!app.hearing(), "nothing goes while held");
     assert!(stream.practice_held());
     assert_eq!(stream.shown(Feature::Practice), Shown::Live, "the run stays open");
     assert_eq!(app.opens(), 1);
-    stream.hold_practice(PracticeHold::Quiet, false);
+    stream.hold_practice(&app, PracticeHold::Quiet, false);
     assert!(app.hearing(), "heard again");
     // Two reasons (muted while the question is read aloud): heard again only once both are gone.
-    stream.hold_practice(PracticeHold::Voice, true);
-    stream.hold_practice(PracticeHold::Quiet, true);
-    stream.hold_practice(PracticeHold::Voice, false);
+    stream.hold_practice(&app, PracticeHold::Voice, true);
+    stream.hold_practice(&app, PracticeHold::Quiet, true);
+    stream.hold_practice(&app, PracticeHold::Voice, false);
     assert!(!app.hearing(), "still muted");
-    stream.hold_practice(PracticeHold::Quiet, false);
+    stream.hold_practice(&app, PracticeHold::Quiet, false);
     assert!(app.hearing());
     // Held when its run (re)opens: the new run starts held.
-    stream.hold_practice(PracticeHold::Quiet, true);
+    stream.hold_practice(&app, PracticeHold::Quiet, true);
     stream.session_ended(&app, app.last_open(), AAI, Ok(()));
     let reopen = Instant::now() + BACKOFF[0] + secs(1);
     stream.tick(&app, reopen, false);
@@ -1392,8 +1484,171 @@ fn a_held_practice_hears_nothing_and_its_run_stays_open() {
     let app = Recorder::recording("rec-1");
     let stream = SharedStream::default();
     stream.want(&app, Feature::Captions);
-    stream.hold_practice(PracticeHold::Quiet, true);
+    stream.hold_practice(&app, PracticeHold::Quiet, true);
     assert!(app.hearing());
+}
+
+#[test]
+fn a_practice_held_past_the_linger_ends_its_session_and_hearing_again_opens_a_new_one() {
+    // A practice card muted or paused (or reading its question aloud) kept its session open with KeepAlive for as long as
+    // the hold lasted. It keeps it for LINGER, as captions turned off do, then the session ends; hearing again opens one.
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    assert_eq!(plan.want(Feature::Practice, t0), vec![Step::Open]);
+    plan.started(t0);
+    let held = t0 + secs(5);
+    assert!(plan.hold_practice(true, held).is_empty(), "the session stays, KeepAlive only");
+    assert_eq!(plan.practice_held_since(), Some(held));
+    assert_eq!(plan.due(), Some(held + LINGER));
+    assert!(run_until(&mut plan, held, held + LINGER - secs(1)).is_empty(), "not before the linger");
+    assert_eq!(plan.shown(Feature::Practice), Shown::Live);
+    assert_eq!(plan.tick(held + LINGER), vec![Step::Terminate]);
+    assert_eq!(plan.phase(), Phase::Idle);
+    assert!(plan.wants(Feature::Practice) && !plan.running(), "the practice goes on with no session");
+    assert_eq!(plan.due(), None, "nothing to tick for");
+    assert!(run_until(&mut plan, held + LINGER, held + LINGER * 10).is_empty(), "none opens while the hold lasts");
+    // Heard again: a new session, the only one opened since.
+    let back = held + LINGER * 10;
+    assert_eq!(plan.hold_practice(false, back), vec![Step::Open]);
+    assert_eq!(plan.practice_held_since(), None);
+    plan.started(back + secs(1));
+    assert_eq!(plan.phase(), Phase::Open);
+    assert_eq!(plan.opened_total(), 2);
+}
+
+#[test]
+fn a_hold_shorter_than_the_linger_keeps_the_session_and_each_hold_counts_from_its_own_start() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Practice, t0);
+    plan.started(t0);
+    plan.hold_practice(true, t0 + secs(5));
+    // Another reason meanwhile (muted while the question is read aloud): the hold keeps its start.
+    assert!(plan.hold_practice(true, t0 + secs(20)).is_empty());
+    assert_eq!(plan.practice_held_since(), Some(t0 + secs(5)));
+    assert!(plan.hold_practice(false, t0 + secs(30)).is_empty(), "the session that runs hears at once");
+    assert_eq!(plan.due(), None);
+    assert!(run_until(&mut plan, t0 + secs(30), t0 + secs(30) + LINGER * 2).is_empty(), "never ended");
+    assert_eq!(plan.opened_total(), 1);
+    let again = t0 + secs(200);
+    plan.hold_practice(true, again);
+    assert!(run_until(&mut plan, again, again + LINGER - secs(1)).is_empty());
+    assert_eq!(plan.tick(again + LINGER), vec![Step::Terminate]);
+}
+
+#[test]
+fn a_held_practice_reconnects_within_the_linger_and_nothing_opens_after_it() {
+    let t0 = Instant::now();
+    // A drop within the hold's minute: the session reopens, still held, and the hold's minute still ends it.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Practice, t0);
+    plan.started(t0);
+    plan.hold_practice(true, t0);
+    assert_eq!(plan.ended(Ended::Dropped, t0 + secs(50)), vec![Step::Terminate]);
+    assert_eq!(plan.tick(t0 + secs(50) + BACKOFF[0]), vec![Step::Open]);
+    assert_eq!(plan.due(), Some(t0 + LINGER), "the hold's minute comes before the open's time limit");
+    assert_eq!(plan.tick(t0 + LINGER), vec![Step::Terminate], "an open ends too");
+    assert_eq!(plan.phase(), Phase::Idle);
+    // Waiting to reconnect when the hold passes its minute: nothing to end, and the wait's end opens nothing.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Practice, t0);
+    plan.started(t0);
+    plan.hold_practice(true, t0);
+    plan.ended(Ended::Dropped, t0 + secs(58));
+    assert!(plan.tick(t0 + LINGER).is_empty());
+    assert_eq!(plan.phase(), Phase::Idle);
+    assert!(run_until(&mut plan, t0 + LINGER, t0 + LINGER * 5).is_empty());
+    // Nor does anything else meanwhile: a change of language (the next start is in it), sleep, Retry.
+    assert!(plan.restart(t0 + LINGER * 5).is_empty());
+    assert!(plan.interrupt(t0 + LINGER * 5).is_empty());
+    assert!(plan.retry(t0 + LINGER * 5).is_empty());
+    assert_eq!(plan.opened_total(), 1);
+    // Heard again: a fresh start, its failures forgotten.
+    assert_eq!(plan.hold_practice(false, t0 + LINGER * 6), vec![Step::Open]);
+    assert_eq!(plan.shown(Feature::Practice), Shown::Connecting);
+}
+
+#[test]
+fn a_hold_is_practice_s_alone_and_goes_with_it() {
+    let t0 = Instant::now();
+    // A call's stream is never held: its session never ends by a hold.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Captions, t0);
+    plan.started(t0);
+    assert!(plan.hold_practice(true, t0).is_empty());
+    assert_eq!(plan.practice_held_since(), None);
+    assert!(run_until(&mut plan, t0, t0 + LINGER * 2).is_empty());
+    // A practice wanted anew starts heard: the hold goes, and the session that runs hears at once.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Practice, t0);
+    plan.started(t0);
+    plan.hold_practice(true, t0);
+    assert_eq!(plan.want(Feature::Practice, t0 + secs(10)), vec![Step::Audio(true)]);
+    assert_eq!(plan.practice_held_since(), None);
+    assert!(run_until(&mut plan, t0 + secs(10), t0 + LINGER * 2).is_empty());
+    // Its end forgets the hold: the session lingers as after any feature's end.
+    let ends = t0 + LINGER * 3;
+    plan.hold_practice(true, ends);
+    assert_eq!(plan.release(Feature::Practice, ends), vec![Step::Audio(false)]);
+    assert_eq!(plan.practice_held_since(), None);
+    assert_eq!(plan.phase(), Phase::Lingering { until: ends + LINGER });
+    // And so does the end of everything (a recording's feature stops a practice so).
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Practice, t0);
+    plan.hold_practice(true, t0);
+    assert_eq!(plan.stop(), vec![Step::Terminate]);
+    assert_eq!(plan.practice_held_since(), None);
+    // Given up, it stays given up: hearing again is no Retry.
+    let mut plan = StreamPlan::default();
+    plan.want(Feature::Practice, t0);
+    plan.ended(Ended::Refused, t0);
+    plan.hold_practice(true, t0 + secs(1));
+    assert!(run_until(&mut plan, t0 + secs(1), t0 + LINGER * 2).is_empty());
+    assert!(plan.hold_practice(false, t0 + LINGER * 2).is_empty());
+    assert_eq!(plan.phase(), Phase::GaveUp);
+}
+
+#[test]
+fn a_practice_held_past_the_linger_ends_its_run_and_microphone_and_hearing_again_opens_a_new_run() {
+    // Muted or paused, a practice kept its AssemblyAI session open with KeepAlive for as long as it stayed so. A minute
+    // on, its run ends, its microphone with it; unmuted or resumed, a new run opens, the card saying it starts until
+    // that one hears.
+    let (app, stream, stopped) = live_practice();
+    stream.hold_practice(&app, PracticeHold::Quiet, true);
+    let held = Instant::now();
+    assert!(stream.tick(&app, held + LINGER - secs(2), false));
+    assert!(!app.log().iter().any(|l| l.starts_with("terminate")), "{:?}", app.log());
+    assert!(stream.practice_mic_on());
+    stream.tick(&app, held + LINGER + secs(1), false);
+    assert_eq!(app.log().last(), Some(&format!("terminate {}", app.last_open())));
+    assert!(stopped.load(Ordering::SeqCst) && !stream.practice_mic_on(), "its microphone stops with it");
+    assert!(stream.practicing() && stream.practice_held(), "the practice goes on, held");
+    let told = app.assist.lock().unwrap().clone();
+    assert!(told.is_empty(), "the card hears nothing of it: {told:?}");
+    // Nothing left to tick for, and nothing opens while the hold lasts.
+    assert!(!stream.tick(&app, held + LINGER * 5, false));
+    assert_eq!(app.opens(), 1);
+    // Another reason that comes and goes leaves it held.
+    stream.hold_practice(&app, PracticeHold::Voice, true);
+    stream.hold_practice(&app, PracticeHold::Voice, false);
+    assert_eq!(app.opens(), 1);
+    // Unmuted: a new run opens, hearing, the card saying it starts until that run hears.
+    stream.hold_practice(&app, PracticeHold::Quiet, false);
+    assert_eq!(app.opens(), 2, "{:?}", app.log());
+    assert!(app.hearing());
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting"]);
+    let (stopped, _heard) = fake_mic(&stream, app.last_open());
+    assert!(stream.practice_mic_on() && !stopped.load(Ordering::SeqCst));
+    stream.started(&app, app.last_open());
+    assert_eq!(*app.assist.lock().unwrap(), vec!["starting", "hearing"]);
+    assert_eq!(stream.shown(Feature::Practice), Shown::Live);
+    // Within the minute nothing of that happens: the run that runs hears at once.
+    let (app, stream, _stopped) = live_practice();
+    stream.hold_practice(&app, PracticeHold::Voice, true);
+    stream.tick(&app, Instant::now() + LINGER / 2, false);
+    stream.hold_practice(&app, PracticeHold::Voice, false);
+    let told = app.assist.lock().unwrap().clone();
+    assert!(app.hearing() && app.opens() == 1 && told.is_empty(), "{:?} {told:?}", app.log());
 }
 
 #[test]

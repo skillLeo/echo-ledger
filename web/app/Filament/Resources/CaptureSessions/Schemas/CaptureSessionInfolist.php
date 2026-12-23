@@ -59,6 +59,9 @@ final class CaptureSessionInfolist
             Tabs::make(__('Recording'))->columnSpanFull()->persistTabInQueryString('view')->extraAttributes(['class' => 'v2-rec-tabs'])->tabs([
                 Tab::make(__('Transcript'))->id('transcript')->schema([
                     ViewEntry::make('organise')->hiddenLabel()->view('filament.recording.chips'),
+                    // RTX-01: the apps' one line about improving the transcript (ImprovesTranscript), where classic's
+                    // "Backup engine" banner was.
+                    ViewEntry::make('improve_line')->hiddenLabel()->view('filament.v2.recording-improve'),
                     // How it got into its project, as the apps' "Filed by" line: only when a contact or a rule filed it.
                     ViewEntry::make('filed_by')->hiddenLabel()->view('filament.v2.recording-filed-by')
                         ->visible(fn (CaptureSession $r): bool => FilingRules::filedByLine($r) !== null),

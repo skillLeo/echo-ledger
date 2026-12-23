@@ -17,6 +17,7 @@ object EchoTokens {
         val bgPanel = Color(0xFFF4F4F2)
         val borderDefault = Color(0xFFE4E4E0)
         val borderStrong = Color(0xFFB8B8B2)
+        val borderControl = Color(0xFFB8B8B2)
         val textPrimary = Color(0xFF1A1A1A)
         val textSecondary = Color(0xFF5C5C58)
         val textOnAccent = Color(0xFFFFFFFF)
@@ -86,8 +87,10 @@ object EchoTokens {
         val hudPressed = Color(0x24FFFFFF)
         val hudSelected = Color(0x3D3FB8AF)
         val hudAccent = Color(0xFF3FB8AF)
+        val hudOnAccent = Color(0xFF0B1F1E)
         val hudRecord = Color(0xFFF97066)
         val hudWarning = Color(0xFFFDB022)
+        val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
     }
 
@@ -99,6 +102,7 @@ object EchoTokens {
         val bgPanel = Color(0xFF141416)
         val borderDefault = Color(0xFF2C2C31)
         val borderStrong = Color(0xFF6E6E73)
+        val borderControl = Color(0xFF2C2C31)
         val textPrimary = Color(0xFFEDEDED)
         val textSecondary = Color(0xFFA1A1A6)
         val textOnAccent = Color(0xFF0B1F1E)
@@ -168,8 +172,10 @@ object EchoTokens {
         val hudPressed = Color(0x24FFFFFF)
         val hudSelected = Color(0x3D3FB8AF)
         val hudAccent = Color(0xFF3FB8AF)
+        val hudOnAccent = Color(0xFF0B1F1E)
         val hudRecord = Color(0xFFF97066)
         val hudWarning = Color(0xFFFDB022)
+        val hudSuccess = Color(0xFF4ADE80)
         val hudDanger = Color(0xFFFF8A80)
     }
 
@@ -282,7 +288,7 @@ object EchoTokens {
     }
 
     object Motion {
-        const val fastMs = 100
+        const val fastMs = 150
         const val baseMs = 200
         const val slowMs = 300
         const val pulseMs = 1500

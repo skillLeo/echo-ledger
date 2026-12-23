@@ -1,11 +1,14 @@
-// REC-01 (PLAN_BUGS_PILL 3, the owner's decision): Record at the top of the rail is one button with no arrow. A press
-// anywhere on it opens its menu with the first item highlighted (Enter starts it); a right-click opens the same menu.
+// REC-01 (PLAN_BUGS_PILL 3, the owner's decision): Record at the top of the rail is one button. A press anywhere on it
+// opens its menu with the first item highlighted (Enter starts it); a right-click opens the same menu. A small ⌄ badge
+// at its corner shows it has a menu, as the web's Record does (recordButton.css); it is part of the button.
 // The button says what is happening: a red dot; while recording a red square with the time under it ("1:40"); paused,
 // amber. Its tooltip is "Record (⌘N)": the keys act at once, without the menu (NavShell); the button opens the menu, so
 // it names no keys of its own to a screen reader (each item names its own). The menu is made from
 // actions.json (UX-21); on a Mac the system draws it (native_menu.rs), elsewhere it is the page's own. Every word is the
 // window's language (D-253).
 import { useRef, useState } from "react";
+import { Icon } from "../components/Button";
+import { ChevronDownIcon } from "../components/icons";
 import { ContextMenu, menuPointBeside, rtl, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { api } from "../../lib/ipc";
@@ -13,9 +16,18 @@ import { nativeItems, shortcutOf, type ActionContext } from "../actions/registry
 import { isolate, isRtl, t } from "../../i18n";
 import { levelOf, unlimited, useKnownStorage } from "../../lib/storage";
 import { useRecordedTime } from "../../lib/recordedClock";
+import "./recordButton.css";
 
 /** Whether menus are the system's own here: the Mac app (the core marks <html data-platform="macos"> before the page). */
 const nativeMenus = () => typeof document !== "undefined" && document.documentElement.dataset.platform === "macos";
+
+/** Beside the button and past its ⌄ badge, which stands out of the button's end corner, so no menu ever covers it. */
+const besideRecord = (button: HTMLElement) => {
+  const point = menuPointBeside(button);
+  const badge = button.querySelector(".el-record__more")?.getBoundingClientRect();
+  if (!badge?.width) return point;
+  return { ...point, x: rtl(button) ? Math.min(point.x, badge.left) : Math.max(point.x, badge.right) };
+};
 
 /** What the button shows: nothing recording, a recording running, or one paused. */
 export type RecordState = "idle" | "recording" | "paused";
@@ -73,11 +85,12 @@ export function RecordButton({ state, time: given, menu, ctx, onEmpty }: {
           const closes = wasOpen.current && e.detail > 0;
           wasOpen.current = false;
           if (closes) setAt(null);
-          // Beside the button, so the time under it stays in sight.
-          else if (button.current) open(menuPointBeside(button.current));
+          // Beside the button (and its badge), so the time under it stays in sight.
+          else if (button.current) open(besideRecord(button.current));
         }}
         onContextMenu={context}>
         <span className={state === "idle" ? "el-record__dot" : "el-record__stop"} aria-hidden="true" />
+        <span className="el-record__more" data-testid="record-more" aria-hidden="true"><Icon icon={ChevronDownIcon} /></span>
       </button>
       <span className="el-rail__label" aria-hidden="true">{state !== "idle" && time ? time : t("Record")}</span>
       {storage && (

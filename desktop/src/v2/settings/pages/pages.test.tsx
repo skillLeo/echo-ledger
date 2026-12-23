@@ -358,7 +358,12 @@ describe("Privacy & data v2", () => {
       await act(async () => { vi.advanceTimersByTime(5000); });
       await act(flushAsync);
       expect(callsOf("account_export_open")).toEqual([{ url: "https://ledger.example.com/x1.zip" }]);
-      expect(screen.getByRole("button", { name: "Download your export" })).toBeInTheDocument();
+      // Download asks for a new link (one works for minutes and once) and opens that.
+      respond("account_export_status", { id: "x1", status: "ready", url: "https://ledger.example.com/x1.zip?once=2" });
+      fireEvent.click(screen.getByRole("button", { name: "Download your export" }));
+      await act(flushAsync);
+      expect(callsOf("account_export_status")).toHaveLength(2);
+      expect(callsOf("account_export_open")).toEqual([{ url: "https://ledger.example.com/x1.zip" }, { url: "https://ledger.example.com/x1.zip?once=2" }]);
     } finally {
       vi.useRealTimers();
     }

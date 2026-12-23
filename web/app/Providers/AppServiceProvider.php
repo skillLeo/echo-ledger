@@ -100,6 +100,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
@@ -109,6 +110,7 @@ use Illuminate\Validation\Rules\Password;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 use League\Flysystem\Filesystem;
+use Livewire\Livewire;
 use RuntimeException;
 use Throwable;
 
@@ -455,6 +457,12 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
+        // Every console and admin action is a POST to Livewire's update route: counted per person when signed in, per
+        // network for guests (the sign-in pages), so a script cannot run actions at will (echoledger.livewire_*).
+        RateLimiter::for('livewire', fn (Request $request) => ($id = $request->user()?->getAuthIdentifier()) !== null
+            ? Limit::perMinute((int) config('echoledger.livewire_updates_per_minute', 600))->by('livewire:user:'.$id)
+            : Limit::perMinute((int) config('echoledger.livewire_guest_updates_per_minute', 300))->by('livewire:network:'.IpNetwork::of((string) $request->ip())));
+        Livewire::setUpdateRoute(fn (array $handle, string $path) => Route::post($path, $handle)->middleware(['web', 'throttle:livewire']));
         // Since 2.0.0-l (docs/API.md "Account and security from the apps"): per person, whichever of their devices asks.
         $person = fn (Request $request): string => ($u = $request->user()) instanceof Device ? 'u'.$u->user_id : (string) ($u?->getAuthIdentifier() ?? $request->ip());
         foreach (['account-name' => 10, 'account-avatar' => 10, 'account-email' => 3, 'account-email-code' => 5, 'account-password' => 5,

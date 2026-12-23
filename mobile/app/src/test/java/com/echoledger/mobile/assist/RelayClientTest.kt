@@ -43,6 +43,7 @@ class RelayClientTest {
     private val frames = LinkedBlockingQueue<Pair<Int, JsonObject>>()
     private val ended = LinkedBlockingQueue<RelayEnd>()
     private val events = CopyOnWriteArrayList<RelayEvent>()
+    private val connections = CopyOnWriteArrayList<Boolean>()
     private val fast = RelayPolicy(backoffMs = listOf(20, 40), readyTimeoutMs = 3_000, resumeGraceMs = 5_000)
 
     @Before
@@ -99,7 +100,8 @@ class RelayClientTest {
         policy = policy,
         elapsed = { System.nanoTime() / 1_000_000 },
         onEvent = { events += it },
-        onEnded = { ended += it }
+        onEnded = { ended += it },
+        onConnection = { connections += it }
     )
 
     private fun next(): Pair<Int, JsonObject> = frames.poll(5, TimeUnit.SECONDS) ?: error("no frame from the phone")
@@ -162,6 +164,39 @@ class RelayClientTest {
         relay.send(ClientMessage.Command(SendKind.HelpNow))
         assertEquals(2, next().second["seq"]!!.jsonPrimitive.int)
         assertTrue(ended.isEmpty())
+    }
+
+    /** V23-27: the card offers Your notes while the connection is down, so it hears the drop and the return once each. */
+    @Test
+    fun `a dropped connection is said down once for its reconnect, and back once with its ready`() {
+        accept(ready())
+        accept()
+        val relay = client()
+        relay.start()
+        waitFor("ready") { events.any { it is RelayEvent.Ready } }
+        assertTrue("nothing while it was never down", connections.isEmpty())
+        sockets[0].close(1012, "restarting")
+        waitFor("down") { connections.toList() == listOf(true) }
+        waitFor("the second connection") { sockets.size == 2 }
+        Thread.sleep(100)
+        assertEquals("one down, however many attempts", listOf(true), connections.toList())
+        sockets[1].send(ready(resumed = true))
+        waitFor("back") { connections.toList() == listOf(true, false) }
+        relay.stop()
+        Thread.sleep(100)
+        assertEquals(listOf(true, false), connections.toList())
+    }
+
+    @Test
+    fun `an end is never said down`() {
+        accept(ready())
+        val relay = client()
+        relay.start()
+        waitFor("ready") { events.any { it is RelayEvent.Ready } }
+        sockets[0].close(4409, "replaced")
+        assertEquals(RelayEnd.Replaced, ended.poll(5, TimeUnit.SECONDS))
+        assertTrue(connections.isEmpty())
+        relay.stop()
     }
 
     @Test

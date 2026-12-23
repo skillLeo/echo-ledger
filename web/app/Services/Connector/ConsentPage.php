@@ -24,6 +24,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class ConsentPage
 {
+    /** The session's key for the consent page's address (this server's /oauth/authorize with the app's request). */
+    public const AUTHORIZE_URL = 'connector.authorize_url';
+
     public function __construct(private readonly DeviceSignIn $signIn, private readonly Workspaces $workspaces) {}
 
     /** @param array<string, mixed> $parameters Passport's: client, user, scopes, request and authToken */
@@ -42,6 +45,8 @@ final class ConsentPage
         if ($workspace !== null && ! $this->workspaces->allowsAiApps($user, $workspace)) {
             return response()->view('auth.message', ['title' => 'This account cannot connect an app', 'message' => ConnectorCalls::AI_APPS_OFF, 'back' => url('/app'), 'backLabel' => 'Open the console'], 403);
         }
+        // Allow pressed after the proof ran out comes back here (ApproveController), to confirm again and then allow.
+        session()->put(self::AUTHORIZE_URL, url(request()->getRequestUri()));
         $name = mb_substr(trim((string) $client->name) ?: 'An app', 0, 80);
         // Since the QA-H03 follow-up: the app would keep a lasting token, so "Confirm it's you" first (10 minutes).
         if (! WebProof::fresh()) {
