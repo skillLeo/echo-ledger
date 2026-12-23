@@ -28,7 +28,7 @@ object AssistQuickStart {
         val graph = app.graph
         val api = graph.api() ?: return AssistHub.Start.Failed(Problems.SIGN_IN)
         val settings = graph.settings.current()
-        val cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true
+        val cardV2 = UiFlags.cardV2(settings.uiFlags)
         // A prep armed for this call is used: after a restart its arm is read again first.
         AssistHub.rearmFromServer(api)
         return AssistHub.start(
@@ -101,7 +101,7 @@ object AssistQuickStart {
      */
     fun noticeAction(settings: AppSettings, voiceNote: Boolean, running: Boolean): NoticeAction? {
         val flags = settings.uiFlags
-        if (flags[UiFlags.CARD_V2] != true || flags[UiFlags.LIVE_ASSIST] != true) return null
+        if (!UiFlags.cardV2(flags) || flags[UiFlags.LIVE_ASSIST] != true) return null
         if (voiceNote) return null
         return if (running) NoticeAction.ShowCard else NoticeAction.GetHelp
     }

@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 internal val manualPayments: Boolean get() = BuildConfig.MANUAL_PAYMENTS
 
 /**
- * A feature the plan lacks (since v1.7): the neutral tag of the cheapest plan that has it ("Pro", "Ultra"); a tap opens
+ * A feature the plan lacks (since v1.7): the neutral tag of the cheapest plan that has it ("Pro", "Business"); a tap opens
  * the upgrade flow on that plan. No plan colours, locks or stars.
  */
 @Composable
@@ -82,9 +82,13 @@ fun PlanBadge(lock: PlanState.Lock, onClick: () -> Unit, modifier: Modifier = Mo
     )
 }
 
-/** The plan's name for a request or offer key ("business" → "Ultra"). */
+/** The plan's name for a request or offer key, the server's ("business" → "Business"). */
 internal fun PlanState.nameOf(key: String?): String =
     offers.firstOrNull { it.key == key }?.name?.takeIf { it.isNotBlank() } ?: PlanState.planName(key)
+
+/** The name of the plan [r] was approved for (staff may approve another plan than the one asked for), else [asked]. */
+internal fun PlanState.approvedNameOf(r: UpgradeRequestDto, asked: String): String =
+    r.approvedPlan?.takeIf { it.isNotBlank() }?.let { nameOf(it) } ?: asked
 
 /** The highlight lines of a plan card: its minutes, team size and the paid features the plan below it lacks (at most 5). */
 internal fun PlanState.highlights(offer: PlanOfferDto): List<String> {
@@ -236,7 +240,8 @@ object RequestCopy {
         }
     }
 
-    fun card(r: UpgradeRequestDto, planName: String, is24: Boolean): Card {
+    /** [approvedName]: the plan it was approved for, when staff approved another one. */
+    fun card(r: UpgradeRequestDto, planName: String, is24: Boolean, approvedName: String = planName): Card {
         val amount = r.amountDuePkr?.let { PlanFormat.rupees(it) } ?: r.amountDue ?: "the amount"
         return when (r.stage) {
             "awaiting_payment" -> Card(
@@ -293,7 +298,7 @@ object RequestCopy {
             )
 
             else -> Card(
-                "You're on ${PlanState.planName(r.approvedPlan ?: r.plan).let { if (it == "Pro" && planName != "Pro") planName else it }}",
+                "You're on $approvedName",
                 "Approved",
                 "success",
                 "Thank you." + (PlanFormat.longDate(r.approvedUntil)?.let { " $planName is on until $it." } ?: "")
@@ -313,7 +318,8 @@ private fun RequestCard(
     val context = LocalContext.current
     val type = LocalEchoType.current
     val c = LocalEchoColors.current
-    val copy = RequestCopy.card(r, plan.nameOf(r.plan), android.text.format.DateFormat.is24HourFormat(context))
+    val asked = plan.nameOf(r.plan)
+    val copy = RequestCopy.card(r, asked, android.text.format.DateFormat.is24HourFormat(context), plan.approvedNameOf(r, asked))
     SettingsSection(null) {
         Column(
             Modifier.fillMaxWidth().clickable(onClickLabel = "Open the request") { onPrimary(FlowStep.Status) }.padding(Space.s4),

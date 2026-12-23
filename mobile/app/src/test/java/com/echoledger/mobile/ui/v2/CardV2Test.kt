@@ -1,5 +1,9 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -8,12 +12,14 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.ui.v2.assist.AssistCard
 import com.echoledger.mobile.ui.v2.assist.AssistMessage
+import com.echoledger.mobile.ui.v2.assist.CARD_V2_PAUSED_TAG
 import com.echoledger.mobile.ui.v2.assist.CardV2
 import com.echoledger.mobile.ui.v2.assist.EndStatus
 import com.echoledger.mobile.ui.v2.assist.HintLevel
@@ -198,11 +204,39 @@ class CardV2Test : ScreenTest() {
     }
 
     @Test
-    fun `a mono recording says how to get an answer`() {
-        val state = AssistCard.reduce(
-            listOf(AssistMessage.Ready("s1", LiveMode.Balanced, emptyList(), false, null))
-        ).copy(autoPaused = true)
+    fun `a mono recording says only how to get an answer, and its chips come with the first answer`() {
+        var state by mutableStateOf(
+            AssistCard.reduce(
+                listOf(AssistMessage.Ready("s1", LiveMode.Balanced, emptyList(), false, null, rewrites = listOf("shorter", "detailed")))
+            ).copy(autoPaused = true)
+        )
         show { V2AssistCardV2(state, {}, {}, {}, {}, {}) }
-        compose.onNodeWithText("Automatic answers need both sides of the call. Press Help me now.").assertExists()
+        compose.onNodeWithTag(CARD_V2_PAUSED_TAG).assert(hasText("Press Help me now when they ask you something."))
+        // Nothing says to wait for a question that won't come by itself, and no chip waits alone.
+        compose.onAllNodesWithText("Listening…").assertCountEquals(0)
+        compose.onAllNodesWithText("Suggestions appear here when they ask you something.").assertCountEquals(0)
+        compose.onAllNodesWithText("Shorter").assertCountEquals(0)
+        compose.onNodeWithText("Help me now").assertIsEnabled()
+        // Help me now answered: all the chips the relay takes, and the line has said its piece.
+        state = AssistCard.reduce(
+            listOf(
+                AssistMessage.Turn("t1", other = true, text = "When can you deliver?", final = true),
+                AssistMessage.SuggestionStart(
+                    "g1",
+                    "t1",
+                    SuggestionKind.Answer,
+                    speculative = false,
+                    replaces = null,
+                    mode = LiveMode.Balanced,
+                    draft = false
+                ),
+                AssistMessage.Token("g1", "By Thursday."),
+                AssistMessage.SuggestionEnd("g1", EndStatus.Done)
+            ),
+            state
+        )
+        compose.onNodeWithText("Shorter").assertIsEnabled()
+        compose.onNodeWithText("More detail").assertIsEnabled()
+        compose.onNodeWithTag(CARD_V2_PAUSED_TAG).assertDoesNotExist()
     }
 }

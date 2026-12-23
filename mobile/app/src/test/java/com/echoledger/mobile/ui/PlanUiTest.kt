@@ -45,7 +45,7 @@ class PlanUiTest : ScreenTest() {
             ),
             PlanOfferDto(
                 "business",
-                "Ultra",
+                "Business",
                 features = listOf("views", "live_translate"),
                 limits = mapOf("monthly_minutes" to 900),
                 pricePkr = 12499,
@@ -118,15 +118,15 @@ class PlanUiTest : ScreenTest() {
             if (req.bodyText().contains("\"plan\":\"business\"")) {
                 FakeServer.json(
                     200,
-                    """{"code":"TEAM20","plan":"business","plan_name":"Ultra","percent":20,"final_price":"Rs 9,999 / month","months":1}"""
+                    """{"code":"TEAM20","plan":"business","plan_name":"Business","percent":20,"final_price":"Rs 9,999 / month","months":1}"""
                 )
             } else {
-                FakeServer.json(422, """{"message":"This code is for Ultra.","code":"promo_other_plan","plan":"business"}""")
+                FakeServer.json(422, """{"message":"This code is for Business.","code":"promo_other_plan","plan":"business"}""")
             }
         }
         applyPromo("TEAM20")
-        waitFor { compose.onAllNodesWithText("TEAM20: 20% off Ultra for 1 month").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Request Ultra").assertExists()
+        waitFor { compose.onAllNodesWithText("TEAM20: 20% off Business for 1 month").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Request Business").assertExists()
     }
 
     @Test

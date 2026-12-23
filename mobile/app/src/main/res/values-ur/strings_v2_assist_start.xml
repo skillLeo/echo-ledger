@@ -8,7 +8,7 @@
     <string name="v2_assist_start_starting">شروع ہو رہا ہے</string>
     <string name="v2_assist_start_on">کال اسسٹنٹ چل رہا ہے</string>
     <string name="v2_assist_start_on_help">تجاویز آپ کی کال کے اوپر کارڈ پر آتی ہیں۔</string>
-    <string name="v2_assist_start_show_card">کارڈ دکھائیں</string>
+    <string name="v2_assist_start_show_card">کال اسسٹنٹ کارڈ دکھائیں</string>
     <string name="v2_assist_start_end">کال اسسٹنٹ ختم کریں</string>
     <string name="v2_assist_start_busy">اس اکاؤنٹ پر کال اسسٹنٹ پہلے سے چل رہا ہے۔ یہاں شروع کرنے کے لیے وہ سیشن ختم کریں۔</string>
     <string name="v2_assist_start_end_other">اسے ختم کر کے یہاں شروع کریں</string>

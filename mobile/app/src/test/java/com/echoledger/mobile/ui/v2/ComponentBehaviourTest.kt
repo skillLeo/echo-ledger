@@ -1,7 +1,10 @@
 package com.echoledger.mobile.ui.v2
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,8 +12,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -28,6 +33,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -37,6 +43,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.core.SourceDevice
@@ -74,6 +81,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** What the v2 components do: Undo, dismissing, choosing, toggling, and the touch and label rules. */
 @RunWith(RobolectricTestRunner::class)
@@ -366,21 +374,39 @@ class ComponentBehaviourTest {
         assertEquals(EchoTokens.Type.caption.fontSize.value * 1.3f / 2f, drawn, 0.01f)
     }
 
+    /** Real text sizes (native graphics): the choice depends on whether the words fit whole. */
     @Test
-    fun atTwiceTheTextSizeATitleHasItsOwnLineAboveTheActions() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun atTwiceTheTextSizeATitleKeepsItsActionsBesideItWhileBothFitWholeElseTheActionsGoUnderIt() {
+        var long by mutableStateOf(false)
         show {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale = 2f)) {
-                EchoTopBar("Activity") { Text("Mark all as read") }
+                // An avatar-sized action, or, on a 300 dp phone, words too wide to sit beside the title.
+                Box(if (long) Modifier.width(300.dp) else Modifier) {
+                    EchoTopBar("Activity") {
+                        if (long) Text("Mark all as read") else Box(Modifier.size(40.dp).testTag("avatar"))
+                    }
+                }
             }
         }
-        val title = compose.onNodeWithText("Activity", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun title() = compose.onNodeWithText("Activity", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        fun titleWhole() {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("Activity", useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertFalse("the title is not cut", layouts.first().hasVisualOverflow)
+        }
+        // The avatar fits beside the whole title: it stays on the title's line.
+        val avatar = compose.onNodeWithTag("avatar", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the avatar is beside the title: ${title()} $avatar", avatar.top < title().bottom && avatar.left >= title().right)
+        titleWhole()
+        // "Mark all as read" doesn't at 300 dp: the title keeps the width and the action goes on a line of its own under it.
+        long = true
+        compose.waitForIdle()
         val action = compose.onNodeWithText("Mark all as read", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("the action is under the title", action.top >= title.bottom)
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText("Activity", useUnmergedTree = true).fetchSemanticsNode()
-            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        assertFalse("the title is not cut", layouts.first().hasVisualOverflow)
+        assertTrue("the action is under the title: ${title()} $action", action.top >= title().bottom)
+        titleWhole()
     }
 
     /** Seen in UX-14's shots: at the largest text a banner's words were one per line beside Fix and ×. */

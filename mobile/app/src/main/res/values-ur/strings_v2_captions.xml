@@ -2,7 +2,7 @@
 <!-- The v2 Captions settings page and the caption notices. values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
     <string name="v2_cap_on">ریکارڈنگ کے دوران لائیو کیپشنز</string>
-    <string name="v2_cap_on_help">کال کے اوپر ایک تیرتی کھڑکی؛ دوسری ایپس کے اوپر دکھانے کی اجازت چاہیے</string>
+    <string name="v2_cap_on_help">کیپشنز کال کے اوپر تیرتے ہیں؛ دوسری ایپس کے اوپر دکھانے کی اجازت چاہیے</string>
     <string name="v2_cap_size">متن کا سائز</string>
     <string name="v2_cap_small">چھوٹا</string>
     <string name="v2_cap_medium">درمیانہ</string>

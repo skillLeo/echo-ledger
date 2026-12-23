@@ -9,7 +9,10 @@ import com.echoledger.mobile.data.PlanNextDto
 import com.echoledger.mobile.data.PlanOfferDto
 import com.echoledger.mobile.data.UpgradeRequestDto
 
-/** A workspace on Business with Pro and Free below it (contract 2.0.0-ap), and the server's previews of moving down. */
+/**
+ * A workspace on Business, the top plan, with Pro and Free below it (contract 2.0.0-ap), one on Pro between Business and
+ * Free, and the server's previews of moving down.
+ */
 object PlanDownFixtures {
     const val STARTS = "2027-02-01T12:00:00+05:00"
 
@@ -20,7 +23,6 @@ object PlanDownFixtures {
     val freeUrdu = free.copy(description = "ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔")
 
     fun free(urdu: Boolean) = if (urdu) freeUrdu else free
-    val ultra = PlanOfferDto("ultra", "Ultra", pricePkr = 24999, priceText = "Rs 24,999 a month", change = "higher")
 
     /** The feature names in the person's app language, as the entitlements send them. */
     private fun names(urdu: Boolean) = if (urdu) {
@@ -41,10 +43,25 @@ object PlanDownFixtures {
         offers = listOf(
             free(urdu),
             pro,
-            PlanOfferDto("business", "Business", pricePkr = 12499, priceText = "Rs 12,499 a month", change = "current"),
-            ultra
+            PlanOfferDto("business", "Business", pricePkr = 12499, priceText = "Rs 12,499 a month", change = "current")
         )
     )
+
+    /** A workspace on Pro: Business above it, Free below; the team, Live Translate and AI notes come with Business. */
+    fun onPro(role: String = "owner", next: PlanNextDto? = null) = business(role, next).let { b ->
+        b.copy(
+            name = "Pro",
+            key = "pro",
+            features = b.features.mapValues { (key, f) ->
+                if (key in setOf("team", "live_translate", "ai_notes")) f.copy(enabled = false, lowestPlan = "business") else f
+            },
+            offers = listOf(
+                free,
+                pro.copy(change = "current"),
+                PlanOfferDto("business", "Business", pricePkr = 12499, priceText = "Rs 12,499 a month", change = "higher")
+            )
+        )
+    }
 
     private fun read(json: String): PlanChangeDto = ApiJson.decodeFromString(PlanChangeResponse.serializer(), json).data
 

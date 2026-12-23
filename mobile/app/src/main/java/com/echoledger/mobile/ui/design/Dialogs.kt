@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -87,6 +88,7 @@ fun DropdownMenu(
     modifier: Modifier = Modifier,
     shape: Shape = MenuDefaults.shape,
     containerColor: Color = MenuDefaults.containerColor,
+    shadowElevation: Dp = MenuDefaults.ShadowElevation,
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) = androidx.compose.material3.DropdownMenu(
@@ -95,6 +97,7 @@ fun DropdownMenu(
     modifier = modifier,
     shape = shape,
     containerColor = containerColor,
+    shadowElevation = shadowElevation,
     border = border
 ) {
     RefuseObscuredTouches()

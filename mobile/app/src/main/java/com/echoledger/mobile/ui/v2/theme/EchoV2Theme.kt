@@ -23,9 +23,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.core.os.ConfigurationCompat
@@ -282,6 +286,23 @@ class EchoV2Type(private val family: FontFamily, val latin: FontFamily, private 
         else -> null
     }
 
+    /**
+     * [text] with each run of Latin letters in the Latin face where the screen is Urdu ("EchoLedger", "Pro", a name,
+     * "GB"): the Nastaliq font's own Latin letters are serif and look broken beside the app's. Elsewhere, as it is.
+     */
+    fun latinRuns(text: String): AnnotatedString {
+        if (!urdu || !LATIN_RUN.containsMatchIn(text)) return AnnotatedString(text)
+        return buildAnnotatedString {
+            var at = 0
+            LATIN_RUN.findAll(text).forEach { m ->
+                append(text.substring(at, m.range.first))
+                withStyle(SpanStyle(fontFamily = latin)) { append(m.value) }
+                at = m.range.last + 1
+            }
+            append(text.substring(at))
+        }
+    }
+
     /** Transcript text in Urdu (urdu.body). */
     val urduBody = EchoTokens.Type.urduBody.copy(fontFamily = UrduNastaliq)
 
@@ -510,6 +531,9 @@ internal enum class Script { Latin, Urdu, Arabic }
 
 /** Letters only Urdu uses (ٹ ڈ ڑ ں ے ہ ھ گ چ پ ژ ک ی): with any of them the words are Urdu, else Arabic. */
 private const val URDU_LETTERS = "\u0679\u0688\u0691\u06BA\u06D2\u06C1\u06BE\u06AF\u0686\u067E\u0698\u06A9\u06CC"
+
+/** A run of Latin words: letters, then letters, digits and the marks inside names and addresses, spaces between words. */
+private val LATIN_RUN = Regex("""[A-Za-z][A-Za-z0-9@._'’&+\-]*(?: [A-Za-z][A-Za-z0-9@._'’&+\-]*)*""")
 
 internal fun scriptOf(text: String): Script {
     if (text.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.ARABIC }) return Script.Latin
