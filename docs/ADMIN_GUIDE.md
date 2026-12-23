@@ -569,6 +569,12 @@ grant can still report up to that time on two channels, so one account can use u
 **Spend limits (since 2.3).** Each one is a setting you can change at any time; a change applies to the next thing that
 starts, never to one already running.
 
+- **Monthly limit (minutes and US$)** (Settings → Storage → Monthly limit): besides what the usage ledger has counted, it
+  counts the recordings whose final transcript is still being made, on every workspace, at their estimated length and
+  price. A recording that would pass the limit with those sent before it fails with "budget exceeded" (Retry once there
+  is room), and live captions and dictation get only what is left after them, so many uploads at once near the limit
+  cannot together pass it. The usage figures show only what was counted.
+
 - **AI stops at (% of the US$ limit)** (Settings → Storage → Monthly limit, 90 by default, 1 to 100): when this month's
   cost reaches this share of the **Monthly limit (US$)**, new AI work pauses for everyone: views, screen descriptions,
   project AI (notes, briefs, memory, Ask, suggested fixes, reading PDFs), automatic titles (a recording keeps its first words as its title),
