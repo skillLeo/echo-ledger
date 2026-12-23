@@ -240,7 +240,10 @@ fn start_at_login_is_off_until_the_person_turns_it_on() {
     assert!(!Settings::default().autostart);
     let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).unwrap();
     assert!(source.contains("tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![\"--autostart\"]))"));
-    assert!(source.contains("any(|a| a == \"--autostart\")"), "started at login it stays in the menu bar");
+    assert!(source.contains("package::started_at_login(&std::env::args()"), "started at login it stays in the menu bar");
+    // The login item's argument (a Microsoft Store package's StartupTask passes none: its activation says so).
+    let package = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/package.rs")).unwrap();
+    assert!(package.contains("any(|a| a == \"--autostart\")"));
 }
 
 // ---- a Windows without per-app capture -----------------------------------------------------------------------------
