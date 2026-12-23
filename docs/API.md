@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-bq (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-br (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-br (proposed 2026-12-23, accepted when merged; built on 2.0.0-bq): the free trial for app sign-ups. While the anti-bot check is on, the apps' email-code sign-ups start without the trial (as before); `GET /api/me/entitlements` gains `plan.trial_offer`: `{"url": "https://<server>/app/trial", "days": 7, "plan": "pro"}` while the person may still start it there, else `null`. The apps show a button that opens `url` in the browser; the person signs in to the console if needed, passes the check and presses Start my free trial. See "Free trial and student offer".
 2.0.0-bq (proposed 2026-12-23, accepted when merged; built on 2.0.0-bp): connector tokens are for `/mcp` only (RFC 8707). `GET /oauth/authorize` and `POST /oauth/token` (both grants) take an optional `resource`: the MCP address (`https://<server>/mcp`) or the site, compared without case in scheme and host and without a slash at the end; any other value answers `400` `invalid_target`, before the person is asked and without using the code or refresh token. Leaving it out still gives a token for `/mcp`. Access tokens name `https://<server>/mcp` in `aud` after the app's id, and `/mcp` answers `401` to a token without it, so a token from before this change is refreshed once. Device apps: nothing changes.
 2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30; a link past its time answers `403`, and the apps ask for a fresh one then (the phone since its fresh-link fix, again after 30 seconds; the desktop once each time a recording is opened); the connector's `get_recording` picture links too. No new fields or codes.
 2.0.0-bo (proposed 2026-12-23, accepted when merged; built on 2.0.0-bn): an app's upload is looked at as the website's is. `POST /api/recordings/{id}/chunks` answers `422 not_audio` when chunk 0 is not a sound or video file the server can read; the upload is discarded (`failed`, `received_chunks` `[]`). `complete` answers the same when the file put together is not one. The apps show the message and Retry, as for any other refused upload.
@@ -669,7 +670,10 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. While the
   server's anti-bot check (Turnstile) is on, only sign-ups that passed it (a code sent with a passing `turnstile`
   answer) or came through Google get it; the apps send no answer, so their email-code sign-ups start on the
-  server's sign-up plan with `plan.trial` `null`. At most 3 trials start a day from one network (Admin → Sign-up;
+  server's sign-up plan with `plan.trial` `null`. Since 2.0.0-br such an account starts it on the console's trial page
+  (`/app/trial`, which runs the check): `plan.trial_offer` gives `url`, `days` and `plan` while the account was made
+  in the last 7 days (the trial's length), its own workspace never had a trial and pays for nothing, and its address
+  and Google account never had one; else `null`. At most 3 trials start a day from one network (Admin → Sign-up;
   an IPv4 address, or an IPv6 address's /64); later sign-ups from it that day start without one. Clients need no change. The
   workspace keeps its own plan; the trial's plan applies over a plan that costs nothing until `ends_at`, and then
   stops at once. The hourly run closes it and posts `plan_trial`. A plan bought during the trial wins over it. A
@@ -678,7 +682,7 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   {"plan": {"key": "pro", "name": "Pro", "badge": "PRO", "color": "#3e63dd", "expires_at": null,
             "trial_minutes_left": 0,
             "trial": {"ends_at": "2026-12-25T10:00:00+00:00", "days_left": 7, "after": "free"},
-            "next": null},
+            "next": null, "trial_offer": null},
    "…": "…",
    "student_offer": {"status": "none", "active": false, "percent": 30, "plan": "pro", "email": null, "until": null},
    "plans": ["…"]}
