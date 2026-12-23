@@ -1011,6 +1011,27 @@ impl UploadQueue {
         }
         n
     }
+
+    /// Replaces the stored copy of an item (by id) with `item`, keeping the owner stamped on the stored one: a sign-in as
+    /// someone else may have stamped it while this copy was on its way, and that stamp never goes. An item discarded
+    /// meanwhile is not brought back. True when it was stored.
+    pub fn replace(&mut self, item: &PendingUpload) -> bool {
+        let id = item.id();
+        let Some(slot) = self.items.iter_mut().find(|i| i.id() == id) else { return false };
+        let owner = slot.owner.clone().or_else(|| item.owner.clone());
+        *slot = PendingUpload { owner, ..item.clone() };
+        true
+    }
+
+    /// The current copy of item `id` to upload as `current`, the account of sign-in `asked` the round was read in, while
+    /// sign-in `now` is here: none when it is gone or may not upload as that account; once someone signed in or out
+    /// since, nothing more of the round goes ([`crate::owner::SignedInSince`]).
+    pub fn to_upload(&self, id: &str, asked: u64, now: u64, current: Option<&crate::owner::Owner>) -> Result<Option<PendingUpload>, crate::owner::SignedInSince> {
+        if asked != now {
+            return Err(crate::owner::SignedInSince);
+        }
+        Ok(self.items.iter().find(|i| i.id() == id).filter(|i| crate::owner::may_upload(i.owner.as_ref(), current)).cloned())
+    }
 }
 
 /// Streaming usage reports waiting for `POST /api/usage` (`usage.json`).

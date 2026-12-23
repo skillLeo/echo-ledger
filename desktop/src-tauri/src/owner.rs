@@ -445,8 +445,8 @@ pub fn hand_over(data_dir: &Path, outgoing: Option<&Owner>, incoming: &Owner, re
 /// `current`'s own work set aside comes back to be sent: its account's, and once its server said it has no accounts
 /// (`read`, `current` its server alone) what waits for an account of it not known as well, the queued items stamped with
 /// that server too. The live queues are written before `held.json` lets go of it and take each report, deletion and end
-/// once, so this is safe to repeat (after a hand-over a crash cut short) and a step that fails loses nothing. The caller
-/// holds the queue lock.
+/// once, so this is safe to repeat (the upload worker does at the start of every round, after a hand-over a crash cut
+/// short) and a step that fails loses nothing. The caller holds the queue lock.
 pub fn bring_back(data_dir: &Path, current: &Owner, read: bool) -> AppResult<()> {
     let mut held = Held::load(data_dir);
     let (mine, others): (Vec<HeldWork>, Vec<HeldWork>) = std::mem::take(&mut held.accounts).into_iter().partition(|w| Held::comes_back(w, current, read));
@@ -1040,11 +1040,15 @@ mod tests {
         let read = at(handed, "state.owner_checked.store(true, Ordering::SeqCst);");
         assert!(read > handed && learn[..second].matches("return Ok(").count() == 1, "{learn}");
         assert_eq!(learn.matches("owner_checked.store(").count(), 1, "{learn}");
-        // The upload worker asks with the client and its sign-in's number read together, and ends its round on a
-        // stale answer.
+        // The upload worker asks with the client and its sign-in's number read together (with the queues, under the
+        // lock: `read_round`), and ends its round on a stale answer.
         let actions = include_str!("actions.rs");
-        let cycle = &actions[actions.find("let Ok((api, sign_in)) = state.api_signed_in() else { return };").expect("read together")..];
-        assert!(cycle.contains("let Ok(learned) = crate::owner::learn(&state, &api, sign_in.number).await else { return };"));
+        let round = &actions[actions.find("fn read_round(").unwrap()..];
+        let round = &round[..round.find("\n}\n").unwrap()];
+        assert!(round.find("let _guard = state.queue_lock.lock()") < round.find("let signed = state.api_signed_in_locked();"), "{round}");
+        let cycle = &actions[actions.find("async fn run_upload_cycle(").unwrap()..];
+        let cycle = &cycle[cycle.find("let Ok((api, sign_in)) = signed else { return };").expect("read together")..];
+        assert!(cycle.contains("if crate::owner::learn(&state, &api, sign_in.number).await.is_err() {\n            return;\n        }"), "{cycle}");
     }
 
     #[test]
@@ -1538,6 +1542,13 @@ mod tests {
             assert_eq!(set_aside_for(dir, &b, false), Default::default());
             assert_eq!(set_aside_for(dir, &a, false).0, ["u-a"], "Ayesha's waits for her");
         }
+        // In the app: at the start of every round, for the account read with the token, under the queue lock.
+        let actions = include_str!("actions.rs");
+        let round = &actions[actions.find("fn read_round(").unwrap()..];
+        let round = &round[..round.find("\n}\n").unwrap()];
+        let at = |needle: &str| round.find(needle).unwrap_or_else(|| panic!("{needle}: {round}"));
+        assert!(at("let _guard = state.queue_lock.lock()") < at("crate::owner::bring_back(data_dir, owner, checked)"));
+        assert!(at("crate::owner::bring_back(data_dir, owner, checked)") < at("let uploads = UploadQueue::load("));
     }
 
     #[test]

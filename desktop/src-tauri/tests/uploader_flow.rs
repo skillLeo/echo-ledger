@@ -2269,6 +2269,55 @@ async fn a_recording_of_a_sign_in_whose_account_was_never_read_is_not_sent_after
     assert_eq!(upload(&api(&server), &queue.items[0]).await.unwrap(), SESSION_ID);
 }
 
+#[test]
+fn a_stored_copy_keeps_the_owner_a_sign_in_stamped_while_it_was_on_its_way() {
+    use desktop_lib::owner::Owner;
+    let ayesha = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+    let unknown = Owner::new("https://ledger.example.test", None);
+    let item = |name: &str, owner: Option<&Owner>| PendingUpload { dir: PathBuf::from(format!("/tmp/recordings/{name}")), owner: owner.cloned(), ..PendingUpload::default() };
+    // The upload worker took its copy before Sara signed in; the hand-over stamped the stored one as Ayesha's meanwhile.
+    let mut queue = UploadQueue { items: vec![item("r1", Some(&ayesha)), item("r2", Some(&unknown))] };
+    let mut copy = item("r1", None);
+    copy.state = states::UPLOADING.into();
+    copy.progress = Some(40);
+    assert!(queue.replace(&copy));
+    assert_eq!(queue.items[0].owner.as_ref(), Some(&ayesha), "the stamp stays");
+    assert_eq!((queue.items[0].state.as_str(), queue.items[0].progress), (states::UPLOADING, Some(40)), "the rest is the copy's");
+    assert!(queue.sendable(Some(&Owner::new("https://ledger.example.test", Some("sara@example.test")))).is_empty(), "so it never goes as Sara's");
+    // An account not known stays so as well; a copy's own owner is kept where the stored one has none.
+    assert!(queue.replace(&item("r2", None)));
+    assert_eq!(queue.items[1].owner.as_ref(), Some(&unknown));
+    let mut plain = UploadQueue { items: vec![item("r3", None)] };
+    assert!(plain.replace(&item("r3", Some(&ayesha))));
+    assert_eq!(plain.items[0].owner.as_ref(), Some(&ayesha));
+    // One discarded meanwhile is not brought back.
+    assert!(!queue.replace(&item("gone", None)));
+    assert_eq!(queue.items.len(), 2);
+}
+
+#[test]
+fn an_upload_round_sends_nothing_more_once_someone_signed_in_or_out() {
+    use desktop_lib::owner::{Owner, SignedInSince};
+    let ayesha = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+    let sara = Owner::new("https://ledger.example.test", Some("sara@example.test"));
+    let unknown = Owner::new("https://ledger.example.test", None);
+    let item = |name: &str, owner: Option<&Owner>| PendingUpload { dir: PathBuf::from(format!("/tmp/recordings/{name}")), owner: owner.cloned(), ..PendingUpload::default() };
+    let queue = UploadQueue { items: vec![item("mine", None), item("hers", Some(&ayesha)), item("unknown", Some(&unknown))] };
+    let to_upload = |id: &str, asked: u64, now: u64, current: &Owner| queue.to_upload(id, asked, now, Some(current)).map(|i| i.map(|i| i.id()));
+    // A round read in sign-in 4 as Ayesha, still the one here: her own and the account's here.
+    assert_eq!(to_upload("mine", 4, 4, &ayesha), Ok(Some("mine".to_string())));
+    assert_eq!(to_upload("hers", 4, 4, &ayesha), Ok(Some("hers".to_string())));
+    // Stamped as someone else's since, of an account never read, or gone: skipped.
+    assert_eq!(to_upload("hers", 4, 4, &sara), Ok(None));
+    assert_eq!(to_upload("unknown", 4, 4, &sara), Ok(None));
+    assert_eq!(to_upload("unknown", 4, 4, &unknown), Ok(None));
+    assert_eq!(to_upload("gone", 4, 4, &ayesha), Ok(None));
+    // Someone signed in or out since (sign-in 5 here): the round ends, whatever the item.
+    for id in ["mine", "hers", "unknown", "gone"] {
+        assert_eq!(to_upload(id, 4, 5, &ayesha), Err(SignedInSince), "{id}");
+    }
+}
+
 // ---- The server holds the work (v1.6, P2.7) --------------------------------------------------------------------
 
 /// `503 maintenance` with `Retry-After`, as docs/API.md "Updates, announcements and maintenance" sends it.

@@ -478,6 +478,12 @@ impl AppState {
     /// or sign-out changes them under it): what a token asked with this client is granted to.
     pub fn api_signed_in(&self) -> AppResult<(ApiClient, owner::SignIn)> {
         let _guard = self.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        self.api_signed_in_locked()
+    }
+
+    /// [`Self::api_signed_in`] for a caller that holds the queue lock already: the upload worker reads the queues in the
+    /// same step, so what it sends, whose it is and the token it goes with all belong to one sign-in.
+    pub fn api_signed_in_locked(&self) -> AppResult<(ApiClient, owner::SignIn)> {
         Ok((self.api()?, self.signed_in_locked()))
     }
 
