@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Pages\Upgrade\ChoosePlan;
+use App\Filament\Support\AssistantPlanRows;
+use App\Filament\Support\SettingsContext;
+use App\Models\AssistSession;
+use App\Models\AssistUsage;
+use App\Models\Plan;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\InterfaceFlags;
+use Filament\Facades\Filament;
+use Livewire\Livewire;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+/*
+ * Change plan's Call Assistant rows (the apps' Change plan sheet, behind ca_tiers): Get ready and Go deeper as the plan
+ * in use counts them this month, the chosen plan's count under each; Screen help, Best model and Project folder for the
+ * plan being looked at, under its name.
+ */
+
+beforeEach(function () {
+    $this->person = Fx::user();
+    $this->flags = app(InterfaceFlags::class);
+    $this->flags->set(InterfaceFlags::CA_TIERS, false, 0, [], [$this->person->id]);
+    $this->flags->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+    $this->flags->set('ca_project_folder', true, 0, [], []);
+});
+
+function changePlanOn(User $user, string $plan): void
+{
+    Workspace::query()->whereKey($user->current_workspace_id)->update(['plan_id' => Plan::query()->where('key', $plan)->value('id'),
+        'plan_expires_at' => $plan === Plan::FREE ? null : now()->addDays(30)]);
+    Filament::setCurrentPanel('app');
+    SettingsContext::forget();
+    test()->actingAs($user->fresh(), 'web');
+}
+
+/** @return array<string, array<string, string>> each group's title => its rows' "title" => "value · sub" */
+function changePlanRows(User $user, ?string $chosen): array
+{
+    $plan = $chosen !== null ? Plan::query()->where('key', $chosen)->firstOrFail() : null;
+    $out = [];
+    foreach (AssistantPlanRows::for(new SettingsContext($user->fresh()), $plan) as $group) {
+        foreach ($group['rows'] as $row) {
+            $out[$group['title']][$row['title']] = $row['value'].($row['sub'] !== null ? ' · '.$row['sub'] : '');
+        }
+    }
+
+    return $out;
+}
+
+it('counts the plan in use and names the chosen plan\'s own, looking down from Business', function () {
+    changePlanOn($this->person, 'business');
+    $session = AssistSession::query()->create(['workspace_id' => $this->person->current_workspace_id, 'user_id' => $this->person->id,
+        'mode' => 'fast', 'practice' => false, 'platform' => 'desktop', 'status' => 'ended', 'started_at' => now()->subHour(), 'ended_at' => now()->subMinutes(50), 'seconds_used' => 600]);
+    foreach ([2.5, 1.0] as $n => $units) {
+        AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $this->person->id,
+            'suggestion_id' => 'deeper-'.$n, 'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'balanced', 'kind' => 'deeper',
+            'outcome' => 'done', 'cost_usd' => 0.01, 'occurred_at' => now()->subMinutes(55), 'deeper_units' => $units]);
+    }
+
+    expect(changePlanRows($this->person, 'pro'))->toBe([
+        'Call Assistant on your plan' => ['Get ready' => '0 of 100 used · On Pro: 30 a month', 'Go deeper' => '3.5 of 100 used · On Pro: 30 a month'],
+        'Call Assistant on Pro' => ['Screen help' => 'Included', 'Best model' => 'Not included', 'Project folder' => 'Not included'],
+    ])->and(changePlanRows($this->person, 'free')['Call Assistant on your plan']['Go deeper'])->toBe('3.5 of 100 used · On Free: not included');
+
+    // The page: the nearest plan below chosen, each row where the apps have it.
+    Livewire::test(ChoosePlan::class)->assertSet('plan', 'pro')
+        ->assertSeeInOrder(['What changes', 'data-plan-assistant="yours"', 'data-row="assistant-get_ready"', 'On Pro: 30 a month', 'data-row="assistant-go_deeper"', '3.5 of 100 used',
+            'data-plan-assistant="chosen"', 'Call Assistant on Pro', 'data-row="assistant-best"', 'Not included'], false);
+});
+
+it('says what a higher plan adds, and that Free has no Go deeper', function () {
+    changePlanOn($this->person, 'pro');
+    expect(changePlanRows($this->person, 'business'))->toBe([
+        'Call Assistant on your plan' => ['Get ready' => '0 of 30 used · On Business: 100 a month', 'Go deeper' => '0 of 30 used · On Business: 100 a month'],
+        'Call Assistant on Business' => ['Screen help' => 'Included', 'Best model' => 'Included', 'Project folder' => 'Included'],
+    ]);
+
+    changePlanOn($this->person, Plan::FREE);
+    expect(changePlanRows($this->person, 'pro')['Call Assistant on your plan'])->toBe(['Get ready' => '0 of 3 used · On Pro: 30 a month', 'Go deeper' => 'Not in your plan · On Pro: 30 a month'])
+        // With no plan chosen, the plan in use's own, under one heading.
+        ->and(changePlanRows($this->person, null))->toBe(['Call Assistant on your plan' => ['Get ready' => '0 of 3 used', 'Go deeper' => 'Not in your plan',
+            'Screen help' => 'Included', 'Best model' => 'Not included', 'Project folder' => 'Not included']]);
+});
+
+it('shows none while ca_tiers is off for the person, and Screen help and Project folder only while their flags are on for everyone', function () {
+    changePlanOn($this->person, 'pro');
+    $this->flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [], [], 'off');
+    $this->flags->set('ca_project_folder', false, 0, [(int) $this->person->current_workspace_id], [$this->person->id]);
+    expect(changePlanRows($this->person, 'business')['Call Assistant on Business'])->toBe(['Best model' => 'Included']);
+
+    $this->flags->set(InterfaceFlags::CA_TIERS, false, 0, [], [Fx::user()->id]);
+    expect(changePlanRows($this->person, 'business'))->toBe([]);
+    Livewire::test(ChoosePlan::class)->assertSet('plan', 'business')->assertDontSee('data-plan-assistant', false)->assertDontSee('Call Assistant on your plan');
+});
+
+it('says so in Urdu', function () {
+    changePlanOn($this->person, 'business');
+    app()->setLocale('ur');
+
+    // The plan's name and the numbers keep their own direction inside the line (isolates), as everywhere in Urdu.
+    $rows = changePlanRows($this->person, 'pro');
+    expect(array_keys($rows)[1])->toBe("\u{2068}Pro\u{2069} پلان میں کال اسسٹنٹ");
+    $plain = fn (string $s): string => (string) preg_replace('/[\x{2066}-\x{2069}]/u', '', $s);
+    $rows = array_combine(array_map($plain, array_keys($rows)), array_map(fn (array $group): array => array_map($plain, $group), $rows));
+
+    expect($rows)->toBe([
+        'آپ کے پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '100 میں سے 0 استعمال ہو چکے · Pro پر: مہینے میں 30', 'گہرائی میں' => '100 میں سے 0 استعمال ہو چکے · Pro پر: مہینے میں 30'],
+        'Pro پلان میں کال اسسٹنٹ' => ['اسکرین مدد' => 'شامل', 'بہترین ماڈل' => 'شامل نہیں', 'پروجیکٹ فولڈر' => 'شامل نہیں'],
+    ]);
+});

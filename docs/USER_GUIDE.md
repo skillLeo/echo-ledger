@@ -1084,7 +1084,9 @@ this workspace's plan."
    billing** in the web console. It lists **Higher plans**, then **Lower plans**.
 2. Choose a plan. **What changes** shows what is different before anything is sent: **Starts**, **Storage**,
    **Transcription minutes**, **Devices**, **Team members**, **Keep recordings for**, and what the new plan does not
-   have.
+   have. Below the plans, **Call Assistant on your plan** shows how many **Get ready** and **Go deeper** you used this
+   month ("3 of 30 used"), with the chosen plan's number under each, and **Call Assistant on Pro** (the chosen plan)
+   says whether it includes **Screen help**, the **Best model** and the **Project folder**.
 3. If the new plan keeps recordings for fewer days, tick **I understand that older recordings will move to Trash.**
    The button stays off until you do.
 4. A higher plan: **Request Pro** (the plan's name), then pay as in section 15a. It starts once approved.
