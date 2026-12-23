@@ -353,6 +353,13 @@ The console in the browser has the computer app's frame.
   while the pointer or a finger is on it. **Esc** closes the newest. A line about something still true (failed
   uploads, calls waiting, a used-up plan) has no timer and stays closed until it changes or your next visit. In the
   bell, a click opens a notification and marks it read; **×** or a swipe removes it.
+- **Get started** shows above the Library on your first day, as it does in the apps (only for someone with no
+  recording and no signed-in device yet). It asks once **What will you use EchoLedger for?**: **Calls**, **Meetings**
+  or **Interviews** (or **Not now**). Then it lists the steps: **Practice an interview** (if you chose Interviews; it
+  opens **Get the apps**, as practice runs in the computer and phone apps), **Sign in your first device**, **Make a
+  test recording** (**Upload** a file) and **Explore a sample recording**, a short made-up call that shows the summary,
+  action items and transcript you get after each call (it isn't in your library). Each step ticks itself when it is
+  done, and the card goes once every step is. **×** hides it for good.
 - **On a phone** the console has five tabs at the bottom: **Home**, **Library**, **Record**, **Activity** and **More**
   (the whole sidebar). **Record → Record a voice note** opens the phone's own recorder; the note is uploaded when you
   stop.
