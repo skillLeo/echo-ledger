@@ -240,13 +240,24 @@ pub fn tab_answer(output: &str) -> bool {
     output.trim() == "yes"
 }
 
+/// Whether the text before an address's `://` is a scheme (pure): a letter, then letters, digits, `+`, `-` or `.`.
+fn is_scheme(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
 /// Whether a browser's address-bar text is on a test or exam site (pure; Windows, PARITY 42): its host is one of
 /// [`ASSESSMENT_SITES`] or under one, and a site with a path ("leetcode.com/assessment") has it as the first part of
 /// the address's path, as the Mac's tab script asks. With or without its scheme (Chrome and Edge leave out
-/// `https://`); search words typed in the bar (a space before any `/`) are no address.
+/// `https://`), and a scheme only where it really starts the address (a `://` later in it, as in `?next=https://…`, is
+/// part of the path); search words typed in the bar (a space before any `/`) are no address.
 pub fn address_on_test_site(address: &str) -> bool {
     let lower = address.trim().to_lowercase();
-    let rest = lower.split_once("://").map_or(lower.as_str(), |(_, rest)| rest);
+    let lower = lower.strip_prefix("view-source:").unwrap_or(&lower);
+    let rest = match lower.split_once("://") {
+        Some((scheme, rest)) if is_scheme(scheme) => rest,
+        _ => lower,
+    };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
     if authority.is_empty() || authority.contains(char::is_whitespace) {

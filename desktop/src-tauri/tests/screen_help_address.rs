@@ -16,6 +16,9 @@ fn a_test_site_is_known_by_its_host_with_or_without_the_scheme() {
         "https://leetcode.com/assessment/42",
         "examity.com.",
         "https://proctoru.com?id=1",
+        "hackerrank.com/tests?next=https://example.org",
+        "www.hackerrank.com/tests/abc#https://example.org",
+        "view-source:https://www.hackerrank.com/tests/abc",
     ] {
         assert!(address_on_test_site(address), "{address}");
     }
@@ -40,6 +43,9 @@ fn other_addresses_and_search_words_are_no_test_site() {
         "how to pass codility.com tests",
         "https://www.google.com/search?q=hackerrank.com",
         "file:///C:/notes/hackerrank.com.txt",
+        "example.org/?u=https://hackerrank.com",
+        "example.org/go/https://hackerrank.com/tests",
+        "not a scheme://hackerrank.com",
     ] {
         assert!(!address_on_test_site(address), "{address}");
     }
