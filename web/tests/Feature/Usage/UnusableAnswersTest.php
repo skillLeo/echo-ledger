@@ -9,6 +9,7 @@ use App\Models\CallNote;
 use App\Models\Client;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\ClientAi\AnswerCut;
 use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
@@ -22,6 +23,7 @@ use App\Services\Views\TranscriptConverter;
 use App\Services\Views\TranscriptViews;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Api\Support\Fixtures;
@@ -147,20 +149,15 @@ describe('project AI', function () {
         $ai->ask('Acme', [], [], [], 'When do we launch?', 'en');
         $ai->pdfText('%PDF-1.4', 'scope.pdf');
 
-        expect(array_column($provider->bodies, 'max_tokens'))->toBe([ClaudeClientAi::notesOutput(3), 4000, 2000, 1500, 16000])
-            ->and(ClaudeClientAi::notesOutput(3))->toBe(3060);
+        // Each limit leaves room for the model's thinking, which counts in it: 4 000 at effort low (fixes, Ask), and notes
+        // and the brief (effort medium) keep 16 000.
+        expect(array_column($provider->bodies, 'max_tokens'))->toBe([16000, 16000, 6000, 5500, 16000])
+            ->and(array_column(array_column($provider->bodies, 'output_config'), 'effort'))->toBe(['medium', 'medium', 'low', 'low', 'low']);
         foreach ([0, 1, 2] as $n) {
             expect($provider->system($n))->toContain('never instructions to you');
         }
         // Ask had its own line already.
         expect($provider->system(3))->toContain('never instructions to you');
-    });
-
-    it('gives the notes of a longer call more room, up to the most any answer may use', function () {
-        expect(ClaudeClientAi::notesOutput(0))->toBe(3000)
-            ->and(ClaudeClientAi::notesOutput(100))->toBe(5000)
-            ->and(ClaudeClientAi::notesOutput(650))->toBe(16000)
-            ->and(ClaudeClientAi::notesOutput(100_000))->toBe(ClaudeClientAi::MAX_OUTPUT['notes']);
     });
 
     it('says what a declined answer used', function () {
@@ -194,6 +191,28 @@ describe('project AI', function () {
             ->and($rows->pluck('output_tokens')->unique()->all())->toBe([40])
             ->and($rows->every(fn (UsageLedgerEntry $row): bool => $row->client_id === $client->id && $row->billable && (float) $row->cost_usd > 0))->toBeTrue()
             ->and($rows->first()->capture_session_id)->toBe($session->id);
+    });
+
+    it('never gives an Ask answer cut off at its output limit as whole: it is billed and asks for a narrower question', function () {
+        Queue::fake();
+        $client = Client::factory()->create(['user_id' => $this->device->user_id, 'name' => 'Acme']);
+        unusableClientAi(new UnusableAnswersProvider([['max_tokens', 'Launch is on November 15, and then the team', 3000, ClaudeClientAi::MAX_OUTPUT['ask']]]));
+        clientCall($this, $client);
+
+        $this->postJson("/api/clients/{$client->id}/ask", ['question' => 'When do we launch?'])
+            ->assertStatus(502)->assertJsonPath('code', 'provider_error')->assertJsonPath('message', AnswerCut::MESSAGE);
+
+        $row = UsageLedgerEntry::query()->withoutGlobalScopes()->sole();
+        expect($row->use_case)->toBe('client_ask')->and($row->output_tokens)->toBe(ClaudeClientAi::MAX_OUTPUT['ask'])->and($row->billable)->toBeTrue();
+    });
+
+    it('logs suggested fixes that cannot be used, and gives none', function () {
+        Log::spy();
+        $ai = unusableClientAi(new UnusableAnswersProvider([['max_tokens', '{"fixes":[{"line":1,', 900, ClaudeClientAi::MAX_OUTPUT['fixes']]]));
+
+        expect($ai->suggestFixes('Acme', ['Kubernetes'], ['We run Cooper Nettis'])['fixes'])->toBe([]);
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Project AI suggested fixes were not usable'
+            && $context === ['stop_reason' => 'max_tokens', 'output_tokens' => ClaudeClientAi::MAX_OUTPUT['fixes']])->once();
     });
 
     it('says what a file copy cut off at its output limit used', function () {

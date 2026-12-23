@@ -587,8 +587,9 @@ starts, never to one already running.
   counted too.
 - An AI answer that came but cannot be used (the model declined, stopped at its output limit, or did not answer in the
   asked form) is paid for all the same, so Usage counts it against the same limits: views, screen descriptions and
-  project AI. Each project AI request asks for no more than its purpose needs: Ask 1,500 output tokens, a brief 4,000,
-  suggested fixes 2,000, notes 3,000 growing with the call up to 16,000, a PDF's text 16,000.
+  project AI. Each project AI request asks for no more than its purpose needs, with room for the model's thinking,
+  which counts in the same limit: Ask 5,500 output tokens, suggested fixes 6,000, notes, a brief and a PDF's text
+  16,000. An Ask answer cut at its limit is not shown: the person is asked for a narrower question.
 - Plan minutes count the transcripts still being made: when several recordings are uploaded at once near the limit,
   the ones that would pass it stop with "The monthly transcription limit was reached." (Retry once there is room)
   instead of all going through.

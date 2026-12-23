@@ -764,7 +764,7 @@ final class ClientWorkspace
         } catch (Throwable $e) {
             $this->billUnusable($e, $bill);
 
-            throw new ApiError(502, 'provider_error', 'The AI could not answer right now. Try again in a minute.');
+            throw new ApiError(502, 'provider_error', $e instanceof AnswerCut ? AnswerCut::MESSAGE : 'The AI could not answer right now. Try again in a minute.');
         }
         $bill(['input_tokens' => $result['input_tokens'], 'output_tokens' => $result['output_tokens'], 'model' => $result['model']]);
         $citations = [];
