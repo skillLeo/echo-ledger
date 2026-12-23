@@ -110,6 +110,7 @@ import com.echoledger.mobile.core.SharedNotes
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.dictation.DictationHistory
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.OutlinedTextField
 import com.echoledger.mobile.ui.design.TextButton
 import java.time.LocalDate
@@ -309,7 +310,7 @@ fun SettingsScreen(vm: MainViewModel, onSetup: () -> Unit, home: Int = 0, openPa
     }
     if (confirmSignOut) {
         val waiting = pending.size
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out of this phone?") },
             text = if (waiting > 0) {
@@ -338,7 +339,7 @@ fun SettingsScreen(vm: MainViewModel, onSetup: () -> Unit, home: Int = 0, openPa
 
 /**
  * Who is signed in (since v1.7): initials, the account's name and email, the plan's tag and its minutes, all one target
- * that opens Plan & usage; Upgrade (filled on Free, outlined on Pro, none on Ultra or while a request is open) is its
+ * that opens Plan & usage; Upgrade (filled on Free, outlined on Pro, none on Business or while a request is open) is its
  * sibling, never inside it.
  */
 @Composable
@@ -837,7 +838,7 @@ private fun ValueLine(title: String, summary: String, value: String, onClick: ()
 /** A setting's few choices, each a row with its radio button; picking one closes it. */
 @Composable
 internal fun <T> ChoiceDialog(title: String, choices: List<Pair<T, String>>, current: T, onDismiss: () -> Unit, onPick: (T) -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -865,7 +866,7 @@ private fun LiveCaptionsCard(vm: MainViewModel, settings: AppSettings) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Live captions while recording")
-                Text("A floating window over the call; needs Display over other apps", color = Brand.Muted, fontSize = 12.sp)
+                Text("Captions float over the call; needs Display over other apps", color = Brand.Muted, fontSize = 12.sp)
             }
             Switch(
                 checked = settings.captionsEnabled,

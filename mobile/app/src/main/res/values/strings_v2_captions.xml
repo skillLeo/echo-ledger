@@ -2,7 +2,7 @@
 <!-- The v2 Captions settings page and the caption notices. values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
     <string name="v2_cap_on">Live captions while recording</string>
-    <string name="v2_cap_on_help">A floating window over the call; needs Display over other apps</string>
+    <string name="v2_cap_on_help">Captions float over the call; needs Display over other apps</string>
     <string name="v2_cap_size">Text size</string>
     <string name="v2_cap_small">Small</string>
     <string name="v2_cap_medium">Medium</string>

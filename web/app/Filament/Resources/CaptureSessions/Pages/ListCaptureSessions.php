@@ -13,6 +13,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\CaptureSessions\Widgets\FailedUploadsWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\PlanLimitWidget;
+use App\Filament\Resources\CaptureSessions\Widgets\TrialLineWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\WaitingDecisionsWidget;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LibraryFilterBar;
@@ -960,7 +961,8 @@ class ListCaptureSessions extends ListRecords
     {
         // Since v2.0 (ui_v2.library) Waiting and Failed uploads are saved views with their counts; Home lists what needs you.
         if (ConsoleV2::library()) {
-            return [PlanLimitWidget::class];
+            // The free trial's days left come first, as the apps' Library has them.
+            return [TrialLineWidget::class, PlanLimitWidget::class];
         }
 
         return [WaitingDecisionsWidget::class, FailedUploadsWidget::class, PlanLimitWidget::class];
@@ -1078,6 +1080,13 @@ class ListCaptureSessions extends ListRecords
      * @var array{0: string|null, 1: CaptureSession|null}|null
      */
     protected ?array $menuRecordingRead = null;
+
+    /**
+     * What Audio only lists, as read in this request for Transcribe all… (not kept between requests).
+     *
+     * @var EloquentCollection<int, CaptureSession>|null
+     */
+    protected ?EloquentCollection $audioOnlyRead = null;
 
     /**
      * UX-22: the person's own selection while a menu's action runs for other rows, given back when it ends or is
@@ -1257,6 +1266,33 @@ class ListCaptureSessions extends ListRecords
         }
 
         return $this->menuRecordingRead[1] ?? abort(404);
+    }
+
+    /**
+     * Audio only's menu › Transcribe all… (the sidebar's place, LibraryNav.tsx): the recordings Audio only lists, the
+     * newest 50 (Transcribe…'s most at a time), asked first with their count and minutes as Transcribe… asks.
+     */
+    public function transcribeAllAction(): Action
+    {
+        $records = function (): EloquentCollection {
+            /** @var Builder<CaptureSession> $mine */
+            $mine = CaptureSessionResource::getEloquentQuery();
+
+            return $this->audioOnlyRead ??= app(LibraryFacets::class)->apply($mine, (int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), [], null, null, 'not_transcribed')
+                ->orderByDesc('started_at')->orderByDesc('id')->limit(CaptureSessionsTable::MAX_TRANSCRIBE)->get();
+        };
+
+        return Action::make('transcribeAll')->label(__('Transcribe all…'))
+            ->visible(fn (): bool => ConsoleV2::library() && ! ConsoleAccess::readOnly())
+            ->modalHeading(fn (): string => $records()->count() === 1 ? __('Transcribe this recording?') : __('Transcribe :count recordings?', ['count' => $records()->count()]))
+            ->modalDescription(fn (): string => CaptureSessionsTable::transcribePlan($records())['words'])
+            ->modalSubmitActionLabel(__('Transcribe'))
+            ->modalSubmitAction(fn (Action $action): Action => $action->disabled(! CaptureSessionsTable::transcribePlan($records())['can']))
+            ->action(function () use ($records): void {
+                CaptureSessionsTable::transcribeNow($records());
+                $this->audioOnlyRead = null;
+                $this->flushCachedTableRecords();
+            });
     }
 
     /** Rename… from a row's menu (UX-22): the row's own Rename. */

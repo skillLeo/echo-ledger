@@ -12,6 +12,7 @@ import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.os.Binder
 import android.os.Build
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
@@ -36,9 +37,15 @@ import kotlin.concurrent.thread
  * checked for digital silence ([SilenceWatch]): a far side that stays silent is reported with its reason, never left
  * as a quiet one-sided recording. A SIM call: one recorder of the phone line ([openPhoneLine]).
  * docs/research/android-capture.md §2–§4.
+ *
+ * Only this app (and the helper's own user) may call it: every call is checked against [callers] before anything runs
+ * ([onTransact]), so an app that got hold of the binder records nothing.
  */
-class CaptureHelperService(base: Context) : ICaptureHelper.Stub() {
-    /** Shizuku v13 tries a (Context) constructor first; a no-arg one is kept for older Shizuku. */
+class CaptureHelperService internal constructor(base: Context, private val callers: HelperCallers) : ICaptureHelper.Stub() {
+    /** Shizuku v13 tries a (Context) constructor first: it runs the helper for this app, whose UID it then answers. */
+    constructor(base: Context) : this(base, HelperCallers.ofPackage(base))
+
+    /** A no-arg one is kept for older Shizuku. */
     constructor() : this(HelperContext.system())
 
     /** Always the shell's context: the one Shizuku passes names this app's package, which the audio server refuses for UID 2000. */
@@ -114,6 +121,15 @@ class CaptureHelperService(base: Context) : ICaptureHelper.Stub() {
         startCallMonitor()
     }
 
+    /**
+     * Every call (each method of the helper, and Shizuku's destroy) is refused unless it is the app's or the helper's own
+     * user's ([HelperCallers]): checked here, before the method runs and while the identity is still the caller's.
+     */
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code != INTERFACE_TRANSACTION) callers.check(Binder.getCallingUid())
+        return super.onTransact(code, data, reply, flags)
+    }
+
     /** Changes with every app build, so the app can tell an old helper still running from the one it ships. */
     override fun version(): Int = com.echoledger.mobile.BuildConfig.HELPER_BUILD
 
@@ -171,6 +187,8 @@ class CaptureHelperService(base: Context) : ICaptureHelper.Stub() {
      * uid 10462, needs MODIFY_AUDIO_ROUTING"), so the app's identity is cleared and the helper's shell uid is checked.
      */
     private inline fun <T> asHelper(block: () -> T): T {
+        // The caller once more, before its identity is cleared ([onTransact] checked every call already).
+        callers.check(Binder.getCallingUid())
         val identity = Binder.clearCallingIdentity()
         try {
             return block()

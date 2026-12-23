@@ -27,6 +27,8 @@ use App\Services\Assist\Http\LiveContext;
 use App\Services\Assist\Http\LiveState;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\Assist\RelayToken;
+use App\Services\Usage\AiPause;
+use App\Services\Usage\AskOnce;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -80,6 +82,11 @@ final class AssistSessionController extends Controller
         // the budget: a session still on holds its token's budget, and the answer should name it.
         $this->assertNoneActive($device);
         $this->plans->assertLeft($device->workspace_id, $device->user_id, $practice);
+        // Since launch (2.3): no new session while the month's AI spend is at its stop (AiPause); a call keeps its
+        // captions, as when the allowance is used up.
+        if (AiPause::on()) {
+            throw new ApiError(402, 'budget_exhausted', __($practice ? AiPause::PRACTICE : AiPause::LIVE_ASSIST), ['fallback' => $practice ? 'none' : 'captions_only', 'reason' => AiPause::REASON]);
+        }
         // Refused before anything is created: no transport this app knows (or the dedicated relay down), or no captions
         // where nothing else gives them (Practice, or a call without a recording; a running recording has its own).
         $known = array_values(array_intersect(AssistTransport::TRANSPORTS, (array) ($data['transports'] ?? [AssistTransport::TRANSPORT_RELAY])));
@@ -315,7 +322,11 @@ final class AssistSessionController extends Controller
     {
         $data = $request->validate(['question' => ['required', 'string', 'max:'.(int) config('assist.ask.question_chars', 500)]]);
 
-        return response()->json($ask->ask($this->find($request, $id), (string) $data['question']));
+        $session = $this->find($request, $id);
+        $device = $this->device($request);
+
+        return response()->json(AskOnce::answer(['call', $device->user_id, $device->workspace_id, $session->id], (string) $data['question'], AskOnce::key($request),
+            fn (): array => $ask->ask($session, (string) $data['question'])));
     }
 
     /** @return array<string, mixed> a session as the apps read it */

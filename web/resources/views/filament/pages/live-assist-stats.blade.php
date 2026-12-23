@@ -42,8 +42,8 @@
         @if ($stats['routes'] === [])
             <p style="margin:0;opacity:.7">{{ __('No Call Assistant in this period.') }}</p>
         @else
-            <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">{{ __('Route') }}</th>
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('Speed and cost by route') }}"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">{{ __('Route') }}</th>
                     <th scope="col" style="{{ $head }}">{{ __('First word, relay') }}</th><th scope="col" style="{{ $head }}">{{ __('On screen, apps') }}</th>
                     <th scope="col" style="{{ $head }}">{{ __('Measured, relay / apps') }}</th><th scope="col" style="{{ $head }}">{{ __('Calls') }}</th><th scope="col" style="{{ $head }}">{{ __('Cost') }}</th></tr></thead>
                 <tbody>
@@ -63,8 +63,8 @@
 
     @if ($stats['daily'] !== [])
         <x-filament::section :heading="__('First word by day')" :description="__('p50 / p90 in ms: from the relay per route, and on screen in the apps for every route together.')" collapsible data-assist-daily>
-            <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">{{ __('Day') }}</th>
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('First word by day') }}"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">{{ __('Day') }}</th>
                     @foreach ($dailyRoutes as $r)<th scope="col" style="{{ $head }}">{{ $routeName($r) }}</th>@endforeach
                     <th scope="col" style="{{ $head }}">{{ __('On screen, apps') }}</th></tr></thead>
                 <tbody>
@@ -86,8 +86,8 @@
             @endforeach
         </div>
         @if ($stats['route_plans'] !== [])
-            <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">{{ __('Route') }}</th>
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('Cost by route and plan') }}"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">{{ __('Route') }}</th>
                     @foreach ($planKeys as $plan)<th scope="col" style="{{ $head }}">{{ match ($plan) { 'unknown' => __('No plan recorded'), \App\Services\Assist\AssistStats::SUPER_ADMIN => __('Super admin'), default => $planNames[$plan] ?? $plan } }}</th>@endforeach</tr></thead>
                 <tbody>
                 @foreach ($stats['route_plans'] as $r => $byPlan)
@@ -102,7 +102,7 @@
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem">
         <x-filament::section :heading="__('Counted this period')" :description="__('A Go deeper or a Get ready on Best counts 2.5.')" data-assist-counts>
             <table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem"></th>
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem"></th>
                     <th scope="col" style="{{ $head }}">{{ __('All') }}</th><th scope="col" style="{{ $head }}">{{ __('On a free trial') }}</th></tr></thead>
                 <tbody>
                 @foreach (['go_deeper' => __('Go deeper'), 'screen_looks' => __('Screen looks'), 'get_ready' => __('Get ready')] as $key => $label)
@@ -146,8 +146,8 @@
         @if ($stats['plans'] === [])
             <p style="margin:0;opacity:.7">No Call Assistant in this period.</p>
         @else
-            <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">Plan</th><th scope="col" style="padding:.5rem .75rem">Tier</th>
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By plan"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Plan</th><th scope="col" style="padding:.5rem .75rem">Tier</th>
                     <th scope="col" style="{{ $head }}">Sessions</th><th scope="col" style="{{ $head }}">Hours</th><th scope="col" style="{{ $head }}">Calls</th>
                     <th scope="col" style="{{ $head }}">Cost</th><th scope="col" style="{{ $head }}">Per hour</th><th scope="col" style="{{ $head }}">Cache hits</th></tr></thead>
                 <tbody>
@@ -166,8 +166,8 @@
         @if ($stats['models'] === [])
             <p style="margin:0;opacity:.7">No model calls in this period.</p>
         @else
-            <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">Model</th>
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="By model"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Model</th>
                     <th scope="col" style="{{ $head }}">Calls</th><th scope="col" style="{{ $head }}">Input</th><th scope="col" style="{{ $head }}">Cached</th>
                     <th scope="col" style="{{ $head }}">Written</th><th scope="col" style="{{ $head }}">Output</th><th scope="col" style="{{ $head }}">Cache hits</th><th scope="col" style="{{ $head }}">Cost</th></tr></thead>
                 <tbody>
@@ -187,8 +187,8 @@
         @if ($stats['modes'] === [])
             <p style="margin:0;opacity:.7">No sessions in this period.</p>
         @else
-            <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">Mode</th><th scope="col" style="{{ $head }}">Sessions</th>
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Cost per hour by mode"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Mode</th><th scope="col" style="{{ $head }}">Sessions</th>
                     <th scope="col" style="{{ $head }}">Hours</th><th scope="col" style="{{ $head }}">Cost</th><th scope="col" style="{{ $head }}">Per hour</th></tr></thead>
                 <tbody>
                 @foreach ($stats['modes'] as $row)
@@ -202,8 +202,8 @@
     </x-filament::section>
 
     <x-filament::section heading="Latency" :description="'p50 and p95 of '.number_format($stats['latency']['rows']).' suggestions (the newest '.number_format(\App\Services\Assist\AssistStats::MAX_TIMED_ROWS).' at most). Targets: first word p50 ≤ 1.5 s Fast, relay overhead p95 ≤ 30 ms.'" data-assist-latency>
-        <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-            <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">Stage</th><th scope="col" style="{{ $head }}">p50</th>
+        <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Latency"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+            <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Stage</th><th scope="col" style="{{ $head }}">p50</th>
                 <th scope="col" style="{{ $head }}">p95</th><th scope="col" style="{{ $head }}">Measured</th></tr></thead>
             <tbody>
             @foreach ($stages as $key => $label)
@@ -214,8 +214,8 @@
         </table></div>
         @if ($stats['latency']['models'] !== [])
             <h3 style="font-weight:600;margin:1.25rem 0 .5rem">Per model: end of turn → first token</h3>
-            <div style="overflow-x:auto"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">Model</th><th scope="col" style="{{ $head }}">p50</th>
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Per model: end of turn → first token"><table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">Model</th><th scope="col" style="{{ $head }}">p50</th>
                     <th scope="col" style="{{ $head }}">p95</th><th scope="col" style="{{ $head }}">Relay overhead p95</th><th scope="col" style="{{ $head }}">Measured</th></tr></thead>
                 <tbody>
                 @foreach ($stats['latency']['models'] as $model => $byStage)

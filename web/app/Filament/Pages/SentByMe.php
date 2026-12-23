@@ -100,7 +100,9 @@ class SentByMe extends Page implements HasTable
             ]))
             ->emptyStateIcon(Heroicon::OutlinedPaperAirplane)
             ->emptyStateHeading(__('Nothing sent yet'))
-            ->emptyStateDescription(__('When you send a recording or a project to someone in this workspace, it appears here.'));
+            ->emptyStateDescription(__('When you send a recording or a project to someone in this workspace, it appears here.'))
+            // One main button: links and sends are made from the Library.
+            ->emptyStateActions([Action::make('library')->label(__('Go to your Library'))->icon(Heroicon::OutlinedRectangleStack)->url(CaptureSessionResource::getUrl('index'))]);
     }
 
     /**

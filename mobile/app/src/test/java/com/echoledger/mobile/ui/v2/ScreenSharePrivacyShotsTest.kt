@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -66,8 +68,9 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
  * MOM-02's pictures (docs/design/screens/phone/mom-02), at the S25's size: Privacy & data as Android 15 shows it (the note
  * on Private windows, CA-A4), and the captions panel with its "Screenshots are blocked" note (Android 14, Private by
  * default), each light and dark in English, and in Urdu. V23-12's (phone/v23-12): with `ca_privacy_v2`, the account's
- * switch with the windows' rows during a call, its one-time notice, and the Assistant card Private by the account's switch
- * ("Private · Set for your account · Change"), light and dark, English and Urdu.
+ * switch with its one short line ("Applies from your next call." under it during a call) and the windows' rows, Learn
+ * more under them, and the Assistant card Private by the account's switch ("Private · set for your account · Change"),
+ * light and dark, English and Urdu.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
@@ -88,7 +91,7 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = density.fontScale * scale)) {
                 EchoV2Theme(darkTheme = dark, language = language) {
                     CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
-                        PrivacyPage(settings, vm::updateSettings, null, {}, {})
+                        PrivacyPage(settings, vm::updateSettings, null, {}, {}, onLearnMore = {})
                     }
                 }
             }
@@ -145,11 +148,22 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         ShareGuard.setAccountDefault(private = true, kept = true)
         inCall()
         privacy("privacy-account-rows-small-200", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true, scale = 2f)
+        // Under its name (the card isn't open), its state starts where the name does (the last picture is Urdu's).
+        val title = V2Testing.resources(EchoLanguage.Urdu).getString(com.echoledger.mobile.R.string.share_row_card)
+        val name = compose.onNode(
+            androidx.compose.ui.test.hasText(title) and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(shareRowTag(LiveWindow.ASSIST))),
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+        val value = compose.onNodeWithTag(com.echoledger.mobile.ui.v2.settings.shareValueTag(LiveWindow.ASSIST), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        // Urdu reads from the right: there the two start at the right.
+        assertTrue("\"Private\" in line with the name: $value under $name", kotlin.math.abs(value.right - name.right) <= 1f)
     }
 
     /**
-     * V23-12, Android 15 and later: the recording pill's line, for 2 s after its switch changes, at its longest ("Private
-     * · not yet checked on this phone · Set for your account · Change"), over a light and a dark app.
+     * V23-12, Android 15 and later: the recording pill's line, for 2 s after its switch changes: only "Private · Change"
+     * until the phone is checked there (Privacy & data says the rest), over a light and a dark app.
      */
     private fun pillLine(suffix: String, language: EchoLanguage) {
         ShareGuard.setAccountDefault(private = true, kept = true)
@@ -176,7 +190,8 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         // The flip reaches composition now; the clock stays still, so the 2 s line stays.
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText(app.getString(R.string.share_set_for_account), substring = true).assertExists()
+        compose.onNodeWithText(app.getString(R.string.share_change)).assertExists()
+        compose.onAllNodesWithText(app.getString(R.string.share_set_for_account), substring = true).assertCountEquals(0)
         for ((name, colour) in listOf("light-app" to Color(0xFFF4F4F2), "dark-app" to Color(0xFF141416))) {
             backdrop = colour
             compose.mainClock.advanceTimeBy(100)
@@ -192,16 +207,19 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
     @Config(sdk = [35], qualifiers = "ur-ldrtl-w411dp-h891dp-420dpi")
     fun pillLineAndroid15Urdu() = pillLine("-ur", EchoLanguage.Urdu)
 
-    /** V23-12: the one-time notice after the switch was turned on for someone whose live words were shown (Android 15). */
+    /**
+     * V23-12, Android 15: the switch turned on for the person (its one-time notice is Library's, not repeated over the
+     * switch here), what isn't checked on this phone yet, and Learn more under it.
+     */
     @Test
     @Config(sdk = [35])
-    fun privacyAccountNotice() {
+    fun privacyLearnMore() {
         vm.updateSettings {
             it.copy(consentAcknowledged = true, accountPrivateCalls = true, privateCallsMigrated = true, privateCallsNotice = true)
         }
         pumpUntil("stored") { vm.settings.value.privateCallsNotice }
         ShareGuard.setAccountDefault(private = true, kept = true)
-        privacy("privacy-account-notice", v2312, scrollTo = shareRowTag(LiveWindow.ASSIST), all = true)
+        privacy("privacy-learn-more", v2312, scrollTo = com.echoledger.mobile.ui.v2.settings.PRIVACY_LEARN_MORE_TAG, all = true)
     }
 
     /** V23-12: the Assistant card, Private by the account's switch, over a light and a dark app. */
@@ -234,7 +252,7 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
                 }
             }
         }
-        val reason = app.getString(R.string.share_set_for_account)
+        val reason = app.getString(R.string.share_private_for_account)
         compose.onNodeWithText(reason, substring = true).assertExists()
         for ((name, colour) in listOf("light-app" to Color(0xFFF4F4F2), "dark-app" to Color(0xFF141416))) {
             backdrop = colour

@@ -78,7 +78,7 @@ class SettingsV17Test : ScreenTest() {
         ),
         PlanOfferDto(
             "business",
-            "Ultra",
+            "Business",
             features = listOf("platform_transcription", "views", "screen_moments", "live_translate", "ai_notes"),
             limits = mapOf("monthly_minutes" to 900, "seats" to 10),
             pricePkr = 12499,
@@ -123,8 +123,8 @@ class SettingsV17Test : ScreenTest() {
             limits + ("monthly_minutes" to LimitDto(300, 250, "2026-12-01T00:00:00+05:00")) +
                 ("storage_bytes" to LimitDto(20L shl 30, (14L shl 30) / 10))
     )
-    private val ultra = pro.copy(
-        name = "Ultra",
+    private val business = pro.copy(
+        name = "Business",
         key = "business",
         monthlyMinutes = 900,
         usedMinutes = 120,
@@ -256,12 +256,12 @@ class SettingsV17Test : ScreenTest() {
     }
 
     @Test
-    fun `Ultra has no Upgrade, and an open request replaces it with its status line`() {
-        signedIn(ultra)
+    fun `Business has no Upgrade, and an open request replaces it with its status line`() {
+        signedIn(business)
         shoot { SettingsScreen(vm, onSetup = {}) }
         waitFor { compose.onAllNodesWithText("Ayesha Khan").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(compose.onAllNodesWithText("Upgrade").fetchSemanticsNodes().isEmpty())
-        capture("settings-ultra")
+        capture("settings-business")
     }
 
     @Test
@@ -284,12 +284,12 @@ class SettingsV17Test : ScreenTest() {
         compose.onNodeWithText("Free plan").assertExists()
         compose.onNodeWithText("Your Groq key").assertExists()
         compose.onNodeWithText("Rs 2,999 a month").assertExists()
-        compose.onNodeWithText("Choose Ultra").assertExists()
+        compose.onNodeWithText("Choose Business").assertExists()
         capture("plan-free")
     }
 
     @Test
-    fun `Plan & usage on Pro shows minutes near the limit and only Ultra`() {
+    fun `Plan & usage on Pro shows minutes near the limit and only Business`() {
         signedIn(pro)
         shoot {
             androidx.compose.foundation.layout.Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -297,21 +297,21 @@ class SettingsV17Test : ScreenTest() {
             }
         }
         compose.onNodeWithText("250 of 300 min", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("Upgrade to Ultra").assertExists()
+        compose.onNodeWithText("Upgrade to Business").assertExists()
         assertTrue(compose.onAllNodesWithText("Choose Pro").fetchSemanticsNodes().isEmpty())
         capture("plan-pro")
     }
 
     @Test
-    fun `Plan & usage on Ultra is the top plan`() {
-        signedIn(ultra)
+    fun `Plan & usage on Business is the top plan`() {
+        signedIn(business)
         shoot {
             androidx.compose.foundation.layout.Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                 PlanUsagePage(vm, vm.settings.collectAsState().value.plan)
             }
         }
         compose.onNodeWithText("You're on our top plan.").assertExists()
-        capture("plan-ultra")
+        capture("plan-business")
     }
 
     @Test

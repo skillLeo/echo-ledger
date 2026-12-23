@@ -4,6 +4,9 @@
         @foreach ($sections as $section)
             <section class="v2-group" aria-labelledby="live-{{ $loop->index }}">
                 <h2 class="v2-group-title" id="live-{{ $loop->index }}">{{ $section['title'] }}</h2>
+                @if (! empty($section['hub']))
+                    @include('filament.v2.assistant-hub', ['hub' => $section['hub']])
+                @endif
                 <ul class="v2-list">
                     @foreach ($section['rows'] as $row)
                         <li>

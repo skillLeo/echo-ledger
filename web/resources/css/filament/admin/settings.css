@@ -800,7 +800,11 @@ label.el-set-row:hover {
     flex: 1 1 auto;
 }
 
+/* A thin bar under a meter's row (4 px, the accent; amber near the limit, red at it). The fill starts on the reading
+   side, right in Urdu. */
 .el-meter-bar {
+    position: relative;
+    display: block;
     height: 4px;
     margin-top: 8px;
     overflow: hidden;
@@ -809,9 +813,11 @@ label.el-set-row:hover {
 }
 
 .el-meter-fill {
-    height: 100%;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
     border-radius: inherit;
-    background-color: var(--text-muted);
+    background-color: var(--accent);
 }
 
 .el-meter.is-warning .el-meter-fill {
@@ -1235,6 +1241,71 @@ details.el-set-group[open] > summary .el-set-chevron {
 .el-form-inline input {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+/* Settings › Calls & meetings: a call rule's form, its two fields and Add rule on one line (one under the other on a
+   phone), and a rule's choice beside its Remove. */
+.el-call-rule-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+}
+
+.el-call-rule-form label {
+    margin-bottom: 0;
+}
+
+.el-call-rule-form label > input,
+.el-call-rule-form label > select {
+    margin-top: 6px;
+}
+
+.el-call-rule-form .el-btn {
+    min-height: 44px;
+}
+
+/* The same arrow as the page's other choices (.el-select), not the browser's own. */
+.el-call-rule-form select {
+    padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2360646c'%3E%3Cpath fill-rule='evenodd' d='M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z' clip-rule='evenodd'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px;
+    appearance: none;
+}
+
+@media (max-width: 640px) {
+    .el-call-rule-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.el-call-rule-control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+/* On a phone a rule's choice and Remove go under its name, lined up with the text, so the name keeps the width. */
+@media (max-width: 640px) {
+    .el-call-rule {
+        flex-wrap: wrap;
+    }
+
+    .el-call-rule > .el-set-text {
+        flex-basis: 0;
+    }
+
+    .el-call-rule-control {
+        flex: 1 1 100%;
+        padding-inline-start: 32px;
+    }
+
+    .el-call-rule-control .el-select {
+        flex: 1 1 auto;
+    }
 }
 
 /* ---------- the request's steps ---------- */
@@ -1663,66 +1734,6 @@ html[lang='ur'] .el-set-part .el-plan-name {
 [data-plan-change] .el-set-value {
     flex: none;
     max-width: none;
-}
-
-/* PR-H02: the month's meter on Settings › Profile. One line of words, a thin bar under it (4 px, the accent; amber
-   from 90 %), and a quiet line with the day it starts again. Upgrade sits at the end on Free. */
-.el-meter-row {
-    flex-wrap: wrap;
-    align-items: flex-start;
-}
-
-.el-meter-lines {
-    display: flex;
-    flex: 1 1 220px;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-}
-
-.el-meter-line {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.el-meter-words {
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-}
-
-.el-meter-bar {
-    position: relative;
-    display: block;
-    height: 4px;
-    overflow: hidden;
-    border-radius: var(--radius-full);
-    background-color: var(--border);
-}
-
-.el-meter-fill {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
-    border-radius: inherit;
-    background-color: var(--accent);
-}
-
-.el-meter-bar.is-high .el-meter-fill {
-    background-color: var(--warning);
-}
-
-.el-meter-reset {
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-muted);
-}
-
-.el-meter-row > .el-btn {
-    align-self: center;
-    margin-inline-start: auto;
 }
 
 /* PR-H09: the Send feedback window. */

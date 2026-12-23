@@ -2,14 +2,19 @@ package com.echoledger.mobile.overlay
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -142,18 +147,36 @@ internal object AssistCardWindow {
                     return@setContent
                 }
                 val hidden = LiveWindow.ASSIST in ShareGuard.captureHidden.collectAsState().value
+                // The recording under the card, each second: read only by the header's time.
+                val recording = com.echoledger.mobile.recording.RecordingService.live.collectAsState()
+                val flags = (app as? com.echoledger.mobile.EchoLedgerApp)?.graph?.liveSettings?.collectAsState()?.value
+                // The window's own room, read again when the screen turns or changes size.
+                val config = LocalConfiguration.current
+                val tallest = remember(config) { room(app, wm) }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(app)) {
                     V2AssistHost(
                         adapter,
-                        Modifier.widthIn(max = MAX_WIDTH_DP.dp).padding(horizontal = 12.dp),
+                        // Under the window's room less its top margin and as much below, so the window is never
+                        // taller than the room under its top and the card's answer scrolls within it.
+                        Modifier
+                            .widthIn(max = MAX_WIDTH_DP.dp)
+                            .heightIn(max = tallest.dp)
+                            .padding(horizontal = 12.dp),
                         onReporting = { open ->
                             root.reportOpen = open
                             keyboard(open)
                         },
                         closeReport = closeReport.collectAsState().value,
                         share = ShareCapture(hidden, LiveWindow.ASSIST) { ShareGuard.toggleCapture(LiveWindow.ASSIST) },
-                        cardV2 = flag(app, com.echoledger.mobile.ui.v2.shell.UiFlags.CARD_V2),
+                        // Collected, so the card follows a flag that changes while it shows.
+                        cardV2 = com.echoledger.mobile.ui.v2.shell.UiFlags.cardV2(flags?.uiFlags.orEmpty()),
                         screenHelp = screenHelp(app),
+                        // From the answer on (a ringing call has no time yet).
+                        call = {
+                            recording.value.takeIf { it.active && !it.waitingForAnswer }?.let {
+                                com.echoledger.mobile.ui.v2.assist.CardCall(it.elapsedMs, it.who, it.source)
+                            }
+                        },
                         // After the call, Close on screen help's answers: the card goes (a newer session's card stays).
                         onClose = {
                             if (showing === adapter && AssistHub.active.value !== adapter) {
@@ -250,10 +273,36 @@ internal object AssistCardWindow {
         showing = null
     }
 
+    /**
+     * The tallest the card may be, in dp (pure): the window's height less the system bars and the display cutout, less
+     * the card's top margin and as much below; never below zero.
+     */
+    internal fun maxHeightDp(heightPx: Int, topBarsPx: Int, bottomBarsPx: Int, density: Float): Int =
+        ((heightPx - topBarsPx - bottomBarsPx) / density - 2 * TOP_MARGIN_DP).toInt().coerceAtLeast(0)
+
+    /**
+     * [maxHeightDp] for the card's window now: on Android 11 and later its own metrics (the room it has, whatever the
+     * app's window is doing: split screen, a pop-up view), with its bars whether they show or not; before that, the
+     * display's height less a status bar of up to 48 dp, as the pill takes it.
+     */
+    private fun room(app: Context, wm: WindowManager): Int {
+        val density = app.resources.displayMetrics.density
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = wm.currentWindowMetrics
+            if (!metrics.bounds.isEmpty) {
+                val types = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                val bars = metrics.windowInsets.getInsetsIgnoringVisibility(types)
+                return maxHeightDp(metrics.bounds.height(), bars.top, bars.bottom, density)
+            }
+        }
+        return maxHeightDp(app.resources.displayMetrics.heightPixels, (OLD_STATUS_BAR_DP * density).toInt(), 0, density)
+    }
+
     /** How long "Live Assist ended" stays before the card goes. */
     const val ENDED_VISIBLE_MS = 4_000L
     private const val TOP_MARGIN_DP = 48
     private const val MAX_WIDTH_DP = 420
+    private const val OLD_STATUS_BAR_DP = 48
 }
 
 /**

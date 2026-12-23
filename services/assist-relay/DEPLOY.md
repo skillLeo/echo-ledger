@@ -31,12 +31,16 @@ formats, so the release gate below (section 11) must pass before live serves any
 ## 1. Prepare the VPS (once)
 
 ```
-sudo apt update && sudo apt install -y nginx certbot python3-certbot-nginx
+sudo apt update && sudo apt install -y nginx certbot python3-certbot-nginx python3 sqlite3
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin assist-relay
 sudo mkdir -p /opt/assist-relay/releases /etc/assist-relay /etc/credstore.encrypted
 sudo chmod 0700 /etc/credstore.encrypted
 sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable   # 8787 stays closed: loopback only
 ```
+
+`python3` and `sqlite3` are for screen help: it checks the Python and SQL in an answer by running them in a sandbox,
+and skips the check for a language whose program is missing (`sqlite3 --version` should answer before
+`ca_screen_help` goes on).
 
 The relay's DNS name (`<relay host>`, for example `relay.<your domain>`) points at the VPS. Choose the region with
 `tools/latency-check.sh` from Pakistan: each suggestion pays one round trip to it.
@@ -120,63 +124,15 @@ Keep the last three releases and delete older folders.
 
 ## 5. The systemd unit
 
-`/etc/systemd/system/assist-relay.service`:
+The unit is one file in the repository, `deploy/relay/assist-relay.service`: the settings the relay needs (the user,
+the secret as an encrypted credential, restarts, a 15 s stop, `MemoryMax=2G`, the sandbox) and the limits
+deploy/relay/HARDENING.md explains. Its comments say why each line is there. Copy it to the VPS as it is, and again
+whenever it changes; the only edit made on the VPS is the rotation line of section 2, for the length of a rotation:
 
 ```
-[Unit]
-Description=EchoLedger Live Assist relay
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-Type=exec
-User=assist-relay
-Group=assist-relay
-EnvironmentFile=/etc/assist-relay/relay.env
-LoadCredentialEncrypted=relay_secret:/etc/credstore.encrypted/relay_secret
-# Only during a secret rotation (section 2, steps 2 to 5):
-# LoadCredentialEncrypted=relay_secret_previous:/etc/credstore.encrypted/relay_secret_previous
-ExecStart=/opt/assist-relay/current/assist-relay
-Restart=on-failure
-RestartSec=2
-# Exit code 2 is a settings error: restarting will not fix it.
-RestartPreventExitStatus=2
-# SIGTERM: every app gets close 1012 and reconnects; the relay waits up to 5 s for them, then exits 0.
-KillSignal=SIGTERM
-TimeoutStopSec=15
-LimitNOFILE=65536
-MemoryMax=2G
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=assist-relay
-
-# Hardening: the relay only needs to listen, connect out over TCP and read the system's CA certificates.
-NoNewPrivileges=yes
-CapabilityBoundingSet=
-AmbientCapabilities=
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectClock=yes
-ProtectHostname=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectProc=invisible
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictNamespaces=yes
-RestrictRealtime=yes
-RestrictSUIDSGID=yes
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-SystemCallArchitectures=native
-SystemCallFilter=@system-service
-UMask=0077
-
-[Install]
-WantedBy=multi-user.target
+scp deploy/relay/assist-relay.service <vps>:/tmp/assist-relay.service
+# on the VPS
+sudo install -o root -g root -m 0644 /tmp/assist-relay.service /etc/systemd/system/assist-relay.service
 ```
 
 ```
@@ -201,6 +157,8 @@ map $http_upgrade $connection_upgrade {
     default upgrade;
     ''      close;
 }
+
+server_tokens off;    # nginx's version stays out of every header and error page
 
 # Per address: open relay connections, and new connections a minute (a WebSocket is one request when it opens).
 limit_conn_zone $binary_remote_addr zone=relay_conn:10m;

@@ -47,6 +47,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -64,6 +65,8 @@ import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.ui.reduceMotion
+import com.echoledger.mobile.ui.v2.components.EchoButton
+import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.echoledger.mobile.ui.v2.components.ShareCaptureColors
@@ -97,7 +100,7 @@ fun V2RecordingPill(
     modifier: Modifier = Modifier,
     /**
      * Over other apps (D2, CA-A4): the pill's Private or Visible state, its 🔒 switch among the buttons, its outline
-     * (dashed while Private) and, for 2 s after a change, the line under it. None: the pill alone, as in a picture of it.
+     * (tinted only while Visible) and, for 2 s after a change, the line under it. None: the pill alone, as in a picture of it.
      */
     share: ShareCapture? = null
 ) {
@@ -488,7 +491,8 @@ private fun PillButton(
 
 /**
  * The pill's More menu, in its own window next to the open pill: Transcribe (this call) and Save audio only, the
- * language, Shrink to a dot, Hide controls, Hide EchoLedger windows, and Stop and delete last, in red (Undo on the pill).
+ * language, Shrink to a dot, Hide controls, Hide EchoLedger windows, and Stop and delete last, in red, which asks first
+ * (and then Undo on the pill).
  * As it opens, focus goes to its first line, so TalkBack starts there.
  */
 @Composable
@@ -501,6 +505,7 @@ fun V2PillMenu(
 ) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    var deleteAsked by remember { mutableStateOf(false) }
     // The first line takes the focus without looking chosen: its own focus point, apart from the line's press ripple.
     val firstLine = Modifier.focusRequester(first).focusable()
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
@@ -553,7 +558,16 @@ fun V2PillMenu(
                     onHideWindows()
                 }
                 MenuDivider()
-                MenuRow(PhoneAction.StopAndDelete, danger = true) { onEvent(PillEvent.DiscardNow(System.currentTimeMillis())) }
+                // Deleting asks first (the recording notification has no delete): Stop and delete, then the question
+                // with Stop and delete or Keep recording; Undo on the pill still takes it back for a few seconds.
+                if (deleteAsked) {
+                    DeleteQuestion(
+                        onDelete = { onEvent(PillEvent.DiscardNow(System.currentTimeMillis())) },
+                        onKeep = { deleteAsked = false }
+                    )
+                } else {
+                    MenuRow(PhoneAction.StopAndDelete, danger = true) { deleteAsked = true }
+                }
             }
         }
     }
@@ -582,6 +596,31 @@ private fun MenuRow(
     modifier = modifier.actionId(action),
     onClick = onClick
 )
+
+/** Stop and delete's question in the menu, before anything is deleted: the two answers, Keep recording first. */
+@Composable
+private fun DeleteQuestion(onDelete: () -> Unit, onKeep: () -> Unit) {
+    val c = EchoV2.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
+            .testTag(PILL_DELETE_ASK_TAG),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+    ) {
+        Text(
+            stringResource(R.string.v2_pill_delete_ask),
+            style = EchoV2.type.body,
+            color = c.textPrimary,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        )
+        EchoButton(stringResource(R.string.v2_pill_delete_keep), onKeep, Modifier.fillMaxWidth(), kind = EchoButtonKind.Secondary)
+        EchoButton(stringResource(R.string.cc_pill_stop_delete), onDelete, Modifier.fillMaxWidth(), kind = EchoButtonKind.Danger)
+    }
+}
+
+/** Stop and delete's question in the pill's menu (tests). */
+const val PILL_DELETE_ASK_TAG = "pill-delete-ask"
 
 /** A menu line of the pill: 48 dp, its icon and words; the whole line is the button. */
 @Composable

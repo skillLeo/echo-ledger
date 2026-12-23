@@ -63,7 +63,7 @@ describe('AssemblyAI', function () {
         expect($url)->toStartWith('wss://streaming.assemblyai.com/v3/ws?')
             ->and(wsQuery($url))->toBe([
                 'speech_model' => 'universal-3-6-pro', 'encoding' => 'pcm_s16le', 'sample_rate' => '48000',
-                'inactivity_timeout' => '120', 'mode' => 'min_latency', 'min_turn_silence' => '80',
+                'inactivity_timeout' => '30', 'mode' => 'min_latency', 'min_turn_silence' => '80',
                 'max_turn_silence' => '640', 'token' => 'tmp_stream_token',
             ]);
     });
@@ -235,7 +235,8 @@ describe('ElevenLabs', function () {
         expect($response->json('provider'))->toBe('elevenlabs')
             ->and(wsQuery($grants[0]['ws_url'])['token'])->toBe('tok_me')
             ->and(wsQuery($grants[1]['ws_url'])['token'])->toBe('tok_client')
-            ->and($grants[0])->toMatchArray(['protocol' => 'elevenlabs_realtime', 'init_messages' => [], 'max_session_seconds' => null])
+            // The longest session the person has left (here the 3 hours a session may run): the app ends it there.
+            ->and($grants[0])->toMatchArray(['protocol' => 'elevenlabs_realtime', 'init_messages' => [], 'max_session_seconds' => 10800])
             // 50 ms frames, as AssemblyAI's (words reach the screen sooner; both apps take 50 to 250).
             ->and($grants[0]['audio'])->toBe(['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 50]);
         Http::assertSentCount(2);
@@ -399,6 +400,7 @@ describe('secrecy', function () {
 describe('limits', function () {
     it('allows thirty requests a minute per device and then answers 429', function () {
         $this->freezeTime();
+        manyOpenGrants();
         foreach (range(1, 30) as $_) {
             $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId])->assertOk();
         }
@@ -411,6 +413,7 @@ describe('limits', function () {
 
     it('does not let one device\'s requests use up another\'s budget', function () {
         $this->freezeTime();
+        manyOpenGrants();
         foreach (range(1, 30) as $_) {
             $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId])->assertOk();
         }

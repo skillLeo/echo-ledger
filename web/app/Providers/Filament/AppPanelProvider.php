@@ -175,6 +175,10 @@ class AppPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::PAGE_START, self::here(fn (): View => view('filament.use-the-apps')))
             // Since v1.6 (P2.7): the platform's announcement for everyone.
             ->renderHook(PanelsRenderHook::PAGE_START, self::here(fn (): View => view('filament.announcement')))
+            // PARITY: the person's storage, as the apps show it: a banner over every page from the warning level, and once a
+            // day while full the "Storage full" sheet.
+            ->renderHook(PanelsRenderHook::PAGE_START, self::here(fn (): View|string => auth()->check() ? view('filament.storage-banner') : ''))
+            ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => auth()->check() ? view('filament.storage-full-sheet') : ''))
             // Since v1.6 (P4): the app shell, the desktop app's frame. The sidebar (brand, Find a page, Home · Library ·
             // Projects · Activity · Shared · Upload, then Help, Account, Collapse) and, beside it, the top bar (the
             // workspace, search and commands, +, the bell, help, the avatar menu). Its script runs before Alpine.

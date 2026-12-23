@@ -17,7 +17,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 */
 
 beforeEach(function () {
-    $this->person = Fx::user();
+    // A fixed name: the pages show it, and a random one can be Claude, a name these pages must never say (D-129).
+    $this->person = Fx::user(['name' => 'Sana Malik']);
     $this->actingAs($this->person, 'web');
     Filament::setCurrentPanel('app');
 });

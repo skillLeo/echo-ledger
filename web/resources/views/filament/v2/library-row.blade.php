@@ -11,6 +11,7 @@
 --}}
 @php($row = \App\Filament\Support\V2RecordingRow::for($getRecord()))
 <div class="v2-lib-row" data-recording="{{ $row['id'] }}" data-important="{{ $row['important'] ? '1' : '0' }}" data-pinned="{{ $row['pinned'] ? '1' : '0' }}" data-kept="{{ $row['kept'] ? '1' : '0' }}" data-opened="{{ $row['unread'] ? '0' : '1' }}"
+    @if (! \App\Services\Workspaces\ConsoleAccess::readOnly()) draggable="true" @endif
     data-state="{{ $row['state'] }}" data-project="{{ $row['project'] ?? '' }}" data-labels="{{ json_encode($row['label_keys'], JSON_UNESCAPED_UNICODE) }}" data-audio="{{ $row['audio'] ? '1' : '0' }}"
     x-on:click="if (window.matchMedia('(min-width: 1024px)').matches && ! ($event.ctrlKey || $event.metaKey || $event.shiftKey || $event.button !== 0) && typeof $wire.selectRecording === 'function') { $event.preventDefault(); $wire.selectRecording('{{ $row['id'] }}') }">
     {{-- The app's own mark and the device badge (the design's source-logo); a click shows only that source's recordings. --}}

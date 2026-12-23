@@ -3,7 +3,7 @@
 <resources>
     <string name="v2_set_group_recording">Recording</string>
     <string name="v2_set_group_transcription">Transcription &amp; language</string>
-    <string name="v2_set_group_live">Live &amp; overlays</string>
+    <string name="v2_set_group_live">Captions &amp; translate</string>
     <string name="v2_set_group_privacy">Privacy &amp; data</string>
     <string name="v2_set_group_notifications">Notifications</string>
     <string name="v2_set_group_appearance">Appearance</string>
@@ -83,6 +83,18 @@
     <string name="v2_set_value_dark">Dark</string>
     <string name="v2_set_value_automatic">Automatic</string>
     <string name="v2_set_value_quiet">Quiet %1$s–%2$s</string>
+    <!-- Settings' rows say where each goal stands (WhatsApp's and Instagram's way). -->
+    <string name="v2_set_value_autorecord_on">Auto-record on</string>
+    <string name="v2_set_value_autorecord_off">Auto-record off</string>
+    <string name="v2_set_value_captions_on">Captions on</string>
+    <string name="v2_set_value_captions_off">Captions off</string>
+    <string name="v2_set_value_lock_on">App lock on</string>
+    <string name="v2_set_value_lock_off">App lock off</string>
+    <string name="v2_set_value_theme_system">System theme</string>
+    <string name="v2_set_value_theme_light">Light theme</string>
+    <string name="v2_set_value_theme_dark">Dark theme</string>
+    <string name="v2_set_value_plan">%1$s plan</string>
+    <string name="v2_set_value_signed_out">Not signed in</string>
     <string name="v2_set_value_raw_mic">Raw microphone</string>
     <string name="v2_set_value_tap_to_start">Tap to start</string>
     <string name="v2_set_value_hold_to_talk">Hold to talk</string>
@@ -112,7 +124,6 @@
     <string name="v2_set_activity_help">Transcripts ready, failed uploads, new devices</string>
     <string name="v2_set_quiet_help">From %1$s to %2$s, notifications arrive silently</string>
     <string name="v2_set_sign_out">Sign out</string>
-    <string name="v2_set_audio_kept">Audio kept: %1$s · cleaned up automatically after %2$s</string>
     <string name="v2_set_sign_out_title">Sign out of this phone?</string>
     <string name="v2_set_sign_out_body">Recordings that haven\'t uploaded yet stay on this phone until you sign in again.</string>
     <string name="v2_set_theme">Theme</string>

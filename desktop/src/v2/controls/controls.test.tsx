@@ -334,6 +334,8 @@ describe("the after-call card (the call choice)", () => {
     expect(card.querySelector(".el-aftercall__logo .source-logo"), "WhatsApp's own logo, as in the Library").not.toBeNull();
     const buttons = within(card).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(buttons).toEqual(["Omar Farooq, 0:44 · just now, 3 screens. Rename or choose a project", "Save audio only", "Delete", "Transcribe"]);
+    // The name button's words on screen are a run of its name (WCAG 2.5.3): the name and the line under it apart.
+    expect(card.querySelector(".el-aftercall__name")!.textContent).toBe("Omar Farooq 0:44 · just now · 3 screens");
     expect(within(card).getByRole("button", { name: "Transcribe" })).toHaveClass("el-button--primary");
     expect(within(card).getByRole("button", { name: "Delete" })).toHaveClass("el-button--quiet");
     expect(card.querySelectorAll(".el-button--primary")).toHaveLength(1);

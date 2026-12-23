@@ -85,6 +85,7 @@ final class AuditLog
         'light_line_changed' => 'Light line changed',
         'assist_view_as_changed' => 'Call Assistant View as changed',
         'test_email_sent' => 'Test email sent',
+        'mail_server_changed' => 'Mail server changed',
         // Since v1.6: plans and a person's own features and limits.
         'entitlements_changed' => 'Features and limits changed for a person',
         'transcription_key_set' => 'Own transcription key saved',
@@ -244,7 +245,8 @@ final class AuditLog
         });
         Event::listen(Failed::class, function (Failed $e) use ($log): void {
             if ($e->guard === 'web') {
-                $email = Str::limit((string) ($e->credentials['email'] ?? ''), 120, '');
+                // The account's own stored address when the email matched one.
+                $email = Str::limit($e->user instanceof User ? (string) $e->user->email : (string) ($e->credentials['email'] ?? ''), 120, '');
                 $userId = $e->user instanceof User ? (int) $e->user->getAuthIdentifier() : null;
                 $log()->record('login_failed', $userId, null, "Sign-in failed for {$email}");
                 // Since v1.5 the console's failures count with the apps' sign-ins: a burst locks the email for a while.

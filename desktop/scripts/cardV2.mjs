@@ -3,7 +3,8 @@
 // docs/design/screens/desktop/assist/<name>.png: the Call Assistant's card, card v2 with the launch's flags); "waiting": a
 // new question asked while I speak under its bar with Show. The window follows the card (overlay/follow.rs), at most 440
 // tall. The run fails when the row is not Shorter · More detail · Go deeper · Help me now, a bracket or "…" shows, a key
-// word is bold, the waiting view has no bar, or its bar moves the answer being read (it comes under it). "answer-help"
+// word is bold, the waiting view has no bar, its bar moves the answer being read (it comes under it), or ⋯ is not whole
+// in the window or scrolls inside. "answer-help"
 // and "older-help": the same with screen help's panel under the chips, looking at the editor.
 // V23-21: "plan" is Free's card after Go deeper (the plan's line just above the chips), "plan-panel" the same with
 // screen help's panel open (the line under the chips); the run fails when the chips move as the line comes.
@@ -16,7 +17,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { FLAGS, LAUNCH_FLAGS, caFlags, caFlagsFolder } from "../src/v2/gallery/cases.mjs";
-import { followCard } from "./followCard.mjs";
+import { followCard, menuWhole } from "./followCard.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2] ? resolve(process.argv[2]) : join(desktop, "..", "docs", "design", "screens", "desktop", caFlagsFolder("card") ?? "assist");
@@ -61,6 +62,11 @@ try {
           if (!(await bar.innerText()).includes(words.trim())) problems.push(`${name}: the bar says ${JSON.stringify(await bar.innerText())}`);
         }
         await page.waitForTimeout(400);
+        // ⋯ whole in the window, nothing scrolled inside it: with every flag on, its longest.
+        if (view === "menu") {
+          const cut = await menuWhole(page);
+          if (cut) problems.push(`${name}: ${cut}`);
+        }
         if (view.startsWith("plan")) {
           // Go deeper on Free: the relay's line comes; the chips (and the panel's first row) stay where they were.
           if (view === "plan-panel") await page.locator(".el-sh").waitFor({ timeout: 10_000 });

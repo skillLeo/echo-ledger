@@ -1,4 +1,7 @@
-{{-- Ask: a short answer from the brief, memory, files and transcripts, with the moments and pages it comes from. --}}
+{{--
+    Ask: a short answer from the brief, memory, files and transcripts, with the moments and pages it comes from. In the
+    new look, as on the Ask page: Copy answer and Clear the answer under it, the thumbs and Report at its end.
+--}}
 <div style="display: flex; flex-direction: column; gap: var(--space-5); max-width: 880px">
         @include('filament.clients.ai-locked')
     <form class="el-card" wire:submit="ask" style="display: flex; flex-direction: column; gap: var(--space-3)">
@@ -20,7 +23,7 @@
             @if ($credentialsUrl)
                 <p class="el-caption">{!! __('Add your Anthropic key in :link to ask.', ['link' => '<a class="el-link" href="'.e($credentialsUrl).'">'.e(__('API Credentials')).'</a>']) !!}</p>
             @else
-                <p class="el-caption">{{ __('Ask is not set up on this server yet.') }}</p>
+                <p class="el-caption">{{ __('Ask is not available yet.') }}</p>
             @endif
         @endunless
     </form>
@@ -38,6 +41,9 @@
             <section class="el-card" aria-labelledby="answer-heading" style="display: flex; flex-direction: column; gap: var(--space-4)">
                 <h3 id="answer-heading" class="el-sr">{{ __('Answer') }}</h3>
                 <p class="el-answer" dir="auto">{{ $this->answer['answer'] }}</p>
+                @if ($answerTools)
+                    @include('filament.v2.answer-tools', ['text' => $this->answer['answer']])
+                @endif
                 @if ($this->answer['citations'] !== [])
                     <div>
                         <h4 class="el-section-header">{{ __('Sources') }}</h4>
@@ -63,6 +69,9 @@
                             @endforeach
                         </div>
                     </div>
+                @endif
+                @if ($answerTools)
+                    @include('filament.v2.answer-feedback')
                 @endif
             </section>
         @else

@@ -321,8 +321,9 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("account").delete(body).build(), com.echoledger.mobile.data.AccountDeletionDto.serializer())?.deletesAt
     }
 
-    suspend fun startExport(): com.echoledger.mobile.data.AccountExportDto = call(
-        request("account/export").post("{}".toRequestBody(jsonType)).build(),
+    /** `POST /api/account/export {…proof}`: Export my data asks who it is first, as deleting the account does (2.0.0-bk). */
+    suspend fun startExport(proof: com.echoledger.mobile.data.Proof): com.echoledger.mobile.data.AccountExportDto = call(
+        request("account/export").post(jsonBody { proof.into(this) }).build(),
         com.echoledger.mobile.data.AccountExportDto.serializer()
     )!!
 
@@ -749,7 +750,8 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     /** A screen's picture from its signed link (no token: the link carries its own signature). */
     suspend fun screenImage(url: String): ByteArray = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw java.io.IOException("The screen could not be loaded (${resp.code}).")
+            // Its status kept: a 403 is a signed link that ran out, which the caller can ask for again.
+            if (!resp.isSuccessful) throw ApiException(resp.code, "The screen could not be loaded (${resp.code}).")
             resp.body.bytes()
         }
     }

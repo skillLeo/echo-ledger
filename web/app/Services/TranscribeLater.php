@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\RecordingRole;
 use App\Enums\SessionStatus;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
@@ -60,12 +59,9 @@ final class TranscribeLater
         if ($ownKey || ! UsageLedger::isBillable($provider)) {
             return null;
         }
-        $primary = $session->relationLoaded('recordings')
-            ? $session->recordings->first(fn ($r) => $r->role === RecordingRole::Primary)
-            : $session->recordings()->where('role', RecordingRole::Primary->value)->first();
-        $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
 
-        return (int) ceil(max(0, $ms) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+        // The same estimate as a transcript on its way (its declared length kept within what the file holds).
+        return PlanLimits::estimatedMinutes($session, $provider);
     }
 
     /**
@@ -114,25 +110,7 @@ final class TranscribeLater
     /** The estimated plan minutes of the workspace's (or one person's) final transcripts started and not finished yet. */
     private function minutesInFlight(int $workspaceId, ?int $userId = null): int
     {
-        $running = [TranscriptStatus::Pending->value, TranscriptStatus::Submitted->value, TranscriptStatus::Processing->value, TranscriptStatus::AwaitingDevice->value];
-        $minutes = 0;
-        Transcript::query()->where('kind', TranscriptKind::Final->value)->whereIn('status', $running)
-            ->whereIn('capture_session_id', CaptureSession::acrossPeople()->where('workspace_id', $workspaceId)
-                ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->select('id'))
-            ->with(['captureSession' => fn ($q) => $q->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class]), 'captureSession.recordings'])
-            ->limit(1000)->get()
-            ->each(function (Transcript $t) use (&$minutes): void {
-                $provider = $t->providerKey();
-                $session = $t->getRelation('captureSession');
-                if ($provider === null || ! $session instanceof CaptureSession || ! UsageLedger::isBillable($provider) || (bool) (($t->meta ?? [])['own_key'] ?? false)) {
-                    return;
-                }
-                $primary = $session->recordings->first(fn ($r) => $r->role === RecordingRole::Primary);
-                $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
-                $minutes += (int) ceil(max(0, $ms) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
-            });
-
-        return $minutes;
+        return $this->limits->minutesInFlight($workspaceId, $userId);
     }
 
     /**

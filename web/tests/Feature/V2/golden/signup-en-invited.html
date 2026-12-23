@@ -395,17 +395,21 @@
         };
 
         /**
-         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit'
-         * or 'text'), text (the announcement's).
+         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit',
+         * 'text' or 'day'), text (the announcement's).
          */
         window.elBanner = (options) => {
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const day = options.remember === 'day';
             const store = () => {
                 try {
-                    return options.remember === 'text' ? window.localStorage : window.sessionStorage;
+                    return options.remember === 'text' || day ? window.localStorage : window.sessionStorage;
                 } catch (e) {
                     return null;
                 }
             };
+            // Closed for a day: kept as the time it was closed, open again once 24 hours have passed.
+            const closed = (value) => (day ? Number(value) > 0 && Date.now() - Number(value) >= 0 && Date.now() - Number(value) < DAY_MS : value === '1');
             const key = core.storageKey(options.id, options.remember === 'text' ? core.hash(options.text) : options.state);
             return {
                 open: true,
@@ -413,7 +417,7 @@
                 unhook: null,
                 init() {
                     try {
-                        this.open = store()?.getItem(key) !== '1';
+                        this.open = !closed(store()?.getItem(key) ?? null);
                     } catch (e) {
                         this.open = true;
                     }
@@ -434,7 +438,7 @@
                 dismiss() {
                     this.open = false;
                     try {
-                        store()?.setItem(key, '1');
+                        store()?.setItem(key, day ? String(Date.now()) : '1');
                     } catch (e) {
                         // Storage off: closed for this page only.
                     }
@@ -782,7 +786,7 @@
                     
         <span
                                     class="fi-sc-text"        >
-            Sign-up on this server is by invitation. Ask the person who runs it, or a workspace owner, to invite you, then open the link they send you.        </span>
+            Sign-up is by invitation only. Ask a workspace owner to invite you, then open the link they send you.        </span>
 
                         </div>
                     </div>
@@ -806,10 +810,10 @@
             </main>
         </div>
 
-        <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+        <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
 
         <nav aria-label="Language" data-visitor-language

@@ -6,6 +6,7 @@ namespace App\Filament\Pages;
 
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
@@ -25,6 +26,7 @@ use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -131,8 +133,9 @@ class WorkspaceSettings extends Page implements HasTable
     {
         return $table
             ->query(fn (): Builder => User::query()->whereIn('id', fn ($q) => $q->select('user_id')->from('workspace_user')->where('workspace_id', CurrentWorkspace::id())))
+            // Headed People and nothing more: that each person's recordings are theirs alone, and what each role may do,
+            // is said once, in What each role may do below.
             ->heading(__('People'))
-            ->description(__("Each person's recordings and projects are theirs alone, owners and admins included, until they share them. Owners and admins invite and remove people and revoke devices; viewers open what is shared with them and record nothing."))
             ->columns([
                 // DES-08: in the new console each person's avatar is beside their name.
                 ConsoleV2::any()
@@ -251,14 +254,17 @@ class WorkspaceSettings extends Page implements HasTable
                     app(AuditLog::class)->record('workspace_renamed', $this->user()->id, $this->workspaceOrFail(), 'Workspace renamed to '.$this->workspaceOrFail()->name);
                     Notification::make()->title(__('Workspace renamed'))->success()->send();
                 }),
+            // SW-24: handing over or erasing a workspace asks "Confirm it's you" first (ConfirmItsYou).
             Action::make('transfer')->label(__('Hand over'))->icon(Heroicon::OutlinedKey)->color('gray')
                 ->authorize(fn (): bool => $this->can('manage'))
-                ->modalDescription(__('The person you pick becomes the owner; you stay as an admin. Only they can hand it back.'))
+                ->modalDescription(fn (): string => ConfirmItsYou::withLine(__('The person you pick becomes the owner; you stay as an admin. Only they can hand it back.')))
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
                 ->schema([Select::make('user_id')->label(__('New owner'))->required()
                     ->options(fn (): array => $this->workspaceOrFail()->members()
                         ->wherePivotIn('role', [WorkspaceRole::Admin->value, WorkspaceRole::Member->value])
-                        ->orderBy('name')->pluck('users.name', 'users.id')->all())])
-                ->action(function (array $data): void {
+                        ->orderBy('name')->pluck('users.name', 'users.id')->all()), ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $to = $this->workspaceOrFail()->members()->whereKey((int) $data['user_id'])->first();
                     if ($to instanceof User && $this->attempt(fn () => app(Workspaces::class)->transfer($this->workspaceOrFail(), $this->user(), $to), __(':name is now the owner', ['name' => $to->name]))) {
                         app(AuditLog::class)->record('workspace_transferred', $this->user()->id, $this->workspaceOrFail(), "Handed {$this->workspaceOrFail()->name} over to {$to->email}");
@@ -277,8 +283,11 @@ class WorkspaceSettings extends Page implements HasTable
             Action::make('deleteWorkspace')->label(__('Delete workspace'))->icon(Heroicon::OutlinedTrash)->color('danger')
                 ->authorize(fn (): bool => $this->can('manage'))
                 ->requiresConfirmation()
-                ->modalDescription(__('Everything in it is erased for good: recordings, transcripts, screens, projects and their files, request links, devices and its usage. Only possible once nobody else is in it.'))
-                ->action(function (): void {
+                ->modalDescription(fn (): string => ConfirmItsYou::withLine(__('Everything in it is erased for good: recordings, transcripts, screens, projects and their files, request links, devices and its usage. Only possible once nobody else is in it.')))
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                ->schema([ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $workspace = $this->workspaceOrFail();
                     if ($this->attempt(fn () => app(WorkspaceEraser::class)->erase($workspace, $this->user()), __(':name deleted', ['name' => $workspace->name]))) {
                         $this->redirect(Dashboard::getUrl());
@@ -403,7 +412,7 @@ class WorkspaceSettings extends Page implements HasTable
             return;
         }
         RateLimiter::hit($key, 3600);
-        $email = Str::lower(trim($data['email']));
+        $email = EmailAddress::normalize($data['email']);
         $user = User::query()->where('email', $email)->first();
         // While nobody may sign up, an address without an account gets one with a one-time password and joins at once
         // (B20); everyone else gets an invitation link (since v1.5).
@@ -419,7 +428,7 @@ class WorkspaceSettings extends Page implements HasTable
     {
         $workspace = $this->workspaceOrFail();
         // Since the security review of 2.0.0-l: an address reserved for an account's restore window is nobody's.
-        if (EmailChange::isReserved($email)) {
+        if (EmailChange::isReserved($email) || ! EmailAddress::isAscii($email)) {
             Notification::make()->title(__('That address is not available. Use another one.'))->danger()->send();
 
             return;

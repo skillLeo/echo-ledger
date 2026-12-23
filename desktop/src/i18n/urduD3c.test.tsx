@@ -193,10 +193,10 @@ describe("Settings in Urdu", () => {
     const spoken = within(screen.getByTestId("meter-monthly_minutes")).getByRole("meter").getAttribute("aria-label")!;
     expect(spoken).toContain(`${iso(`${iso(600)} میں سے ${iso(230)} منٹ`)} استعمال ہوا`);
     expect(spoken).toContain(iso(new Date(2026, 11, 1).toLocaleDateString("ur-PK", { day: "numeric", month: "long" })));
-    const ultra = screen.getByTestId("plan-ultra");
+    const business = screen.getByTestId("plan-business");
     // "Rs 12,499" in one isolate: right to left it still reads Rs 12,499, never 12,499 Rs.
-    expect(ultra).toHaveTextContent(`${iso("Rs 12,499")} ماہانہ`);
+    expect(business).toHaveTextContent(`${iso("Rs 12,499")} ماہانہ`);
     // The server's highlights stay its English, each left to right.
-    expect(within(ultra).getByText("A team of up to 10 people")).toHaveAttribute("dir", "ltr");
+    expect(within(business).getByText("A team of up to 10 people")).toHaveAttribute("dir", "ltr");
   });
 });

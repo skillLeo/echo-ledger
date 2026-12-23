@@ -35,7 +35,7 @@ final class Entitlements
 {
     /** What `403 feature_not_in_plan` says for each feature. */
     public const LOCKED = [
-        'platform_transcription' => 'Transcription on '.Brand::TOKEN.' is not in your plan: add your free Groq key in Account → Transcription key, or upgrade',
+        'platform_transcription' => 'Transcription on '.Brand::TOKEN.' is not in your plan: add your free Groq key in Settings › Transcription key, or upgrade',
         'views' => 'Roman Urdu, English and Urdu views are not in your plan',
         'double_check' => 'Double-check is not in your plan',
         'screen_moments' => 'Screen moments are not in your plan',
@@ -356,8 +356,9 @@ final class Entitlements
     /**
      * The month's meters (PR-H02): the plan's minutes, the live Live Assist time and (since CA-A10) screen help's looks,
      * each with its limit (null = no limit), what is used and when it starts again. GET /api/me/entitlements'
-     * `limits.monthly_minutes`, `limits.assist_seconds` and `limits.screen_looks`, and the console's meter on Settings ›
-     * Profile, so both always say the same.
+     * `limits.monthly_minutes`, `limits.assist_seconds` and `limits.screen_looks`, and the console's This month under
+     * Settings › Plan & billing (UpgradeFlow::meters, its screen help looks from AssistPlans::screenMeter), so both always
+     * say the same.
      *
      * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int|null, used: int, resets_at: string}, screen_looks: array{limit: int|null, used: int, resets_at: string}}
      */

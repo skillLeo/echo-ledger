@@ -103,8 +103,6 @@ import androidx.compose.material.icons.outlined.StopScreenShare
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Support
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.ThumbDown
-import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Unarchive
@@ -218,9 +216,27 @@ object EchoIcons {
     /** The Interviews choice of the first-day question: a briefcase. */
     val Interviews: ImageVector get() = Icons.Outlined.BusinessCenter
 
-    /** An AI answer's thumbs (the chosen one in the accent, on its soft circle) and Report this answer. */
-    val GoodAnswer: ImageVector get() = Icons.Outlined.ThumbUp
-    val BadAnswer: ImageVector get() = Icons.Outlined.ThumbDown
+    /**
+     * An AI answer's thumbs (the chosen one in the accent, on its soft circle) and Report this answer: the desktop's
+     * outline thumbs (Lucide "thumbs-up" and "thumbs-down").
+     */
+    val GoodAnswer: ImageVector by lazy {
+        lucide(
+            "ThumbsUp",
+            "M7 10v12",
+            "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 " +
+                "1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"
+        )
+    }
+
+    val BadAnswer: ImageVector by lazy {
+        lucide(
+            "ThumbsDown",
+            "M17 14V2",
+            "M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0 " +
+                "-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"
+        )
+    }
     val Report: ImageVector get() = Icons.Outlined.Flag
     val Upload: ImageVector get() = Icons.Outlined.FileUpload
     val Missed: ImageVector get() = Icons.AutoMirrored.Outlined.PhoneMissed
@@ -456,17 +472,21 @@ private const val LUCIDE_STROKE = 2f
  * Lucide's "hard-drive" (the desktop's storage icon) on the 24 dp grid: a 2-unit stroke with round ends, which matches
  * the outlined icons' weight. One ink, tinted where it is shown.
  */
-private fun hardDrive(): ImageVector {
+private fun hardDrive(): ImageVector = lucide(
+    "HardDrive",
+    "M22 12H2",
+    "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+    "M6 16h.01",
+    "M10 16h.01"
+)
+
+/** A Lucide icon ([paths], its SVG path data) on the 24 dp grid, in the outlined family's size and ink. */
+private fun lucide(name: String, vararg paths: String): ImageVector {
     // The size and the ink come from a Material outlined icon, so it sits and tints like the rest.
     val base = Icons.Outlined.Info
     val ink = firstInk(base.root)
-    val builder = ImageVector.Builder("HardDrive", base.defaultWidth, base.defaultHeight, ICON_GRID, ICON_GRID)
-    listOf(
-        "M22 12H2",
-        "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
-        "M6 16h.01",
-        "M10 16h.01"
-    ).forEach { d ->
+    val builder = ImageVector.Builder(name, base.defaultWidth, base.defaultHeight, ICON_GRID, ICON_GRID)
+    paths.forEach { d ->
         builder.addPath(
             androidx.compose.ui.graphics.vector.addPathNodes(d),
             stroke = ink,

@@ -22,17 +22,13 @@
     <string name="v2_fb_not_sent">Couldn\'t send. Try again later.</string>
 
     <!-- Recording notice: asked once before calls are recorded, then a reminder as each call recording starts. -->
-    <string name="v2_rn_title">Before you record calls</string>
-    <string name="v2_rn_body">In some places everyone on a call must agree to be recorded.</string>
     <string name="v2_rn_remind">Remind me to tell them</string>
-    <string name="v2_rn_remind_help">Recommended. A short reminder as each call recording starts.</string>
-    <string name="v2_rn_self">I\'ll handle it myself</string>
-    <string name="v2_rn_self_help">No reminder. You can turn it on in Settings.</string>
+    <string name="v2_rn_remind_line">A short reminder as each call recording starts.</string>
     <string name="v2_rn_setting">Recording notice</string>
     <string name="v2_rn_setting_help">A reminder to tell the other person when a call recording starts.</string>
     <string name="v2_rn_banner">Tell them you\'re recording</string>
 
     <!-- The coach card at the top of Live. -->
     <string name="v2_coach_title">Interview or important meeting coming up?</string>
-    <string name="v2_coach_body">Call Assistant is your interview and meeting coach: private tips on screen while they talk.</string>
+    <string name="v2_coach_body">Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share.</string>
 </resources>

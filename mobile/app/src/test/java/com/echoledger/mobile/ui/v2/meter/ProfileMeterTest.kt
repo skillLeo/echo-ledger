@@ -58,7 +58,7 @@ class ProfileMeterTest {
 
     @Test
     fun unlimitedSaysWhatWasUsedAndHasNoBar() {
-        val m = meter(plan("ultra", LimitDto(null, 68)))
+        val m = meter(plan("business", LimitDto(null, 68)))
         assertEquals("Unlimited minutes · 68 used this month", ProfileMeters.minutesLine(en, m))
         assertEquals("لامحدود منٹ · اس مہینے 68 استعمال ہوئے", ProfileMeters.minutesLine(ur, m))
         assertNull(m.share)

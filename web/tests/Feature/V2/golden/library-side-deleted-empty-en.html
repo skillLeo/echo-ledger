@@ -630,17 +630,21 @@
         };
 
         /**
-         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit'
-         * or 'text'), text (the announcement's).
+         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit',
+         * 'text' or 'day'), text (the announcement's).
          */
         window.elBanner = (options) => {
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const day = options.remember === 'day';
             const store = () => {
                 try {
-                    return options.remember === 'text' ? window.localStorage : window.sessionStorage;
+                    return options.remember === 'text' || day ? window.localStorage : window.sessionStorage;
                 } catch (e) {
                     return null;
                 }
             };
+            // Closed for a day: kept as the time it was closed, open again once 24 hours have passed.
+            const closed = (value) => (day ? Number(value) > 0 && Date.now() - Number(value) >= 0 && Date.now() - Number(value) < DAY_MS : value === '1');
             const key = core.storageKey(options.id, options.remember === 'text' ? core.hash(options.text) : options.state);
             return {
                 open: true,
@@ -648,7 +652,7 @@
                 unhook: null,
                 init() {
                     try {
-                        this.open = store()?.getItem(key) !== '1';
+                        this.open = !closed(store()?.getItem(key) ?? null);
                     } catch (e) {
                         this.open = true;
                     }
@@ -669,7 +673,7 @@
                 dismiss() {
                     this.open = false;
                     try {
-                        store()?.setItem(key, '1');
+                        store()?.setItem(key, day ? String(Date.now()) : '1');
                     } catch (e) {
                         // Storage off: closed for this page only.
                     }
@@ -922,7 +926,8 @@
     function shellKey(e, s) {
         if (e.defaultPrevented || s.modal) return null;
         const key = keyOf(e);
-        if ((e.ctrlKey || e.metaKey) && ! e.altKey && key === 'f') return { do: 'search' };
+        // Not with Shift: Ctrl+Shift+F is the filters' (commandKey), as in the apps.
+        if ((e.ctrlKey || e.metaKey) && ! e.altKey && ! e.shiftKey && key === 'f') return { do: 'search' };
         if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return key === 'Escape' && s.panelOpen ? { do: 'close-filters' } : null;
         // / and ? on a non-Latin layout (their key's place, D-221): the console's own / and ? answer the Latin keys.
         if (key === '/' && e.key !== '/') return { do: 'search' };
@@ -957,7 +962,37 @@
         return s.modal || editor || isField(e.target) ? 'stay' : way;
     }
 
-    return { latinKey, isTyping, isField, isControl, keyAction, clickAction, contextAction, shellKey, historyKey };
+    /**
+     * The recording commands' keys, as the apps' (resources/js/actions.json): ⇧⌘L / Ctrl+Shift+L Mark as important,
+     * ⇧⌘U / Ctrl+Shift+U Mark as unread, ⇧⌘E / Ctrl+Shift+E Export…, F2 Rename…, ⌘I / Alt+Enter Recording details,
+     * ⌘⌫ / Delete Move to Trash, ⌥⌘F / Ctrl+Shift+F the filters, ⌘/ / Ctrl+/ Keyboard shortcuts. Not in a browser: ⌥⌘C /
+     * Ctrl+Shift+C (Copy transcript; the browsers keep it for their developer tools) and ⌥⌘⌫ / Shift+Delete (Delete
+     * immediately; the console deletes for good only from Recently deleted). Never while typing or over a dialog. e as
+     * keyAction's; s: {mac, modal}. Returns the command's id in actions.json, or null.
+     */
+    function commandKey(e, s) {
+        if (e.defaultPrevented || s.modal || isTyping(e.target)) return null;
+        const key = keyOf(e);
+        const command = s.mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey;
+        const plain = ! e.ctrlKey && ! e.metaKey && ! e.altKey && ! e.shiftKey;
+        if (key === 'F2' && plain) return 'file.rename';
+        if (! s.mac && key === 'Enter' && e.altKey && ! e.ctrlKey && ! e.metaKey && ! e.shiftKey) return 'recording.details';
+        if (s.mac ? command && ! e.altKey && ! e.shiftKey && key === 'Backspace' : plain && key === 'Delete') return 'recording.moveToTrash';
+        if (! command) return null;
+        if (e.shiftKey && ! e.altKey) {
+            const shifted = { l: 'recording.important', u: 'recording.unread', e: 'file.export' };
+            if (shifted[key]) return shifted[key];
+            if (! s.mac && key === 'f') return 'view.filters';
+            return null;
+        }
+        if (s.mac && e.altKey && ! e.shiftKey && key === 'f') return 'view.filters';
+        if (e.altKey) return null;
+        if (s.mac && key === 'i') return 'recording.details';
+        if (key === '/') return 'help.shortcuts';
+        return null;
+    }
+
+    return { latinKey, isTyping, isField, isControl, keyAction, clickAction, contextAction, shellKey, historyKey, commandKey };
 });
 
 
@@ -985,6 +1020,18 @@
         const modal = () => document.querySelector('.fi-modal-open[aria-modal="true"]') !== null;
         // A row's own link (what opens it): the focus is on a row there, and the arrows walk the list.
         const linkOf = (el) => rowOf(el).querySelector('.fi-ta-record-content');
+        // The J / K row's recording: a redraw (Mark as important, unread, a rename) draws the rows again without their
+        // mark, so it goes back on the same recording, and the next key, F2 and ⌘I still act on it.
+        let current = null;
+        const remark = () => {
+            const lib = current ? library() : null;
+            if (! lib || lib.list.querySelector('.el-kb-row')) return;
+            const el = Array.from(lib.list.querySelectorAll('[data-recording]')).find((item) => item.dataset.recording === current);
+            if (el) rowOf(el).classList.add('el-kb-row');
+        };
+        const redraws = () => window.Livewire.hook('morphed', () => requestAnimationFrame(remark));
+        if (window.Livewire) redraws(); else document.addEventListener('livewire:init', redraws, { once: true });
+        document.addEventListener('livewire:navigated', () => { current = null; });
         document.addEventListener('keydown', (e) => {
             const lib = library();
             if (! lib) return;
@@ -1005,6 +1052,7 @@
                 e.preventDefault();
                 items.forEach((el) => rowOf(el).classList.remove('el-kb-row'));
                 rowOf(items[act.at]).classList.add('el-kb-row');
+                current = items[act.at].dataset.recording;
                 rowOf(items[act.at]).scrollIntoView({ block: 'nearest' });
                 if (act.focus) linkOf(items[act.at])?.focus();
             } else if (act.do === 'open') {
@@ -1063,6 +1111,55 @@
             // close a menu opened now.
             setTimeout(() => more.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })), 0);
         });
+        // The recording commands' keys, as the apps' (ElLibraryKeysCore.commandKey): on a recording's own page its own
+        // actions; in the Library the selection's, else the recording open on the right, else the current row's
+        // (Mark as important and as unread for any of them, Rename… and Recording details for one); ⌘/ Help everywhere.
+        const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+        const PAGE_ACTIONS = { 'recording.important': 'important', 'recording.unread': 'unread', 'file.export': 'download', 'file.rename': 'rename', 'recording.moveToTrash': 'delete' };
+        document.addEventListener('keydown', (e) => {
+            const id = core.commandKey({ key: e.key, code: e.code, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey,
+                defaultPrevented: e.defaultPrevented, target: field(e.target) }, { mac, modal: modal() });
+            if (! id) return;
+            if (id === 'help.shortcuts') {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent('el-help'));
+                return;
+            }
+            const page = document.querySelector('[data-recording-page]')?.closest('[wire\\:id]');
+            if (page && window.Livewire && PAGE_ACTIONS[id]) {
+                e.preventDefault();
+                window.Livewire.find(page.getAttribute('wire:id'))?.mountAction(PAGE_ACTIONS[id]);
+                return;
+            }
+            const lib = library();
+            if (! lib) return;
+            if (id === 'view.filters') {
+                const shellEl = document.querySelector('.v2-lib-shell');
+                const data = shellEl && window.Alpine ? window.Alpine.$data(shellEl) : null;
+                if (data && typeof data.toggleFilters === 'function') { e.preventDefault(); data.toggleFilters(); }
+                return;
+            }
+            const items = Array.from(lib.list.querySelectorAll('[data-recording]'));
+            const row = items.find((el) => rowOf(el).classList.contains('el-kb-row'));
+            const open = document.querySelector('[data-recording-drawer]')?.dataset.recordingDrawer;
+            const on = checked(lib).map((box) => box.value).filter((v) => v);
+            const ids = on.length > 0 ? on : (open ? [open] : (row ? [row.dataset.recording] : []));
+            if (ids.length === 0) return;
+            if (id === 'recording.important' || id === 'recording.unread') {
+                e.preventDefault();
+                lib.wire.menuAction(id, ids, null, false);
+            } else if (id === 'file.rename' && ids.length === 1) {
+                e.preventDefault();
+                lib.wire.menuAction('file.rename', ids, null, false);
+            } else if (id === 'recording.details' && ids.length === 1) {
+                e.preventDefault();
+                if (wide()) lib.wire.selectRecording(ids[0]); else window.location.href = window.location.pathname.replace(/\/$/, '') + '/' + ids[0];
+            } else if (id === 'recording.moveToTrash' && e.metaKey && on.length > 0 && on.length === selected(lib)) {
+                // ⌘⌫ as Delete (keyAction): the selection on screen, with Undo in the notice.
+                const del = document.querySelector('.v2-sel-actions [data-selection-delete]') || document.querySelector('[data-selection-delete]');
+                if (del) { e.preventDefault(); del.click(); }
+            }
+        });
     })();
 </script>
 
@@ -1114,7 +1211,9 @@
     /** A recording in Trash: Restore | Delete immediately…; Trash itself: Empty trash…. */
     const TRASH_ITEM = ['trash.restore', '-', 'recording.deleteNow'];
     const TRASH = ['trash.empty'];
-    const OBJECTS = { activity: ACTIVITY_ITEM, project: PROJECT, view: MY_VIEW, label: LABEL, trashItem: TRASH_ITEM, trash: TRASH };
+    /** A place of the Library (LibraryNav.tsx): Open | Mark all as read (Unread's) · Transcribe all… (Audio only's). */
+    const PLACE = ['place.open', '-', 'view.markAllRead', 'view.transcribeAll'];
+    const OBJECTS = { activity: ACTIVITY_ITEM, project: PROJECT, view: MY_VIEW, label: LABEL, trashItem: TRASH_ITEM, trash: TRASH, place: PLACE };
 
     /** How many things an action needs (actions.json appliesTo). */
     function fits(applies, n) {
@@ -2131,6 +2230,7 @@
             scope: config.scope || '',
             flyout: null,
             opener: null,
+            peeking: false,
             narrow: false,
             edge: config.edge || { min: 200, max: 360, close: 160, usual: 260 },
             edges: config.edges || {},
@@ -2371,6 +2471,18 @@
                 if (this.flyouts && ! sidebar.isOpen && this.$root.contains(document.activeElement)) {
                     this.$nextTick(() => document.querySelector('[data-panel-row-toggle]')?.focus());
                 }
+            },
+            // Recordings dragged over the rail's Projects (shell/head's drag): its panel shows over the page while they are
+            // dragged, so they can be let go on one of its projects; the place's own panel comes back when the drag ends.
+            dragPeek(key) {
+                if (! document.body.classList.contains('el-dragging-recordings') || ! this.hasPanel(key) || this.shown() === key) return;
+                this.flyout = key;
+                this.peeking = true;
+            },
+            dragPeekEnd() {
+                if (! this.peeking) return;
+                this.peeking = false;
+                this.flyout = null;
             },
             // A page's "Show groups" (Settings' home): the panel beside the page again, or its flyout.
             showPanel(e) {
@@ -3588,6 +3700,7 @@
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
             x-on:focusin.window="if (flyout !== null && ! $el.contains($event.target) && ! inDialog($event.target)) closeFlyout('outside')"
             x-on:blur.window="if (flyout !== null && document.activeElement?.tagName === 'IFRAME') closeFlyout('outside')"
+            x-on:dragend.window="dragPeekEnd()"
             x-on:el-nav-show-panel.window="showPanel($event)">
             <nav class="v2-rail" aria-label="Places">
                 <a href="https://echoledger.test/app" class="v2-rail-logo"
@@ -3686,7 +3799,7 @@
 <!--[if ENDBLOCK]><![endif]-->                        </li>
                                                                     <li>
                             <!--[if BLOCK]><![endif]-->    <a href="https://echoledger.test/app/clients" class="v2-rail-item"         title="Projects (Ctrl 2)" data-module="projects" data-rail="projects" data-rail-shortcut="2" tabindex="-1"
-        x-on:click="railClick($event, 'projects')" x-effect="expanded($el, 'projects')">
+        x-on:click="railClick($event, 'projects')" x-effect="expanded($el, 'projects')" x-on:dragenter="dragPeek('projects')">
         <span class="v2-rail-icon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 7a2 2 0 0 1 2-2h3.8l2 2.2h7.2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7z" fill="none"/></svg>
 </span>
@@ -3954,14 +4067,14 @@
         <!--[if BLOCK]><![endif]-->            
             <p class="v2-panel-group-title" id="v2-panel-views">Views</p>
         <!--[if ENDBLOCK]><![endif]-->        <ul class="v2-sb-sub" aria-label="Views">
-            <!--[if BLOCK]><![endif]-->                <li>
+            <!--[if BLOCK]><![endif]-->                                <li data-v2-object="place" data-v2-object-id="all" data-v2-object-not="view.markAllRead view.transcribeAll">
                     <a href="https://echoledger.test/app/sessions" class="v2-sb-subitem"                         data-place="all" data-shortcut="1">
                         <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="7.5" y="3.5" width="13" height="13" rx="2.5"/><path d="M12.5 7.6v4.8l4-2.4-4-2.4z"/><path d="M3.5 8v10A2.5 2.5 0 0 0 6 20.5h10"/></svg>
                         <span class="v2-sb-label">All recordings</span>
                         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                    </a>
                 </li>
-                            <li>
+                                            <li data-v2-object="place" data-v2-object-id="needs_you" data-v2-object-not="view.markAllRead view.transcribeAll">
                     <a href="https://echoledger.test/app/sessions?tab=needs_you" class="v2-sb-subitem"                         data-place="needs_you" data-shortcut="2">
                         <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg>
@@ -3969,7 +4082,7 @@
                         <!--[if BLOCK]><![endif]-->                            <span class="v2-sb-subcount is-strong">1</span>
                         <!--[if ENDBLOCK]><![endif]-->                    </a>
                 </li>
-                            <li>
+                                            <li data-v2-object="place" data-v2-object-id="unread" data-v2-object-not="view.transcribeAll">
                     <a href="https://echoledger.test/app/sessions?tab=unread" class="v2-sb-subitem"                         data-place="unread" data-shortcut="3">
                         <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7.5 8.5 6 8.5-6"/></svg>
@@ -3977,14 +4090,14 @@
                         <!--[if BLOCK]><![endif]-->                            <span class="v2-sb-subcount is-strong">4</span>
                         <!--[if ENDBLOCK]><![endif]-->                    </a>
                 </li>
-                            <li>
+                                            <li data-v2-object="place" data-v2-object-id="important" data-v2-object-not="view.markAllRead view.transcribeAll">
                     <a href="https://echoledger.test/app/sessions?tab=important" class="v2-sb-subitem"                         data-place="important" data-shortcut="4">
                         <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z" fill="none"/></svg>
                         <span class="v2-sb-label">Important</span>
                         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                    </a>
                 </li>
-                            <li>
+                                            <li data-v2-object="place" data-v2-object-id="audio_only" data-v2-object-not="view.markAllRead">
                     <a href="https://echoledger.test/app/sessions?tab=audio_only" class="v2-sb-subitem"                         data-place="audio_only" data-shortcut="5">
                         <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
@@ -4090,7 +4203,7 @@
                 <!--[if BLOCK]><![endif]-->            <div class="v2-sb-group">
                 <p class="v2-panel-group-title">Projects</p>
                 <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <ul class="v2-sb-sub" aria-label="Projects">
-                    <!--[if BLOCK]><![endif]-->                        <li x-bind:hidden="find !== '' && ! 'qureshi textiles'.includes(find.toLowerCase())">
+                    <!--[if BLOCK]><![endif]-->                        <li x-bind:hidden="find !== '' && ! 'qureshi textiles'.includes(find.toLowerCase())"  data-el-drop="project:ULID" >
                             <a href="https://echoledger.test/app/clients/ULID" class="v2-sb-subitem"
                                                                 data-v2-object="project" data-v2-object-id="ULID" data-v2-object-pinned="0" data-v2-object-archived="0" data-project="ULID">
                                 <span class="v2-sb-label"><bdi>Qureshi Textiles</bdi></span>
@@ -4348,7 +4461,7 @@
             <!--[if ENDBLOCK]><![endif]-->        </div>
     </div>
     
-    <script type="application/json" data-v2-object-menus>{"actions":[{"id":"file.rename","label":"Rename\u2026","menu":"File","icon":"RenameIcon","appliesTo":"one","win":"F2"},{"id":"place.open","label":"Open"},{"id":"view.editFilters","label":"Edit filters\u2026","icon":"FilterIcon"},{"id":"view.duplicate","label":"Duplicate","icon":"CopyIcon"},{"id":"view.moveUp","label":"Move up"},{"id":"view.moveDown","label":"Move down"},{"id":"view.delete","label":"Delete view\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this view? Its recordings stay in your Library; only the saved filters go."},{"id":"label.showRecordings","label":"Show recordings","icon":"LabelIcon"},{"id":"label.colour","label":"Colour","submenu":true},{"id":"label.delete","label":"Delete label\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this label? Its recordings stay; only the label goes."},{"id":"trash.empty","label":"Empty Trash\u2026","icon":"TrashIcon","destructive":true,"confirm":"Empty the Trash? Its recordings can\u0027t be brought back."},{"id":"project.open","label":"Open","appliesTo":"one"},{"id":"project.pin","label":"Pin","icon":"PinIcon","appliesTo":"one","state":{"key":"pinned","on":"Unpin","onIcon":"PinOffIcon"}},{"id":"project.rename","label":"Rename\u2026","icon":"RenameIcon","appliesTo":"one"},{"id":"project.archive","label":"Archive","appliesTo":"one","state":{"key":"archived","on":"Unarchive"}},{"id":"project.delete","label":"Delete project\u2026","icon":"TrashIcon","appliesTo":"one","destructive":true,"confirm":"Delete this project? Its recordings stay in the Library, in no project."}],"runnable":{"view":["place.open","file.rename","view.editFilters","view.duplicate","view.moveUp","view.moveDown","view.delete"],"label":["label.showRecordings","file.rename","label.colour","label.delete"],"project":["project.open","project.pin","project.rename","project.archive","project.delete"],"trash":["trash.empty"]},"say":[],"colours":[{"value":"grey","label":"Grey"},{"value":"red","label":"Red"},{"value":"orange","label":"Orange"},{"value":"amber","label":"Amber"},{"value":"green","label":"Green"},{"value":"teal","label":"Teal"},{"value":"blue","label":"Blue"},{"value":"pink","label":"Pink"}],"words":{"menu":"Actions"}}</script>
+    <script type="application/json" data-v2-object-menus>{"actions":[{"id":"file.rename","label":"Rename\u2026","menu":"File","icon":"RenameIcon","appliesTo":"one","win":"F2"},{"id":"place.open","label":"Open"},{"id":"view.markAllRead","label":"Mark all as read","icon":"CheckIcon"},{"id":"view.transcribeAll","label":"Transcribe all\u2026","icon":"TranscriptIcon"},{"id":"view.editFilters","label":"Edit filters\u2026","icon":"FilterIcon"},{"id":"view.duplicate","label":"Duplicate","icon":"CopyIcon"},{"id":"view.moveUp","label":"Move up"},{"id":"view.moveDown","label":"Move down"},{"id":"view.delete","label":"Delete view\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this view? Its recordings stay in your Library; only the saved filters go."},{"id":"label.showRecordings","label":"Show recordings","icon":"LabelIcon"},{"id":"label.colour","label":"Colour","submenu":true},{"id":"label.delete","label":"Delete label\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this label? Its recordings stay; only the label goes."},{"id":"trash.empty","label":"Empty Trash\u2026","icon":"TrashIcon","destructive":true,"confirm":"Empty the Trash? Its recordings can\u0027t be brought back."},{"id":"project.open","label":"Open","appliesTo":"one"},{"id":"project.pin","label":"Pin","icon":"PinIcon","appliesTo":"one","state":{"key":"pinned","on":"Unpin","onIcon":"PinOffIcon"}},{"id":"project.rename","label":"Rename\u2026","icon":"RenameIcon","appliesTo":"one"},{"id":"project.instructions","label":"Instructions \u0026 memory\u2026","appliesTo":"one"},{"id":"project.requestFiles","label":"Request files\u2026","icon":"RequestFilesIcon","appliesTo":"one"},{"id":"project.members","label":"Members\u2026","icon":"UsersIcon","appliesTo":"one"},{"id":"project.archive","label":"Archive","appliesTo":"one","state":{"key":"archived","on":"Unarchive"}},{"id":"project.delete","label":"Delete project\u2026","icon":"TrashIcon","appliesTo":"one","destructive":true,"confirm":"Delete this project? Its recordings stay in the Library, in no project."}],"runnable":{"view":["place.open","file.rename","view.editFilters","view.duplicate","view.moveUp","view.moveDown","view.delete"],"label":["label.showRecordings","file.rename","label.colour","label.delete"],"project":["project.open","project.pin","project.rename","project.instructions","project.requestFiles","project.members","project.archive","project.delete"],"trash":["trash.empty"],"place":["place.open","view.markAllRead","view.transcribeAll"]},"say":[],"colours":[{"value":"grey","label":"Grey"},{"value":"red","label":"Red"},{"value":"orange","label":"Orange"},{"value":"amber","label":"Amber"},{"value":"green","label":"Green"},{"value":"teal","label":"Teal"},{"value":"blue","label":"Blue"},{"value":"pink","label":"Pink"}],"words":{"menu":"Actions"}}</script>
 <div hidden data-v2-menu-icons="object">
     <!--[if BLOCK]><![endif]-->        <template data-icon="TrashIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg>
@@ -4745,7 +4858,7 @@ Request link</span>
                 <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022419\\u0022:{\\u0022title\\u0022:null,\\u0022body\\u0022:null,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:true},\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;paginators.page&quot;:{&quot;as&quot;:&quot;page&quot;,&quot;use&quot;:&quot;push&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;keepRestoredForever&quot;,&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Pages\RecentlyDeleted"
     class="fi-page"
 >
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
 
     <div class="fi-page-header-main-ctn">
         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
@@ -5051,10 +5164,10 @@ Request link</span>
 
             
 
-            <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+            <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
         </div>
 
@@ -5174,7 +5287,7 @@ Request link</span>
         <div x-data="{ open: false }" x-on:el-help.window="open = true" x-on:keydown.escape.window="if (open) { open = false; $event.stopPropagation() }">
     <template x-if="open">
         <div class="el-help-backdrop" x-on:click.self="open = false">
-            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-init="$nextTick(() => $el.querySelector('button')?.focus())">
+            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">
                 <header class="el-help-head">
                     <h2 id="el-help-title">Keyboard shortcuts</h2>
                     <button type="button" class="el-icon-btn" x-on:click="open = false" aria-label="Close"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
@@ -5191,7 +5304,7 @@ Request link</span>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl \  [</kbd></dt><dd>Hide or show the panel</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl [  Ctrl ]</kbd></dt><dd>Back and forward</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd></div>
-                                                            <div class="el-help-row"><dt><kbd class="el-kbd">?</kbd></dt><dd>This list</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">?  Ctrl /</kbd></dt><dd>This list</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Esc</kbd></dt><dd>Close a panel, a menu or this list</dd></div>
                                                     </dl>
                     </section>
@@ -5202,6 +5315,17 @@ Request link</span>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Enter</kbd></dt><dd>Open it</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">X</kbd></dt><dd>Select it</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Esc</kbd></dt><dd>Close the recording on the right, or clear the selection</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl A</kbd></dt><dd>Select every recording on the page</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Shift click</kbd></dt><dd>Select a range</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Delete</kbd></dt><dd>Delete the selection (Undo in the notice)</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Right-click</kbd></dt><dd>The recording&#039;s menu, or the selection&#039;s</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">F</kbd></dt><dd>Open or close the filters (while the Library has focus)</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift F</kbd></dt><dd>Open or close the filters</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift L</kbd></dt><dd>Mark as important, or not</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift U</kbd></dt><dd>Mark as unread, or read</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">F2</kbd></dt><dd>Rename the recording</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Alt Enter</kbd></dt><dd>Show the recording on the right</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl F</kbd></dt><dd>Search titles, transcripts and projects in the Library</dd></div>
                                                     </dl>
                     </section>
                                     <section class="el-help-section">
@@ -5209,6 +5333,11 @@ Request link</span>
                         <dl>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Space</kbd></dt><dd>Play or pause</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">←  →</kbd></dt><dd>Back or forward 5 seconds (Shift: 10)</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift L</kbd></dt><dd>Mark as important, or not</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift U</kbd></dt><dd>Mark as unread, or read</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">F2</kbd></dt><dd>Rename the recording</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift E</kbd></dt><dd>Download</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Delete</kbd></dt><dd>Delete the recording (Undo in the notice)</dd></div>
                                                     </dl>
                     </section>
                                                     <footer class="el-help-foot">

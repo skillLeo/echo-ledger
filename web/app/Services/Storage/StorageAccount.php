@@ -250,6 +250,44 @@ final class StorageAccount
     }
 
     /**
+     * The storage banner over every console page and its once-a-day "Storage full" sheet (as the apps' StorageBanner and
+     * StorageFullSheet): from the warning level up, its words and where its two buttons go; null below it, with
+     * unlimited storage, or for nobody. Reads the counter and the total only, so it is cheap on every page.
+     *
+     * @return array{level: 'warning'|'urgent'|'full', text: string, sheet: string, get_more_url: string, get_more_label: string, free_up_url: string}|null
+     */
+    public function banner(?User $user): ?array
+    {
+        $total = $user === null ? null : $this->totalBytes($user->id);
+        if ($user === null || $total === null) {
+            return null;
+        }
+        $used = $this->usedBytes($user->id);
+        $level = $this->level($used, $total);
+        if (! in_array($level, ['warning', 'urgent', 'full'], true)) {
+            return null;
+        }
+        $plan = $this->plan($user->id);
+        // The safety net off (0 days): the apps don't record calls while storage is full, so nothing waits on a device.
+        $netOff = (int) $plan->full_device_days === 0;
+
+        return [
+            'level' => $level,
+            'text' => match (true) {
+                $level !== 'full' => __('Storage almost full: :used of :total. New calls won\'t be saved when it\'s full.', ['used' => Formats::size($used), 'total' => Formats::size($total)]),
+                $netOff => __('Storage full: new calls aren\'t recorded until there\'s space.'),
+                default => __('Storage full. New recordings can\'t be saved to your account. Free up space or get more storage.'),
+            },
+            'sheet' => $netOff
+                ? __('New calls aren\'t recorded until you free up space or get more storage.')
+                : __('New recordings stay on your phone or computer and upload once you free up space or get more storage.'),
+            'get_more_url' => app(StorageAddons::class)->buyUrl($user),
+            'get_more_label' => $plan->addons_allowed ? __('Get more storage') : __('Upgrade'),
+            'free_up_url' => StorageAlerts::freeUpUrl(),
+        ];
+    }
+
+    /**
      * The person's storage as `GET /api/v1/storage` gives it. Only reads: the total is the counter (kept on every upload
      * and delete, and every night), the parts are counted from the rows.
      *

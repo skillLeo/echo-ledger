@@ -18,7 +18,7 @@ final class DownloadsPage
 
         return [
             self::line(':action the app for your phone or computer below.', ['action' => $bold('Download and install')]),
-            self::line(':action with your email and password or with Google. No account yet? Choose Create account when this server offers it, or ask whoever runs it to invite you.', ['action' => $bold('Sign in')]),
+            self::line(':action with your email and password or with Google. No account yet? Choose Create account.', ['action' => $bold('Sign in')]),
             self::line(':action the app opens with, fix anything it shows with one tap, then record a call or a voice note. Your recordings are private to you until you share them.', ['action' => $bold('Run the Ready check')]),
         ];
     }

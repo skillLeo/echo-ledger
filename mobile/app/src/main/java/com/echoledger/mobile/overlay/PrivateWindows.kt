@@ -23,6 +23,8 @@ import com.echoledger.mobile.core.ShareGuard
  * protection to leave it out of a share or recording, also one its callback never reports (a meeting app sharing the
  * screen over our overlays); screenshots are not affected. Neither ever hides it from the person's own screen.
  *
+ * Every window drops taps that come through another app's window on top of it (tapjacking).
+ *
  * Every window also holds [ShareWatch] while it is open, from before it is added, so a share already running gives a
  * new live-words window its flag from the first frame. Each window's [LiveWindow] is reported open and closed
  * ([ShareGuard.opened], [ShareGuard.gone]: the account's switch never changes a window that is open), and a flag Android
@@ -53,6 +55,10 @@ internal object PrivateWindows {
         ShareWatch.acquire(view.context)
         params.flags = ShareGuard.windowFlags(params.flags, secure(live))
         sensitivity(view, live)
+        // A floating window sits over other apps: a tap that came through another app's window on top of it (a
+        // tapjacking overlay) is dropped, as the app's screens and dialogs drop it (ui/BiometricLock.kt). EchoLedger's
+        // own windows never count as another app's.
+        view.filterTouchesWhenObscured = true
         if (runCatching { wm.addView(view, params) }.isFailure) {
             ShareWatch.release(view.context)
             return false

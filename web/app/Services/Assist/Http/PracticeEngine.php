@@ -8,6 +8,7 @@ use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Services\Assist\Http\Ai\ModelFailure;
 use App\Services\Assist\Http\Prompt\Transcript;
+use App\Services\Usage\AiPause;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
@@ -184,6 +185,12 @@ class PracticeEngine
             ->map(fn (AssistTurn $t): string => $t->text)->all();
         if (count($asked) >= $total || $state['stopped']) {
             $stream->send('practice_done', ['asked' => count($asked)]);
+
+            return;
+        }
+        // Since launch (2.3): no new question while the month's AI spend is at its stop (AiPause).
+        if (AiPause::on()) {
+            $stream->error('budget_exhausted', AiPause::PRACTICE);
 
             return;
         }

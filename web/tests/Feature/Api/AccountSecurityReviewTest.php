@@ -135,6 +135,8 @@ describe('the old address can undo an email change (major 1, and the reviews of 
     });
 
     it('locks further changes from the apps for the window, and keeps the link anchored to the first address', function () {
+        // `until` is compared to the second: a clock that ticks between the change and travel() must not fail it.
+        $this->freezeSecond();
         $user = Fx::user(['email' => 'farah@example.test']);
         [, $token] = $this->enroll($user);
         $url = reviewChangeEmail($this, $token);

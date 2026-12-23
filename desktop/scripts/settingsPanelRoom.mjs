@@ -12,7 +12,7 @@
 //      window's start edge; and in Urdu the list speaks Urdu.
 //   5. the full-width Settings list (the new Settings without the new Library: no panel) at 860 and 1280 px: Storage's
 //      value at the row's end, its name at the start; pictures <prefix>-list-<width>-<lang>-dark.png.
-//   6. Account & plan › Change plan (Ultra to Pro) at 860 px: each row's name and the line under it start at the row's
+//   6. Account & plan › Change plan (Business to Pro) at 860 px: each row's name and the line under it start at the row's
 //      start edge, whatever their own direction; pictures <prefix>-plan-860-<lang>-dark.png.
 // The run fails, listing each page, width and state, when a check does not hold. SETTINGS_PICTURES_ONLY=1 takes the
 // pictures of part 2 alone; LANGS=ur (or en) one language.
@@ -110,10 +110,18 @@ const measure = (page, beside, lang) => page.evaluate(([beside, lang]) => {
   // A row's line under its name starts where the name starts (its own direction or not), and Urdu is spoken.
   const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
   const listRtl = getComputedStyle(panel).direction === "rtl";
-  for (const line of panel.querySelectorAll(".el-nav-item__sub")) {
+  // The line seen is drawn from its data-line (PlacePanels' Row): measured as words in its place, a copy of it with the
+  // words in it and nothing drawn.
+  for (const line of panel.querySelectorAll(".el-nav-item__line")) {
     const name = line.parentElement.querySelector(".el-nav-item__label");
-    const off = listRtl ? Math.abs(text(line).right - text(name).right) : Math.abs(text(line).left - text(name).left);
-    if (off > 2) problems.push(`"${line.textContent}" is not under "${name.textContent}" at its start (${Math.round(off)} px off)`);
+    const copy = line.cloneNode(false);
+    copy.removeAttribute("data-line");
+    copy.textContent = line.dataset.line;
+    line.replaceWith(copy);
+    const box = text(copy);
+    copy.replaceWith(line);
+    const off = listRtl ? Math.abs(box.right - text(name).right) : Math.abs(box.left - text(name).left);
+    if (off > 2) problems.push(`"${line.dataset.line}" is not under "${name.textContent}" at its start (${Math.round(off)} px off)`);
   }
   if (lang === "ur" && !/[\u0600-\u06FF]/.test(panel.querySelector(".el-panel__title")?.textContent ?? "")) problems.push("the list does not speak Urdu");
   if (lang === "ur" && !listRtl) problems.push("the list is not right to left");
@@ -195,7 +203,7 @@ const sweep = async (lang, pinned) => {
 
 /** Change plan's rows: each line (a name, the line under it) at the row's start edge; what is wrong. */
 const changePlan = async (width, lang) => {
-  const page = await open(width, lang, `${V2_FLAGS},${LAUNCH_FLAGS},v21_panel_flyout`, "&plan=ultra&plandown=1");
+  const page = await open(width, lang, `${V2_FLAGS},${LAUNCH_FLAGS},v21_panel_flyout`, "&plan=business&plandown=1");
   await page.waitForTimeout(1000);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: "plan" })));
   await page.locator("#plans-below [data-testid=plan-pro] button").first().click();

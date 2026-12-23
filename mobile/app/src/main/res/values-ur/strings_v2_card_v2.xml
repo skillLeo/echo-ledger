@@ -20,11 +20,15 @@
     </plurals>
     <string name="cv2_more_detail">مزید تفصیل</string>
     <string name="cv2_go_deeper">گہرائی میں</string>
+    <!-- A locked Go deeper's state for screen readers: the press brings the plan's line. -->
+    <string name="cv2_not_in_plan">آپ کے پلان میں شامل نہیں</string>
     <string name="cv2_earlier">پچھلے جوابات (%1$d)</string>
     <string name="cv2_say_next">اگلا کہیں</string>
     <string name="cv2_listening">سن رہا ہے…</string>
     <string name="cv2_waiting">جب وہ آپ سے کچھ پوچھیں گے تو تجاویز یہاں آئیں گی۔</string>
-    <string name="cv2_writing">تجویز لکھی جا رہی ہے</string>
+    <!-- Only the person's voice is recorded (a mono recording): the one line the card says until the first answer. -->
+    <string name="cv2_paused">جب وہ آپ سے کچھ پوچھیں تو \'ابھی مدد کریں\' دبائیں۔</string>
+    <string name="cv2_writing">تجویز لکھی جا رہی ہے…</string>
     <string name="cv2_no_reply">جواب کی ضرورت نہیں</string>
     <string name="cv2_copied">کاپی ہو گیا</string>
     <!-- One line inside the card for each chip and Help me now (V23-09's lines, D3's chips): on first use and long-press. -->
@@ -43,7 +47,7 @@
     <string name="cv2_hint_deeper_used_up">گہرائی میں فی الحال ختم ہو گیا ہے۔ تیز جوابات جاری رہیں گے۔</string>
     <string name="cv2_hint_deeper_grace">اس کال کے باقی حصے میں \'گہرائی میں\' بند ہے۔ تیز جوابات جاری رہیں گے۔</string>
     <string name="cv2_hint_budget_light">اس مہینے آپ کے گھنٹے بچانے کے لیے تیز جوابات استعمال ہو رہے ہیں۔</string>
-    <string name="cv2_hint_live_minutes_used">اس مہینے کے آپ کے لائیو منٹ ختم ہو گئے ہیں۔ آپ کے نوٹس یہیں رہیں گے۔</string>
+    <string name="cv2_hint_live_minutes_used">اس مہینے کے آپ کے کال اسسٹنٹ منٹ ختم ہو گئے ہیں۔ آپ کی ریکارڈنگ جاری رہے گی۔</string>
     <string name="cv2_see_plans">پلان دیکھیں</string>
     <string name="cv2_keep_fast">تیز جوابات رکھیں</string>
     <!-- Never swap the text being read: a better answer or a new question waits behind its bar until Show. -->
@@ -58,5 +62,17 @@
     <string name="cv2_new_answer_said">نیا جواب: %1$s</string>
     <!-- The recording notification's one action, by the Call Assistant's state. -->
     <string name="cv2_notify_get_help">اس کال میں مدد لیں</string>
-    <string name="cv2_notify_show_card">اسسٹنٹ کارڈ دکھائیں</string>
+    <string name="cv2_notify_show_card">کال اسسٹنٹ کارڈ دکھائیں</string>
+    <!-- V23-27: the call's own lines under the chips (the desktop's words). -->
+    <string name="cv2_other_silent">مجھے ابھی دوسرے شخص کی آواز نہیں آ رہی۔</string>
+    <string name="cv2_fix_it">ٹھیک کریں</string>
+    <string name="cv2_reconnecting_notes">دوبارہ جڑ رہا ہے۔ آپ کے نوٹس آف لائن بھی کام کرتے ہیں۔</string>
+    <string name="cv2_reconnecting">دوبارہ جڑ رہا ہے…</string>
+    <string name="cv2_connected_again">دوبارہ جڑ گیا۔</string>
+    <string name="cv2_your_notes">آپ کے نوٹس</string>
+    <string name="cv2_hide_notes">نوٹس چھپائیں</string>
+    <string name="cv2_notes_opening">آپ کی شروعات</string>
+    <string name="cv2_notes_intro">آپ کا تعارف</string>
+    <string name="cv2_notes_stories">آپ کی کہانیاں</string>
+    <string name="cv2_notes_ask">پوچھنے کے سوالات</string>
 </resources>

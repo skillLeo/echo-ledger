@@ -9,6 +9,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.calls.CallChoice.Pick
@@ -16,6 +17,7 @@ import com.echoledger.mobile.overlay.PillToolbar
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.ui.v2.live.PILL_DELETE_ASK_TAG
 import com.echoledger.mobile.ui.v2.live.V2PillMenu
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import org.junit.Assert.assertEquals
@@ -41,6 +43,10 @@ class CallPillMenuTest : ScreenTest() {
         transcribe.assertIsNotSelected()
         transcribe.performClick()
         compose.onNodeWithText("Save audio only").performClick()
+        // Stop and delete asks first; only its second press deletes.
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertEquals(2, events.size)
+        compose.onNodeWithTag(PILL_DELETE_ASK_TAG).assertExists()
         compose.onNodeWithText("Stop and delete").performClick()
         assertEquals(PillEvent.Choose(Pick.TRANSCRIBE), events[0])
         assertEquals(PillEvent.Choose(Pick.AUDIO), events[1])
@@ -76,14 +82,23 @@ class CallPillMenuTest : ScreenTest() {
         compose.waitForIdle()
         listOf("Transcribe", "Save audio only").forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
         compose.onNodeWithText("Stop and delete").performClick()
+        compose.onNodeWithText("Stop and delete").performClick()
         assertTrue(events.last() is PillEvent.DiscardNow)
     }
 
     @Test
-    fun `the classic pill offers the same three choices on a call`() {
+    fun `the classic pill offers the same three choices on a call, and Stop and delete asks first`() {
         show { PillToolbar(PillState(mode = PillState.Mode.MENU, call = true), onEvent = { events += it }) }
         compose.onNodeWithText("Transcribe this call").performClick()
         compose.onNodeWithText("Save audio only").performClick()
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertEquals(2, events.size)
+        compose.onNodeWithTag(PILL_DELETE_ASK_TAG).assertExists()
+        // Keep recording puts the question away and deletes nothing.
+        compose.onNodeWithText("Keep recording").performClick()
+        compose.onNodeWithTag(PILL_DELETE_ASK_TAG).assertDoesNotExist()
+        assertEquals(2, events.size)
+        compose.onNodeWithText("Stop and delete").performClick()
         compose.onNodeWithText("Stop and delete").performClick()
         assertEquals(listOf<PillEvent>(PillEvent.Choose(Pick.TRANSCRIBE), PillEvent.Choose(Pick.AUDIO)), events.take(2))
         assertTrue(events[2] is PillEvent.DiscardNow)

@@ -107,6 +107,12 @@ export type RecordingPageProps = {
    * player took (Space, ←/→), so the Library counts the recording as opened.
    */
   inPane?: { onOpenFull: (atMs: number) => void; handle?: MutableRefObject<PaneHandle | null>; onUse?: () => void };
+  /**
+   * The full page, opened by the person in the Library's place (its row went with the list): as it opens, the keyboard
+   * lands on its title, in the page's heading, never at the window's top. The page doesn't scroll for it. Not for the
+   * recording the window reopens on: nothing was pressed, so nothing takes focus (or shows a ring) by itself.
+   */
+  takeFocus?: boolean;
 };
 
 /** The preview pane's player, for the list beside it (UX-17). */
@@ -128,7 +134,7 @@ type ShowAs = "original" | TranscriptView;
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest('[role="dialog"]:not(.el-drawer), [role="alertdialog"], [role="menu"], [role="listbox"]'));
 
-export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane }: RecordingPageProps) {
+export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane, takeFocus = false }: RecordingPageProps) {
   const { t, tc, rtl, lang } = useT();
   const [sharing, setSharing] = useState(false);
   // Rename by pressing the title (a click, a tap, or Enter on it): the Rename dialog, as the Library's Rename… and the
@@ -200,6 +206,14 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const viewPress = useRef(0);
   const viewPicked = useRef(false);
   const page = useRef<HTMLDivElement>(null);
+  // Once, as the full page the person opened comes in the Library's place: the row that opened it went with the list,
+  // so the keyboard comes to the title in the heading (unless it is in the page already), without a scroll.
+  useEffect(() => {
+    if (!takeFocus || inPane) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && page.current?.contains(active)) return;
+    titleButton.current?.focus({ preventScroll: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // In the preview pane (UX-17) the page's keys answer only while focus is in it: the list beside it keeps its own.
   const inPaneRef = useRef(inPane);
   inPaneRef.current = inPane;

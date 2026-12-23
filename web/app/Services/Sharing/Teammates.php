@@ -30,6 +30,7 @@ use App\Services\Screens\ScreenStore;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use App\Support\UrduText;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -65,8 +66,10 @@ final class Teammates
      */
     public function send(User $sender, CaptureSession|Client $target, array $emails, ?string $note): int
     {
-        $wanted = array_slice(array_values(array_unique(array_map(fn (string $e): string => mb_strtolower(trim($e)), $emails))), 0, self::MAX_RECIPIENTS);
-        $people = User::query()->whereIn(DB::raw('LOWER(email)'), $wanted)->whereNotNull('email_verified_at')->get();
+        $wanted = array_slice(array_values(array_unique(array_map(fn (string $e): string => EmailAddress::normalize($e), $emails))), 0, self::MAX_RECIPIENTS);
+        // Only the accounts whose stored address is one asked for (User::sameAddress): the database may take other spellings for it.
+        $people = User::query()->whereIn(DB::raw('LOWER(email)'), $wanted)->whereNotNull('email_verified_at')->get()
+            ->filter(fn (User $person): bool => collect($wanted)->contains(fn (string $e): bool => User::sameAddress($person->email, $e)))->values();
         if ($people->isEmpty()) {
             return count($wanted);
         }
@@ -93,7 +96,7 @@ final class Teammates
         // Since v1.5 each person also gets an email, and the sending is in the sender's audit log.
         foreach ($people as $person) {
             if (EmailPreferences::wants($person, EmailPreferences::SHARING)) {
-                Mail::to($person->email)->queue(new ShareReceivedMail($sender->name, $title, $kind === 'project', url('/app/shared-with-me'), $note));
+                Mail::to($person->email)->queue(new ShareReceivedMail($sender->name, $title, $kind === 'project', url('/app/shared-with-me'), $note, $sender->email));
             }
         }
         app(AuditLog::class)->record('sent_to_teammate', $sender->id, $target, 'Sent '.($kind === 'project' ? 'project ' : '').$audited.' to '.Str::limit($people->pluck('email')->implode(', '), 160, '…'));

@@ -212,7 +212,10 @@ describe('an interrupted upload', function () {
         $chunkSize = $first->json('recordings.0.upload.chunk_size_bytes');
         $chunks = Fixtures::chunks($bytes, $chunkSize);
         $this->postChunk($recording, 0, $chunks[0])->assertOk();
-        $this->postChunk($recording, 1, substr($chunks[1], 0, -1).'!', hash('sha256', $chunks[1]))->assertStatus(422);
+        // Its last byte changed in transit: every bit flipped, so it never matches the hash by chance.
+        $corrupted = substr($chunks[1], 0, -1).chr(ord($chunks[1][-1]) ^ 0xFF);
+        expect($corrupted)->not->toBe($chunks[1]);
+        $this->postChunk($recording, 1, $corrupted, hash('sha256', $chunks[1]))->assertStatus(422);
 
         // Second attempt: the app repeats the creation call, learns what the server has, and sends only the rest.
         $second = $this->createSession($bytes, ['client_ref' => 'resume-1'])->assertOk();

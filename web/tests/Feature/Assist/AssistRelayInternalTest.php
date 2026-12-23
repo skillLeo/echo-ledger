@@ -56,6 +56,8 @@ function relaySession(): AssistSession
 
 describe('signatures', function () {
     it('opens the internal API only to a fresh, correct signature, and never to a device token', function () {
+        // One clock for the signing and the check: a second passing between them made 61 s off look like 60.
+        $this->freezeTime();
         relayCall($this, 'GET', '/api/internal/assist/providers')->assertOk();
 
         relayCall($this, 'GET', '/api/internal/assist/providers', [], 'another-secret-that-is-long-enough-0123456789')->assertUnauthorized();
@@ -285,6 +287,7 @@ describe('rotating the secret', function () {
 describe('the admin panel', function () {
     beforeEach(function () {
         Filament::setCurrentPanel('admin');
+        $this->provesOnSignIn = true;
         $this->actingAs(Fx::superAdmin(), 'web');
     });
 

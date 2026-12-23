@@ -2,7 +2,7 @@
     An inline banner about something still true (since v1.6.1, docs/DESIGN_SYSTEM.md "Notices"): its link (class
     el-stretch) covers it, so a click anywhere opens where it is about; × "Dismiss" and a swipe left or right close it.
     It has no timer. Closed, it stays closed until [state] changes or the next visit; with remember="text" (the
-    announcement) for good, per [text].
+    announcement) for good, per [text]; with remember="day" (the storage warning) for 24 hours or until [state] changes.
 --}}
 @props(['id', 'state' => '', 'href' => null, 'remember' => 'visit', 'text' => null, 'role' => 'status'])
 <div x-data="(window.elBanner || (() => ({ open: true, dismiss() { this.open = false } })))(@js(['id' => (string) $id, 'state' => (string) $state, 'remember' => $remember, 'text' => $text]))"

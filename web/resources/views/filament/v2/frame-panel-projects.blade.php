@@ -2,9 +2,14 @@
     Projects' panel (docs/PLAN_NAV_3_LEVELS.md section 3): All projects, Pinned, Recent and + New project, then the
     projects (each folder before its subfolders) with how many recordings each holds; a search over them past ten.
     Archived (UX-09), folded and last, as on the desktop, open while the page shown is in it: right-click › Unarchive
-    brings one back. Each name is isolated on its <bdi>, so a Latin name keeps the panel's side in Urdu.
+    brings one back. Each name is isolated on its <bdi>, so a Latin name keeps the panel's side in Urdu. Recordings
+    dragged from the Library are let go on a project to move them there.
 --}}
-@php $panel = \App\Filament\Support\NavFrame::projectsPanel(); @endphp
+@php
+    $panel = \App\Filament\Support\NavFrame::projectsPanel();
+    // Recordings dragged from the Library onto a project move there (App\Filament\Concerns\DropsRecordings), not in the small console.
+    $canDrop = ! \App\Services\Workspaces\ConsoleAccess::readOnly();
+@endphp
 <ul class="v2-sb-sub" aria-label="{{ __('Views') }}">
     @foreach ($panel['views'] as $view)
         <li>
@@ -35,7 +40,7 @@
                 @endif
                 <ul class="v2-sb-sub" aria-label="{{ __('Projects') }}">
                     @foreach ($panel['projects'] as $project)
-                        <li x-bind:hidden="find !== '' && ! @js(mb_strtolower($project['name'])).includes(find.toLowerCase())">
+                        <li x-bind:hidden="find !== '' && ! @js(mb_strtolower($project['name'])).includes(find.toLowerCase())" @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                             <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
                                 @if ($project['active']) aria-current="page" @endif
                                 data-v2-object="project" data-v2-object-id="{{ $project['id'] }}" data-v2-object-pinned="{{ ! empty($project['pinned']) ? '1' : '0' }}" data-v2-object-archived="0" data-project="{{ $project['id'] }}">

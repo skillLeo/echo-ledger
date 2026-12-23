@@ -20,8 +20,7 @@ class PlanStateChangeTest {
         "plans":[
           {"key":"free","name":"Free","price_pkr":null,"change":"lower"},
           {"key":"pro","name":"Pro","price_pkr":2999,"change":"lower"},
-          {"key":"business","name":"Business","price_pkr":12499,"change":"current"},
-          {"key":"ultra","name":"Ultra","price_pkr":24999,"change":"higher"}
+          {"key":"business","name":"Business","price_pkr":12499,"change":"current"}
         ]}"""
 
     private fun state() =
@@ -30,7 +29,9 @@ class PlanStateChangeTest {
     @Test
     fun `the server's marks decide which plans are higher and which are lower, the nearest lower plan first`() {
         val s = state()
-        assertEquals(listOf("ultra"), s.higherPlans.map { it.key })
+        // Business is the top plan: nothing above it.
+        assertTrue(s.higherPlans.isEmpty())
+        assertTrue(s.isTop)
         assertEquals(listOf("pro", "free"), s.lowerPlans.map { it.key })
     }
 
@@ -41,10 +42,10 @@ class PlanStateChangeTest {
             offers = listOf(
                 PlanOfferDto("pro", "Pro", pricePkr = 2999, change = "current"),
                 PlanOfferDto("free", "Free", change = "lower"),
-                PlanOfferDto("ultra", "Ultra", pricePkr = 9999, change = "higher")
+                PlanOfferDto("business", "Business", pricePkr = 12499, change = "higher")
             )
         )
-        assertEquals(listOf("ultra"), s.higherPlans.map { it.key })
+        assertEquals(listOf("business"), s.higherPlans.map { it.key })
         assertEquals(listOf("free"), s.lowerPlans.map { it.key })
     }
 
@@ -55,10 +56,10 @@ class PlanStateChangeTest {
             offers = listOf(
                 PlanOfferDto("free", "Free"),
                 PlanOfferDto("pro", "Pro", pricePkr = 2999),
-                PlanOfferDto("ultra", "Ultra", pricePkr = 9999)
+                PlanOfferDto("business", "Business", pricePkr = 12499)
             )
         )
-        assertEquals(listOf("ultra"), s.higherPlans.map { it.key })
+        assertEquals(listOf("business"), s.higherPlans.map { it.key })
         assertTrue(s.lowerPlans.isEmpty())
     }
 

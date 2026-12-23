@@ -66,6 +66,8 @@ use App\Services\Views\TranscriptConverter;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
+use App\Support\EmailAddress;
+use App\Support\IpNetwork;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
@@ -95,14 +97,17 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
 use League\Flysystem\Filesystem;
+use Livewire\Livewire;
 use RuntimeException;
 use Throwable;
 
@@ -184,6 +189,11 @@ class AppServiceProvider extends ServiceProvider
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
+
+        // A device's token stops working once the device is Expired (90 days without a call, as the devices list says),
+        // not only at its own end (device_token_days); such tokens are removed every day (routes/console.php).
+        Sanctum::authenticateAccessTokensUsing(static fn (PersonalAccessToken $token, bool $isValid): bool => $isValid
+            && (! $token->tokenable instanceof Device || $token->tokenable->status() !== Device::EXPIRED));
 
         // `php artisan about` says whether this PHP has what the server needs (W-INC-1124; echoledger:health in full).
         AboutCommand::add('Server health', static function (): array {
@@ -285,8 +295,14 @@ class AppServiceProvider extends ServiceProvider
         // A table's row actions have a column heading a screen reader says ("Actions", in the console's language;
         // W-229, axe empty-table-header): the word is visually hidden, and theme.css keeps the column as narrow as
         // the empty heading Filament draws without it (.el-actions-heading), so nothing moves on screen.
+        // A table's filter button shows its active-filter count as a badge (none while it is 0, see the theme), and its
+        // accessible name carries that number, so voice control finds it by what it shows (WCAG 2.5.3). A table that
+        // sets its own button keeps it.
         Table::configureUsing(static function (Table $table): void {
-            $table->recordActionsColumnLabel(static fn (): Htmlable => new HtmlString('<span class="el-actions-heading">'.e(__('Actions')).'</span>'));
+            $table->recordActionsColumnLabel(static fn (): Htmlable => new HtmlString('<span class="el-actions-heading">'.e(__('Actions')).'</span>'))
+                ->filtersTriggerAction(static fn (Action $action, Table $table): Action => $action
+                    ->extraAttributes(static fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
+                    ->label(static fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])));
         });
 
         // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).
@@ -315,6 +331,12 @@ class AppServiceProvider extends ServiceProvider
             'screen' => Screen::class,
         ]);
 
+        // Since launch (SW-21): the console's own downloads, per person. Audio and screen pictures are many small
+        // requests (a recording page loads every thumbnail, a player asks in ranges); a transcript export builds a file;
+        // a meeting pack builds a ZIP or a print page with every screen. "For AI" has its own start limit (AiExports).
+        RateLimiter::for('console-media', fn (Request $request) => Limit::perMinute(600)->by('console-media:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+        RateLimiter::for('console-export', fn (Request $request) => Limit::perMinute(30)->by('console-export:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+        RateLimiter::for('console-pack', fn (Request $request) => Limit::perMinute(10)->by('console-pack:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // Since QA-H10: an outside uptime monitor asks every minute or five; 30 a minute per address is plenty.
         RateLimiter::for('healthz', fn (Request $request) => Limit::perMinute(30)->by('healthz:'.$request->ip()));
         RateLimiter::for('device', fn (Request $request) => Limit::perMinute(240)->by('device:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
@@ -372,19 +394,21 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,
         // as it does after 5 failures for one email; the browser sign-in's code exchange and its approval page.
-        RateLimiter::for('auth-password', fn (Request $request) => Limit::perMinute(5)->by('auth-pw:'.$request->ip())
+        // The sign-in limits count a network: an IPv4 address as it is, an IPv6 address by its /64 (IpNetwork).
+        $network = fn (Request $request): string => IpNetwork::of((string) $request->ip());
+        RateLimiter::for('auth-password', fn (Request $request) => Limit::perMinute(5)->by('auth-pw:'.$network($request))
             ->response(fn (Request $request, array $headers) => response()->json(['message' => 'Too many sign-in attempts. Try again later.', 'code' => 'too_many_attempts'], 429, $headers)));
         RateLimiter::for('auth-token', fn (Request $request) => Limit::perMinute(10)->by('auth-token:'.$request->ip()));
         // Since v1.6: the email-code sign-in. Asking about an address: 10 a minute per IP address and 5 per address, so
         // probing many addresses is slow; the codes have their own limits per address and IP address (EmailCodes).
-        $email = fn (Request $request): string => hash('sha256', Str::lower(trim((string) $request->input('email'))));
+        $email = fn (Request $request): string => hash('sha256', EmailAddress::normalize((string) $request->input('email')));
         RateLimiter::for('auth-start', fn (Request $request) => [
-            Limit::perMinute(10)->by('auth-start:'.$request->ip()),
+            Limit::perMinute(10)->by('auth-start:'.$network($request)),
             Limit::perMinute(5)->by('auth-start-email:'.$email($request)),
         ]);
-        RateLimiter::for('auth-code', fn (Request $request) => Limit::perMinute(10)->by('auth-code:'.$request->ip()));
+        RateLimiter::for('auth-code', fn (Request $request) => Limit::perMinute(10)->by('auth-code:'.$network($request)));
         RateLimiter::for('auth-code-verify', fn (Request $request) => [
-            Limit::perMinute(10)->by('auth-verify:'.$request->ip()),
+            Limit::perMinute(10)->by('auth-verify:'.$network($request)),
             Limit::perMinute(10)->by('auth-verify-email:'.$email($request)),
         ]);
         // Since v1.6: a person's own transcription key, checked with Groq each time: 10 an hour per person.
@@ -418,10 +442,16 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perDay(60)->by('upgrade-payment:day:'.$who),
             ];
         });
-        RateLimiter::for('auth-sign-up', fn (Request $request) => Limit::perMinute(10)->by('auth-sign-up:'.$request->ip()));
+        RateLimiter::for('auth-sign-up', fn (Request $request) => Limit::perMinute(10)->by('auth-sign-up:'.$network($request)));
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
+        // Every console and admin action is a POST to Livewire's update route: counted per person when signed in, per
+        // network for guests (the sign-in pages), so a script cannot run actions at will (echoledger.livewire_*).
+        RateLimiter::for('livewire', fn (Request $request) => ($id = $request->user()?->getAuthIdentifier()) !== null
+            ? Limit::perMinute((int) config('echoledger.livewire_updates_per_minute', 600))->by('livewire:user:'.$id)
+            : Limit::perMinute((int) config('echoledger.livewire_guest_updates_per_minute', 300))->by('livewire:network:'.IpNetwork::of((string) $request->ip())));
+        Livewire::setUpdateRoute(fn (array $handle, string $path) => Route::post($path, $handle)->middleware(['web', 'throttle:livewire']));
         // Since 2.0.0-l (docs/API.md "Account and security from the apps"): per person, whichever of their devices asks.
         $person = fn (Request $request): string => ($u = $request->user()) instanceof Device ? 'u'.$u->user_id : (string) ($u?->getAuthIdentifier() ?? $request->ip());
         foreach (['account-name' => 10, 'account-avatar' => 10, 'account-email' => 3, 'account-email-code' => 5, 'account-password' => 5,

@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -44,7 +45,9 @@ import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoCheckbox
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
+import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
@@ -171,6 +174,10 @@ internal val LOCK_REASONS: Map<String, Int> = mapOf(
 internal fun shareSettingsNote(): Int =
     if (com.echoledger.mobile.core.ShareGuard.detectsShares()) R.string.share_settings_note else R.string.share_settings_note_old
 
+/** The same note on Settings v2's Privacy & data, in one or two lines (Learn more has the rest). */
+internal fun shareSettingsLine(): Int =
+    if (com.echoledger.mobile.core.ShareGuard.detectsShares()) R.string.v2_priv_share_note else R.string.v2_priv_share_note_old
+
 /**
  * Privacy & data: recording consent (I understand, and the Recording notice as calls are recorded), Block screenshots of
  * EchoLedger (off by default: the app's own screens), the note on screen shares and recordings (each live-words window
@@ -188,14 +195,17 @@ fun PrivacyPage(
     /** Settings' Privacy & data (UX-11): Your data (Export, Delete my account) in the page, as on the computer. */
     yourData: (@Composable () -> Unit)? = null,
     /** "During calls, keep EchoLedger windows private" turned (V23-12): kept here and sent to the account. */
-    onPrivateCalls: (Boolean) -> Unit = { v -> update { com.echoledger.mobile.core.PrivateCalls.chosen(it, v) } }
+    onPrivateCalls: (Boolean) -> Unit = { v -> update { com.echoledger.mobile.core.PrivateCalls.chosen(it, v) } },
+    /** Learn more under the screen-share settings: Help's guides on it; null where Help isn't there. */
+    onLearnMore: (() -> Unit)? = null
 ) {
     SettingsPageFrame(stringResource(R.string.v2_set_page_privacy), onBack, modifier, id = "privacy") {
         Column(Modifier.highlightedIf(highlight == "privacy.consent")) {
             EchoSectionHeader(stringResource(R.string.v2_set_item_privacy_consent))
             Note(stringResource(R.string.v2_priv_consent_line))
             EchoGroupCard {
-                EchoSwitch(
+                // An acknowledgement, not a setting that turns something on: a checkbox.
+                EchoCheckbox(
                     checked = settings.consentAcknowledged,
                     onCheckedChange = { v -> update { it.copy(consentAcknowledged = v) } },
                     label = stringResource(R.string.v2_priv_consent_ok)
@@ -216,7 +226,8 @@ fun PrivacyPage(
                 checked = settings.blockScreens,
                 onCheckedChange = { v -> update { it.copy(blockScreens = v) } },
                 label = stringResource(R.string.cc_block_screens),
-                supporting = stringResource(R.string.cc_block_screens_help),
+                // One line here; the deck's full sentence (cc_block_screens_help) is the guide's.
+                supporting = stringResource(R.string.v2_priv_block_line),
                 modifier = Modifier.highlightedIf(highlight == "privacy.block")
             )
         }
@@ -227,7 +238,19 @@ fun PrivacyPage(
             if (settings.accountPrivateCalls != null) {
                 ShareAccountSection(settings, update, onPrivateCalls)
             } else {
-                Note(stringResource(shareSettingsNote()))
+                Note(stringResource(shareSettingsLine()))
+                ShareNotCheckedNote()
+            }
+            onLearnMore?.let { open ->
+                EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s8)) {
+                    EchoSettingRow(
+                        stringResource(R.string.v2_priv_learn_more),
+                        subtitle = stringResource(R.string.v2_priv_learn_more_sub),
+                        icon = EchoIcons.Help,
+                        onClick = open,
+                        lineModifier = Modifier.testTag(PRIVACY_LEARN_MORE_TAG)
+                    )
+                }
             }
         }
         if (yourData != null) {
@@ -242,6 +265,9 @@ fun PrivacyPage(
         }
     }
 }
+
+/** Privacy & data's Learn more row (tests). */
+const val PRIVACY_LEARN_MORE_TAG = "privacy-learn-more"
 
 /**
  * Storage: this person's recordings on the server ([load], `GET /api/storage`; never the server's own disk), the

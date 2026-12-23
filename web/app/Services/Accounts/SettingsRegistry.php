@@ -22,6 +22,8 @@ final class SettingsRegistry
 {
     /** The root sections in their order, and the pages under each. */
     public const SECTIONS = [
+        // Since the parity work: the account's own part of the apps' Calls & meetings, while call rules are on.
+        'Recording' => ['calls'],
         'Transcription' => ['language', 'transcription-key'],
         'App' => ['appearance', 'notifications', 'storage', 'shortcuts'],
         'Account' => ['profile', 'plan', 'security', 'devices', 'workspace', 'privacy'],
@@ -30,6 +32,7 @@ final class SettingsRegistry
 
     /** Page slug => the id of its root row. */
     public const PAGES = [
+        'calls' => 'calls',
         'language' => 'transcription.language',
         'transcription-key' => 'key',
         'appearance' => 'appearance',
@@ -68,6 +71,24 @@ final class SettingsRegistry
         ];
 
         $list = [
+            // Recording: the account's After each call, When to ask, Short calls and call rules (the apps' settingsRegistry.ts
+            // ids), while the person's call_rules flag is on; the apps' own per-device rows aren't here.
+            $e('calls', 'Calls & meetings', 'calls', 'page', ['section' => 'Recording', 'requires' => ['call_rules' => true],
+                'keywords' => ['call recording', 'auto record', 'meeting', 'whatsapp call', 'call'], 'ru' => ['call', 'kol', 'call record', 'mulaqat'], 'ur' => ['کال', 'ریکارڈنگ', 'میٹنگ']]),
+            $e('calls.after', 'After each call', 'calls', 'choice', ['requires' => ['call_rules' => true], 'resettable' => true, 'default' => 'ask',
+                'aliases' => ['After a call', 'Auto-record calls'], 'options' => ['Ask me', 'Transcribe every call', 'Save audio only', "Don't record calls"],
+                'keywords' => ['save', 'save audio', 'audio only', 'transcribe', 'delete', 'ask before saving', 'card after the call', "don't record", 'automatic', 'record calls', 'auto record'],
+                'ru' => ['baad mein', 'save karo', 'khud record'], 'ur' => ['ہر کال کے بعد', 'کال کے بعد', 'خودکار ریکارڈ']]),
+            $e('calls.ask_when', 'When to ask', 'calls', 'choice', ['requires' => ['call_rules' => true], 'resettable' => true, 'default' => 'after',
+                'options' => ['After the call (recommended)', 'At the start of the call'], 'keywords' => ['ask at the start', 'banner', 'start of the call', 'after the call'],
+                'ru' => ['kab poochen'], 'ur' => ['کب پوچھیں']]),
+            $e('calls.short_calls', "Don't keep short calls", 'calls', 'switch', ['requires' => ['call_rules' => true], 'resettable' => true, 'default' => true,
+                'keywords' => ['short calls', 'skip', 'minimum length', 'missed calls'], 'ru' => ['chhoti call'], 'ur' => ['مختصر کال']]),
+            $e('calls.rules', 'Call rules', 'calls', 'list', ['requires' => ['call_rules' => true],
+                'keywords' => ['rule', 'contact', 'per app', "don't record", 'always transcribe'], 'ru' => ['call ke qawaid'], 'ur' => ['کال کے قواعد']]),
+            $e('calls.offers_reset', 'Show these offers again', 'calls', 'action', ['requires' => ['call_rules' => true],
+                'keywords' => ['offer', 'always for', 'turned down', 'declined', 'ask again'], 'ru' => ['dobara poochen'], 'ur' => ['پیشکشیں دوبارہ']]),
+
             // Transcription
             $e('transcription.language', 'Language', 'language', 'choice', ['section' => 'Transcription', 'aliases' => ['Transcription language'],
                 'description' => 'The language your recordings are transcribed in.', 'options' => self::LANGUAGES,
@@ -86,6 +107,10 @@ final class SettingsRegistry
                 'keywords' => ['sidebar colour', 'menu']]),
             $e('appearance.density', 'Density', 'appearance', 'segmented', ['options' => ['Comfortable', 'Compact'], 'resettable' => true, 'default' => 'comfortable',
                 'keywords' => ['spacing', 'compact', 'dense']]),
+            // The apps' setting (settingsRegistry.ts), for the new frame's rail.
+            $e('appearance.compact_rail', 'Compact rail (icons only)', 'appearance', 'switch', ['requires' => ['v2_frame' => true], 'resettable' => true, 'default' => false,
+                'description' => 'The rail shows its icons without their names. Point at an icon to see its name.',
+                'keywords' => ['rail', 'icons only', 'hide names', 'hide labels', 'labels', 'compact', 'smaller'], 'ru' => ['sirf icons', 'naam chhupao'], 'ur' => ['صرف آئیکن']]),
             $e('appearance.clock', 'Times', 'appearance', 'segmented', ['options' => ['12-hour', '24-hour'], 'resettable' => true, 'default' => '12h',
                 'keywords' => ['clock', 'time format', 'am pm'], 'ru' => ['waqt', 'ghanta'], 'ur' => ['وقت']]),
             $e('appearance.library_view', 'Library view', 'appearance', 'segmented', ['options' => ['List', 'Table'], 'resettable' => true, 'default' => 'list',
@@ -129,10 +154,7 @@ final class SettingsRegistry
             $e('profile', 'Profile', 'profile', 'page', ['section' => 'Account', 'keywords' => ['name', 'email', 'account', 'me'], 'ru' => ['naam', 'mera account'], 'ur' => ['پروفائل', 'نام']]),
             $e('profile.name', 'Name', 'profile', 'action', ['keywords' => ['change name'], 'ru' => ['naam'], 'ur' => ['نام']]),
             $e('profile.email', 'Email', 'profile', 'action', ['keywords' => ['change email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
-            // BE-06 (contract 2.0.0-r §6): the apps' profile in the console.
-            // PR-H02: the month's minutes and Call Assistant time left.
-            $e('profile.meter', 'This month', 'profile', 'info', ['requires' => ['v2' => true], 'keywords' => ['minutes left', 'free minutes', 'usage', 'live assist', 'limit', 'meter'],
-                'ru' => ['minute', 'kitne minute'], 'ur' => ['منٹ', 'باقی منٹ']]),
+            // BE-06 (contract 2.0.0-r §6): the apps' profile in the console. The month's use (PR-H02) is under Plan & billing.
             $e('profile.photo', 'Photo', 'profile', 'action', ['keywords' => ['picture', 'avatar', 'profile picture', 'photo'], 'ru' => ['tasveer', 'photo'], 'ur' => ['تصویر']]),
             $e('profile.color', 'Colour', 'profile', 'choice', ['requires' => ['v2' => true], 'keywords' => ['color', 'colour', 'initials', 'avatar colour'],
                 'ru' => ['rang'], 'ur' => ['رنگ']]),
@@ -147,11 +169,16 @@ final class SettingsRegistry
                 'keywords' => ['upgrade', 'buy', 'premium', 'pro', 'business', 'price', 'pricing', 'subscribe'], 'ru' => ['khareedo', 'upgrade'], 'ur' => ['اپ گریڈ', 'خریدیں']]),
             $e('plan.change', 'Change plan', 'plan', 'action', ['requires' => ['can_change_plan' => true],
                 'keywords' => ['downgrade', 'lower plan', 'cheaper plan', 'smaller plan', 'switch plan', 'move to free'], 'ru' => ['plan badlo', 'downgrade', 'sasta plan'], 'ur' => ['پلان تبدیل', 'چھوٹا پلان']]),
-            $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'limit', 'usage', 'quota'], 'ru' => ['minute', 'had'], 'ur' => ['منٹ']]),
+            // PR-H02: the month's minutes, the one meter for them (Profile has none).
+            $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'free minutes', 'this month', 'limit', 'usage', 'quota', 'meter'],
+                'ru' => ['minute', 'had', 'kitne minute'], 'ur' => ['منٹ', 'باقی منٹ']]),
             // PR-C02: Call Assistant's minutes left this month, for a person who has Call Assistant; its name as the
             // ca_names flag says for the person (both names find it).
             $e('plan.usage.live_assist', AssistName::key('Call Assistant'), 'plan', 'info', ['requires' => ['live_assist' => true],
                 'keywords' => ['call assistant minutes', 'live assist minutes', 'assist time', 'practice time', 'coach', 'interview'], 'ru' => ['call assistant', 'live assist', 'practice'], 'ur' => ['کال اسسٹنٹ', 'لائیو اسسٹ', 'مشق']]),
+            // CA-A10: Screen help's looks left this month, while its flag is on for the person.
+            $e('plan.usage.screen_help', 'Screen help', 'plan', 'info', ['requires' => ['ca_screen_help' => true],
+                'keywords' => ['screen help', 'looks left', 'screen looks', 'pictures of a window'], 'ru' => ['screen'], 'ur' => ['اسکرین مدد']]),
             $e('plan.usage.storage', 'Storage', 'plan', 'info', ['keywords' => ['storage limit', 'gb'], 'ru' => ['jagah']]),
             $e('plan.usage.devices', 'Devices', 'plan', 'info', ['keywords' => ['device limit']]),
             $e('plan.usage.members', 'Team members', 'plan', 'info', ['keywords' => ['seats', 'people'], 'ru' => ['log'], 'requires' => ['seats' => true]]),
