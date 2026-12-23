@@ -8,8 +8,10 @@ use App\Services\RetentionPolicy;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\Formats;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Number;
 
 /** The storage meter (plan B17): what the recordings take and how full the server disk is. */
@@ -24,6 +26,15 @@ class StorageOverview extends StatsOverviewWidget
     }
 
     protected ?string $heading = 'Storage';
+
+    /** While it loads: its heading and two cards (recordings, server disk) at their final size, not a spinner. */
+    protected ?string $placeholderHeight = 'auto';
+
+    #[Unexposed]
+    public function getLoadingPlaceholder(): View
+    {
+        return view('filament.widgets.stats-skeleton', ['cards' => [true, true], 'heading' => true]);
+    }
 
     /** Since v2.0 in the console's language (English is unchanged). */
     protected function getHeading(): ?string
