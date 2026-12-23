@@ -125,7 +125,7 @@ export const DURING_CALLS_LINE = "Works during calls only";
 
 /** The questions Help answers (desktop wording). */
 export const HELP_ARTICLES: readonly SettingEntry[] = [
-  { id: "help.article.pay", title: "How do I pay for Pro or Ultra?", page: "help", kind: "help", target: "plan.upgrade", requires: { plans: true },
+  { id: "help.article.pay", title: "How do I pay for Pro or Business?", page: "help", kind: "help", target: "plan.upgrade", requires: { plans: true },
     answer: "Click Upgrade, choose a plan and send the amount to our bank account. Then add a screenshot of the receipt." },
   { id: "help.article.approval_time", title: "How long does approval take?", page: "help", kind: "help", target: "plan.request", requires: { plans: true },
     answer: "We check receipts every day. Most are done within a few hours." },
@@ -400,9 +400,9 @@ export const SETTINGS: readonly SettingEntry[] = [
 
   { id: "plan", title: "Plan & usage", page: null, root: "Account", kind: "page", requires: { plans: true },
     keywords: ["plan", "package", "subscription", "billing", "usage", "limits", "minutes"], ru: ["package", "pakage", "plan", "qeemat", "keemat"], ur: ["پلان", "پیکج"] },
-  { id: "plan.current", title: "Current plan", page: "plan", kind: "info", requires: { plans: true }, keywords: ["free", "pro", "ultra", "my plan"], ru: ["mera plan"] },
+  { id: "plan.current", title: "Current plan", page: "plan", kind: "info", requires: { plans: true }, keywords: ["free", "pro", "business", "ultra", "my plan"], ru: ["mera plan"] },
   { id: "plan.upgrade", title: "Upgrade", page: "plan", kind: "action", requires: { plans: true },
-    keywords: ["upgrade", "buy", "premium", "pro", "ultra", "price", "pricing", "subscribe"], ru: ["khareedo", "upgrade"], ur: ["اپ گریڈ", "خریدیں"] },
+    keywords: ["upgrade", "buy", "premium", "pro", "business", "ultra", "price", "pricing", "subscribe"], ru: ["khareedo", "upgrade"], ur: ["اپ گریڈ", "خریدیں"] },
   { id: "plan.usage.minutes", title: "Transcription", page: "plan", section: "This month", kind: "info", requires: { plans: true }, aliases: ["Transcription minutes"], keywords: ["minutes left", "limit", "usage", "quota"], ru: ["minute", "had"], ur: ["منٹ"] },
   { id: "plan.usage.storage", title: "Storage", page: "plan", section: "This month", kind: "info", requires: { plans: true }, keywords: ["storage limit", "gb"], ru: ["jagah"] },
   { id: "plan.usage.devices", title: "Devices", page: "plan", section: "This month", kind: "info", requires: { plans: true }, keywords: ["device limit"] },

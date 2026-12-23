@@ -53,7 +53,7 @@
         @if ($r['outages'] !== [])
             <div style="overflow-x:auto;margin-top:1rem"><table style="width:100%;font-size:.85rem;border-collapse:collapse" data-relay-outages>
                 <caption style="text-align:left;font-size:.8rem;opacity:.7;padding-bottom:.25rem">{{ __('Outages in the last 7 days') }}</caption>
-                <thead><tr style="text-align:left;opacity:.7"><th scope="col" style="padding:.5rem .75rem">{{ __('assist_context.outage_from') }}</th><th scope="col" style="padding:.5rem .75rem">{{ __('assist_context.outage_to') }}</th>
+                <thead><tr style="text-align:left"><th scope="col" style="padding:.5rem .75rem">{{ __('assist_context.outage_from') }}</th><th scope="col" style="padding:.5rem .75rem">{{ __('assist_context.outage_to') }}</th>
                     <th scope="col" style="padding:.5rem .75rem;text-align:right">{{ __('Length') }}</th><th scope="col" style="padding:.5rem .75rem">{{ __('assist_context.outage_why') }}</th></tr></thead>
                 <tbody>
                 @foreach ($r['outages'] as $o)

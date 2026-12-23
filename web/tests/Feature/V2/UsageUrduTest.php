@@ -45,6 +45,11 @@ it('shows the Usage page in Urdu in the new frame: none of its English headings,
     expect($words)->toContain('قابلِ بل منٹ')->toContain('اس مہینے کی حدیں')->toContain('فرد کے لحاظ سے')->toContain('استعمال');
 });
 
+it('names the month picker in the console\'s language, as screen readers read its hidden label', function () {
+    expect(usageWords(usagePage($this, true, 'en')))->toMatch('/\bMonth\b/');
+    expect(usageWords(usagePage($this, true, 'ur')))->not->toMatch('/\bMonth\b/')->toContain('مہینہ');
+});
+
 it('keeps the Usage page\'s English words in English and in classic', function () {
     foreach ([[true, 'en'], [false, 'en']] as [$v2, $language]) {
         $words = usageWords(usagePage($this, $v2, $language));

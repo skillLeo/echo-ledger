@@ -8,9 +8,9 @@
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
             <thead>
                 <tr>
-                    <th style="padding:.5rem .75rem;text-align:left;opacity:.7;font-weight:500">Feature</th>
+                    <th style="padding:.5rem .75rem;text-align:left;font-weight:500">Feature</th>
                     @foreach ($plans as $plan)
-                        <th style="{{ $head }}">{!! \App\Filament\Support\PlanLock::badgeFor($plan, locked: false)->toHtml() !!}<div style="font-weight:500;opacity:.8;margin-top:.25rem">{{ $plan->name }}</div></th>
+                        <th style="{{ $head }}">{!! \App\Filament\Support\PlanLock::badgeFor($plan, locked: false)->toHtml() !!}<div style="font-weight:500;margin-top:.25rem">{{ $plan->name }}</div></th>
                     @endforeach
                 </tr>
             </thead>

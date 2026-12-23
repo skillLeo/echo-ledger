@@ -15,6 +15,7 @@ use App\Mail\TranscriptReadyMail;
 use App\Mail\VerifyEmailMail;
 use App\Models\AuditEvent;
 use App\Models\Credential;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\MailSettings;
 use App\Services\SettingsRepository;
@@ -73,6 +74,7 @@ function defaultSmtpTransport(): EsmtpTransport
 
 it('saves the SMTP server, keeps the password encrypted in the vault and never shows it again', function () {
     $this->signInAsAdmin();
+    WebProof::remember(); // "Confirm it's you" (MailServerChangeTest)
 
     emailSettingsPage($this)->assertSee('SMTP server')->assertSee('Send a test email')
         ->fillForm(['mail_host' => 'SMTP.Example.com', 'mail_port' => 587, 'mail_encryption' => 'tls', 'mail_username' => 'mailer@example.com',
@@ -113,6 +115,7 @@ it('refuses a host, port or sender that cannot work', function (array $fields, s
 
 it('sends every email through the saved SMTP server, with its encryption and sender', function () {
     $this->signInAsAdmin();
+    WebProof::remember();
     app(CredentialVault::class)->put('mail', 'password', SMTP_PASSWORD);
 
     emailSettingsPage($this)->fillForm(['mail_host' => 'mail.example.com', 'mail_port' => 2525, 'mail_encryption' => 'tls',
@@ -132,7 +135,7 @@ it('sends every email through the saved SMTP server, with its encryption and sen
     // SSL/TLS = TLS from the first byte; None never tries STARTTLS.
     emailSettingsPage($this)->fillForm(['mail_encryption' => 'ssl', 'mail_port' => 465])->call('save');
     expect(defaultSmtpTransport()->getStream()->isTLS())->toBeTrue();
-    emailSettingsPage($this)->fillForm(['mail_encryption' => 'none', 'mail_port' => 25])->call('save');
+    emailSettingsPage($this)->fillForm(['mail_host' => 'smtp.office.internal', 'mail_encryption' => 'none', 'mail_port' => 25])->call('save')->assertHasNoFormErrors();
     expect(defaultSmtpTransport()->isAutoTls())->toBeFalse()->and(defaultSmtpTransport()->isTlsRequired())->toBeFalse();
 
     // No server: back to the .env mailer and sender.
@@ -143,6 +146,7 @@ it('sends every email through the saved SMTP server, with its encryption and sen
 it('sends from the product\'s name while no From name is saved, so a rename changes the sender', function () {
     $this->signInAsAdmin();
 
+    WebProof::remember();
     // Nothing saved: the field is empty with the product's name as its placeholder, and saving the page keeps it empty.
     $page = emailSettingsPage($this)->assertSet('data.mail_from_name', null)->assertSeeHtml('placeholder="EchoLedger"');
     $page->fillForm(['mail_host' => 'mail.example.com', 'mail_from_address' => 'echoledger@example.com'])->call('save')->assertHasNoFormErrors();

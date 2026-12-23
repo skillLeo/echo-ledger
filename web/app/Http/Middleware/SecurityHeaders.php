@@ -18,11 +18,19 @@ use Symfony\Component\HttpFoundation\Response;
  * expressions); avatars are inline SVG data URIs and the player reads audio from this origin. Since v1.6 the sign-in
  * and sign-up pages also allow Cloudflare Turnstile's script and frame, only while Turnstile is set
  * (App\Services\Accounts\Turnstile): it is the one other origin the console ever loads.
+ *
+ * Pages also keep their window to themselves (Cross-Origin-Opener-Policy: a page another site opened cannot reach
+ * back into it; windows this site opens, such as a WhatsApp chat, keep working) and turn off the browser features no
+ * page here uses, so a script that got in still could not reach the camera, the microphone, the screen or the
+ * location. The voice note on a phone is the phone's own recorder (a file input), not the page's microphone. Passkeys
+ * and the clipboard keep the browser's default (this site only), and so does payment, for a payment window.
  */
 final class SecurityHeaders
 {
     public const CONSOLE_CSP = "default-src 'self'; "
         ."script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+        // Filament's file upload makes its picture previews in a Web Worker started from a blob: address.
+        ."worker-src 'self' blob:; "
         ."style-src 'self' 'unsafe-inline'; "
         ."img-src 'self' data: blob:; "
         ."font-src 'self' data:; "
@@ -32,6 +40,8 @@ final class SecurityHeaders
         ."base-uri 'self'; "
         ."form-action 'self'; "
         ."frame-ancestors 'none'";
+
+    public const PERMISSIONS_POLICY = 'camera=(), microphone=(), display-capture=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -46,9 +56,11 @@ final class SecurityHeaders
         ];
         if (! $request->is('api/*')) {
             $defaults['Content-Security-Policy'] = self::wantsTurnstile($request) ? self::turnstileCsp() : self::CONSOLE_CSP;
+            $defaults['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups';
+            $defaults['Permissions-Policy'] = self::PERMISSIONS_POLICY;
         }
         if ($request->isSecure()) {
-            $defaults['Strict-Transport-Security'] = 'max-age=31536000';
+            $defaults['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
         }
 
         foreach ($defaults as $name => $value) {

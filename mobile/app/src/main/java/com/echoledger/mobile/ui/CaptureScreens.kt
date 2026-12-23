@@ -37,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -92,7 +91,9 @@ import com.echoledger.mobile.recording.LiveRecording
 import com.echoledger.mobile.recording.MicTestResult
 import com.echoledger.mobile.recording.RecordingNotes
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.ButtonKind
+import com.echoledger.mobile.ui.design.DropdownMenu
 import com.echoledger.mobile.ui.design.EchoButton
 import com.echoledger.mobile.ui.design.EchoFilterChip
 import com.echoledger.mobile.ui.design.InlineBanner
@@ -586,7 +587,7 @@ internal fun ImportRecordingDialog(
     val playDesc = stringResource(R.string.v2_calls_dlg_play_desc, time)
     val stopDesc = stringResource(R.string.v2_calls_dlg_stop_desc, time)
     val importDesc = stringResource(R.string.v2_calls_pa_import_one_desc, time)
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.v2_calls_dlg_title)) },
         text = {

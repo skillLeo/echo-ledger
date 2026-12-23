@@ -36,7 +36,7 @@ const win: ActionContext = { platform: "windows" };
  * The names kept as they are inside Urdu (decision 30, terms-7): the app's, the brands' and the plans', and "AI" in
  * "For AI, with screens" (written as the phone writes it). The longer names first, so "WhatsApp Business" goes whole.
  */
-const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Ultra", "Pro", "Free", "AI"];
+const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Business", "Pro", "Free", "AI"];
 /** Latin letters, but in the kept names: what an Urdu label must not have. */
 const latinIn = (words: string) => /[A-Za-z]/.test(KEPT.reduce((rest, name) => rest.split(name).join(""), words));
 /** Any Arabic-script letter, or an isolate mark: what an English line must not have. */

@@ -93,7 +93,7 @@ class Staff extends Page implements HasTable
                     ])
                     ->action(function (array $data, Schema $schema): void {
                         ConfirmItsYou::confirm($data, $schema);
-                        $user = User::query()->where('email', mb_strtolower(trim((string) $data['email'])))->first();
+                        $user = User::byEmail((string) $data['email']);
                         $role = StaffRole::query()->find((int) $data['staff_role_id']);
                         if (! $user instanceof User || ! $role instanceof StaffRole) {
                             Notification::make()->title('No account has that email')->danger()->send();

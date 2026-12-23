@@ -33,6 +33,16 @@ it('lets an owner add a new person as a member with a one-time password', functi
         ->and($person->workspaces()->count())->toBe(1);
 });
 
+it('says once that each person\'s recordings are theirs alone: in What each role may do, not again over the People table', function () {
+    $this->actingAs(Fx::user(), 'web');
+    $html = html_entity_decode((string) $this->get(WorkspaceSettings::getUrl(panel: 'app'))->assertOk()->getContent(), ENT_QUOTES);
+
+    expect(substr_count($html, "Each person's recordings and projects are theirs alone, owners and admins included, until they share them."))->toBe(1)
+        ->and($html)->toContain('data-workspace-roles')
+        // The roles' table says what each may do; the People table is headed People and nothing more.
+        ->not->toContain('Owners and admins invite and remove people and revoke devices');
+});
+
 it('invites an existing account, changes roles and removes members, but never the owner themselves', function () {
     $owner = Fx::user();
     $other = Fx::user();
