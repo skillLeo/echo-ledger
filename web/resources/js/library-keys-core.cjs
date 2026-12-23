@@ -112,7 +112,8 @@
     function shellKey(e, s) {
         if (e.defaultPrevented || s.modal) return null;
         const key = keyOf(e);
-        if ((e.ctrlKey || e.metaKey) && ! e.altKey && key === 'f') return { do: 'search' };
+        // Not with Shift: Ctrl+Shift+F is the filters' (commandKey), as in the apps.
+        if ((e.ctrlKey || e.metaKey) && ! e.altKey && ! e.shiftKey && key === 'f') return { do: 'search' };
         if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return key === 'Escape' && s.panelOpen ? { do: 'close-filters' } : null;
         // / and ? on a non-Latin layout (their key's place, D-221): the console's own / and ? answer the Latin keys.
         if (key === '/' && e.key !== '/') return { do: 'search' };

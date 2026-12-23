@@ -35,6 +35,18 @@
         const modal = () => document.querySelector('.fi-modal-open[aria-modal="true"]') !== null;
         // A row's own link (what opens it): the focus is on a row there, and the arrows walk the list.
         const linkOf = (el) => rowOf(el).querySelector('.fi-ta-record-content');
+        // The J / K row's recording: a redraw (Mark as important, unread, a rename) draws the rows again without their
+        // mark, so it goes back on the same recording, and the next key, F2 and ⌘I still act on it.
+        let current = null;
+        const remark = () => {
+            const lib = current ? library() : null;
+            if (! lib || lib.list.querySelector('.el-kb-row')) return;
+            const el = Array.from(lib.list.querySelectorAll('[data-recording]')).find((item) => item.dataset.recording === current);
+            if (el) rowOf(el).classList.add('el-kb-row');
+        };
+        const redraws = () => window.Livewire.hook('morphed', () => requestAnimationFrame(remark));
+        if (window.Livewire) redraws(); else document.addEventListener('livewire:init', redraws, { once: true });
+        document.addEventListener('livewire:navigated', () => { current = null; });
         document.addEventListener('keydown', (e) => {
             const lib = library();
             if (! lib) return;
@@ -55,6 +67,7 @@
                 e.preventDefault();
                 items.forEach((el) => rowOf(el).classList.remove('el-kb-row'));
                 rowOf(items[act.at]).classList.add('el-kb-row');
+                current = items[act.at].dataset.recording;
                 rowOf(items[act.at]).scrollIntoView({ block: 'nearest' });
                 if (act.focus) linkOf(items[act.at])?.focus();
             } else if (act.do === 'open') {
@@ -142,10 +155,10 @@
                 return;
             }
             const items = Array.from(lib.list.querySelectorAll('[data-recording]'));
-            const current = items.find((el) => rowOf(el).classList.contains('el-kb-row'));
+            const row = items.find((el) => rowOf(el).classList.contains('el-kb-row'));
             const open = document.querySelector('[data-recording-drawer]')?.dataset.recordingDrawer;
             const on = checked(lib).map((box) => box.value).filter((v) => v);
-            const ids = on.length > 0 ? on : (open ? [open] : (current ? [current.dataset.recording] : []));
+            const ids = on.length > 0 ? on : (open ? [open] : (row ? [row.dataset.recording] : []));
             if (ids.length === 0) return;
             if (id === 'recording.important' || id === 'recording.unread') {
                 e.preventDefault();

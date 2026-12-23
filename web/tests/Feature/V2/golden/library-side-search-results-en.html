@@ -922,7 +922,8 @@
     function shellKey(e, s) {
         if (e.defaultPrevented || s.modal) return null;
         const key = keyOf(e);
-        if ((e.ctrlKey || e.metaKey) && ! e.altKey && key === 'f') return { do: 'search' };
+        // Not with Shift: Ctrl+Shift+F is the filters' (commandKey), as in the apps.
+        if ((e.ctrlKey || e.metaKey) && ! e.altKey && ! e.shiftKey && key === 'f') return { do: 'search' };
         if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return key === 'Escape' && s.panelOpen ? { do: 'close-filters' } : null;
         // / and ? on a non-Latin layout (their key's place, D-221): the console's own / and ? answer the Latin keys.
         if (key === '/' && e.key !== '/') return { do: 'search' };
@@ -1015,6 +1016,18 @@
         const modal = () => document.querySelector('.fi-modal-open[aria-modal="true"]') !== null;
         // A row's own link (what opens it): the focus is on a row there, and the arrows walk the list.
         const linkOf = (el) => rowOf(el).querySelector('.fi-ta-record-content');
+        // The J / K row's recording: a redraw (Mark as important, unread, a rename) draws the rows again without their
+        // mark, so it goes back on the same recording, and the next key, F2 and ⌘I still act on it.
+        let current = null;
+        const remark = () => {
+            const lib = current ? library() : null;
+            if (! lib || lib.list.querySelector('.el-kb-row')) return;
+            const el = Array.from(lib.list.querySelectorAll('[data-recording]')).find((item) => item.dataset.recording === current);
+            if (el) rowOf(el).classList.add('el-kb-row');
+        };
+        const redraws = () => window.Livewire.hook('morphed', () => requestAnimationFrame(remark));
+        if (window.Livewire) redraws(); else document.addEventListener('livewire:init', redraws, { once: true });
+        document.addEventListener('livewire:navigated', () => { current = null; });
         document.addEventListener('keydown', (e) => {
             const lib = library();
             if (! lib) return;
@@ -1035,6 +1048,7 @@
                 e.preventDefault();
                 items.forEach((el) => rowOf(el).classList.remove('el-kb-row'));
                 rowOf(items[act.at]).classList.add('el-kb-row');
+                current = items[act.at].dataset.recording;
                 rowOf(items[act.at]).scrollIntoView({ block: 'nearest' });
                 if (act.focus) linkOf(items[act.at])?.focus();
             } else if (act.do === 'open') {
@@ -1122,10 +1136,10 @@
                 return;
             }
             const items = Array.from(lib.list.querySelectorAll('[data-recording]'));
-            const current = items.find((el) => rowOf(el).classList.contains('el-kb-row'));
+            const row = items.find((el) => rowOf(el).classList.contains('el-kb-row'));
             const open = document.querySelector('[data-recording-drawer]')?.dataset.recordingDrawer;
             const on = checked(lib).map((box) => box.value).filter((v) => v);
-            const ids = on.length > 0 ? on : (open ? [open] : (current ? [current.dataset.recording] : []));
+            const ids = on.length > 0 ? on : (open ? [open] : (row ? [row.dataset.recording] : []));
             if (ids.length === 0) return;
             if (id === 'recording.important' || id === 'recording.unread') {
                 e.preventDefault();
@@ -6012,7 +6026,7 @@ Request link</span>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl \  [</kbd></dt><dd>Hide or show the panel</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl [  Ctrl ]</kbd></dt><dd>Back and forward</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd></div>
-                                                            <div class="el-help-row"><dt><kbd class="el-kbd">?</kbd></dt><dd>This list</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">?  Ctrl /</kbd></dt><dd>This list</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Esc</kbd></dt><dd>Close a panel, a menu or this list</dd></div>
                                                     </dl>
                     </section>
@@ -6023,6 +6037,17 @@ Request link</span>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Enter</kbd></dt><dd>Open it</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">X</kbd></dt><dd>Select it</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Esc</kbd></dt><dd>Close the recording on the right, or clear the selection</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl A</kbd></dt><dd>Select every recording on the page</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Shift click</kbd></dt><dd>Select a range</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Delete</kbd></dt><dd>Delete the selection (Undo in the notice)</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Right-click</kbd></dt><dd>The recording&#039;s menu, or the selection&#039;s</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">F</kbd></dt><dd>Open or close the filters (while the Library has focus)</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift F</kbd></dt><dd>Open or close the filters</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift L</kbd></dt><dd>Mark as important, or not</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift U</kbd></dt><dd>Mark as unread, or read</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">F2</kbd></dt><dd>Rename the recording</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Alt Enter</kbd></dt><dd>Show the recording on the right</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl F</kbd></dt><dd>Search titles, transcripts and projects in the Library</dd></div>
                                                     </dl>
                     </section>
                                     <section class="el-help-section">
@@ -6030,6 +6055,11 @@ Request link</span>
                         <dl>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Space</kbd></dt><dd>Play or pause</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">←  →</kbd></dt><dd>Back or forward 5 seconds (Shift: 10)</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift L</kbd></dt><dd>Mark as important, or not</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift U</kbd></dt><dd>Mark as unread, or read</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">F2</kbd></dt><dd>Rename the recording</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl Shift E</kbd></dt><dd>Download</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Delete</kbd></dt><dd>Delete the recording (Undo in the notice)</dd></div>
                                                     </dl>
                     </section>
                                                     <footer class="el-help-foot">
