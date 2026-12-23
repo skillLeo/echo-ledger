@@ -120,7 +120,9 @@ fun V2AskScreen(
     onOpenAt: (sessionId: String, atMs: Long) -> Unit,
     modifier: Modifier = Modifier,
     /** Ask inside a project's page: the scope is that project, with no picker and no page title. */
-    fixedProject: ClientDto? = null
+    fixedProject: ClientDto? = null,
+    /** A file source opens the project it was asked about (its Files); none where no project is known. */
+    onOpenFile: ((projectId: String) -> Unit)? = null
 ) {
     val all by vm.clients.collectAsState()
     val projects = fixedProject?.let { listOf(it) } ?: all
@@ -163,7 +165,8 @@ fun V2AskScreen(
         modifier = modifier,
         inProject = fixedProject != null,
         onFeedback = { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) },
-        onClear = { state = AskState.Idle }
+        onClear = { state = AskState.Idle },
+        onOpenFile = onOpenFile
     )
 }
 
@@ -188,9 +191,12 @@ fun V2AskContent(
     /** Thumbs and Report under the answer, and how sending went; none without it. */
     onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null,
     /** Clear the answer: back to the empty page, the question kept. */
-    onClear: () -> Unit = {}
+    onClear: () -> Unit = {},
+    /** A file source opens the project asked about; across all recordings no one project is known, so it doesn't. */
+    onOpenFile: ((projectId: String) -> Unit)? = null
 ) {
     val c = EchoV2.colors
+    val fileProject = selectedId?.takeIf { it != EVERYWHERE }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         if (!inProject) {
             EchoTopBar(stringResource(R.string.v2_ask_title), large = true) {
@@ -274,7 +280,13 @@ fun V2AskContent(
                     onAction = { onAsk(selectedId ?: if (everywhere) EVERYWHERE else projects.first().id) }
                 )
 
-                is AskState.Answer -> AnswerPart(state.answer, onOpenAt, onFeedback, onClear)
+                is AskState.Answer -> AnswerPart(
+                    state.answer,
+                    onOpenAt,
+                    onFeedback,
+                    onClear,
+                    onOpenFile = fileProject?.let { id -> onOpenFile?.let { open -> { open(id) } } }
+                )
             }
         }
     }
@@ -285,7 +297,8 @@ private fun AnswerPart(
     answer: AskAnswerDto,
     onOpenAt: (String, Long) -> Unit,
     onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null,
-    onClear: () -> Unit = {}
+    onClear: () -> Unit = {},
+    onOpenFile: (() -> Unit)? = null
 ) {
     val c = EchoV2.colors
     val context = LocalContext.current
@@ -327,21 +340,23 @@ private fun AnswerPart(
         }
         if (answer.citations.isNotEmpty()) {
             EchoSectionHeader(stringResource(R.string.v2_ask_sources))
-            answer.citations.forEach { CitationRow(it, onOpenAt) }
+            answer.citations.forEach { CitationRow(it, onOpenAt, onOpenFile) }
         }
     }
 }
 
 @Composable
-private fun CitationRow(citation: CitationDto, onOpenAt: (String, Long) -> Unit) {
+private fun CitationRow(citation: CitationDto, onOpenAt: (String, Long) -> Unit, onOpenFile: (() -> Unit)? = null) {
     val session = citation.sessionId
+    val file = citation.type == "file"
     EchoSettingRow(
         citation.title,
-        value = citation.atMs?.let { formatClock(it) },
+        // A recording's moment ("12:40"), a file's page ("Page 3"), as on the computer.
+        value = if (file) citation.page?.let { stringResource(R.string.v2_ask_page, it) } else citation.atMs?.let { formatClock(it) },
         subtitle = citation.quote.takeIf { it.isNotBlank() },
-        icon = if (citation.type == "file") EchoIcons.Folder else EchoIcons.Play,
+        icon = if (file) EchoIcons.Folder else EchoIcons.Play,
         content = true,
-        onClick = session?.let { { onOpenAt(it, citation.atMs ?: 0) } }
+        onClick = if (file) onOpenFile else session?.let { { onOpenAt(it, citation.atMs ?: 0) } }
     )
 }
 

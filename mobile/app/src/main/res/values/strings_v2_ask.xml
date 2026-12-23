@@ -20,4 +20,5 @@
     <string name="v2_ask_copy">Copy answer</string>
     <string name="v2_ask_copied">Copied</string>
     <string name="v2_ask_clear">Clear the answer</string>
+    <string name="v2_ask_page">Page %1$d</string>
 </resources>

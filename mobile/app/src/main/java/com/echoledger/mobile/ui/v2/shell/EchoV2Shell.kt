@@ -900,7 +900,7 @@ private fun ShellBody(
                                 // A citation opens its recording at that moment (the v2 page with ui_v2.library, else Library).
                                 V2AskScreen(vm, onOpenAt = { id, at ->
                                     if (flags.library) route = V2Route.Recording(id, atMs = at) else tab = V2Tab.Library
-                                })
+                                }, onOpenFile = { route = V2Route.Project(it) })
                             } else {
                                 classic.ask()
                             }
