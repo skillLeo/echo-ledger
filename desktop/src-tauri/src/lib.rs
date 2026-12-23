@@ -483,6 +483,8 @@ impl AppState {
         *self.upload_hold.lock().unwrap_or_else(|p| p.into_inner()) = server_notice::hold_from_config(&config, std::time::Instant::now());
         // The assistant's name in the core's own lines (V23-34): the flag as the menus read it (`ui_flags::cached`).
         words::follow_names(config.ui().is_on("ca_names"));
+        // Windows 10: whether a recording of their voice follows the call app's device (a switch the server can turn off).
+        audio::sound_route::set_allowed(ui_flags::on_unless_off(config.ui_flags.as_ref(), audio::sound_route::FLAG));
         *self.server_config.lock().unwrap_or_else(|p| p.into_inner()) = Some(config);
     }
 
