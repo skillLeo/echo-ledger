@@ -27,9 +27,9 @@ use Throwable;
  * held to what the person has left:
  *
  * - its streaming lasts at most what the person's minutes (or Practice's budget) and the server's monthly limit leave,
- *   per channel, plus SLACK_SECONDS, and never more than MAX_SESSION_SECONDS (since 2.0.0-by 15 minutes;
- *   sessionSeconds()); the provider ends a session at that length itself (AssemblyAI; since 2.0.0-by Soniox and
- *   ElevenLabs too, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
+ *   per channel, plus SLACK_SECONDS, and never more than longestSession() (since 2.0.0-bz 15 minutes while
+ *   streaming.short_grants is on, else 3 hours; sessionSeconds()); the provider ends a session at that length itself
+ *   (AssemblyAI; since 2.0.0-by Soniox too, and ElevenLabs while short grants are on, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
  *   SLACK_SECONDS (translateSeconds());
  * - a person with open_max live sessions or more that no report came under yet gets no new one (`429
  *   live_sessions_open`, assertRoom()) until one is reported or runs out. A device's grants of one kind are one session
@@ -58,6 +58,22 @@ final class SttGrants
 
     /** How many grants one person may hold with no report yet (Admin › Settings › Monthly limit). */
     public const SETTING = 'streaming.open_grants';
+
+    /**
+     * streaming.short_grants (since 2.0.0-bz): whether a grant's session lasts at most MAX_SESSION_SECONDS (on) or
+     * LONG_SESSION_SECONDS (off, the default). Off, nothing else changes: the redeem window, grant ids, reports_all and
+     * the charge of unreported grants stay as they are.
+     */
+    public function shortGrants(): bool
+    {
+        return (bool) $this->settings->get(self::SHORT_SETTING, false);
+    }
+
+    /** The longest session a grant gives now: MAX_SESSION_SECONDS with short grants on, else LONG_SESSION_SECONDS. */
+    public function longestSession(): int
+    {
+        return $this->shortGrants() ? self::MAX_SESSION_SECONDS : self::LONG_SESSION_SECONDS;
+    }
 
     /** Whether a grant no report came under is charged at its full length (Admin › Settings › Monthly limit). */
     public const CHARGE_SETTING = 'streaming.charge_unreported';
@@ -91,10 +107,19 @@ final class SttGrants
     public const MAX_OPEN = 50;
 
     /**
-     * The longest session of a grant: since 2.0.0-by 15 minutes (before, AssemblyAI's 3 hours). The apps move to a new
-     * grant at this length, so a client that reports falsely holds a session this long at most.
+     * The longest session of a grant while streaming.short_grants is on (since 2.0.0-by): 15 minutes. The apps move to a
+     * new grant at this length, so a client that reports falsely holds a session this long at most.
      */
     public const MAX_SESSION_SECONDS = 900;
+
+    /** The longest session of a grant while streaming.short_grants is off (since 2.0.0-bz; before 2.0.0-by, always): AssemblyAI's 3 hours. */
+    public const LONG_SESSION_SECONDS = 10800;
+
+    /**
+     * Whether grants end at MAX_SESSION_SECONDS (Admin › Settings › Monthly limit). Off until the apps that move to the
+     * next grant without a pause are out: an older app's stream that ends at 15 minutes reconnects after a pause.
+     */
+    public const SHORT_SETTING = 'streaming.short_grants';
 
     /** Soniox's longest stream (300 minutes): how long a stream opened with a Live Translate key may run. */
     public const TRANSLATE_STREAM_SECONDS = 18000;
@@ -226,7 +251,7 @@ final class SttGrants
     /**
      * How long, on each channel, a speech grant's streaming may last: what is left of the person's minutes ([$practice]:
      * Practice's budget instead) and of the server's monthly limit (minutes and US$), per channel, plus SLACK_SECONDS;
-     * at most MAX_SESSION_SECONDS. Both count the final transcripts on their way.
+     * at most longestSession(). Both count the final transcripts on their way.
      */
     public function sessionSeconds(Device $device, string $kind, SttProviderKey $provider, int $channels, ?AssistSession $practice = null): int
     {
@@ -260,7 +285,7 @@ final class SttGrants
             }
         }
 
-        return self::capped($left, self::MAX_SESSION_SECONDS);
+        return self::capped($left, $this->longestSession());
     }
 
     /**

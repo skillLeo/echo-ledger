@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\Settings;
 use App\Models\Plan;
+use App\Models\Setting;
 use App\Models\SttGrant;
 use App\Models\UsageLedgerEntry;
 use App\Models\Workspace;
@@ -38,6 +39,8 @@ uses(InteractsWithDeviceApi::class);
  */
 
 beforeEach(function () {
+    // Since 2.0.0-bz the 15-minute grants of 2.0.0-by are Admin's streaming.short_grants, off until the release; these tests are written for them on.
+    app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
     // The middle of a month: a charge is counted in the month its grant was given, hours before.
     $this->travelTo(Carbon::parse('2026-12-10 10:00:00', 'UTC'));
     [$this->device, $this->token] = $this->enroll(platform: 'windows');
@@ -133,6 +136,30 @@ describe('the length of a session', function () {
         app(SettingsRepository::class)->set('budget.monthly_minutes', 100);
         sgSpent($this, 95);
         expect(sgDictation($this, all: true)->assertOk()->json('grants.0.max_session_seconds'))->toBe(5 * 60 + 300);
+    });
+
+    it('gives a grant up to three hours while short grants are off, and keeps the rest of 2.0.0-by (2.0.0-bz)', function () {
+        app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, false);
+        $this->freezeTime();
+
+        // Nothing to limit it: AssemblyAI's three hours, as before 2.0.0-by, in the answer, the grant and AssemblyAI's token.
+        $answer = sgDictation($this, all: true)->assertOk();
+        expect($answer->json('grants.0.max_session_seconds'))->toBe(SttGrants::LONG_SESSION_SECONDS)->toBe(10800)
+            // Still 2.0.0-by's 15 seconds to open it, and the grant's id for its report.
+            ->and(strtotime((string) $answer->json('grants.0.redeem_by')) - now()->timestamp)->toBe(15)
+            ->and($answer->json('grant_id'))->toBe(sgGrants($this)->last()->id);
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'max_session_duration_seconds=10800'));
+        expect(sgGrants($this)->last()->only(['length_seconds', 'reports_all']))->toBe(['length_seconds' => 10800, 'reports_all' => true]);
+
+        // What is left still limits it, as with short grants on.
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 100);
+        sgSpent($this, 95);
+        expect(sgDictation($this, all: true)->assertOk()->json('grants.0.max_session_seconds'))->toBe(5 * 60 + 300);
+
+        // On again: 15 minutes at most.
+        app(SettingsRepository::class)->set('budget.monthly_minutes', null);
+        app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(900);
     });
 
     it('keeps each grant with its full length and until when its report counts', function () {
@@ -530,6 +557,23 @@ describe('Live Translate', function () {
         $this->artisan('stt:charge-unreported')->assertSuccessful();
         expect(UsageLedgerEntry::query()->where('report_id', 'like', 'grant/%')->count())->toBe(0);
     });
+});
+
+it('lets the admin turn the 15-minute sessions on and off, off on a fresh server (2.0.0-bz)', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    WebProof::remember();
+    Filament::setCurrentPanel('app');
+    // No row stored: the default, off.
+    Setting::query()->where('key', SttGrants::SHORT_SETTING)->delete();
+    app()->forgetInstance(SettingsRepository::class);
+    expect(app(SttGrants::class)->shortGrants())->toBeFalse()->and(app(SttGrants::class)->longestSession())->toBe(10800);
+
+    Livewire::test(Settings::class)->assertFormSet(['short_grants' => false])
+        ->fillForm(['short_grants' => true])->call('save')->assertHasNoFormErrors();
+    expect(app(SttGrants::class)->shortGrants())->toBeTrue()->and(app(SttGrants::class)->longestSession())->toBe(900);
+    Livewire::test(Settings::class)->assertFormSet(['short_grants' => true])
+        ->fillForm(['short_grants' => false])->call('save')->assertHasNoFormErrors();
+    expect(app(SttGrants::class)->shortGrants())->toBeFalse();
 });
 
 it('lets the admin set the live sessions one person may hold and turn the charge on and off (off by default)', function () {
