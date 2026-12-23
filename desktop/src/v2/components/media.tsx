@@ -3,6 +3,7 @@ import { Button } from "./Button";
 import { Avatar } from "./layout";
 import { BackIcon, ForwardIcon, PauseIcon, PlayIcon } from "./icons";
 import { t, useT } from "../../i18n";
+import { personInitial } from "../../lib/personInitials";
 
 /** 1104 → "18:24", 4000 → "1:06:40": durations read left-to-right in every language. */
 export function clock(seconds: number): string {
@@ -54,8 +55,12 @@ export function Player({ playing, position, duration, onToggle, onSeek, labels: 
 export type Segment = { speaker: string; start: number; text: string };
 
 const defaultPlayLabel = (s: Segment) => t("Play from :time", { time: clock(s.start) });
-/** A speaker's initial for the avatar at the start of their turn. */
-export const speakerInitial = (name: string): string => [...name.trim()][0]?.toUpperCase() ?? "?";
+/**
+ * A speaker's initial for the avatar at the start of their turn: one letter, by the one initials rule (lib/personInitials.ts:
+ * leading punctuation skipped, any script, upper case on every computer); "" for a speaker with no name, whose avatar is the
+ * person icon.
+ */
+export const speakerInitial = (name: string): string => personInitial(name);
 
 /** One line of a transcript, drawn again only when its own parts change (a long transcript plays without redrawing). */
 const TranscriptLine = memo(function TranscriptLine({ segment: s, index: i, active, text, note, after, title, onPlayLine, playLabel, turn }: {
@@ -83,7 +88,7 @@ const TranscriptLine = memo(function TranscriptLine({ segment: s, index: i, acti
           </span>
         ) : <span className={turn === "cont" ? "el-segment__speaker el-visually-hidden" : "el-segment__speaker"} dir="auto">{s.speaker}</span>}
         {onPlayLine ? (
-          <button type="button" className="el-segment__time el-segment__play el-num" aria-label={`${playLabel(s)} · ${s.speaker}`} onClick={() => onPlayLine(i)}>{clock(s.start)}</button>
+          <button type="button" className="el-segment__time el-segment__play el-num" aria-label={s.speaker ? `${playLabel(s)} · ${s.speaker}` : playLabel(s)} onClick={() => onPlayLine(i)}>{clock(s.start)}</button>
         ) : <span className="el-segment__time el-num">{clock(s.start)}</span>}
       </span>
       <p className={`el-segment__text${title ? " el-segment__text--unsure" : ""}`} dir="auto" title={title}

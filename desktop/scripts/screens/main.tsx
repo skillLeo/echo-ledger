@@ -127,6 +127,12 @@ const opened = screen === "library-backup" ? "r2" : "r5";
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
 const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Usmani", number: null, source: "window_title" } } : i)) : UNTITLED;
+// `&speakers=odd`: the kick-off's transcript with a speaker who has no name (its second and third lines: the person icon
+// in the avatar) and a name that starts with punctuation, "[Ops] Farah" (its first letter, O, never a "[");
+// `&speakers=odd-ur`: the same with Urdu names, "فرح خان" and "«سارہ» (ایکمی)".
+const speakersParam = params.get("speakers");
+const oddSpeakers = speakersParam === "odd" || speakersParam === "odd-ur";
+const SPEAKER_NAMES = !oddSpeakers ? { Me: "You", Client: "Sara (Acme)" } : speakersParam === "odd-ur" ? { Me: "فرح خان", Client: "«سارہ» (ایکمی)" } : { Me: "You", Client: "[Ops] Farah" };
 // `&inperson=1` (REC-02): Record now's recording in the room is in the list (Source other: the Recordings tab), and one
 // records once `window.startInPerson()` is called ("Recording · in person · 1:40"): after the window has its design, which
 // a recording at the start would hold back (useUiFlags).
@@ -537,10 +543,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   shares_of: () => ({ data: SHARES }),
   shared_with_me: () => ({ data: SHARED }),
   request_links: () => ({ data: REQUESTS }),
-  session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: { Me: "You", Client: "Sara (Acme)" } }),
+  session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: SPEAKER_NAMES }),
   // `&failure=<error_code>`: the failed call fails for that reason instead (D-130: Try again only where it can help).
   // `&check=1`: a second transcription disagreed on the "la ravel" line (D-132: said without the engine's name).
   transcript_detail: ({ id }) => (id === "t-r4" && params.get("failure") ? { ...TRANSCRIPTS["t-r4"], error_code: params.get("failure") }
+    : id === "t-r5" && oddSpeakers ? { ...TRANSCRIPTS["t-r5"], segments: TRANSCRIPTS["t-r5"].segments.map((s, i) => (i === 1 || i === 2 ? { ...s, speaker: "" } : s)) }
     : id === "t-r5" && params.get("check") === "1" ? { ...TRANSCRIPTS["t-r5"], segments: TRANSCRIPTS["t-r5"].segments.map((s, i) => (i === 3
       ? { ...s, check: { provider: "groq", label: "Groq Whisper large-v3", text: "We will build it on Laravel with a Vue front end." } } : s)) }
     : TRANSCRIPTS[id as string] ?? { ...TRANSCRIPTS["t-r5"], id, suggestions: [], views: null }),
