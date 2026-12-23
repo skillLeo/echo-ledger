@@ -2129,6 +2129,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be erased.") }.isSuccess
     }
 
+    /**
+     * Empty Trash: erases each of [ids] for good (and what the phone kept about its call's pictures), as the computer
+     * does one by one; how many went. One that could not be erased stays in Trash.
+     */
+    suspend fun emptyTrash(ids: List<String>): Int = withContext(Dispatchers.IO) {
+        val api = graph.api() ?: return@withContext 0
+        ids.count { id ->
+            runCatching { api.eraseFromBin(id) }
+                .onSuccess { com.echoledger.mobile.calls.CallShotsStore.forget(getApplication(), null, id) }
+                .isSuccess
+        }
+    }
+
     /** The storage meter; null when offline. */
     suspend fun storage(): StorageDto? = withContext(Dispatchers.IO) { runCatching { graph.api()?.storage() }.getOrNull() }
     // ---- Security centre (B16) -------------------------------------------------------------------------------------
