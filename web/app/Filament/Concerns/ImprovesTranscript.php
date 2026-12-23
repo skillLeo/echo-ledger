@@ -10,9 +10,11 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Exceptions\RetranscribeRefused;
 use App\Filament\Auth\EditProfile;
+use App\Filament\Support\ConsoleDates;
 use App\Models\RetranscribeJob;
 use App\Models\User;
 use App\Services\EngineWait;
+use App\Services\SettingsRepository;
 use App\Services\TranscriptImprover;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Stt\ChannelLanguage;
@@ -23,6 +25,8 @@ use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Text;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
 use RuntimeException;
@@ -35,7 +39,8 @@ use RuntimeException;
  * The line: a quick transcript (one a backup engine wrote) offers Improve; while a run waits or runs, how far it is,
  * with Cancel unless the run is the recording's only transcript; then "Better transcript ready" over the better
  * transcript, or that it failed and why, with Try again where trying again can help (or the Groq key's settings).
- * Only for the person's own recording, and never read-only.
+ * More › Versions lists the transcript and the versions an Improve replaced (kept 30 days), each with Use this
+ * version. Only for the person's own recording, and never read-only.
  */
 trait ImprovesTranscript
 {
@@ -70,6 +75,13 @@ trait ImprovesTranscript
     /** This page started it: a screen reader hears the start too, not only the end. */
     #[Locked]
     public bool $improveActed = false;
+
+    /** Why this page's last Use this version did not switch (busy, gone, later), or null. */
+    #[Locked]
+    public ?string $versionProblem = null;
+
+    /** @var list<array<string, mixed>>|null this request's versions, read once */
+    private ?array $versionsRead = null;
 
     /** Improve transcript (More › Re-transcribe…, and the line's Improve): Language, Speakers where used, the plan minutes. */
     public function improveAction(): Action
@@ -202,6 +214,91 @@ trait ImprovesTranscript
     public function improveKeyUrl(): string
     {
         return EditProfile::settingsUrl('transcription-key');
+    }
+
+    /** More › Versions, once an earlier version is kept: each with Use this version (the apps' VersionsDialog). */
+    public function versionsAction(): Action
+    {
+        return Action::make('versions')
+            ->label(__('Versions'))
+            ->icon(Heroicon::OutlinedRectangleStack)
+            ->modalHeading(__('Versions'))
+            ->modalWidth('md')
+            // While open it stays, as the apps' dialog: a version whose days ran out meanwhile says why, and that none is left.
+            ->visible(fn (): bool => $this->canImprove() && (in_array('versions', array_column($this->mountedActions, 'name'), true)
+                || collect($this->transcriptVersions())->contains(fn (array $v): bool => ! $v['current'])))
+            ->mountUsing(function (): void {
+                $this->versionProblem = null;
+            })
+            ->modalContent(fn (): View => view('filament.v2.recording-versions'))
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('Close'));
+    }
+
+    /** Use this version: it becomes the transcript, the player shows it, and the dialog closes; or why it could not. */
+    public function useTranscriptVersion(string $transcriptId): void
+    {
+        if (! $this->canImprove()) {
+            return;
+        }
+        $this->versionProblem = null;
+        try {
+            app(TranscriptImprover::class)->useVersion($this->session(), $transcriptId);
+        } catch (RetranscribeRefused $e) {
+            $this->versionProblem = match ($e->errorCode) {
+                'busy' => 'busy',
+                'not_found' => 'gone',
+                default => 'later',
+            };
+            $this->versionsRead = null;
+
+            return;
+        } catch (LockTimeoutException) {
+            $this->versionProblem = 'busy';
+
+            return;
+        }
+        $this->versionsRead = null;
+        $this->unmountAction();
+        $this->pushPlayer();
+    }
+
+    /**
+     * The transcript and its earlier versions, newest first, each with its line under the language: the day it was made,
+     * and Current or the day it is kept until.
+     *
+     * @return list<array{transcript_id: string, current: bool, language: string|null, about: string}>
+     */
+    public function transcriptVersions(): array
+    {
+        if ($this->versionsRead !== null) {
+            return $this->versionsRead;
+        }
+        if (! $this->canImprove()) {
+            return [];
+        }
+        $zone = app(SettingsRepository::class)->displayTimezone();
+        $day = fn (?string $at): ?string => $at !== null ? ConsoleDates::day(Carbon::parse($at)->setTimezone($zone)) : null;
+
+        return $this->versionsRead = array_map(fn (array $v): array => [
+            'transcript_id' => (string) $v['transcript_id'],
+            'current' => (bool) $v['current'],
+            'language' => $v['language'],
+            'about' => implode(' · ', array_filter([
+                $day($v['completed_at']),
+                $v['current'] ? __('Current') : (($kept = $day($v['kept_until'])) !== null ? __('Kept until :date', ['date' => $kept]) : null),
+            ])),
+        ], app(TranscriptImprover::class)->versions($this->session()));
+    }
+
+    /** Why a switch failed, in the apps' words. */
+    public function versionProblemWords(): string
+    {
+        return match ($this->versionProblem) {
+            'busy' => 'Another change to this recording is still being made. Try again in a moment.',
+            'gone' => 'That version is no longer kept.',
+            default => 'Try again in a moment.',
+        };
     }
 
     /** @param  array{language?: string|null, speakers?: int|null}  $choice */
