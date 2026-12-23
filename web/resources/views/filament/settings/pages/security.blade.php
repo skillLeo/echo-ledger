@@ -56,6 +56,11 @@
                 </form>
                 <p class="el-prose is-muted" x-show="! supported" style="padding-bottom:16px">{!! htmlspecialchars(__("This browser can't make passkeys."), ENT_NOQUOTES) !!}</p>
             </div>
+        @else
+            {{-- At the most an account can have, the form gives way to why, and how to add another. --}}
+            <div class="el-set-group">
+                <p class="el-prose is-muted" style="padding-top:12px;padding-bottom:16px" data-passkeys-full>{{ __('You have :n passkeys, the most an account can have. Remove one to add another.', ['n' => $maxPasskeys]) }}</p>
+            </div>
         @endif
     </x-el.section>
     <p class="el-set-foot">{{ __('Sign in with your fingerprint, face or device PIN instead of a password.') }}</p>
