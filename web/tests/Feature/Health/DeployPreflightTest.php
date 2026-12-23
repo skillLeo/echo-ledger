@@ -721,3 +721,14 @@ it('is red in production unless browsers\' sessions are kept in the database, wh
     config(['session.driver' => 'database']);
     expect(preflightChecks()['Sessions in the database']['ok'])->toBeTrue();
 });
+
+it('checks the session store as in production on any public address, whatever the environment is called (SW-29, SW-10)', function (string $env) {
+    app()->detectEnvironment(fn (): string => $env);
+    config(['app.url' => 'https://echoledger.example.com', 'session.driver' => 'file']);
+
+    expect(preflightChecks()['Sessions in the database']['ok'])->toBeFalse();
+
+    // A machine of one's own keeps file sessions.
+    config(['app.url' => 'http://localhost:8000']);
+    expect(preflightChecks()['Sessions in the database']['ok'])->toBeTrue();
+})->with(['staging', 'Production', 'prod', 'production ']);

@@ -404,7 +404,8 @@ final class DeployPreflight
 
     /**
      * SW-29: browsers' sessions kept in the database table, the only place "Sign out everywhere", a password change and
-     * a staff sign-out can end them (WebSessions). With files or Redis those browsers would stay signed in.
+     * a staff sign-out can end them (WebSessions). With files or Redis those browsers would stay signed in. Checked as in
+     * production on any public address too (SW-10).
      *
      * @return array{check: string, ok: bool, line: string}
      */
@@ -418,7 +419,7 @@ final class DeployPreflight
         $why = $driver === 'database' ? 'the sessions table is missing: run php artisan migrate.'
             : $driver.': set SESSION_DRIVER=database in .env, then php artisan config:cache; signing out everywhere cannot end browsers otherwise.';
 
-        return app()->isProduction()
+        return self::checkedAsProduction()
             ? self::result($name, false, $why)
             : self::result($name, true, $driver.' (production needs the database).');
     }
