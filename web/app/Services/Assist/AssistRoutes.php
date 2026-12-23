@@ -117,7 +117,8 @@ final class AssistRoutes
             'answer' => self::relayRoute('answer', 'light'),
             'deeper_standard' => self::relayRoute('deeper', 'standard'),
             'deeper_best' => self::relayRoute('deeper', 'best'),
-            'hedge_after_ms' => (int) ($timing['hedge_after_ms'] ?? 1200),
+            // Since launch: worked out from the answers' measured first words, or the admin's value (HedgeTiming).
+            'hedge_after_ms' => app(HedgeTiming::class)->current()['ms'],
             'deeper_gap_ms' => (int) ($timing['deeper_gap_ms'] ?? 5000),
             'idle_refresh_secs' => (int) ($timing['idle_refresh_secs'] ?? 270),
             'deeper_refresh_secs' => (int) ($timing['deeper_refresh_secs'] ?? 3000),

@@ -20,6 +20,7 @@ use App\Rules\ProviderEndpoint;
 use App\Services\Accounts\WebProof;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistTransport;
+use App\Services\Assist\HedgeTiming;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayToken;
 use App\Services\AuditLog;
@@ -220,6 +221,7 @@ class Settings extends Page
             'app_pins' => $all['app.pins'],
             'assist_connection' => isset(AssistTransport::CHOICES[$all['assist.connection'] ?? '']) ? $all['assist.connection'] : AssistTransport::DEFAULT,
             'relay_url' => is_string($all['relay.url'] ?? null) ? $all['relay.url'] : null,
+            'hedge_after_ms' => app(HedgeTiming::class)->override(),
             ...self::budgetFormState($all),
         ];
     }
@@ -365,6 +367,9 @@ class Settings extends Page
                                 ->helperText(fn (?string $state): string => RelayToken::url($state) !== null
                                     ? 'The apps connect to '.RelayToken::url($state).'. Empty: no relay.'
                                     : 'The relay\'s host name; the apps connect to wss://<host>/v1/assist. Empty: no relay.'),
+                            TextInput::make('hedge_after_ms')->label('Ask the backup model after (ms)')->integer()->minValue(0)->maxValue(HedgeTiming::OVERRIDE_MAX_MS)
+                                ->placeholder('Automatic')
+                                ->helperText('When the answer model has said nothing after this long, the backup model is asked too and the first to answer is used; both are paid for. Empty: worked out each hour so about 1 answer in 20 asks both (800 to 2,200 ms; 1,200 until 200 answers are counted). 0: never. Call Assistant stats shows the value in use.'),
                             Actions::make([
                                 Action::make('checkRelay')->label('Check relay')->icon(Heroicon::OutlinedSignal)->action(fn () => $this->checkRelay()),
                             ])->columnSpanFull(),
@@ -1233,6 +1238,7 @@ class Settings extends Page
             'routing.urdu_wait_hours' => EngineWait::clampHours($state['urdu_wait_hours'] ?? null),
             'routing.in_person_speakers' => (bool) ($state['in_person_speakers'] ?? true),
             'assist.connection' => isset(AssistTransport::CHOICES[$state['assist_connection'] ?? '']) ? $state['assist_connection'] : AssistTransport::DEFAULT,
+            'assist.hedge_after_ms' => filled($state['hedge_after_ms'] ?? null) ? max(0, min(HedgeTiming::OVERRIDE_MAX_MS, (int) $state['hedge_after_ms'])) : null,
             'relay.url' => filled($state['relay_url'] ?? null) && RelayToken::url((string) $state['relay_url']) !== null
                 ? (string) parse_url((string) RelayToken::url((string) $state['relay_url']), PHP_URL_HOST)
                 : null,
