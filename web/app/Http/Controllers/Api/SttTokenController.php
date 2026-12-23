@@ -16,6 +16,7 @@ use App\Services\Assist\PracticeSpeech;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
@@ -96,6 +97,10 @@ final class SttTokenController extends Controller
             'fallback' => ['nullable', 'string', Rule::in([SonioxFallback::HINT])],
         ]);
 
+        // Since 2.0.0-bv: the admin's off switch for dictation (AiOff), `403 turned_off`.
+        if ($data['use_case'] === SttUseCase::Dictation->value) {
+            AiOff::refuse(AiOff::DICTATION);
+        }
         $practice = $data['use_case'] === PracticeSpeech::USE_CASE ? $practices->forToken($device, $data['session_id'] ?? null) : null;
         // A practice streams with dictation's engine: one channel, the person's microphone.
         $useCase = $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);

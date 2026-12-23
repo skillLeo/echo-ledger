@@ -118,6 +118,7 @@ final class SettingsRepository
         'signup.per_ip_day' => 5,                    // since v1.6: new accounts a day from one IP address
         'abuse.hours_per_day' => 6,                  // since v1.6: alert the super admin above these hours a day per person
         'usage.alert_usd' => null,                   // since v1.6 (P2.6): the month's budget alert in US$; null = none
+        'ai.off' => [],                              // since launch (2.3): the paid features the admin turned off now (AiOff)
         'usage.alert_sent' => null,                  // since v1.6: "YYYY-MM:80,100", the levels already told this month
         'apps.minimum' => null,                      // since v1.6 (P2.7): {"android": "1.6.0", "windows": …, "macos": …}
         'apps.update_message' => null,

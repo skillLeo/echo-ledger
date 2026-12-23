@@ -47,7 +47,7 @@ final class SettingsSearch
         'pins' => ['privacy', 'Certificate pins', 'pinning spki sha256 tls certificate security'],
         'devices' => ['devices', 'Signed-in devices', 'pair sign in revoke phone computer devices page'],
         'retention' => ['storage', 'Storage and retention', 'delete days undo bin trash restore deleted recordings transcripts erase keep hours'],
-        'limit' => ['storage', 'Monthly limit', 'budget minutes dollars usd warn percent prices cost usage ai stops pause live sessions open unreported full length'],
+        'limit' => ['storage', 'Monthly limit', 'budget minutes dollars usd warn percent prices cost usage ai stops pause live sessions open unreported full length turn off now switch emergency transcription dictation translate views titles project'],
         'plan' => ['storage', 'Plan limits', 'plan workspace minutes gigabytes pairings quota raise'],
         'game' => ['game', 'Game translate', 'live translate pubg codm voice chat arabic english speed budget soniox cost dollars'],
         'watch' => ['watch', 'Watch translate', 'live translate subtitles films videos youtube urdu speed soniox'],
