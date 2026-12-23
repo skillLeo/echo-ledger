@@ -86,7 +86,7 @@ class RetentionTest : ScreenTest() {
     }
 
     @Test
-    fun `recently deleted restores and erases after a second tap`() {
+    fun `trash restores and erases after a second tap`() {
         val items = mutableListOf(
             BinItemDto("s1", "Acme kickoff", eraseAt = Instant.now().plusSeconds(5 * 3600 + 60).toString()),
             BinItemDto("s2", "Old call", NamedRef("c1", "Acme"), eraseAt = Instant.now().plusSeconds(30 * 3600).toString())
