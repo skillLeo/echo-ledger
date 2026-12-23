@@ -2758,7 +2758,7 @@ class RecordingService : LifecycleService() {
             if (!settings.serverIsV1_1 || made.isEmpty()) return
             val run = graph.liveUsage.start { id ->
                 val opened = made.filter { it.opened() }
-                usage(id, token.provider, opened.maxOfOrNull { it.streamedMs() } ?: 0L, opened.ifEmpty { made }.size, token.grantId)
+                usage(id, token, opened.maxOfOrNull { it.streamedMs() } ?: 0L, opened.ifEmpty { made }.size)
             }
             made.forEach { usageRuns[it] = run }
         }
@@ -2785,20 +2785,23 @@ class RecordingService : LifecycleService() {
             if (!settings.serverIsV1_1) return
             UsageWorker.report(
                 this@RecordingService,
-                usage(UUID.randomUUID().toString(), token.provider, 0L, if (streams > 0) streams else token.grants.size, token.grantId)
+                usage(UUID.randomUUID().toString(), token, 0L, if (streams > 0) streams else token.grants.size)
             )
         }
 
-        private fun usage(reportId: String, streamProvider: String?, streamedMs: Long, channels: Int, grantId: String?) = UsageReport(
-            reportId = reportId,
-            useCase = "live_captions",
-            provider = streamProvider ?: "assemblyai",
-            sessionId = serverSessionId,
-            streamedMs = streamedMs.coerceIn(0, 86_400_000),
-            channels = channels.coerceIn(1, 2),
-            endedAt = Instant.now().toString(),
-            grantId = grantId
-        )
+        /** [token]'s report: its engine, its grant, and the pairing that got it. */
+        private fun usage(reportId: String, token: com.echoledger.mobile.data.SttTokenResponse, streamedMs: Long, channels: Int) =
+            UsageReport(
+                reportId = reportId,
+                useCase = "live_captions",
+                provider = token.provider ?: "assemblyai",
+                sessionId = serverSessionId,
+                streamedMs = streamedMs.coerceIn(0, 86_400_000),
+                channels = channels.coerceIn(1, 2),
+                endedAt = Instant.now().toString(),
+                grantId = token.grantId,
+                account = token.account
+            )
 
         fun cancel() {
             active = false

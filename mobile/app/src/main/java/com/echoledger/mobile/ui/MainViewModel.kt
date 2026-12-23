@@ -359,6 +359,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             com.echoledger.mobile.calls.MissedRecordingStore.stamp(getApplication(), previous, next)
         }
         graph.settings.update { it.copy(account = next) }
+        // Usage reports kept for this account (a sign-out came while they waited) go now.
+        withContext(Dispatchers.IO) {
+            if (com.echoledger.mobile.net.UsageQueue.of(getApplication()).all().isNotEmpty()) {
+                com.echoledger.mobile.net.UsageWorker.schedule(getApplication())
+            }
+        }
         retryPending()
         refresh()
     }

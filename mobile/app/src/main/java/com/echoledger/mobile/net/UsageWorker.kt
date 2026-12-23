@@ -119,13 +119,18 @@ class StreamingCheckpoints(private val file: File, private val queue: UsageQueue
     }
 }
 
-/** Sends queued usage reports: 200/201 remove, 403/404/422 drop (a viewer, a v1 server, a report it refuses), else retry later. */
+/**
+ * Sends queued usage reports: 200/201 remove, 403/404/422 drop (a viewer, a v1 server, a report it refuses), else retry
+ * later. Only the reports of the pairing signed in now go ([UsageReport.goesWith]); another account's wait for it.
+ */
 class UsageWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val graph = (applicationContext as EchoLedgerApp).graph
         val api = graph.api() ?: return Result.success() // not paired: nothing can be sent; reports stay queued
         val queue = UsageQueue.of(applicationContext)
         for (report in queue.all()) {
+            // Another account's (a sign-out came after its token): kept for it, never sent under this one.
+            if (!report.goesWith(api.account)) continue
             try {
                 api.reportUsage(report)
                 queue.remove(report.reportId)

@@ -428,7 +428,7 @@ class DictationSession(
      */
     private fun track(stream: SttStreamer, token: SttTokenResponse, settings: AppSettings): LiveUsage.Run? {
         if (!settings.serverIsV1_1) return null
-        return graph.liveUsage.start { id -> usage(id, token.provider, stream.streamedMs(), token.grantId) }
+        return graph.liveUsage.start { id -> usage(id, token, stream.streamedMs()) }
     }
 
     /**
@@ -437,17 +437,19 @@ class DictationSession(
      */
     private fun reportUnopened(token: SttTokenResponse, settings: AppSettings) {
         if (!settings.serverIsV1_1) return
-        UsageWorker.report(context, usage(UUID.randomUUID().toString(), token.provider, 0L, token.grantId))
+        UsageWorker.report(context, usage(UUID.randomUUID().toString(), token, 0L))
     }
 
-    private fun usage(reportId: String, provider: String?, streamedMs: Long, grantId: String?) = UsageReport(
+    /** [token]'s report: its engine, its grant, and the pairing that got it. */
+    private fun usage(reportId: String, token: SttTokenResponse, streamedMs: Long) = UsageReport(
         reportId = reportId,
         useCase = "dictation",
-        provider = provider ?: "assemblyai",
+        provider = token.provider ?: "assemblyai",
         streamedMs = streamedMs.coerceIn(0, 86_400_000),
         channels = 1,
         endedAt = Instant.now().toString(),
-        grantId = grantId
+        grantId = token.grantId,
+        account = token.account
     )
 
     private fun beep(settings: AppSettings, start: Boolean) {

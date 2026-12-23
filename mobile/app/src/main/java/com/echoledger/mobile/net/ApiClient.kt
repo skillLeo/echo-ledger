@@ -137,7 +137,14 @@ class ApiException(
 /**
  * Typed client for docs/API.md over a pinned OkHttp client (pins apply to the server host only).
  */
-class ApiClient(baseUrl: String, pins: List<String>, private val token: String?, client: OkHttpClient? = null) {
+class ApiClient(
+    baseUrl: String,
+    pins: List<String>,
+    private val token: String?,
+    client: OkHttpClient? = null,
+    /** The pairing this client speaks for: its speech tokens and keys carry it, and only its own usage reports go. */
+    val account: com.echoledger.mobile.data.UsageAccount? = null
+) {
     private val base = baseUrl.trimEnd('/')
 
     val http: OkHttpClient = (
@@ -590,7 +597,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             // once the app starts again), so the server may count a grant with no report.
             put("reports_all", true)
         }.toString().toRequestBody(jsonType)
-        return call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!
+        return call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!.copy(account = account)
     }
 
     /** `POST /api/live-translate/token` (since v1.3, Phase B): a short-lived Soniox key for Live Translate. */
@@ -608,7 +615,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             // API 2.0.0-bx: every key is reported, as every speech token's grant is (sttToken).
             put("reports_all", true)
         }.toString().toRequestBody(jsonType)
-        return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!
+        return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!.copy(account = account)
     }
 
     suspend fun createSession(req: CreateSessionRequest): CreateSessionResponse {
@@ -648,7 +655,8 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     /** Reports one streaming period (idempotent on `report_id`; since v1.1), under its token's grant since API 2.0.0-bx. */
     suspend fun reportUsage(report: UsageReport) {
-        val body = ApiJson.encodeToString(UsageReport.serializer(), report).toRequestBody(jsonType)
+        // Whose report it is stays on the phone.
+        val body = ApiJson.encodeToString(UsageReport.serializer(), report.copy(account = null)).toRequestBody(jsonType)
         call(request("usage").post(body).build(), null as KSerializer<Unit>?)
     }
 

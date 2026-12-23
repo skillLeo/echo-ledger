@@ -271,7 +271,8 @@ class ApiClientEndpointsTest {
                 null,
                 0,
                 1,
-                grantId = "01kxsamplegrant0000000000a"
+                grantId = "01kxsamplegrant0000000000a",
+                account = com.echoledger.mobile.data.UsageAccount("https://a.example", "01JDEVICE0000000000000000A")
             )
         )
         client().reportUsage(com.echoledger.mobile.data.UsageReport("rep-grant-2", "dictation", "assemblyai", null, 1_000, 1))
@@ -279,6 +280,7 @@ class ApiClientEndpointsTest {
         val bodies = server.requestsTo("POST", "/api/usage").map { it.bodyJson() }
         assertEquals("01kxsamplegrant0000000000a", bodies[0]["grant_id"]!!.jsonPrimitive.content)
         assertEquals(0L, bodies[0]["streamed_ms"]!!.jsonPrimitive.content.toLong())
+        assertFalse("whose report it is stays on the phone", bodies[0].containsKey("account"))
         assertFalse(bodies[1].toString(), bodies[1].containsKey("grant_id"))
     }
 

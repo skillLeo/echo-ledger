@@ -236,7 +236,7 @@ class PracticeMic(
         val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event, mine) }, { end -> ended(end, mine) })
         // Its report, under its token's grant, is checkpointed from before its socket opens (API 2.0.0-bx).
         val usage = parts.usage.start { id ->
-            usage(id, token.provider, sessionId, stream.streamedMs(), Instant.now().toString(), token.grantId)
+            usage(id, token.provider, sessionId, stream.streamedMs(), Instant.now().toString(), token.grantId, token.account)
         }
         streamer.getAndSet(Open(stream, token.provider, usage))?.let { earlier ->
             stream.carry(earlier.stream.handOver())
@@ -351,8 +351,9 @@ class PracticeMic(
     }
 
     /** A token no stream was made for: 0 ms under its grant. */
-    private fun reportUnopened(token: SttTokenResponse) =
-        parts.usage.report(usage(UUID.randomUUID().toString(), token.provider, sessionId, 0L, Instant.now().toString(), token.grantId))
+    private fun reportUnopened(token: SttTokenResponse) = parts.usage.report(
+        usage(UUID.randomUUID().toString(), token.provider, sessionId, 0L, Instant.now().toString(), token.grantId, token.account)
+    )
 
     /** Closes the microphone and the stream (waiting for the reader away from the caller), and reports its time. */
     fun stop() {
@@ -444,17 +445,28 @@ class PracticeMic(
             else -> Trouble.Unavailable
         }
 
-        /** The usage of a practice's speech: `practice`, with its session, never dictation's; under [grantId] (API 2.0.0-bx). */
-        fun usage(reportId: String, provider: String?, sessionId: String, streamedMs: Long, endedAt: String, grantId: String? = null) =
-            UsageReport(
-                reportId = reportId,
-                useCase = "practice",
-                provider = provider ?: "assemblyai",
-                sessionId = sessionId,
-                streamedMs = streamedMs.coerceIn(0, 86_400_000),
-                channels = 1,
-                endedAt = endedAt,
-                grantId = grantId
-            )
+        /**
+         * The usage of a practice's speech: `practice`, with its session, never dictation's; under [grantId] (API 2.0.0-bx),
+         * kept for the pairing [account] that got its token.
+         */
+        fun usage(
+            reportId: String,
+            provider: String?,
+            sessionId: String,
+            streamedMs: Long,
+            endedAt: String,
+            grantId: String? = null,
+            account: com.echoledger.mobile.data.UsageAccount? = null
+        ) = UsageReport(
+            reportId = reportId,
+            useCase = "practice",
+            provider = provider ?: "assemblyai",
+            sessionId = sessionId,
+            streamedMs = streamedMs.coerceIn(0, 86_400_000),
+            channels = 1,
+            endedAt = endedAt,
+            grantId = grantId,
+            account = account
+        )
     }
 }

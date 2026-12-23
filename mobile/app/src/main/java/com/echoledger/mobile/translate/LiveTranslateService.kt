@@ -80,7 +80,8 @@ class TranslateUsageReports(context: Context, private val mode: () -> TranslateM
         streamedMs = ms.coerceIn(0, 86_400_000),
         channels = 1,
         endedAt = Instant.now().toString(),
-        grantId = key.grantId
+        grantId = key.grantId,
+        account = key.account
     )
 }
 

@@ -206,6 +206,27 @@ class LiveUsageTest {
     }
 
     @Test
+    fun `a report goes only with the pairing that got its token, and one kept before accounts were kept goes with any`() {
+        val a = com.echoledger.mobile.data.UsageAccount.of("https://a.example/", "01JDEVICE0000000000000000A")
+        val b = com.echoledger.mobile.data.UsageAccount.of("https://a.example", "01JDEVICE0000000000000000B")
+        val other = com.echoledger.mobile.data.UsageAccount.of("https://b.example", "01JDEVICE0000000000000000A")
+        val mine = report("rep-a").copy(account = a)
+
+        assertTrue(mine.goesWith(com.echoledger.mobile.data.UsageAccount.of("HTTPS://A.EXAMPLE", "01JDEVICE0000000000000000A")))
+        assertFalse("another person on the same server", mine.goesWith(b))
+        assertFalse("another server", mine.goesWith(other))
+        assertFalse("signed out", mine.goesWith(null))
+        assertTrue(report("rep-old").goesWith(b))
+        assertNull("not paired", com.echoledger.mobile.data.UsageAccount.of(null, "01JDEVICE0000000000000000A"))
+        // Kept with the checkpoint and with what the next start queues from it.
+        val usage = process()
+        val run = usage.start { id -> report(id).copy(account = a) }
+        assertEquals(a, checkpoints().all().getValue(run.reportId).account)
+        assertEquals(a, process().recover().single().account)
+        assertEquals(a, queue().all().single().account)
+    }
+
+    @Test
     fun `both token answers give their grant, and an older server's none`() {
         val stt = ApiJson.decodeFromString(
             SttTokenResponse.serializer(),
