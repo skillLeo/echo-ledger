@@ -10,12 +10,14 @@ use App\Enums\SttUseCase;
 use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Device;
+use App\Models\Recording;
 use App\Models\SttGrant;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\SonioxFallback;
@@ -179,7 +181,8 @@ final class UsageLedger
             // Groq bills the audio of each request (at least 10 s), Gemini the audio of each chunk it heard (since
             // v1.5): the driver adds up exactly what it sent.
             in_array($provider, [SttProviderKey::Groq, SttProviderKey::Gemini], true) && is_numeric($meta['billed_audio_ms'] ?? null) => (int) $meta['billed_audio_ms'],
-            default => (int) ($primary->duration_ms ?? $session->duration_ms ?? 0),
+            // Otherwise the length the device declared, at least what the file plays (PlanLimits::shortestMs).
+            default => max((int) ($primary->duration_ms ?? $session->duration_ms ?? 0), $primary instanceof Recording ? PlanLimits::shortestMs($primary) : 0),
         };
 
         $channels = match ($provider) {

@@ -198,7 +198,7 @@ final class PlanLimits
     /**
      * What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one). The length is
      * the one the device declared, kept within what the file can hold: at least what its size plays at the highest
-     * bitrate its type allows (minAudioMs), at most a day, as a session's length.
+     * bitrate its type allows (shortestMs), at most a day, as a session's length.
      */
     public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
     {
@@ -207,7 +207,7 @@ final class PlanLimits
             : $session->recordings()->where('role', RecordingRole::Primary->value)->first();
         $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
         if ($primary instanceof Recording) {
-            $ms = max($ms, self::minAudioMs($primary));
+            $ms = max($ms, self::shortestMs($primary));
         }
 
         return (int) ceil(min(self::LONGEST_RECORDING_MS, max(0, $ms)) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
@@ -216,9 +216,10 @@ final class PlanLimits
     /**
      * The fewest milliseconds [$recording]'s file can play: its size at the highest bitrate of its type. Uncompressed
      * and lossless files at their sample rate (the highest accepted when unknown), channels and 32 bits a sample; any
-     * other type at 1 Mbps, above what its codecs use for voice.
+     * other type at 1 Mbps, above what its codecs use for voice. Also the least a final transcript of an engine that
+     * reports no length is counted at (UsageLedger::recordFinal).
      */
-    private static function minAudioMs(Recording $recording): int
+    public static function shortestMs(Recording $recording): int
     {
         $bytes = max((int) $recording->declared_size_bytes, (int) $recording->stored_size_bytes);
         $lossless = in_array($recording->mime, ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/flac', 'audio/x-flac'], true);

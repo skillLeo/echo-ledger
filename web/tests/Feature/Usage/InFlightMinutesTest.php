@@ -11,7 +11,9 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\SettingsRepository;
+use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\Data\NormalizedTranscript;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Api\Support\Fixtures;
@@ -171,6 +173,17 @@ describe('the server\'s monthly limit (since 2.0.0-bh)', function () {
         $endless->captureSession->forceFill(['duration_ms' => 10 * 86_400_000])->save();
 
         expect(app(PlanLimits::class)->inFlight(null)['minutes'])->toBe(10 + 1440);
+    });
+
+    it('counts a finished transcript of an engine that reports no length at least at what its file plays', function () {
+        $done = inFlightRecording($this, 0, TranscriptStatus::Processing);
+        $done->forceFill(['provider' => SttProviderKey::ElevenLabs->value])->save();
+        $done->captureSession->recordings()->update(['duration_ms' => 0, 'declared_size_bytes' => 125_000 * 600]);
+        $done->captureSession->forceFill(['duration_ms' => 0])->save();
+
+        $row = app(UsageLedger::class)->recordFinal($done->fresh(), new NormalizedTranscript('Hello.', [], 'en'));
+
+        expect($row?->duration_ms)->toBe(600_000)->and($row?->billable)->toBeTrue();
     });
 
     it('counts nothing on its way for a person\'s own key or an engine on the device', function () {
