@@ -23,7 +23,7 @@ import { ConsentPage, PrivacyPage, ProfilePage, SecurityPage, roleOf, useAccount
 import { AboutPage, AppearancePage, HelpPage, LanguagePage, ShortcutsPage, TechnicalPage, WordsPage, languageValue, useVersion } from "./AppSettings";
 import { PlanUsagePage, ThisMonth, TranscriptionKeyPage, canUpgrade } from "./Upgrade";
 import { AccountHeader, StateRow, stateRow } from "./ProfileCard";
-import { MacCheckCard } from "./MacCheck";
+import { MacCheckCard, deviceCheckSection } from "./MacCheck";
 import { ShareCheckPage, SharePrivacyPage, sharePrivacyValue } from "./PrivacySettings";
 import { afterEachCallOf } from "../../lib/callChoice";
 import { tc } from "../../i18n";
@@ -494,8 +494,9 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
     devices: () => <DevicesPage run={run} />,
     privacy: () => needSettings((s) => <PrivacyPage account={account ?? null} settings={s} onAccount={setAccount} onConsent={() => open("privacy.consent")} />),
     "privacy.consent": () => needSettings((s) => <ConsentPage status={status} settings={s} patch={patch} />),
-    help: () => <HelpPage platform={status.platform} available={available} article={article} onArticle={setArticle} onTarget={goId} onMacCheck={() => open("help.mac_check")} />,
+    help: () => <HelpPage platform={status.platform} available={available} article={article} onArticle={setArticle} onTarget={goId} onMacCheck={() => open(deviceCheckSection(status.platform))} />,
     "help.mac_check": () => <MacCheckCard status={status} />,
+    "help.windows_check": () => <MacCheckCard status={status} />,
     about: () => <AboutPage status={status} run={run} onImported={setSettings} onDevices={() => open("devices")} onTechnical={() => open("about.technical")} />,
     "about.technical": () => <TechnicalPage status={status} />,
   };
