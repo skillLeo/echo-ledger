@@ -2,10 +2,12 @@ package com.echoledger.mobile.ui.v2
 
 import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.core.PlanState
+import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
+import com.echoledger.mobile.data.ProjectMembersResponse
 import com.echoledger.mobile.data.SenderDto
 import com.echoledger.mobile.data.SentItemDto
 import com.echoledger.mobile.data.ShareLinkDto
@@ -192,5 +194,27 @@ class ProjectListTest {
         // The revoked link lets nobody in; the open one for anyone is one row of its own.
         assertEquals(listOf("l1", "l2"), Members.open(links).map { it.id })
         assertEquals(listOf("l2"), Members.anyone(links).map { it.id })
+    }
+
+    @Test
+    fun membersFromTheServerAreOneRowAPersonWithTheProjectsTheyCameThrough() {
+        val raw = """{"people":[{"name":"Omar","email":"omar@x.pk","avatar_url":null,"avatar_version":null,"avatar_color":2,
+            "ways":[{"via":"sent","project":null},{"via":"sent","project":{"id":"c1","name":"Acme"}},
+            {"via":"link","project":{"id":"c1","name":"Acme"}}]},
+            {"name":null,"email":"sara@x.pk","avatar_url":null,"avatar_version":null,"avatar_color":null,
+            "ways":[{"via":"link","project":null}]}],
+            "links":[{"id":"l1","active":true,"kind":"project","client_id":"c1","audience":"public","view_count":2,
+            "project":{"id":"c1","name":"Acme"}},
+            {"id":"l2","active":true,"kind":"project","client_id":"c2","audience":"people","people":["sara@x.pk"],"project":null}]}"""
+        val members = Members.fromServer(ApiJson.decodeFromString(ProjectMembersResponse.serializer(), raw))
+        assertEquals(
+            listOf(
+                MemberRow("omar@x.pk", "Omar", "omar@x.pk", listOf(MemberWay.Sent, MemberWay.SentWith("Acme"), MemberWay.LinkOf("Acme"))),
+                MemberRow("sara@x.pk", "sara@x.pk", null, listOf(MemberWay.Link))
+            ),
+            members.rows
+        )
+        assertEquals(listOf("Acme", null), members.links.orEmpty().map { it.project?.name })
+        assertEquals(listOf("l1"), Members.anyone(members.links.orEmpty()).map { it.id })
     }
 }

@@ -21,6 +21,7 @@ use App\Models\ConnectedApp;
 use App\Models\Device;
 use App\Models\User;
 use App\Services\Accounts\AccountExports;
+use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\Avatars;
 use App\Services\Accounts\EmailChange;
@@ -33,7 +34,9 @@ use App\Support\Formats;
 use App\Support\RecordingConsent;
 use chillerlan\QRCode\QRCode;
 use Closure;
+use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -41,12 +44,15 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ViewField;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 /**
  * Settings › Profile, Devices and Privacy & data.
@@ -74,7 +80,77 @@ trait ManagesAccountPages
             }
         }
 
-        return $schema->inlineLabel()->components([$name, $email, $this->getCurrentPasswordFormComponent()]);
+        // The zone this person's times are shown in: their browser's, taken once, or one chosen here. Empty (before one
+        // is kept) reads the site's; once kept, a zone is only changed for another.
+        $zone = Select::make('timezone')->label(__('Time zone'))->options(fn (): array => self::timezoneOptions())
+            ->placeholder(fn (): string => __('Same as the site (:zone)', ['zone' => app(SettingsRepository::class)->displayTimezone()]))
+            ->selectablePlaceholder(fn (): bool => $this->account()->timezone === null)
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if ($value !== null && (! is_string($value) || ! SettingsRepository::isTimezone($value))) {
+                    $fail(__('Choose a time zone from the list.'));
+                }
+            })
+            ->extraFieldWrapperAttributes(['id' => 'setting-profile.timezone', 'tabindex' => '-1', 'data-setting' => 'profile.timezone']);
+
+        return $schema->inlineLabel()->components([$name, $email, $zone, $this->getCurrentPasswordFormComponent(),
+            ConfirmItsYou::field()->visible(fn (Get $get): bool => $this->emailChangeNeedsCode($get('email')))->dehydrated(false)]);
+    }
+
+    /** @return array<string, string> Every IANA zone PHP knows, named with its offset now: "Asia/Karachi (UTC+05:00)". */
+    private static function timezoneOptions(): array
+    {
+        $now = new DateTimeImmutable;
+        $options = [];
+        foreach (DateTimeZone::listIdentifiers() as $zone) {
+            $options[$zone] = str_replace('_', ' ', $zone).' (UTC'.$now->setTimezone(new DateTimeZone($zone))->format('P').')';
+        }
+
+        return $options;
+    }
+
+    /**
+     * The zone is kept apart from what a form may mass-assign (name, email and password only): set on the person, then
+     * saved with the rest.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        if ($record instanceof User && array_key_exists('timezone', $data)) {
+            $zone = $data['timezone'];
+            $record->forceFill(['timezone' => is_string($zone) && SettingsRepository::isTimezone($zone) ? $zone : null]);
+        }
+        unset($data['timezone']);
+
+        return parent::handleRecordUpdate($record, $data);
+    }
+
+    /**
+     * SW-24: with two-step on, a new email also needs a code from the authenticator app (as the apps ask, AccountProof),
+     * unless this browser gave a proof in the last 10 minutes: the password alone does not move the account.
+     */
+    private function emailChangeNeedsCode(mixed $email): bool
+    {
+        $user = $this->account();
+
+        return is_string($email) && Str::lower(trim($email)) !== Str::lower($user->email)
+            && (AccountProof::accepts($user)[0] ?? null) === 'otp' && ! ConfirmItsYou::done();
+    }
+
+    /**
+     * After the form's rules passed: the authenticator code a new email needs (emailChangeNeedsCode), checked on the
+     * server, so a request without it changes nothing.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(#[SensitiveParameter] array $data): array
+    {
+        if ($this->emailChangeNeedsCode($data['email'] ?? null)) {
+            ConfirmItsYou::confirm(['proof' => $this->data['proof'] ?? ''], $this->form);
+        }
+
+        return parent::mutateFormDataBeforeSave($data);
     }
 
     /** @return list<Component> */
@@ -208,7 +284,7 @@ trait ManagesAccountPages
     /** @return array<string, mixed> Devices: every phone, computer and browser, the QR to sign one in, the connected apps */
     public function devicesData(): array
     {
-        $timezone = app(SettingsRepository::class)->displayTimezone();
+        $timezone = app(SettingsRepository::class)->consoleTimezone();
 
         return [
             'devices' => app(AccountSessions::class)->devices($this->account())->map(fn (Device $d): array => [
@@ -425,11 +501,11 @@ trait ManagesAccountPages
     /** Privacy & data › Recording consent: the notice, and "I understand" once. */
     public function consentAction(): Action
     {
-        return Action::make('consent')->label('Recording consent')
-            ->modalHeading('Recording consent')->modalWidth('md')
-            ->schema([Text::make(RecordingConsent::TEXT), Text::make(RecordingConsent::apps())])
-            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label('I understand') : false)
-            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? 'Cancel' : 'Close')
+        return Action::make('consent')->label(__('Recording consent'))
+            ->modalHeading(__('Recording consent'))->modalWidth('md')
+            ->schema(array_map(fn (string $line): Text => Text::make($line), RecordingConsent::translated()))
+            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label(__('I understand')) : false)
+            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? __('Cancel') : __('Close'))
             ->action(function (): void {
                 $user = $this->account();
                 if ($user->consent_seen_at === null) {

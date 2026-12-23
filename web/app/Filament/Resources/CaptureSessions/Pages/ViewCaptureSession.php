@@ -11,6 +11,7 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Settings;
+use App\Filament\Concerns\ImprovesTranscript;
 use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
@@ -31,9 +32,12 @@ use App\Filament\Support\V2Glyph;
 use App\Filament\Support\V2RecordingRow;
 use App\Filament\Support\WhatsAppActions;
 use App\Http\Controllers\AdminMediaController;
+use App\Http\Controllers\Api\VocabularyController;
 use App\Jobs\MakeCallNotesJob;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\Screen;
 use App\Models\SessionOpen;
 use App\Models\Transcript;
 use App\Models\User;
@@ -47,6 +51,7 @@ use App\Services\Library\ReadyNotices;
 use App\Services\LibraryOrganiser;
 use App\Services\RetentionPolicy;
 use App\Services\Retranscriber;
+use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\WhatsAppMessage;
 use App\Services\TextReplacements;
@@ -55,8 +60,10 @@ use App\Services\TranscriptDiff;
 use App\Services\TranscriptEditor;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\ConsoleAccess;
+use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\ChannelLanguage;
+use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
@@ -74,6 +81,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View as ViewComponent;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -92,6 +100,7 @@ use RuntimeException;
 
 class ViewCaptureSession extends ViewRecord
 {
+    use ImprovesTranscript;
     use SendsToWhatsApp;
     use StopsSharing;
 
@@ -166,7 +175,7 @@ class ViewCaptureSession extends ViewRecord
         if (ConsoleV2::library()) {
             return new HtmlString(view('filament.v2.recording-meta', ['row' => V2RecordingRow::for($session), 'session' => $session])->render());
         }
-        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone());
 
         return new HtmlString(view('filament.recording.subheading', [
             'row' => RecordingRow::for($session),
@@ -264,7 +273,7 @@ class ViewCaptureSession extends ViewRecord
         $final = $session->finalTranscript()->first();
         $retryAt = $final !== null ? EngineWait::fields($final)['retry_at'] : null;
         if ($final !== null && $retryAt !== null) {
-            $zone = app(SettingsRepository::class)->displayTimezone();
+            $zone = app(SettingsRepository::class)->consoleTimezone();
             $at = Carbon::parse($retryAt)->setTimezone($zone);
 
             return __('Waiting to transcribe — retrying at :time. This page updates by itself.', [
@@ -300,7 +309,54 @@ class ViewCaptureSession extends ViewRecord
             TranscriptEditor::learnable($before, [$index => TranscriptEditor::cleanText($text)], TextReplacements::rules($client->replacements)),
         );
 
-        return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['learn' => $learn];
+        // Otherwise, as the apps: the new names and numbers the edit brought in, offered for the vocabulary it can go to.
+        $vocab = ConsoleV2::library() && $learn === [] && $this->vocabularyTarget() !== false
+            ? TranscriptEditor::newTerms($before[$index], TranscriptEditor::cleanText($text)) : [];
+
+        return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['learn' => $learn, 'vocab' => $vocab,
+            'vocab_project' => $vocab !== [] && $this->vocabularyTarget() instanceof Client ? $this->vocabularyTarget()->name : null];
+    }
+
+    /**
+     * Where the vocabulary offer after an edit adds its words: the recording's project when it is the person's own, else
+     * the server's shared vocabulary for the server admin (who alone may change it), else nowhere (false).
+     */
+    private function vocabularyTarget(): Client|null|false
+    {
+        $client = $this->session()->client;
+        if ($client !== null) {
+            return $client->user_id === CurrentWorkspace::userId() ? $client : false;
+        }
+
+        return auth()->user()?->is_super_admin === true ? null : false;
+    }
+
+    /**
+     * "Add to the vocabulary" after an edit (VocabularyOfferV2): the word goes into the project's keyterms, or the server's
+     * shared ones, as POST /api/vocabulary/keyterms adds it (checked the same way, each list at most 200).
+     *
+     * @return array{ok?: bool, error?: string}
+     */
+    public function addToVocabulary(string $term): array
+    {
+        $this->assertCanChange();
+        $target = $this->vocabularyTarget();
+        $problem = $target === false ? __('File this recording under a project first.') : KeytermPolicy::validate($term);
+        if ($problem !== null) {
+            return ['error' => __($problem)];
+        }
+        $term = KeytermPolicy::sanitize([$term])[0];
+        $known = $target instanceof Client ? $target->keytermList() : app(SettingsRepository::class)->globalKeyterms();
+        if (! in_array(mb_strtolower($term), array_map('mb_strtolower', $known), true)) {
+            if (count($known) >= ($target instanceof Client ? VocabularyController::MAX_CLIENT_KEYTERMS : VocabularyController::MAX_GLOBAL_KEYTERMS)) {
+                return ['error' => $target instanceof Client ? __('This project already has 200 keyterms. Remove one first.') : __('The vocabulary already has 200 keyterms. Remove one first.')];
+            }
+            $target instanceof Client ? $target->keyterms()->create(['term' => $term])
+                : app(SettingsRepository::class)->set('vocabulary.keyterms', [...$known, $term]);
+        }
+        Notification::make()->title(__('Added “:term” to the vocabulary', ['term' => $term]))->success()->send();
+
+        return ['ok' => true];
     }
 
     /**
@@ -649,6 +705,7 @@ class ViewCaptureSession extends ViewRecord
                     ActionGroup::make([
                         $this->editTextAction(),
                         $this->speakersAction(),
+                        $this->mergeSpeakersAction(),
                         $this->replaceAction(),
                         $this->historyAction(),
                     ])->dropdown(false)->visible(fn (): bool => $this->editableTranscript() !== null),
@@ -666,7 +723,9 @@ class ViewCaptureSession extends ViewRecord
                         SharingActions::send(fn (): CaptureSession => $this->session()),
                         SharingActions::sentTo(fn (): CaptureSession => $this->session()),
                         $this->retryAction(),
-                        $this->retranscribeAsAction(),
+                        // RTX-01: the apps' Improve (More › Re-transcribe…), through the same TranscriptImprover as their API.
+                        $this->improveAction(),
+                        $this->versionsAction(),
                         $this->secondEngineAction(),
                         $this->compareAction(),
                         $this->compareEnginesAction(),
@@ -926,6 +985,71 @@ class ViewCaptureSession extends ViewRecord
                 app(TranscriptEditor::class)->renameSpeakers($this->session(), $names, (bool) ($data['remember'] ?? false));
                 $this->pushPlayer();
                 Notification::make()->title(__('Speaker names saved'))->success()->send();
+            });
+    }
+
+    /**
+     * Speaker › Merge with (the apps' speaker.mergeWith): one speaker takes the other's name, so their lines read as one
+     * speaker's. The new Library's; the labels the transcript has stay as they are.
+     */
+    private function mergeSpeakersAction(): Action
+    {
+        $named = function (): array {
+            $names = app(TranscriptEditor::class)->speakerNames($this->session());
+
+            return collect($this->speakerLabels())->mapWithKeys(fn (string $label): array => [$label => $names[$label] ?? $label])->all();
+        };
+
+        return Action::make('mergeSpeakers')
+            ->label(__('Merge speakers…'))
+            ->modalHeading(__('Merge speakers'))
+            ->icon(Heroicon::OutlinedUsers)
+            ->visible(fn (): bool => $this->editableTranscript() !== null && count($this->speakerLabels()) > 1)
+            ->schema(fn (): array => [
+                Select::make('from')->label(__('Merge'))->options($named())->required()->live(),
+                Select::make('into')->label(__('Into'))->required()
+                    ->options(fn (Get $get): array => array_diff_key($named(), [(string) $get('from') => true])),
+            ])
+            ->modalSubmitActionLabel(__('Merge'))
+            ->action(function (array $data) use ($named): void {
+                $this->assertCanChange();
+                $names = $named();
+                $from = (string) ($data['from'] ?? '');
+                $into = (string) ($data['into'] ?? '');
+                if ($from === $into || ! isset($names[$from], $names[$into])) {
+                    return;
+                }
+                app(TranscriptEditor::class)->renameSpeakers($this->session(), [$from => $names[$into]]);
+                $this->pushPlayer();
+                Notification::make()->title(__('Merged into :name', ['name' => $names[$into]]))->success()->send();
+            });
+    }
+
+    /** A moment's Delete screen (the apps' screens.tsx), asked first: the recording and its transcript stay. */
+    public function deleteScreenAction(): Action
+    {
+        $screen = fn (array $arguments): ?Screen => ScreenStore::ordered((string) $this->session()->getKey())
+            ->whereKey((string) ($arguments['id'] ?? ''))->first();
+
+        return Action::make('deleteScreen')->color('danger')->requiresConfirmation()
+            ->visible(fn (): bool => ConsoleV2::library() && ! ConsoleAccess::readOnly())
+            ->modalHeading(function (array $arguments) use ($screen): string {
+                $found = $screen($arguments);
+
+                return $found === null ? __('Delete screen') : __('Delete screen :index?', ['index' => ScreenStore::indexOf($found)]);
+            })
+            ->modalDescription(__('The recording and its transcript stay.'))
+            ->modalSubmitActionLabel(__('Delete'))
+            ->action(function (array $arguments) use ($screen): void {
+                $this->assertCanChange();
+                $found = $screen($arguments);
+                if ($found === null) {
+                    return;
+                }
+                $index = ScreenStore::indexOf($found);
+                app(ScreenStore::class)->delete($found);
+                $this->session()->touch();
+                Notification::make()->title(__('Screen :index deleted', ['index' => $index]))->success()->send();
             });
     }
 

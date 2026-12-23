@@ -104,7 +104,8 @@ alert — behaves the same way:
    left. The timer pauses while the pointer is over it, a finger is on it or it has keyboard focus, and starts again
    when that ends. Undo keeps its own time (5 s). **A notice about something still true** ("Calls are not being
    recorded", offline, "Please update", maintenance, a failed upload) **has no timer**: hiding a problem by itself would
-   let it be missed; it still has × and swipe, and stays closed until the state changes or the next visit.
+   let it be missed; it still has × and swipe, and stays closed until the state changes or the next visit (the
+   storage warning, below the urgent level, for a day).
 4. **Swipe left or right to close**, with a finger on a phone or a touch screen, and with a trackpad or a mouse drag on
    a laptop: the notice follows the drag and fades; past a third of its width (or a quick flick) it leaves, otherwise
    it springs back. A short drag never counts as a click.

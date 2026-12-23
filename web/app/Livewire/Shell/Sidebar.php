@@ -6,7 +6,10 @@ namespace App\Livewire\Shell;
 
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\DropsRecordings;
+use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
@@ -14,8 +17,11 @@ use App\Filament\Support\ObjectMenus;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2RecordingRow;
+use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\SessionOpen;
 use App\Models\User;
+use App\Services\Library\LibraryFacets;
 use App\Services\Library\SavedViews;
 use App\Services\Lists\LabelLists;
 use App\Services\Projects\ProjectTree;
@@ -26,7 +32,9 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Livewire\Sidebar as FilamentSidebar;
+use Filament\Schemas\Schema;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\View\View as IlluminateView;
 use Livewire\Attributes\Locked;
@@ -173,8 +181,9 @@ class Sidebar extends FilamentSidebar
     public const OBJECT_ACTIONS = [
         'view' => ['place.open', 'file.rename', 'view.editFilters', 'view.duplicate', 'view.moveUp', 'view.moveDown', 'view.delete'],
         'label' => ['label.showRecordings', 'file.rename', 'label.colour', 'label.delete'],
-        'project' => ['project.open', 'project.pin', 'project.rename', 'project.archive', 'project.delete'],
+        'project' => ['project.open', 'project.pin', 'project.rename', 'project.instructions', 'project.requestFiles', 'project.members', 'project.archive', 'project.delete'],
         'trash' => ['trash.empty'],
+        'place' => ['place.open', 'view.markAllRead', 'view.transcribeAll'],
     ];
 
     /** @return array<string, mixed> */
@@ -240,7 +249,22 @@ class Sidebar extends FilamentSidebar
                 'project.pin' => $project->update(['pinned' => ! $project->pinned]),
                 'project.rename' => $this->mountAction('renameProject', ['id' => $id]),
                 'project.archive' => ProjectArchive::toggle($project),
+                // As the apps' project menu: its brief and memory (the page's Overview), a request link that files into
+                // it, and who it was sent to (the web's Members until the page has that tab).
+                'project.instructions' => $this->redirect(ClientResource::getUrl('view', ['record' => $project->id, 'tab' => 'overview'])),
+                'project.requestFiles' => $this->redirect(RequestLinksPage::getUrl(['action' => 'create', 'actionArguments' => ['project' => $project->id]])),
+                'project.members' => $this->redirect(ClientResource::getUrl('view', ['record' => $project->id, 'action' => 'sentTo'])),
                 'project.delete' => $this->mountAction('deleteProject', ['id' => $id]),
+                default => null,
+            };
+
+            return;
+        }
+        if ($kind === 'place') {
+            match (true) {
+                $action === 'view.markAllRead' && $id === 'unread' => $this->markAllRead(),
+                // Audio only's Transcribe all… asks first, on the Library (ListCaptureSessions::transcribeAllAction).
+                $action === 'view.transcribeAll' && $id === 'audio_only' => $this->redirect(CaptureSessionResource::getUrl('index', ['tab' => 'audio_only', 'action' => 'transcribeAll'])),
                 default => null,
             };
 
@@ -249,6 +273,30 @@ class Sidebar extends FilamentSidebar
         if ($kind === 'trash' && $action === 'trash.empty') {
             $this->mountAction('emptyTrash');
         }
+    }
+
+    /**
+     * Unread's menu › Mark all as read (LibraryNav.tsx): every recording Unread lists, read now, as POST sessions/opened
+     * does it (one upsert per 200); only the person's own opens.
+     */
+    private function markAllRead(): void
+    {
+        $ws = (int) CurrentWorkspace::id();
+        $user = (int) CurrentWorkspace::userId();
+        /** @var Builder<CaptureSession> $mine */
+        $mine = CaptureSessionResource::getEloquentQuery();
+        $ids = app(LibraryFacets::class)->apply($mine, $ws, $user, [], null, null, 'unread')
+            ->pluck('capture_sessions.id')->map(fn (mixed $id): string => (string) $id)->all();
+        $now = now();
+        foreach (array_chunk($ids, 200) as $chunk) {
+            SessionOpen::query()->upsert(array_map(fn (string $id): array => ['capture_session_id' => $id, 'user_id' => $user, 'opened_at' => $now], $chunk),
+                ['capture_session_id', 'user_id'], ['opened_at']);
+        }
+        LibraryFacets::forget($ws, $user);
+        Shell::forget();
+        Notification::make()->title(trans_choice('Marked :count recording as read|Marked :count recordings as read', count($ids)))->success()->send();
+        $this->dispatch('el-library-changed');
+        $this->dispatch('refresh-sidebar');
     }
 
     /** UX-22 3b: a label's menu › Rename…: its new name on every recording of the person that has it. */
@@ -334,10 +382,14 @@ class Sidebar extends FilamentSidebar
     public function emptyTrashAction(): Action
     {
         return Action::make('emptyTrash')->label(__('Empty trash'))->color('danger')->requiresConfirmation()
-            ->modalHeading(__('Empty trash?'))->modalDescription(__('Empty the trash? Its recordings can\'t be brought back.'))
+            // SW-24: erasing for good asks "Confirm it's you" first (ConfirmItsYou).
+            ->modalHeading(__('Empty trash?'))->modalDescription(fn (): string => ConfirmItsYou::withLine(__('Empty the trash? Its recordings can\'t be brought back.')))
             ->modalSubmitActionLabel(__('Empty trash'))
             ->visible(fn (): bool => ! ConsoleAccess::readOnly())
-            ->action(function (): void {
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema): void {
+                ConfirmItsYou::confirm($data, $schema);
                 $retention = app(RetentionPolicy::class);
                 $bin = $retention->bin((int) CurrentWorkspace::id());
                 foreach ($bin as $session) {

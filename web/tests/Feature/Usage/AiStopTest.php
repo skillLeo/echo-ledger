@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Accounts\WebProof;
 use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\PrepLimits;
@@ -187,6 +188,7 @@ it('stops everything at the limit itself, and the share is the admin\'s to set',
 
 it('lets the admin set the share the AI stops at, 1 to 100', function () {
     $this->actingAs(Fx::superAdmin(), 'web');
+    WebProof::remember(); // spend limits ask Confirm it's you (Security/AdminSpendProofTest)
     Filament::setCurrentPanel('app');
 
     Livewire::test(Settings::class)->assertFormSet(['ai_stop_percent' => 90]);

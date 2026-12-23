@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Support\Brand;
+use App\Support\WebAddresses;
 
 /**
  * A way to sign in changed from an app (since 2.0.0-l): two-step sign-in turned on or off, new recovery codes, a
@@ -70,6 +71,8 @@ final class SecurityChangeMail extends AccountMail
         public readonly array $removedPasskeys = [],
         /** Whether a password reset unlinked Google too */
         public readonly bool $googleUnlinked = false,
+        /** Whether support made the change (two-step sign-in reset for someone who lost their authenticator) */
+        public readonly bool $bySupport = false,
     ) {}
 
     protected function subjectLine(): string
@@ -92,8 +95,11 @@ final class SecurityChangeMail extends AccountMail
             'deviceText' => self::plain($this->device),
             'passkeyText' => $this->passkey !== null ? self::plain($this->passkey) : null,
             // Where the change was made: the app on a device, or since QA-H03 the website in a browser.
-            'whereText' => $this->web ? 'on the '.self::plain(Brand::name()).' website in **'.self::plain($this->device).'**'
-                : 'from the '.self::plain(Brand::name()).' app on **'.self::plain($this->device).'**',
+            'whereText' => match (true) {
+                $this->bySupport => 'by **'.self::plain(Brand::name()).' support**, at the request of someone who said they were you',
+                $this->web => 'on the '.self::plain(Brand::name()).' website in **'.self::plain($this->device).'**',
+                default => 'from the '.self::plain(Brand::name()).' app on **'.self::plain($this->device).'**',
+            },
             'googleUnlinked' => $this->googleUnlinked,
             'removedText' => array_map(fn (string $name): string => '“'.self::plain($name).'”', $this->removedPasskeys),
             'securityUrl' => $this->securityUrl,
@@ -104,14 +110,18 @@ final class SecurityChangeMail extends AccountMail
      * [$value] as plain text inside a Markdown email: control and format characters (bidi overrides and isolates among
      * them) and line breaks go, it is cut to 80 characters, and every character but letters, marks, numbers and spaces
      * becomes a character reference, so HTML, Markdown and links cannot be built from it: a name like
-     * "[click](https://evil.example)" shows as it is written and is never a link, an image, emphasis or a heading.
+     * "[click](https://evil.example)" shows as it is written and is never a link, an image, emphasis or a heading. A web
+     * address in it comes out unlinkable (SW-34), once the characters that go are gone, so none of them can hide one:
+     * mail apps link a bare address in the text they show.
      */
     public static function plain(string $value): string
     {
         $value = (string) preg_replace('/\p{Cf}+/u', '', (string) preg_replace('/[\p{Cc}\p{Zl}\p{Zp}]+/u', ' ', $value));
-        $value = trim((string) preg_replace('/\s+/u', ' ', $value));
+        // Cut before an address is made unlinkable, so the cut cannot make one ("evil.com1" to "evil.com"); unlinking
+        // keeps the length.
+        $value = WebAddresses::unlinked(mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 80));
 
         // Letters, marks, numbers and spaces stay; anything else (HTML, Markdown, link and URL characters) is a reference.
-        return (string) preg_replace_callback('/[^\p{L}\p{M}\p{N} ]/u', fn (array $m): string => '&#'.mb_ord($m[0]).';', mb_substr($value, 0, 80));
+        return (string) preg_replace_callback('/[^\p{L}\p{M}\p{N} ]/u', fn (array $m): string => '&#'.mb_ord($m[0]).';', $value);
     }
 }

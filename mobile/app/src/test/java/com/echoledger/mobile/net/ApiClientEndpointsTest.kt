@@ -107,7 +107,7 @@ class ApiClientEndpointsTest {
         assertEquals(2_147_483_648L, config.upload.maxRecordingBytes)
         assertTrue("audio/ogg" in config.upload.acceptedMimes)
         assertEquals(4, config.providers.size)
-        assertEquals(2, config.pins.size)
+        assertEquals(2, config.pins?.size)
     }
 
     @Test
@@ -149,7 +149,7 @@ class ApiClientEndpointsTest {
         val config = client().config()
 
         assertTrue(config.providers.isEmpty())
-        assertTrue(config.pins.isEmpty())
+        assertNull("no list: nothing said about pins", config.pins)
         assertEquals("both", config.captions.channels)
         assertTrue(config.upload.acceptedMimes.isEmpty())
     }

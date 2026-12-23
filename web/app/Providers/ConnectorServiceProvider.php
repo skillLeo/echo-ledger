@@ -8,6 +8,7 @@ use App\Http\Controllers\Connector\AuthorizeController;
 use App\Services\Connector\ConnectedApps;
 use App\Services\Connector\ConnectorScopes;
 use App\Services\Connector\ConsentPage;
+use App\Services\Connector\McpAccessToken;
 use App\Services\Connector\RotatingRefreshGrant;
 use App\Services\Connector\S256AuthCodeGrant;
 use Carbon\CarbonInterval;
@@ -54,6 +55,8 @@ final class ConnectorServiceProvider extends ServiceProvider
         Passport::tokensExpireIn(CarbonInterval::hour());
         Passport::refreshTokensExpireIn(CarbonInterval::days(30));
         Passport::$revokeRefreshTokenAfterUse = true;
+        // Every access token names /mcp as its audience (RFC 8707), which /mcp checks.
+        Passport::useAccessTokenEntity(McpAccessToken::class);
         Passport::authorizationView(fn (array $parameters) => $this->app->make(ConsentPage::class)($parameters));
 
         // Passport gives its own controller the console's guard this way; a subclass has to ask for it too.

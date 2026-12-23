@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Accounts;
 
 use App\Exceptions\ApiError;
+use App\Filament\Support\Shell;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
@@ -13,6 +14,7 @@ use App\Services\AuditLog;
 use App\Services\Entitlements\Trials;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -121,14 +123,17 @@ final class SignUp
      * @param  array{name: string, email: string, password: string, google_id?: string|null}  $data  `password` already hashed or plain (the cast hashes)
      */
     public function create(array $data, ?WorkspaceInvitation $invitation = null, bool $emailVerified = false, string $via = 'password', bool $acceptedTerms = false,
-        bool $humanChecked = false, ?string $ip = null): User
+        bool $humanChecked = false, ?string $ip = null, ?string $language = null): User
     {
-        $email = Str::lower(trim($data['email']));
+        $email = EmailAddress::normalize($data['email']);
+        if (! EmailAddress::isAscii($email)) {
+            throw new ApiError(422, 'email_not_allowed', 'Use an address with only the letters A to Z, numbers and . _ - + before the @.');
+        }
         if ($invitation === null && $emailVerified) {
             $invitation = $this->invitations->pendingFor($email);
         }
 
-        return DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms, $humanChecked, $ip): User {
+        return DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms, $humanChecked, $ip, $language): User {
             $user = new User(['name' => mb_substr(trim($data['name']) ?: Str::before($email, '@'), 0, 255), 'email' => $email, 'password' => $data['password']]);
             $user->forceFill([
                 'google_id' => $data['google_id'] ?? null,
@@ -136,6 +141,10 @@ final class SignUp
                 'terms_accepted_at' => $acceptedTerms ? now() : null,
                 'email_verified_at' => $emailVerified || ($invitation !== null && $this->invitations->matches($invitation, $email)) ? now() : null,
             ])->save();
+            // The console opens in the language the sign-up page was in (English or Urdu).
+            if ($language !== null) {
+                Shell::remember($user, 'app_language', $language);
+            }
             // Since v1.5 a new account's own workspace is on the Free plan; since v1.6 on the default plan (Free).
             $personal = $this->workspaces->createFor($user, 'Personal', Plan::defaultPlan());
             // Since PR-H06: with the free Pro trial, once per person (Trials); Google proves a person as the check does.

@@ -112,7 +112,8 @@
     function shellKey(e, s) {
         if (e.defaultPrevented || s.modal) return null;
         const key = keyOf(e);
-        if ((e.ctrlKey || e.metaKey) && ! e.altKey && key === 'f') return { do: 'search' };
+        // Not with Shift: Ctrl+Shift+F is the filters' (commandKey), as in the apps.
+        if ((e.ctrlKey || e.metaKey) && ! e.altKey && ! e.shiftKey && key === 'f') return { do: 'search' };
         if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return key === 'Escape' && s.panelOpen ? { do: 'close-filters' } : null;
         // / and ? on a non-Latin layout (their key's place, D-221): the console's own / and ? answer the Latin keys.
         if (key === '/' && e.key !== '/') return { do: 'search' };
@@ -147,5 +148,35 @@
         return s.modal || editor || isField(e.target) ? 'stay' : way;
     }
 
-    return { latinKey, isTyping, isField, isControl, keyAction, clickAction, contextAction, shellKey, historyKey };
+    /**
+     * The recording commands' keys, as the apps' (resources/js/actions.json): ⇧⌘L / Ctrl+Shift+L Mark as important,
+     * ⇧⌘U / Ctrl+Shift+U Mark as unread, ⇧⌘E / Ctrl+Shift+E Export…, F2 Rename…, ⌘I / Alt+Enter Recording details,
+     * ⌘⌫ / Delete Move to Trash, ⌥⌘F / Ctrl+Shift+F the filters, ⌘/ / Ctrl+/ Keyboard shortcuts. Not in a browser: ⌥⌘C /
+     * Ctrl+Shift+C (Copy transcript; the browsers keep it for their developer tools) and ⌥⌘⌫ / Shift+Delete (Delete
+     * immediately; the console deletes for good only from Recently deleted). Never while typing or over a dialog. e as
+     * keyAction's; s: {mac, modal}. Returns the command's id in actions.json, or null.
+     */
+    function commandKey(e, s) {
+        if (e.defaultPrevented || s.modal || isTyping(e.target)) return null;
+        const key = keyOf(e);
+        const command = s.mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey;
+        const plain = ! e.ctrlKey && ! e.metaKey && ! e.altKey && ! e.shiftKey;
+        if (key === 'F2' && plain) return 'file.rename';
+        if (! s.mac && key === 'Enter' && e.altKey && ! e.ctrlKey && ! e.metaKey && ! e.shiftKey) return 'recording.details';
+        if (s.mac ? command && ! e.altKey && ! e.shiftKey && key === 'Backspace' : plain && key === 'Delete') return 'recording.moveToTrash';
+        if (! command) return null;
+        if (e.shiftKey && ! e.altKey) {
+            const shifted = { l: 'recording.important', u: 'recording.unread', e: 'file.export' };
+            if (shifted[key]) return shifted[key];
+            if (! s.mac && key === 'f') return 'view.filters';
+            return null;
+        }
+        if (s.mac && e.altKey && ! e.shiftKey && key === 'f') return 'view.filters';
+        if (e.altKey) return null;
+        if (s.mac && key === 'i') return 'recording.details';
+        if (key === '/') return 'help.shortcuts';
+        return null;
+    }
+
+    return { latinKey, isTyping, isField, isControl, keyAction, clickAction, contextAction, shellKey, historyKey, commandKey };
 });

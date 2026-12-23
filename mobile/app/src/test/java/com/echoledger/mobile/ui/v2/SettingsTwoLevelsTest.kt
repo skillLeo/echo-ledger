@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -74,7 +75,10 @@ class SettingsTwoLevelsTest : ScreenTest() {
 
     private fun list() = compose.onNode(hasScrollToIndexAction())
 
-    /** What each root row says with the settings as they come: where the goal stands, else what is inside. */
+    /**
+     * What each root row says with the settings as they come: where the goal stands, else what is inside (Account too, while
+     * no plan is named yet: never a guessed plan).
+     */
     private fun firstLine(goal: SettingsGoal): String = when (goal) {
         SettingsGoal.Recording -> "Auto-record off"
         SettingsGoal.Transcription -> en.getString(R.string.v2_tr_lang_auto)
@@ -82,7 +86,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
         SettingsGoal.Privacy -> "App lock off"
         SettingsGoal.Notifications -> "On"
         SettingsGoal.Appearance -> "System theme · English"
-        SettingsGoal.Account -> "Free plan"
+        SettingsGoal.Account -> en.getString(goal.description)
         SettingsGoal.About -> "EchoLedger " + com.echoledger.mobile.BuildConfig.VERSION_NAME
         else -> en.getString(goal.description)
     }
@@ -143,7 +147,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
         compose.onNode(account).assertExists()
     }
 
-    /** Account & plan names the plan as the profile card does, Free while none is named; Appearance the language spoken. */
+    /** Account & plan names the plan as the profile card does, no plan while none is named; Appearance the language spoken. */
     @Test
     fun theAccountRowNamesThePlanAndAppearanceTheLanguageSpoken() {
         var settings by androidx.compose.runtime.mutableStateOf(
@@ -155,8 +159,10 @@ class SettingsTwoLevelsTest : ScreenTest() {
             compose.onNode(it).assertExists()
         }
         row(SettingsGoal.Account, "Free plan")
+        // Not named yet (the plan still loading): no guessed "Free plan".
         settings = settings.copy(plan = com.echoledger.mobile.core.PlanState())
-        row(SettingsGoal.Account, "Free plan")
+        row(SettingsGoal.Account, en.getString(SettingsGoal.Account.description))
+        compose.onAllNodesWithText("Free plan").assertCountEquals(0)
         // The server's name, never its badge's capitals.
         settings = settings.copy(plan = com.echoledger.mobile.core.PlanState(name = "Business", key = "business", badge = "BUSINESS"))
         row(SettingsGoal.Account, "Business plan")

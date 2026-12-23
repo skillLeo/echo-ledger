@@ -95,6 +95,12 @@ class LiveTranslateSession(
     private var wanted = false
     private var attempt = 0
     private var token: LiveTranslateToken? = null
+
+    /**
+     * A key was fetched since the last report: the server counts a key with no report at its whole lifetime, so a box
+     * that goes quiet or stops before a stream used it reports 0 ms ([releaseUnusedKey]), closing it at nothing.
+     */
+    private var keyUnreported = false
     private var connectJob: Job? = null
     private var keepAliveJob: Job? = null
     private var rotateJob: Job? = null
@@ -135,6 +141,7 @@ class LiveTranslateSession(
             pending.clear()
             closeSocket("quiet")
             connectJob?.cancel()
+            releaseUnusedKey()
         }
         state.update { it.copy(status = TranslateFeed.Status.QUIET, partial = "", originalPartial = "") }
     }
@@ -146,6 +153,7 @@ class LiveTranslateSession(
             pending.clear()
             connectJob?.cancel()
             closeSocket("stopped")
+            releaseUnusedKey()
         }
         flushSentence(elapsed())
         state.update { it.copy(status = TranslateFeed.Status.STOPPED, partial = "", originalPartial = "") }
@@ -186,8 +194,16 @@ class LiveTranslateSession(
         if (openedAt > 0) {
             val ms = elapsed() - openedAt
             openedAt = 0
+            keyUnreported = false
             runCatching { onOpenMs(ms) }
         }
+    }
+
+    /** A key fetched since the last report that no stream used: 0 ms, so the server closes it at nothing. Must hold [lock]. */
+    private fun releaseUnusedKey() {
+        if (!keyUnreported) return
+        keyUnreported = false
+        runCatching { onOpenMs(0L) }
     }
 
     /** Must hold [lock]. */
@@ -207,7 +223,11 @@ class LiveTranslateSession(
                 return@launch
             }
             synchronized(lock) {
-                if (stopped || !wanted) return@launch
+                if (stopped || !wanted) {
+                    // Let go while the key came (a stop, or quiet): it may never be used.
+                    releaseUnusedKey()
+                    return@launch
+                }
                 socket = client.newWebSocket(Request.Builder().url(key.websocketUrl).build(), Listener(key))
             }
         }
@@ -219,7 +239,10 @@ class LiveTranslateSession(
         val left = cached?.let { expiresInMs(it) } ?: 0L
         if (cached != null && left > MIN_KEY_LEFT_MS) return cached
         val fresh = fetchToken()
-        synchronized(lock) { token = fresh }
+        synchronized(lock) {
+            token = fresh
+            keyUnreported = true
+        }
         return fresh
     }
 
@@ -242,6 +265,7 @@ class LiveTranslateSession(
                 stopped = true
                 wanted = false
                 pending.clear()
+                releaseUnusedKey()
             }
             state.update {
                 it.copy(status = TranslateFeed.Status.STOPPED, notice = words ?: NO_CONNECTION, partial = "", originalPartial = "")
@@ -296,10 +320,18 @@ class LiveTranslateSession(
                     }
                 }
             }
+            // Only while this stream still runs: a quiet box fetches no key it may never use (its next stream fetches one).
             scope.launch {
                 delay((expiresInMs(key) - PREFETCH_BEFORE_MS).coerceAtLeast(0L))
-                if (synchronized(lock) { !stopped && token === key }) {
-                    runCatching { fetchToken() }.onSuccess { fresh -> synchronized(lock) { token = fresh } }
+                if (synchronized(lock) { !stopped && token === key && socket === ws }) {
+                    runCatching { fetchToken() }.onSuccess { fresh ->
+                        synchronized(lock) {
+                            token = fresh
+                            keyUnreported = true
+                            // Stopped or quiet while it came: no stream will use it.
+                            if (stopped || socket == null) releaseUnusedKey()
+                        }
+                    }
                 }
             }
         }

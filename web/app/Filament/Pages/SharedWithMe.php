@@ -48,6 +48,9 @@ use UnitEnum;
  */
 class SharedWithMe extends Page implements HasTable
 {
+    /** The preview's audio link: 30 minutes, as before, since the page's player cannot ask for a fresh one (the apps' links last 10). */
+    private const AUDIO_LINK_MINUTES = 30;
+
     use InteractsWithTable;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
@@ -189,7 +192,7 @@ class SharedWithMe extends Page implements HasTable
             'sessions' => null,
             'lines' => $transcript instanceof Transcript ? app(TranscriptExporter::class)->lines($transcript, $session) : [],
             'audio' => $primary !== null && $primary->isReady()
-                ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes((int) config('echoledger.playback_url_minutes', 30)), ['recording' => $primary->id])
+                ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes(self::AUDIO_LINK_MINUTES), ['recording' => $primary->id])
                 : null,
         ];
     }

@@ -64,6 +64,18 @@ class RecordingPage internal constructor(
     var version by mutableStateOf(TranscriptVersion.CURRENT)
     internal var detailFor by mutableStateOf<Pair<String, Int>?>(null)
     var screens by mutableStateOf<List<ScreenDto>>(emptyList())
+
+    /**
+     * A screen picture's signed link that ran out while the page was open (403): the screens are read again (later
+     * pictures use their new links too) and the same picture's new link comes back; null when it can't be had.
+     */
+    suspend fun freshScreenLink(link: String): String? {
+        val old = screens.firstOrNull { it.imageUrl == link || it.thumbUrl == link } ?: return null
+        val read = vm.screens(item.id).sortedBy { it.atMs }.takeIf { it.isNotEmpty() } ?: return null
+        screens = read
+        val now = read.firstOrNull { it.id == old.id } ?: return null
+        return if (old.imageUrl == link) now.imageUrl else now.thumbUrl ?: now.imageUrl
+    }
     var showAs by mutableStateOf(ShowAs.ORIGINAL)
     var views by mutableStateOf<TranscriptViewsDto?>(null)
 
@@ -139,6 +151,8 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
     player.knownMs = item.durationMs ?: 0L
     val p = remember(item.id) { RecordingPage(vm, item, player, scope, url).also { it.pendingSeek = startAtMs } }
     p.item = item
+    // A playback link that ran out while the page was open: a new one, and playback goes on at the same spot.
+    player.freshUrl = remember(item.id) { suspend { vm.playbackUrl(item.id) } }
     // Opening the page counts as opening the recording (the unopened dot goes away here and on the server).
     LaunchedEffect(item.id) { vm.markOpened(item) }
     // The final transcript's id and status are keys too, so the page loads it as soon as the server has it.

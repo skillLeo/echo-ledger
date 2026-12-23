@@ -876,6 +876,16 @@ Replace `<server>` with the console's address.
 | SEC-9 | Fail the console sign-in six times for one email, then enter the right password. | Refused for about 15 minutes, in plain words. |
 | SEC-10 | **Sign out everywhere** with the console open in a second browser. | The second browser goes to the sign-in page on its next click. |
 
+### Desktop: EchoLedger's icon in the notification area and its timer (PARITY 38 and 39; Windows)
+
+The settings are the Mac's "Show EchoLedger in the menu bar" and "Show timer in the menu bar".
+
+| # | Check | Expected |
+|---|---|---|
+| TRAY-1 | Turn "Show EchoLedger" off while idle; start a recording; stop it. | The icon goes at once, comes back while recording, and goes again when the recording ends. |
+| TRAY-2 | Record with the timer setting on and hover the icon; pause; then turn the timer off while recording. | The tooltip says "EchoLedger — Recording · 0:42" and counts up (Paused · … while paused); with the timer off it says "EchoLedger — recording" at once. After Stop it is plain "EchoLedger". |
+| TRAY-3 | Icon off, nothing recording, "When I close the window" on Keep running, first ✕ since install (or `closeTipShown` false). | "EchoLedger is still running" says to start EchoLedger again and quit with Ctrl+K, with no word about an icon. With the icon on it says to right-click the icon. Urdu too. |
+
 ### Desktop: the "Record?" prompt's second look (CA-A6, interface flag `ca_mic_prompt_v2`; Mac and Windows)
 
 With "Ask about unknown apps" on. Note first: claude.ai, chatgpt.com and gemini.google.com are on the built-in
@@ -898,3 +908,10 @@ never shows for them while those switches are on. To see the prompt for an AI si
 | MIC-12 | A HackerRank practice test in an Incognito window (Mac Chrome; Windows Chrome, told by its accessible name, MIC-14), the microphone on; then the test in a normal window with another window Incognito. | "A website in Google Chrome is using your microphone" with Record and Not now only: no Record + Assistant, and the Call Assistant never starts on it. An unrelated Incognito window (no test page anywhere) leaves Record + Assistant there. |
 | MIC-13 | Flag `ca_mic_prompt_v2` off, Mac: a Meet call in an Incognito Chrome window. | The first look's chip says "A website in Google Chrome is using your microphone" and offers no Always ignore. |
 | MIC-14 | Windows: a Meet call in an Incognito Chrome window, then in a Brave, Edge, Opera and Vivaldi private window, both looks (`ca_mic_prompt_v2` on and off); then the call in a normal Chrome window beside an open Incognito one. Repeat with Windows and Chrome in German, and in Urdu or Arabic (right to left). | Chromium windows' titles don't all say they are private; their accessible name does, read once per window (eight a look at most). "A website in Google Chrome is using your microphone" (or the other browser's), no site named, no Always / Never; nothing read from any address bar of that browser. Close the private windows and start a new call: "**Google Meet** …" again. The prompt comes as quickly as before (no pause while the windows are read). If a window's name can't be read in time, that browser names no site and no address bar is read (fail closed). |
+
+### Desktop: screen help on a test page, by the tab's address (PARITY 42; Windows)
+
+| # | Check | Expected |
+|---|---|---|
+| SHA-1 | Windows, `ca_screen_help` on, during a call: pick a Chrome window on a HackerRank practice test whose title doesn't say HackerRank (a second tab named "Untitled", or the test's own title), then press Look at screen; the same in Edge, Brave and Firefox. Then the same test in an Incognito / InPrivate / private window. | Normal windows: "Screen help is off on test and exam pages." and nothing is sent. Private windows: no address is read (the title and the picture's text decide, as before). Press to answer is as quick as before (at most half a second more). The address appears in no log, report or diagnostics. |
+| SHA-2 | The same with Chrome in German and in Urdu or Arabic (right to left), and with a slow PC (a full CPU). | As SHA-1; when the bar can't be read in time, the look goes on by the title and the picture's text. |

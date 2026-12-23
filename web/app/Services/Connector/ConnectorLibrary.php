@@ -338,7 +338,7 @@ final class ConnectorLibrary
     }
 
     /**
-     * Each screen's text and its signed picture link (30 minutes, ScreenController::LINK_MINUTES).
+     * Each screen's text and its signed picture link (ScreenController::LINK_MINUTES).
      *
      * @param  Collection<int, Screen>  $screens  in time order
      * @param  list<array{speaker: string, start_ms: int, end_ms: int, text: string}>  $lines
@@ -395,6 +395,6 @@ final class ConnectorLibrary
 
     private function date(Carbon $at): string
     {
-        return $at->copy()->setTimezone($this->settings->displayTimezone())->format('j M Y, H:i T');
+        return $at->copy()->setTimezone($this->settings->requestTimezone())->format('j M Y, H:i T');
     }
 }

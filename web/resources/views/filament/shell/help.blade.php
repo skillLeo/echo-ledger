@@ -20,11 +20,17 @@
                 [$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')],
                 [$mac ? '⌘ ,' : 'Ctrl ,', __('Settings')],
             ] : [['[', __('Fold the sidebar to icons, and back')]]),
-            ['?', __('This list')],
+            // With the new Library the apps' Keyboard shortcuts key too (library-keys: ElLibraryKeysCore.commandKey).
+            [$inApp && \App\Filament\Support\ConsoleV2::library() ? '?  '.($mac ? '⌘ /' : 'Ctrl /') : '?', __('This list')],
             ['Esc', __('Close a panel, a menu or this list')],
         ],
     ];
-    if ($inApp) {
+    if ($inApp && \App\Filament\Support\ConsoleV2::library()) {
+        // The new Library's keys, the recording commands' among them, as Settings › Shortcuts lists them: one list.
+        $all = \App\Filament\Auth\EditProfile::shortcuts();
+        $keys[__('In the Library')] = $all[__('In the Library')];
+        $keys[__('On a recording')] = $all[__('On a recording')];
+    } elseif ($inApp) {
         $keys[__('In the Library')] = [
             ['J  K', __('Next and previous recording')],
             ['Enter', __('Open it')],

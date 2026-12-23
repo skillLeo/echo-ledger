@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Exceptions\ApiError;
 use App\Jobs\ExtractClientFileJob;
 use App\Jobs\MakeCallNotesJob;
 use App\Jobs\RefreshClientBriefJob;
@@ -17,6 +18,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\ClientAi\PassageSearch;
 use App\Services\CredentialVault;
+use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -264,6 +266,29 @@ describe('files', function () {
             ->assertUnprocessable();
     });
 
+    it('keeps a file as what its own bytes are, whatever type the upload says it is', function () {
+        $refused = fn (UploadedFile $file) => $this->post("/api/clients/{$this->client->id}/files", ['file' => $file], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonPath('code', 'validation_failed')->assertJsonPath('errors.file.0', ClientWorkspace::NOT_WHAT_IT_SAYS);
+
+        $refused(UploadedFile::fake()->createWithContent('scope.pdf', 'Not a PDF at all'));
+        $refused(UploadedFile::fake()->createWithContent('brief.docx', 'Not a Word file'));
+        $refused(UploadedFile::fake()->createWithContent('notes.txt', "%PDF-1.4\n\0\xff\xfe"));
+        // A file with no extension goes by the type the app declares, and is checked the same way.
+        $declared = function (string $bytes): UploadedFile {
+            $path = (string) tempnam(sys_get_temp_dir(), 'el-file-');
+            file_put_contents($path, $bytes);
+
+            return new UploadedFile($path, 'scope', 'application/pdf', null, true);
+        };
+        expect(fn () => app(ClientWorkspace::class)->addFile($this->client, $declared('Not a PDF at all'), $this->device->user_id))
+            ->toThrow(ApiError::class, ClientWorkspace::NOT_WHAT_IT_SAYS);
+        expect(ClientFile::query()->count())->toBe(0);
+
+        Queue::fake();
+        $file = app(ClientWorkspace::class)->addFile($this->client, $declared("%PDF-1.4\nSCOPE\n%%EOF"), $this->device->user_id);
+        expect($file->mime)->toBe('application/pdf');
+    });
+
     it('leaves images (from request links) out of the brief, which keeps coming from the call notes', function () {
         Queue::fake();
         $png = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
@@ -280,7 +305,7 @@ describe('files', function () {
         expect($brief['documents'])->toBe([])->and($brief['notes'][0])->toContain('### Kick-off');
     });
 
-    it('marks a Word file failed when its body would unpack into too much, without reading it', function () {
+    it('refuses a Word file whose body would unpack into too much, and never reads one stored another way', function () {
         Queue::fake();
         $path = (string) tempnam(sys_get_temp_dir(), 'docx');
         $zip = new ZipArchive;
@@ -292,7 +317,15 @@ describe('files', function () {
         expect(strlen($bytes))->toBeLessThan(1024 * 1024);
 
         expect(fn () => ClientWorkspace::docxText($bytes))->toThrow(RuntimeException::class, ClientWorkspace::WORD_TOO_LARGE);
-        $file = app(ClientWorkspace::class)->addFile($this->client, UploadedFile::fake()->createWithContent('bomb.docx', $bytes), $this->device->user_id);
+        // Refused as it comes in, by the app and the console alike (addFile)...
+        $this->post("/api/clients/{$this->client->id}/files", ['file' => UploadedFile::fake()->createWithContent('bomb.docx', $bytes)], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonPath('errors.file.0', ClientWorkspace::WORD_TOO_LARGE);
+        expect(ClientFile::query()->count())->toBe(0);
+        // ...and one stored another way is still never read.
+        $path = (string) tempnam(sys_get_temp_dir(), 'docx');
+        file_put_contents($path, $bytes);
+        $file = app(ClientWorkspace::class)->storeFile($this->client, $path, 'bomb.docx', DocumentText::DOCX, strlen($bytes), $this->device->user_id);
+        @unlink($path);
         app(ClientWorkspace::class)->extract($file);
         expect($file->refresh())->status->toBe('failed')->error->toBe(ClientWorkspace::WORD_TOO_LARGE);
     });

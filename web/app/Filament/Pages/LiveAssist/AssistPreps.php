@@ -113,7 +113,7 @@ class AssistPreps extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
             ->query(fn (): Builder => AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with(['project', 'documents']))
@@ -196,7 +196,7 @@ class AssistPreps extends Page implements HasTable
                     }),
                 TextInput::make('title')->label(__('Title'))->placeholder(__('Interview at Acme'))->maxLength(200),
                 TextInput::make('counterpart')->label(__('assist_context.with_person'))->placeholder(__('Sara Khan'))->maxLength(200),
-                DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->displayTimezone())
+                DateTimePicker::make('scheduled_at')->label(__('When'))->seconds(false)->timezone(app(SettingsRepository::class)->consoleTimezone())
                     ->helperText(__('Leave empty to start it whenever you like.')),
             ]),
             Section::make(__('More options'))->compact()->collapsible()->collapsed()->schema([
@@ -230,7 +230,7 @@ class AssistPreps extends Page implements HasTable
         return [
             ...$prep->only(['meeting_type', 'counterpart', 'company', 'goals', 'done', 'not_done', 'to_discuss', 'instructions', 'hint_level', 'mode', 'language_help']),
             'title' => $prep->title, 'client_id' => $prep->client_id, 'file_ids' => $prep->documents->pluck('id')->all(),
-            'scheduled_at' => $prep->scheduled_at?->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('Y-m-d H:i:s'),
+            'scheduled_at' => $prep->scheduled_at?->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone())->format('Y-m-d H:i:s'),
         ];
     }
 
@@ -267,6 +267,45 @@ class AssistPreps extends Page implements HasTable
         $files = $project instanceof Client ? self::files($project->id)->whereIn('id', (array) ($data['file_ids'] ?? []))->get() : collect();
         // About four characters a token, as the device API counts a document.
         $prep->documents()->sync($files->mapWithKeys(fn (ClientFile $f): array => [$f->id => ['tokens' => (int) ceil(mb_strlen((string) $f->text) / 4)]])->all());
+    }
+
+    /**
+     * A draft prep of [$meetingType] for the Assistant page's choices (the apps' Get ready opens with one click): the
+     * person's newest empty draft of that type when there is one, so choosing again never piles up empty drafts; else
+     * a new one with the type's defaults. Null where the person may not change preps.
+     */
+    public static function draftFor(string $meetingType): ?AssistPrep
+    {
+        if (! self::canAccess() || ! self::canChange() || ! array_key_exists($meetingType, AssistRecords::MEETING_CHOICES)) {
+            return null;
+        }
+        $empty = AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())
+            ->where('status', 'draft')->where('meeting_type', $meetingType)->whereNull('scheduled_at')->withCount(['documents', 'items'])
+            ->latest('updated_at')->limit(20)->get()->first(fn (AssistPrep $p): bool => ! self::hasContent($p));
+        if ($empty instanceof AssistPrep) {
+            return $empty;
+        }
+        $prep = new AssistPrep(['workspace_id' => (int) CurrentWorkspace::id(), 'user_id' => self::personId()]);
+        self::save($prep, ['meeting_type' => $meetingType, ...AssistDefaults::for(self::person(), $meetingType)]);
+
+        return $prep;
+    }
+
+    /**
+     * Whether a prep holds anything the person gave it (the apps' hasContent): a typed field, a document, a note or a
+     * file, or a preparation made. Reads documents_count and items_count when the query counted them.
+     */
+    public static function hasContent(AssistPrep $prep): bool
+    {
+        foreach (AssistPrep::TEXT_FIELDS as $field) {
+            if (trim((string) $prep->getAttribute($field)) !== '') {
+                return true;
+            }
+        }
+        $documents = $prep->getAttribute('documents_count') ?? $prep->documents()->count();
+        $items = $prep->getAttribute('items_count') ?? $prep->items()->count();
+
+        return (int) $documents > 0 || (int) $items > 0 || ($prep->prep_status ?? 'none') !== 'none';
     }
 
     /** @return Builder<Client> the person's own projects in this workspace (projects are private, v1.5) */

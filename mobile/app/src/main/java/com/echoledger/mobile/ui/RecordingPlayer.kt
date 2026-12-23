@@ -66,14 +66,22 @@ import com.echoledger.mobile.ui.design.EchoFilterChip
 import com.echoledger.mobile.ui.design.Spinner
 import com.echoledger.mobile.ui.design.tabular
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Streams a recording from its temporary signed URL (docs/API.md "GET /api/sessions/{id}" -> playback_url) with
  * Media3 ExoPlayer, which handles FLAC/Opus/WAV over HTTPS with range requests. The server decrypts on the fly;
- * nothing is written to the phone.
+ * nothing is written to the phone. A link that ran out while the page was open (403) is asked for again ([freshUrl]) and
+ * playback goes on at the same spot, playing or paused as it was.
  */
 @Stable
-class RecordingPlayerState(context: Context) {
+class RecordingPlayerState(context: Context, private val scope: kotlinx.coroutines.CoroutineScope? = null) {
+    /** Asks the server for a new signed link for this recording (the page sets it); null: none can be had. */
+    var freshUrl: (suspend () -> String?)? = null
+
+    /** When the link was last asked for again (elapsed ms): a new link that also fails soon after is an error. */
+    private var refreshedAt: Long? = null
+
     private val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
         setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
@@ -96,11 +104,41 @@ class RecordingPlayerState(context: Context) {
                 if (duration > 0) durationMs = duration
             }
 
-            override fun onPlayerError(error: PlaybackException) {
-                this@RecordingPlayerState.error = "This recording could not be played. Go back and open it again."
-            }
+            override fun onPlayerError(error: PlaybackException) = failed(error)
         })
     }
+
+    /** A playback error: a link that ran out is asked for again once a while, anything else is said. */
+    internal fun failed(problem: PlaybackException, now: Long = android.os.SystemClock.elapsedRealtime()) {
+        val fresh = freshUrl
+        val scope = scope
+        if (fresh == null || scope == null || !PlayerLinks.expired(problem) || !PlayerLinks.mayAskAgain(refreshedAt, now)) {
+            error = CANT_PLAY
+            return
+        }
+        refreshedAt = now
+        val at = player.currentPosition.coerceAtLeast(0)
+        val play = player.playWhenReady
+        scope.launch {
+            val url = runCatching { fresh() }.getOrNull()
+            if (url == null) error = CANT_PLAY else resume(url, at, play)
+        }
+    }
+
+    /** Goes on with [url] at [atMs], playing or paused as before. */
+    private fun resume(url: String, atMs: Long, play: Boolean) {
+        error = null
+        player.setMediaItem(MediaItem.fromUri(url), atMs)
+        player.prepare()
+        player.playWhenReady = play
+        positionMs = atMs
+    }
+
+    /** The link the player streams now (tests). */
+    internal val streaming: String? get() = player.currentMediaItem?.localConfiguration?.uri?.toString()
+
+    /** Where the player is now (tests). */
+    internal val at: Long get() = player.currentPosition
 
     var ready by mutableStateOf(false)
         private set
@@ -168,12 +206,31 @@ class RecordingPlayerState(context: Context) {
     }
 
     fun release() = player.release()
+
+    companion object {
+        const val CANT_PLAY = "This recording could not be played. Go back and open it again."
+    }
+}
+
+/** Whether a playback error is a signed link that ran out, and how often a new one is asked for (pure). */
+object PlayerLinks {
+    /** A new link that fails again within this long is an error, never another ask (no loop). */
+    const val ASK_AGAIN_AFTER_MS = 30_000L
+
+    /** The server answered 403: the signed link ran out while the page was open. */
+    @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+    fun expired(error: Throwable): Boolean = generateSequence(error) { it.cause }.take(8).any {
+        it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && it.responseCode == 403
+    }
+
+    fun mayAskAgain(lastAt: Long?, now: Long): Boolean = lastAt == null || now - lastAt >= ASK_AGAIN_AFTER_MS
 }
 
 @Composable
 fun rememberRecordingPlayer(url: String?): RecordingPlayerState {
     val context = LocalContext.current
-    val state = remember { RecordingPlayerState(context.applicationContext) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val state = remember { RecordingPlayerState(context.applicationContext, scope) }
     LaunchedEffect(url) { if (url != null) state.load(url) }
     LaunchedEffect(state.playing) {
         while (state.playing) {
