@@ -31,6 +31,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\View;
@@ -253,6 +254,19 @@ class WorkspaceSettings extends Page implements HasTable
                     $this->workspaceOrFail()->update(['name' => trim((string) $data['name'])]);
                     app(AuditLog::class)->record('workspace_renamed', $this->user()->id, $this->workspaceOrFail(), 'Workspace renamed to '.$this->workspaceOrFail()->name);
                     Notification::make()->title(__('Workspace renamed'))->success()->send();
+                }),
+            // The owner can turn AI apps (the Claude and ChatGPT connector) off for everyone else here (ConnectorCalls).
+            Action::make('aiApps')->label(__('AI apps'))->icon(Heroicon::OutlinedCpuChip)->color('gray')
+                ->authorize(fn (): bool => $this->can('manage'))
+                ->modalDescription(__('AI apps read what a person can open here, once that person connects one. Turned off, nobody here but you can use them, and connections made before stop.'))
+                ->fillForm(fn (): array => ['ai_apps' => $this->workspace()->ai_apps ?? true])
+                ->schema([Toggle::make('ai_apps')->label(__('Let people here use AI apps'))])
+                ->action(function (array $data): void {
+                    $workspace = $this->workspaceOrFail();
+                    $on = (bool) ($data['ai_apps'] ?? true);
+                    $workspace->forceFill(['ai_apps' => $on])->save();
+                    app(AuditLog::class)->record('workspace_ai_apps', $this->user()->id, $workspace, 'AI apps turned '.($on ? 'on' : 'off').' for the members of '.$workspace->name);
+                    Notification::make()->title($on ? __('AI apps are on for everyone here') : __('AI apps are off for everyone here but you'))->success()->send();
                 }),
             // SW-24: handing over or erasing a workspace asks "Confirm it's you" first (ConfirmItsYou).
             Action::make('transfer')->label(__('Hand over'))->icon(Heroicon::OutlinedKey)->color('gray')
