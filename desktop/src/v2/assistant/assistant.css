@@ -48,13 +48,16 @@
   padding: var(--el-space-16); min-block-size: calc(var(--el-space-64) * 2);
   text-align: start; cursor: pointer; font: inherit; color: var(--el-role-text-primary);
   background: var(--el-role-bg-surface);
-  /* The chosen one's 2-unit border keeps its size: every choice has it, the others in the hairline's colour. */
-  border: var(--el-border-strong) solid var(--el-role-border-default);
-  border-radius: var(--el-radius-md);
+  /* RD-0: a card's hairline and corners. The chosen one's border is two units, its padding one less: nothing moves. */
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-desktop-card-radius);
 }
 .el-hub-choice:hover { border-color: var(--el-role-border-strong); background: var(--el-role-bg-subtle); }
-.el-hub-choice:focus-visible { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
-.el-hub-choice--chosen, .el-hub-choice--chosen:hover { border-color: var(--el-role-accent-default); background: var(--el-role-accent-soft); }
+.el-hub-choice:focus-visible { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+.el-hub-choice--chosen, .el-hub-choice--chosen:hover {
+  border: var(--el-border-strong) solid var(--el-role-accent-default); background: var(--el-role-accent-soft);
+  padding: calc(var(--el-space-16) - var(--el-border-strong) + var(--el-border-hairline));
+}
 .el-hub-choice__top { display: flex; align-items: center; gap: var(--el-space-8); inline-size: 100%; }
 .el-hub-choice__icon { color: var(--el-role-accent-text); }
 .el-hub-choice__check { margin-inline-start: auto; color: var(--el-role-accent-text); }
@@ -84,10 +87,15 @@
   display: flex; flex-direction: column; gap: var(--el-space-8);
   padding: var(--el-space-12) var(--el-space-16);
   background: var(--el-role-bg-surface);
-  border: var(--el-border-strong) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-desktop-card-radius);
 }
-.el-box--drop { border-color: var(--el-role-accent-default); background: var(--el-role-accent-soft); }
+/* A file held over it: the accent edge two units wide, its padding one less, so the box keeps its size. */
+.el-box--drop {
+  border: var(--el-border-strong) solid var(--el-role-accent-default); background: var(--el-role-accent-soft);
+  padding: calc(var(--el-space-12) - var(--el-border-strong) + var(--el-border-hairline))
+    calc(var(--el-space-16) - var(--el-border-strong) + var(--el-border-hairline));
+}
 .el-box__label { margin: 0; }
 .el-box__bubbles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-bubble {
@@ -108,7 +116,7 @@
   padding: var(--el-space-8) var(--el-space-12);
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-strong);
-  border-radius: var(--el-component-field-radius);
+  border-radius: var(--el-desktop-control-radius);
 }
 .el-bubble__edit-actions, .el-prep-offer__actions { display: flex; justify-content: flex-end; gap: var(--el-space-8); }
 
@@ -118,7 +126,7 @@
   padding: var(--el-space-4);
   background: var(--el-role-bg-canvas);
   border: var(--el-border-hairline) solid var(--el-role-border-strong);
-  border-radius: var(--el-component-field-radius);
+  border-radius: var(--el-desktop-control-radius);
 }
 .el-box__input:focus-within { border-color: var(--el-role-accent-default); }
 .el-box__field {
@@ -183,7 +191,7 @@
   padding: var(--el-space-8) 0; text-align: start; font: inherit; color: var(--el-role-text-primary);
   background: transparent; border: 0; cursor: pointer;
 }
-.el-understood__q-head:focus-visible { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
+.el-understood__q-head:focus-visible { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 .el-understood__q-body { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-end: var(--el-space-12); padding-inline-start: var(--el-space-24); }
 .el-understood__answer { margin: 0; white-space: pre-wrap; }
 .el-understood__opening {
