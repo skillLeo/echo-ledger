@@ -58,7 +58,7 @@ pub fn set_start_at_login<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<bo
         }
         LoginStart::StartupTask => {
             #[cfg(windows)]
-            return win::on_mta(move || win::set_startup_task(on));
+            return win::set_startup_task(app, on);
             #[cfg(not(windows))]
             Err("Start at login from a package is a Windows thing.".into())
         }
@@ -144,19 +144,35 @@ mod win {
         task()?.State().map(is_on).map_err(|e| e.message())
     }
 
-    pub fn set_startup_task(on: bool) -> Result<bool, String> {
-        let task = task()?;
+    /// How long Windows may take to answer turning the StartupTask on.
+    pub const ENABLE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+    /// The StartupTask on or off; Windows' answer. The task is found on a thread of the multithreaded apartment; turning
+    /// it on is asked on the UI thread, as Windows wants (asked anywhere else, it ended the process), and never waited
+    /// for there: its answer comes to whichever thread asked (the setting's command runs on the UI thread itself).
+    pub fn set_startup_task<R: tauri::Runtime>(app: &tauri::AppHandle<R>, on: bool) -> Result<bool, String> {
+        let task = on_mta(task)?;
         let state = task.State().map_err(|e| e.message())?;
         if on == is_on(state) {
             return Ok(on);
         }
-        if on {
-            // Off by the person (or by policy): Windows answers with that and asks nothing.
-            task.RequestEnableAsync().and_then(|op| op.join()).map(is_on).map_err(|e| e.message())
-        } else {
+        if !on {
             task.Disable().map_err(|e| e.message())?;
-            task.State().map(is_on).map_err(|e| e.message())
+            return task.State().map(is_on).map_err(|e| e.message());
         }
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            // Off by the person (or by policy): Windows answers with that and asks nothing.
+            let answered = tx.clone();
+            let asked = task.RequestEnableAsync().and_then(|op| op.when(move |state| {
+                let _ = answered.send(state.map(is_on).map_err(|e| e.message()));
+            }));
+            if let Err(e) = asked {
+                let _ = tx.send(Err(e.message()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv_timeout(ENABLE_WAIT).map_err(|_| format!("Windows did not answer within {} s.", ENABLE_WAIT.as_secs()))?
     }
 
     pub fn activated_at_login() -> bool {
@@ -195,6 +211,15 @@ mod tests {
         let package = code("src/package.rs");
         let set = body(&package, "pub fn set_start_at_login<");
         assert!(set.contains("LoginStart::RunValue => {") && set.contains("app.autolaunch()"));
+        // Turning the StartupTask on is asked on the UI thread only, never waited for there (asked elsewhere it ended
+        // the process in CI's package check), and the check asks it from the UI thread as the setting's command does.
+        let enable = body(&package, "pub fn set_startup_task<");
+        let main = enable.find("app.run_on_main_thread(move || {").expect("asked on the UI thread");
+        assert!(main < enable.find("task.RequestEnableAsync()").unwrap(), "{enable}");
+        assert!(enable.contains("op.when(") && !enable.contains("RequestEnableAsync().and_then(|op| op.join())"), "{enable}");
+        let check = code("src/package_check.rs");
+        let asked = body(&check, "fn start_at_login(");
+        assert!(asked.find("app.run_on_main_thread(").unwrap() < asked.find("crate::package::set_start_at_login(&handle, on)").unwrap());
         let lib = code("src/lib.rs");
         assert!(lib.contains(".plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![\"--autostart\"])))"));
         assert!(lib.contains("let autostart = package::started_at_login(&std::env::args().collect::<Vec<_>>());"));

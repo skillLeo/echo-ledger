@@ -169,7 +169,14 @@ fn updater_off(app: &AppHandle) -> Result<String, String> {
 /// Windows' record of it too, and the uninstall takes it away.
 fn start_at_login(app: &AppHandle) -> Result<String, String> {
     for on in [false, true] {
-        let now = crate::package::set_start_at_login(app, on)?;
+        // From the UI thread, as the setting's command runs (update_settings is a command without async).
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(crate::package::set_start_at_login(&handle, on));
+        })
+        .map_err(|e| e.to_string())?;
+        let now = rx.recv_timeout(Duration::from_secs(30)).map_err(|_| format!("asked {on}: no answer within 30 s"))??;
         let windows = crate::package::startup_task_on();
         if now != on || windows != Some(on) {
             return Err(format!("asked {on}: the setting says {now}, Windows {windows:?}"));
