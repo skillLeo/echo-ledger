@@ -584,17 +584,19 @@ account). It is the same prep the computer and phone apps use.
 
   Type or paste into a box and press **Add**, or press **Attach** (or drop a file on the box): PDF, Word, text, Markdown
   or a photo. Any language is fine. Each item shows as a message; the pencil edits a typed one, the bin deletes it.
-  A saved CV shows as **Use my saved CV** under About you. Voice notes are added from the apps.
+  A saved CV shows as **Use my saved CV** under About you. With no CV saved yet, the first CV you attach there asks
+  **Save this CV for next time?**: **Save** keeps it for your next preps (it is not read again), **Not now** leaves it
+  in this prep only. Voice notes are added from the apps.
 - Your plan sets how many files a prep takes; the page shows **2 of 10 files**, and says so when the limit is reached.
 - Check **Your name** (how you introduce yourself) and, on a plan with a choice, pick the **Quality**: **Light**
   (fastest, good for most calls), **Standard** (smarter on "why" and "how" questions) or **Best** (strongest for hard
   technical rounds). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
 - **Here's what I understood** shows the summary, up to three quick questions (answer them, then press **Get ready
   again**), and for an interview your 60-second intro, the likely questions with what you can say, what the job asks
-  that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Start with this**
-  (the opening), what is done and not done, the likely questions and what to ask. **Edit** puts an answer in your own
-  words (marked **Your words**, kept when you get ready again). **Something wrong? Tell me** fixes the preparation, five
-  times per Get ready.
+  that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Your opening** (shown
+  on the card when the call starts), what is done and not done, the likely questions and what to ask. **Edit** puts an
+  answer in your own words (marked **Your words**, kept when you get ready again). **Something wrong? Tell me** fixes
+  the preparation, five times per Get ready; the opening's **Edit** and **Shorter** each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:

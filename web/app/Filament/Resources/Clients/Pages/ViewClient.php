@@ -10,6 +10,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Concerns\DropsRecordings;
+use App\Filament\Concerns\RatesAnswers;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
@@ -55,6 +56,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -67,7 +69,7 @@ use Livewire\WithFileUploads;
  */
 class ViewClient extends ViewRecord
 {
-    use DropsRecordings, StopsSharing, WithFileUploads;
+    use DropsRecordings, RatesAnswers, StopsSharing, WithFileUploads;
 
     protected static string $resource = ClientResource::class;
 
@@ -121,7 +123,12 @@ class ViewClient extends ViewRecord
 
     public string $askLanguage = 'en';
 
-    /** @var array{answer: string, citations: list<array<string, mixed>>}|null */
+    /**
+     * The answer, set only by ask() on the server: locked, so a report always carries the answer that was given.
+     *
+     * @var array{answer: string, citations: list<array<string, mixed>>}|null
+     */
+    #[Locked]
     public ?array $answer = null;
 
     public ?string $askError = null;
@@ -394,6 +401,7 @@ class ViewClient extends ViewRecord
             'askLanguage' => ['required', 'in:en,roman_urdu'],
         ], [], self::fieldNames(['question' => 'question']));
         $this->askError = null;
+        $this->forgetFeedback();
         try {
             $client = $this->client();
             $this->answer = AskOnce::answer(['project', $client->user_id, $client->workspace_id, $client->id, $this->askLanguage], $this->question, null,
@@ -497,7 +505,9 @@ class ViewClient extends ViewRecord
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
             'files' => ['files' => ClientFile::query()->where('client_id', $client->id)->latest()->get()],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
-            'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null],
+            // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.
+            'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,
+                'answerTools' => ConsoleV2::any()],
             default => [
                 'configured' => $service->configured(),
                 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,

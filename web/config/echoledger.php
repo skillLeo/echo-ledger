@@ -66,6 +66,10 @@ return [
 
     'playback_url_minutes' => 30,
 
+    // Console and admin actions (Livewire's update route) a minute: per signed-in person, and per network for guests.
+    'livewire_updates_per_minute' => 600,
+    'livewire_guest_updates_per_minute' => 300,
+
     // Plaintext temp files (decrypt for provider upload) live here and are deleted in `finally`.
     'tmp_dir' => storage_path('app/private/tmp'),
 

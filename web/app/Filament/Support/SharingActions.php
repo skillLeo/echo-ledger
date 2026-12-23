@@ -27,6 +27,7 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
@@ -147,7 +148,9 @@ final class SharingActions
     }
 
     /**
-     * "Sent to": whom this recording or project was sent to, with Stop sharing on each (the page's StopsSharing).
+     * "Sent to": whom this recording or project was sent to, with Stop sharing on each (the page's StopsSharing), and
+     * Send to a teammate in its footer, which opens the page's own send() in its place. It is also the project menu's
+     * Members… (BW-39): the list and a way to add someone.
      *
      * @param  Closure(): (CaptureSession|Client)  $target
      */
@@ -159,7 +162,11 @@ final class SharingActions
             ->color('gray')
             ->modalWidth('lg')
             ->modalSubmitAction(false)->modalCancelActionLabel(__('Close'))
-            ->modalContent(fn (): View => view('filament.pages.sent-to', ['items' => self::sentOf($target())]));
+            ->modalContent(fn (): View => view('filament.pages.sent-to', ['items' => self::sentOf($target())]))
+            ->extraModalFooterActions([
+                Action::make('sendTeammate')->label(__('Send to a teammate'))
+                    ->action(fn (Page $livewire) => $livewire->replaceMountedAction('send')),
+            ]);
     }
 
     /** @return Collection<int, SentItem> */

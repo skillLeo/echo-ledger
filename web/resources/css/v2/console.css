@@ -1450,6 +1450,14 @@ button.v2-hub-choice:hover {
     white-space: pre-line;
 }
 
+/* Copy answer and Clear the answer, right under it (the apps' Ask) */
+.v2-answer-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4);
+}
+
 /* PR-H08: rate or report an answer, quiet under it */
 .v2-answer-foot {
     display: flex;
@@ -1477,11 +1485,13 @@ button.v2-hub-choice:hover {
 }
 
 .v2-rate-btn:focus-visible,
+.v2-answer-copy:focus-visible,
 .v2-answer-report:focus-visible {
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
     outline-offset: var(--el-focus-width);
 }
 
+.v2-answer-copy,
 .v2-answer-report,
 .v2-answer-reported {
     display: inline-flex;
@@ -1494,11 +1504,13 @@ button.v2-hub-choice:hover {
     font-size: var(--el-text-caption-size);
 }
 
+.v2-answer-copy:hover,
 .v2-answer-report:hover {
     background-color: var(--el-role-bg-subtle);
     color: var(--el-role-text-primary);
 }
 
+.v2-answer-copy .v2-icon,
 .v2-answer-report .v2-icon,
 .v2-answer-reported .v2-icon {
     width: var(--el-icon-sm);
@@ -4952,5 +4964,23 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
    whole, in the secondary text colour (WCAG 1.4.3). The inline opacity is classic's, so it needs the !important. */
 .v2-plain-thead {
     opacity: 1 !important;
+    color: var(--el-role-text-secondary);
+}
+
+/* RTX-01: the one line over the transcript about improving it (the apps' ImproveBanner) */
+.v2-improve {
+    align-items: center;
+}
+
+.v2-improve-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-width: 0;
+}
+
+.v2-improve > .v2-icon {
+    flex-shrink: 0;
     color: var(--el-role-text-secondary);
 }
