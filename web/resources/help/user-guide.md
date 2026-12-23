@@ -1027,9 +1027,11 @@ everywhere:
 - **Free up space**, **Keep recordings for**, **What to delete** and **Trash** (below).
 
 When storage is nearly full, a banner says so on every screen, with **Free up space** and **Get more storage**
-(**Hide for a day** hides it). You also get a notification and an email. When it is full, the Storage page says what
-happens to new recordings on your plan, for example "When storage is full, new recordings stay on your phone or
-computer for up to 7 days and upload once there's space." Playing, reading, search and export keep working.
+(**Hide for a day** hides it; in the web console × hides it for a day, or only until your next visit once storage is
+95% used or full). You also get a notification and an email. While it is full, the apps and the web console also ask
+once a day in a **Storage full** window, and the Storage page says what happens to new recordings on your plan, for
+example "When storage is full, new recordings stay on your phone or computer for up to 7 days and upload once there's
+space." Playing, reading, search and export keep working.
 
 ### Free up space
 
