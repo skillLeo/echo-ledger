@@ -11,7 +11,7 @@ import { permissionKinds } from "../setup/SetupHealth";
 import { checklist, type ChecklistItem } from "../home/HomeV2";
 import { Button, Card, Icon, Icons } from "../components";
 import type { IconType } from "../components/Button";
-import { useEntitlements } from "../../lib/entitlements";
+import { startTrialInBrowser, trialOffer, useEntitlements } from "../../lib/entitlements";
 import { decideFirstDay, markFirstDay, setUseCase, useFirstDay, type UseCase } from "../home/firstDay";
 import { SampleRecording } from "./SampleRecording";
 import { t, tc, useLanguage } from "../../i18n";
@@ -108,6 +108,8 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
   }) : null;
   const ask = !!steps && firstDayOn && day.useCase === null;
   const trial = trialLine(entitlements?.plan?.trial);
+  // A new account from the app may still start its free trial on the console's trial page (2.0.0-bt).
+  const offer = trial ? null : trialOffer(entitlements);
   const run = (id: ChecklistItem["id"]) => {
     if (id === "permissions") onSetup();
     else if (id === "ready") onReadyCheck();
@@ -129,7 +131,7 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
     setSampleOpen(false);
     markFirstDay("sample", account);
   };
-  if (!steps && !trial && !sampleOpen) return null;
+  if (!steps && !trial && !offer && !sampleOpen) return null;
   return (
     <div className="el-library-top">
       {trial && (
@@ -139,6 +141,16 @@ export function LibraryTop({ status, items, onSetup, onReadyCheck, onRecord, onA
             <span>{trial}</span>
           </span>
           {onPlan && <Button size="sm" variant="quiet" onClick={onPlan}>{t("See plans")}</Button>}
+        </Card>
+      )}
+      {offer && (
+        <Card className="el-trial-line">
+          {/* The window's direction, not the first letter's: in Urdu the sentence starts with the plan's English name. */}
+          <span className="el-trial-line__text" data-testid="trial-offer-line">
+            <Icon icon={Icons.SparkleIcon} />
+            <span>{t("Everything in :plan for :days days. No payment needed.", { plan: offer.plan, days: offer.days })}</span>
+          </span>
+          <Button size="sm" variant="primary" onClick={() => void startTrialInBrowser().catch(() => undefined)}>{t("Start your free trial")}</Button>
         </Card>
       )}
       {steps && (

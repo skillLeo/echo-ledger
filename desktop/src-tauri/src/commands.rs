@@ -772,8 +772,9 @@ fn recovery_codes_ok(codes: &[String], refusal: &str) -> AppResult<()> {
 /// The server's pages the apps open in the browser (v1.6): the staff's admin panel (`admin`, the avatar menu, only for
 /// the super admin) and the customer app's workspace and profile pages (`app/…`, the workspace switcher and Account →
 /// Password & sign-in methods; the console moved them from `/admin` to `/app`, and old links redirect), and since
-/// 2.0.0-l the passkeys page (the desktop adds passkeys on the website).
-const SERVER_PAGES: [&str; 8] = ["terms", "privacy", "account/delete", "downloads", "admin", "app/workspace", "app/profile", "app/settings/security/passkeys"];
+/// 2.0.0-l the passkeys page (the desktop adds passkeys on the website), and since 2.0.0-bt the free trial's page (an app
+/// sign-up starts its trial there, where the anti-bot check runs).
+const SERVER_PAGES: [&str; 9] = ["terms", "privacy", "account/delete", "downloads", "admin", "app/workspace", "app/profile", "app/settings/security/passkeys", "app/trial"];
 
 /// `server_url` is the server the sign-in screen talks to (Terms and Privacy before signing in, v1.6); without it the
 /// signed-in server.
