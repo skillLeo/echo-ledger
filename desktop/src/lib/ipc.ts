@@ -651,6 +651,7 @@ export interface Settings {
   privateCallsNotice: boolean; // the one-time line after that, until closed
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
+  floatingPlaces: FloatingPlaces; // small by default (ui_compact_floating): their place and size on each display (overlay/floating.rs)
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
   browserAutomation: boolean;
   browserAutomationAsked: boolean; // macOS: Automation was asked once, as the "Record?" prompt first named a browser (CA-A6)
@@ -1932,6 +1933,27 @@ export interface WindowPlace {
   h: number;
 }
 
+/** Small by default (ui_compact_floating): where the captions and the card were left on each display, the newest first.
+ * `display` is the display's usable area as windows are placed; `body`, what people see, in CSS px from that area's
+ * top-left; `size` S, M or L, null for a dragged size. Kept by the core (overlay/floating.rs); the pages read nothing here. */
+export interface FloatingPlaces {
+  captions: FloatingSpot[];
+  assist: FloatingSpot[];
+}
+
+/** A window small by default: its size (S, M or L; null for a dragged size) and whether its text is Urdu
+ *  (`floating_size`, `floating_state` and the `floating:size` event). */
+export interface FloatingSizeNews {
+  size: "S" | "M" | "L" | null;
+  urdu: boolean;
+}
+
+export interface FloatingSpot {
+  display: [number, number, number, number];
+  body: { x: number; y: number; width: number; height: number };
+  size: "S" | "M" | "L" | null;
+}
+
 /** The edge or corner a floating window is resized from, on the screen's sides whatever the language. */
 export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
@@ -2907,6 +2929,14 @@ export const api = {
     invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
   /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
+  /** Small by default (ui_compact_floating): the window that asks at S, M or L in its language now (Urdu captions are
+   *  taller at S and M), grown from its nearest corner and kept for its display; refused for a window that isn't
+   *  (overlay/floating.rs). The page also hears the size as `floating:size`. */
+  floatingSize: (size: "S" | "M" | "L", urdu: boolean) => invoke<FloatingSizeNews>("floating_size", { size, urdu }),
+  /** Its size (null: a dragged size) and language; `urdu`, the page's language now, gives an S, M or L its height first. */
+  floatingState: (urdu?: boolean) => invoke<FloatingSizeNews>("floating_state", { urdu }),
+  /** Where the page draws the window's toolbar tab (CSS px in the window; no size: none), for `floating:pointer`. */
+  floatingTabRect: (x: number, y: number, w: number, h: number) => invoke<void>("floating_tab_rect", { x, y, w, h }),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
   resumeRecording: () => invoke<AppStatus>("resume_recording"),
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),

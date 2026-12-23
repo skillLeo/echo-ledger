@@ -413,6 +413,10 @@ pub struct Settings {
     pub private_calls_notice: bool,
     /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
     pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
+    /// Small by default (RD-1, `ui_compact_floating`): where the captions and the card were left on each display, and
+    /// their size there (`overlay::floating`). Apart from `caption_place` and `assist_card_place`, which the windows use
+    /// with the flag off.
+    pub floating_places: crate::overlay::compact::FloatPlaces,
     /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
     /// the corner's side with no pill.
     pub dictation_place: Option<crate::overlay::place::WindowPlace>,
@@ -533,6 +537,7 @@ impl Default for Settings {
             private_calls_migrated: false,
             private_calls_notice: false,
             assist_card_place: None,
+            floating_places: crate::overlay::compact::FloatPlaces::default(),
             dictation_place: None,
             browser_automation: false,
             browser_automation_asked: false,
