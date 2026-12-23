@@ -1321,6 +1321,35 @@ describe("transcript tools in the library (B6-B12)", () => {
     expect(rows[2].querySelector(".seg-spk")).toHaveTextContent("Jane");
   });
 
+  it("a speaker block's avatar follows the one initials rule: punctuation skipped, any script, the person icon for no name", async () => {
+    TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", segments: [
+      { channel: 2, speaker: "", start_ms: 0, end_ms: 1_000, text: "Hello?" },
+      { channel: 1, speaker: "Me", start_ms: 1_000, end_ms: 2_000, text: "Hi there." },
+      { channel: 2, speaker: "Client", start_ms: 2_000, end_ms: 3_000, text: "Yes, loud and clear." },
+      { channel: 2, speaker: "Guest", start_ms: 3_000, end_ms: 4_000, text: "جی، بالکل۔" },
+    ] });
+    await renderLibrary();
+    withSession({ speaker_names: { Me: "ali", Client: "[Acme] Sara", Guest: "«سارہ» (ایکمی)" } });
+    await selectItem("Zoom with Acme", "Yes, loud and clear.");
+    const avatars = [...detail().querySelectorAll(".segment .seg-avatar")];
+    expect(avatars).toHaveLength(4);
+    // No name: the person icon, never a "?".
+    expect(avatars[0].querySelector("svg")).not.toBeNull();
+    expect(avatars[0].textContent).toBe("");
+    expect(avatars.slice(1).map((a) => a.textContent)).toEqual(["A", "A", "س"]);
+    expect(avatars.every((a) => a.getAttribute("aria-hidden") === "true")).toBe(true);
+    // The block with no name has no empty name column: its time follows the person icon (styles.css .nameless).
+    expect([...detail().querySelectorAll(".segment")].map((r) => r.classList.contains("nameless"))).toEqual([true, false, false, false]);
+    // An Urdu name keeps its own direction, so its quotes and brackets stay around its words in the English window.
+    expect(detail().querySelector(".segment:nth-child(4) .seg-spk")).toHaveTextContent("«سارہ» (ایکمی)");
+    expect([...detail().querySelectorAll(".seg-spk")].every((n) => n.getAttribute("dir") === "auto")).toBe(true);
+    // Editing the lines keeps the same avatars.
+    fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+    const editing = [...detail().querySelectorAll(".segment.editing .seg-avatar")];
+    expect(editing[0].querySelector("svg")).not.toBeNull();
+    expect(editing.slice(1).map((a) => a.textContent)).toEqual(["A", "A", "س"]);
+  });
+
   it("a line saved on one recording, answered after another opened, never replaces the open one's transcript (D-157)", async () => {
     await renderLibrary();
     let answer: (v: unknown) => void = () => undefined;

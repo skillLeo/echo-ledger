@@ -54,7 +54,8 @@ describe("every action a workflow runs is pinned to a full commit (CI-PIN)", () 
     expect(workflows).toEqual(expect.arrayContaining(["desktop-mac.yml", "desktop-windows.yml", "web.yml", "repo-checks.yml"]));
     for (const name of workflows) {
       const uses = [...read(`workflows/${name}`).matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)(.*)$/gm)];
-      expect(uses.length, name).toBeGreaterThan(0);
+      // The CI alert runs only the gh CLI the runner has, so it pins nothing.
+      if (name !== "ci-alert.yml") expect(uses.length, name).toBeGreaterThan(0);
       for (const [, action, comment] of uses) {
         expect(action, `${name}: ${action}`).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
         expect(comment, `${name}: ${action}`).toMatch(/^ # \S+$/);
@@ -241,9 +242,12 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
   /** The workflow's jobs, each name with its own lines. */
   const jobs = (workflow: string) =>
     [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/\n {2}([\w-]+):\n([\s\S]*?)(?=\n {2}[\w-]+:\n|$)/g)].map(([, name, text]) => ({ name, text }));
-  /** The push trigger's paths, as the workflow lists them. */
-  const paths = (workflow: string) =>
-    [...workflow.slice(workflow.indexOf("\n    paths:\n"), workflow.indexOf("\n  workflow_dispatch:")).matchAll(/\n {6}- '([^']+)'/g)].map((m) => m[1]);
+  /** The push trigger's paths, as the workflow lists them (up to its pull request or run-by-hand trigger). */
+  const paths = (workflow: string) => {
+    const from = workflow.indexOf("\n    paths:\n");
+    const to = Math.min(...["\n  pull_request:", "\n  workflow_dispatch:"].map((key) => workflow.indexOf(key, from)).filter((at) => at > 0));
+    return [...workflow.slice(from, to).matchAll(/\n {6}- '([^']+)'/g)].map((m) => m[1]);
+  };
 
   for (const [name, heavy] of Object.entries(HEAVY)) {
     it(`${name}: the heavy jobs wait for the comparison and run only when it says so; the others follow them`, () => {
@@ -322,5 +326,66 @@ describe("a branch runs the heavy jobs only when it changed what they check sinc
       git("update-ref", "-d", "refs/remotes/origin/v1.1");
       expect(verdict(), `${name}: no v1.1`).toBe("true");
     }
+  });
+});
+
+describe("the heavy builds run only for v1.1, main, v* tags, pull requests into v1.1 and runs by hand (CI-HEAVY)", () => {
+  // A push to every working branch queued for GitHub's scarce macOS runners and mailed the owner each failed run.
+  const on = (workflow: string) => workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
+  const listed = (block: string) => [...block.matchAll(/\n {6}- '([^']+)'/g)].map((m) => m[1]);
+
+  for (const name of ["desktop-mac.yml", "desktop-windows.yml"]) {
+    it(`${name}: no push to a working branch starts it; a pull request into v1.1 checks the same paths`, () => {
+      const trigger = on(read(`workflows/${name}`));
+      expect(trigger).toMatch(/\n {4}branches: \[v1\.1, main\]\n {4}tags: \['v\*'\]\n {4}paths:\n/);
+      expect(trigger).not.toContain("'**'");
+      const push = trigger.slice(trigger.indexOf("\n  push:\n"), trigger.indexOf("\n  pull_request:\n"));
+      const pull = trigger.slice(trigger.indexOf("\n  pull_request:\n"), trigger.indexOf("\n  workflow_dispatch:"));
+      expect(pull).toContain("\n    branches: [v1.1]\n");
+      expect(listed(push)).toContain(`.github/workflows/${name}`);
+      expect(listed(pull)).toEqual(listed(push));
+      expect(trigger).toContain("\n  workflow_dispatch:");
+    });
+  }
+
+  it("a run by hand of the Mac build adds Intel only when asked, so the combined builds stay on Apple Silicon", () => {
+    expect(on(read("workflows/desktop-mac.yml"))).toMatch(/\n {2}workflow_dispatch:\n {4}inputs:\n {6}intel:\n[^\n]*\n {8}type: boolean\n {8}default: false\n/);
+  });
+
+  it("the fast checks still run on every branch's push", () => {
+    for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
+  });
+
+  it("one alert for a broken v1.1 or release build, never for a working branch, with access to issues and re-runs only", () => {
+    const alert = read("workflows/ci-alert.yml");
+    expect(alert).toContain("workflows: [Desktop (macOS), Desktop (Windows), Web, Relay, Repository checks]");
+    expect(alert).toContain("github.event.workflow_run.event == 'push'");
+    // Working branches such as v16-web start with "v" too: the job needs a dot, the step the exact name or a real tag.
+    expect(alert).toContain("startsWith(github.event.workflow_run.head_branch, 'v')");
+    expect(alert).toContain("contains(github.event.workflow_run.head_branch, '.')");
+    expect(alert).toMatch(/case "\$REF" in\n\s+v1\.1\) ;;\n\s+v\[0-9\]\*\.\[0-9\]\*\.\[0-9\]\*\) gh api "repos\/\$REPO\/git\/ref\/tags\/\$REF" --silent 2>\/dev\/null \|\| exit 0 ;;\n\s+\*\) exit 0 ;;/);
+    expect(alert).toContain("github.event.workflow_run.conclusion != 'cancelled'");
+    const perms = alert.slice(alert.indexOf("\npermissions:"), alert.indexOf("\nconcurrency:"));
+    expect(perms.split("\n").filter((l) => /^\s+\w+: \w+$/.test(l))).toEqual(["  contents: read", "  issues: write", "  actions: write"]);
+    expect(alert).not.toContain("uses:");
+  });
+
+  it("the alert never drops a result and never opens two issues", () => {
+    const alert = read("workflows/ci-alert.yml");
+    // One run at a time (GitHub keeps only the newest waiting one), and each run rebuilds every line from the latest
+    // runs on v1.1 and the release tags, so the last run sees every result.
+    expect(alert).toMatch(/concurrency:\n\s+group: ci-alert\n\s+cancel-in-progress: false/);
+    for (const wf of ["desktop-mac.yml", "desktop-windows.yml", "web.yml", "relay.yml", "repo-checks.yml"]) {
+      expect(alert).toContain(wf);
+      expect(existsSync(join(github, "workflows", wf)), wf).toBe(true);
+    }
+    expect(alert).toContain('gh run list -R "$REPO" --workflow "$wf" --branch "$ref" --event push');
+    // Only an issue the workflow opened itself is reused, and the owner stays assigned.
+    expect(alert).toContain('.author.is_bot == true and .author.login == \\"app/github-actions\\"');
+    expect(alert).toContain('--assignee "$OWNER"');
+    expect(alert).toContain('--add-assignee "$OWNER"');
+    // A job that never got a runner is re-run (at most twice), not reported.
+    expect(alert).toMatch(/\[ "\$ATTEMPT" -lt 3 \]/);
+    expect(alert).toContain('gh run rerun "$RUN_ID" -R "$REPO" --failed');
   });
 });

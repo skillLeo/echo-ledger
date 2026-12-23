@@ -21,7 +21,8 @@ import { bookmarksOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needs
 import { GROUP_LABELS, groupBy, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup, type GroupKey, type LibraryViewChoice } from "../../lib/libraryGroups";
 import { GroupHeader, ViewMenu } from "./LibraryGrouping";
 import { SourceAppBadge, SourceDeviceBadge } from "../../components/SourceBadge";
-import { AlertIcon, AppTileIcon, LucideChevronLeftIcon, appKind, ChatIcon, CloseIcon, ColumnsIcon, CopyIcon, DeviceBadgeIcon, DownloadIcon, ImportIcon, LibraryIcon, LinkIcon, ListIcon, MonitorIcon, PinIcon, RefreshIcon, SearchIcon, SparkleIcon, TableIcon, TrashIcon } from "../../components/Icons";
+import { AlertIcon, AppTileIcon, LucideChevronLeftIcon, LucideUserIcon, appKind, ChatIcon, CloseIcon, ColumnsIcon, CopyIcon, DeviceBadgeIcon, DownloadIcon, ImportIcon, LibraryIcon, LinkIcon, ListIcon, MonitorIcon, PinIcon, RefreshIcon, SearchIcon, SparkleIcon, TableIcon, TrashIcon } from "../../components/Icons";
+import { personInitial } from "../../lib/personInitials";
 import { NO_AUDIO_HINT } from "../../lib/pending";
 import { BookmarkIcon } from "../../components/ControlIcons";
 import { LibraryQueue, type PendingFocus } from "./LibraryQueue";
@@ -122,8 +123,13 @@ export function rowTime(iso?: string): string {
   return whenPart(parts.today || parts.yesterday ? parts.time : parts.day);
 }
 
-/** The speaker's initial for the avatar of a speaker block. */
-const initialOf = (name: string): string => [...name.trim()][0]?.toUpperCase() ?? "?";
+/**
+ * The avatar of a speaker block: the speaker's initial by the one initials rule (lib/personInitials.ts: one letter,
+ * leading punctuation skipped, any script), the person icon for a speaker with no name.
+ */
+function SpeakerAvatar({ name }: { name: string }) {
+  return <span className="seg-avatar" aria-hidden="true">{personInitial(name) || <LucideUserIcon size={14} />}</span>;
+}
 
 /**
  * Unified library: every recording from every device, searchable by title and transcript text, as a list and the open
@@ -1717,9 +1723,9 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                           // readers but hide it on screen (.cont), which groups the lines into a speaker block.
                           const cells = (
                             <>
-                              <span className="seg-avatar" aria-hidden="true">{initialOf(name)}</span>
+                              <SpeakerAvatar name={name} />
                               <span className="seg-time">{timestamp(s.start_ms)}</span>
-                              <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`}>{name}</span>
+                              <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`} dir="auto">{name}</span>
                               <span className={s.uncertain && inView === null ? "seg-text uncertain" : "seg-text"} dir="auto" title={s.uncertain && inView === null ? UNSURE_LINE : undefined}>
                                 {lineContent(i)}
                                 {inView !== null && showAs !== "original" && views?.kept?.[showAs]?.includes(i) && <span className="seg-kept muted" title="This line could not be written in the view, so it shows the words as transcribed."> · original words</span>}
@@ -1727,7 +1733,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                               </span>
                             </>
                           );
-                          const className = `segment ch-${s.channel === 2 ? 2 : 1} ${i === activeSegment ? "active" : ""} ${continuesTurn(transcript.segments, i) ? "cont" : ""}`.replace(/\s+/g, " ").trim();
+                          const className = `segment ch-${s.channel === 2 ? 2 : 1} ${i === activeSegment ? "active" : ""} ${continuesTurn(transcript.segments, i) ? "cont" : ""} ${name ? "" : "nameless"}`.replace(/\s+/g, " ").trim();
                           const playing = i === activeSegment ? "true" : undefined;
                           const fix = pendingFix?.index === i ? (
                             <SuggestionPop key={`fix-${i}`} suggestion={pendingFix} busy={suggestBusy} onDecide={(accept) => void decideSuggestion(pendingFix, accept)} onClose={() => setOpenSuggestion(null)} />
@@ -1735,9 +1741,9 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                           if (editing) {
                             return (
                               <div key={`${i}-${s.text}`} className={`${className} editing`} data-seg={i}>
-                                <span className="seg-avatar" aria-hidden="true">{initialOf(name)}</span>
+                                <SpeakerAvatar name={name} />
                                 <span className="seg-time">{timestamp(s.start_ms)}</span>
-                                <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`}>{name}</span>
+                                <span className={`seg-spk spk-${s.channel === 2 ? 2 : 1}`} dir="auto">{name}</span>
                                 <textarea className="input seg-edit" dir="auto" rows={2} defaultValue={s.text} aria-label={`Line at ${timestamp(s.start_ms)}`}
                                   onBlur={(e) => void saveLine(i, e.target.value)}
                                   onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.target as HTMLTextAreaElement).blur(); }} />

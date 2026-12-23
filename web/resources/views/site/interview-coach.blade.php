@@ -9,6 +9,7 @@
 @extends('site.v2.layout')
 
 @section('title', \App\Support\AssistName::site('Call Assistant: help in interviews and client calls').' · '.\App\Support\Brand::name())
+@section('description', __('Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'))
 @section('languages', 'en ur')
 
 @php

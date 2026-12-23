@@ -503,6 +503,9 @@ select.chip option { color: var(--text); background: var(--surface); }
 .seg-time { grid-area: time; color: var(--text-faint); font-size: var(--text-xs); }
 /* text-align: start, not the row button's left: an Urdu or Arabic line (dir="auto") wraps from the right. */
 .seg-text { grid-area: text; font-size: 16px; line-height: 26px; color: var(--text); text-align: start; }
+/* A speaker with no name: the person icon, then the time, with no empty name column between them. */
+.segment.nameless { grid-template-areas: "avatar time time" ". text text"; }
+.segment.nameless .seg-spk { display: none; }
 .segment.cont { grid-template-areas: ". text text"; padding-top: 0; }
 .segment.cont .seg-avatar { display: none; }
 .segment.cont .seg-spk, .segment.cont .seg-time { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
