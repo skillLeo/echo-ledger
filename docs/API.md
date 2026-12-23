@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-bs (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-bw (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-bw (proposed 2026-12-23, accepted when merged; built on 2.0.0-bv): JazzCash next to bank transfer. `payment.accounts[]` entries gain `method`: `"bank"` (the bank account, as before) or `"jazzcash"`, a JazzCash mobile account set in Admin → Plans → Payment details (`title` its name, `account_number` 03 and 9 digits, `bank` "JazzCash", `branch` and `iban` null), listed after the bank and only once its number is set. A JazzCash-only server lists just that one. `payment_instructions` for v1.6 apps gains its lines. Receipts and approval are the same for both. Additive: apps from before it show the JazzCash entry as a second account to pay into.
 2.0.0-bs (proposed 2026-12-23, accepted when merged; built on 2.0.0-br): connector tokens are for `/mcp` only (RFC 8707). `GET /oauth/authorize` and `POST /oauth/token` (both grants) take an optional `resource`: the MCP address (`https://<server>/mcp`) or the site, compared without case in scheme and host and without a slash at the end; any other value answers `400` `invalid_target`, before the person is asked and without using the code or refresh token. Leaving it out still gives a token for `/mcp`. Access tokens name `https://<server>/mcp` in `aud` after the app's id, and `/mcp` answers `401` to a token without it, so a token from before this change is refreshed once. Device apps: nothing changes.
 2.0.0-br (proposed 2026-12-23, accepted when merged; built on 2.0.0-bq): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30 when a phone asks; a link past its time answers `403`, and the phone asks for a fresh one then (since its fresh-link fix, again after 30 seconds). A desktop app's links stay 30 minutes until a desktop release asks for a fresh one on every `403` (today it asks once each time a recording is opened); the server's setting then comes down to 10. The connector's `get_recording` picture links are 10 minutes too. No new fields or codes.
 2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): who can open a project. New `GET /api/clients/{id}/members` (`library:read`, one of the person's own projects, else `404 client_not_found`) → `200 {"people": [...], "links": [...]}`: everyone besides the person who can open it, one row a person (by email, else name), each `{"name", "email", "avatar_url", "avatar_version", "avatar_color", "ways": [{"via": "sent" | "link", "project": null | {"id", "name"}}]}` (`project` `null`: this project; else the project it sits in whose send or link holds it, since a send holds its subfolders and a project's link opens them too); a link's people have only `email`. `links`: the open share links that open it, newest first, each a ShareLink with `project` the same way, the links of the projects it sits in included. The console's Members tab counts the same. Additions only. **Clients** (Mac, Windows and Android): read Members from it, so a subfolder never shows fewer people than can open it; on a server before this one the route answers `404 not_found` (a project that is gone is `client_not_found`): read `GET /api/shares?client_id=` and `GET /api/sent` as before.
@@ -827,7 +828,7 @@ from the payment details) stays for v1.6 apps.
 {"reference_code": "EL-7K2Q9M", "amount_due": "Rs 1,500", "amount_due_pkr": 1500, "currency": "PKR",
  "payment": {
    "stage": "awaiting_payment",
-   "accounts": [{"bank": "Example Bank", "branch": "Main Branch (0001)", "title": "EXAMPLE PRIVATE LIMITED",
+   "accounts": [{"method": "bank", "bank": "Example Bank", "branch": "Main Branch (0001)", "title": "EXAMPLE PRIVATE LIMITED",
                  "account_number": "0123456789", "iban": "PK00XXXX0000000123456789"}],
    "note": "Put EL-7K2Q9M in the transfer's note.", "review_hours": "We check receipts every day. Most are done within a few hours.",
    "paid_at": null, "reference": null, "payer_name": null,
@@ -836,6 +837,9 @@ from the payment details) stays for v1.6 apps.
    "max_proofs": 3, "max_bytes": 5242880, "accepts": ["image/jpeg", "image/png", "image/webp", "application/pdf"]},
  "timeline": [{"step": "requested", "at": "2026-11-09T10:10:00Z"}]}
 ```
+- `payment.accounts[]` (since 2.0.0-bw): each has `method`, `"bank"` or `"jazzcash"`; the bank first, then JazzCash
+  (`{"method": "jazzcash", "bank": "JazzCash", "branch": null, "title": "EXAMPLE PRIVATE LIMITED", "account_number":
+  "03001234567", "iban": null}`), each only when set; empty while none is (then `note` is the payment instructions).
 - `payment.stage` (computed, first match wins): `approved` · `cancelled` · `declined` · `needs_receipt` (staff asked
   for a new receipt after the last one; `proof_request` is `{"note", "at"}`) · `in_review` (a receipt or transaction ID
   was sent) · `awaiting_payment`.

@@ -135,6 +135,8 @@ final class SettingsRepository
         'payment.account_title' => null,
         'payment.account_number' => null,
         'payment.iban' => null,                      // PK + 22 letters and digits, mod-97 checked
+        'payment.jazzcash_title' => null,            // since 2.0.0-bw: the JazzCash account's name, as JazzCash shows it
+        'payment.jazzcash_number' => null,           // 03 and 9 digits; empty = no JazzCash on the Pay screens
         'payment.note' => null,                      // what to write in the transfer; {reference} = the request's code
         'console.members' => true,                   // since v1.5: members and viewers get the small read-only console
         // Since v1.5: the SMTP server emails go through (the password is in the credential vault, as `mail.password`).

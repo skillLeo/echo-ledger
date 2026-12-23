@@ -609,3 +609,15 @@ it('names the second bank account as "account 2" in Urdu', function () {
     app()->setLocale('en');
     expect(__('Pay to, account :number', ['number' => '2']))->toBe('Pay to, account 2');
 });
+
+it('words JazzCash next to the bank in Urdu, with the number kept whole', function () {
+    upgradeUrduAs($this, 'ur');
+    $waiting = upgradeUrduRequest($this->owner);
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
+    SettingsContext::forget();
+    expect(upgradeUrduPage($this, UpgradeFlow::payUrl($waiting)))
+        ->toContain('بینک ٹرانسفر سے ادائیگی')->toContain('JazzCash سے ادائیگی')->toContain('JazzCash نمبر')->toContain('اکاؤنٹ کا نام')
+        ->toContain('0300 1234567');
+    app()->setLocale('ur');
+    expect(__("You'll see our JazzCash details on the next screen."))->toBe('ہماری JazzCash تفصیلات اگلی اسکرین پر نظر آئیں گی۔');
+});

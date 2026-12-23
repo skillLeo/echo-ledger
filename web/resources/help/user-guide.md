@@ -1071,8 +1071,8 @@ Audio goes to the Trash. Transcripts, notes and screens stay. **Empty Trash** ca
 computer it opens the website. It says **Upgrade** when your plan takes no add-ons.
 
 1. Choose a size under **Storage add-ons**, then **Pay for** 1 month (or 1 year, when offered).
-2. Press **Request 5 GB storage** (the size you chose). Pay by bank transfer with the request's reference code, then
-   add the receipt, as for a plan (section 15a).
+2. Press **Request 5 GB storage** (the size you chose). Pay by bank transfer (or JazzCash, when the Pay screen shows
+   it) with the request's reference code, then add the receipt, as for a plan (section 15a).
 3. Once approved, the storage is yours at once, until the end of the month or year.
 
 3 days before an add-on ends, and on its last day, you get an email and a notification with **Renew**. Renewing is a new
