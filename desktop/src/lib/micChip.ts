@@ -72,7 +72,7 @@ function prepDue(ask: AskPayload): { id: string; title: string } | null {
 }
 
 /**
- * The quieter line under the title: the prep that is ready ("Your prep “Mehran Foods call” is ready."), else the
+ * The quieter line under the title: the prep that is ready ("Your prep “Kestrel Foods call” is ready."), else the
  * question, with the browser a named site is in ("in Google Chrome · Record this call?").
  */
 export function chipSecondLine(ask: AskPayload): string | null {

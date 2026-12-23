@@ -4,16 +4,67 @@
    Urdu follow the card. */
 .el-sh { display: flex; flex-direction: column; gap: var(--el-space-8); padding-block-start: var(--el-space-8); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-sh > * { flex-shrink: 0; }
-/* In the card it takes the height the card's own answer leaves and scrolls when the card is small (never cut off). The
-   card's answer keeps its whole height while the panel shows (only a very long one, past half the card, scrolls in its
-   own place). A little room at its sides keeps the button's ring and the focus rings whole inside the scroll. */
+/* In the card it takes the height the card's own answer leaves, and scrolls as a whole when even that is too little. A
+   little room at its sides keeps the button's ring and the focus rings whole inside the scroll. The card's answer keeps
+   its whole height (only a very long one, past half the card, scrolls in its own place). */
 .el-assist:has(> .el-sh) > .el-assist__scroll { flex: 0 0 auto; max-block-size: 50%; }
 .el-assist > .el-sh { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4); margin-inline: calc(var(--el-space-4) * -1); }
+/* During the call its controls (the row, what it asks, the question box) and its foot (Connect project folder) stay
+   whole, and the look and its answer between them scroll, never less than the looked line and two lines of the answer.
+   When that doesn't fit, the card's answer gives way first, down to its question (all its lines, as the card measures
+   it) and its first line: its shrink weight is so large that it takes the whole shortfall until it is there. */
+.el-sh--call { --el-sh-gap: var(--el-space-8); --el-sh-say-line: var(--el-text-title-s-line); }
+.el-sh--call:lang(ur), :lang(ur) .el-sh--call { --el-sh-say-line: var(--el-text-urdu-body-line); }
+.el-assist:has(> .el-sh--call) > .el-assist__scroll {
+  flex-shrink: 1000000;
+  min-block-size: calc(var(--el-assist-question-block, var(--el-text-caption-line)) + var(--el-space-8) + var(--el-text-title-s-line) + var(--el-space-4) + var(--el-border-hairline));
+}
+/* Under the chips the plan's line takes the panel's room, never the answer's: the answer keeps the height it had as the
+   line came (AssistCardV2 sets it), so the chips stay, and the panel gives until the window has grown for the line. */
+.el-assist:not(.el-assist--earlier):has(> .el-sh) > .el-assist__scroll[data-held] { flex: none; block-size: var(--el-assist-answer-held, auto); min-block-size: 0; max-block-size: none; }
+.el-sh__controls, .el-sh__scroll { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-sh__controls > *, .el-sh__scroll > * { flex-shrink: 0; }
+/* Its scrollbar sits in the room at its end (over the card's own padding), never over the words. */
+.el-assist > .el-sh > .el-sh__scroll { flex: 1 1 0; min-block-size: 0; contain: size; overflow-y: auto; overscroll-behavior: contain; padding-inline: var(--el-space-4) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1) calc(var(--el-space-8) * -1); }
+/* Right to left its scrollbar is on the left, where a line in English starts: it takes the card's whole padding there
+   and the words keep clear of it. */
+[dir="rtl"] .el-assist > .el-sh > .el-sh__scroll { padding-inline-end: var(--el-space-16); margin-inline-end: calc(var(--el-space-12) * -1); }
+/* With a look's answer (or the line to say while it looks): the looked line (and what else stands above the answer; the
+   panel measures it) and two lines of the answer, always. */
+.el-assist > .el-sh > .el-sh__scroll:has(.el-sh__say, .el-sh__answer) { min-block-size: calc(var(--el-sh-head, calc(var(--el-space-32) + var(--el-sh-gap))) + 2 * var(--el-sh-say-line)); }
+/* A short card (up to --el-breakpoint-short, its default 360 too): the look's answer has the room. The card's and the
+   panel's gaps are halved, the question box is a small button's height, and the looked line drops its small picture so
+   its words, Keep and Look closer stay on one line. */
+@container assist-card (max-height: 400px) {
+  .el-assist:has(> .el-sh--call) { gap: var(--el-space-4); padding-block-end: var(--el-space-8); }
+  .el-sh--call { --el-sh-gap: var(--el-space-4); }
+  .el-assist > .el-sh--call, .el-sh--call .el-sh__controls, .el-sh--call .el-sh__scroll, .el-sh--call .el-sh__looked-block { gap: var(--el-sh-gap); }
+  .el-assist > .el-sh--call { padding-block-start: var(--el-space-4); }
+  .el-sh--call .el-sh__ask { min-block-size: calc(var(--el-space-24) + var(--el-space-4)); }
+  .el-sh--call .el-sh__looked > .el-sh__thumb { display: none; }
+}
+/* The smallest cards (short, and no wider than the same 400): what the card's answer, the chips, the controls and the
+   look's few lines need is more than the card (the rows wrap), so the panel is one scroll: its controls, then the look
+   and its whole answer, then the folder; never a scroll inside a scroll (its scrollbar in the room at its end, as the
+   middle's is). The looked line's words take its width, Keep and Look closer under them. */
+@container assist-card (max-height: 400px) and (max-width: 400px) {
+  .el-assist > .el-sh--call { padding-inline: var(--el-space-4) var(--el-space-8); margin-inline: calc(var(--el-space-4) * -1) calc(var(--el-space-8) * -1); }
+  [dir="rtl"] .el-assist > .el-sh--call { padding-inline-end: var(--el-space-16); margin-inline-end: calc(var(--el-space-12) * -1); }
+  [dir="rtl"] .el-assist > .el-sh > .el-sh__scroll { padding-inline-end: var(--el-space-8); margin-inline-end: calc(var(--el-space-8) * -1); }
+  .el-assist > .el-sh > .el-sh__scroll, .el-assist > .el-sh > .el-sh__scroll:has(.el-sh__say, .el-sh__answer) { flex: none; min-block-size: auto; contain: none; overflow: visible; }
+  .el-sh--call .el-sh__looked > .el-sh__looked-words { flex-basis: 100%; }
+}
+/* Earlier answers open: the panel is its one row (ScreenHelpPanel folds it) and the card's own scroll, with the list in
+   it, takes the rest of the card. */
+.el-assist--earlier:has(> .el-sh) > .el-assist__scroll { flex: 1 1 auto; max-block-size: none; }
+.el-assist--earlier > .el-sh { flex: 0 0 auto; }
 .el-sh__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-8); }
 .el-sh__spacer { flex: 1 1 0; }
 /* Look at screen keeps its place (first in the row) and its width: its labels share one cell, the one shown visible, so
    Looking never makes it narrower. What it looks at follows, Change a quiet link-like button. */
 .el-sh__look { flex: none; }
+/* Looking: greyed, and still a button's outline where it stands (the card's ground is the disabled fill in dark). */
+.el-sh__look:disabled { border-color: var(--el-role-border-strong); }
 .el-sh__look-label { display: inline-grid; }
 .el-sh__look-label > * { grid-area: 1 / 1; text-align: center; }
 .el-sh__look-label > :not([data-shown]) { visibility: hidden; }
@@ -32,11 +83,16 @@
 /* The first-time sheet on the card: a titled panel, its three lines, Not now and Turn on at its end. */
 .el-sh__sheet { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12); border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle); }
 .el-sh__sheet-title { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); font-weight: var(--el-text-body-strong-weight); }
-.el-sh__sheet-lines { margin: 0; padding-inline-start: var(--el-space-20); display: flex; flex-direction: column; gap: var(--el-space-4); }
+/* Its lines start where its title starts: no list indent, no bullets. */
+.el-sh__sheet-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-sh__sheet-actions { display: flex; justify-content: flex-end; gap: var(--el-space-8); }
 /* The last look: a small picture (larger on a press), what and when, Keep and Look closer. */
 .el-sh__looked-block { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__looked-words { flex: 1 1 0; min-inline-size: 0; }
+/* "Not kept" never breaks across two lines. */
+.el-sh__nowrap { white-space: nowrap; }
+/* Look closer while a look runs: greyed, and still seen on the dark card. */
+.el-sh__looked .el-button:disabled { color: var(--el-role-text-secondary); }
 /* Kept, in Keep's place. */
 .el-sh__kept { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); }
 .el-sh__thumb { flex: none; padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); background: none; cursor: zoom-in; overflow: hidden; display: inline-flex; }
@@ -45,13 +101,15 @@
 .el-sh__thumb:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
 .el-sh__picture { display: block; max-inline-size: 100%; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm); }
 .el-sh__upgrade { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin: 0; }
+/* See plans in a line: a link (the accent's text colour, underlined), never read as the line's own words. */
+.el-button.el-sh__plans { padding-inline: var(--el-space-4); color: var(--el-role-accent-text); text-decoration: underline; text-underline-offset: var(--el-space-2); }
+.el-button.el-sh__plans:hover:not(:disabled) { background: transparent; text-decoration-thickness: var(--el-border-strong); }
 .el-sh__ask { margin: 0; }
 .el-sh__ask > input { inline-size: 100%; }
 
 /* The answer: Say or Code, Copy at the row's end. */
 .el-sh__answer { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-sh__tabs { display: flex; align-items: center; gap: var(--el-space-8); }
-.el-sh__tabs > .el-button { margin-inline-start: auto; }
 /* What to say: large, as the card's answer. */
 .el-sh__say { margin: 0; font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); }
 .el-sh__say:lang(ur), :lang(ur) .el-sh__say { line-height: var(--el-text-urdu-body-line); }
@@ -59,8 +117,11 @@
 .el-sh__said { display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-sh__said h3 { margin: 0; font-weight: var(--el-text-body-strong-weight); }
 .el-sh__steps-label { margin: 0; }
-/* The chips under an answer, as the card's own. */
+/* The chips under an answer, as the card's own (Urdu's on its caption line, so the words clear the border). */
 .el-sh__chips { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-sh__chips:lang(ur) .el-button { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); padding-block: 0; line-height: var(--el-text-urdu-caption-line); }
+/* Greyed once their look is no longer held: what brings them back, under them. */
+.el-sh__chips-note { margin: 0; color: var(--el-role-text-secondary); }
 .el-sh__working { margin: 0; }
 /* ⟦Key words⟧: tinted, never only by colour (they are bold too). */
 .el-sh__key {
@@ -88,6 +149,14 @@
 }
 /* An answer's code: its first lines, then Show all shows every line (the panel scrolls, never the block). */
 .el-sh__code--nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; max-block-size: none; }
+/* A code line longer than the block: its scrollbar always shows (never only while scrolling), so the cut edge says the
+   line goes on. A styled scrollbar is drawn always, in both webviews (WebKit on macOS, Chromium on Windows); a
+   standard scrollbar-width or scrollbar-color (the app sets both on every element) would give it back to the system,
+   which hides it until a scroll, so the block sets both back to auto. */
+.el-sh__code { scrollbar-width: auto; scrollbar-color: auto; }
+.el-sh__code::-webkit-scrollbar { height: var(--el-space-8); width: var(--el-space-8); }
+.el-sh__code::-webkit-scrollbar-thumb { background: var(--el-role-border-strong); border-radius: var(--el-radius-sm); border: var(--el-space-2) solid transparent; background-clip: padding-box; }
+.el-sh__code::-webkit-scrollbar-track, .el-sh__code::-webkit-scrollbar-corner { background: transparent; }
 .el-sh__more { margin-inline: var(--el-space-4); align-self: flex-start; }
 /* Check it before running it: grey, and amber (with its words, never the colour alone) for code that changes data. */
 .el-sh__check { margin: 0; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }

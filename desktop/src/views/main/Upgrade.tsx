@@ -148,7 +148,7 @@ export function canUpgrade(role: string | null | undefined): boolean {
   return role === null || role === undefined || role === "owner" || role === "admin";
 }
 
-/** The first plan above the current one ("Free → Pro", "Pro → Ultra"). */
+/** The first plan above the current one ("Free → Pro", "Pro → Business"). */
 export function nextPlan(e: Entitlements | null | undefined): OfferedPlan | null {
   return plansAbove(e)[0] ?? null;
 }
@@ -370,7 +370,7 @@ export function planMoveCancelled(request: UpgradeRequest | null | undefined): b
   return !!request?.change && !!request.starts_at && request.status === "declined";
 }
 
-/** The full table of features: Free | Pro | Ultra, a tick where a plan has one, limits as values. */
+/** The full table of features: Free | Pro | Business, a tick where a plan has one, limits as values. */
 function FeatureMatrix({ e }: { e: Entitlements }) {
   const freeName = e.plan?.key === "free" ? planName(e.plan) : "Free";
   const columns: { key: string; name: string; has: (f: string) => boolean; limits: Record<string, number | null | undefined> }[] = [

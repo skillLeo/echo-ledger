@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "no-sound");
@@ -25,7 +25,7 @@ try {
     for (const theme of ["light", "dark"]) {
       const name = `pill-${design}-${theme}`;
       const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-      const flags = design === "v2" ? `&uiflags=${FLAGS}` : "";
+      const flags = design === "v2" ? `&uiflags=${FLAGS},${LAUNCH_FLAGS}` : "";
       await page.goto(`${base}scripts/screens/index.html?screen=controls-nosound&theme=${theme}${flags}`);
       const warning = page.locator("[data-testid=missing-permission]").first();
       await warning.waitFor({ timeout: 60_000 });

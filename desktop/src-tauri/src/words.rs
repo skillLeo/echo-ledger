@@ -165,7 +165,7 @@ pub fn tr_with(english: &str, values: &[(&str, &str)]) -> String {
 
 /// Whether the assistant goes by its new name, "Call Assistant": the `ca_names` flag of the server's config last taken
 /// (`AppState::apply_config`; off until one says it).
-static NEW_NAMES: AtomicBool = AtomicBool::new(false);
+static NEW_NAMES: std::sync::LazyLock<AtomicBool> = std::sync::LazyLock::new(|| AtomicBool::new(crate::ui_flags::ca_flags_on_in_tests()));
 
 /// The server's config said whether `ca_names` is on (`AppState::apply_config`).
 pub fn follow_names(on: bool) {
@@ -183,6 +183,13 @@ pub fn new_names() -> bool {
 /// for everyone.
 pub fn named(line: &str) -> String {
     crate::assist::stop::named(line, new_names())
+}
+
+/// Tests: a line pinned with the old name ("Live Assist", as an ordinary run says it) as the core says it now, the new
+/// name with every Call Assistant flag on (`ECHOLEDGER_TEST_CA_FLAGS_ON=1`, ui_flags::ca_flags_on_in_tests).
+#[cfg(test)]
+pub fn old_name_now(line: &str) -> String {
+    if new_names() { line.replace("Live Assist", "Call Assistant") } else { line.to_string() }
 }
 
 /// The words spoken now (none before the window sent any: the core's English).
@@ -338,9 +345,11 @@ mod tests {
 
     #[test]
     fn a_line_with_the_assistant_s_name_follows_ca_names_and_the_config_says_it() {
-        // Off until a config says it (and never turned on in tests: they run side by side in one process).
-        assert_eq!(named("Call Assistant is starting."), "Live Assist is starting.");
-        assert_eq!(named("The Call Assistant card couldn't be hidden from screen shares, so it stays off."), "The Live Assist card couldn't be hidden from screen shares, so it stays off.");
+        // Off until a config says it (and never turned on in tests: they run side by side in one process), but with every
+        // Call Assistant flag on from the start (ECHOLEDGER_TEST_CA_FLAGS_ON=1).
+        assert_eq!(new_names(), crate::ui_flags::ca_flags_on_in_tests());
+        assert_eq!(named("Call Assistant is starting."), old_name_now("Live Assist is starting."));
+        assert_eq!(named("The Call Assistant card couldn't be hidden from screen shares, so it stays off."), old_name_now("The Live Assist card couldn't be hidden from screen shares, so it stays off."));
         assert_eq!(named("Recording · :time"), "Recording · :time", "a line without the name is left alone");
         assert_eq!(crate::assist::stop::named("Call Assistant is starting.", true), "Call Assistant is starting.", "on: as written");
         let lib = include_str!("lib.rs");

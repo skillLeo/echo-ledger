@@ -43,6 +43,13 @@ class Activity extends Page
     /** Kinds that need the person while they are unread (since v1.8 a missed recording too). */
     public const NEEDS_ACTION = ['transcript_failed', 'upload_failed', 'budget_reached', 'missed_recording'];
 
+    /**
+     * Kinds whose line ends with its point, so it wraps to a second line rather than cut it off: why a recording was
+     * missed, why a transcript failed, what happens to a failed upload or once the month's limit is reached (every red
+     * item), and how much of a person's Call Assistant budget is used.
+     */
+    public const LINE_WRAPS = ['missed_recording', 'transcript_failed', 'upload_failed', 'budget_reached', 'assist_budget'];
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBell;
 
     protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::Bell;
@@ -174,6 +181,10 @@ class Activity extends Page
         foreach ($notifications as $notification) {
             // In the reader's language (W-218); notifications made before keep their stored words.
             $item = [...ActivityFeed::payload($notification), ...ActivityFeed::localized($notification)];
+            // Words not said in the console's language (as written, or a line it has no words for) take their own
+            // direction there. The rows read in English exactly as before.
+            $locale = app()->getLocale();
+            $item['own_direction'] = $locale === 'en' ? ['title' => false, 'body' => false] : ActivityFeed::notSaidIn($notification, $locale);
             $at = $notification->created_at?->copy()->setTimezone($zone);
             $target = $this->user() instanceof User ? NoticeTargets::forNotification($notification, $this->user()) : null;
             // In the console's language (W-213: "17 نومبر 2026 · 11:42 صبح"; English reads exactly as before).
@@ -186,6 +197,7 @@ class Activity extends Page
                 'icon' => self::icon($item['kind'], $notification->data['icon'] ?? null),
                 // P-043: only an item that opens something is a button; one with nowhere to go is a plain row.
                 'opens' => $target !== null,
+                'wraps' => in_array($item['kind'], self::LINE_WRAPS, true),
                 // UX-22 3b: what its menu leaves out (Open with nothing to open, Mark as read once read, Retry but for a
                 // failed upload).
                 'not' => implode(' ', array_keys(array_filter([

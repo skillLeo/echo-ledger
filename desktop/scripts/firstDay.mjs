@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.FIRST_DAY_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "first-day");
@@ -37,7 +37,7 @@ try {
       page.setDefaultTimeout(120_000);
       await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
       const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-      await page.goto(`${base}scripts/screens/index.html?screen=library-empty&firstday=1&plan=pro&trial=5&theme=${theme}&uiflags=${FLAGS}${urdu}&platform=macos&lights=1&computer=macos`);
+      await page.goto(`${base}scripts/screens/index.html?screen=library-empty&firstday=1&plan=pro&trial=5&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}&platform=macos&lights=1&computer=macos`);
       await page.locator(".el-first-day").waitFor();
       await page.mouse.move(0, 0);
       await page.waitForTimeout(800);

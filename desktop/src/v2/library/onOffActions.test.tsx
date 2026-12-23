@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const NOW = new Date(2026, 10, 24, 15, 0);
 const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
 const ITEMS: LibraryItem[] = [
-  makeItem("bilal", { title: "Bilal Qureshi", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), transcript: done("Payment terms", "t1") }),
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), transcript: done("Payment terms", "t1") }),
   makeItem("usman", {
     title: "Usman Chaudhry", source_app: "phone_call", started_at: new Date(2026, 10, 24, 9).toISOString(), transcript: done("Steel", "t2"),
     pinned: true, important: true, keep: true,
@@ -60,7 +60,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
     const unpin = screen.getByRole("button", { name: "Unpin Usman Chaudhry" });
     expect(unpin).toHaveAttribute("title", "Unpin");
     expect(slashed(unpin)).toBe(true);
-    const pin = screen.getByRole("button", { name: "Pin Bilal Qureshi" });
+    const pin = screen.getByRole("button", { name: "Pin Bilal Usmani" });
     expect(pin).toHaveAttribute("title", "Pin");
     expect(slashed(pin)).toBe(false);
     fireEvent.click(unpin);
@@ -82,7 +82,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
     await act(flushAsync);
     expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: ["usman"], action: "unimportant", clientId: null, label: null });
 
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     menu = screen.getByRole("menu", { name: "Recording actions" });
     expect(slashed(item(menu, "Pin"))).toBe(false);
     expect(slashed(item(menu, "Mark as important"))).toBe(false);
@@ -106,7 +106,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
 
   it.each([
     ["Usman Chaudhry", "Unpin", "Delete with plan", true],
-    ["Bilal Qureshi", "Pin", "Keep forever", false],
+    ["Bilal Usmani", "Pin", "Keep forever", false],
   ])("the recording page's menu for %s: %s and %s", async (title, pin, keep, off) => {
     await show();
     fireEvent.click(row(title));
@@ -129,7 +129,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
     expect(labels(menu)).toEqual(expect.arrayContaining(["پن ہٹائیں", "اب اہم نہیں"]));
     expect(slashed(item(menu, "اب اہم نہیں"))).toBe(true);
     fireEvent.keyDown(menu, { key: "Escape" });
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     menu = screen.getByRole("menu");
     expect(labels(menu)).toContain("اہم نشان لگائیں");
     fireEvent.keyDown(menu, { key: "Escape" });
@@ -141,7 +141,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
   it("a mixed selection offers both Mark as important and Not important, in the bar's ⋮ and the right-click menu", async () => {
     await show();
     fireEvent.click(row("Usman Chaudhry"), { metaKey: true });
-    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Bilal Usmani"), { metaKey: true });
     fireEvent.click(within(screen.getByRole("toolbar", { name: "Selected recordings" })).getByRole("button", { name: "More actions" }));
     let menu = screen.getByRole("menu", { name: "More actions" });
     expect(labels(menu)).toEqual(expect.arrayContaining(["Mark as important", "Not important", "Pin", "Unpin"]));
@@ -154,7 +154,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
     expect([...last.ids].sort()).toEqual(["bilal", "usman"]);
 
     // Both still picked: a right-click on one of them is the selection's menu.
-    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 40, clientY: 60 });
     menu = screen.getByRole("menu", { name: "Actions for 2 recordings" });
     expect(labels(menu)).toEqual(expect.arrayContaining(["Mark as important", "Not important"]));
     fireEvent.click(item(menu, "Mark as important"));
@@ -164,7 +164,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
 
   it.each([
     ["Usman Chaudhry", "Delete with plan", "unkeep", "Will be deleted with your plan"],
-    ["Bilal Qureshi", "Keep forever", "keep", "Kept forever"],
+    ["Bilal Usmani", "Keep forever", "keep", "Kept forever"],
   ])("the recording page's %s: %s sends %s and says %s", async (title, words, action, toast) => {
     await show();
     fireEvent.click(row(title));

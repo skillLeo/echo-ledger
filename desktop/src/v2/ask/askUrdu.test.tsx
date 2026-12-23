@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const here = dirname(fileURLToPath(import.meta.url));
 const iso = (value: string | number) => `${FSI}${value}${PDI}`;
 const urdu = () => act(() => setLanguage("ur", { root: false }));
-const PROJECTS = [{ id: "c1", name: "Qureshi Textiles" }, { id: "c2", name: "Mehran Foods" }];
+const PROJECTS = [{ id: "c1", name: "Qureshi Textiles" }, { id: "c2", name: "Kestrel Foods" }];
 const ANSWER = {
   data: {
     answer: "Bilal agreed to 40% in advance and the balance against the bill of lading.",
@@ -34,7 +34,7 @@ const WORKSPACE = (configured: boolean) => ({ data: { client: { id: "c1", name: 
   brief: null, memory: [], notes: [], files: [] } });
 
 /** The names and the data Ask shows as they are (longest first). */
-const KEPT = ["Qureshi Textiles", "Mehran Foods", ANSWER.data.answer, ...ANSWER.data.citations.flatMap((c) => [c.title, c.quote ?? ""]).filter(Boolean)]
+const KEPT = ["Qureshi Textiles", "Kestrel Foods", ANSWER.data.answer, ...ANSWER.data.citations.flatMap((c) => [c.title, c.quote ?? ""]).filter(Boolean)]
   .sort((a, b) => b.length - a.length);
 const latinIn = (words: string) => /[A-Za-z]/.test(KEPT.reduce((rest, name) => rest.split(name).join(""), stripIsolates(words)));
 /** Every word Ask shows or says: its text, and its labels, titles and placeholders. */

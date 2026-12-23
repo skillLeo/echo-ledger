@@ -380,8 +380,9 @@ export function MicrophonePage({ settings, patch, disabled, systemAudioNote }: {
   );
 }
 
-/** The speaker colours of the dark caption pill (the pill meters use the same). */
-export const DEFAULT_ME_COLOR = "#9eb1ff";
+/** The speaker colours of the dark caption pill (the pill meters use the same): Me in its text colour, never indigo;
+ * the other side teal. */
+export const DEFAULT_ME_COLOR = "#edeef0";
 export const DEFAULT_CLIENT_COLOR = "#0bd8b6";
 /** The swatches after Automatic, the phone's six. */
 export const COLOUR_PRESETS = ["#a78bfa", "#22d3ee", "#34d399", "#fbbf24", "#fb7185", "#ffffff"] as const;

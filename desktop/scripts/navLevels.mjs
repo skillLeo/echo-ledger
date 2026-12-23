@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.NAV_LEVELS_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "nav-3-levels");
@@ -231,7 +231,7 @@ async function firstPaint(width, lang, theme, look, { kept, answerMs }) {
     seen.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-titlebar"] });
   });
   const fullscreen = look !== "window";
-  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}&platform=macos&start=${answerMs}${fullscreen ? "&fullscreen=1" : "&lights=1"}${lang === "ur" ? "&lang=ur" : ""}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=macos&start=${answerMs}${fullscreen ? "&fullscreen=1" : "&lights=1"}${lang === "ur" ? "&lang=ur" : ""}`);
   await page.locator(".el-shell").waitFor();
   const topCell = () => page.evaluate(() => {
     const el = document.querySelector(".el-rail__top");
@@ -286,7 +286,7 @@ try {
       await page.screenshot({ path: file });
       console.log(file);
     };
-    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}${lang === "ur" ? "&lang=ur" : ""}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${lang === "ur" ? "&lang=ur" : ""}`);
     // The fixture opens a recording: its Back shows the list.
     await page.getByRole("button", { name: "Library", exact: true }).last().click();
     await page.locator("button[data-row-id]").first().waitFor();
@@ -351,7 +351,7 @@ try {
       }
     };
     const extra = { window: "&lights=1", inactive: "&lights=1&inactive=1", fullscreen: "&fullscreen=1", windows: "" }[look];
-    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}&platform=${platform}${extra}${lang === "ur" ? "&lang=ur" : ""}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=${platform}${extra}${lang === "ur" ? "&lang=ur" : ""}`);
     await page.getByRole("button", { name: "Library", exact: true }).last().click();
     await page.locator("button[data-row-id]").first().waitFor();
     const rail = page.locator('nav[data-nav="main"]');

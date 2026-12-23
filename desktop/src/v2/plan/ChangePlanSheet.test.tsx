@@ -25,15 +25,15 @@ function plan(key: string, name: string, change: OfferedPlan["change"], price_pk
 function onBusiness(overrides: Partial<Entitlements> = {}): Entitlements {
   return makeEntitlements({
     plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null },
-    plans: [plan("free", "Free", "lower", 0), plan("pro", "Pro", "lower", 2999), plan("business", "Business", "current", 12499), plan("ultra", "Ultra", "higher", 24999)],
+    plans: [plan("free", "Free", "lower", 0), plan("pro", "Pro", "lower", 2999), plan("business", "Business", "current", 12499), plan("enterprise", "Enterprise", "higher", 24999)],
     ...overrides,
   });
 }
 
 function preview(key: string, overrides: Partial<PlanChangePreview> = {}): PlanChangePreview {
-  const lower = key !== "ultra";
+  const lower = key !== "enterprise";
   return {
-    plan: plan(key, key === "free" ? "Free" : key === "pro" ? "Pro" : "Ultra", lower ? "lower" : "higher"), change: lower ? "lower" : "higher",
+    plan: plan(key, key === "free" ? "Free" : key === "pro" ? "Pro" : "Enterprise", lower ? "lower" : "higher"), change: lower ? "lower" : "higher",
     current: { key: "business", name: "Business", expires_at: FEB },
     allowed: true, payment: key !== "free", needs_confirm: lower, starts_at: lower ? FEB : null, waiting: null,
     storage: { used_bytes: 32212254720, total_bytes: lower ? 21474836480 : 214748364800, over: lower, over_bytes: lower ? 10737418240 : 0 },
@@ -84,7 +84,7 @@ describe("Change plan", () => {
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
     const higher = within(dialog).getByRole("radiogroup", { name: "Higher plans" });
     const lower = within(dialog).getByRole("radiogroup", { name: "Lower plans" });
-    expect(within(higher).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["ultra"]);
+    expect(within(higher).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["enterprise"]);
     expect(within(lower).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["pro", "free"]);
     expect(dialog).toHaveTextContent("You're on Business.");
   });
@@ -130,25 +130,25 @@ describe("Change plan", () => {
   });
 
   it("a higher plan goes on to the upgrade with its promo code and note", async () => {
-    show(onBusiness(), "ultra");
-    await waitFor(() => expect(callsOf("plan_change_preview")).toEqual([{ plan: "ultra" }]));
+    show(onBusiness(), "enterprise");
+    await waitFor(() => expect(callsOf("plan_change_preview")).toEqual([{ plan: "enterprise" }]));
     expect(screen.queryByRole("list", { name: "What changes" })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    expect(upgradeSheet).toMatchObject({ plan: "ultra" });
+    expect(upgradeSheet).toMatchObject({ plan: "enterprise" });
   });
 
   it("a higher plan that keeps recordings for fewer days asks for the box too", async () => {
-    respondWith("plan_change_preview", () => preview("ultra", { needs_confirm: true,
+    respondWith("plan_change_preview", () => preview("enterprise", { needs_confirm: true,
       retention_days: { now: 365, new: 90, shorter: true, scope: "audio", recordings: 2, bytes: 100, warn_days: 3, trash_days: 7, message: "The audio of recordings older than 90 days will move to Trash." } }));
-    respondWith("plan_change_request", ({ confirmRetention }) => ({ result: "made", request: { id: "01JK", plan: "ultra", status: "pending", message: null, payment_instructions: null,
+    respondWith("plan_change_request", ({ confirmRetention }) => ({ result: "made", request: { id: "01JK", plan: "enterprise", status: "pending", message: null, payment_instructions: null,
       created_at: FEB, decided_at: null, reply: null, change: "higher", starts_at: null, confirm: confirmRetention } }));
-    show(onBusiness(), "ultra");
+    show(onBusiness(), "enterprise");
     expect(await screen.findByText("The audio of recordings older than 90 days will move to Trash.")).toBeInTheDocument();
-    const ask = screen.getByRole("button", { name: "Request Ultra" });
+    const ask = screen.getByRole("button", { name: "Request Enterprise" });
     expect(ask).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(ask);
-    await waitFor(() => expect(callsOf("plan_change_request")).toEqual([{ plan: "ultra", confirmRetention: true }]));
+    await waitFor(() => expect(callsOf("plan_change_request")).toEqual([{ plan: "enterprise", confirmRetention: true }]));
   });
 
   it("someone who may not change the plan is told who can, and has nothing to press", async () => {
@@ -157,8 +157,28 @@ describe("Change plan", () => {
     expect(await screen.findByText("Only the owner or an admin can change this workspace's plan.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Request Pro" })).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+    // The plans to read: no radios, none marked chosen, each with its price.
+    const dialog = screen.getByRole("dialog", { name: "Change plan" });
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
+    expect(dialog.querySelector(".el-plan-pick--chosen, .el-plan-pick")).toBeNull();
+    expect(within(dialog).getAllByTestId("change-plan-read").flatMap((l) => within(l).getAllByRole("listitem"))).toHaveLength(3);
+    expect(within(dialog).getByTestId("plan-row-free")).toHaveTextContent("FreeTranscripts use your own free Groq key.");
     fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
     expect(screen.queryByRole("dialog", { name: "Change plan" })).toBeNull();
+  });
+
+  it("a member (said by their role) reads the plans from the start, never a radio while the server is asked", async () => {
+    respond("account_get", { name: "Ayesha", email: "ayesha@example.test", email_verified: true, two_factor: false, google: false, created_at: null, deletes_at: null,
+      workspace: { id: "w1", name: "Acme", role: "member" } });
+    respondWith("plan_change_preview", () => new Promise(() => undefined));
+    show(onBusiness(), "pro");
+    expect(await screen.findByText("Only the owner or an admin can change this workspace's plan.")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Change plan" });
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).getByTestId("plan-row-pro")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Loading what changes")).toBeNull();
+    expect(within(dialog).getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))).not.toContain("Request Pro");
   });
 
   it("the server's refusals: the box first, then a change already waiting", async () => {
@@ -171,10 +191,24 @@ describe("Change plan", () => {
     show(onBusiness(), "pro");
     const ask = await screen.findByRole("button", { name: "Request Pro" });
     fireEvent.click(ask);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Tick the box to say you have read what happens to older recordings.");
-    const box = screen.getByRole("checkbox", { name: "I understand that older recordings will move to Trash." });
+    const box = await screen.findByRole("checkbox", { name: "I understand that older recordings will move to Trash." });
+    // The keyboard goes to the box, and what to do is under it, read with it (not a line at the foot of the list).
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    const tick = "Tick the box to say you have read what happens to older recordings.";
+    expect(box).toHaveAccessibleDescription(tick);
+    expect(box.closest("[data-testid=change-plan-confirm]")).toHaveTextContent(tick);
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(ask).toBeDisabled();
+    // The box sits in the footer, over the button it holds back: it never scrolls away from it.
+    const foot = box.closest(".el-dialog__actions") as HTMLElement;
+    expect(foot).not.toBeNull();
+    expect(foot.contains(ask)).toBe(true);
+    expect(box.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("change-plan").contains(box)).toBe(false);
     fireEvent.click(box);
+    // Ticked: the line has done its work.
+    expect(screen.queryByText(tick)).toBeNull();
+    expect(box).not.toHaveAccessibleDescription(tick);
     fireEvent.click(ask);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & usage first."));
     expect(callsOf("plan_change_request")).toEqual([{ plan: "pro", confirmRetention: false }, { plan: "pro", confirmRetention: true }]);
@@ -225,6 +259,36 @@ describe("Change plan", () => {
     expect(within(dialog).getByRole("checkbox", { name: "ٹھیک ہے، پرانی ریکارڈنگز ردی میں چلی جائیں گی۔" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /^\u2068?Free\u2069? پر جائیں$/ })).toBeInTheDocument();
     expect(dialog.textContent).not.toMatch(/Higher plans|Lower plans|What changes|Nothing is deleted/);
+  });
+});
+
+describe("Call Assistant on the sheet (ca_tiers)", () => {
+  it("a Business account looking at Pro: its own counts under Call Assistant on your plan, Pro's Screen help, Best model and Project folder under Call Assistant on Pro", async () => {
+    const base = onBusiness();
+    const e = onBusiness({
+      limits: { ...base.limits, get_ready: { limit: 100, used: 4 }, go_deeper: { limit: null, used: 2 } },
+      call_assistant: { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"], trial: null },
+      plans: base.plans.map((p) => (p.key === "pro" ? { ...p, limits: { get_ready: 30 }, call_assistant: { tiers: ["light", "standard"], features: ["screen_help"] } } : p)),
+    });
+    respond("entitlements_get", e);
+    act(() => resetEntitlementsForTests(e));
+    render(<ChangePlanSheet assistantRows />);
+    act(() => openChangePlan("pro"));
+    const section = await screen.findByTestId("change-plan-assistant");
+    const yours = within(section).getByRole("list", { name: "Call Assistant on your plan" });
+    expect(within(yours).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Get readyOn Pro: 30 a month4 of 100 used", "Go deeperNo limit"]);
+    const pros = within(section).getByRole("list", { name: "Call Assistant on Pro" });
+    expect(within(pros).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Screen helpIncluded", "Best modelNot included", "Project folderNot included"]);
+    // Nothing of Pro's is said under the plan in use's heading.
+    expect(yours).not.toHaveTextContent(/Best model|Screen help|Project folder/);
+    cleanup();
+    // In Urdu: the plan's name kept as it is, in its own isolate.
+    await setLanguage("ur", { root: false });
+    render(<ChangePlanSheet assistantRows />);
+    act(() => openChangePlan("pro"));
+    const urdu = await screen.findByTestId("change-plan-assistant");
+    expect(within(urdu).getByRole("list", { name: "آپ کے پلان میں کال اسسٹنٹ" })).toBeInTheDocument();
+    expect(within(urdu).getByRole("list", { name: /^\u2068?Pro\u2069? پلان میں کال اسسٹنٹ$/ })).toBeInTheDocument();
   });
 });
 

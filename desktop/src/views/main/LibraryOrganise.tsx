@@ -15,6 +15,7 @@ import { FiledByLine } from "./FilingRules";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
 import { useChipKey } from "../../lib/chipSelect";
+import { fieldDir } from "../../i18n";
 
 
 const NEW_CLIENT = "__new__";
@@ -102,7 +103,7 @@ export function TitleEditor({ initial, className = "", placeholder = "Empty: an 
     else onCancel();
   };
   return (
-    <input className={`input ${className}`.trim()} aria-label="Title" autoFocus maxLength={MAX_TITLE_CHARS} value={text} dir="auto"
+    <input className={`input ${className}`.trim()} aria-label="Title" autoFocus maxLength={MAX_TITLE_CHARS} value={text} dir={fieldDir(text, placeholder)}
       placeholder={placeholder} title={hint}
       onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => setText(e.target.value)}

@@ -26,6 +26,8 @@ pub enum SuggestionKind {
     Upgrade,
     /// A screen help answer: its words come in `screen_answer`, never on the card's suggestion.
     ScreenHelp,
+    /// Go deeper's answer (1.10.0): it replaces the one on the card from its first words.
+    Deeper,
     #[serde(other)]
     Other,
 }
@@ -124,6 +126,18 @@ pub struct Settings {
     /// sent with the answer controls only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer_language: Option<String>,
+    /// What the app shows itself (1.10.1): [`APP_FEATURES`], in every settings send. A relay before it ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_features: Option<Vec<String>>,
+}
+
+/// `settings.app_features` (1.10.1): this app shows `upgrade_hint` as its own line, so a Go deeper the plan doesn't give
+/// starts nothing (no Light answer in its place).
+pub const APP_FEATURES: [&str; 1] = ["upgrade_hint"];
+
+/// [`APP_FEATURES`] as the settings carry them.
+pub fn app_features() -> Option<Vec<String>> {
+    Some(APP_FEATURES.iter().map(|f| (*f).to_string()).collect())
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -259,7 +273,8 @@ pub enum ClientMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
     },
-    /// Go deeper (1.9.0-t): sent only to a relay whose `ready.rewrites` lists it.
+    /// Go deeper (1.9.0-t): sent to a relay whose `ready.rewrites` lists it, and from card v2 on a plan without it (Free,
+    /// which a 1.10.1 relay leaves out of its rewrites): the relay answers `upgrade_hint` and starts nothing.
     Deeper {
         #[serde(skip_serializing_if = "Option::is_none")]
         suggestion_id: Option<String>,
@@ -300,6 +315,13 @@ pub enum ClientMessage {
     /// Screen help: one frame of the window the person picked (or none: code asked for without a window) and the
     /// question. Sent only to a relay whose `ready.features` has `screen_help` ([`Ready::takes_screen_help`]).
     ScreenHelp(Box<ScreenHelp>),
+    /// Show on my phone (1.10.4, V23-33): the person's phone may follow this session (`on`), and with
+    /// `allow_companion_actions` press Help me now and the card's chips; `on: false` closes the phone's view at once.
+    /// Sent only to a relay whose `ready.features` lists `companion`; the relay answers `companion`.
+    CompanionOffer {
+        on: bool,
+        allow_companion_actions: bool,
+    },
 }
 
 /// `screen_help` (services/assist-relay/PROTOCOL.md `screen_help`): one picture of the window the person picked (none
@@ -381,6 +403,7 @@ impl ClientMessage {
             Self::MeSpeaking { .. } => "me_speaking",
             Self::TokenRefresh { .. } => "token_refresh",
             Self::ScreenHelp(_) => "screen_help",
+            Self::CompanionOffer { .. } => "companion_offer",
         }
     }
 
@@ -437,6 +460,19 @@ pub struct Ready {
     /// What this relay takes beyond protocol 1 (`me_speaking`, `go_deeper`…); none from an older relay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub features: Option<Vec<String>>,
+}
+
+impl Ready {
+    /// The relay lists `feature` in its `features`.
+    pub fn lists(&self, feature: &str) -> bool {
+        self.features.as_ref().is_some_and(|f| f.iter().any(|x| x == feature))
+    }
+
+    /// The plan has no Go deeper (Free, CA-A10): a relay that says the plan's limits (`plan_limits`, 1.10.1) leaves
+    /// `deeper` out of its rewrites outside a practice. An older relay, or one without rewrites, says nothing of it.
+    pub fn plan_without_deeper(&self) -> bool {
+        self.lists("plan_limits") && !self.practice && self.rewrites.as_ref().is_some_and(|r| !r.iter().any(|x| x == "deeper"))
+    }
 }
 
 /// `ready.thinking` and the `thinking` message (1.9.0-s): the level in use (`less` | `medium` | `more`), the model
@@ -521,9 +557,11 @@ pub struct SuggestionEnd {
     pub usage: serde_json::Value,
 }
 
+/// No reply needed: the suggestion it names ends without words; one that names none (the card's sequences) only says so.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Skip {
-    pub suggestion_id: String,
+    #[serde(default)]
+    pub suggestion_id: Option<String>,
     #[serde(default)]
     pub turn_id: Option<String>,
 }
@@ -556,6 +594,15 @@ pub struct ModeChanged {
     pub requested: Option<String>,
 }
 
+/// `new_question` (1.10.0, while the app says `me_speaking`): the answer `suggestion_id` to the question `turn_id` starts
+/// next, with `replaces: null`, and waits beside the answer on the card, which finishes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewQuestion {
+    pub suggestion_id: String,
+    #[serde(default)]
+    pub turn_id: Option<String>,
+}
+
 /// Relay → app. A type this app does not know yet is `Unknown` and is ignored.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -564,6 +611,8 @@ pub enum ServerMessage {
     SuggestionStart(SuggestionStart),
     Token(Token),
     SuggestionEnd(SuggestionEnd),
+    /// A new question while I speak: its answer waits beside the card's.
+    NewQuestion(NewQuestion),
     Skip(Skip),
     Error(RelayError),
     ModeChanged(ModeChanged),
@@ -582,8 +631,37 @@ pub enum ServerMessage {
     PracticeFeedback(PracticeFeedback),
     /// Practice: Me's answer, said in Urdu, as simple first-person English.
     PracticeEnglish(PracticeEnglish),
+    /// The plan stopped a Go deeper (1.10.1): a code the card says as one line.
+    UpgradeHint(UpgradeHint),
+    /// Show on my phone (1.10.4): whether the session is offered to the phone and whether the phone follows it now.
+    Companion(Companion),
     #[serde(other)]
     Unknown,
+}
+
+/// `upgrade_hint` (1.10.1, V23-21): `code` `tier_locked` (the plan has no Go deeper, or not the `tier` asked for) or
+/// `deeper_used_up` (this month's Go deeper is used up; `tier` would have answered). With `feature` (`screen_help`,
+/// `project_folder`) the plan doesn't have that feature, and an `error tier_locked` follows. A code only: the app holds
+/// the words. In an app that declares `upgrade_hint` ([`APP_FEATURES`]) nothing started for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpgradeHint {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature: Option<String>,
+}
+
+/// `companion` (1.10.4, to the desktop): the session is offered to the person's phone (`companion_offer`) and the phone
+/// follows it now. Sent after each offer, when the phone joins or leaves, and after `ready` on a reconnect while
+/// offered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Companion {
+    #[serde(default)]
+    pub offered: bool,
+    #[serde(default)]
+    pub connected: bool,
 }
 
 /// `practice_question`: the question the person answers now (1-based `index` of `total`); `turn_id` is its Them turn.
@@ -804,6 +882,12 @@ mod tests {
         assert_eq!(sent(&ClientMessage::Shorter { suggestion_id: None }, 11), json!({"type": "shorter", "seq": 11}));
         assert_eq!(sent(&ClientMessage::Cancel { suggestion_id: None }, 12), json!({"type": "cancel", "seq": 12}));
         assert_eq!(sent(&ClientMessage::TokenRefresh { token: "t2".into() }, 13), json!({"type": "token_refresh", "seq": 13, "token": "t2"}));
+        // Show on my phone (1.10.4): both fields always said, so the relay's defaults never decide.
+        assert_eq!(
+            sent(&ClientMessage::CompanionOffer { on: true, allow_companion_actions: false }, 14),
+            json!({"type": "companion_offer", "seq": 14, "on": true, "allow_companion_actions": false})
+        );
+        assert_eq!(ClientMessage::CompanionOffer { on: false, allow_companion_actions: true }.kind(), "companion_offer");
         let update = ClientMessage::ContextUpdate(Box::new(ContextUpdate {
             brief: Some(Brief { meeting_type: "interview".into(), title: "Backend role".into(), ..Brief::default() }),
             settings: Some(Settings { mode: Some("balanced".into()), ..Settings::default() }),
@@ -828,14 +912,40 @@ mod tests {
         assert!(matches!(parse(r#"{"type":"token","seq":3,"suggestion_id":"1f3a-7","text":"Yes, I "}"#).unwrap().1, ServerMessage::Token(ref t) if t.text == "Yes, I "));
         let (_, end) = parse(r#"{"type":"suggestion_end","seq":4,"suggestion_id":"1f3a-7","status":"done","model":"m","latency":{"total_ms":702.5},"usage":{"output_tokens":31}}"#).unwrap();
         assert!(matches!(end, ServerMessage::SuggestionEnd(ref e) if e.status == EndStatus::Done && e.latency["total_ms"] == 702.5));
-        assert!(matches!(parse(r#"{"type":"skip","seq":5,"suggestion_id":"x","turn_id":"o-1","latency":{},"usage":{}}"#).unwrap().1, ServerMessage::Skip(_)));
+        assert!(matches!(parse(r#"{"type":"skip","seq":5,"suggestion_id":"x","turn_id":"o-1","latency":{},"usage":{}}"#).unwrap().1, ServerMessage::Skip(ref s) if s.suggestion_id.as_deref() == Some("x")));
+        assert!(matches!(parse(r#"{"type":"skip","seq":6,"suggestion_id":null,"turn_id":"o-2"}"#).unwrap().1, ServerMessage::Skip(ref s) if s.suggestion_id.is_none()), "a skip that names no suggestion");
         let (_, error) = parse(r#"{"type":"error","seq":6,"code":"token_expired","message":"…","retry":false,"suggestion_id":null,"in_reply_to":null,"fatal":true}"#).unwrap();
         assert!(matches!(error, ServerMessage::Error(ref e) if e.code == "token_expired" && e.fatal));
         assert!(matches!(parse(r#"{"type":"mode_changed","seq":7,"from":"deep","to":"balanced","reason":"budget"}"#).unwrap().1, ServerMessage::ModeChanged(ref m) if m.to == "balanced"));
         assert!(matches!(parse(r#"{"type":"token_refreshed","seq":8,"expires_at":"x"}"#).unwrap().1, ServerMessage::TokenRefreshed { .. }));
         assert_eq!(parse(r#"{"type":"something_new","seq":9,"x":1}"#).unwrap().1, ServerMessage::Unknown);
+        assert_eq!(parse(r#"{"type":"companion","seq":21,"offered":true,"connected":true}"#).unwrap().1, ServerMessage::Companion(Companion { offered: true, connected: true }));
+        assert_eq!(parse(r#"{"type":"companion","seq":22}"#).unwrap().1, ServerMessage::Companion(Companion::default()), "what is missing is off");
         assert!(parse("not json").is_none());
         assert!(parse(r#"{"no":"type"}"#).is_none());
+    }
+
+    #[test]
+    fn the_app_says_it_shows_the_upgrade_line_and_free_s_go_deeper_goes_as_the_deeper_rewrite() {
+        let settings = Settings { mode: Some("fast".into()), app_features: app_features(), ..Settings::default() };
+        let update = serde_json::to_value(ContextUpdate { settings: Some(settings), ..ContextUpdate::default() }).unwrap();
+        assert_eq!(update["settings"], json!({"mode": "fast", "app_features": ["upgrade_hint"]}));
+        assert!(serde_json::to_value(Settings::default()).unwrap().get("app_features").is_none(), "only when set");
+        assert_eq!(sent(&ClientMessage::Deeper { suggestion_id: None }, 12), json!({"type": "deeper", "seq": 12}));
+        assert!(!include_str!("protocol.rs").contains(&["Go", "Deeper {"].concat()), "one Go deeper message, the rewrite");
+        // Free on a 1.10.1 relay: its limits said, no `deeper` among the rewrites, outside a practice.
+        let ready = |value: serde_json::Value| serde_json::from_value::<Ready>(value).unwrap();
+        assert!(ready(json!({"rewrites": ["shorter", "detailed"], "features": ["go_deeper", "plan_limits"]})).plan_without_deeper());
+        assert!(!ready(json!({"rewrites": ["shorter", "deeper"], "features": ["go_deeper", "plan_limits"]})).plan_without_deeper(), "Pro, Business");
+        assert!(!ready(json!({"rewrites": ["shorter"], "features": ["go_deeper"]})).plan_without_deeper(), "a relay before 1.10.1");
+        assert!(!ready(json!({"features": ["go_deeper", "plan_limits"]})).plan_without_deeper(), "no rewrites said");
+        assert!(!ready(json!({"rewrites": ["shorter"], "features": ["go_deeper", "plan_limits"], "practice": true})).plan_without_deeper(), "a practice");
+        // The hint: its code and tier, a feature when the plan lacks one; an unknown field changes nothing.
+        let (seq, hint) = parse(r#"{"type":"upgrade_hint","seq":33,"code":"deeper_used_up","tier":"standard","new":1}"#).unwrap();
+        assert_eq!(seq, Some(33));
+        assert_eq!(hint, ServerMessage::UpgradeHint(UpgradeHint { code: "deeper_used_up".into(), tier: Some("standard".into()), feature: None }));
+        let (_, feature) = parse(r#"{"type":"upgrade_hint","seq":34,"code":"tier_locked","tier":"standard","feature":"project_folder"}"#).unwrap();
+        assert!(matches!(feature, ServerMessage::UpgradeHint(ref h) if h.code == "tier_locked" && h.feature.as_deref() == Some("project_folder")));
     }
 
     #[test]
@@ -873,6 +983,7 @@ mod tests {
             ("formal", SuggestionKind::Formal),
             ("translate", SuggestionKind::Translate),
             ("upgrade", SuggestionKind::Upgrade),
+            ("deeper", SuggestionKind::Deeper),
             ("rewrite", SuggestionKind::Other),
         ] {
             let (_, m) = parse(&format!(r#"{{"type":"suggestion_start","suggestion_id":"s","kind":"{kind}"}}"#)).unwrap();

@@ -30,6 +30,8 @@
 .el-plan-pick:has(.el-check:focus-visible) { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
 
 .el-change-plan__changes { display: flex; flex-direction: column; gap: var(--el-space-8); }
+/* A second heading in a section (Call Assistant on Pro after the plan in use's rows) keeps the space of a new part. */
+.el-change-plan__rows + .el-change-plan__head { margin-block-start: var(--el-space-8); }
 .el-change-plan__rows {
   margin: 0; padding: 0; list-style: none;
   border: var(--el-border-hairline) solid var(--el-role-border-default);
@@ -58,6 +60,10 @@
   background: var(--el-role-warning-soft);
 }
 .el-change-plan__confirm > .el-check-row { display: flex; }
+/* In the footer: a row of its own over what is paid and the buttons, so it never scrolls away from them. */
+.el-change-plan__confirm--foot { flex-basis: 100%; }
+/* What the server asked for, under the box and in line with its words (past the box's own width and gap). */
+.el-change-plan__tick { margin: var(--el-space-4) 0 0; padding-inline-start: calc(var(--el-space-16) + var(--el-space-8)); }
 .el-change-plan__loading { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-change-plan__problem { display: flex; align-items: center; gap: var(--el-space-8); margin: 0; }
 

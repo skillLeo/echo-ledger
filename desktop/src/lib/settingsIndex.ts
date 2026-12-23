@@ -29,7 +29,7 @@ export interface SearchAnswer {
 
 /** Short ambiguous words whose answer is fixed (in this order, ahead of every scored result). */
 export const PINS: Readonly<Record<string, readonly string[]>> = {
-  pro: ["plan.upgrade"], ultra: ["plan.upgrade"], premium: ["plan.upgrade"], price: ["plan.upgrade"], upgrade: ["plan.upgrade"],
+  pro: ["plan.upgrade"], business: ["plan.upgrade"], ultra: ["plan.upgrade"], premium: ["plan.upgrade"], price: ["plan.upgrade"], upgrade: ["plan.upgrade"],
   package: ["plan"], plan: ["plan"],
   payment: ["plan.payment_details"],
   "2fa": ["security.two_step"], otp: ["security.two_step"],

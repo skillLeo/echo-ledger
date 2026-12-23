@@ -1,11 +1,12 @@
 # The Mac app (.dmg) cannot be built on Windows: this builds it on GitHub's macOS runners for Apple Silicon and
 # Intel, on every v* tag, on demand, and whenever the desktop app changes. Each chip runs on its own real runner
 # (macos-15 is Apple Silicon, macos-15-intel is Intel): all Rust and front-end tests, the build, then the built app's
-# smoke test (--smoke-test, src-tauri/src/smoke.rs), which also runs from the .dmg on macOS 26. It is signed with the
-# Developer ID certificate and notarized when the Apple secrets exist; until then, on main, v1.1 and v* tags, with the
+# smoke test (--smoke-test, src-tauri/src/smoke.rs), which also runs from the .dmg on macOS 26. Only main, v1.1 and
+# v* tags are signed: with the Developer ID certificate and notarized when the Apple secrets exist; until then with the
 # self-signed "EchoLedger Development Signing" identity when its secret exists, so macOS keeps the microphone, system
-# audio, Screen Recording and the keychain items across updates; and ad hoc otherwise. Without the Developer ID the
-# first open goes through System Settings → Privacy & Security → Open Anyway (docs/USER_GUIDE.md). The updater's
+# audio, Screen Recording and the keychain items across updates. Any other branch, or a build without either secret,
+# is ad hoc. Without the Developer ID the first open goes through System Settings → Privacy & Security → Open Anyway
+# (docs/USER_GUIDE.md). The updater's
 # .app.tar.gz is packed here, and the release shell signs it with the updater key, which stays out of GitHub
 # (desktop/RELEASE.md, docs/SIGNING.md). The .dmg and .app.tar.gz files are the run's artifacts, and on a v* tag the
 # .dmg files are attached to that tag's GitHub Release.
@@ -44,9 +45,10 @@ jobs:
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
       # The self-signed identity (a base64 PKCS#12 and its password, docs/SIGNING.md), used only without the Apple ones.
       HAS_SELF_SIGNING: ${{ secrets.MACOS_SELF_SIGNED_P12 != '' && secrets.MACOS_SELF_SIGNED_P12_PASSWORD != '' }}
-      # It signs only what can be released: main, v1.1 and v* tags. Any other branch builds ad hoc, so a build of a branch
-      # never carries the identity every installed app's permissions are kept for. (The .p12 exists only in these
-      # secrets, so they cannot move into an environment.)
+      # It signs only what can be released: main, v1.1 and v* tags, with the Developer ID, the self-signed identity or
+      # the updater key alike. Any other branch builds ad hoc, so a build of a branch never carries an identity every
+      # installed app's permissions are kept for, and no branch's code is handed a signing secret. (The .p12 exists
+      # only in these secrets, so they cannot move into an environment.)
       SIGNING_REF: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}
       HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     strategy:
@@ -65,20 +67,20 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
           components: clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: desktop/src-tauri -> target
           key: ${{ matrix.target }}
@@ -96,22 +98,36 @@ jobs:
           npx vitest run --maxWorkers=2 --testTimeout=30000
           npx tsc --noEmit
 
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on), then with exactly the launch's, the mix that ships (npm run test:launch-flags;
+      # src/v2/caFlagsSwitch.ts): a screen that breaks only with the others on, or only in that mix, fails here.
+      - name: Front end tests with every Call Assistant flag on
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      - name: Front end tests with the launch's Call Assistant flags
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
       # The macOS-only code (Core Audio tap, Touch ID, bundle-id detection, the ScreenCaptureKit screen moments) is
       # compiled and checked only here. Native on both chips, so the tests run on the chip they are for.
+      # Every command runs and the step fails if any failed: a failing test is never hidden by a clean clippy.
       - name: Rust tests and clippy (macOS code)
         working-directory: desktop/src-tauri
         run: |
-          cargo test --no-fail-fast --target ${{ matrix.target }}
-          cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
+          failed=0
+          cargo test --no-fail-fast --target ${{ matrix.target }} || failed=1
+          # The core's tests again with every Call Assistant flag on (src/ui_flags.rs ca_flags_on_in_tests): the same build.
+          ECHOLEDGER_TEST_CA_FLAGS_ON=1 cargo test --lib --no-fail-fast --target ${{ matrix.target }} || failed=1
+          cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings || failed=1
+          exit $failed
 
       # The updater's package and .sig (docs/SIGNING.md): only with the updater key, never stored in the repo.
       - name: Turn on the signed updater package
-        if: env.HAS_UPDATER_KEY == 'true'
+        if: env.HAS_UPDATER_KEY == 'true' && env.SIGNING_REF == 'true'
         run: echo "UPDATER_CONFIG=--config src-tauri/tauri.release.conf.json" >> "$GITHUB_ENV"
 
       # The identity is read from the certificate unless the secret names it (an empty variable would be used as is).
       - name: Name the signing identity
-        if: env.HAS_APPLE_SIGNING == 'true'
+        if: env.HAS_APPLE_SIGNING == 'true' && env.SIGNING_REF == 'true'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -162,11 +178,12 @@ jobs:
           echo "SELF_SIGNED=true" >> "$GITHUB_ENV"
 
       - name: Build (self-signed on main, v1.1 and v* tags; ad hoc elsewhere or without that secret)
-        if: env.HAS_APPLE_SIGNING != 'true'
-        uses: tauri-apps/tauri-action@v0
+        if: env.HAS_APPLE_SIGNING != 'true' || env.SIGNING_REF != 'true'
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The updater key only where it signs (above); elsewhere the bundler makes no updater package to sign.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ env.SIGNING_REF == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNING_REF == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           # The server the sign-in uses (v1.6), built into the page by vite.config.ts; a repository variable, never in
           # the sources. Unset: the app asks for the server address.
           ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
@@ -175,10 +192,10 @@ jobs:
           args: --target ${{ matrix.target }} --bundles app,dmg ${{ env.UPDATER_CONFIG }}
 
       # The Tauri bundler imports the certificate into a temporary keychain, signs with the hardened runtime and
-      # Entitlements.plist, sends the app to Apple's notary service and staples the ticket.
+      # Entitlements.plist, sends the app to Apple's notary service and staples the ticket. Main, v1.1 and v* tags only.
       - name: Build, sign and notarize
-        if: env.HAS_APPLE_SIGNING == 'true'
-        uses: tauri-apps/tauri-action@v0
+        if: env.HAS_APPLE_SIGNING == 'true' && env.SIGNING_REF == 'true'
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -204,7 +221,7 @@ jobs:
           codesign -dv macos/EchoLedger.app 2>&1 | grep -E '^(Identifier|CodeDirectory|Signature|TeamIdentifier)' || true
           codesign -d --entitlements - --xml macos/EchoLedger.app || true
           echo
-          if [ "$HAS_APPLE_SIGNING" = "true" ]; then
+          if [ "$SIGNING_REF" = "true" ] && [ "$HAS_APPLE_SIGNING" = "true" ]; then
             sh "$GITHUB_WORKSPACE/desktop/scripts/check-mac-signature.sh" macos/EchoLedger.app
             spctl --assess --type execute --verbose=4 macos/EchoLedger.app
             xcrun stapler validate macos/EchoLedger.app
@@ -213,8 +230,8 @@ jobs:
             # What the permissions are kept for: this app from the pinned certificate, whichever build.
             sh "$GITHUB_WORKSPACE/desktop/scripts/check-mac-signature.sh" macos/EchoLedger.app --pinned
             echo "Signed with the self-signed identity and the hardened runtime; its designated requirement pins the certificate, so macOS keeps the permissions across updates. Not notarized." >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$HAS_SELF_SIGNING" = "true" ]; then
-            echo "Ad hoc build: the self-signed identity signs only main, v1.1 and v* tags (docs/SIGNING.md)." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$HAS_APPLE_SIGNING" = "true" ] || [ "$HAS_SELF_SIGNING" = "true" ]; then
+            echo "Ad hoc build: the signing identities sign only main, v1.1 and v* tags (docs/SIGNING.md)." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Ad hoc build: no Apple signing secrets and no self-signed identity in this repository (docs/SIGNING.md)." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -223,7 +240,7 @@ jobs:
       # it (EchoLedger.app at the archive's top, no macOS metadata), and the release shell signs it with the key
       # (desktop/RELEASE.md, scripts/release-mac.sh).
       - name: Pack the updater package for the release shell
-        if: env.HAS_UPDATER_KEY != 'true'
+        if: env.HAS_UPDATER_KEY != 'true' || env.SIGNING_REF != 'true'
         working-directory: desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos
         run: COPYFILE_DISABLE=1 tar --no-mac-metadata -czf EchoLedger.app.tar.gz EchoLedger.app
 
@@ -238,7 +255,7 @@ jobs:
       - name: Smoke test of the built app
         run: sh scripts/smoke-mac.sh src-tauri/target/${{ matrix.target }}/release/bundle/macos/EchoLedger.app
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact }}
           path: |
@@ -264,11 +281,11 @@ jobs:
             label: macOS 26 Intel
             artifact: EchoLedger-mac-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: desktop/scripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ matrix.artifact }}
           path: downloaded
@@ -294,7 +311,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: EchoLedger-mac-*
           path: downloaded

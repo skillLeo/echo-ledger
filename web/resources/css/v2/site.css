@@ -711,6 +711,63 @@ a {
     color: var(--el-role-text-secondary);
 }
 
+/* A phone reads the plan comparison a feature at a time: the feature's name runs across the table, and each plan's
+   value sits under that plan's name, so nothing is cut and nothing scrolls sideways (a column a plan on offer:
+   --pr-plans, which the page sets from its cards). */
+@media (max-width: 720px) {
+    .pr-compare-plans {
+        min-width: 0;
+    }
+
+    .pr-compare-plans tr {
+        display: grid;
+        grid-template-columns: repeat(var(--pr-plans, 3), minmax(0, 1fr));
+    }
+
+    .pr-compare-plans thead tr > :first-child {
+        display: none;
+    }
+
+    /* Each value names its plan (below), so the row of names is for screen readers only here, as .sr-only. */
+    .pr-compare-plans thead tr {
+        position: absolute;
+        width: var(--el-border-hairline);
+        height: var(--el-border-hairline);
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .pr-compare-plans th,
+    .pr-compare-plans td {
+        padding-inline: var(--el-space-12);
+    }
+
+    .pr-compare-plans tbody th {
+        grid-column: 1 / -1;
+        padding-block-end: var(--el-space-8);
+        border-bottom: 0;
+        color: var(--el-role-text-primary);
+    }
+
+    .pr-compare-plans tbody td {
+        padding-block-start: var(--el-space-4);
+    }
+
+    /* The plans' names are off the screen a few rows down: each value carries its plan's name, small, above it. A
+       screen reader has the column's header already, so the second line keeps it silent where the browser can. */
+    .pr-compare-plans tbody td::before {
+        content: attr(data-plan-name);
+        content: attr(data-plan-name) / "";
+        display: block;
+        margin-block-end: var(--el-space-2);
+        color: var(--el-role-text-secondary);
+        font-size: var(--el-text-caption-size);
+        font-weight: var(--el-text-caption-weight);
+        line-height: var(--el-text-caption-line);
+    }
+}
+
 .pr-faq {
     border-top: var(--el-border-hairline) solid var(--el-role-border-default);
 }
@@ -733,15 +790,20 @@ a {
     display: none;
 }
 
-/* Open or closed at the line's end, as the classic pricing page shows it: + and −, in the secondary text colour. */
+/* Open or closed at the line's end, as the classic pricing page shows it: + and −, in the secondary text colour. Their
+   alternative text is empty, so a screen reader reads the question alone (the summary says open or closed itself). The
+   plain sign comes first, for browsers without alternative text (Safari before 17.4, Firefox before 128): they drop the
+   second line and keep the first. */
 .pr-faq-item summary::after {
     content: '+';
+    content: '+' / '';
     color: var(--el-role-text-secondary);
     font-weight: var(--el-text-body-weight);
 }
 
 .pr-faq-item[open] summary::after {
     content: '\2212';
+    content: '\2212' / '';
 }
 
 .pr-faq-item p {

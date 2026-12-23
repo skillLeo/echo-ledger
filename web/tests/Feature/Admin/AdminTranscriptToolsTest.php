@@ -125,6 +125,19 @@ describe('share links', function () {
         expect($link->fresh()->revoked_at)->not->toBeNull();
     });
 
+    it('lists several links of a recording with the recording loaded once, not again for each link', function () {
+        // A list of two or more models refuses lazy loading outside production: each link's "is it open" reads the
+        // recording, so the table loads it with the links.
+        toolsPage($this)->callAction('share', data: ['expires_in' => 3_600]);
+        toolsPage($this)->callAction('share', data: ['expires_in' => 7_200]);
+        [$first, $second] = ShareLink::query()->orderBy('id')->get()->all();
+
+        $this->panelComponent(ShareLinksRelationManager::class, ['ownerRecord' => $this->session, 'pageClass' => ViewCaptureSession::class])
+            ->assertCanSeeTableRecords([$first, $second])
+            ->assertTableColumnStateSet('state', 'Active', $first)
+            ->assertTableColumnStateSet('state', 'Active', $second);
+    });
+
     it('shows each opening of a link in its access log', function () {
         toolsPage($this)->callAction('share', data: ['expires_in' => 3_600]);
         $link = ShareLink::query()->sole();

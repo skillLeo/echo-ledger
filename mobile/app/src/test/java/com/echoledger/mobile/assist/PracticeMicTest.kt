@@ -4,6 +4,7 @@ import com.echoledger.mobile.data.Grant
 import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
@@ -20,12 +21,28 @@ import org.junit.Test
  * goes as `practice` usage.
  */
 class PracticeMicTest {
-    private class FakeStream : PracticeMic.Stream {
+    private class FakeStream(val protocol: String? = null) : PracticeMic.Stream {
         @Volatile var started = false
 
         @Volatile var stopped = false
         val sent = CopyOnWriteArrayList<Int>()
         lateinit var events: (SttEvent) -> Unit
+        lateinit var ends: (SttCapacity.End) -> Unit
+
+        /** What it holds when handed over, and what an earlier one handed it. */
+        var held = ByteArray(0)
+        val carried = CopyOnWriteArrayList<ByteArray>()
+
+        @Volatile var handedOver = false
+
+        override fun handOver(): ByteArray {
+            handedOver = true
+            return held
+        }
+
+        override fun carry(audio: ByteArray) {
+            carried += audio
+        }
 
         override fun start() {
             started = true
@@ -60,8 +77,13 @@ class PracticeMicTest {
 
     private class Parts : PracticeMic.Parts {
         val tokens = CopyOnWriteArrayList<String?>()
+        val fallbacks = CopyOnWriteArrayList<Boolean>()
+        val waits = CopyOnWriteArrayList<Long>()
         var gate: CompletableDeferred<Unit>? = null
         var refuse: Throwable? = null
+
+        /** Refused once each, before the token (the server's queue). */
+        val queued = CopyOnWriteArrayList<Throwable>()
         val streams = CopyOnWriteArrayList<FakeStream>()
         val mics = CopyOnWriteArrayList<FakeMic>()
         var reads: (ShortArray) -> Int = {
@@ -72,20 +94,38 @@ class PracticeMicTest {
         var noMic = false
         val reports = CopyOnWriteArrayList<UsageReport>()
 
-        override suspend fun token(language: String?): SttTokenResponse {
+        override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse {
             tokens += language
+            fallbacks += fallback
             gate?.await()
             refuse?.let { throw it }
+            if (queued.isNotEmpty()) throw queued.removeAt(0)
+            val soniox = fallback
             return SttTokenResponse(
-                provider = "assemblyai",
+                provider = if (soniox) "soniox" else "assemblyai",
                 mode = "cloud",
-                grants = listOf(Grant("me", "websocket", protocol = "assemblyai_v3", wsUrl = "wss://stt.example/x"))
+                grants = listOf(
+                    Grant("me", "websocket", protocol = if (soniox) "soniox_rt" else "assemblyai_v3", wsUrl = "wss://stt.example/x")
+                )
             )
         }
 
-        override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit): PracticeMic.Stream = FakeStream().also {
-            it.events = onEvent
-            streams += it
+        override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): PracticeMic.Stream =
+            FakeStream(grant.protocol).also {
+                it.events = onEvent
+                it.ends = onEnd
+                streams += it
+            }
+
+        var now = 0L
+
+        override fun plan() = SttCapacity.Plan(clock = { now })
+
+        // A busy stream's new start runs here, at once, its wait noted.
+        override fun later(ms: Long, work: () -> Unit) {
+            waits += ms
+            now += ms
+            work()
         }
 
         override fun microphone(): PracticeMic.Microphone? {
@@ -236,5 +276,61 @@ class PracticeMicTest {
         assertEquals(PracticeMic.Trouble.Ended, PracticeMic.troubleOf("session_ended"))
         assertEquals(PracticeMic.Trouble.Budget, PracticeMic.troubleOf("budget_exceeded"))
         assertEquals("practice", PracticeMic.USE_CASE)
+    }
+
+    // ---- CA-A9: a busy provider ---------------------------------------------------------------------------------------
+
+    /**
+     * A practice's stream AssemblyAI refuses as busy is never a trouble: it opens again on a new token after 2 and 4 s,
+     * the audio the refused one held going first; after a refusal and its two retries the token asks for Soniox, and
+     * each stream's time is reported as its own engine's.
+     */
+    @Test
+    fun `a busy stream opens again on new tokens with its audio, then on Soniox, never a trouble`() = runTest {
+        assertTrue(mic.start())
+        repeat(3) { i ->
+            val refused = parts.streams[i]
+            refused.held = ByteArray(10 + i)
+            refused.ends(SttCapacity.End.Busy)
+            val next = parts.streams[i + 1]
+            assertTrue("the refused one was handed over and closed", refused.handedOver && refused.stopped)
+            assertEquals(listOf(10 + i), next.carried.map { it.size })
+            assertTrue(next.started)
+        }
+        assertEquals(listOf(false, false, false, true), parts.fallbacks.toList())
+        assertEquals(listOf(2_000L, 4_000L, 8_000L), parts.waits.toList())
+        assertEquals("soniox_rt", parts.streams.last().protocol)
+        assertEquals(emptyList<PracticeMic.Trouble>(), troubles.toList())
+
+        // Its words are heard; a started stream clears the refusals.
+        parts.streams.last().events(SttEvent.Started)
+        parts.streams.last().events(SttEvent.Final("Salaam", 0, 400))
+        assertEquals(listOf("Salaam"), words.map { (it as PracticeMic.Words.Final).text })
+        mic.stop()
+        assertEquals(listOf("assemblyai", "assemblyai", "assemblyai", "soniox"), parts.reports.map { it.provider })
+    }
+
+    @Test
+    fun `an older stream's busy end, or one after the stop, opens nothing`() = runTest {
+        assertTrue(mic.start())
+        val first = parts.streams.single()
+        mic.stop()
+        first.ends(SttCapacity.End.Busy)
+        assertEquals(1, parts.streams.size)
+        assertEquals(1, parts.tokens.size)
+    }
+
+    @Test
+    fun `the server's queue is waited out as it says, never a trouble`() = runTest {
+        parts.queued += ApiException(
+            429,
+            "Live captions are starting. Please wait a moment.",
+            code = "streaming_busy",
+            retryAfterSeconds = 3
+        )
+        assertTrue(mic.start())
+        assertEquals(2, parts.tokens.size)
+        assertEquals(emptyList<PracticeMic.Trouble>(), troubles.toList())
+        mic.stop()
     }
 }

@@ -1,8 +1,8 @@
 // Desktop Urdu, D-264, in the screens fixture (every v2 flag; in Urdu v21_urdu on and the account's language Urdu:
 // "&applang=ur"), on a Mac and on Windows, in the light and the dark theme, in Urdu and in English: the last pieces the
-// new design still showed in English. Live's New session and the Live Assist prep screen (and its meeting types open),
-// Live on the Free plan with Live Translate's tag (PlanBadge), a project's Files tab with the screens kept in its
-// meetings (ProjectScreens, "&projectscreens=1") and their viewer, the Live Translate overlay's own window unlocked to
+// new design still showed in English, with the launch's flags (the prep screen is the Assistant page's, in
+// assistant-hub/): Live on the Free plan with Live Translate's tag (PlanBadge), a project's Files tab with the screens
+// kept in its meetings (ProjectScreens, "&projectscreens=1") and their viewer, the Live Translate overlay's own window unlocked to
 // move it (Done) and hidden (its pill), over a game and over a video ("&translate=editing|hidden"), and the Live Assist
 // card's window playing its development session ("controls-assist"), also at its smallest (CARD_MIN, "assist-card-min",
 // measured against overlay/place.rs's URDU_AT_320 in Urdu). The main window is 1280 × 800; each floating
@@ -23,7 +23,7 @@ import { chromium } from "playwright";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 import { cutTexts, onScreen, sceneTexts } from "./textOnScreen.mjs";
 
 /** The card window at its smallest (overlay/place.rs CARD_MIN), in logical px. */
@@ -56,7 +56,7 @@ const wanted = (scene) => !scenes || scenes.some((s) => scene === s || (s.endsWi
  * and the fixture's device's name.
  */
 const KEPT = ["EchoLedger", "WhatsApp Business", "WhatsApp Web", "WhatsApp", "Google Meet", "Google", "Meet", "Zoom", "Microsoft Teams", "Teams", "Groq",
-  "macOS", "Windows", "Free", "Pro", "Ultra", "MB", "GB", "KB", "EN", "UR",
+  "macOS", "Windows", "Free", "Pro", "Business", "MB", "GB", "KB", "EN", "UR",
   "PDF", "Word", "Markdown", "OPUS", "OGG", "MP3", "M4A", "AAC", "WAV", "MP4", "WEBM", "TXT", "DOCX", "Work laptop"];
 /**
  * The fixture's own words (scripts/screens/data.ts), as urduD261.mjs reads them: its people, projects, recordings'
@@ -117,8 +117,8 @@ const latinLeft = (text) => {
 
 /** The words each language's controls have, to reach the scenes and to know they opened. */
 const WORDS = {
-  ur: { newSession: "نیا سیشن", prepTitle: "نیا لائیو اسسٹ سیشن", meetingType: "میٹنگ کی قسم", files: "فائلیں", more: "مزید دکھائیں", keep: "اسکرین کے لمحات محفوظ کریں" },
-  en: { newSession: "New session", prepTitle: "New Live Assist session", meetingType: "Meeting type", files: "Files", more: "Show more", keep: "Keep screen moments" },
+  ur: { files: "فائلیں", more: "مزید دکھائیں", keep: "اسکرین کے لمحات محفوظ کریں" },
+  en: { files: "Files", more: "Show more", keep: "Keep screen moments" },
 };
 
 try {
@@ -134,7 +134,7 @@ try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         await page.addInitScript((mac) => Object.defineProperty(navigator, "platform", { value: mac ? "MacIntel" : "Win32", configurable: true }), platform === "macos");
-        await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}${urdu ? ",v21_urdu" : ""}${where}${urdu ? "&applang=ur" : ""}${extra}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu ? ",v21_urdu" : ""}${where}${urdu ? "&applang=ur" : ""}${extra}`);
         await page.locator('nav[data-nav="main"]').waitFor();
         if (urdu) await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         await page.evaluate(() => document.fonts.ready);
@@ -191,23 +191,8 @@ try {
         await page.waitForTimeout(1000);
       };
 
-      // Live: New session, the prep screen, and its meeting types open.
-      if (wanted("live-prep") || wanted("live-prep-types")) {
-        const page = await open("record");
-        await toLive(page);
-        await page.locator("section.content").getByRole("button", { name: words.newSession, exact: true }).first().click();
-        await page.locator('[data-v2="assist-prep"]').waitFor();
-        await page.waitForTimeout(1000);
-        if (wanted("live-prep")) await shot(page, "live-prep", '[data-v2="assist-prep"]', words.prepTitle);
-        if (wanted("live-prep-types")) {
-          await page.locator('[data-v2="assist-prep"] [role="combobox"]').first().click();
-          // The list opens in a layer of its own (the Select's Layer), outside the prep screen.
-          await page.getByRole("listbox").first().waitFor();
-          await page.waitForTimeout(600);
-          await shot(page, "live-prep-types", '[data-v2="assist-prep"]', words.meetingType);
-        }
-        await page.close();
-      }
+      // The prep screen Live's New session opened is the Assistant page's own at launch (ca_prep_v2, its pictures in
+      // assistant-hub/): the screen before it is a hidden fallback, without pictures.
 
       // Live on the Free plan: Live Translate's row with its tag, the plan that has it. The tag's text is the plan's
       // name as it is; its accessible name and tooltip are the window's language.
@@ -216,11 +201,11 @@ try {
         await toLive(page);
         const badge = page.locator("section.content.page-live .plan-badge").first();
         await badge.waitFor();
-        const say = await shot(page, "live-badge", "section.content.page-live", "Ultra");
+        const say = await shot(page, "live-badge", "section.content.page-live", "Business");
         const tag = await badge.evaluate((b) => ({ text: b.textContent.trim(), name: b.getAttribute("aria-label") ?? "", title: b.getAttribute("title") ?? "" }));
         const plain = (s) => s.replace(/[⁦-⁩]/g, "");
         console.log(`  tag: “${tag.text}”, named “${plain(tag.name)}”, tooltip “${plain(tag.title)}”`);
-        if (tag.text !== "Ultra") say?.(`the tag says “${tag.text}”, not the plan's name`);
+        if (tag.text !== "Business") say?.(`the tag says “${tag.text}”, not the plan's name`);
         for (const [what, value] of [["accessible name", tag.name], ["tooltip", tag.title]]) {
           if (urdu && (latinLeft(value) || !/[؀-ۿ]/.test(value))) say?.(`the tag's ${what} “${plain(value)}” isn't Urdu`);
           if (!urdu && /[؀-ۿ]/.test(value)) say?.(`the tag's ${what} “${plain(value)}” isn't English`);

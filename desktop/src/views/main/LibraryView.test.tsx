@@ -806,7 +806,7 @@ describe("LibraryView transcript", () => {
         ["double_check", "Double-check", "Pro"],
         ["screen_moments", "Screens", "Pro"],
         ["connector", "Ask an AI assistant", "Pro"],
-        ["premium_engines", "Premium engines", "Ultra"],
+        ["premium_engines", "Premium engines", "Business"],
       ];
       expect(detail()).not.toHaveTextContent(/Claude|ChatGPT|ElevenLabs|Gemini/);
       for (const [feature, label, badge] of chips) {
@@ -816,13 +816,13 @@ describe("LibraryView transcript", () => {
         const button = within(chip).getByRole("button");
         expect(`${button.getAttribute("title")} ${button.getAttribute("aria-label")}`).not.toMatch(/Claude|ChatGPT|ElevenLabs|Gemini/);
         if (feature === "connector") expect(button).toHaveAttribute("title", "Ask an AI assistant is in Pro");
-        if (feature === "premium_engines") expect(button).toHaveAccessibleName("Premium engines, in Ultra");
+        if (feature === "premium_engines") expect(button).toHaveAccessibleName("Premium engines, in Business");
         fireEvent.click(within(chip).getByRole("button"));
         expect(sheet.result.current?.feature).toBe(feature);
       }
     } finally {
       act(() => {
-        resetEntitlementsForTests(sampleEntitlements("ultra"));
+        resetEntitlementsForTests(sampleEntitlements("business"));
         closeUpgradeSheet();
       });
     }
@@ -858,7 +858,7 @@ describe("LibraryView transcript", () => {
     expect(within(detail()).queryByText("Transcript completed")).not.toBeInTheDocument();
 
     respond("transcript_detail", makeTranscript());
-    fireEvent.click(within(detail()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(detail()).getByRole("button", { name: "Try again" }));
     expect(await within(detail()).findByText("Hello, this is Sam.")).toBeInTheDocument();
     expect(callsOf("transcript_detail")).toHaveLength(2);
   });
@@ -1490,7 +1490,7 @@ describe("library states (C6)", () => {
     expect(within(list()).getByText(ITEMS[0].title ?? "")).toBeInTheDocument();
 
     respond("library_refresh", ITEMS);
-    fireEvent.click(within(list()).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(list()).getByRole("button", { name: "Try again" }));
     await flushAsync();
     expect(within(list()).queryByText(/Couldn't sync with the server/)).not.toBeInTheDocument();
     expect(callsOf("library_refresh")).toHaveLength(2);

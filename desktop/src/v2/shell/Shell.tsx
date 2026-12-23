@@ -8,6 +8,7 @@ import { placeName } from "./NavRail";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Avatar, Badge, Button, EmptyState, Icon, Icons, NavItem, Sidebar, Status } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
+import { useScrollEdges } from "../components/scrollEdges";
 import { initials } from "../settings/initials";
 import type { MainTab } from "../../lib/mainView";
 import { isConfirmOpen } from "../../lib/confirm";
@@ -60,6 +61,7 @@ const MODULE_TAB: Record<Exclude<Module, "live" | "ask">, MainTab> = {
 
 export { shellStatus, type ShellStatus } from "./status";
 import type { ShellStatus } from "./status";
+import { RecordedTime } from "./RecordedTime";
 
 export type ShellProps = {
   /** Today's page; its module is highlighted. */
@@ -490,30 +492,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
     return () => window.removeEventListener("resize", follow);
   }, []);
   const middle = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ above: false, below: false });
-  useEffect(() => {
-    const el = middle.current;
-    if (!el || !library) return;
-    const measure = () => {
-      const above = el.scrollTop > 1;
-      const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-      setEdges((now) => (now.above === above && now.below === below ? now : { above, below }));
-    };
-    measure();
-    el.addEventListener("scroll", measure, { passive: true });
-    window.addEventListener("resize", measure);
-    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
-    watch?.observe(el);
-    for (const child of el.children) watch?.observe(child);
-    const changes = typeof MutationObserver === "function" ? new MutationObserver(measure) : null;
-    changes?.observe(el, { childList: true, subtree: true });
-    return () => {
-      el.removeEventListener("scroll", measure);
-      window.removeEventListener("resize", measure);
-      watch?.disconnect();
-      changes?.disconnect();
-    };
-  }, [library]);
+  const edges = useScrollEdges(middle, !!library);
   // Anything that opens a page of the app (a notice, the palette, a link) leaves Live or Ask. Worked out while
   // rendering, not in an effect: a page that suspends and shows again re-runs effects, which would close Live.
   const [lastTab, setLastTab] = useState(tab);
@@ -608,7 +587,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
                   {/* Only Recording / Paused and what is said aloud when it changes; the time ticks outside the live region. */}
                   <Status kind={status.kind} live>{status.text}</Status>
                   {/* The " · " follows the line's direction; only the time reads left to right (Urdu: it sits on its right). */}
-                  {status.time && <span className="el-shell__time">{" · "}<span className="el-num" dir="ltr">{status.time}</span></span>}
+                  {status.time && <span className="el-shell__time">{" · "}<span className="el-num" dir="ltr"><RecordedTime given={status.time} /></span></span>}
                   <span className="el-visually-hidden" id="el-shell-chip-hint">{t("Opens Home")}</span>
                 </button>
               ) : status.kind === "setup" && onSetup ? (

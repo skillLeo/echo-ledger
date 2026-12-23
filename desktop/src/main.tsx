@@ -11,6 +11,7 @@ import { installNativeFeel, SYNC_NOW_EVENT } from "./lib/nativeFeel";
 import { watchTitleDoubleClick } from "./lib/titleClick";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WindowErrorBoundary } from "./components/WindowErrorBoundary";
+import { preloadArabicScriptFonts } from "./lib/fonts";
 
 // One index.html for every window; the view is chosen from the window label.
 const MainApp = lazy(() => import("./views/main/MainApp"));
@@ -53,6 +54,8 @@ function currentLabel(): string {
 
 const label = currentLabel();
 document.documentElement.dataset.window = label;
+// The card's Urdu and Arabic faces before its first answer (lib/fonts.ts).
+if (label === "assist") void preloadArabicScriptFonts();
 applyTheme(getThemeChoice());
 watchSystemTheme();
 // Account → Preferences (v1.6): the sidebar's style, density and the clock, before anything is drawn.

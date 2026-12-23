@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 // The sign-in screens show a build with its server built in (v1.6), never a real address: vite.config.ts reads this.
@@ -415,16 +415,16 @@ const SCREENS = [
   // upgrade flow with the bank details and the receipts. `screen` carries the plan (`&plan=`) and a request's stage.
   ["settings-overview-free", "settings&plan=free", settingsReady],
   ["settings-overview-pro", "settings&plan=pro", settingsReady],
-  ["settings-overview-ultra", "settings&plan=ultra", settingsReady],
+  ["settings-overview-ultra", "settings&plan=business", settingsReady],
   ["settings-overview-pro-pending", "settings&plan=pro&request=awaiting_payment", settingsReady],
   ["settings-overview-deleting", "settings&plan=free&deleting=1", settingsReady],
   ["settings-narrow", "settings&plan=free", settingsReady, { width: 860, height: 560 }],
   // The Settings list at the owner's 1000 pt window, the search focused (its ring and the switches whole), a plan with no
   // monthly limit (no empty bar), and the same at 200 % text (the page zoomed twice: half the room in points).
-  ["settings-1000", "settings&plan=ultra&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1000, height: 700 }],
-  ["settings-1100", "settings&plan=ultra&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1100, height: 740 }],
-  ["settings-text200", "settings&plan=ultra&unlimited=1", settingsReady, { width: 1100, height: 740, scale: 2 }],
-  ["settings-narrow-text200", "settings&plan=ultra&unlimited=1", settingsReady, { width: 860, height: 560, scale: 2 }],
+  ["settings-1000", "settings&plan=business&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1000, height: 700 }],
+  ["settings-1100", "settings&plan=business&unlimited=1", async (page) => { await settingsReady(page); await page.getByRole("textbox", { name: "Search settings" }).focus(); }, { width: 1100, height: 740 }],
+  ["settings-text200", "settings&plan=business&unlimited=1", settingsReady, { width: 1100, height: 740, scale: 2 }],
+  ["settings-narrow-text200", "settings&plan=business&unlimited=1", settingsReady, { width: 860, height: 560, scale: 2 }],
   ["settings-search-recovered", "settings&plan=free", async (page) => {
     await settingsReady(page);
     await page.getByRole("textbox", { name: "Search settings" }).fill("recovered recording");
@@ -450,7 +450,7 @@ const SCREENS = [
   // Settings' list and search, the sidebar's Search button and a banner with Learn more open, at the
   // smallest window and at 200 % text.
   ...[["", { width: 860, height: 560 }], ["-text200", { width: 1100, height: 740, scale: 2 }], ["-narrow-text200", { width: 860, height: 560, scale: 2 }]].flatMap(([size, viewport]) => [
-    [`review-settings-list${size || "-narrow"}`, "settings&plan=ultra&unlimited=1", settingsReady, viewport],
+    [`review-settings-list${size || "-narrow"}`, "settings&plan=business&unlimited=1", settingsReady, viewport],
     [`review-settings-search${size || "-narrow"}`, "settings&plan=free", async (page) => {
       await settingsReady(page);
       await page.getByRole("textbox", { name: "Search settings" }).fill("lock");
@@ -482,7 +482,7 @@ const SCREENS = [
     await page.locator("[data-testid=all-features]").scrollIntoViewIfNeeded();
   }],
   ["plan-pro-near", "settings&plan=pro&near=1", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
-  ["plan-ultra", "settings&plan=ultra", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
+  ["plan-ultra", "settings&plan=business", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
   ["plan-request-awaiting", "settings&plan=free&request=awaiting_payment", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
   ["plan-request-needs-receipt", "settings&plan=free&request=needs_receipt", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
   ["plan-request-declined", "settings&plan=free&request=declined", async (page) => { await settingsReady(page); await nav(page, "Plan & usage"); }],
@@ -665,19 +665,20 @@ const SCREENS = [
   ["controls-translate-box", "controls-translate-box", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 480, height: 120 }],
   ["controls-translate-subtitles", "controls-translate-subtitles", async (page) => { await page.waitForSelector(".translate-overlay [data-testid=privacy-badge]"); }, { width: 720, height: 90 }],
   ["controls-check-card", "controls-check-card", async (page) => { await page.waitForSelector("[data-testid=check-card]"); }, { width: 640, height: 360 }],
-  // The Live Assist card's window at its first size: the card fills it (resized from its edges), and minimised to its bar.
-  ["controls-assist-card", "controls-assist&assistfixture=1", async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  // The Call Assistant card's window at its first size (card v2, the launch's flags): the card fills it (resized from its
+  // edges), and minimised to its bar.
+  ["controls-assist-card", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.hover(".el-assist__body");
     return { keepPointer: true };
   }, { width: 560, height: 360 }],
-  ["controls-assist-minimised", "controls-assist&assistfixture=1", async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  ["controls-assist-minimised", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.getByRole("button", { name: "Minimize the card" }).click();
     await page.waitForSelector(".el-assist--minimised");
   }, { width: 560, height: 360 }],
-  ["controls-assist-menu", "controls-assist&assistfixture=1", async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  ["controls-assist-menu", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.waitForSelector(".el-assist__menu");
   }, { width: 560, height: 360 }],
@@ -687,15 +688,15 @@ const SCREENS = [
     await page.waitForSelector(".overlay-card .caption-line");
     await page.addStyleTag({ content: SHOW_EDGES });
   }]),
-  ...[["controls-assist-edges", "controls-assist&assistfixture=1"], ["controls-assist-edges-urdu", "controls-assist&assistfixture=1&lang=ur"]].map(([name, screen]) => [name, screen, async (page) => {
-    await page.waitForSelector("[data-testid=assist-card] .el-assist__first");
+  ...[["controls-assist-edges", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`], ["controls-assist-edges-urdu", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS},v21_urdu&lang=ur`]].map(([name, screen]) => [name, screen, async (page) => {
+    await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.addStyleTag({ content: SHOW_EDGES });
   }, { width: 560, height: 360 }]),
   // CA-A4: each window with its own toggle, private and visible, in English and Urdu (light and dark), the window alone.
   ...["private", "visible"].flatMap((state) => ["", "-urdu"].flatMap((lang) => {
     const ur = lang ? "&lang=ur" : "";
     return [
-      [`share-card-${state}${lang}`, `controls-assist&assistfixture=1&share=${state}${ur}`, async (page) => {
+      [`share-card-${state}${lang}`, `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${ur ? ",v21_urdu" : ""}&share=${state}${ur}`, async (page) => {
         await page.waitForSelector("[data-testid=assist-card] [data-testid=share-line]");
         return { clip: "[data-testid=assist-card]" };
       }, { width: 560, height: 360 }],
@@ -717,7 +718,7 @@ const SCREENS = [
   ...["", "-urdu"].flatMap((lang) => {
     const ur = lang ? "&lang=ur" : "";
     return [
-      [`share-reason-card${lang}`, `controls-assist&assistfixture=1&share=account${ur}`, async (page) => {
+      [`share-reason-card${lang}`, `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${ur ? ",v21_urdu" : ""}&share=account${ur}`, async (page) => {
         await page.waitForSelector("[data-testid=assist-card] [data-testid=share-line-reason]");
         return { clip: "[data-testid=assist-card]" };
       }, { width: 560, height: 360 }],
@@ -754,20 +755,20 @@ const SCREENS = [
   // The v2 sidebar (PLAN_LIBRARY_FILTERS): LIBRARY, MY VIEWS, LABELS and PROJECTS with quiet counts (Needs you's and
   // Unread's bold), Activity's "needs you" on its accent pill; a label as the current row; a view under the pointer; and
   // the icon rail, where the Library's icon carries a dot while something needs you.
-  ["v2-sidebar", `library&uiflags=${V2_FLAGS}`, async (page) => {
+  ["v2-sidebar", `library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
     await page.getByRole("list", { name: "Library views" }).waitFor();
     await page.getByRole("button", { name: "Library", exact: true }).last().click();
   }],
-  ["v2-sidebar-current", `library&uiflags=${V2_FLAGS}`, async (page) => {
+  ["v2-sidebar-current", `library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
     await page.getByRole("list", { name: "Labels" }).getByRole("button", { name: /^Kick-off, / }).click();
     await page.locator(".el-library-nav [aria-current=page]").waitFor();
   }],
-  ["v2-sidebar-hover", `library&uiflags=${V2_FLAGS}`, async (page) => {
+  ["v2-sidebar-hover", `library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
     await page.getByRole("button", { name: "Library", exact: true }).last().click();
     await page.getByRole("list", { name: "Library views" }).getByRole("button", { name: /^Important, / }).hover();
     return { keepPointer: true };
   }],
-  ["v2-sidebar-rail", `library&uiflags=${V2_FLAGS}`, async (page) => {
+  ["v2-sidebar-rail", `library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
     await page.getByRole("list", { name: "Library views" }).waitFor();
     // The fixture opens a recording: its Back (the last "Library" in the window) shows the list.
     await page.getByRole("button", { name: "Library", exact: true }).last().click();
@@ -776,7 +777,7 @@ const SCREENS = [
   }],
   // The Library's Sort & display ▾ open (the shared menu, floating above the page): whole, inside the window, off the
   // sidebar, every item's words shown. At 1280 and 800, and at 1280 right to left.
-  ...[[1280, "en"], [800, "en"], [1280, "ur"]].map(([width, lang]) => [`library-sort-menu-${width}-${lang}`, `library&uiflags=${V2_FLAGS}${lang === "ur" ? "&lang=ur" : ""}`, async (page) => {
+  ...[[1280, "en"], [800, "en"], [1280, "ur"]].map(([width, lang]) => [`library-sort-menu-${width}-${lang}`, `library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}${lang === "ur" ? "&lang=ur" : ""}`, async (page) => {
     await page.getByRole("button", { name: "Library", exact: true }).last().click();
     await page.evaluate(() => document.querySelectorAll("*").forEach((el) => { if (el.scrollTop) el.scrollTop = 0; }));
     await page.getByRole("button", { name: "Sort & display" }).click();
@@ -784,7 +785,7 @@ const SCREENS = [
     await menuWhole(page);
   }, { width, height: 800 }]),
   // The recording page's Copy ▾ (SplitButton) open: the shared menu, floating from the whole button, every item whole.
-  ["recording-copy-menu-en", `library&uiflags=${V2_FLAGS}`, async (page) => {
+  ["recording-copy-menu-en", `library&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`, async (page) => {
     await page.getByRole("button", { name: "More copy options" }).click();
     await page.getByRole("menu", { name: "More copy options" }).waitFor();
     await menuWhole(page);

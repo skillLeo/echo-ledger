@@ -77,9 +77,12 @@ describe('the order of the rules', function () {
 
     it('5. otherwise off: classic is the default for everyone', function () {
         consoleFlags('opt_in');
+        $flags = app(InterfaceFlags::class)->for(Fx::user());
 
-        expect(app(InterfaceFlags::class)->for(Fx::user()))->each->toBeFalse();
-    });
+        // Every flag but the ones on by default (since 2.0.0-be, aud_win10_follow, not a design flag).
+        expect(array_diff_key($flags, array_flip(InterfaceFlags::ON_BY_DEFAULT)))->each->toBeFalse()
+            ->and(array_intersect_key($flags, array_flip(InterfaceFlags::ON_BY_DEFAULT)))->each->toBeTrue();
+    })->skip(fn (): bool => flagsOnRun(), FLAGS_ON_RUN);
 
     it('keeps Live Assist out of the design switch: no opt-in, and choosing v2 does not turn it on', function () {
         app(InterfaceFlags::class)->set('live_assist', false, 0, [], [], 'opt_in');

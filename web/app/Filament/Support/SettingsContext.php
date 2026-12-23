@@ -24,6 +24,7 @@ use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
+use App\Services\Storage\StorageAccount;
 use App\Services\WebSessions;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -317,9 +318,8 @@ final class SettingsContext
             'transcription.language' => __($this->languageName(Shell::preferences($this->user)['language'])),
             'key' => $this->flag('key') ? __('Added') : __('Not added'),
             'notifications' => __(':on of :total emails on', ['on' => $this->emailsOn(), 'total' => count(EmailPreferences::CATEGORIES)]),
-            'storage' => $this->storageLimit() !== null
-                ? __(':used of :limit', ['used' => Formats::size($limits->storageUsed($workspace)), 'limit' => Formats::size((int) $this->storageLimit())])
-                : Formats::size($limits->storageUsed($workspace)),
+            // The person's storage, as Settings › Storage says it (StorageAccount).
+            'storage' => $this->storageValue(),
             'plan', 'plan.current' => $this->plan()->name,
             'security' => $this->flag('two_step') ? __('Two-step on') : __('Two-step off'),
             'security.two_step' => $this->flag('two_step') ? __('On') : __('Off'),
@@ -357,11 +357,14 @@ final class SettingsContext
         return $names[$code] ?? $code;
     }
 
-    public function storageLimit(): ?int
+    /** "1.2 GB of 15 GB" (the plan, bonus and add-ons), or what is used when the storage is Unlimited. */
+    private function storageValue(): string
     {
-        $limit = app(PlanLimits::class)->limit($this->workspaceId(), 'storage_bytes', $this->user->id);
+        $account = app(StorageAccount::class);
+        $used = Formats::size($account->usedBytes($this->user->id));
+        $total = $account->totalBytes($this->user->id);
 
-        return $limit === null ? null : (int) $limit;
+        return $total !== null ? __(':used of :limit', ['used' => $used, 'limit' => Formats::size($total)]) : $used;
     }
 
     public function emailsOn(): int

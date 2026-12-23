@@ -179,7 +179,7 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
   });
   const tooLong = (["goals", "done", "not_done", "to_discuss", "instructions"] as const).find((k) => draft[k].length > MAX);
   const modes: { value: AssistMode; label: string }[] = [
-    { value: "fast", label: t("Fast") }, { value: "balanced", label: t("Balanced") }, { value: "deep", label: t("Deep (Ultra)") }, { value: "max", label: t("Max (Ultra)") },
+    { value: "fast", label: t("Fast") }, { value: "balanced", label: t("Balanced") }, { value: "deep", label: t("Deep (Business)") }, { value: "max", label: t("Max (Business)") },
   ];
   const hints: { value: HintLevel; label: string }[] = [{ value: "keywords", label: t("Keywords") }, { value: "outline", label: t("Outline") }, { value: "full", label: t("Full answer") },
     { value: "natural", label: t("Humanize answers") }];
@@ -200,10 +200,10 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
         <Card className="el-form">
           <Select label={t("Meeting type")} options={meetingTypes(lang)} value={draft.meeting_type}
             onChange={(v) => setDraft((d) => withType(d, v as MeetingType, lang))} />
-          <TextField label={t("Title")} value={draft.title} placeholder={t("Interview at Mehran Foods")} onChange={(e) => set("title", e.target.value)} />
+          <TextField label={t("Title")} value={draft.title} placeholder={t("Interview at Kestrel Foods")} onChange={(e) => set("title", e.target.value)} />
           <div className="el-form__row">
             <TextField label={t("prep_context.with")} value={draft.counterpart} placeholder={t("Ayesha Siddiqui")} onChange={(e) => set("counterpart", e.target.value)} />
-            <TextField label={t("Company")} value={draft.company} placeholder={t("Mehran Foods")} onChange={(e) => set("company", e.target.value)} />
+            <TextField label={t("Company")} value={draft.company} placeholder={t("Kestrel Foods")} onChange={(e) => set("company", e.target.value)} />
           </div>
           <Select label={t("Project")} value={draft.project_id ?? ""} onChange={(v) => set("project_id", v || null)}
             options={[{ value: "", label: t("No project") }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />

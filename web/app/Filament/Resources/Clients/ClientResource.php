@@ -135,9 +135,9 @@ class ClientResource extends Resource
                         }
                     }),
                 // Devices parse this as #RRGGBB, so anything else is refused on the server too.
-                ColorPicker::make('color')->label(__('Color'))->default('#8B5CF6')
+                ColorPicker::make('color')->label(__('Color'))->default('#0F6E6A')
                     ->regex('/^#[0-9A-Fa-f]{6}\z/')
-                    ->validationMessages(['regex' => __('Use a colour like #8B5CF6.')]),
+                    ->validationMessages(['regex' => __('Use a colour like #0F6E6A.')]),
                 TextInput::make('avatar')->label(__('Avatar'))->maxLength(16)->placeholder(__('AC or an emoji'))
                     ->helperText(__('One emoji or up to two letters, shown on the folder.'))
                     ->dehydrateStateUsing(fn (?string $state): ?string => OrganiseController::avatar($state)),

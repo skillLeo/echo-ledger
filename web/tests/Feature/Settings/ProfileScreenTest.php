@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Accounts\Avatars;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\FileUpload;
 use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -86,7 +87,9 @@ it('sets the language the apps read, English or Urdu only', function () {
 it('changes and removes the photo with the apps\' own checks, and shows it on the profile card', function () {
     Livewire::test(EditProfile::class, ['subpage' => 'profile'])
         ->callAction('changePhoto', ['photo' => UploadedFile::fake()->createWithContent('me.png', profileScreenPicture())])
-        ->assertHasNoActionErrors()->assertNotified('Photo changed');
+        ->assertHasNoActionErrors()->assertNotified('Photo changed')
+        // The page again, so the rail's avatar and the account menu show it too.
+        ->assertRedirect(EditProfile::settingsUrl('profile'));
     $version = $this->user->fresh()->avatar_version;
     expect($version)->toBeInt();
 
@@ -94,12 +97,26 @@ it('changes and removes the photo with the apps\' own checks, and shows it on th
     $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
     expect($html)->toContain(htmlspecialchars(Avatars::url($this->user->id, (int) $version)))->toContain('Change photo…')->toContain('Remove photo');
 
-    Livewire::test(EditProfile::class, ['subpage' => 'profile'])->callAction('removePhoto')->assertNotified('Photo removed');
+    Livewire::test(EditProfile::class, ['subpage' => 'profile'])->callAction('removePhoto')->assertNotified('Photo removed')
+        ->assertRedirect(EditProfile::settingsUrl('profile'));
     expect($this->user->fresh()->avatar_version)->toBeNull();
 
     // A file that is not a picture is refused with the apps' words, and nothing changes.
     Livewire::test(EditProfile::class, ['subpage' => 'profile'])
         ->callAction('changePhoto', ['photo' => UploadedFile::fake()->createWithContent('me.png', 'not a picture')]);
+    expect($this->user->fresh()->avatar_version)->toBeNull();
+});
+
+it('offers only the JPEG, PNG and WebP pictures the server keeps, so a GIF is refused before it is sent', function () {
+    Livewire::test(EditProfile::class, ['subpage' => 'profile'])->mountAction('changePhoto')
+        ->assertFormFieldExists('photo', 'mountedActionSchema0', fn (FileUpload $upload): bool => $upload->getAcceptedFileTypes() === ['image/jpeg', 'image/png', 'image/webp']);
+});
+
+it('stays on the page when a photo is refused, with the apps\' words', function () {
+    $gif = base64_decode('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==');
+    Livewire::test(EditProfile::class, ['subpage' => 'profile'])
+        ->callAction('changePhoto', ['photo' => UploadedFile::fake()->createWithContent('me.png', $gif)])
+        ->assertNotified('Use a JPEG, PNG or WebP picture.')->assertNoRedirect();
     expect($this->user->fresh()->avatar_version)->toBeNull();
 });
 

@@ -285,8 +285,14 @@ class AppServiceProvider extends ServiceProvider
         // A table's row actions have a column heading a screen reader says ("Actions", in the console's language;
         // W-229, axe empty-table-header): the word is visually hidden, and theme.css keeps the column as narrow as
         // the empty heading Filament draws without it (.el-actions-heading), so nothing moves on screen.
+        // A table's filter button shows its active-filter count as a badge (none while it is 0, see the theme), and its
+        // accessible name carries that number, so voice control finds it by what it shows (WCAG 2.5.3). A table that
+        // sets its own button keeps it.
         Table::configureUsing(static function (Table $table): void {
-            $table->recordActionsColumnLabel(static fn (): Htmlable => new HtmlString('<span class="el-actions-heading">'.e(__('Actions')).'</span>'));
+            $table->recordActionsColumnLabel(static fn (): Htmlable => new HtmlString('<span class="el-actions-heading">'.e(__('Actions')).'</span>'))
+                ->filtersTriggerAction(static fn (Action $action, Table $table): Action => $action
+                    ->extraAttributes(static fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
+                    ->label(static fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])));
         });
 
         // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).

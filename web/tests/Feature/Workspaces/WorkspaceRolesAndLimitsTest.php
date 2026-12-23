@@ -14,6 +14,7 @@ use App\Models\Plan;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\ActivityFeed;
 use App\Services\PairingService;
 use App\Services\Workspaces\PlanLimits;
@@ -260,6 +261,7 @@ describe('plan limits', function () {
 
         $this->actingAs($t['owner'], 'web');
         Filament::setCurrentPanel('app');
+        WebProof::remember();
         Livewire::test(ListDevices::class)->mountAction('pair')->assertActionDataSet(['pairing' => ['error' => PlanLimits::devicesMessage(1)]]);
         Plan::personal()->update(['max_devices' => 2]);
         expect(app(PairingService::class)->createCode($t['owner']))->toBeString();

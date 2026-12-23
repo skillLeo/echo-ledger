@@ -354,13 +354,13 @@ mod tests {
         assert!(stop.contains("Stopping::Session => stop_assistant(app)"));
         // The live connection's events say when it drops and comes back.
         let live = include_str!("live.rs");
-        assert!(live.contains("AssistEvent::Reconnecting { .. } => super::stop::note_connection(id, true)"));
-        assert!(live.contains("AssistEvent::Connected { .. } => super::stop::note_connection(id, false)"));
+        assert!(live.contains("AssistEvent::Reconnecting { .. } => {\n            super::stop::note_connection(id, true);"));
+        assert!(live.contains("AssistEvent::Connected { .. } => {\n            super::stop::note_connection(id, false);"));
     }
 
     fn armed(prep_id: &str) -> crate::assist::live::Armed {
         let now = chrono::Utc::now();
-        crate::assist::live::Armed { prep_id: prep_id.into(), title: "Mehran Foods call".into(), at: now, armed_at: now, until: now + chrono::Duration::minutes(10), app: None, person: None }
+        crate::assist::live::Armed { prep_id: prep_id.into(), title: "Kestrel Foods call".into(), at: now, armed_at: now, until: now + chrono::Duration::minutes(10), app: None, person: None }
     }
 
     #[test]
@@ -394,6 +394,7 @@ mod tests {
             ready: false,
             help_queued: false,
             rewrites: None,
+            plan_without_deeper: false,
             card_v2: false,
             marked: false,
             started_recording: None,
@@ -407,6 +408,8 @@ mod tests {
             started: std::time::Instant::now(),
             settings: Default::default(),
             prepared: None,
+            watch: Default::default(),
+            phone: crate::assist::Phone::default(),
         });
         registry.armed().push(armed("prep-stop-kept"));
         assert_eq!(stop_in(&registry, false), Stopping::Session);

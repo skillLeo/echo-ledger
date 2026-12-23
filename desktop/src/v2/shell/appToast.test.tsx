@@ -11,7 +11,7 @@ import { resetEntitlementsForTests } from "../../lib/entitlements";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const ITEMS = [makeItem("a", { title: "Bilal Qureshi" }), makeItem("b", { title: "Weekly Zoom" })];
+const ITEMS = [makeItem("a", { title: "Bilal Usmani" }), makeItem("b", { title: "Weekly Zoom" })];
 
 async function app(flags: Record<string, boolean>) {
   respond("app_status", makeStatus());
@@ -47,7 +47,7 @@ describe("the app's messages in the new design", () => {
     fireEvent.click(within(toast).getByRole("button", { name: "The transcript is ready" }));
     await act(flushAsync);
     await act(flushAsync);
-    expect(await screen.findByRole("heading", { level: 1, name: "Bilal Qureshi" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Bilal Usmani" })).toBeInTheDocument();
     expect(screen.queryByTestId("app-toast")).toBeNull();
   });
 

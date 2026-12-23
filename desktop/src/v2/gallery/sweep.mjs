@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CASES, FLAGS } from "./cases.mjs";
+import { appAtLaunch, CASES, closePanel, FLAGS, LAUNCH_FLAGS } from "./cases.mjs";
 import { focusWalk, layoutAudit, sweepAudit } from "./sweepChecks.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -74,7 +74,7 @@ async function shoot([name, path, step], lang, [width, zoom, theme]) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    const url = lang === "ur" ? `${base}${path.replace(`uiflags=${FLAGS}`, `uiflags=${FLAGS},v21_urdu`)}&applang=ur` : `${base}${path}`;
+    const url = lang === "ur" ? `${base}${path.replace(`uiflags=${FLAGS},${LAUNCH_FLAGS}`, `uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu`)}&applang=ur` : `${base}${path}`;
     await page.goto(`${url}&theme=${theme}`);
     await page.waitForTimeout(2200);
     // The sample Library reopens its last recording, and a narrow window folds the panel away: when a step can't find
@@ -141,10 +141,12 @@ async function shoot([name, path, step], lang, [width, zoom, theme]) {
 }
 // Settings is two levels: each group's page holds all its pages as sections, so the sweep opens every group (the panel's
 // list) and checks it at the top, the middle and the end of its scroll.
-const GROUPS = ["Recording", "Transcription & language", "Live & overlays", "Privacy & data", "Notifications", "Appearance", "Account & plan",
-  "Setup & health", "Shortcuts & start-up", "About & help"];
+// The launch's names (appAtLaunch): Live & overlays is Tools & overlays, as the side bar's Tools. Storage is a group of
+// its own, after Privacy & data.
+const GROUPS = ["Recording", "Transcription & language", "Tools & overlays", "Privacy & data", "Storage", "Notifications", "Appearance",
+  "Account & plan", "Setup & health", "Shortcuts & start-up", "About & help"];
 const settingsCases = GROUPS.flatMap((group) => ["top", "middle", "end"].map((at) => [`s-${group.toLowerCase().replace(/[^a-z]+/g, "-")}-${at}`,
-  "scripts/screens/index.html?screen=settings&plan=pro&uiflags=" + FLAGS, async (page, lang) => {
+  `${appAtLaunch("settings")}&plan=pro`, async (page, lang) => {
     await page.locator(".el-rail").getByRole("button", { name: lang === "ur" ? ur.Settings : "Settings", exact: true }).first().click();
     await page.waitForTimeout(900);
     const word = (en) => (lang === "ur" ? ur[en] ?? en : en);
@@ -165,14 +167,17 @@ const settingsCases = GROUPS.flatMap((group) => ["top", "middle", "end"].map((at
     }, at);
     await page.waitForTimeout(400);
   }]));
-// Steps the app has outgrown: Home is no longer a rail item (REC-04) but the palette's "Home" (go.recordPage).
+// The palette's steps with its words in the page's language: Home is no longer a rail item (REC-04) but the palette's
+// "Home" (go.recordPage). A narrow window's panel, opened by the rail's first click, is closed before and after.
 const palette = (words) => async (page, lang) => {
+  await closePanel(page);
   await page.keyboard.press("Control+K");
   await page.waitForTimeout(400);
   await page.keyboard.type(lang === "ur" ? ur[words] ?? words : words);
   await page.waitForTimeout(400);
   await page.keyboard.press("Enter");
   await page.waitForTimeout(1200);
+  await closePanel(page);
 };
 const helpTab = (tab) => async (page, lang) => {
   await palette("Help")(page, lang);
@@ -184,20 +189,16 @@ const REPLACED = {
   "a-help": palette("Help"),
   "a-whats-new": helpTab("What's new"),
   "a-contact": helpTab("Contact support"),
-  "a-home": async (page, lang) => {
-    await page.keyboard.press("Control+K");
-    await page.waitForTimeout(400);
-    await page.keyboard.type(lang === "ur" ? ur.Home : "Home");
-    await page.waitForTimeout(400);
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(1200);
-  },
+  "a-home": palette("Home"),
 };
 const tasks = [];
 for (const [name, kind, path, , own] of [...CASES, ...settingsCases.map(([n, p, st]) => [n, "app", p, null, st])]) {
   const step = REPLACED[name] ?? own;
   if (kind !== "app" || (onlyCases && !onlyCases.some((c) => name === c || (c.endsWith("*") && name.startsWith(c.slice(0, -1)))))) continue;
-  for (const lang of LANGS) for (const look of LOOKS) tasks.push([[name, path, step], lang, look]);
+  // The floating windows (the recording controls, the after-call card, the captions: screen=controls) never zoom; only
+  // the main window does (main.tsx). They are checked at 100 % only.
+  const zooms = !/[?&]screen=controls/.test(path);
+  for (const lang of LANGS) for (const look of LOOKS) if (zooms || look[1] === 100) tasks.push([[name, path, step], lang, look]);
 }
 try {
   let next = 0;

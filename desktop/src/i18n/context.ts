@@ -72,4 +72,8 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   // every zoom (the button's name and the banner say it whole): جگہ بھر گئی, تقریباً بھری.
   "storage_context.rail_full": "Storage full",
   "storage_context.rail_urgent": "Almost full",
+  // Screen help's plan of a change: the word beside each file's name, for a file (فائل, so نئی and بدلی ہوئی); ur.json's
+  // "Changed" is a prep's badge (بدل گیا).
+  "screen_help_context.file_new": "New",
+  "screen_help_context.file_changed": "Changed",
 };

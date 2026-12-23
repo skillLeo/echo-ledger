@@ -1063,7 +1063,7 @@ mod tests {
     }
 
     fn payload(t: &TreeAudio, system: Option<&str>, v2: bool) -> crate::commands::AskPayload {
-        ask_payload("a1", &t.name, &chip_subject(t, system, &web_calls::CallSites::fallback()), v2, true, Some(&("p1".to_string(), "Mehran Foods call".to_string())))
+        ask_payload("a1", &t.name, &chip_subject(t, system, &web_calls::CallSites::fallback()), v2, true, Some(&("p1".to_string(), "Kestrel Foods call".to_string())))
     }
 
     /// Anything that looks like a bundle id (com.x.y) or a file name (name.exe), outside the `name` it is sent under and
@@ -1111,7 +1111,7 @@ mod tests {
         assert_eq!(said(&denied), (s("Google Chrome"), true, None, None, false, false));
         for p in [&meet, &zoom, &teams, &claude, &unknown, &two, &denied, &no_screen] {
             assert_eq!(identities_shown(p), Vec::<String>::new());
-            assert_eq!((p.v2, p.seconds, p.prep.as_ref().map(|p| p.title.as_str())), (true, PROMPT_SECONDS, Some("Mehran Foods call")));
+            assert_eq!((p.v2, p.seconds, p.prep.as_ref().map(|p| p.title.as_str())), (true, PROMPT_SECONDS, Some("Kestrel Foods call")));
         }
     }
 

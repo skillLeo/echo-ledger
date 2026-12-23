@@ -15,7 +15,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "call-rules");
@@ -44,7 +44,7 @@ try {
         page.setDefaultTimeout(120_000);
         const confirmation = scene.startsWith("offer-") || scene === "offer";
         const newOnly = confirmation ? "ui_v2.after_call" : "ui_v2.settings";
-        const shown_flags = look === "classic" ? FLAGS.split(",").filter((f) => f !== newOnly).join(",") : FLAGS;
+        const shown_flags = look === "classic" ? `${FLAGS},${LAUNCH_FLAGS}`.split(",").filter((f) => f !== newOnly).join(",") : `${FLAGS},${LAUNCH_FLAGS}`;
         const flags = `${shown_flags},call_rules${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
         const library = scene.startsWith("library");
         // The window's own menu is the one off a Mac (on a Mac it is the system's, which a picture of the page can't show).
@@ -79,12 +79,12 @@ try {
           await row.hover();
           await row.locator('button[aria-haspopup="menu"]').last().click();
           await page.locator('[role="menu"]').first().waitFor();
-          await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: "Bilal Qureshi" }).first().click();
+          await page.locator('[role="menu"] [role="menuitem"]').filter({ hasText: "Bilal Usmani" }).first().click();
           await page.waitForTimeout(500);
           if (scene === "library-confirm") {
             await page.locator('[role="menu"]').last().locator('[role="menuitemradio"]').last().click();
             await page.waitForTimeout(800);
-            shown = await page.evaluate(() => !!document.querySelector('[role="alertdialog"], [role="dialog"]') && document.body.textContent.includes("Bilal Qureshi"));
+            shown = await page.evaluate(() => !!document.querySelector('[role="alertdialog"], [role="dialog"]') && document.body.textContent.includes("Bilal Usmani"));
           } else {
             shown = await page.evaluate(() => document.querySelectorAll('[role="menu"]').length > 1 && document.querySelectorAll('[role="menuitemradio"]').length === 4);
           }

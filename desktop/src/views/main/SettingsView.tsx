@@ -60,6 +60,8 @@ export interface SettingsContext {
   privacyV2?: boolean;
   /** The Call Assistant's screen help (the ca_screen_help flag): its keys during calls. */
   screenHelp?: boolean;
+  /** Show on my phone (the ca_phone_view flag, V23-33). */
+  phoneView?: boolean;
 }
 
 /** Whether an entry is offered here and now (Settings' search, the list and the window's search use the same). */
@@ -78,7 +80,11 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.callRules && !ctx.callRules) return false;
     if (r?.privacyV2 && !ctx.privacyV2) return false;
     if (r?.screenHelp && !ctx.screenHelp) return false;
+    if (r?.phoneView && !ctx.phoneView) return false;
     switch (entry.id) {
+      // Settings › Call Assistant: with screen help or Show on my phone.
+      case "assistant":
+        return !!ctx.screenHelp || !!ctx.phoneView;
       case "key":
       case "key.saved":
         // Shown on a plan without transcription of its own, or whenever a key is saved.
@@ -478,7 +484,7 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
     "share_privacy.check": () => <ShareCheckPage />,
     appearance: () => <AppearancePage theme={themeChoice} onTheme={chooseTheme} prefs={prefs} setPref={setPref} />,
     notifications: () => needSettings((s) => <NotificationsPage settings={s} patch={patch} run={run} />),
-    lock: () => needSettings((s) => <LockPage settings={s} patch={patch} run={run} />),
+    lock: () => needSettings((s) => <LockPage settings={s} patch={patch} run={run} platform={status.platform} />),
     storage: () => <StoragePage limitBytes={e?.limits.storage_bytes?.limit ?? status.plan.storageBytes} />,
     shortcuts: () => needSettings((s) => <ShortcutsPage settings={s} status={status} run={run} onSettings={setSettings} />),
     profile: () => (account ? <ProfilePage account={account} status={status} run={run} /> : null),

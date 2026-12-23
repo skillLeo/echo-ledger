@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS as V2_FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "menus-v22");
@@ -25,7 +25,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, colorScheme: theme, reducedMotion: "reduce" });
     // Windows: our menu (a Mac would ask for the system's).
     await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "Win32", configurable: true }));
-    await page.goto(`${server.resolvedUrls.local[0]}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}`);
+    await page.goto(`${server.resolvedUrls.local[0]}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`);
     await page.getByRole("button", { name: "Library", exact: true }).last().click();
     const rows = page.locator("button[data-row-id]");
     await rows.first().waitFor();

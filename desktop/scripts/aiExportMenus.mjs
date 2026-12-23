@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "aix-01");
@@ -40,7 +40,7 @@ try {
       page.setDefaultTimeout(120_000);
       await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32", configurable: true }));
       const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-      await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${FLAGS}${urdu}&platform=windows`);
+      await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${FLAGS},${LAUNCH_FLAGS}${urdu}&platform=windows`);
       const toolbar = page.locator(".el-recording__actions[role=toolbar]");
       await toolbar.waitFor();
       await page.waitForTimeout(600);

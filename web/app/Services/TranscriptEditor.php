@@ -228,8 +228,9 @@ final class TranscriptEditor
             $transcript->revisions()->create(['source' => $source, 'segments' => $segments, 'text' => $text, 'author' => $author]);
             $this->prune($transcript);
         });
-        // The edit made the views stale: Roman Urdu (or the language's default view) is made again (plan A3).
-        app(TranscriptViews::class)->autoMake($transcript->refresh());
+        // The edit made the views stale: Roman Urdu (or the language's default view) is made again (plan A3), since launch
+        // (2.3) once the edits stop for a while, so a run of edits makes them once.
+        app(TranscriptViews::class)->autoMake($transcript->refresh(), afterEdit: true);
 
         return $transcript->refresh();
     }

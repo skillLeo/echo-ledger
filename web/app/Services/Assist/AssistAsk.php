@@ -7,6 +7,7 @@ namespace App\Services\Assist;
 use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
+use App\Services\Usage\AiPause;
 use Illuminate\Support\Str;
 
 /**
@@ -43,6 +44,10 @@ final class AssistAsk
         $model = (string) config('assist.ask.model', 'claude-haiku-5-5');
         $prompt = $this->ai->promptText($input);
         $worst = ['input' => 0, 'cached' => 0, 'written' => AssistReport::worstCaseTokens($prompt), 'output' => (int) config('assist.ask.max_output_tokens', 800)];
+        // Since launch (2.3): no new Ask while the month's AI spend is at its stop (AiPause).
+        if (AiPause::on()) {
+            throw new ApiError(402, 'budget_exhausted', __($session->practice ? AiPause::PRACTICE : AiPause::LIVE_ASSIST), ['fallback' => 'none', 'reason' => AiPause::REASON]);
+        }
         // The worst case is reserved first, with the person's row locked: asks from several devices at once cannot
         // together spend more than is left.
         $reservation = $this->budget->reserve($session, 'ask', $model, AssistReport::worstCaseCentsOf($model, $worst['output'], $prompt), 'ask-'.$session->id.'-'.Str::ulid());

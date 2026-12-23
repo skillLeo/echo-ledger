@@ -78,13 +78,13 @@ function keytermEngines(): void
     app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el_test_key');
 }
 
-/** [$device]'s running Call Assistant session beside [$recording], from a prep naming Mehran Foods and Sara Khan. */
-function keytermNamedSession(Device $device, CaptureSession $recording): string
+/** [$device]'s running Call Assistant session beside [$recording], from a prep naming Mehran Foods and Sara Khan: the start's answer. */
+function keytermNamedSession(Device $device, CaptureSession $recording): array
 {
     $prep = keytermPrep($device, ['company' => 'Mehran Foods', 'counterpart' => 'Sara Khan'], [], [KEYTERM_CV]);
 
-    return (string) test()->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'prep_id' => $prep->id,
-        'recording_session_id' => $recording->id])->assertCreated()->json('session.id');
+    return test()->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'prep_id' => $prep->id,
+        'recording_session_id' => $recording->id])->assertCreated()->json();
 }
 
 /** The recording's project, with a key term of its own (the project's terms go to every engine, as before). */
@@ -434,10 +434,10 @@ describe('the session\'s captions block', function () {
         // Urdu on ElevenLabs, English on AssemblyAI (the console's routes): the recording was started in Urdu.
         app(SettingsRepository::class)->set('routing.live', ['ur' => ['elevenlabs'], 'en' => ['assemblyai']]);
         $recording = keytermRecording($device, ['language' => 'ur']);
-        $id = keytermNamedSession($device, $recording);
+        $start = keytermNamedSession($device, $recording);
 
-        foreach (['/api/assist/sessions/'.$id.'/token'] as $refresh) {
-            $captions = $api->postJson($refresh)->assertOk()->json('captions');
+        // The start's answer and a refresh's alike.
+        foreach ([$start['captions'], $api->postJson('/api/assist/sessions/'.$start['session']['id'].'/token')->assertOk()->json('captions')] as $captions) {
             expect($captions['assemblyai'])->not->toBeNull()
                 ->and($captions['assemblyai']['update']['keyterms_prompt'])->toContain('Mehran Foods')->toContain('Sara Khan')
                 ->and($captions['assemblyai']['update']['min_turn_silence'])->toBe(128)
@@ -449,5 +449,39 @@ describe('the session\'s captions block', function () {
         expect($urdu->json('provider'))->toBe('elevenlabs')->and($urdu->json('keyterms'))->not->toContain('Mehran Foods');
         $english = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => 'en'])->assertOk();
         expect($english->json('provider'))->toBe('assemblyai')->and($english->json('keyterms'))->toContain('Mehran Foods');
+    });
+
+    it('gives each AssemblyAI model its own turn silence, so a stream gets back exactly what it had', function () {
+        keytermEngines();
+        $device = assistPerson('pro');
+        $api = $this->api(Fx::token($device));
+        $recording = keytermRecording($device, ['language' => 'en']);
+        $start = keytermNamedSession($device, $recording);
+        $refresh = fn (array $start): array => $api->postJson('/api/assist/sessions/'.$start['session']['id'].'/token')->assertOk()->json('captions.assemblyai');
+
+        // Fastest (80 ms) on Universal-3.6 Pro; Fast English never ends a line before 320 ms.
+        $pro = ['update' => 128, 'restore' => 80];
+        $fast = ['update' => 320, 'restore' => 320];
+        expect($start['captions']['assemblyai']['turn_silence'])->toBe(['universal-3-6-pro' => $pro, 'assemblyai-stt-3-7-realtime' => $fast])
+            ->and($refresh($start)['turn_silence'])->toBe($start['captions']['assemblyai']['turn_silence']);
+
+        // Each value is what that model's own grant streams with: plain captions' and the assistant's.
+        foreach ([false, true] as $fastEnglish) {
+            app(SettingsRepository::class)->set('assemblyai.fast_english', $fastEnglish);
+            $model = $fastEnglish ? 'assemblyai-stt-3-7-realtime' : 'universal-3-6-pro';
+            $api->postJson('/api/assist/sessions/'.$start['session']['id'].'/end')->assertOk();
+            $plain = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => 'en'])->assertOk();
+            expect(keytermQuery($plain->json('grants.0.ws_url')))->toMatchArray(['speech_model' => $model, 'min_turn_silence' => (string) ($fastEnglish ? $fast : $pro)['restore']]);
+            $start = keytermNamedSession($device, $recording);
+            $assisted = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'language' => 'en'])->assertOk();
+            expect(keytermQuery($assisted->json('grants.0.ws_url'))['min_turn_silence'])->toBe((string) ($fastEnglish ? $fast : $pro)['update'])
+                // The messages themselves follow the recording's language's model, as before.
+                ->and($start['captions']['assemblyai']['restore']['min_turn_silence'])->toBe(($fastEnglish ? $fast : $pro)['restore'])
+                ->and($start['captions']['assemblyai']['update']['min_turn_silence'])->toBe(($fastEnglish ? $fast : $pro)['update']);
+        }
+
+        // A slower setting of the admin's: both models keep it.
+        app(SettingsRepository::class)->set('assemblyai.streaming_mode', 'max_accuracy');
+        expect($refresh($start)['turn_silence'])->toBe(['universal-3-6-pro' => ['update' => 512, 'restore' => 512], 'assemblyai-stt-3-7-realtime' => ['update' => 512, 'restore' => 512]]);
     });
 });

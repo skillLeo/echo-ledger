@@ -6,6 +6,7 @@ import { SOURCE_APP_LABELS } from "../../lib/format";
 import { filedByRuleText, RULE_APPS, ruleKinds, ruleText } from "../../lib/sharing";
 import { PlusIcon, TrashIcon } from "../../components/Icons";
 import { NO_TARGET, type Notify } from "../../lib/notice";
+import { fieldDir } from "../../i18n";
 
 const PLACEHOLDER: Record<RuleKind, string> = {
   title: "Words in the title, like Acme",
@@ -109,7 +110,7 @@ export function RulesSection({ project, notify }: { project: Pick<ClientFolder, 
                 {RULE_APPS.map((app) => <option dir="auto" key={app} value={app}>{SOURCE_APP_LABELS[app] ?? app}</option>)}
               </select>
             ) : (
-              <input id={valueId} className="input" maxLength={120} placeholder={PLACEHOLDER[kind]} value={value} dir="auto" onChange={(e) => setValue(e.target.value)} />
+              <input id={valueId} className="input" maxLength={120} placeholder={PLACEHOLDER[kind]} value={value} dir={fieldDir(value, PLACEHOLDER[kind])} onChange={(e) => setValue(e.target.value)} />
             )}
             <button type="submit" className="btn" disabled={busy || !value.trim()}><PlusIcon size={16} />Add rule</button>
           </form>

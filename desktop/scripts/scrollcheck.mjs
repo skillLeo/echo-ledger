@@ -8,7 +8,7 @@ import { chromium, webkit } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
@@ -16,7 +16,7 @@ const out = resolve(arg("out") ?? "scrollcheck");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 const SIZES = [["default", 1100, 740], ["fullscreen", 1728, 1117]];
-const DESIGNS = [["classic", ""], ["v2", `&uiflags=${FLAGS}`]];
+const DESIGNS = [["classic", ""], ["v2", `&uiflags=${FLAGS},${LAUNCH_FLAGS}`]];
 /** [screen, fixture screen, steps to reach it (per design)] */
 const SCREENS = [
   ["library", "library", { classic: null, v2: null }],

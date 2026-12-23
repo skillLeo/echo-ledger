@@ -251,7 +251,7 @@ describe('the brand', function () {
         $layout = consoleFile('resources/views/share/layout.blade.php');
 
         expect($layout)->toContain("asset('favicon.svg')")->toContain("asset('mark.svg')")
-            ->toContain('--brand: #3E63DD')
+            ->toContain('--brand: #0F6E6A')
             ->not->toContain('#6d28d9')->not->toContain('#6366f1');
     });
 });

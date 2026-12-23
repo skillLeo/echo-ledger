@@ -53,7 +53,7 @@ beforeEach(() => {
 
 describe("the sidebar's workspace menu", () => {
   const workspace = (over: Partial<ShellWorkspace> = {}): ShellWorkspace => ({
-    name: "Acme Ltd", role: "Owner", others: [{ key: "w2", name: "Personal", role: "Member" }, { key: "w3", name: "Mehran Foods", role: "Viewer" }],
+    name: "Acme Ltd", role: "Owner", others: [{ key: "w2", name: "Personal", role: "Member" }, { key: "w3", name: "Kestrel Foods", role: "Viewer" }],
     invite: { locked: null, onPick: vi.fn() }, onManage: vi.fn(), ...over,
   });
   const open = () => {
@@ -67,7 +67,7 @@ describe("the sidebar's workspace menu", () => {
     const menu = open();
     expect(menu.getByText("Your other workspaces")).toBeInTheDocument();
     expect(menu.getByRole("menuitem", { name: "Personal · Member" })).toHaveAttribute("aria-disabled", "true");
-    expect(menu.getByRole("menuitem", { name: "Mehran Foods · Viewer" })).toHaveAttribute("aria-disabled", "true");
+    expect(menu.getByRole("menuitem", { name: "Kestrel Foods · Viewer" })).toHaveAttribute("aria-disabled", "true");
     expect(menu.getByText("This computer works in Acme Ltd")).toBeInTheDocument();
   });
 

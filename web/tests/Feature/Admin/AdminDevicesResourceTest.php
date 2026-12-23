@@ -8,6 +8,7 @@ use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
+use App\Services\Accounts\WebProof;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
 use chillerlan\QRCode\QRCode;
@@ -27,6 +28,8 @@ beforeEach(function () {
 /** Opens the "Sign in a device" modal and returns [component, displayed code, modal html]. */
 function adminOpenPairing($test): array
 {
+    // Since the launch check the dialog makes its code only after "Confirm it's you" (PairingProofTest).
+    WebProof::remember();
     $list = $test->panelComponent(ListDevices::class)->mountAction('pair');
     $html = $test->modalHtml($list);
     preg_match('/\b([0-9A-Z]{4}-[0-9A-Z]{4})\b/', strip_tags($html), $match);

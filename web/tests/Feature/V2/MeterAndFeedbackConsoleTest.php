@@ -143,7 +143,7 @@ it('shows the month\'s meter on Settings › Profile: minutes left of Free\'s, a
     expect($html)->toContain('data-setting="profile.meter"');
     $text = meterText($html);
     expect($text)->toContain('52 of 120 free minutes left this month')
-        ->toContain('Live Assist: 12 of 15 minutes left')
+        ->toContain(oldNameNow('Live Assist: 12 of 15 minutes left'))->not->toContain(otherNameNow())
         ->and(preg_match('~<span class="el-meter-reset">(.*?)</span>~s', $html, $reset))->toBe(1)
         ->and(meterText($reset[1]))->toBe('Resets 1 Jan 2027')
         ->and($html)->toMatch('~<span class="el-meter-bar" role="progressbar"[^>]*aria-valuenow="68" aria-valuemin="0" aria-valuemax="120"~')
@@ -157,7 +157,7 @@ it('shows the meter in Urdu', function () {
     $text = meterText((string) $this->get('/app/settings/profile')->assertOk()->getContent());
 
     expect($text)->toContain(meterText(__(':left of :limit free minutes left this month', ['left' => '52', 'limit' => '120'], 'ur')))
-        ->toContain(meterText(__('Live Assist: :left of :limit minutes left', ['left' => '12', 'limit' => '15'], 'ur')))
+        ->toContain(meterText(__(oldNameNow('Live Assist: :left of :limit minutes left'), ['left' => '12', 'limit' => '15'], 'ur')))
         ->and(__(':left of :limit free minutes left this month', [], 'ur'))->not->toBe(':left of :limit free minutes left this month')
         ->and(__('Live Assist: :left of :limit minutes left', [], 'ur'))->not->toBe('Live Assist: :left of :limit minutes left');
 });
@@ -175,8 +175,9 @@ it('has no bar and no "left" on a plan without a minutes limit, and no Upgrade o
     $meter = meterText($card[0] ?? '');
 
     expect($meter)->toContain('340 minutes used this month')->not->toContain('free minutes left')
-        ->and($meter)->toContain('Live Assist:')
-        ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1)
+        ->and($meter)->toContain(oldNameNow('Live Assist:'))
+        // Live Assist's bar, and Screen help's once its flag is on for everyone (the flags-on run).
+        ->and(substr_count($card[0] ?? '', 'role="progressbar"'))->toBe(1 + count(rowsNow(InterfaceFlags::CA_SCREEN_HELP, ['Screen help'])))
         ->and($card[0] ?? '')->not->toContain('data-meter-upgrade');
 });
 
@@ -227,8 +228,8 @@ it('says Live Assist has no time limit for the super admin, with no bar for it, 
     preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
     $meter = meterText($card[0] ?? '');
 
-    expect($meter)->toContain(meterText(__('Live Assist: No time limit', [], $language)))
-        ->not->toContain(meterText(__('Live Assist: :left of :limit minutes left', ['left' => '180', 'limit' => '180'], $language)))
+    expect($meter)->toContain(meterText(__(oldNameNow('Live Assist: No time limit'), [], $language)))
+        ->not->toContain(meterText(__(oldNameNow('Live Assist: :left of :limit minutes left'), ['left' => '180', 'limit' => '180'], $language)))
         // Nor for Screen help's looks (CA-A10).
         ->toContain(meterText(__('Screen help: No limit', [], $language)))
         // The minutes' bar only: none for Live Assist or Screen help.
@@ -269,6 +270,7 @@ it('names the assistant on the meter as the ca_names flag says for the person, i
     $words = fn (string $key): string => meterText(__($key, ['left' => '12', 'limit' => '15'], $language));
 
     // Off for them: the old name, the new one nowhere (Free's 15 minutes, 3 used).
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_NAMES, false, 0, [], [], 'off');
     $old = $card();
     expect(meterText($old))->toContain($words('Live Assist: :left of :limit minutes left'))
         ->not->toContain('Call Assistant')->not->toContain('کال اسسٹنٹ')
@@ -283,12 +285,14 @@ it('names the assistant on the meter as the ca_names flag says for the person, i
 })->with(['en', 'ur']);
 
 it('leaves Screen help off the meter until its flag is on for the person', function () {
+    // Off, as this test is about (also in the flags-on run, which turns it on for everyone).
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [], [], 'off');
     $pro = Plan::query()->where('key', 'pro')->firstOrFail();
     Workspace::query()->whereKey($this->owner->current_workspace_id)->update(['plan_id' => $pro->id, 'plan_expires_at' => now()->addMonth()]);
     meterConsole();
     $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
     preg_match('~<section[^>]*data-setting="profile.meter".*?</section>~s', $html, $card);
-    expect(meterText($card[0] ?? ''))->toContain('Live Assist:')->not->toContain('Screen help');
+    expect(meterText($card[0] ?? ''))->toContain(oldNameNow('Live Assist:'))->not->toContain('Screen help');
 
     meterScreenHelpOn();
     SettingsContext::forget();

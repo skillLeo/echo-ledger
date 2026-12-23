@@ -11,7 +11,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "urdu-d2");
@@ -32,7 +32,7 @@ try {
     const open = async (screen) => {
       const opened = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
       opened.setDefaultTimeout(120_000);
-      await opened.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},v21_urdu${where}&applang=ur`);
+      await opened.goto(`${base}scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu${where}&applang=ur`);
       await opened.locator('nav[data-nav="main"]').waitFor();
       await opened.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 15_000 }).catch(() => undefined);
       await opened.waitForTimeout(1000);

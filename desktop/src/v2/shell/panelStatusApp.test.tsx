@@ -30,8 +30,8 @@ describe("the panel's Retry in the app (UX-05)", () => {
   /** The app in the new design, its Library's panel open, with the status given; its status line. */
   async function app(status: ReturnType<typeof makeStatus>) {
     respond("app_status", status);
-    respond("library_list", [makeItem("a", { title: "Bilal Qureshi" })]);
-    respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi" })]);
+    respond("library_list", [makeItem("a", { title: "Bilal Usmani" })]);
+    respond("library_refresh", [makeItem("a", { title: "Bilal Usmani" })]);
     respond("get_settings", makeSettings());
     respond("list_clients", { data: [] });
     respond("mic_users", []);
@@ -54,7 +54,7 @@ describe("the panel's Retry in the app (UX-05)", () => {
     let answer: (a: unknown) => void = () => undefined;
     respondWith("activity_retry_all", () => new Promise((r) => { answer = r; }));
     const line = await app(makeStatus({ failedUploads: 2 }));
-    const retry = within(line).getByRole("button", { name: "Retry" });
+    const retry = within(line).getByRole("button", { name: "Try again" });
     fireEvent.click(retry);
     fireEvent.click(retry);
     await act(async () => {

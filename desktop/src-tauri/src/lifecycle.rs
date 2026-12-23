@@ -451,6 +451,9 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
     if label == PILL {
         overlay::hud::forget(app, label);
     }
+    if label == overlay::ASSIST {
+        overlay::keyboard::forget();
+    }
     if let Ok(mut regions) = app.state::<overlay::HitRegions>().0.lock() {
         regions.remove(label);
     }

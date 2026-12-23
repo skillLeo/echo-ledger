@@ -131,6 +131,38 @@ describe("one layout for every recording", () => {
     expect(dots(screen.getByRole("menu")), "the person's choice").toEqual([["true", true, true], ["false", false, true]]);
   });
 
+  it("the chosen choice is bold in the menu's own accent with its ◉, readable in both themes: never the window's accent on the always-dark menu", () => {
+    // The window's accent in the light theme is dark teal: 2.3:1 on the menu's dark grey. The menu's accent is the same
+    // in both themes (docs/v2/pill.md: role.hud).
+    const style = document.createElement("style");
+    style.textContent = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/v2.css"), "utf8");
+    document.head.appendChild(style);
+    const words = (item: HTMLElement) => [getComputedStyle(item).color, getComputedStyle(item).fontWeight];
+    try {
+      render(<RecordingPill model={{ ...CALL, choice: "transcribe", defaultChoice: "audio", shareHide: "hour1" }} actions={actions()} />);
+      open();
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      const menu = screen.getByRole("menu");
+      const [chosen, other] = ["Transcribe this call", "Save audio only"].map((name) => within(menu).getByRole("menuitemradio", { name }));
+      expect(chosen).toHaveAttribute("aria-checked", "true");
+      expect(words(chosen), "the chosen one").toEqual(["var(--el-role-hud-accent)", "var(--el-text-body-strong-weight)"]);
+      expect(getComputedStyle(other).color, "the other one").toBe("var(--el-role-hud-text)");
+      expect(getComputedStyle(chosen.querySelector(".el-pill-menu__mark")!).color, "its ◉").toBe("var(--el-role-hud-accent)");
+      // A ticked switch keeps the menu's own words: only its tick says it is on.
+      const ticked = within(menu).getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
+      expect(ticked).toHaveAttribute("aria-checked", "true");
+      expect(getComputedStyle(ticked).color).toBe("var(--el-role-hud-text)");
+      // Hide from screen shares' times are a choice too: the one in force the same way.
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Hide from screen shares" }));
+      const times = screen.getByRole("menu", { name: "Hide from screen shares" });
+      const hour = within(times).getByRole("menuitemradio", { name: "For 1 hour" });
+      expect(hour).toHaveAttribute("aria-checked", "true");
+      expect(words(hour), "the time in force").toEqual(["var(--el-role-hud-accent)", "var(--el-text-body-strong-weight)"]);
+    } finally {
+      style.remove();
+    }
+  });
+
   it("a problem is one calm line in place of the name, and Retry sits beside it while the pill is closed too", () => {
     const a = { ...actions(), onRetry: vi.fn() };
     render(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't pause", retry: true } }} actions={a} />);
@@ -140,7 +172,7 @@ describe("one layout for every recording", () => {
     expect(summary).toHaveAccessibleName(/^Recording 1:40, Couldn't pause\./);
     expect(summary).not.toHaveTextContent("Muneeb");
     expect(summary.querySelector(".el-pill__name")).toHaveClass("el-pill__name--problem");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(a.onRetry).toHaveBeenCalledTimes(1);
     expect(summary, "Retry is not a press on the pill").toHaveAttribute("aria-expanded", "false");
   });
@@ -148,7 +180,7 @@ describe("one layout for every recording", () => {
   it("a problem the app deals with on its own is said with no button", () => {
     render(<RecordingPill model={{ ...CALL, problem: { text: "No microphone: recording the other side only.", retry: false } }} actions={actions()} />);
     expect(screen.getByRole("button", { name: /Show the controls$/ })).toHaveTextContent("No microphone: recording the other side only.");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("a voice note opens to Pause, Stop and More only", () => {
@@ -401,7 +433,7 @@ describe("the buttons never move under the pointer", () => {
       const face = screen.getByRole("button", { name: /Hide the controls$|Keep the controls open$/ });
       expect(face.style.minInlineSize, "the face's width when they opened").toBe("120px");
       rerender(<div className="pill-root" style={{ padding: "4px" }}><RecordingPill model={{ ...NOTE, problem: { text: "Couldn't stop", retry: true } }} actions={actions()} /></div>);
-      const retry = screen.getByRole("button", { name: /Retry/ });
+      const retry = screen.getByRole("button", { name: /Try again/ });
       expect(retry.compareDocumentPosition(face) & Node.DOCUMENT_POSITION_FOLLOWING, "Retry ahead of the face").toBeTruthy();
       expect(face.style.minInlineSize).toBe("120px");
     } finally {
@@ -463,9 +495,9 @@ describe("the buttons never move under the pointer", () => {
       expect(name).toHaveAttribute("lang", "ur");
       expect(document.querySelector(".el-pill__summary")).toHaveAttribute("data-tip", ur["Couldn't stop"]);
       // A round button: its name (and tooltip) in Urdu, so it fits beside a call's controls in Urdu too.
-      const retry = screen.getByRole("button", { name: ur["Retry"] });
+      const retry = screen.getByRole("button", { name: ur["Try again"] });
       expect(retry).toHaveClass("el-pill__retry");
-      expect(retry).toHaveAttribute("data-tip", ur["Retry"]);
+      expect(retry).toHaveAttribute("data-tip", ur["Try again"]);
     } finally {
       resetLanguageForTests();
     }
@@ -529,11 +561,11 @@ describe("the Live Assist button on a call's pill", () => {
   const order = () => [...screen.getByTestId("recording-pill-v2").children].map((el) =>
     el.classList.contains("el-pill__summary") ? "face" : el.classList.contains("el-pill__assist") ? "assist" : el.id === "el-pill-controls" ? "controls" : null).filter(Boolean);
 
-  it("shows its sparkle and its name on the closed pill; one click is Live Assist, with nothing to open first", () => {
+  it("shows its headset (never a sparkle) and its name on the closed pill; one click is Live Assist, with nothing to open first", () => {
     const a = { ...actions(), onAssist: vi.fn() };
     render(<RecordingPill model={LIVE} actions={a} />);
     expect(assist()).toHaveTextContent("Live Assist");
-    expect(assist().querySelector("svg"), "its sparkle").not.toBeNull();
+    expect(assist().querySelector('svg path[d^="M3 11h3a2 2"]'), "its headset, with either name").not.toBeNull();
     expect(assist()).toHaveAttribute("data-tip", "Get help on this call");
     fireEvent.click(assist());
     expect(a.onAssist).toHaveBeenCalledTimes(1);
@@ -677,6 +709,46 @@ describe("the Live Assist button on a call's pill", () => {
     expect(before()).toEqual(parts);
   });
 
+  it("in Urdu the row's Try again says it at the message's size and weight, in the same Urdu face", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
+    try {
+      await act(async () => { await setLanguage("ur", { root: false }); });
+      render(<RecordingPill model={{ ...LIVE, problem: { text: "Live Assist didn't start", retry: true, click: true } }} actions={actions()} />);
+      const again = within(screen.getByTestId("pill-problem")).getByRole("button", { name: ur["Try again"] });
+      expect(again).toHaveAttribute("lang", "ur");
+      const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+      expect(css).toMatch(/\n\.el-pill-problem > \.el-button \{ font-size: inherit; font-weight: inherit; \}/);
+      expect(css).toMatch(/\n\.el-pill-problem \.el-pill-warning__text:lang\(ur\), \.el-pill-problem > \.el-button:lang\(ur\) \{ font-family: var\(--el-component-pill-text-urdu-font\); line-height: var\(--el-text-body-line\); \}/);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
+  it("the row's Try again is the pill's action, not more of the sentence: its teal, its hover fill, a gap and a hairline before it; in Urdu never bold", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    // A selector's last rule (the colours come after the warning row's own).
+    const at = (selector: string) => {
+      const i = css.lastIndexOf(`\n${selector} {`);
+      expect(i, selector).toBeGreaterThan(-1);
+      return { i, body: css.slice(i, css.indexOf("}", i)) };
+    };
+    // After the warning row's own button colour (the pill's text), so the teal is what it says.
+    const plain = at(":is(.el-pill-warning, .el-pill-banner) .el-button");
+    const action = at(".el-pill-problem > .el-button");
+    expect(action.i).toBeGreaterThan(plain.i);
+    expect(action.body).toMatch(/color: var\(--el-role-hud-accent\)/);
+    expect(action.body).toMatch(/margin-inline-start: var\(--el-space-8\)/);
+    expect(action.body).toMatch(/position: relative/);
+    const line = at(".el-pill-problem > .el-button::before").body;
+    expect(line).toMatch(/content: ""/);
+    expect(line).toMatch(/border-inline-start: var\(--el-border-hairline\) solid var\(--el-role-hud-separator\)/);
+    expect(at(".el-pill-problem > .el-button:hover:not(:disabled)").body).toMatch(/background: var\(--el-role-hud-hover\)/);
+    expect(at(".el-pill-problem > .el-button:lang(ur)").body).toMatch(/font-weight: var\(--el-component-pill-text-urdu-weight\)/);
+    // Its size stays the message's.
+    expect(css).toMatch(/\n\.el-pill-problem > \.el-button \{ font-size: inherit; font-weight: inherit; \}/);
+  });
+
   it("a failed control is one short row under the pill with Retry; with a warning there, the warning keeps the one row", () => {
     const a = { ...actions(), onRetry: vi.fn() };
     const failed = { text: "Live Assist didn't start", retry: true, click: true };
@@ -688,12 +760,12 @@ describe("the Live Assist button on a call's pill", () => {
     expect(screen.getByTestId("recording-pill-v2").contains(row), "outside the pill").toBe(false);
     expect(face(), "the face says the name").toHaveTextContent("Muneeb · WhatsApp");
     expect(screen.getByTestId("recording-pill-v2").querySelector(".el-pill__retry"), "no Retry before the face").toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
     expect(a.onRetry).toHaveBeenCalledTimes(1);
     // A refusal a press again won't change (the plan's): the same row, no Retry.
     rerender(<RecordingPill model={{ ...LIVE, problem: { text: "Live Assist is in the Pro plan.", retry: false, click: true } }} actions={a} />);
     expect(screen.getByTestId("pill-problem")).toHaveTextContent("Live Assist is in the Pro plan.");
-    expect(within(screen.getByTestId("pill-problem")).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(within(screen.getByTestId("pill-problem")).queryByRole("button", { name: "Try again" })).toBeNull();
     // Both: the other side not recorded (its two buttons) and a failed control. One row under the pill, the warning's.
     const warning = { text: "Other side not recorded", sentence: "The other side isn't being recorded.", notRecorded: true };
     rerender(<RecordingPill model={{ ...LIVE, problem: failed, warning }} actions={a} />);

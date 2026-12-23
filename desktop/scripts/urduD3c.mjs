@@ -12,7 +12,7 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FLAGS } from "../src/v2/gallery/cases.mjs";
+import { FLAGS, LAUNCH_FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const set = arg("set");
@@ -53,9 +53,11 @@ const search = (word) => async (page) => {
 const SCENES = {
   calls: { go: group(0, '[data-setting="calls.after"]'), title: "ریکارڈنگ" },
   why: { go: group(0, '[data-testid="why-not-recorded"]'), title: "ریکارڈنگ" },
-  share: { go: group(2, '[data-setting="share_privacy.main"]'), title: "لائیو اور اوورلے" },
-  plan: { go: group(6, '[data-testid="meter-monthly_minutes"]'), title: "اکاؤنٹ اور پلان" },
-  keys: { go: group(8, '[data-setting="shortcuts.app"]'), title: "شارٹ کٹس اور اسٹارٹ اپ" },
+  // The launch's names (LAUNCH_FLAGS has ca_names): Live & overlays is Tools & overlays, as the side bar's Tools.
+  share: { go: group(2, '[data-setting="share_privacy.main"]'), title: "ٹولز اور اوورلے" },
+  // Storage has its own group (after Privacy & data), so Account & plan is the 8th and Shortcuts the 10th.
+  plan: { go: group(7, '[data-testid="meter-monthly_minutes"]'), title: "اکاؤنٹ اور پلان" },
+  keys: { go: group(9, '[data-setting="shortcuts.app"]'), title: "شارٹ کٹس اور اسٹارٹ اپ" },
 };
 
 try {
@@ -67,7 +69,7 @@ try {
           const where = `${platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1"}&theme=${theme}`;
           const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
           page.setDefaultTimeout(120_000);
-          await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=pro&uiflags=${FLAGS},v21_urdu${where}&applang=ur&mainhide=1`);
+          await page.goto(`${base}scripts/screens/index.html?screen=settings&plan=pro&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu${where}&applang=ur&mainhide=1`);
           await page.locator('[data-v2="settings"], [data-v2="settings-group"]').first().waitFor();
           await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
           await page.waitForTimeout(1200);

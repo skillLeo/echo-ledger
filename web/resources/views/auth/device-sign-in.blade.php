@@ -13,9 +13,28 @@
             @endforeach
             <p style="margin: 0;">The @brand app on <strong>{{ $params['name'] }}</strong> ({{ $platform }}) will sign in as <strong>{{ $email }}</strong>@if ($workspace) and record into <strong>{{ $workspace }}</strong>@endif.</p>
             <p class="hint">Approve only if you started this sign-in in the app yourself, just now. You can revoke the device at any time under Account → Devices.</p>
+            @if ($proof !== null)
+                {{-- The app keeps a lasting token: confirm it's you first, unless this browser did in the last 10 minutes. --}}
+                <label>
+                    {{ match ($proof) { 'otp' => __('Code from your authenticator app'), 'email_code' => __('Code from your email'), default => __('Your password') } }}
+                    <input @if ($proof === 'password') type="password" autocomplete="current-password" @else type="text" autocomplete="one-time-code" dir="ltr" @endif
+                        name="proof" required autofocus maxlength="255">
+                </label>
+                @if ($proof === 'email_code')
+                    <p class="hint">
+                        {{ $codeSent ? __('Sent to :email. It works for 10 minutes.', ['email' => $email]) : __('We email the code to :email when you ask for it.', ['email' => $email]) }}
+                        <button type="submit" name="send_code" value="1" formnovalidate style="background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline;">{{ $codeSent ? __('Send another code') : __('Email me a code') }}</button>
+                    </p>
+                @elseif ($proof === 'otp')
+                    <p class="hint">{{ __('Or one of your recovery codes.') }}</p>
+                @endif
+                @error('proof')
+                    <p class="error" role="alert">{{ $message }}</p>
+                @enderror
+            @endif
             <div class="actions">
                 <button type="submit" class="button">Sign in</button>
-                <button type="submit" name="cancel" value="1" class="button secondary">Cancel</button>
+                <button type="submit" name="cancel" value="1" formnovalidate class="button secondary">Cancel</button>
             </div>
         </form>
         <form method="post" action="{{ route('filament.app.auth.logout') }}" style="margin-top: 12px;">

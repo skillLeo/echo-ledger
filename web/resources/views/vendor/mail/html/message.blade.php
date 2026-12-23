@@ -18,10 +18,14 @@
 </x-slot:subcopy>
 @endisset
 
-{{-- Footer: the legal pages (since v1.5) --}}
+{{-- Footer: the legal pages (since v1.5), named in the email's language; in Urdu the line runs right to left --}}
 <x-slot:footer>
 <x-mail::footer>
-@brand · [Privacy]({{ url('/privacy') }}) · [Terms]({{ url('/terms') }})
+@if (\App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale()))
+<span dir="rtl">@brand · [{{ __('Privacy') }}]({{ url('/privacy') }}) · [{{ __('Terms') }}]({{ url('/terms') }})</span>
+@else
+@brand · [{{ __('Privacy') }}]({{ url('/privacy') }}) · [{{ __('Terms') }}]({{ url('/terms') }})
+@endif
 </x-mail::footer>
 </x-slot:footer>
 </x-mail::layout>

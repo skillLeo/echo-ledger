@@ -6,6 +6,7 @@ namespace App\Filament\Auth\Settings;
 
 use App\Exceptions\ApiError;
 use App\Filament\Pages\AccountBeingDeleted;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\InitialsAvatarProvider;
@@ -16,6 +17,7 @@ use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\UpgradeFlow;
 use App\Filament\Support\UsageMeter;
+use App\Models\AccountExport;
 use App\Models\ConnectedApp;
 use App\Models\Device;
 use App\Models\User;
@@ -144,7 +146,8 @@ trait ManagesAccountPages
         return Action::make('changePhoto')->label(fn (): string => Avatars::of($this->account())['avatar_url'] !== null ? __('Change photo…') : __('Add photo…'))
             ->modalHeading(__('Photo'))->modalDescription(__('JPEG, PNG or WebP, up to 5 MB. It is cut to a square and shown beside your name on every device.'))
             ->modalSubmitActionLabel(__('Save'))->modalWidth('md')->color('gray')
-            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
+            // The three kinds the server keeps, so the file picker offers only those (a phone hands over a JPEG, not HEIC).
+            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->acceptedFileTypes(Avatars::TYPES)->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
             ->action(function (array $data): void {
                 $file = $data['photo'] ?? null;
                 if (! $file instanceof UploadedFile || ! $this->photoChangeAllowed()) {
@@ -159,6 +162,8 @@ trait ManagesAccountPages
                 }
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo changed'))->success()->send();
+                // The page again, so the rail's avatar and the account menu show the new photo too.
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
@@ -199,6 +204,7 @@ trait ManagesAccountPages
                 app(Avatars::class)->remove($this->account());
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo removed'))->success()->send();
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
@@ -230,25 +236,51 @@ trait ManagesAccountPages
         ];
     }
 
-    /** Devices › Sign in a device: a one-time QR and code (10 minutes). */
+    /**
+     * Devices › Sign in a device: a one-time QR and code (10 minutes). The app it signs in keeps a lasting token, so the
+     * window asks "Confirm it's you" first (ConfirmItsYou) and makes the code only after it.
+     */
     public function signInDeviceAction(): Action
     {
         return Action::make('signInDevice')->label(__('Sign in a device'))
             ->modalHeading(__('Sign in a phone or computer'))
-            ->modalDescription(__('Scan the QR code in the :app app, or type the code. It works once and expires in 10 minutes.', ['app' => Brand::name()]))
-            ->fillForm(function (PairingService $pairing): array {
-                try {
-                    $code = $pairing->createCode($this->account());
-                } catch (ApiError $e) {
-                    return ['pairing' => ['error' => $e->getMessage()]];
-                }
-                $this->watchPairing($code);
-
-                return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
-            })
+            ->modalDescription(fn (): string => ConfirmItsYou::done() ? __('Scan the QR code in the :app app, or type the code. It works once and expires in 10 minutes.', ['app' => Brand::name()]) : ConfirmItsYou::line())
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->fillForm(fn (): array => ConfirmItsYou::done() ? $this->newPairing() : [])
             // The new frame's copy of the window's body has its words in the console's language (W-207, W-208).
-            ->schema([ViewField::make('pairing')->view(ConsoleV2::shell() ? 'filament.v2.pair-device' : 'filament.pair-device')->hiddenLabel()])
-            ->modalSubmitAction(false)->modalCancelActionLabel(__('Done'))->modalWidth('md');
+            ->schema(self::pairingSchema())
+            ->modalSubmitAction(fn (Action $action) => ConfirmItsYou::done() ? false : $action->label(__('Continue')))
+            ->modalCancelActionLabel(fn (): string => ConfirmItsYou::done() ? __('Done') : __('Cancel'))->modalWidth('md')
+            // After the proof the same window shows the code: filled in, and kept open.
+            ->action(function (array $data, Schema $schema, Action $action): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $schema->fill($this->newPairing());
+                $action->halt();
+            });
+    }
+
+    /** @return array{pairing: array<string, string>} A new code for any new device, with its QR. */
+    private function newPairing(?string $deviceId = null): array
+    {
+        $pairing = app(PairingService::class);
+        try {
+            $code = $deviceId === null ? $pairing->createCode($this->account()) : $pairing->createBoundCode($this->account(), $deviceId);
+        } catch (ApiError|ValidationException $e) {
+            return ['pairing' => ['error' => $e->getMessage()]];
+        }
+        $this->watchPairing($code);
+
+        return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+    }
+
+    /** @return list<Component> The pairing window's body: the proof until it is given, then the QR and code. */
+    private static function pairingSchema(): array
+    {
+        return [
+            ConfirmItsYou::field(),
+            ViewField::make('pairing')->view(ConsoleV2::shell() ? 'filament.v2.pair-device' : 'filament.pair-device')->hiddenLabel()
+                ->visible(fn (): bool => ConfirmItsYou::done()),
+        ];
     }
 
     /** A device's sheet: rename it, sign it out, sign it in again or remove it from the list. */
@@ -285,25 +317,28 @@ trait ManagesAccountPages
             ])));
     }
 
-    /** Devices › Sign in again: a one-time code bound to one of the person's own signed-out devices. */
+    /** Devices › Sign in again: a one-time code bound to one of the person's own signed-out devices, after the proof. */
     public function signInAgainAction(): Action
     {
         return Action::make('signInAgain')
             ->modalHeading(fn (array $arguments): string => __('Sign in :name again', ['name' => $this->ownDevice($arguments)->readableName()]))
-            ->modalDescription(__('Open the :app app on that device and scan the QR code, or type the code. It works once, on that device only, and expires in 10 minutes. Its recordings and name stay.', ['app' => Brand::name()]))
-            ->fillForm(function (array $arguments, PairingService $pairing): array {
-                try {
-                    $code = $pairing->createBoundCode($this->account(), $this->ownDevice($arguments)->id);
-                } catch (ApiError|ValidationException $e) {
-                    return ['pairing' => ['error' => $e->getMessage()]];
-                }
-                $this->watchPairing($code);
+            ->modalDescription(fn (): string => ConfirmItsYou::done() ? __('Open the :app app on that device and scan the QR code, or type the code. It works once, on that device only, and expires in 10 minutes. Its recordings and name stay.', ['app' => Brand::name()]) : ConfirmItsYou::line())
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->fillForm(function (array $arguments): array {
+                // Someone else's device is a 404 before anything else.
+                $device = $this->ownDevice($arguments)->id;
 
-                return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+                return ConfirmItsYou::done() ? $this->newPairing($device) : [];
             })
             // The new frame's copy of the window's body has its words in the console's language (W-207, W-208).
-            ->schema([ViewField::make('pairing')->view(ConsoleV2::shell() ? 'filament.v2.pair-device' : 'filament.pair-device')->hiddenLabel()])
-            ->modalSubmitAction(false)->modalCancelActionLabel(__('Done'))->modalWidth('md');
+            ->schema(self::pairingSchema())
+            ->modalSubmitAction(fn (Action $action) => ConfirmItsYou::done() ? false : $action->label(__('Continue')))
+            ->modalCancelActionLabel(fn (): string => ConfirmItsYou::done() ? __('Done') : __('Cancel'))->modalWidth('md')
+            ->action(function (array $data, array $arguments, Schema $schema, Action $action): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $schema->fill($this->newPairing($this->ownDevice($arguments)->id));
+                $action->halt();
+            });
     }
 
     /** @param  array<string, mixed>  $arguments */
@@ -380,7 +415,8 @@ trait ManagesAccountPages
                 $export->status === 'failed' => __("Couldn't make the export"),
                 default => null,
             },
-            'exportUrl' => $export?->downloadable() === true ? $export->downloadUrl() : null,
+            // The link itself only after a recent "Confirm it's you"; until then the row opens Export my data, which asks.
+            'exportUrl' => $export?->downloadable() === true && ConfirmItsYou::done() ? $export->downloadUrl() : null,
             'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => self::privacyDay($until), 'time' => self::privacyTime($until)]) : __('Off'),
             'supportOn' => $until !== null && $until->isFuture(),
             'deleting' => $user->deletes_at !== null ? __('Deletes on :date', ['date' => self::privacyDay($user->deletes_at, year: true)]) : null,
@@ -405,16 +441,33 @@ trait ManagesAccountPages
             });
     }
 
-    /** Privacy & data › Export my data: one ZIP, made in the background, the link by email. */
+    /**
+     * Privacy & data › Export my data: one ZIP, made in the background, the link by email. Everything the account holds
+     * leaves with it, so the window asks "Confirm it's you" first (ConfirmItsYou), and once an export is ready the same
+     * window downloads it for a browser that has not confirmed yet.
+     */
     public function exportDataAction(): Action
     {
+        $ready = fn (): ?AccountExport => ($export = app(AccountExports::class)->latest($this->account()))?->downloadable() === true ? $export : null;
+
         return Action::make('exportData')->label('Export my data')
-            ->modalHeading('Export my data?')
-            ->modalDescription('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you a link, which works for 24 hours.')
-            ->modalSubmitActionLabel('Make the export')
-            ->action(function (): void {
+            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : __('Export my data?'))
+            // The email only says it is ready; the download is here, after "Confirm it's you" (SW-03).
+            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.'))
+                .(ConfirmItsYou::done() ? '' : ' '.ConfirmItsYou::line())))
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : __('Make the export'))
+            ->action(function (array $data, Schema $schema) use ($ready): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $export = $ready();
+                if ($export !== null) {
+                    $this->redirect((string) $export->downloadUrl());
+
+                    return;
+                }
                 app(AccountExports::class)->start($this->account());
-                Notification::make()->title('Making your export')->body('The link comes by email.')->success()->send();
+                Notification::make()->title(__('Making your export'))->body(__('We email you when it is ready.'))->success()->send();
             });
     }
 

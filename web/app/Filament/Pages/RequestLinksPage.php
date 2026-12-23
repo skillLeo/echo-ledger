@@ -125,7 +125,7 @@ class RequestLinksPage extends Page implements HasTable
                 TextColumn::make('client.name')->label(__('Goes to'))->placeholder(ConsoleV2::library() ? __('No project') : __('Inbox')),
                 TextColumn::make('received')->label(__('Received'))
                     ->state(fn (RequestLink $link): string => __(':received of :max', ['received' => $link->received, 'max' => $link->max_files]))
-                    ->description(fn (RequestLink $link): string => __('up to :mb MB each', ['mb' => $link->max_mb])),
+                    ->description(fn (RequestLink $link): string => __('up to :size each', ['size' => $link->max_mb.' MB'])),
                 TextColumn::make('state')->label(__('Status'))->badge()
                     ->state(fn (RequestLink $link): string => $link->revoked_at !== null ? 'Revoked' : ($link->isActive() ? 'Open' : 'Expired'))
                     // "Open" is the action (کھولیں) elsewhere: a link's state has its own word (کھلا), English "Open" as before.

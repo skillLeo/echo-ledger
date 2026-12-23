@@ -1,4 +1,5 @@
 import { useId, useRef, type ComponentPropsWithRef, type KeyboardEvent, type ReactNode } from "react";
+import { fieldDir } from "../../i18n";
 import { Button, Icon } from "./Button";
 import { CloseIcon, ErrorIcon, SearchIcon } from "./icons";
 
@@ -23,7 +24,7 @@ export function TextField({ label, hint, error, id, className, ...rest }: TextFi
     <div className={["el-field", className].filter(Boolean).join(" ")}>
       <label className="el-field__label" htmlFor={inputId}>{label}</label>
       <div className="el-input" data-invalid={error ? "true" : undefined}>
-        <input id={inputId} aria-invalid={error ? true : undefined} aria-describedby={describedBy} dir="auto" {...rest} />
+        <input id={inputId} aria-invalid={error ? true : undefined} aria-describedby={describedBy} dir={fieldDir(rest.value, rest.placeholder)} {...rest} />
       </div>
       {error && <p className="el-field__error" id={errorId}><Icon icon={ErrorIcon} />{error}</p>}
       {hint && <p className="el-field__hint" id={hintId}>{hint}</p>}
@@ -53,7 +54,7 @@ export function SearchField({ label, value, onChange, clearLabel = "Clear search
   return (
     <div className={["el-input", "el-search", className].filter(Boolean).join(" ")} role="search">
       <Icon icon={SearchIcon} />
-      <input ref={input} type="search" aria-label={label} placeholder={placeholder ?? label} value={value} dir="auto"
+      <input ref={input} type="search" aria-label={label} placeholder={placeholder ?? label} value={value} dir={fieldDir(value, placeholder ?? label)}
         onChange={(e) => onChange(e.target.value)} onKeyDown={keyDown} {...rest} />
       {value && (
         <Button variant="quiet" size="sm" icon={CloseIcon} aria-label={clearLabel}
@@ -75,7 +76,7 @@ export function TextArea({ label, hint, error, id, className, rows = 3, ...rest 
     <div className={["el-field", className].filter(Boolean).join(" ")}>
       <label className="el-field__label" htmlFor={fieldId}>{label}</label>
       <div className="el-input el-input--area" data-invalid={error ? "true" : undefined}>
-        <textarea id={fieldId} rows={rows} dir="auto" aria-invalid={error ? true : undefined}
+        <textarea id={fieldId} rows={rows} dir={fieldDir(rest.value, rest.placeholder)} aria-invalid={error ? true : undefined}
           aria-describedby={[errorId, hintId].filter(Boolean).join(" ") || undefined} {...rest} />
       </div>
       {error && <p className="el-field__error" id={errorId}><Icon icon={ErrorIcon} />{error}</p>}
