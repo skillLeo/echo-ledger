@@ -329,7 +329,8 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
       <div className="ask-actions">
         <button type="button" className="ctl-btn primary" onClick={() => answer("record")}><span className="ask-rec-dot" aria-hidden="true" />Record</button>
         <button type="button" className="ctl-btn" onClick={() => answer("ignore")}>Ignore</button>
-        {ignore && <button type="button" className="ctl-btn" onClick={() => answer("always_ignore")}>{ignore}</button>}
+        {/* The line above names the app or site, so the button says only "Always ignore"; its name and tip say which. */}
+        {ignore && <button type="button" className="ctl-btn" aria-label={ignore} title={ignore} onClick={() => answer("always_ignore")}>Always ignore</button>}
       </div>
       <div className="ask-progress" aria-hidden="true"><span style={{ animationDuration: `${seconds}s` }} /></div>
     </section>
