@@ -425,11 +425,11 @@ trait ManagesAccountPages
     /** Privacy & data › Recording consent: the notice, and "I understand" once. */
     public function consentAction(): Action
     {
-        return Action::make('consent')->label('Recording consent')
-            ->modalHeading('Recording consent')->modalWidth('md')
-            ->schema([Text::make(RecordingConsent::TEXT), Text::make(RecordingConsent::apps())])
-            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label('I understand') : false)
-            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? 'Cancel' : 'Close')
+        return Action::make('consent')->label(__('Recording consent'))
+            ->modalHeading(__('Recording consent'))->modalWidth('md')
+            ->schema(array_map(fn (string $line): Text => Text::make($line), RecordingConsent::translated()))
+            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label(__('I understand')) : false)
+            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? __('Cancel') : __('Close'))
             ->action(function (): void {
                 $user = $this->account();
                 if ($user->consent_seen_at === null) {

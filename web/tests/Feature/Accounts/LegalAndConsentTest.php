@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\RecordingConsentNotice;
 use App\Models\User;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Support\RecordingConsent;
 use Filament\Actions\Testing\TestAction;
@@ -79,6 +81,25 @@ it('shows a new account the recording-consent notice once, then keeps it in the 
     $this->actingAs($user->fresh(), 'web');
     $this->get('/app')->assertOk();
     $this->get('/app/settings/privacy')->assertOk()->assertSee('Recording consent')->assertSee('Acknowledged on');
+});
+
+it('shows the notice, its button and its links in Urdu to an account that reads Urdu', function () {
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $user = User::factory()->newAccount()->create(['console_preferences' => ['shell' => ['app_language' => 'ur']]]);
+    $this->actingAs($user, 'web');
+
+    $html = (string) $this->get(RecordingConsentNotice::getUrl())->assertOk()->getContent();
+    expect($html)->toContain('ریکارڈ کرنے سے پہلے')
+        ->toContain(e(__(RecordingConsent::TEXT, [], 'ur')))->toContain('ریکارڈنگ کی اطلاع')->toContain('ریکارڈ کرنے کا حق')
+        ->toContain('سمجھ لیا، جہاں ضروری ہو وہاں اجازت لی جائے گی')->toContain('سروس کی شرائط')->toContain('پرائیویسی پالیسی')
+        ->not->toContain(RecordingConsent::TEXT)->not->toContain(RecordingConsent::CONFIRM)->not->toContain('Terms of Service');
+
+    // The same words in the profile, where the notice stays.
+    app()->setLocale('ur');
+    $modal = Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->mountAction('consent');
+    $modal->assertMountedActionModalSee([__(RecordingConsent::TEXT, [], 'ur'), 'ریکارڈنگ کی اطلاع', 'سمجھ لیا'])->assertMountedActionModalDontSee(RecordingConsent::TEXT);
 });
 
 it('lets the day consent was given wrap under its words on a narrow screen, rather than end in an ellipsis', function () {
