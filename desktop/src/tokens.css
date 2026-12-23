@@ -406,8 +406,10 @@
   --el-role-hud-pressed: #FFFFFF24;
   --el-role-hud-selected: #3FB8AF3D;
   --el-role-hud-accent: #3FB8AF;
+  --el-role-hud-on-accent: #0B1F1E;
   --el-role-hud-record: #F97066;
   --el-role-hud-warning: #FDB022;
+  --el-role-hud-success: #4ADE80;
   --el-role-hud-danger: #FF8A80;
 }
 
@@ -489,8 +491,10 @@
     --el-role-hud-pressed: #FFFFFF24;
     --el-role-hud-selected: #3FB8AF3D;
     --el-role-hud-accent: #3FB8AF;
+    --el-role-hud-on-accent: #0B1F1E;
     --el-role-hud-record: #F97066;
     --el-role-hud-warning: #FDB022;
+    --el-role-hud-success: #4ADE80;
     --el-role-hud-danger: #FF8A80;
   }
 }
@@ -572,7 +576,9 @@
   --el-role-hud-pressed: #FFFFFF24;
   --el-role-hud-selected: #3FB8AF3D;
   --el-role-hud-accent: #3FB8AF;
+  --el-role-hud-on-accent: #0B1F1E;
   --el-role-hud-record: #F97066;
   --el-role-hud-warning: #FDB022;
+  --el-role-hud-success: #4ADE80;
   --el-role-hud-danger: #FF8A80;
 }

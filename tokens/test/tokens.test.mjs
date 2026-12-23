@@ -54,7 +54,8 @@ for (const theme of ['light', 'dark']) {
         assert.ok(ratio(fg, bg) >= min, `hud.${k} on ${bg}: ${ratio(fg, bg).toFixed(2)}`);
       }
     }
-    for (const k of ['record', 'warning', 'accent']) assert.ok(ratio(c(k), surface) >= 3, `hud.${k} as a dot or mark`);
+    for (const k of ['record', 'warning', 'accent', 'success']) assert.ok(ratio(c(k), surface) >= 3, `hud.${k} as a dot or mark`);
+    assert.ok(ratio(c('on-accent'), c('accent')) >= 4.5, 'hud.on-accent on hud.accent (the chosen S, M or L)');
     assert.deepEqual(hud, json('semantic/light.json').role.hud, 'the pill looks the same in light and dark');
   });
   test(`${theme}: speaker names, the phone's Stop and text over the row, nav and accent washes stay readable`, () => {
