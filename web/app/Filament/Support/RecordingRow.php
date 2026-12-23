@@ -39,8 +39,9 @@ final class RecordingRow
         return [
             'id' => (string) $session->id,
             'title' => $session->displayTitle(),
-            // In the console's language ("WhatsApp · Galaxy S25"); a device's own name stays as it is.
-            'app' => __($session->source_app->getLabel()),
+            // In the console's language ("WhatsApp · Galaxy S25"); a device's own name stays as it is. A file that came in
+            // as a file reads Imported, as in the new Library.
+            'app' => LibraryFilters::source($session->source_app->value, $session->origin) === 'imported' ? __('Imported') : __($session->source_app->getLabel()),
             'device' => $session->device !== null ? CaptureSessionsTable::deviceLabel($session) : __(CaptureSessionsTable::deviceLabel($session)),
             'tile' => self::tile($session->source_app),
             'icon' => self::appIcon($session->source_app),
