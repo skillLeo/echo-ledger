@@ -29,6 +29,8 @@ use App\Http\Middleware\VisitorLanguage;
 use App\Livewire\ActivityBell;
 use App\Livewire\Shell\Sidebar;
 use App\Livewire\Shell\Topbar;
+use App\Models\User;
+use App\Services\BrowserNotifications;
 use App\Services\Staff\StaffAccess;
 use App\Support\AssistName;
 use App\Support\Brand;
@@ -187,6 +189,9 @@ class AppPanelProvider extends PanelProvider
             ->topbarLivewireComponent(Topbar::class)
             // C6: a quiet notice while the browser is offline.
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View => view('filament.offline-banner')))
+            // PARITY 95: while the person has browser notifications on, the script that asks for new items and shows them.
+            ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => ($user = auth()->user()) instanceof User && BrowserNotifications::settings($user)['on']
+                ? view('filament.browser-notify') : ''))
             // PR-H09: the account menu's Send feedback window, once on the page, wherever the new account menu is drawn.
             ->renderHook(PanelsRenderHook::BODY_END, self::here(fn (): View|string => (ConsoleV2::shell() || ConsoleV2::frame()) && auth()->check()
                 ? view('filament.v2.send-feedback') : ''))

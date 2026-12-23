@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Accounts;
 
 use App\Filament\Support\ConsoleV2;
+use App\Services\BrowserNotifications;
 use App\Support\AssistName;
 
 /**
@@ -120,7 +121,22 @@ final class SettingsRegistry
                 'keywords' => ['new design', 'classic', 'old design', 'redesign', 'new look']]),
             $e('notifications', 'Notifications', 'notifications', 'page', ['section' => 'App', 'keywords' => ['alerts', 'push', 'notification', 'email', 'emails'],
                 'ru' => ['ittila', 'ittilaat', 'alert', 'ghanti'], 'ur' => ['اطلاع', 'اطلاعات']]),
+            // Since PARITY 95, as the apps' Notifications: the browser's own notifications while the console is open.
+            $e('notifications.enabled', 'Show notifications', 'notifications', 'switch', ['resettable' => true, 'default' => false,
+                'description' => 'In this browser, while the console is open.',
+                'keywords' => ['browser notifications', 'desktop notifications', 'push', 'turn off notifications', 'mute', 'silence', 'alerts'], 'ru' => ['band karo'], 'ur' => ['اطلاعات']]),
+            $e('notifications.sounds', 'Play sounds', 'notifications', 'switch', ['resettable' => true, 'default' => true,
+                'keywords' => ['sound', 'silent', 'chime'], 'ru' => ['awaz'], 'ur' => ['آواز']]),
+            $e('notifications.quiet', 'Quiet hours', 'notifications', 'switch', ['resettable' => true, 'default' => false,
+                'keywords' => ['do not disturb', 'dnd', 'night', 'sleep', 'silent'], 'ru' => ['khamosh', 'neend', 'raat'], 'ur' => ['خاموش']]),
+            $e('notifications.quiet_from', 'Quiet hours from', 'notifications', 'choice', ['resettable' => true, 'default' => '22:00', 'keywords' => ['start time']]),
+            $e('notifications.quiet_to', 'Quiet hours to', 'notifications', 'choice', ['resettable' => true, 'default' => '07:00', 'keywords' => ['end time']]),
         ];
+        foreach (BrowserNotifications::KINDS as $key => [$title, $description]) {
+            $list[] = $e('notifications.kind.'.$key, $title, 'notifications', 'switch', ['section' => 'Notify me about', 'resettable' => true, 'default' => true,
+                'description' => $description, 'keywords' => ['notify', 'browser notifications']]);
+        }
+        $list[] = $e('notifications.test', 'Send a test notification', 'notifications', 'action', ['keywords' => ['test', 'browser notification']]);
         foreach (EmailPreferences::CATEGORIES as $key => $category) {
             $list[] = $e('notifications.email.'.$key, $category['label'], 'notifications', 'switch', [
                 'keywords' => ['email', 'mail'], 'ru' => ['email'], 'ur' => ['ای میل'], 'resettable' => true, 'default' => $category['default']]);
