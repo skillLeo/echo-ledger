@@ -1027,8 +1027,8 @@ button.v2-row:hover {
     }
 }
 
-/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices and More types.
-   The choice chosen last has the accent ring. */
+/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices, More types,
+   Coming up and Past sessions. The choice chosen last has the accent ring. */
 .v2-hub {
     display: flex;
     flex-direction: column;
@@ -1116,6 +1116,23 @@ button.v2-hub-choice:hover {
 
 .v2-hub-more .v2-link {
     font-size: var(--el-text-body-size);
+}
+
+.v2-hub-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-8);
+}
+
+.v2-hub-row {
+    display: flex;
+    align-items: center;
+    padding-inline-end: var(--el-space-8);
+}
+
+.v2-hub-row > .v2-row {
+    flex: 1;
+    min-width: 0;
 }
 
 @media (max-width: 720px) {
