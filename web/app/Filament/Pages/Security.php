@@ -117,6 +117,10 @@ class Security extends Page implements HasTable
             $event->actor === 'web', in_array($event->event, self::CONSOLE_SIGN_INS, true) && ! str_starts_with((string) $event->summary, self::APP_SIGN_IN_FAILED) => __('Console'),
             // Since v1.5: the app the connector's call came from ("Claude").
             $event->actor === 'connector' => (string) ($event->meta['client'] ?? __('A connected app')),
+            // Written before anyone is signed in: the app that connected (at its token) and the device that signed in
+            // with a code were the ones acting, not EchoLedger.
+            $event->event === 'connector_connected' && is_string($event->meta['client'] ?? null) => $event->meta['client'],
+            $event->event === 'device_paired' && $event->subject_type === 'device' => Device::query()->whereKey($event->subject_id)->value('name') ?? __('A removed device'),
             default => Brand::name(),
         };
     }
