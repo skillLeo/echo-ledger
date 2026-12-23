@@ -279,8 +279,8 @@ fun EchoSettingRow(
                     Text(title, style = type.content(title, type.body), color = c.textPrimary, textAlign = startAlign())
                     subtitle?.let { Text(it, style = type.content(it, type.meta), color = c.textSecondary, textAlign = startAlign()) }
                 } else {
-                    Text(title, style = type.body, color = c.textPrimary)
-                    subtitle?.let { Text(it, style = type.meta, color = subtitleColor ?: c.textSecondary) }
+                    Text(type.latinRuns(title), style = type.body, color = c.textPrimary)
+                    subtitle?.let { Text(type.latinRuns(it), style = type.meta, color = subtitleColor ?: c.textSecondary) }
                 }
             }
             value?.let {
@@ -350,7 +350,7 @@ fun EchoSectionHeader(text: String, modifier: Modifier = Modifier) {
     // v2.1 UX-16: text only (no icon, line or chevron), 14 sp medium in the secondary colour, 24 dp above and 8 below;
     // never tappable, a heading for TalkBack.
     Text(
-        text,
+        EchoV2.type.latinRuns(text),
         style = EchoV2.type.section,
         color = EchoV2.colors.textSecondary,
         modifier = modifier

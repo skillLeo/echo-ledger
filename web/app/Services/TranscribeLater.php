@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\RecordingRole;
 use App\Enums\SessionStatus;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
@@ -60,12 +59,9 @@ final class TranscribeLater
         if ($ownKey || ! UsageLedger::isBillable($provider)) {
             return null;
         }
-        $primary = $session->relationLoaded('recordings')
-            ? $session->recordings->first(fn ($r) => $r->role === RecordingRole::Primary)
-            : $session->recordings()->where('role', RecordingRole::Primary->value)->first();
-        $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
 
-        return (int) ceil(max(0, $ms) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+        // The same estimate as a transcript on its way (its declared length kept within what the file holds).
+        return PlanLimits::estimatedMinutes($session, $provider);
     }
 
     /**

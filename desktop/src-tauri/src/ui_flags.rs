@@ -163,6 +163,13 @@ impl UiFlags {
     }
 }
 
+/// A switch that is on unless the server turns it off (pure): on when `ui_flags` lacks it (an older server, a flag not
+/// registered yet), holds anything but `false`, or isn't an object; off only for exactly `false`. Unlike [`KNOWN`]'s
+/// flags it never reaches the window (`audio::sound_route::FLAG`).
+pub fn on_unless_off(raw: Option<&serde_json::Value>, name: &str) -> bool {
+    raw.and_then(|flags| flags.get(name)) != Some(&serde_json::Value::Bool(false))
+}
+
 /// The flags of the last config read: all off before the first one.
 pub fn cached(state: &crate::AppState) -> UiFlags {
     state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(crate::net::models::ServerConfig::ui).unwrap_or_default()
@@ -272,6 +279,21 @@ mod tests {
         let switch = &code[code.find("pub fn ca_flags_on_in_tests()").unwrap()..];
         assert!(switch[..switch.find("\n}\n").unwrap()].contains("cfg!(test) && std::env::var(CA_FLAGS_ON_ENV)"));
         assert_eq!(CA_FLAGS_ON_ENV, "ECHOLEDGER_TEST_CA_FLAGS_ON");
+    }
+
+    #[test]
+    fn a_switch_the_server_can_only_turn_off_is_on_until_it_says_false() {
+        let name = crate::audio::sound_route::FLAG;
+        // Missing (an older server, the flag not registered yet), no flags at all, or not an object: on.
+        for raw in [None, Some(json!({})), Some(json!({"ui_v2.shell": true})), Some(json!(null)), Some(json!([false]))] {
+            assert!(on_unless_off(raw.as_ref(), name), "{raw:?}");
+        }
+        assert!(on_unless_off(Some(&json!({name: true})), name));
+        assert!(on_unless_off(Some(&json!({name: "no"})), name), "only exactly false turns it off");
+        assert!(!on_unless_off(Some(&json!({name: false})), name));
+        // It is no interface flag: the window never hears of it, and the tests' switch leaves it alone.
+        assert!(!KNOWN.contains(&name));
+        assert!(!UiFlags::read_with(Some(&json!({name: true})), false, true).flags.contains_key(name));
     }
 
     #[test]

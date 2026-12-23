@@ -256,13 +256,13 @@ class StorageShotsTest : ScreenTest() {
     @Test
     fun theSettingsListWithStorageOnItsOwnRow() {
         screen { SettingsList(info(1_288_490_189, 10 * gb, "ok", 80.0, pro)) }
-        shoot("settings-list-normal", "1.2 GB of 10 GB used · kept 30 days", "30 دن تک رکھی جاتی ہیں")
+        shoot("settings-list-normal", "1.2\u00A0GB of 10\u00A0GB used · kept 30 days", "30 دن تک رکھی جاتی ہیں")
     }
 
     @Test
     fun theSettingsListWhenStorageIsFull() {
         screen { SettingsList(full) }
-        shoot("settings-list-full", "2 GB of 2 GB used · kept 30 days", "30 دن تک رکھی جاتی ہیں")
+        shoot("settings-list-full", "2\u00A0GB of 2\u00A0GB used · kept 30 days", "30 دن تک رکھی جاتی ہیں")
     }
 
     /** The whole page, top to bottom, on a phone tall enough to hold it. */

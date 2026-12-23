@@ -1,0 +1,77 @@
+# The Call Assistant relay (services/assist-relay/) on Linux, as it runs on its server, whenever the relay, its deploy
+# files (deploy/relay/) or this file changed: every Rust test, clippy with warnings as errors, the two eval sets on
+# their mocked models (assist-relay-eval --ci and assist-relay-screen-eval --ci, EVAL_RUN.md) and the systemd unit's
+# check (deploy/relay/tests/check-unit.sh). sqlite3 is installed first: the screen eval runs its SQL cases in
+# `sqlite3 -safe` and skips them without it. Each step after the tests runs even when one before it failed, so one run
+# shows every result. No secrets: nothing here reaches a real model.
+name: Relay
+
+on:
+  push:
+    # Branch pushes run only when the relay, its deploy files or this file changed.
+    branches: ['**']
+    paths:
+      - 'services/assist-relay/**'
+      - 'deploy/relay/**'
+      - '.github/workflows/relay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-${{ github.ref }}
+  # A newer push to a branch cancels its older run, but never on v1.1 or main: each merge gets its own result.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
+
+jobs:
+  relay:
+    name: Tests, clippy and evals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: services/assist-relay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: services/assist-relay -> target
+
+      - name: Install sqlite3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sqlite3
+
+      - name: What this runner is
+        run: |
+          echo "$(rustc -V), $(nproc) CPUs, $(sqlite3 --version | cut -d' ' -f1-2)"
+          echo "$(rustc -V) on $(nproc) CPUs, sqlite3 $(sqlite3 --version | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Every test file runs even when one fails (cargo stops at the first by default).
+      - name: Tests
+        run: cargo test --locked --no-fail-fast
+
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Eval set (mocked models)
+        if: ${{ !cancelled() }}
+        run: cargo run --locked --release --bin assist-relay-eval -- --ci
+
+      - name: Screen eval set (mocked models)
+        if: ${{ !cancelled() }}
+        run: cargo run --locked --release --bin assist-relay-screen-eval -- --ci
+
+      - name: The systemd unit
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: bash deploy/relay/tests/check-unit.sh

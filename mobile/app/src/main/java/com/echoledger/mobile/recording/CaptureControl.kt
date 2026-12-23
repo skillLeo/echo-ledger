@@ -184,5 +184,9 @@ data class LiveRecording(
     /** Since v1.5: the call is still ringing; the recording starts at the answer. */
     val waitingForAnswer: Boolean = false,
     /** Since v1.5: a Bluetooth headset's microphone is in use ("Accuracy is lower with Bluetooth mics"). */
-    val bluetoothMic: Boolean = false
+    val bluetoothMic: Boolean = false,
+    /** Who the call is with (the contact or the call's name), when the phone knows: Call Assistant's card names it. */
+    val who: String? = null,
+    /** Where it comes from ([com.echoledger.mobile.core.SourceApp] wire): the card names the app when no one is known. */
+    val source: String? = null
 )

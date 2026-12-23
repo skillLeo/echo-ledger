@@ -15,10 +15,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.width
 import com.echoledger.mobile.ui.v2.components.EchoListRow
 import com.echoledger.mobile.ui.v2.shell.Profile
 import com.echoledger.mobile.ui.v2.shell.ProfileCardSlot
@@ -81,7 +84,7 @@ class LargeTextFixesTest {
     }
 
     @Test
-    fun upgradeGoesUnderTheUsageLinesAtLargeText() {
+    fun upgradeGoesUnderTheUsageLinesAtEverySize() {
         val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Starter", 212, 300, 1_240_000_000, 318)
         show { ProfileCardSlot(ProfileState.Ready(profile), {}, {}) }
         for (l in EchoLanguage.entries) {
@@ -91,12 +94,14 @@ class LargeTextFixesTest {
             val minutes = res.getString(com.echoledger.mobile.R.string.v2_minutes_used, 212L, 300L)
             val upgrade = res.getString(com.echoledger.mobile.R.string.v2_upgrade)
             fun usageBottom() = compose.onNodeWithText(minutes, useUnmergedTree = true).getUnclippedBoundsInRoot().bottom
-            fun buttonTop() = compose.onNodeWithText(upgrade, useUnmergedTree = true).getUnclippedBoundsInRoot().top
-            // At 100 % Upgrade sits beside the usage lines.
-            assertTrue("$l: beside", buttonTop() < usageBottom())
-            // P-086: at 200 % it goes under them, so they keep the card's width.
-            at(2f)
-            assertTrue("$l: under", buttonTop() >= usageBottom())
+            fun button() = compose.onNode(hasText(upgrade) and hasClickAction()).getUnclippedBoundsInRoot()
+            fun usageWidth() = compose.onNodeWithText(minutes, useUnmergedTree = true).getUnclippedBoundsInRoot().width
+            // P-086: Upgrade goes under the usage lines at every size, as wide as the card's text, so they keep its width.
+            for (s in listOf(1f, 2f)) {
+                at(s)
+                assertTrue("$l $s: under", button().top >= usageBottom())
+                assertTrue("$l $s: full width", button().width >= usageWidth())
+            }
             assertTrue("$l: a line or two", compose.onNodeWithText(minutes, useUnmergedTree = true).layout().lineCount <= 2)
         }
     }

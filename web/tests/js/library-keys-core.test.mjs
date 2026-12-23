@@ -103,6 +103,12 @@ test('Cmd+F and Ctrl+F go to the Library search, from another field too', () => 
     assert.equal(core.shellKey(key('f', { ctrlKey: true, defaultPrevented: true }), shell()), null);
 });
 
+test('Ctrl+Shift+F is left to the filters (commandKey), not taken by the search', () => {
+    assert.equal(core.shellKey(key('F', { ctrlKey: true, shiftKey: true }), shell()), null);
+    assert.equal(core.shellKey(key('F', { ctrlKey: true, shiftKey: true, target: field }), shell()), null);
+    assert.equal(core.shellKey(key('f', { metaKey: true, shiftKey: true }), shell()), null);
+});
+
 test('Esc closes the panel first; with it closed, Esc is the selection\'s', () => {
     assert.deepEqual(core.shellKey(key('Escape'), shell({ panelOpen: true })), { do: 'close-filters' });
     assert.deepEqual(core.shellKey(key('Escape', { target: field }), shell({ panelOpen: true })), { do: 'close-filters' });
@@ -216,4 +222,50 @@ test('/ and ? on an Urdu layout reach the search and Help, as / and ? do on a La
     assert.equal(core.shellKey(key('?', { code: 'Slash', shiftKey: true }), shell()), null);
     assert.equal(core.shellKey(key('ظ', { code: 'Slash', target: field }), shell()), null, 'typed in a field');
     assert.equal(core.shellKey(key('ظ', { code: 'Slash', ctrlKey: true }), shell()), null);
+});
+
+test('the recording commands answer the apps\' keys: ⌘ on a Mac, Ctrl elsewhere', () => {
+    const mac = { mac: true, modal: false };
+    const pc = { mac: false, modal: false };
+    const cmd = (k, more = {}) => key(k, { metaKey: true, ...more });
+    const ctrl = (k, more = {}) => key(k, { ctrlKey: true, ...more });
+    assert.equal(core.commandKey(cmd('L', { shiftKey: true }), mac), 'recording.important');
+    assert.equal(core.commandKey(ctrl('L', { shiftKey: true }), pc), 'recording.important');
+    assert.equal(core.commandKey(cmd('u', { shiftKey: true }), mac), 'recording.unread');
+    assert.equal(core.commandKey(ctrl('U', { shiftKey: true }), pc), 'recording.unread');
+    assert.equal(core.commandKey(cmd('E', { shiftKey: true }), mac), 'file.export');
+    assert.equal(core.commandKey(ctrl('E', { shiftKey: true }), pc), 'file.export');
+    assert.equal(core.commandKey(key('F2'), mac), 'file.rename');
+    assert.equal(core.commandKey(key('F2'), pc), 'file.rename');
+    assert.equal(core.commandKey(cmd('i'), mac), 'recording.details');
+    assert.equal(core.commandKey(key('Enter', { altKey: true }), pc), 'recording.details');
+    assert.equal(core.commandKey(cmd('Backspace'), mac), 'recording.moveToTrash');
+    assert.equal(core.commandKey(key('Delete'), pc), 'recording.moveToTrash');
+    // ⌥⌘F types ƒ on a Mac: the key's place answers.
+    assert.equal(core.commandKey(cmd('ƒ', { altKey: true, code: 'KeyF' }), mac), 'view.filters');
+    assert.equal(core.commandKey(ctrl('F', { shiftKey: true }), pc), 'view.filters');
+    assert.equal(core.commandKey(cmd('/', { code: 'Slash' }), mac), 'help.shortcuts');
+    assert.equal(core.commandKey(ctrl('/', { code: 'Slash' }), pc), 'help.shortcuts');
+});
+
+test('a recording command never answers the other system\'s keys, while typing, over a dialog, or a key the browser keeps', () => {
+    const mac = { mac: true, modal: false };
+    const pc = { mac: false, modal: false };
+    // Ctrl on a Mac and ⌘ (the Windows key) elsewhere are not the command key.
+    assert.equal(core.commandKey(key('L', { ctrlKey: true, shiftKey: true }), mac), null);
+    assert.equal(core.commandKey(key('L', { metaKey: true, shiftKey: true }), pc), null);
+    assert.equal(core.commandKey(key('i', { ctrlKey: true }), pc), null, 'Ctrl+I is the browser\'s (italic in a field, page info)');
+    // Copy transcript (⌥⌘C / Ctrl+Shift+C) is the browsers' Inspect: left to them. Delete immediately is Recently deleted's.
+    assert.equal(core.commandKey(key('ç', { metaKey: true, altKey: true, code: 'KeyC' }), mac), null);
+    assert.equal(core.commandKey(key('C', { ctrlKey: true, shiftKey: true }), pc), null);
+    assert.equal(core.commandKey(key('Backspace', { metaKey: true, altKey: true }), mac), null);
+    assert.equal(core.commandKey(key('Delete', { shiftKey: true }), pc), null);
+    // A plain Backspace on a Mac goes nowhere; F2 with a modifier is not Rename.
+    assert.equal(core.commandKey(key('Backspace'), mac), null);
+    assert.equal(core.commandKey(key('F2', { shiftKey: true }), pc), null);
+    // Typing, an editable part, a dialog, or a key another handler took.
+    assert.equal(core.commandKey(key('L', { metaKey: true, shiftKey: true, target: { tagName: 'INPUT' } }), mac), null);
+    assert.equal(core.commandKey(key('Delete', { target: { tagName: 'DIV', isContentEditable: true } }), pc), null);
+    assert.equal(core.commandKey(key('F2'), { mac: false, modal: true }), null);
+    assert.equal(core.commandKey(key('F2', { defaultPrevented: true }), pc), null);
 });

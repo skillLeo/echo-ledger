@@ -8,7 +8,8 @@
       right closes it (touch, a mouse drag or a trackpad's two-finger swipe; past a third of its width or a flick, else
       it springs back; a drag is never a click).
     - elBanner(options): a banner about something still true: no timer, × and swipe close it until its state changes
-      or the next visit (sessionStorage), the announcement for good per text (localStorage).
+      or the next visit (sessionStorage), the announcement for good per text (localStorage), the storage warning for
+      24 hours or until its level changes (remember: 'day', localStorage).
     - Esc closes the newest toast (not while typing, not under a dialog).
 --}}
 <script>
@@ -199,17 +200,21 @@
         };
 
         /**
-         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit'
-         * or 'text'), text (the announcement's).
+         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit',
+         * 'text' or 'day'), text (the announcement's).
          */
         window.elBanner = (options) => {
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const day = options.remember === 'day';
             const store = () => {
                 try {
-                    return options.remember === 'text' ? window.localStorage : window.sessionStorage;
+                    return options.remember === 'text' || day ? window.localStorage : window.sessionStorage;
                 } catch (e) {
                     return null;
                 }
             };
+            // Closed for a day: kept as the time it was closed, open again once 24 hours have passed.
+            const closed = (value) => (day ? Number(value) > 0 && Date.now() - Number(value) >= 0 && Date.now() - Number(value) < DAY_MS : value === '1');
             const key = core.storageKey(options.id, options.remember === 'text' ? core.hash(options.text) : options.state);
             return {
                 open: true,
@@ -217,7 +222,7 @@
                 unhook: null,
                 init() {
                     try {
-                        this.open = store()?.getItem(key) !== '1';
+                        this.open = !closed(store()?.getItem(key) ?? null);
                     } catch (e) {
                         this.open = true;
                     }
@@ -238,7 +243,7 @@
                 dismiss() {
                     this.open = false;
                     try {
-                        store()?.setItem(key, '1');
+                        store()?.setItem(key, day ? String(Date.now()) : '1');
                     } catch (e) {
                         // Storage off: closed for this page only.
                     }

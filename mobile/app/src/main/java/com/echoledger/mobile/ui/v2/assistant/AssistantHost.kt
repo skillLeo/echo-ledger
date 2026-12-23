@@ -59,6 +59,9 @@ sealed interface AssistantPage {
 
     /** A practice; [from]: the prep page it was started from (back to it when it's done). */
     class PracticeOpen(val controller: PracticeController, val from: PrepSession?, val prepId: String?) : AssistantPage
+
+    /** Check my setup (V23-27). */
+    data object SetupCheck : AssistantPage
 }
 
 /**
@@ -109,8 +112,8 @@ class AssistantHost internal constructor(
     private var pendingCamera: File? = null
     private var afterMicrophone: (() -> Unit)? = null
 
-    /** The microphone was asked for a quick question's spoken answer (its refusal says so, not a voice note's). */
-    private var afterMicrophoneQuick = false
+    /** The microphone was asked for this quick question's spoken answer (its refusal is said under it, not a voice note's). */
+    private var afterMicrophoneQuick: String? = null
 
     // ---- the hub ----------------------------------------------------------------------------------------------------
 
@@ -220,6 +223,17 @@ class AssistantHost internal constructor(
 
     override fun retry() = refresh()
 
+    /** Check my setup over the tab (V23-27); Back takes it away. */
+    override fun checkSetup() {
+        closePage()
+        page = AssistantPage.SetupCheck
+    }
+
+    /** Check my setup's Back: the hub again. */
+    fun closeCheck() {
+        if (page == AssistantPage.SetupCheck) closePage()
+    }
+
     /**
      * Coming up's Delete, once the person said so: the prep goes on the server (its notes, files and voice notes; their
      * project files and saved CVs stay, and calls started from it keep their reports), and it no longer waits for its
@@ -291,7 +305,7 @@ class AssistantHost internal constructor(
                 p.from?.close()
             }
 
-            null -> Unit
+            AssistantPage.SetupCheck, null -> Unit
         }
         pageScope?.cancel()
         pageScope = null
@@ -369,7 +383,7 @@ class AssistantHost internal constructor(
             mode = mode,
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
+            cardV2 = UiFlags.cardV2(settings.uiFlags),
             onChosen = { choice ->
                 graph.scope.launch {
                     graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }
@@ -576,7 +590,7 @@ class AssistantHost internal constructor(
     override fun speak(key: String) {
         val s = session ?: return
         if (s.page.value.recording != null || s.page.value.hearing != null) return
-        withMicrophone(quick = true) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
+        withMicrophone(quick = key) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 
     /** Files picked for the box asked: copied one after another, each checked against the limits, then sent. */
@@ -623,8 +637,8 @@ class AssistantHost internal constructor(
     private fun micAllowed() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /** Runs [then] once the microphone is allowed ([quick]: for a quick question's spoken answer, not a voice note). */
-    private fun withMicrophone(quick: Boolean = false, then: () -> Unit) {
+    /** Runs [then] once the microphone is allowed ([quick]: the quick question it answers by speaking, not a voice note). */
+    private fun withMicrophone(quick: String? = null, then: () -> Unit) {
         if (micAllowed()) return then()
         afterMicrophone = then
         afterMicrophoneQuick = quick
@@ -638,8 +652,12 @@ class AssistantHost internal constructor(
             then?.invoke()
         } else {
             val s = session
-            val words = if (afterMicrophoneQuick) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic
-            if (s != null) s.error(PrepSession.RESULT, res.getString(words))
+            val quick = afterMicrophoneQuick
+            when {
+                s == null -> Unit
+                quick != null -> s.quickRefused(quick, res.getString(R.string.ca_quick_no_mic))
+                else -> s.error(PrepSession.RESULT, res.getString(R.string.ca_voice_no_mic))
+            }
         }
     }
 
@@ -659,13 +677,14 @@ class AssistantHost internal constructor(
         ?: key.replaceFirstChar { it.uppercase() }
 
     /**
-     * The app went to the background (or the screen locked): a practice ends, so nothing keeps listening, and a voice
-     * note being recorded is dropped (its file too), so no silence is sent.
+     * The app went to the background (or the screen locked): a practice ends, so nothing keeps listening, a voice note
+     * being recorded is dropped (its file too), so no silence is sent, and Check my setup closes (its microphone too).
      */
     fun stopped() {
         when (val p = page) {
             is AssistantPage.PracticeOpen -> p.controller.end(PracticeEnd.Person)
             is AssistantPage.PrepOpen -> p.session.cancelVoice()
+            AssistantPage.SetupCheck -> closePage()
             null -> Unit
         }
     }
@@ -774,16 +793,47 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
                 againQuestions = page.controller::againQuestions
             )
         }
+
+        AssistantPage.SetupCheck -> {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val graph = remember(context) { AssistantHost.graphOf(context) }
+            val helper = graph?.helper?.state?.collectAsState()?.value
+            val live by RecordingService.live.collectAsState()
+            SetupCheckScreen(
+                capture = com.echoledger.mobile.assist.CallCapture.of(
+                    com.echoledger.mobile.BuildConfig.CAPTURE_HELPER,
+                    android.os.Build.VERSION.SDK_INT,
+                    helper?.connected == true
+                ),
+                recording = live.active,
+                onBack = host::closeCheck,
+                onOpenSetup = { com.echoledger.mobile.ui.v2.assist.openCaptureSetup(context) },
+                modifier = modifier
+            )
+        }
     }
 }
 
-/** For the tab's hub: the recording under way and its time, while no assistant is on it. */
+/**
+ * Whether "Get help on this call" is what the assistant's button does now (pure): a call is recorded and no assistant is
+ * on it, the start screen's own case for starting on the call ([com.echoledger.mobile.ui.v2.assist.V2AssistStart]).
+ */
+fun helpsOnCall(recordingSessionId: String?, active: Any?): Boolean = recordingSessionId != null && active == null
+
+/** [helpsOnCall] now, followed as the recording and the session change: the hub's, the Record sheet's and the Live tab's one condition. */
 @Composable
-fun onCallLine(): String? {
+fun helpOnCallOffered(): Boolean {
     val recording by AssistHub.recordingSessionId.collectAsState()
     val active by AssistHub.active.collectAsState()
+    return helpsOnCall(recording, active)
+}
+
+/** For the tab's hub: the recording under way and its time, while no assistant is on it ([helpOnCallOffered]). */
+@Composable
+fun onCallLine(): String? {
+    val offered = helpOnCallOffered()
     val live by RecordingService.live.collectAsState()
-    if (recording == null || active != null) return null
+    if (!offered) return null
     val time = PrepRules.clock(live.elapsedMs / 1000)
     return androidx.compose.ui.res.stringResource(R.string.ca_on_call) + " · " + time
 }

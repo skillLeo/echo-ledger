@@ -58,18 +58,21 @@ class TouchTargetsTest : ScreenTest() {
     }
 
     @Test
-    fun `Discard is the toolbar's last button, three buttons away from Stop`() {
+    fun `Stop and delete is the toolbar's last button, three buttons away from Stop, and asks in the same words`() {
         val events = mutableListOf<PillEvent>()
         show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000), onEvent = { events += it }) }
         fun box(name: String) = compose.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInRoot
-        val discard = box("Discard now")
+        val discard = box("Stop and delete")
         val stop = box("Stop")
         for (other in listOf("Show captions", "Pause", "Stop", "Shrink to a dot", "Hide controls (keeps recording)", HIDE_WINDOWS)) {
             assertTrue("Discard comes after $other", discard.left >= box(other).right - 0.5f)
         }
-        val node = compose.onNodeWithContentDescription("Discard now").fetchSemanticsNode()
+        val node = compose.onNodeWithContentDescription("Stop and delete").fetchSemanticsNode()
         assertTrue("three 48 dp buttons between Stop and Discard", node.dp(discard.left - stop.right) >= 3 * 48f - 0.5f)
-        compose.onNodeWithContentDescription("Discard now").performClick()
+        // It asks first: Stop and delete deletes, Keep recording doesn't.
+        compose.onNodeWithContentDescription("Stop and delete").performClick()
+        assertTrue(events.isEmpty())
+        compose.onNodeWithText("Stop and delete").performClick()
         assertTrue(events.single() is PillEvent.DiscardNow)
     }
 
@@ -90,6 +93,8 @@ class TouchTargetsTest : ScreenTest() {
             "a gap of at least ${STOP_DELETE_GAP.value} dp between Stop and it",
             stop.dp(delete.boundsInRoot.top - stop.boundsInRoot.bottom) >= STOP_DELETE_GAP.value - 0.5f
         )
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertTrue("it asks first", events.isEmpty())
         compose.onNodeWithText("Stop and delete").performClick()
         assertTrue(events.single() is PillEvent.DiscardNow)
     }

@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 use PragmaRX\Google2FA\Google2FA;
+use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 use Tests\Feature\Support\SoftAuthenticator;
@@ -332,7 +333,7 @@ it('keeps the shape of every answer the apps read', function () {
     ]));
     $record('stt_token', $api()->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $open['session']['id'], 'channels' => ['me', 'client']]));
     $record('live_translate_token', $api()->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en', 'language_hints' => ['ar']]));
-    $plain = random_bytes(2048);
+    $plain = Fixtures::audio(2048);
     $finished = $record('session_finish', $api()->postJson('/api/sessions/'.$open['session']['id'].'/finish', [
         'ended_at' => '2026-10-24T09:10:00Z', 'duration_ms' => 600000,
         'artifacts' => [Fx::artifact(['byte_size' => strlen($plain), 'sha256' => hash('sha256', $plain)])],

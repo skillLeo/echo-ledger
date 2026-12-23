@@ -464,6 +464,45 @@ class AssistantScreenTest : ScreenTest() {
         assertTrue("words only: no voice note", data.calls.none { it.startsWith("voice") })
     }
 
+    /** Speaks an answer to the notice question and lets the server answer. */
+    private fun speakToNotice() {
+        compose.onNodeWithContentDescription("Answer by speaking: What is your notice period?").performClick()
+        compose.onNodeWithTag("$QUICK_DONE_TAG-notice").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aQuickQuestionsOwnLineIsSaidUnderItAndWithItsField() {
+        val data = FakeGetReady()
+        data.heard = " "
+        showPage(quickPage(voiceWords = true, data))
+        compose.onNodeWithTag(QUICK_TAG).performScrollTo()
+        val unheard = "I couldn't hear your answer. Try again."
+        speakToNotice()
+        compose.onNodeWithTag("$QUICK_LINE_TAG-notice").assert(hasText(unheard))
+        // Read with its field, as its error; never at the foot of the page.
+        compose.onNodeWithTag("$QUICK_FIELD_TAG-notice").assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, unheard))
+        compose.onAllNodesWithText(unheard).assertCountEquals(1)
+        // A new answer typed: its line has said its piece.
+        compose.onNodeWithTag("$QUICK_FIELD_TAG-notice").performTextInput("A month")
+        compose.onNodeWithTag("$QUICK_LINE_TAG-notice").assertDoesNotExist()
+        compose.onNodeWithTag("$QUICK_FIELD_TAG-notice").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+        // Heard: the words go after what was typed, nothing the person wrote is lost.
+        data.heard = "or two weeks"
+        speakToNotice()
+        compose.onNodeWithTag("$QUICK_FIELD_TAG-notice").assert(hasText("A month or two weeks"))
+        // The server can't hear spoken words now: a note (not an error) says to type, and the microphone goes.
+        data.refuse["words p1"] = FakeGetReady.refusal(503, """{"code":"voice_not_set_up"}""")
+        speakToNotice()
+        val off = "Speaking isn't available right now. Type your answer."
+        compose.onNodeWithTag("$QUICK_LINE_TAG-notice").assert(hasText(off))
+        compose.onNodeWithTag("$QUICK_FIELD_TAG-notice")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, off))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
+        compose.onNodeWithTag("$QUICK_MIC_TAG-notice").assertDoesNotExist()
+        compose.onNodeWithTag("$QUICK_FIELD_TAG-notice").assert(hasText("A month or two weeks"))
+    }
+
     @Test
     fun aQuickAnswersCancelDropsTheRecordingAndSendsNothing() {
         val data = FakeGetReady()

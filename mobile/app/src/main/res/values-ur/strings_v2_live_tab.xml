@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The v2 screens' words (live_tab). values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
-    <string name="v2_livetab_title">کال اسسٹنٹ</string>
+    <string name="v2_livetab_title">اسسٹنٹ</string>
     <string name="v2_livetab_record">کالز اور میٹنگز ریکارڈ کریں</string>
     <string name="v2_livetab_record_help">WhatsApp اور فون کالز، ساتھ ساتھ ریکارڈ</string>
     <string name="v2_livetab_voice_note">وائس نوٹ</string>

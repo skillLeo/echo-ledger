@@ -117,7 +117,7 @@ describe('overview', function () {
         Queue::fake();
         app(CredentialVault::class)->forget('anthropic', 'api_key');
 
-        workspacePage($this)->call('remakeBrief')->assertNotified('AI is not set up on this server yet. Whoever runs it adds the AI key under API Credentials.');
+        workspacePage($this)->call('remakeBrief')->assertNotified('AI is not set up yet. Try again later.');
         Queue::assertNothingPushed();
     });
 
@@ -166,6 +166,13 @@ describe('files', function () {
     it('refuses a file it cannot read', function () {
         workspacePage($this, 'files')->set('upload', UploadedFile::fake()->createWithContent('photo.png', 'png'))
             ->assertHasErrors(['upload']);
+
+        expect(ClientFile::query()->count())->toBe(0);
+    });
+
+    it('keeps a file as what its own bytes are: a file named .pdf that is no PDF is refused', function () {
+        workspacePage($this, 'files')->set('upload', UploadedFile::fake()->createWithContent('scope.pdf', "# Scope\nLogin"))
+            ->assertHasErrors(['upload' => ClientWorkspace::NOT_WHAT_IT_SAYS]);
 
         expect(ClientFile::query()->count())->toBe(0);
     });

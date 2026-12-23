@@ -33,6 +33,12 @@ enum class PrepView { Boxes, Result }
 /** A voice note being recorded for [section]; [quick]: the quick question it answers on the result. */
 data class VoiceRec(val section: String, val startedMs: Long, val quick: String? = null)
 
+/** A quick question's own line under its field: why its spoken answer was refused ([error]), or that speaking is off. */
+data class QuickLine(val text: String, val error: Boolean)
+
+/** The last spoken answer to a quick question, for its field once ([n] counts them, so the same words twice still go in). */
+data class Spoken(val key: String, val text: String, val n: Int)
+
 /** One prep page's state ([PrepSession] moves it). Errors and the busy step are kept by their place on the page. */
 data class PrepPage(
     val kind: CallKind,
@@ -60,10 +66,14 @@ data class PrepPage(
     val cvOffer: String? = null,
     /** A box's file limit the server answered with (`files_per_box`). */
     val perBox: Long? = null,
-    /** A quick question answered by voice: its words, for its field. */
-    val spoken: Map<String, String> = emptyMap(),
+    /** A quick question answered by voice: its words, for its field (once: [PrepSession.spokenUsed]). */
+    val spoken: Spoken? = null,
     /** The quick question whose spoken answer the server is reading now. */
     val hearing: String? = null,
+    /** Each quick question's own line under its field, by its key. */
+    val quickLines: Map<String, QuickLine> = emptyMap(),
+    /** The server can't hear spoken words now (`503 voice_not_set_up`): the quick questions' microphones go. */
+    val speakingOff: Boolean = false,
     /** When this page last asked Get ready (for its progress line). */
     val buildAskedMs: Long? = null
 ) {
@@ -428,23 +438,32 @@ class PrepSession(
     /** Why another voice note is refused now, or null. */
     fun voiceFull(): String? = PrepRules.voiceFull(res, state.value.items, limits)
 
-    /** The quick questions take a spoken answer: the server reads its words and keeps nothing (`voice_words`). */
-    fun quickVoice(): Boolean = PrepRules.quickVoiceOn(limits)
+    /**
+     * The quick questions take a spoken answer: the server reads its words and keeps nothing (`voice_words`), until it
+     * says it can't hear spoken words now.
+     */
+    fun quickVoice(): Boolean = PrepRules.quickVoiceOn(limits) && !state.value.speakingOff
 
     /**
      * Starts a voice note for [section] ([quick]: the quick question it answers). The prep is made first, so the note
      * has somewhere to go; at the plan's longest it is sent by itself.
      */
     fun startVoice(section: String, quick: String? = null) {
-        val key = if (quick != null) RESULT else section
         if (state.value.recording != null || state.value.hearing != null) return
-        // A quick answer is only words for its field (no voice note), and only from a server that reads them so.
-        if (quick != null && !quickVoice()) return
-        if (quick == null) voiceFull()?.let { return error(key, it) }
-        if (!voice.start(limits?.voiceSeconds) { scope.launch { sendVoice() } }) {
-            return error(key, res.getString(if (quick != null) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic))
+        // A quick answer is only words for its field (no voice note), and only from a server that reads them so; what
+        // refuses it is said under its own question.
+        if (quick != null) {
+            if (!quickVoice()) return
+            quickLine(quick, null)
+            val started = voice.start(limits?.voiceSeconds) { scope.launch { sendVoice() } }
+            if (!started) return quickRefused(quick, res.getString(R.string.ca_quick_no_mic))
+            state.update { it.copy(recording = VoiceRec(section, clock(), quick)) }
+            return
         }
-        state.update { it.copy(recording = VoiceRec(section, clock(), quick), errors = it.errors - key) }
+        voiceFull()?.let { return error(section, it) }
+        val started = voice.start(limits?.voiceSeconds) { scope.launch { sendVoice() } }
+        if (!started) return error(section, res.getString(R.string.ca_voice_no_mic))
+        state.update { it.copy(recording = VoiceRec(section, clock(), quick), errors = it.errors - section) }
     }
 
     /** The level for the recording bar (0..1). */
@@ -476,25 +495,72 @@ class PrepSession(
      * and change. The recording's file is deleted whatever happened.
      */
     private fun hear(quick: String, note: File) {
-        state.update { it.copy(hearing = quick, errors = it.errors - RESULT) }
+        quickLine(quick, null)
+        state.update { it.copy(hearing = quick) }
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                val words = VoiceNote.send(note) { data.voiceWords(ensure().id, it) }
+                val words = VoiceNote.send(note) { data.voiceWords(ensure().id, it) }.trim()
                 if (words.isEmpty()) {
-                    error(RESULT, res.getString(R.string.ca_quick_nothing_heard))
+                    quickRefused(quick, res.getString(R.string.ca_quick_unheard))
                 } else {
-                    state.update { it.copy(spoken = it.spoken + (quick to words)) }
+                    state.update { it.copy(spoken = Spoken(quick, words, (it.spoken?.n ?: 0) + 1)) }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error(RESULT, words(e))
+                heardRefused(quick, e)
             } finally {
                 note.delete()
                 state.update { it.copy(hearing = null) }
             }
         }
     }
+
+    /**
+     * A quick answer's words refused, said under its question as the desktop says it: the server can't hear spoken words
+     * now (`503 voice_not_set_up`), so the microphones go and that question says to type instead (a note, never an
+     * error); audio it couldn't read is unheard; one too long says the plan's longest answer; else the refusal's words.
+     */
+    private fun heardRefused(quick: String, e: Exception) {
+        val r = PrepRules.refusalOf(e)
+        when (r?.code) {
+            "voice_not_set_up" -> {
+                state.update { it.copy(speakingOff = true) }
+                quickLine(quick, QuickLine(res.getString(R.string.ca_quick_speaking_off), error = false))
+            }
+
+            "voice_unreadable", "voice_type_not_supported" -> quickRefused(quick, res.getString(R.string.ca_quick_unheard))
+
+            "voice_too_long" -> quickRefused(
+                quick,
+                limits?.voiceSeconds?.let { res.getString(R.string.ca_quick_too_long, PrepRules.clock(it)) }
+                    ?: res.getString(R.string.ca_quick_too_long_plain)
+            )
+
+            else -> quickRefused(quick, words(e))
+        }
+    }
+
+    /** [line] under quick question [key] (null: none). */
+    private fun quickLine(key: String, line: QuickLine?) =
+        state.update { it.copy(quickLines = if (line == null) it.quickLines - key else it.quickLines + (key to line)) }
+
+    /** Why quick question [key]'s spoken answer was refused, under its field. */
+    fun quickRefused(key: String, words: String) = quickLine(key, QuickLine(words, error = true))
+
+    /** A new answer typed into quick question [key]: its line has said its piece. */
+    fun quickTyped(key: String) {
+        if (key in state.value.quickLines) quickLine(key, null)
+    }
+
+    /** The spoken answer went into its field: a page drawn again never brings it back. */
+    fun spokenUsed() = state.update { it.copy(spoken = null) }
+
+    /**
+     * A new result (Get ready again, or a change it took): the refusals under the quick questions have said their piece;
+     * only the note that speaking isn't available stays, as speaking stays off.
+     */
+    private fun quickLinesForNewResult() = state.update { page -> page.copy(quickLines = page.quickLines.filterValues { !it.error }) }
 
     /** Drops the note being recorded (its file goes too). */
     fun cancelVoice() {
@@ -588,6 +654,7 @@ class PrepSession(
                 }
                 state.update { it.copy(buildAskedMs = clock()) }
                 keep(data.prep(p.id))
+                quickLinesForNewResult()
                 show(PrepView.Result)
             }
         }
@@ -602,6 +669,7 @@ class PrepSession(
             data.correct(p.id, words)
             state.update { it.copy(buildAskedMs = clock()) }
             keep(data.prep(p.id))
+            quickLinesForNewResult()
             true
         } == true
     }
@@ -614,11 +682,12 @@ class PrepSession(
             val p = ensure()
             data.answer(p.id, n, words)
             keep(data.prep(p.id))
+            quickLinesForNewResult()
             true
         } == true
     }
 
-    /** The quick questions answered ("Update my preparation"): sent as one fix. */
+    /** The quick questions answered ("Update my prep"): sent as one fix. */
     suspend fun answerQuick(answers: List<Pair<String, String>>): Boolean {
         val text = answers.filter { it.second.isNotBlank() }.joinToString("\n\n") { (q, a) -> "$q\n${a.trim()}" }
         return correct(text)

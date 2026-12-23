@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Device;
 use App\Services\AuditLog;
@@ -78,6 +79,8 @@ class AppVersions extends Page
                     ->helperText('Their calls are refused until they update. Leave it off to only ask them to update.'),
             ]),
             Text::make('Builds are published with php artisan echoledger:publish-release; the downloads page lists the newest of each.'),
+            // "Confirm it's you" before the save (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
+            ConfirmItsYou::field(),
         ]);
     }
 
@@ -93,6 +96,8 @@ class AppVersions extends Page
     {
         abort_unless(StaffAccess::can('settings.manage'), 403);
         $data = $this->form->getState();
+        ConfirmItsYou::confirm($data, $this->form);
+        unset($data['proof']);
         $minimums = [];
         foreach (array_keys(PlatformNotices::PLATFORMS) as $platform) {
             $value = trim((string) ($data["min_{$platform}"] ?? ''));

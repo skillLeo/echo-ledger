@@ -28,6 +28,7 @@ use App\Services\Assist\Http\LiveState;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\Assist\RelayToken;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\AskOnce;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -321,7 +322,11 @@ final class AssistSessionController extends Controller
     {
         $data = $request->validate(['question' => ['required', 'string', 'max:'.(int) config('assist.ask.question_chars', 500)]]);
 
-        return response()->json($ask->ask($this->find($request, $id), (string) $data['question']));
+        $session = $this->find($request, $id);
+        $device = $this->device($request);
+
+        return response()->json(AskOnce::answer(['call', $device->user_id, $device->workspace_id, $session->id], (string) $data['question'], AskOnce::key($request),
+            fn (): array => $ask->ask($session, (string) $data['question'])));
     }
 
     /** @return array<string, mixed> a session as the apps read it */

@@ -622,17 +622,21 @@
         };
 
         /**
-         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit'
-         * or 'text'), text (the announcement's).
+         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit',
+         * 'text' or 'day'), text (the announcement's).
          */
         window.elBanner = (options) => {
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const day = options.remember === 'day';
             const store = () => {
                 try {
-                    return options.remember === 'text' ? window.localStorage : window.sessionStorage;
+                    return options.remember === 'text' || day ? window.localStorage : window.sessionStorage;
                 } catch (e) {
                     return null;
                 }
             };
+            // Closed for a day: kept as the time it was closed, open again once 24 hours have passed.
+            const closed = (value) => (day ? Number(value) > 0 && Date.now() - Number(value) >= 0 && Date.now() - Number(value) < DAY_MS : value === '1');
             const key = core.storageKey(options.id, options.remember === 'text' ? core.hash(options.text) : options.state);
             return {
                 open: true,
@@ -640,7 +644,7 @@
                 unhook: null,
                 init() {
                     try {
-                        this.open = store()?.getItem(key) !== '1';
+                        this.open = !closed(store()?.getItem(key) ?? null);
                     } catch (e) {
                         this.open = true;
                     }
@@ -661,7 +665,7 @@
                 dismiss() {
                     this.open = false;
                     try {
-                        store()?.setItem(key, '1');
+                        store()?.setItem(key, day ? String(Date.now()) : '1');
                     } catch (e) {
                         // Storage off: closed for this page only.
                     }
@@ -1477,7 +1481,7 @@
                 <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022419\\u0022:{\\u0022title\\u0022:null,\\u0022body\\u0022:null,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:true},\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;activeRelationManager&quot;:{&quot;as&quot;:&quot;relation&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession"
     class="fi-page fi-resource-view-record-page fi-resource-sessions fi-resource-record-ULID"
 >
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
 
     <div class="fi-page-header-main-ctn">
         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
@@ -2128,7 +2132,8 @@
                 const to = i + 1 < this.d.segments.length ? this.d.segments[i + 1].start_ms : Infinity;
                 return (this.d.screens || []).filter(s => s.at_ms >= from && s.at_ms < to);
             },
-            screenLabel(s) { return 'Screen ' + s.index + ' · ' + this.clock(s.at_ms); },
+            screenLabel(s) { return 'Screen :n'.replace(':n', s.index) + ' · ' + this.clock(s.at_ms); },
+            openScreenLabel(s) { return 'Open Screen :n at :clock'.replace(':n', s.index).replace(':clock', this.clock(s.at_ms)); },
             shotLine(s) { return '[Screen ' + s.index + ' at ' + this.clock(s.at_ms) + (s.description ? ': ' + s.description : '') + ']'; },
             openShot(k) { this.shot = k; this.$nextTick(() => this.$refs.shotClose && this.$refs.shotClose.focus()); },
             moveShot(step) { const n = (this.d.screens || []).length; if (this.shot !== null) this.shot = Math.min(n - 1, Math.max(0, this.shot + step)); },
@@ -2336,7 +2341,7 @@
 
         <div class="el-chips" x-show="d.markers.length || d.pauses.length" aria-label="Bookmarks and pauses">
             <template x-for="(m, i) in d.markers" :key="'mc' + i">
-                <button type="button" class="el-chip" x-on:click="seekTo(m.at_ms)" :aria-label="'Play from the bookmark at ' + clock(m.at_ms)">
+                <button type="button" class="el-chip" x-on:click="seekTo(m.at_ms)" :aria-label="'Play from the bookmark at :time'.replace(':time', clock(m.at_ms))">
                     <span class="el-time" x-text="clock(m.at_ms)"></span><span x-text="m.tag || 'Bookmark'"></span><span class="el-note" x-show="m.note" x-text="m.note"></span>
                 </button>
             </template>
@@ -2352,7 +2357,7 @@
         </div>
         <div class="el-gallery" x-show="panel === 'screens'" x-cloak aria-label="Screens of this recording">
             <template x-for="(s, k) in (d.screens || [])" :key="'g' + s.id">
-                <button type="button" class="el-screen" x-on:click="openShot(k)" :aria-label="'Open ' + screenLabel(s)">
+                <button type="button" class="el-screen" x-on:click="openShot(k)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">
                     <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                 </button>
@@ -2361,7 +2366,7 @@
         <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">No transcript yet.</div>
         <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)" aria-label="Transcript. Choose a line to play from there.">
             <template x-for="s in screensAt(-1)" :key="'sb' + s.id">
-                <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="'Open ' + screenLabel(s)">
+                <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">
                     <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                 </button>
@@ -2397,12 +2402,12 @@
                                     <p class="el-check" dir="auto"><span class="el-check-who" x-text="d.segments[i].check.label + ' heard:'"></span> <span x-text="d.segments[i].check.text"></span></p>
                                 </template>
                                 <template x-if="editing">
-                                    <textarea class="el-edit" rows="2" :aria-label="'Line at ' + clock(d.segments[i].start_ms)" :disabled="saving === i"
+                                    <textarea class="el-edit" rows="2" :aria-label="'Line at :time'.replace(':time', clock(d.segments[i].start_ms))" :disabled="saving === i"
                                         x-init="$el.value = d.segments[i].text" x-on:blur="save(i, $el.value)"
                                         x-on:keydown.ctrl.enter.prevent="$el.blur()" x-on:keydown.meta.enter.prevent="$el.blur()"></textarea>
                                 </template>
                                 <template x-for="s in screensAt(i)" :key="'sc' + s.id">
-                                    <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="'Open ' + screenLabel(s)">
+                                    <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                                         <img :src="s.thumb" alt="" loading="lazy">
                                         <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                                     </button>
@@ -3290,10 +3295,10 @@
 
             
 
-            <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+            <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
         </div>
 

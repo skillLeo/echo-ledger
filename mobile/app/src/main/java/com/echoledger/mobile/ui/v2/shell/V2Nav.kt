@@ -236,7 +236,14 @@ fun V2RecordSheetBody(state: RecordSheetState, actions: RecordSheetActions, onDi
     }
     // Live Assist, the interview and meeting coach, is the first of the rows (for this person's flag).
     if (state.liveAssist) {
-        EchoSettingRow(stringResource(R.string.v2_rs_start_assist), icon = EchoIcons.Assist, onClick = go(actions.onLiveAssist))
+        // Start Call Assistant, or Get help on this call while a call is recorded and no assistant is on it (the hub's and
+        // the notification's words, by the start screen's one condition).
+        val inCall = com.echoledger.mobile.ui.v2.assistant.helpOnCallOffered()
+        EchoSettingRow(
+            stringResource(if (inCall) R.string.ca_help_on_call else R.string.v2_rs_start_assist),
+            icon = EchoIcons.Assist,
+            onClick = go(actions.onLiveAssist)
+        )
     }
     EchoSettingRow(stringResource(R.string.v2_rs_voice_note), icon = EchoIcons.VoiceNote, onClick = go(actions.onVoiceNote))
     EchoSettingRow(stringResource(R.string.v2_rs_import), icon = EchoIcons.Upload, onClick = go(actions.onImport))

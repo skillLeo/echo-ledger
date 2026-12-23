@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setNewNames } from "../../i18n/names";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { announceReady, api, errorMessage, listenForFileDrops, listenTo, type AppStatus, type ClientFolder, type LibraryItem, type LibraryViews, type LockStatus, type SmartFolder } from "../../lib/ipc";
 import { loadMainView, rememberMainView, restoreScroll, trackScroll, type MainTab, type MainView } from "../../lib/mainView";
 import { activityReporter, LockScreen } from "./LockScreen";
@@ -37,6 +38,7 @@ import { CoreWords } from "../../lib/coreWords";
 import { assistantMenuState, shareMenuState, listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
 import { runPicked } from "../../v2/actions/popup";
 import { registerAction, setAssistantNames } from "../../v2/actions/registry";
+import { listenToWindowsMenuKeys, windowCommands } from "../../v2/actions/windowsKeys";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
 import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
@@ -447,6 +449,10 @@ export default function MainApp() {
   const menuPlatform = useRef<"macos" | "windows">("windows");
   menuPlatform.current = status?.platform === "macos" ? "macos" : "windows";
   useEffect(() => listenToMenuPicks(() => menuPlatform.current), []);
+  // PARITY 45: Windows has no menu bar, so the window answers its commands' Windows keys (Ctrl+, Ctrl+/ F11 Ctrl+W F3
+  // Shift+F3): Settings as the avatar menu's, full screen and Close window the window's own, the others registered.
+  const openSettingsRef = useRef<() => void>(() => undefined);
+  useEffect(() => listenToWindowsMenuKeys(() => menuPlatform.current, { "app.settings": () => openSettingsRef.current(), ...windowCommands(getCurrentWindow) }), []);
   // A right-click menu's (numbered) picks are its own (actions/popup.ts): run by the item they came from.
   useEffect(() => setPickedHandler(runPicked), []);
   const menuCommands = useRef<Partial<Record<(typeof MENU_COMMANDS)[number], () => void>>>({});
@@ -1217,6 +1223,8 @@ export default function MainApp() {
   };
   const openHelp = () => openHelpAt("shortcuts");
   openHelpRef.current = openHelp;
+  // Ctrl+, only in the app itself, where the avatar menu that shows it is (never on the lock screen, at sign-in or in setup).
+  openSettingsRef.current = inApp ? () => openNavPlace("settings", false) : () => undefined;
   const newProject = () => {
     setTab("projects");
     setProjectId(null);

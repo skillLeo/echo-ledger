@@ -33,11 +33,43 @@ final class PaidCall
     /** The longest wait before sending again, in seconds, whatever the provider's Retry-After says. */
     public const MAX_WAIT = 10;
 
-    /** A request never counts above this many input tokens: the models' context window. */
-    public const MAX_INPUT_TOKENS = 200_000;
+    /** A request never counts above this many input tokens: the context window of the models the server calls (1M). */
+    public const MAX_INPUT_TOKENS = 1_000_000;
 
     /** @var array{user_id: int, workspace_id: int|null, capture_session_id: string|null, client_id: string|null}|null */
     private static ?array $payer = null;
+
+    /**
+     * Runs [$run] for a caller that booked its calls' worst case already (project AI, ClientWorkspace::spend()): a try
+     * lost on the way writes no row of its own, since the booking stays as its count.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $run
+     * @return T
+     */
+    public static function booked(Closure $run): mixed
+    {
+        $before = self::$payer;
+        self::$payer = null;
+        try {
+            return $run();
+        } finally {
+            self::$payer = $before;
+        }
+    }
+
+    /** Whether [$e], or anything it wraps, says a request may have been billed without an answer (mayBeBilled()). */
+    public static function lostOnTheWay(Throwable $e): bool
+    {
+        for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) {
+            if (self::mayBeBilled($cause)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * Runs [$run] with the person who pays for its model calls, then puts back the payer that was set before.

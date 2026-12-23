@@ -31,8 +31,8 @@ it('asks for the password before the Allow page, and refuses Allow without it', 
     $page = $this->actingAs($this->person, 'web')->get($url)->assertOk();
     expect((string) $page->getContent())->toContain('Confirm it’s you')->not->toContain('>Allow</button>');
 
-    // Allow with the real auth token Passport keeps in the session, but no proof: refused, and no code is made.
-    $this->post('/oauth/authorize', ['auth_token' => (string) session('authToken')])->assertForbidden();
+    // Allow with the real auth token Passport keeps in the session, but no proof: back to "Confirm it's you", no code.
+    $this->post('/oauth/authorize', ['auth_token' => (string) session('authToken')])->assertRedirect(url($url));
     expect(Passport::authCode()->newQuery()->count())->toBe(0);
 
     $this->post(route('connector.confirm'), ['proof' => 'wrong-password', 'back' => $url])->assertRedirect()->assertSessionHasErrors('proof');
@@ -57,16 +57,28 @@ it('emails the account holder once when an app connects, not on each refresh', f
         && $m->change === SecurityChangeMail::APP_CONNECTED && $m->device === 'Claude');
 });
 
-it('refuses Allow when the proof ran out between the page and the press', function () {
+it('sends Allow pressed after the proof ran out back to "Confirm it\'s you", and allows after it', function () {
     $client = connectorRegister($this);
     [, $challenge] = connectorPkce();
+    $url = connectorAuthorizeUrl($client, $challenge);
     $this->actingAs($this->person, 'web')->withSession([WebProof::SESSION => ['user' => $this->person->id, 'at' => now()->getTimestamp()]]);
-    $page = $this->get(connectorAuthorizeUrl($client, $challenge))->assertOk()->assertSee('Allow');
+    $page = $this->get($url)->assertOk()->assertSee('Allow');
     preg_match('/name="auth_token" value="([^"]+)"/', (string) $page->getContent(), $token);
 
     $this->travel(11)->minutes();
-    $this->post('/oauth/authorize', ['auth_token' => $token[1]])->assertForbidden();
+    $this->post('/oauth/authorize', ['auth_token' => $token[1]])->assertRedirect(url($url));
     expect(Passport::authCode()->newQuery()->count())->toBe(0);
+
+    expect((string) $this->get($url)->assertOk()->getContent())->toContain('Confirm it’s you')->not->toContain('>Allow</button>');
+    $this->post(route('connector.confirm'), ['proof' => 'a-long-password-1', 'back' => $url])->assertRedirect($url);
+    $allow = $this->get($url)->assertOk();
+    preg_match('/name="auth_token" value="([^"]+)"/', (string) $allow->getContent(), $fresh);
+    expect((string) $this->post('/oauth/authorize', ['auth_token' => $fresh[1]])->assertRedirect()->headers->get('Location'))->toStartWith(CONNECTOR_REDIRECT.'?');
+    expect(Passport::authCode()->newQuery()->count())->toBe(1);
+});
+
+it('still refuses an Allow from a session that never opened the consent page', function () {
+    $this->actingAs($this->person, 'web')->post('/oauth/authorize', ['auth_token' => 'anything'])->assertForbidden();
 });
 
 it('sends an email code only when asked, never on opening the page', function () {

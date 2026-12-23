@@ -339,7 +339,7 @@ fun SettingsScreen(vm: MainViewModel, onSetup: () -> Unit, home: Int = 0, openPa
 
 /**
  * Who is signed in (since v1.7): initials, the account's name and email, the plan's tag and its minutes, all one target
- * that opens Plan & usage; Upgrade (filled on Free, outlined on Pro, none on Ultra or while a request is open) is its
+ * that opens Plan & usage; Upgrade (filled on Free, outlined on Pro, none on Business or while a request is open) is its
  * sibling, never inside it.
  */
 @Composable
@@ -866,7 +866,7 @@ private fun LiveCaptionsCard(vm: MainViewModel, settings: AppSettings) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Live captions while recording")
-                Text("A floating window over the call; needs Display over other apps", color = Brand.Muted, fontSize = 12.sp)
+                Text("Captions float over the call; needs Display over other apps", color = Brand.Muted, fontSize = 12.sp)
             }
             Switch(
                 checked = settings.captionsEnabled,

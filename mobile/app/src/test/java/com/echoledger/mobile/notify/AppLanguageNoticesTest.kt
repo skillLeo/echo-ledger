@@ -33,7 +33,7 @@ class AppLanguageNoticesTest : AppTest() {
         manager.cancelAll()
         val ctx = app
         val shown = mutableListOf<Notification>()
-        shown += Notifications.recording(ctx, "Recording call with Omar", "Both sides · auto · 2 bookmarks", paused = true)
+        shown += Notifications.recording(ctx, "Recording call with Omar", "Both sides recorded · 2 bookmarks", paused = true)
         shown += Notifications.recording(ctx, "Voice note", "Not hearing the other side for 12 s")
         shown += Notifications.armed(ctx, ready = true)
         shown += Notifications.armed(ctx, ready = true, afterEachCall = com.echoledger.mobile.calls.CallChoice.OFF)
@@ -93,7 +93,7 @@ class AppLanguageNoticesTest : AppTest() {
         val all = posted.flatMap { words(it) }
         assertTrue("\u200Fیہ ریکارڈنگ محفوظ کریں؟" in all)
         assertTrue("\u200Fرکی ہوئی · Omar کے ساتھ کال ریکارڈ ہو رہی ہے" in all)
-        assertTrue("\u200Fدونوں طرف · خودکار · 2 بک مارکس" in all)
+        assertTrue("\u200Fدونوں طرف کی آواز ریکارڈ ہو رہی ہے · 2 بک مارکس" in all)
         assertTrue("\u200Fمحفوظ · Omar کے ساتھ کال · 4:12" in all)
         assertTrue("\u200F3 کال ریکارڈنگز لے آئی گئیں" in all)
         // Don't record calls (2.0.5): said plainly, in Urdu too.
@@ -109,7 +109,7 @@ class AppLanguageNoticesTest : AppTest() {
         listOf(
             "Save this recording?",
             "Paused · Recording call with Omar",
-            "Both sides · auto · 2 bookmarks",
+            "Both sides recorded · 2 bookmarks",
             "Saved · Call with Omar · 4:12",
             "3 call recordings brought in",
             "Ready to record WhatsApp calls",
@@ -148,7 +148,7 @@ class AppLanguageNoticesTest : AppTest() {
         val en = AppWords.resources(app, "en")
         listOf(
             "Recording phone call", "Recording call", "Voice note", "Recording", "Recording call with Omar Khan",
-            "Both sides · manual", "Both voices on one track · auto", "Your voice only · manual",
+            "Both sides recorded", "Both sides recorded · 2 bookmarks", "Both voices on one track", "Your voice only",
             "Waiting for an answer · the recording starts when the call is picked up", "Microphone · 1 bookmark",
             "Bookmarked 1:02", "This recording already has 500 bookmarks.", "Not hearing the other side for 30 s",
             "Not hearing the other side for 30 s.", "Not hearing the other side", "The other side of this call gave no sound.",

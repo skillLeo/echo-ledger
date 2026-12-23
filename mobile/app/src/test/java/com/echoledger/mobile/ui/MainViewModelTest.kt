@@ -602,6 +602,47 @@ class MainViewModelTest : AppTest() {
     }
 
     @Test
+    fun `a screen picture whose link ran out is loaded from a new link, asked for once and only after a 403`() {
+        pairLocally()
+        server.on("GET", "/files/old.webp", FakeServer.json(403, """{"message":"Link expired."}"""))
+        server.on("GET", "/files/gone.webp", FakeServer.json(404, """{"message":"Gone."}"""))
+        server.on("GET", "/files/new.webp", FakeServer.json(200, "{}"))
+        var asked = 0
+        val fresh: suspend () -> String? = {
+            asked++
+            "${server.baseUrl}/files/new.webp"
+        }
+
+        runBlocking { vm.screenImage("${server.baseUrl}/files/old.webp", fresh) }
+        assertEquals(1, asked)
+        assertEquals("loaded from the new link", 1, server.requestsTo("GET", "/files/new.webp").size)
+
+        runBlocking { vm.screenImage("${server.baseUrl}/files/gone.webp", fresh) }
+        assertEquals("a missing picture is no link that ran out", 1, asked)
+    }
+
+    @Test
+    fun `a recording page reads its screens again for a picture whose link ran out, and keeps the new links`() {
+        pairLocally()
+        val session = "01JSCREENS0000000000000000"
+        fun screen(at: String) = """{"id":"sc-1","index":1,"at_ms":1000,"image_url":"$at/full.webp","thumb_url":"$at/thumb.webp"}"""
+        server.on("GET", "/api/sessions/$session/screens", FakeServer.json(200, """{"data":[${screen("https://new.example")}]}"""))
+        val page = com.echoledger.mobile.ui.v2.library.RecordingPage(
+            vm,
+            libraryItem(session),
+            RecordingPlayerState(app),
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+            androidx.compose.runtime.mutableStateOf(null)
+        )
+        page.screens = listOf(Json.decodeFromString(com.echoledger.mobile.data.ScreenDto.serializer(), screen("https://old.example")))
+
+        assertEquals("https://new.example/thumb.webp", runBlocking { page.freshScreenLink("https://old.example/thumb.webp") })
+        assertEquals("later pictures use the new links", "https://new.example/full.webp", page.screens.single().imageUrl)
+        assertNull("a link of no screen on the page", runBlocking { page.freshScreenLink("https://elsewhere.example/x.webp") })
+        page.player.release()
+    }
+
+    @Test
     fun `transcript returns the segments or null on failure`() {
         pairLocally()
         server.on("GET", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}", FakeServer.json(200, ServerFixtures.transcript()))

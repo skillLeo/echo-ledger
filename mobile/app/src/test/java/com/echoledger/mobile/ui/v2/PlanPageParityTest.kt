@@ -81,7 +81,7 @@ class PlanPageParityTest : ScreenTest() {
         ),
         PlanOfferDto(
             "business",
-            "Ultra",
+            "Business",
             features = listOf("views", "live_translate"),
             limits = mapOf("monthly_minutes" to 900),
             pricePkr = 12499,
@@ -187,7 +187,7 @@ class PlanPageParityTest : ScreenTest() {
             "button: Transcription",
             "button: See every feature",
             "button: Choose Pro",
-            "button: Choose Ultra"
+            "button: Choose Business"
         )
         assertEquals(
             emptyList<String>(),
@@ -201,7 +201,7 @@ class PlanPageParityTest : ScreenTest() {
             )
         )
         val (paidToday, paidV2) = controlsOf(pro())
-        val paidSame = listOf("button: Back", "button: Upgrade to Ultra", "button: See every feature", "button: Choose Ultra")
+        val paidSame = listOf("button: Back", "button: Upgrade to Business", "button: See every feature", "button: Choose Business")
         assertEquals(
             emptyList<String>(),
             ParityKit.problems(paidToday.associateWith { 0 }, paidV2.associateWith { 0 }, paidSame.associateWith { it }, reasons)
@@ -215,13 +215,13 @@ class PlanPageParityTest : ScreenTest() {
         assertTrue(shown("Transcripts use your own free Groq key."))
         press("Upgrade")
         assertEquals(FlowStart("pro"), flows.last())
-        press("Choose Ultra")
+        press("Choose Business")
         assertEquals(FlowStart("business"), flows.last())
         plan = pro(expires = inDays(3))
         compose.waitForIdle()
         assertTrue(shown("Ends in 3 days, on "))
         assertTrue(shown("Nothing is charged automatically."))
-        press("Upgrade to Ultra")
+        press("Upgrade to Business")
         assertEquals(FlowStart("business"), flows.last())
         plan = pro(expires = inDays(40))
         compose.waitForIdle()
@@ -230,7 +230,7 @@ class PlanPageParityTest : ScreenTest() {
         compose.waitForIdle()
         assertTrue(shown("No end date"))
         // The top plan: nothing to upgrade to.
-        plan = pro().copy(key = "business", name = "Ultra")
+        plan = pro().copy(key = "business", name = "Business")
         compose.waitForIdle()
         assertTrue(shown("You're on our top plan."))
         assertTrue(compose.onAllNodes(hasText("Upgrade", substring = true) and hasClickAction()).fetchSemanticsNodes().isEmpty())
@@ -268,7 +268,7 @@ class PlanPageParityTest : ScreenTest() {
         showBoth()
         press("See every feature")
         pumpUntil("the list") { shown("Live Translate") }
-        assertTrue(compose.onAllNodesWithText("Ultra").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithText("Business").fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(hasContentDescription("Included")).fetchSemanticsNodes().isNotEmpty())
         press("Live Translate")
         assertEquals(FlowStart("business", "Live Translate"), flows.last())
@@ -290,7 +290,7 @@ class PlanPageParityTest : ScreenTest() {
             }
         }
         val badge = free().lockFor("live_translate")!!.badge
-        assertEquals("Ultra", badge)
+        assertEquals("Business", badge)
         for (title in listOf("Games", "Videos")) {
             compose.onNode(isHeading() and hasText(title) and hasText(badge)).assertExists()
         }
@@ -300,14 +300,14 @@ class PlanPageParityTest : ScreenTest() {
     fun aRequestsCardSaysWhereItStandsAndItsActionsOpenTheFlowOrAsk() {
         plan = free().copy(upgrade = request("awaiting_payment"))
         showBoth()
-        assertTrue(shown("Ultra requested"))
+        assertTrue(shown("Business requested"))
         assertTrue(shown("Waiting for payment"))
         assertTrue(shown("Send Rs 12,499 to our bank account"))
         assertTrue(shown("Reference EL-7K2Q9M."))
         press("Payment details")
         assertEquals(FlowStart("business", step = FlowStep.Pay), flows.last())
         // While a request is open nothing offers another plan.
-        assertTrue(compose.onAllNodes(hasText("Choose Ultra") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText("Choose Business") and hasClickAction()).fetchSemanticsNodes().isEmpty())
         // Cancel request asks; Keep request keeps it.
         press("Cancel request")
         compose.onAllNodes(hasText("Keep request") and hasClickAction() and hasAnyAncestor(isDialog())).onLast()
@@ -420,7 +420,7 @@ class PlanPageParityTest : ScreenTest() {
             }
         }
         pumpUntil("Plan & usage") { shown("Free plan") }
-        press("Choose Ultra")
+        press("Choose Business")
         // The v2 flow, drawn in place of the page (classic's is a dialog), with the plans' prices and the promo code.
         pumpUntil("the flow") { shown("Rs 12,499 a month") && !shown("Free plan") }
         assertTrue(compose.onAllNodes(hasAnyAncestor(isDialog())).fetchSemanticsNodes().isEmpty())

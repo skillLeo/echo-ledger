@@ -8,7 +8,7 @@
     <string name="v2_assist_start_starting">Starting</string>
     <string name="v2_assist_start_on">Call Assistant is on</string>
     <string name="v2_assist_start_on_help">Suggestions show on the card over your call.</string>
-    <string name="v2_assist_start_show_card">Show the card</string>
+    <string name="v2_assist_start_show_card">Show Call Assistant card</string>
     <string name="v2_assist_start_end">End Call Assistant</string>
     <string name="v2_assist_start_busy">Call Assistant is already on for this account. End that session to start here.</string>
     <string name="v2_assist_start_end_other">End it and start here</string>

@@ -269,6 +269,45 @@ class AssistPreps extends Page implements HasTable
         $prep->documents()->sync($files->mapWithKeys(fn (ClientFile $f): array => [$f->id => ['tokens' => (int) ceil(mb_strlen((string) $f->text) / 4)]])->all());
     }
 
+    /**
+     * A draft prep of [$meetingType] for the Assistant page's choices (the apps' Get ready opens with one click): the
+     * person's newest empty draft of that type when there is one, so choosing again never piles up empty drafts; else
+     * a new one with the type's defaults. Null where the person may not change preps.
+     */
+    public static function draftFor(string $meetingType): ?AssistPrep
+    {
+        if (! self::canAccess() || ! self::canChange() || ! array_key_exists($meetingType, AssistRecords::MEETING_CHOICES)) {
+            return null;
+        }
+        $empty = AssistPrep::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())
+            ->where('status', 'draft')->where('meeting_type', $meetingType)->whereNull('scheduled_at')->withCount(['documents', 'items'])
+            ->latest('updated_at')->limit(20)->get()->first(fn (AssistPrep $p): bool => ! self::hasContent($p));
+        if ($empty instanceof AssistPrep) {
+            return $empty;
+        }
+        $prep = new AssistPrep(['workspace_id' => (int) CurrentWorkspace::id(), 'user_id' => self::personId()]);
+        self::save($prep, ['meeting_type' => $meetingType, ...AssistDefaults::for(self::person(), $meetingType)]);
+
+        return $prep;
+    }
+
+    /**
+     * Whether a prep holds anything the person gave it (the apps' hasContent): a typed field, a document, a note or a
+     * file, or a preparation made. Reads documents_count and items_count when the query counted them.
+     */
+    public static function hasContent(AssistPrep $prep): bool
+    {
+        foreach (AssistPrep::TEXT_FIELDS as $field) {
+            if (trim((string) $prep->getAttribute($field)) !== '') {
+                return true;
+            }
+        }
+        $documents = $prep->getAttribute('documents_count') ?? $prep->documents()->count();
+        $items = $prep->getAttribute('items_count') ?? $prep->items()->count();
+
+        return (int) $documents > 0 || (int) $items > 0 || ($prep->prep_status ?? 'none') !== 'none';
+    }
+
     /** @return Builder<Client> the person's own projects in this workspace (projects are private, v1.5) */
     private static function projects(): Builder
     {

@@ -108,9 +108,16 @@ class V2PillParityTest {
     }
 
     @Test
-    fun stopAndDeleteCountsDownWithUndo() {
+    fun stopAndDeleteAsksFirstThenCountsDownWithUndo() {
         show()
         more()
+        // It asks first: Keep recording keeps it, and nothing is deleted.
+        press("Stop and delete")
+        assertTrue(!state.discarding)
+        press("Keep recording")
+        assertTrue(!state.discarding)
+        press("Stop and delete")
+        compose.onNodeWithText("Stop recording and delete it?").assertExists()
         press("Stop and delete")
         assertTrue(state.discarding)
         compose.onNodeWithText("Undo", substring = true).performClick()

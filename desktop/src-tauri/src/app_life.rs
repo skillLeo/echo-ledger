@@ -122,7 +122,13 @@ async fn ask(app: &tauri::AppHandle) -> bool {
         });
         rx.await.unwrap_or(false)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let _ = app;
+        let (title, body, stop, cancel) = QUIT_WHILE_RECORDING;
+        tauri::async_runtime::spawn_blocking(move || win::ask(title, body, stop, cancel)).await.unwrap_or(false)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = app;
         let (title, body, stop, cancel) = QUIT_WHILE_RECORDING;
@@ -134,6 +140,67 @@ async fn ask(app: &tauri::AppHandle) -> bool {
             .show()
             .await;
         answer == rfd::MessageDialogResult::Custom(stop.into())
+    }
+}
+
+/// The question's capture flag on Windows (pure on the build): left out of every capture from Windows 10 version 2004,
+/// a black box before it, whatever the settings, as the Mac's alert is (its sharing type none).
+#[cfg(any(windows, test))]
+pub fn question_affinity(build: Option<u32>) -> u32 {
+    crate::privacy::win::affinity(true, true, build, crate::settings::OldWindowsSharing::BlackBox)
+}
+
+/// Which button of the Windows question was pressed (pure): only its first, Stop and Quit (`IDOK`), goes on.
+#[cfg(any(windows, test))]
+pub fn quit_answer(pressed: i32) -> bool {
+    pressed == 1
+}
+
+/// Windows: the question as the system's message box, its buttons named as on the Mac, and left out of screen shares
+/// from before it is first drawn. A hook on this thread catches the box as it is activated (`HCBT_ACTIVATE`, before it
+/// shows), sets its capture flag and its buttons' names, and goes.
+#[cfg(windows)]
+mod win {
+    use std::cell::RefCell;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, HCBT_ACTIVATE, HHOOK, IDCANCEL, IDOK, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND, MessageBoxW, SetDlgItemTextW,
+        SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT,
+    };
+    use windows::core::HSTRING;
+
+    thread_local! {
+        /// This thread's hook and the two buttons' names while its question comes up.
+        static PENDING: RefCell<Option<(HHOOK, HSTRING, HSTRING)>> = const { RefCell::new(None) };
+    }
+
+    unsafe extern "system" fn activating(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HCBT_ACTIVATE as i32 && let Some((hook, stop, cancel)) = PENDING.with(|p| p.borrow_mut().take()) {
+            use crate::privacy::win::Affinity;
+            let system = crate::privacy::win::System;
+            let hwnd = HWND(wparam.0 as *mut core::ffi::c_void);
+            let _ = system.set(hwnd.0 as isize, super::question_affinity(system.build()));
+            unsafe {
+                let _ = SetDlgItemTextW(hwnd, IDOK.0, &stop);
+                let _ = SetDlgItemTextW(hwnd, IDCANCEL.0, &cancel);
+                let _ = UnhookWindowsHookEx(hook);
+            }
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+
+    /// Asks on this thread (a blocking one); true for Stop and Quit.
+    pub fn ask(title: &str, body: &str, stop: &str, cancel: &str) -> bool {
+        if let Ok(hook) = unsafe { SetWindowsHookExW(WH_CBT, Some(activating), None, GetCurrentThreadId()) } {
+            PENDING.with(|p| *p.borrow_mut() = Some((hook, HSTRING::from(stop), HSTRING::from(cancel))));
+        }
+        let pressed = unsafe { MessageBoxW(None, &HSTRING::from(body), &HSTRING::from(title), MB_OKCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) };
+        // A box that never came up leaves no hook behind.
+        if let Some((hook, ..)) = PENDING.with(|p| p.borrow_mut().take()) {
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
+        }
+        super::quit_answer(pressed.0)
     }
 }
 
@@ -383,6 +450,21 @@ mod tests {
         assert!(!quit_goes_on(true, false, Some(false)), "Cancel: the recording goes on");
         assert_eq!(QUIT_WHILE_RECORDING.0, "Stop the recording and quit?");
         assert_eq!((QUIT_WHILE_RECORDING.2, QUIT_WHILE_RECORDING.3), ("Stop and Quit", "Cancel"));
+        // Windows: only Stop and Quit (the box's first button) goes on, and the box is out of every capture whatever the
+        // settings, set before it shows, with its buttons named as on the Mac (rfd's box said OK and answered Ok, never
+        // the custom Stop and Quit the code waited for).
+        assert!(quit_answer(1) && !quit_answer(2) && !quit_answer(0), "IDOK only; IDCANCEL, Esc and a failed box cancel");
+        assert_eq!(question_affinity(Some(19_041)), crate::privacy::win::WDA_EXCLUDEFROMCAPTURE);
+        assert_eq!(question_affinity(Some(18_363)), crate::privacy::win::WDA_MONITOR, "a black box before 2004");
+        let win = code("app_life.rs");
+        let win = &win[win.find("mod win {").unwrap()..];
+        let hook = &win[win.find("unsafe extern \"system\" fn activating").unwrap()..win.find("pub fn ask(").unwrap()];
+        assert!(hook.contains("code == HCBT_ACTIVATE as i32 && let Some((hook, stop, cancel))") && hook.contains("system.set(hwnd.0 as isize, super::question_affinity(system.build()))"));
+        assert!(hook.find("system.set(").unwrap() < hook.find("UnhookWindowsHookEx(hook)").unwrap());
+        assert!(hook.contains("SetDlgItemTextW(hwnd, IDOK.0, &stop)") && hook.contains("SetDlgItemTextW(hwnd, IDCANCEL.0, &cancel)"));
+        let ask = &win[win.find("pub fn ask(").unwrap()..];
+        assert!(ask.find("SetWindowsHookExW(WH_CBT, Some(activating), None, GetCurrentThreadId())").unwrap() < ask.find("MessageBoxW(").unwrap());
+        assert!(code("app_life.rs").contains("tauri::async_runtime::spawn_blocking(move || win::ask(title, body, stop, cancel))"));
         // ⌘Q and the menu bar icon's Quit ask; the Dock's Quit and logging out (applicationShouldTerminate:) never do.
         assert!(include_str!("tray.rs").contains("\"quit\" if !crate::app_life::may_quit(&app).await => Ok(()),"));
         assert!(!code("app_life.rs").split("pub mod mac").nth(1).unwrap().contains("may_quit"));

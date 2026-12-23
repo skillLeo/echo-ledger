@@ -157,7 +157,7 @@ describe('joining with a link', function () {
 
         // The same visitor's session (a Livewire test has its own): the link the page kept.
         JoinSession::put(linkToken($url));
-        $page = Livewire::test(Register::class)->assertDontSee('Sign-up on this server is by invitation');
+        $page = Livewire::test(Register::class)->assertDontSee('Sign-up is by invitation only');
         $page->fillForm(['email' => 'new.person@example.test'])->call('authenticate')->assertHasNoFormErrors();
         $code = null;
         Mail::assertQueued(EmailCodeMail::class, function (EmailCodeMail $mail) use (&$code): bool {
@@ -173,7 +173,7 @@ describe('joining with a link', function () {
         // Used: forgotten; without it, sign-up stays by invitation.
         expect(session()->has('join.link'))->toBeFalse();
         auth('web')->logout();
-        Livewire::test(Register::class)->assertSee('Sign-up on this server is by invitation');
+        Livewire::test(Register::class)->assertSee('Sign-up is by invitation only. Ask a workspace owner to invite you');
     });
 });
 

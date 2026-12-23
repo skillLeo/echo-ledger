@@ -9,6 +9,7 @@ import { confirmAction } from "../../../lib/confirm";
 import { highlightSetting } from "../../../views/main/SettingsControls";
 import { Button, Card, Icons, List, ListRow, Loading, Radio, Segmented, Select, SkeletonRow, Toggle } from "../../components";
 import { isRtl, lineDir, t } from "../../../i18n";
+import { revealInScroller } from "../../../lib/revealInScroller";
 
 /** On a Mac the way back's keys are ⌘[ (Alt+← and Ctrl+[ elsewhere). */
 const MAC_KEYS = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -91,14 +92,14 @@ function reveal(target: PageTarget, root: HTMLElement | null): HTMLElement | nul
     }
     case "part": {
       const part = find(partId(target.id));
-      part?.scrollIntoView?.({ block: "start" });
+      if (part) revealInScroller(part, "start");
       const title = part?.querySelector<HTMLElement>(".el-settings-part__title") ?? part;
       if (title) focusForReading(title);
       return part;
     }
     case "row": {
       const row = find(`setting-${target.id}`);
-      row?.scrollIntoView?.({ block: "center" });
+      if (row) revealInScroller(row, "center");
       row?.focus?.({ preventScroll: true });
       return row;
     }
@@ -119,7 +120,7 @@ function keepInView(el: HTMLElement, root: HTMLElement, block: ScrollLogicalPosi
   const watch = new ResizeObserver(() => {
     if (!el.isConnected) return stop();
     if (Math.abs(place() - at) > 1) {
-      el.scrollIntoView?.({ block });
+      revealInScroller(el, block);
       at = place();
     }
   });
@@ -246,7 +247,10 @@ export function PageLoading() {
   return <Loading label={t("Loading settings")}><Card><div className="el-group__rows"><SkeletonRow end={false} /><SkeletonRow end={false} /><SkeletonRow end={false} /></div></Card></Loading>;
 }
 
-export function SwitchSetting({ id, on, onChange, disabled, hint, metaLines }: { id: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean; hint?: ReactNode; metaLines?: 1 | 2 }) {
+/** A setting's description wraps onto a second line rather than ending in "…": its key words are often at the end. */
+const SETTING_META_LINES = 2;
+
+export function SwitchSetting({ id, on, onChange, disabled, hint, metaLines = SETTING_META_LINES }: { id: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean; hint?: ReactNode; metaLines?: 1 | 2 }) {
   const s = setting(id);
   return (
     <ListRow compact anchor={id} title={s.title} meta={hint === undefined ? s.description : hint ?? undefined} metaLines={metaLines}
@@ -265,7 +269,7 @@ export function SelectSetting<T extends string>({ id, value, options = optionsOf
 }) {
   const s = setting(id);
   return (
-    <ListRow compact anchor={id} title={s.title} meta={meta ?? s.description}
+    <ListRow compact anchor={id} title={s.title} meta={meta ?? s.description} metaLines={SETTING_META_LINES}
       control={<Select label={s.title} hideLabel value={value} options={options} disabled={disabled} onChange={(v) => onChange(v as T)} className="el-setting__select" />} />
   );
 }
@@ -359,7 +363,7 @@ export function SliderSetting({ id, value, min, max, step, format, onChange, onR
 
 export function LinkSetting({ id, value, onOpen, meta }: { id: string; value?: string; onOpen: () => void; meta?: ReactNode }) {
   const s = setting(id);
-  return <ListRow compact anchor={id} title={s.title} meta={meta ?? s.description} value={value} chevron onClick={onOpen} />;
+  return <ListRow compact anchor={id} title={s.title} meta={meta ?? s.description} metaLines={SETTING_META_LINES} value={value} chevron onClick={onOpen} />;
 }
 
 /**

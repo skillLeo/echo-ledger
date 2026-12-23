@@ -27,6 +27,7 @@ use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Filament::setCurrentPanel('app');
     Mail::fake();
 });
