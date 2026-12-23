@@ -41,6 +41,8 @@
                 // Windows trusts it); the installer is a quiet second way with its SHA-256. Unset, the installer keeps the button.
                 $store = config('downloads.windows_store_url');
                 $viaStore = fn (string $platform): bool => $store !== null && $platform === \App\Models\AppRelease::WINDOWS;
+                // Phone builds before 24 December can't be installed over (another signing key): a line by the Android build.
+                $reinstall = (bool) config('downloads.android_reinstall_note');
             @endphp
             <ul class="s-builds">
                 @foreach ($intel ? $latest->except(\App\Models\AppRelease::MAC_INTEL) : $latest as $platform => $release)
@@ -64,6 +66,9 @@
                             </div>
                         @else
                             <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a>
+                        @endif
+                        @if ($reinstall && $platform === \App\Models\AppRelease::ANDROID)
+                            <p class="s-build-alt s-meta" data-android-reinstall>{{ __('Installed :app on Android before 24 December? Let its recordings finish uploading, then uninstall it and install this one. Uploaded recordings stay safe on the server.', ['app' => \App\Support\Brand::name()]) }}</p>
                         @endif
                         @if ($intel && $platform === \App\Models\AppRelease::MAC_ARM)
                             <div class="s-build-alt" data-intel-build>

@@ -37,6 +37,8 @@
             // second way with its SHA-256. Unset, the installer keeps the button.
             $store = config('downloads.windows_store_url');
             $viaStore = fn (string $platform): bool => $store !== null && $platform === \App\Models\AppRelease::WINDOWS;
+            // Phone builds before 24 December can't be installed over (another signing key): a line by the Android build.
+            $reinstall = (bool) config('downloads.android_reinstall_note');
         @endphp
         <div class="grid">
             @foreach ($intel ? $latest->except(\App\Models\AppRelease::MAC_INTEL) : $latest as $platform => $release)
@@ -58,6 +60,9 @@
                         <p><a class="button" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a></p>
                         <p class="muted" style="margin: 0; font-size: 13px;">SHA-256</p>
                         <p class="mono" style="margin: 0;">{{ $release->sha256 }}</p>
+                    @endif
+                    @if ($reinstall && $platform === \App\Models\AppRelease::ANDROID)
+                        <p class="muted" data-android-reinstall style="margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px;">{{ __('Installed :app on Android before 24 December? Let its recordings finish uploading, then uninstall it and install this one. Uploaded recordings stay safe on the server.', ['app' => \App\Support\Brand::name()]) }}</p>
                     @endif
                     @if ($intel && $platform === \App\Models\AppRelease::MAC_ARM)
                         <div data-intel-build style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line);">
