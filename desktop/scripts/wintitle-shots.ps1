@@ -12,20 +12,28 @@
 # Every picture is of EchoLedger's main window only: the rectangle Windows draws it in (DWMWA_EXTENDED_FRAME_BOUNDS),
 # copied from the screen after it is brought to the front, never the whole screen. Where another window lies over that
 # rectangle (Windows 11 on Arm's image has one), the window is also drawn alone with PrintWindow (PW_RENDERFULLCONTENT)
-# beside it. The pictures, at 1920 × 1080:
-#   01-first-frame      the first frame the window shows (the core switches the system title bar off when the config
-#                       answer arrives: before it, Windows' own title bar)
-#   02-light            the row, light theme, the window as it opens
-#   03-maximized        after a click on the page's own Maximize button (not ShowWindow)
-#   04-restored         after a click on the same button again (Restore Down)
-#   05-snapped-left     after Win+Left
-#   06-hover-maximize   the pointer resting on Maximize: Windows 11's Snap Layouts, where the system has them
-#   07-dark             dark theme (Windows' app theme, which the app follows by default)
-#   08-scale-150        150 % display scaling, changed while the app runs (DisplayConfigSetDeviceInfo, no sign-out)
-#   09-scale-200        200 % (needs a display of at least 1440 lines: Windows offers no more than 150 % at 1080)
+# beside it. The pictures, at 1920 x 1080, in the three ways the main window opens:
+#   01-first-frame, 02-cold-start   a cold start: the window is built while the config answer is on its way (every flag
+#                                   off), so with Windows' title bar, and the answer then turns the row on (wintitle.rs
+#                                   follow); the first frame, and once the answer is in
+#   03-reopened-first-frame         closed with the page's own Close, then opened again by a second start: built with
+#                                   the flags known (on_builder), its own row from the first frame; the pictures below
+#                                   are of this window
+#   04-light                        light theme, as it opens again
+#   05-maximized                    after a click on the page's own Maximize button (not ShowWindow)
+#   06-restored                     after a click on the same button again (Restore Down)
+#   07-snapped-left                 after Win+Left
+#   08-hover-maximize               the pointer resting on Maximize: Windows 11's Snap Layouts, where the system has them
+#   09-dark                         dark theme (Windows' app theme, which the app follows by default)
+#   10-scale-150                    150 % display scaling, changed while the app runs (DisplayConfigSetDeviceInfo, no
+#                                   sign-out)
+#   11-scale-200                    200 %, at a display mode that offers it (Windows offers up to 175 % at 1920 x 1080)
+#   12-slow-server-first-frame,     a cold start with the config answer 15 s late (the stand-in's config-delay): the
+#   13-slow-server                  window is open when the answer turns the row on
 # The job's summary lists each picture with the window's rectangle, the scaling, the theme and whether the window had
 # its own row (no system caption above its page) when it was taken; what a runner refused is said there, and the other
-# pictures are still taken. It fails only when the app never showed its window or never switched to its own row.
+# pictures are still taken. It fails when the app's window never showed, or when a way of opening it left Windows'
+# title bar above the page.
 #   pwsh -File desktop/scripts/wintitle-shots.ps1 -Exe path\to\echoledger-desktop.exe [-Out folder] [-Runner name]
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
@@ -351,7 +359,14 @@ public static class ElShots {
         uint dpi = GetDpiForWindow(hwnd); if (dpi == 0) dpi = 96;
         shot.TopLuma = Luma(px, shot.W, (int)(48 * dpi / 96));
         if (shot.Covered != "" && !string.IsNullOrEmpty(alonePath)) {
-            try { Png(alonePath, Printed(hwnd, f), shot.W, shot.H); shot.Method = "screen, and PrintWindow (covered)"; }
+            try {
+                var alone = Printed(hwnd, f);
+                Png(alonePath, alone, shot.W, shot.H);
+                shot.Method = "screen, and PrintWindow (covered)";
+                // The window's own brightness, not the cover's.
+                shot.Luma = Luma(alone, shot.W, shot.H);
+                shot.TopLuma = Luma(alone, shot.W, (int)(48 * dpi / 96));
+            }
             catch (Exception e) { shot.PrintError = e.Message; }
         }
         return shot;
@@ -500,7 +515,10 @@ $null = [ElShots]::AwareProcess()
 $shots = [System.Collections.Generic.List[object]]::new()
 $notes = [System.Collections.Generic.List[string]]::new()
 $failures = [System.Collections.Generic.List[string]]::new()
-$facts = [ordered]@{ runner = $Runner; windows = "$caption, build $($version.Build), $env:PROCESSOR_ARCHITECTURE"; switch = 'not seen'; credential = 'not stored' }
+$facts = [ordered]@{
+  runner = $Runner; windows = "$caption, build $($version.Build), $env:PROCESSOR_ARCHITECTURE"; credential = 'not stored'
+  coldStart = 'not seen'; reopened = 'not seen'; slowServer = 'not seen'; close = 'not tried'
+}
 $target = 'device-token.com.echoledger.desktop'
 $requests = Join-Path $temp 'wintitle-requests.jsonl'
 $readyFile = Join-Path $temp 'wintitle-ready.json'
@@ -658,6 +676,36 @@ function Restart-App {
   return $hwnd
 }
 
+# How one way of opening the window went: its own row from the first frame, after a switch, or never (a failure).
+function Path-Result([string]$path, $firstShot, $hwnd, [int]$seconds) {
+  if ($firstShot.ownRow) { $result = 'its own row from the first frame' }
+  else {
+    $switched = Wait-OwnRow $hwnd $seconds
+    if ($switched -ge 0) { $result = "Windows' title bar first, its own row $switched s later" }
+    else {
+      $result = "Windows' title bar stayed: no own row $seconds s after the window showed"
+      $failures.Add("$path`: Windows' title bar stayed above the page ($seconds s after the window showed).")
+    }
+  }
+  Say "Title row, $path`: $result"
+  return $result
+}
+# A display mode that offers `percent` scaling (the largest first), set; the offers seen, kept for the summary.
+$offers = ''
+function Mode-For([int]$percent) {
+  $seen = @()
+  foreach ($m in (Mode-List | Where-Object { $_.W * $_.H -ge 1280 * 1024 } | Sort-Object { $_.W * $_.H } -Descending)) {
+    if (-not (Set-Resolution $m.W $m.H)) { continue }
+    $offer = [ElShots]::Scale()
+    if ($offer.Count -eq 0) { continue }
+    $seen += "$($m.W)x$($m.H) up to $($offer[2]) %"
+    if ($offer[2] -ge $percent) { $script:offers = $seen -join ', '; return $true }
+  }
+  $script:offers = $seen -join ', '
+  $null = Set-Resolution 1920 1080
+  return $false
+}
+
 try {
   # ---- The display: 1920 x 1080 at 100 % --------------------------------------------------------------------------
   Say "Display: $($startMode[0])x$($startMode[1]); modes: $modes"
@@ -749,29 +797,59 @@ try {
   $check | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $dataDir 'share-check.json') -Encoding utf8NoBOM
   $facts.app = "$([System.IO.Path]::GetFileName($Exe)) $appVersion"
 
-  # ---- 1. The first frame, then the switch to the row when the config answer arrives -----------------------------
+  # Windows 11's image may still show its first sign-in screen ("Choose privacy settings for your device", WWAHost)
+  # over every window, taking the clicks and the keys: it is closed, and kept from coming back.
+  $cover = @(Get-Process -Name WWAHost -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
+  if ($cover.Count) {
+    try {
+      $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
+      if (-not (Test-Path $oobe)) { $null = New-Item -Path $oobe -Force }
+      Set-ItemProperty -Path $oobe -Name DisablePrivacyExperience -Value 1 -Type DWord
+    } catch { Say "The privacy screen's policy could not be set: $($_.Exception.Message)" }
+    $cover | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    Note "This runner's first sign-in privacy screen (WWAHost: $($cover[0].MainWindowTitle)) lay over every window: it was closed before the app started."
+  }
+
+  # ---- A. A cold start: the window is built before the config answer (all flags off), which then turns the row on --
   $app = Start-App
   $hwnd = Wait-Main $app $Limit
   if ($hwnd -eq [IntPtr]::Zero) { throw "The main window did not show within $Limit s." }
-  $first = Shot '01-first-frame' $hwnd 'as it first shows' -AsIs
-  $switched = Wait-OwnRow $hwnd 90
-  if ($switched -lt 0) {
-    $failures.Add("The window never switched to its own row: Windows' caption was still above the page after 90 s.")
-    Note 'The window never switched to its own row within 90 s; the pictures show what it drew instead.'
-  } elseif ($first.ownRow) {
-    $facts.switch = 'its own row from the first frame (the config answer came before the window showed)'
-  } else {
-    $facts.switch = "Windows' title bar first, its own row $switched s after the window showed"
-  }
-  Say "Title row: $($facts.switch)"
+  $first = Shot '01-first-frame' $hwnd 'a cold start: as it first shows' -AsIs
+  $facts.coldStart = Path-Result 'cold start' $first $hwnd 20
   Wait-Library 45
   Say ([ElShots]::Windows([uint32]$app.Id))
-
-  # ---- 2. Light, as it opens ---------------------------------------------------------------------------------------
   Park-Pointer $hwnd
-  $lightShot = Shot '02-light' $hwnd 'restored, as it opens'
+  $null = Shot '02-cold-start' $hwnd 'a cold start, once the config answer is in'
 
-  # ---- 3, 4. The page's own Maximize button, then Restore Down -----------------------------------------------------
+  # ---- B. Closed with the page's own Close, and opened again: built with the flags known (wintitle.rs on_builder) ----
+  $null = Focus-Window $hwnd
+  $point = Button-Point $hwnd 1
+  [ElShots]::Click($point[0], $point[1])
+  $deadline = (Get-Date).AddSeconds(10)
+  while ((Get-Date) -lt $deadline -and [ElShots]::FindMain([uint32]$app.Id) -ne [IntPtr]::Zero -and [ElShots]::Visible([ElShots]::FindMain([uint32]$app.Id))) { Start-Sleep -Milliseconds 100 }
+  $gone = [ElShots]::FindMain([uint32]$app.Id)
+  if ($gone -ne [IntPtr]::Zero -and [ElShots]::Visible($gone)) {
+    Note "A click on the page's Close button (at $($point -join ', ')) did not close the window: Alt+F4 instead."
+    $null = Focus-Window $gone
+    [ElShots]::Keys([byte[]](0x12, 0x73))
+    Start-Sleep -Seconds 2
+  } else { $facts.close = "the page's Close button closed the window" }
+  Start-Sleep -Seconds 2
+  # As a person opens it again from the Start menu: a second start hands over to the running app (single instance).
+  $again = Start-Process -FilePath $Exe -PassThru
+  $hwnd = Wait-Main $app $Limit
+  if ($hwnd -eq [IntPtr]::Zero) { throw "The main window did not show again within $Limit s after a second start." }
+  $reopened = Shot '03-reopened-first-frame' $hwnd 'opened again: as it first shows' -AsIs
+  $facts.reopened = Path-Result 'opened again' $reopened $hwnd 20
+  if (-not $again.WaitForExit(20000)) { Note 'The second start was still running after 20 s (it hands over to the running app and ends).' }
+  Start-Sleep -Seconds 4
+
+  # ---- Light, as it opens again --------------------------------------------------------------------------------------
+  Park-Pointer $hwnd
+  $lightShot = Shot '04-light' $hwnd 'opened again, restored'
+
+  # ---- The page's own Maximize button, then Restore Down ------------------------------------------------------------
   $null = Focus-Window $hwnd
   $point = Button-Point $hwnd 2
   [ElShots]::Click($point[0], $point[1])
@@ -785,7 +863,7 @@ try {
   }
   Park-Pointer $hwnd
   Start-Sleep -Milliseconds 900
-  $null = Shot '03-maximized' $hwnd $how
+  $null = Shot '05-maximized' $hwnd $how
   $point = Button-Point $hwnd 2
   [ElShots]::Click($point[0], $point[1])
   $deadline = (Get-Date).AddSeconds(5)
@@ -798,9 +876,9 @@ try {
   }
   Park-Pointer $hwnd
   Start-Sleep -Milliseconds 900
-  $null = Shot '04-restored' $hwnd $how
+  $null = Shot '06-restored' $hwnd $how
 
-  # ---- 5. Win+Left -------------------------------------------------------------------------------------------------
+  # ---- Win+Left -----------------------------------------------------------------------------------------------------
   $focused = Focus-Window $hwnd
   [ElShots]::Keys([byte[]](0x5B, 0x25))
   Start-Sleep -Seconds 2
@@ -810,11 +888,11 @@ try {
   $how = if ($snapped) { 'snapped to the left half by Win+Left' } else { "Win+Left did not snap it (frame $($after -join ', '), work area $($work -join ', '), foreground $focused)" }
   if (-not $snapped) { Note "Win+Left did not snap the window to the left half on this runner (the window had the keyboard: $focused)." }
   Park-Pointer $hwnd
-  $null = Shot '05-snapped-left' $hwnd $how -AsIs
+  $null = Shot '07-snapped-left' $hwnd $how -AsIs
   Say "Windows over it after Win+Left: $([ElShots]::Over($hwnd))"
   Fit $hwnd 1100 740
 
-  # ---- 6. The pointer resting on Maximize (Snap Layouts on Windows 11) ---------------------------------------------
+  # ---- The pointer resting on Maximize (Snap Layouts on Windows 11) -------------------------------------------------
   $null = Focus-Window $hwnd
   $point = Button-Point $hwnd 2
   [ElShots]::Move($point[0] - 40, $point[1] + 30)
@@ -824,53 +902,62 @@ try {
   [ElShots]::Move($point[0], $point[1])
   Start-Sleep -Milliseconds 2500
   $flyout = [ElShots]::Over($hwnd)
-  $null = Shot '06-hover-maximize' $hwnd 'restored, the pointer resting on Maximize' $(if ($flyout) { "windows over it: $flyout" } else { 'no other window over it (no Snap Layouts flyout)' }) -AsIs
+  $null = Shot '08-hover-maximize' $hwnd 'restored, the pointer resting on Maximize' $(if ($flyout) { "windows over it: $flyout" } else { 'no other window over it (no Snap Layouts flyout)' }) -AsIs
   Park-Pointer $hwnd
   Start-Sleep -Milliseconds 800
 
-  # ---- 7. Dark: Windows' app theme, which the app follows; started again if the running page doesn't --------------
+  # ---- Dark: Windows' app theme, which the app follows; opened again if the running page doesn't ------------------
   Set-AppTheme $false
   Start-Sleep -Seconds 3
   Park-Pointer $hwnd
-  $dark = Shot '07-dark' $hwnd 'restored'
+  $dark = Shot '09-dark' $hwnd 'restored'
   $live = $dark.luma -lt $lightShot.luma - 30
   if (-not $live) {
     Say "The running page did not turn dark (mean brightness $($dark.luma) against $($lightShot.luma) in light): the app is started again."
     $shots.RemoveAt($shots.Count - 1)
     $hwnd = Restart-App
     Park-Pointer $hwnd
-    $null = Shot '07-dark' $hwnd 'restored, the app started again in dark'
+    $null = Shot '09-dark' $hwnd 'restored, the app started again in dark'
   }
   Set-AppTheme $true
   Start-Sleep -Seconds 3
   if (-not $live) { $hwnd = Restart-App }
 
-  # ---- 8, 9. 150 % and 200 % display scaling, changed while the app runs ------------------------------------------
+  # ---- 150 % and 200 % display scaling, changed while the app runs --------------------------------------------------
   foreach ($percent in 150, 200) {
     if ($scale.Count -eq 0) { break }
-    $name = if ($percent -eq 150) { '08-scale-150' } else { '09-scale-200' }
+    $name = if ($percent -eq 150) { '10-scale-150' } else { '11-scale-200' }
     if ($percent -eq 200) {
-      # Windows offers 200 % only from 1440 lines (a work area at least about 720 CSS px tall).
-      $tall = Mode-List | Where-Object { $_.H -ge 1440 } | Sort-Object { $_.W * $_.H } | Select-Object -First 1
-      if ($tall) {
-        $null = [ElShots]::SetScale(100); Start-Sleep -Seconds 2
-        if (-not (Set-Resolution $tall.W $tall.H)) { Note "The display would not change to $($tall.W)x$($tall.H) for 200 %." }
-      }
+      $null = [ElShots]::SetScale(100); Start-Sleep -Seconds 2
+      $null = Mode-For $percent
     }
     $result = [ElShots]::SetScale($percent)
     Start-Sleep -Seconds 3
     $now = [ElShots]::Scale()
     $dpi = [ElShots]::Dpi($hwnd)
     $mode = [ElShots]::Mode()
-    if ($now.Count -eq 0 -or $now[0] -ne $percent -or $dpi -ne [int](96 * $percent / 100)) {
-      $offered = if ($now.Count) { "$($now[3])-$($now[2]) %" } else { 'unknown' }
-      Note "$percent % was refused at $($mode[0])x$($mode[1]) (DisplayConfigSetDeviceInfo $result; the display now at $(if ($now.Count) { $now[0] } else { '?' }) %, the window at $dpi dpi; Windows offers $offered there). No $percent % picture."
+    if ($now.Count -eq 0 -or $dpi -ne [int](96 * $percent / 100)) {
+      Note "$percent % was refused at $($mode[0])x$($mode[1]) (DisplayConfigSetDeviceInfo $result; the window at $dpi dpi; Windows offers up to $(if ($now.Count) { $now[2] } else { '?' }) % there$(if ($percent -eq 200) { ", and no more at any of this display's modes: $($script:offers)" })). No $percent % picture."
       continue
     }
     Fit $hwnd 1100 740
     Park-Pointer $hwnd
     $null = Shot $name $hwnd "restored, $($mode[0])x$($mode[1]), changed while the app ran"
   }
+  if ($scale.Count) { $null = [ElShots]::SetScale(100); Start-Sleep -Seconds 2 }
+  $null = Set-Resolution 1920 1080
+
+  # ---- C. A cold start with a slow server: the window is open when the config answer turns the row on --------------
+  Stop-App $app
+  $null = Invoke-RestMethod -Method Post -Uri "$serverUrl/__shots/config-delay?ms=15000" -Headers @{ Authorization = "Bearer $token" }
+  $app = Start-App
+  $hwnd = Wait-Main $app $Limit
+  if ($hwnd -eq [IntPtr]::Zero) { throw "The main window did not show within $Limit s (slow server)." }
+  $slow = Shot '12-slow-server-first-frame' $hwnd 'a cold start, the config answer 15 s late: as it first shows' -AsIs
+  $facts.slowServer = Path-Result 'cold start, slow server' $slow $hwnd 45
+  Start-Sleep -Seconds 3
+  Park-Pointer $hwnd
+  $null = Shot '13-slow-server' $hwnd 'a cold start, once the late config answer is in'
 } catch {
   $failures.Add("$($_.Exception.Message)")
   Write-Host "::error title=Title row pictures::$($_.Exception.Message)"
@@ -891,7 +978,7 @@ try {
   }
 
   # What the app asked the stand-in.
-  $asked = @(Get-Content $requests -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_.PSObject.Properties['method'] })
+  $asked = @(Get-Content $requests -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { $_.PSObject.Properties['method'] -and $_.path -notlike '/__shots/*' })
   $errors = @(Get-Content $requests -ErrorAction SilentlyContinue | Where-Object { $_ -match '"error"' })
   foreach ($e in $errors) { Note "The stand-in server: $e" }
   $byPath = @($asked | Group-Object { "$($_.method) $($_.path -replace '/[0-9A-Za-z_-]{16,}(?=/|$)', '/{id}')" } | Sort-Object Name)
@@ -911,7 +998,12 @@ try {
   $null = $md.AppendLine()
   $null = $md.AppendLine("$($facts.windows); $($facts.app). Display modes: $($facts.modes).")
   $null = $md.AppendLine()
-  $null = $md.AppendLine("Title row: $($facts.switch). Device token: $($facts.credential).")
+  $null = $md.AppendLine("Device token: $($facts.credential). Close: $($facts.close).")
+  $null = $md.AppendLine()
+  $null = $md.AppendLine('The title row:')
+  $null = $md.AppendLine("- a cold start (the config answered at once): $($facts.coldStart)")
+  $null = $md.AppendLine("- closed and opened again (built with the flags known): $($facts.reopened)")
+  $null = $md.AppendLine("- a cold start with a slow server (the config answer 15 s late): $($facts.slowServer)")
   $null = $md.AppendLine()
   $null = $md.AppendLine('| Picture | Window (x, y, w x h px) | Scale | Theme | Own row | State | Capture | Note |')
   $null = $md.AppendLine('| --- | --- | --- | --- | --- | --- | --- | --- |')

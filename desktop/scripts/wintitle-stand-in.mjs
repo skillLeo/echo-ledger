@@ -9,6 +9,9 @@
 // the real server does. Each request is logged as one JSON line (method, path, the query's names, status, the sample
 // used; never a header or a query value), and a path with no sample is answered 404, as an older server answers what
 // it doesn't have, and listed in the job's summary.
+//
+// A slow server, for the title bar's switch while the window is already open: `POST /__shots/config-delay?ms=15000`
+// (with the same bearer) holds back the next `GET /api/config` answer that long (once).
 //   SHOTS_TOKEN=… node desktop/scripts/wintitle-stand-in.mjs --log requests.jsonl --ready ready.json [--port 0]
 // Plain Node, no packages.
 import { createServer } from "node:http";
@@ -118,8 +121,16 @@ const compiled = Object.fromEntries(
   Object.entries(ROUTES).map(([method, routes]) => [method, routes.map(([path, answer]) => [new RegExp(`^${path}$`), answer])]),
 );
 
-/** The answer to a request (pure but for the samples): its status, body and the sample used. */
+/** How long the next `GET /api/config` answer waits (ms), set by `POST /__shots/config-delay`; 0: at once. */
+let configDelay = 0;
+
+/** The answer to a request (pure but for the samples and the delay): its status, body, the sample used and its wait. */
 function answer(method, url, authorization) {
+  if (url.pathname === "/__shots/config-delay" && method === "POST") {
+    if (authorization !== `Bearer ${token}`) return { status: 401, body: { message: "Unauthenticated." }, sample: null };
+    configDelay = Math.max(0, Math.min(60_000, Number(url.searchParams.get("ms")) || 0));
+    return { status: 200, body: { config_delay_ms: configDelay }, sample: null };
+  }
   if (!url.pathname.startsWith("/api/")) return { status: 404, body: { message: "Not found." }, sample: null };
   const path = url.pathname.slice("/api/".length).replace(/\/+$/, "");
   if (path !== "auth/options" && authorization !== `Bearer ${token}`) return { status: 401, body: { message: "Unauthenticated." }, sample: null };
@@ -127,7 +138,9 @@ function answer(method, url, authorization) {
   if (!route) return { status: 404, body: { message: "Not found." }, sample: null };
   const [, how] = route;
   const body = typeof how === "string" ? sample(how) : how(url.searchParams);
-  return { status: 200, body, sample: typeof how === "string" ? how : path };
+  let wait = 0;
+  if (path === "config" && configDelay > 0) [wait, configDelay] = [configDelay, 0];
+  return { status: 200, body, sample: typeof how === "string" ? how : path, wait };
 }
 
 const server = createServer((request, response) => {
@@ -142,16 +155,19 @@ const server = createServer((request, response) => {
       result = { status: 500, body: { message: "Server error." }, sample: null, error: String(error?.message ?? error) };
     }
     const text = JSON.stringify(result.body);
-    response.writeHead(result.status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(text) });
-    response.end(text);
-    note({
-      method: request.method,
-      path: url.pathname,
-      query: [...new Set(url.searchParams.keys())],
-      status: result.status,
-      sample: result.sample,
-      ...(result.error ? { error: result.error } : {}),
-    });
+    setTimeout(() => {
+      response.writeHead(result.status, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(text) });
+      response.end(text);
+      note({
+        method: request.method,
+        path: url.pathname,
+        query: [...new Set(url.searchParams.keys())],
+        status: result.status,
+        sample: result.sample,
+        ...(result.wait ? { waited_ms: result.wait } : {}),
+        ...(result.error ? { error: result.error } : {}),
+      });
+    }, result.wait ?? 0);
   });
 });
 
