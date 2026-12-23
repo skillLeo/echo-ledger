@@ -59,6 +59,9 @@ sealed interface AssistantPage {
 
     /** A practice; [from]: the prep page it was started from (back to it when it's done). */
     class PracticeOpen(val controller: PracticeController, val from: PrepSession?, val prepId: String?) : AssistantPage
+
+    /** Check my setup (V23-27). */
+    data object SetupCheck : AssistantPage
 }
 
 /**
@@ -220,6 +223,17 @@ class AssistantHost internal constructor(
 
     override fun retry() = refresh()
 
+    /** Check my setup over the tab (V23-27); Back takes it away. */
+    override fun checkSetup() {
+        closePage()
+        page = AssistantPage.SetupCheck
+    }
+
+    /** Check my setup's Back: the hub again. */
+    fun closeCheck() {
+        if (page == AssistantPage.SetupCheck) closePage()
+    }
+
     /**
      * Coming up's Delete, once the person said so: the prep goes on the server (its notes, files and voice notes; their
      * project files and saved CVs stay, and calls started from it keep their reports), and it no longer waits for its
@@ -291,7 +305,7 @@ class AssistantHost internal constructor(
                 p.from?.close()
             }
 
-            null -> Unit
+            AssistantPage.SetupCheck, null -> Unit
         }
         pageScope?.cancel()
         pageScope = null
@@ -663,13 +677,14 @@ class AssistantHost internal constructor(
         ?: key.replaceFirstChar { it.uppercase() }
 
     /**
-     * The app went to the background (or the screen locked): a practice ends, so nothing keeps listening, and a voice
-     * note being recorded is dropped (its file too), so no silence is sent.
+     * The app went to the background (or the screen locked): a practice ends, so nothing keeps listening, a voice note
+     * being recorded is dropped (its file too), so no silence is sent, and Check my setup closes (its microphone too).
      */
     fun stopped() {
         when (val p = page) {
             is AssistantPage.PracticeOpen -> p.controller.end(PracticeEnd.Person)
             is AssistantPage.PrepOpen -> p.session.cancelVoice()
+            AssistantPage.SetupCheck -> closePage()
             null -> Unit
         }
     }
@@ -776,6 +791,24 @@ fun AssistantPageView(host: AssistantHost, page: AssistantPage, modifier: Modifi
                 canStartCall = page.from != null && page.from.page.value.kind != CallKind.Practice,
                 languageHelp = page.controller.languageHelp,
                 againQuestions = page.controller::againQuestions
+            )
+        }
+
+        AssistantPage.SetupCheck -> {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val graph = remember(context) { AssistantHost.graphOf(context) }
+            val helper = graph?.helper?.state?.collectAsState()?.value
+            val live by RecordingService.live.collectAsState()
+            SetupCheckScreen(
+                capture = com.echoledger.mobile.assist.CallCapture.of(
+                    com.echoledger.mobile.BuildConfig.CAPTURE_HELPER,
+                    android.os.Build.VERSION.SDK_INT,
+                    helper?.connected == true
+                ),
+                recording = live.active,
+                onBack = host::closeCheck,
+                onOpenSetup = { com.echoledger.mobile.ui.v2.assist.openCaptureSetup(context) },
+                modifier = modifier
             )
         }
     }

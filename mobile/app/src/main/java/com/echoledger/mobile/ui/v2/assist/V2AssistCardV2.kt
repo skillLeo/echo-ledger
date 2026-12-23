@@ -164,7 +164,9 @@ fun V2AssistCardV2(
      * The recording under the card while it runs, read each second (only the header's time draws again): the header says
      * "● 12:04 · WhatsApp" as the desktop's "● 5:55 · the call's name"; null when nothing records.
      */
-    call: () -> CardCall? = { null }
+    call: () -> CardCall? = { null },
+    /** Fix it on "I can't hear the other person yet" (V23-27): call capture's Setup. */
+    onFixAudio: () -> Unit = {}
 ) {
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
         CardV2Body(
@@ -181,7 +183,7 @@ fun V2AssistCardV2(
             share,
             firstUse,
             onHelpSeen,
-            CardV2Calls(onMeetingType, onShowWaiting, onHintSeen, onSeePlans, screenHelp, onScreenHelpSwitch, call)
+            CardV2Calls(onMeetingType, onShowWaiting, onHintSeen, onSeePlans, screenHelp, onScreenHelpSwitch, call, onFixAudio)
         )
     }
 }
@@ -194,7 +196,8 @@ private class CardV2Calls(
     val onSeePlans: () -> Unit,
     val screenHelp: ScreenHelpUi? = null,
     val onScreenHelpSwitch: () -> Unit = {},
-    val call: () -> CardCall? = { null }
+    val call: () -> CardCall? = { null },
+    val onFixAudio: () -> Unit = {}
 )
 
 /** The recording under Call Assistant's card: its time, who the call is with and its app, when the phone knows them. */
@@ -525,6 +528,8 @@ private fun CardV2Body(
                     // Under the chips, so nothing above them moves: the waiting answer's bar, then the plan's line.
                     WaitingBar(state, calls.onShowWaiting)
                 }
+                // The call's own lines (V23-27), in captions only too: the other side unheard, the connection down.
+                CallLines(state, calls.onFixAudio)
                 // In captions-only too: the minutes line comes just before it, and is the card's reason for it.
                 PlanLine(state.hint, calls.onHintSeen, calls.onSeePlans)
                 if (live) {
