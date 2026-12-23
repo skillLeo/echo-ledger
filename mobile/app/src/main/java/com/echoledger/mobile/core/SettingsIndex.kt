@@ -163,7 +163,8 @@ object SettingsIndex {
         item("help.check", "help", "help", "Device check", "test diagnostics capture test support problem not working"),
         item("about.version", "about", "about", "Version and updates", "version update check app"),
         item("about.transfer", "about", "about", "Export and import settings", "backup restore settings file json move phone"),
-        item("about.phone", "about", "this-phone", "This phone", "name server certificate setup guide technical")
+        item("about.phone", "about", "this-phone", "This phone", "name server certificate setup guide technical"),
+        item("about.legal", "about", "about", "Privacy policy and terms", "privacy policy terms conditions legal website")
     ).filter { i -> pages.any { it.id == i.page } }
 
     /** What a word may also mean in these settings ("night" finds Theme, "logout" finds Sign out). */
