@@ -1145,6 +1145,41 @@ describe("Mac check v2", () => {
   });
 });
 
+describe("Windows check v2", () => {
+  const showWindows = async (section = "help.windows_check", status = makeStatus({ platform: "windows" })) => {
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: section, seq: 1 }} onHome={vi.fn()} onSection={vi.fn()} run={run} status={status} onUnpaired={vi.fn()} /></div>);
+    await act(flushAsync);
+  };
+  const windowsReport = macReport({
+    platform: "windows",
+    items: [{ key: "share_flag", title: "Captions and recording controls in screen shares", state: "failed", detail: "The captions are in screen shares, though your settings hide them.", fix: null },
+      { key: "system_audio_test", title: "System audio test", state: "failed", detail: "The test tone played, but EchoLedger did not hear it.", fix: { label: "Open Settings", settings: "sound" } }],
+  });
+
+  it("is the same page in Windows words: the core's Windows check runs, its fixes open Windows Settings", async () => {
+    respond("mac_check_run", windowsReport);
+    respond("open_privacy_settings", null);
+    await showWindows();
+    expect(screen.getByText(/^The Windows check looks at Windows/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Run Windows check" }));
+    await act(flushAsync);
+    const rows = within(screen.getByRole("list", { name: "Windows check results" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "Open Settings" }));
+    expect(callsOf("open_privacy_settings")).toEqual([{ kind: "sound" }]);
+    expect(screen.getByRole("button", { name: "Run Windows check again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to my admin" })).toBeEnabled();
+  });
+
+  it("says Windows during a recording, and is not on a Mac", async () => {
+    await showWindows("help.windows_check", makeStatus({ platform: "windows", recording: { clientRef: "r", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" } }));
+    expect(screen.getByTestId("mac-check-recording")).toHaveTextContent("Finish the current recording to run the Windows check.");
+    cleanup();
+    await showWindows("help.windows_check", makeStatus({ platform: "macos" }));
+    expect(screen.queryByTestId("mac-check")).toBeNull();
+  });
+});
+
 /**
  * Parity with today's pages: each page is rendered as today's and as the v2 page in each of its states (the page as it
  * opens, then each dialog and form opened, from a fresh page each time), and every control today's page shows in a

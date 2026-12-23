@@ -987,12 +987,16 @@ export interface CheckProgress {
   done: CheckItem[];
 }
 export interface CheckReport {
+  /** `macos` or `windows`: the computer the check ran on (an older core leaves it out). */
+  platform?: "macos" | "windows";
   items: CheckItem[];
   stopped: string | null;
   finishedAt: string;
   appVersion: string;
   osVersion: string;
   model: string;
+  /** Who made the computer ("Apple", "Dell Inc."); empty when the system did not say. */
+  brand?: string;
   sentAt: string | null;
 }
 
