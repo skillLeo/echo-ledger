@@ -189,6 +189,51 @@ class LiveTranslateTest {
     }
 
     @Test
+    fun `a key no stream used is reported at 0 ms when the box stops, so the server closes it at nothing`() {
+        // The provider never takes the stream: the key is fetched, no socket opens.
+        repeat(20) { server.enqueue(MockResponse.Builder().code(404).build()) }
+        val reports = CopyOnWriteArrayList<Long>()
+        var asked = 0
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            asked++
+            token()
+        }, backoffMs = { 50 }, onOpenMs = { reports += it })
+
+        session.send(speech())
+        waitFor("the stream to be tried") { server.requestCount >= 1 }
+        assertTrue("nothing reported while it is still wanted", reports.isEmpty())
+        session.stop()
+
+        assertEquals("one key, kept for the retries", 1, asked)
+        assertEquals(listOf(0L), reports.toList())
+    }
+
+    @Test
+    fun `a quiet box fetches no next key, and a key its stream used adds no 0-ms report`() {
+        upgrade()
+        val reports = CopyOnWriteArrayList<Long>()
+        var asked = 0
+        var clock = 1_000L
+        // The next key would be fetched 3 s after the stream opened (90 s before this one runs out).
+        val soon = java.time.Instant.now().plusMillis(93_000).toString()
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            asked++
+            token(expiresAt = soon)
+        }, elapsed = { clock }, onOpenMs = { reports += it })
+        session.send(speech())
+        assertTrue(opened.await(10, TimeUnit.SECONDS))
+        waitFor("the stream is live") { session.feed.value.status == TranslateFeed.Status.LIVE }
+        clock += 5_000
+
+        session.rest()
+        Thread.sleep(4_000)
+        session.stop()
+
+        assertEquals("no key fetched for a quiet box", 1, asked)
+        assertEquals(listOf(5_000L), reports.toList())
+    }
+
+    @Test
     fun `without a key it says No connection once and keeps retrying quietly`() {
         var asked = 0
         val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {

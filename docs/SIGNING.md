@@ -16,7 +16,7 @@ certificate is bought.
 
 | Workflow | Secrets present | Result |
 |---|---|---|
-| Desktop (Windows) | none | Unsigned NSIS installer (the run's summary says so) |
+| Desktop (Windows) | none | Unsigned NSIS installer (the run's summary says so), installed, smoke-tested and uninstalled on each Windows runner; on a v* tag attached to the tag's GitHub Release |
 | Desktop (Windows) | `WINDOWS_CERTIFICATE`, `WINDOWS_CERTIFICATE_PASSWORD` | The certificate is imported into the runner's user store for the build; the Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint (SHA-256, timestamped); the step after the build fails unless Windows reports the installer as validly signed |
 | Desktop (macOS) | none | Unsigned `.dmg` for Apple Silicon and Intel, each built, tested and smoke-tested on a real runner of its chip; on a v* tag both are attached to the tag's GitHub Release |
 | Desktop (macOS) | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` (all five) | Signed with the Developer ID certificate and the hardened runtime, notarized by Apple and stapled; `codesign`, `spctl` and `stapler` check it after the build |
@@ -25,6 +25,10 @@ certificate is bought.
 
 Secrets go in GitHub → the repository → Settings → Secrets and variables → Actions. They are never printed, and runs
 of pull requests from forks do not get them. A secret that is missing or empty counts as not there.
+
+Only runs on `main`, `v1.1` and `v*` tags are given a signing secret (`SIGNING_REF` in both workflows): the Windows
+certificate, the Developer ID or self-signed identity, and the updater key alike. Every other branch builds unsigned
+even when the secrets are there, so no branch's code is handed one; the run's summary says which it was.
 
 ### Windows secrets
 - `WINDOWS_CERTIFICATE`: the certificate with its private key as a `.pfx` file, base64. PowerShell:

@@ -8,8 +8,8 @@
         .el-engines .el-col { border: 1px solid rgba(15,23,42,.12); border-radius: .75rem; padding: .75rem; display: grid; gap: .5rem; align-content: start; }
         .dark .el-engines .el-col { border-color: rgba(255,255,255,.12); }
         .el-engines .el-head { display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: baseline; }
-        .el-engines .el-muted { color: #475569; } .dark .el-engines .el-muted { color: #CBD5E1; }
-        .el-engines .el-warn { color: #B45309; font-weight: 600; } .dark .el-engines .el-warn { color: #FBBF24; }
+        .el-engines .el-muted { color: var(--text-muted); }
+        .el-engines .el-warn { color: var(--warning); font-weight: 600; }
         .el-engines .el-text { white-space: pre-wrap; max-height: 28rem; overflow: auto; line-height: 1.6; unicode-bidi: plaintext; }
         .el-engines .el-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
         .el-engines button { border: 1px solid rgba(15,23,42,.18); border-radius: .5rem; padding: .3rem .65rem; font-weight: 600; }

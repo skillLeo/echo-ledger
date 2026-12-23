@@ -6,6 +6,7 @@ use App\Enums\WorkspaceRole;
 use App\Filament\Admin\Pages\Plans;
 use App\Filament\Admin\Pages\ServerUsage;
 use App\Filament\Admin\Pages\Settings;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Activity;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\RequestLinksPage;
@@ -186,6 +187,21 @@ it('lets a member open and play their recording, and change nothing of it in the
     expect($session->fresh()->pinned)->toBeFalse();
     // No console upload either.
     $this->postJson(route('admin.uploads.store'), ['name' => 'x.wav', 'size' => 4096, 'sha256' => str_repeat('a', 64)])->assertForbidden();
+});
+
+it('sends members and viewers with an empty library to a page they can open to sign in a device', function () {
+    $t = consoleTeam();
+    foreach ([false, true] as $frame) {
+        consoleFrame($frame);
+        foreach (['member', 'viewer', 'owner'] as $who) {
+            $this->actingAs($t[$who], 'web');
+            $expected = $who === 'owner' ? DeviceResource::getUrl('index', panel: 'app') : EditProfile::settingsUrl('devices', 'devices.pair');
+            Livewire::test(ListCaptureSessions::class)
+                ->assertActionVisible(TestAction::make('pairDevice')->table())
+                ->assertActionHasUrl(TestAction::make('pairDevice')->table(), $expected);
+            expect($this->get($expected)->status())->toBe(200, ($frame ? 'new frame ' : 'classic ').$who);
+        }
+    }
 });
 
 it('keeps editing in the console for owners and admins', function () {

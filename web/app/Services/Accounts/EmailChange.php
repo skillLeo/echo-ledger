@@ -298,7 +298,7 @@ final class EmailChange
         }
         if ($until !== null) {
             throw new ApiError(409, 'email_change_locked', 'Your email address was changed or put back recently. It can be changed again after '
-                .$until->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y').'.', ['until' => $until->toAtomString()]);
+                .$until->copy()->setTimezone(app(SettingsRepository::class)->timezoneFor($user))->format('M j, Y').'.', ['until' => $until->toAtomString()]);
         }
     }
 

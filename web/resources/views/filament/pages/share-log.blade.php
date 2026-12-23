@@ -6,7 +6,7 @@
         .el-history { font-size: .875rem; display: grid; gap: .4rem; }
         .el-history .el-rev { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; padding: .45rem .7rem; border-radius: .6rem; border: 1px solid rgba(15,23,42,.12); }
         .dark .el-history .el-rev { border-color: rgba(255,255,255,.12); }
-        .el-history .el-muted { color: #475569; overflow-wrap: anywhere; } .dark .el-history .el-muted { color: #CBD5E1; }
+        .el-history .el-muted { color: var(--text-muted); overflow-wrap: anywhere; }
     </style>
     @forelse ($views as $view)
         <div class="el-rev">

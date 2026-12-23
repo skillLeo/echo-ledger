@@ -130,10 +130,22 @@ pub fn can_be_bar(platform: &str, layer: i64) -> bool {
     platform != "macos" || layer != 0
 }
 
+/// The endings of a browser's own window titles on Windows ("<page title> - Google Chrome"): a page's window, never the
+/// browser's sharing bar ("meet.google.com is sharing your screen."), whatever the page calls itself.
+const BROWSER_TITLE_ENDS: [&str; 5] = [" - google chrome", " - microsoft edge", " - brave", " - opera", " - vivaldi"];
+
+/// Whether a window of Windows' list is a browser's page window (pure): a browser's program and its title's ending, with
+/// the invisible spaces Edge puts in its name left out. A page's title alone can then never pass for a sharing bar.
+pub fn browser_page_window(platform: &str, w: &Listed) -> bool {
+    let browser = ["chrome", "msedge", "brave", "opera", "vivaldi"].iter().any(|b| w.owner.trim_end_matches(".exe") == *b);
+    let title: String = w.title.chars().filter(|c| !matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{2060}' | '\u{feff}')).collect::<String>().trim_end().to_lowercase();
+    platform == "windows" && browser && BROWSER_TITLE_ENDS.iter().any(|end| title.ends_with(end))
+}
+
 /// The share the window list shows, if any (pure).
 pub fn find(patterns: &Patterns, platform: &str, windows: &[Listed]) -> Option<Found> {
     let mut found: Option<Found> = None;
-    for w in windows.iter().filter(|w| can_be_bar(platform, w.layer)) {
+    for w in windows.iter().filter(|w| can_be_bar(platform, w.layer) && !browser_page_window(platform, w)) {
         if let Some(p) = patterns.matching(platform, &w.owner, &w.title) {
             let this = Found { pattern: p.id.clone(), app: p.app.clone(), mode: mode_of(&w.title) };
             // A whole-screen bar wins over a tab's.

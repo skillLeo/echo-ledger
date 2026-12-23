@@ -1,16 +1,24 @@
 //! The recording pill's material (PILL-07, docs/v2/pill.md). On a Mac the pill and its menus sit on the HUD material:
 //! one `NSVisualEffectView` (material `hudWindow`, blending behind the window, always active) under the page for each
-//! shape the page names, masked to that shape's rounded rectangle. The window itself stays transparent: it is bigger
-//! than the pill while a menu or a notice shows, and only the named shapes get the material. With Reduce transparency
-//! on, anywhere but a Mac, or for any window but the pill's (and the captions' and the card's small by default, RD-1),
-//! the answer is "solid" and the page draws its own dark surface.
+//! shape the page names, masked to that shape's rounded rectangle. On Windows 11 each shape gets the system's blurred
+//! view of what is behind the window instead (a composition sprite with the host backdrop brush, behind the page,
+//! clipped to the shape's rounded rectangle); the page lays its own dark tint over it. The window itself stays
+//! transparent: it is bigger than the pill while a menu or a notice shows, and only the named shapes get the material.
+//! With Reduce transparency on (on Windows: Transparency effects off), on Windows 10 or elsewhere, or for any window but
+//! the pill's (and the captions' and the card's small by default, RD-1), the answer is "solid" and the page draws its
+//! own dark surface.
 //! The views keep their distance from the edge the pill sits against (the window's top, or its bottom when the pill
-//! opens upwards) while the window grows for a menu and shrinks back; they go when the pill hides ([`clear`]) and with the window when it closes. Turning Reduce transparency on or off tells the page
-//! ([`CHANGED`]), which asks again.
+//! opens upwards) while the window grows for a menu and shrinks back; they go when the pill hides ([`clear`]) and with
+//! the window when it closes. Turning Reduce transparency (Transparency effects) on or off tells the page ([`CHANGED`]),
+//! which asks again.
 //!
 //! APIs checked against objc2-app-kit 0.3.2 (`NSVisualEffectView`, `NSImage::imageWithSize_flipped_drawingHandler`,
 //! `NSView::setAutoresizingMask`, `NSWorkspace::accessibilityDisplayShouldReduceTransparency`,
-//! `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`).
+//! `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`) and windows 0.62.2 (`DWMWA_USE_HOSTBACKDROPBRUSH`,
+//! `ICompositorDesktopInterop::
+//! CreateDesktopWindowTarget`, `Compositor::{CreateHostBackdropBrush, CreateRoundedRectangleGeometry,
+//! CreateGeometricClipWithGeometry}`, `Visual::SetRelativeOffsetAdjustment`, `CreateDispatcherQueueController`,
+//! `UISettings::{AdvancedEffectsEnabled, AdvancedEffectsEnabledChanged}`).
 
 use serde::Deserialize;
 
@@ -68,10 +76,20 @@ pub fn stretching(up: bool, flipped: bool) -> Stretch {
     if up != flipped { Stretch::HighY } else { Stretch::LowY }
 }
 
+/// Where a shape's backdrop sits on Windows (pure): `top` is its distance from the window's top, as [`to_points`] gives
+/// it for a view that counts from the top, and `height` the window's. Opening downwards it is kept from the top;
+/// opening upwards from the bottom (the offset plus all of the window's height, `RelativeOffsetAdjustment` 1 on y), so
+/// the window growing for a menu or shrinking back leaves it where the page drew it, as the Mac's stretching margin
+/// does. Returns the y offset and the share of the window's height added to it.
+pub fn from_kept_edge(top: f64, height: f64, up: bool) -> (f64, f32) {
+    if up { (top - height, 1.0) } else { (top, 0.0) }
+}
+
 /// What the page should draw: `hud` (the material is under the named shapes) or `solid` (draw the dark surface).
 pub const HUD: &str = "hud";
 pub const SOLID: &str = "solid";
-/// Sent to the pill's page when Reduce transparency is turned on or off: it sends its shapes again.
+/// Sent to the pill's page when Reduce transparency (Windows: Transparency effects) is turned on or off: it sends its
+/// shapes again.
 pub const CHANGED: &str = "pill:material";
 
 /// The windows that get the material: the pill's, and the captions and the card small by default (RD-1, `floating`).
@@ -89,7 +107,11 @@ pub async fn apply(window: &tauri::WebviewWindow, shapes: Vec<Shape>, viewport: 
     {
         mac::apply(window, shapes, viewport).await
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        win::apply(window, shapes, viewport).await
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (shapes, viewport);
         SOLID
@@ -103,7 +125,12 @@ pub fn forget(app: &tauri::AppHandle, label: &str) {
         let label = label.to_owned();
         let _ = app.run_on_main_thread(move || mac::forget(&label));
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        let label = label.to_owned();
+        let _ = app.run_on_main_thread(move || win::forget(&label));
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = (app, label);
 }
 
@@ -111,16 +138,20 @@ pub fn forget(app: &tauri::AppHandle, label: &str) {
 /// names, so no material stays up in the window kept for `HIDE_GRACE`. Its page is then told to send its shapes again
 /// ([`CHANGED`]), so a pill shown again meanwhile gets them back; an empty page sends none.
 pub fn clear(app: &tauri::AppHandle) {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         use tauri::Emitter;
         let on_main = app.clone();
         let _ = app.run_on_main_thread(move || {
+            #[cfg(target_os = "macos")]
             mac::forget(super::PILL);
+            // The window's composition target stays for the next time the pill shows; only the shapes go.
+            #[cfg(windows)]
+            win::clear(super::PILL);
             let _ = on_main.emit_to(super::PILL, CHANGED, ());
         });
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = app;
 }
 
@@ -297,6 +328,245 @@ mod mac {
     }
 }
 
+#[cfg(windows)]
+mod win {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::collections::hash_map::Entry;
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+    use windows::Foundation::TypedEventHandler;
+    use windows::System::{DispatcherQueue, DispatcherQueueController};
+    use windows::UI::Composition::Desktop::DesktopWindowTarget;
+    use windows::UI::Composition::{CompositionRoundedRectangleGeometry, Compositor, ContainerVisual, SpriteVisual};
+    use windows::UI::ViewManagement::UISettings;
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
+    use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+    use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    use windows::core::{BOOL, Interface, Result as WinResult};
+
+    use super::{CHANGED, HUD, SOLID, Shape, from_kept_edge, to_points};
+    use crate::overlay::{PILL, latched_anchor};
+
+    /// One window's backdrop: its composition target (behind the page), a root that fills the window, and per shape a
+    /// sprite with the host backdrop brush and the rounded rectangle that clips it.
+    struct Backdrop {
+        target: DesktopWindowTarget,
+        root: ContainerVisual,
+        shapes: Vec<(SpriteVisual, CompositionRoundedRectangleGeometry)>,
+    }
+
+    thread_local! {
+        /// The compositor, and the main thread's dispatcher queue when nothing else had made one. Main thread only; kept
+        /// for the run.
+        static COMPOSITOR: RefCell<Option<(Option<DispatcherQueueController>, Compositor)>> = const { RefCell::new(None) };
+        /// Per window label: its backdrop. Main thread only.
+        static BACKDROPS: RefCell<HashMap<String, Backdrop>> = RefCell::new(HashMap::new());
+        /// The settings object whose Transparency effects event is watched (once a run; kept so the watch lasts).
+        static WATCHING: RefCell<Option<UISettings>> = const { RefCell::new(None) };
+    }
+
+    /// The host backdrop and the rounded clip need Windows 11 here (build 22000 and later), as Mica does.
+    fn windows_11() -> bool {
+        static ELEVEN: OnceLock<bool> = OnceLock::new();
+        *ELEVEN.get_or_init(|| crate::material::mica_supported(crate::audio::platform::windows::os_build()))
+    }
+
+    /// Settings › Personalisation › Colours › Transparency effects: off is Windows' Reduce transparency.
+    fn transparency_on() -> bool {
+        UISettings::new().and_then(|settings| settings.AdvancedEffectsEnabled()).unwrap_or(false)
+    }
+
+    /// The compositor, made once on the main thread. A compositor needs a dispatcher queue on its thread: the main
+    /// thread's message loop runs one, made here unless something else already made it.
+    fn compositor() -> WinResult<Compositor> {
+        COMPOSITOR.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if let Some((_, compositor)) = slot.as_ref() {
+                return Ok(compositor.clone());
+            }
+            let queue = if DispatcherQueue::GetForCurrentThread().is_ok() {
+                None
+            } else {
+                let options = DispatcherQueueOptions {
+                    dwSize: std::mem::size_of::<DispatcherQueueOptions>() as u32,
+                    threadType: DQTYPE_THREAD_CURRENT,
+                    apartmentType: DQTAT_COM_NONE,
+                };
+                // SAFETY: plain options; on the main thread, whose message loop runs the queue.
+                Some(unsafe { CreateDispatcherQueueController(options) }?)
+            };
+            let compositor = Compositor::new()?;
+            *slot = Some((queue, compositor.clone()));
+            Ok(compositor)
+        })
+    }
+
+    fn backdrop(compositor: &Compositor, hwnd: HWND) -> WinResult<Backdrop> {
+        // A desktop window's host backdrop brush draws nothing until the window asks DWM for it (Windows 11 22000 and
+        // later): without this "hud" would tint a see-through window instead of the blur.
+        let on = BOOL::from(true);
+        // SAFETY: the window's own handle, on the thread that owns it; a BOOL that outlives the call, with its size.
+        unsafe {
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, (&raw const on).cast(), std::mem::size_of::<BOOL>() as u32)
+        }?;
+        let interop: ICompositorDesktopInterop = compositor.cast()?;
+        // Not topmost: behind the window's children, so the page draws over it.
+        // SAFETY: the window's own handle, on the thread that owns it.
+        let target = unsafe { interop.CreateDesktopWindowTarget(hwnd, false) }?;
+        let root = compositor.CreateContainerVisual()?;
+        // The root fills the window as it grows and shrinks, so a shape kept from the bottom follows that edge. The
+        // numeric types come from the value read back (the windows crate does not re-export them).
+        let mut whole = root.RelativeSizeAdjustment()?;
+        (whole.X, whole.Y) = (1.0, 1.0);
+        root.SetRelativeSizeAdjustment(whole)?;
+        target.SetRoot(&root)?;
+        Ok(Backdrop { target, root, shapes: Vec::new() })
+    }
+
+    fn shape(compositor: &Compositor, root: &ContainerVisual) -> WinResult<(SpriteVisual, CompositionRoundedRectangleGeometry)> {
+        let sprite = compositor.CreateSpriteVisual()?;
+        // What is behind the window, blurred by the system: the page's own tint goes over it.
+        sprite.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
+        let corners = compositor.CreateRoundedRectangleGeometry()?;
+        sprite.SetClip(&compositor.CreateGeometricClipWithGeometry(&corners)?)?;
+        root.Children()?.InsertAtTop(&sprite)?;
+        Ok((sprite, corners))
+    }
+
+    fn place(sprite: &SpriteVisual, corners: &CompositionRoundedRectangleGeometry, placed: (f64, f64, f64, f64, f64), height: f64, up: bool) -> WinResult<()> {
+        let (x, y, w, h, r) = placed;
+        let (offset_y, share) = from_kept_edge(y, height, up);
+        let mut size = sprite.Size()?;
+        (size.X, size.Y) = (w as f32, h as f32);
+        sprite.SetSize(size)?;
+        corners.SetSize(size)?;
+        let mut offset = sprite.Offset()?;
+        (offset.X, offset.Y) = (x as f32, offset_y as f32);
+        sprite.SetOffset(offset)?;
+        let mut kept = sprite.RelativeOffsetAdjustment()?;
+        kept.Y = share;
+        sprite.SetRelativeOffsetAdjustment(kept)?;
+        let mut corner = corners.CornerRadius()?;
+        (corner.X, corner.Y) = (r as f32, r as f32);
+        corners.SetCornerRadius(corner)
+    }
+
+    /// One sprite per placed shape, in the window's own pixels, made or reused in order.
+    fn show(hwnd: HWND, label: &str, placed: &[(f64, f64, f64, f64, f64)], height: f64, up: bool) -> WinResult<()> {
+        let compositor = compositor()?;
+        BACKDROPS.with(|all| {
+            let mut all = all.borrow_mut();
+            let backdrop = match all.entry(label.to_owned()) {
+                Entry::Occupied(found) => found.into_mut(),
+                Entry::Vacant(free) => free.insert(backdrop(&compositor, hwnd)?),
+            };
+            let children = backdrop.root.Children()?;
+            while backdrop.shapes.len() > placed.len() {
+                if let Some((sprite, _)) = backdrop.shapes.pop() {
+                    children.Remove(&sprite)?;
+                }
+            }
+            for (i, shape_now) in placed.iter().copied().enumerate() {
+                if i == backdrop.shapes.len() {
+                    backdrop.shapes.push(shape(&compositor, &backdrop.root)?);
+                }
+                let (sprite, corners) = &backdrop.shapes[i];
+                place(sprite, corners, shape_now, height, up)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn sync(hwnd: HWND, label: &str, shapes: &[Shape], viewport: (f64, f64)) -> &'static str {
+        if !windows_11() || !transparency_on() {
+            clear(label);
+            return SOLID;
+        }
+        let mut client = RECT::default();
+        // SAFETY: the window's own handle, on the thread that owns it; the rectangle is ours.
+        if unsafe { GetClientRect(hwnd, &mut client) }.is_err() {
+            clear(label);
+            return SOLID;
+        }
+        // The window's own pixels: the scale from the page's CSS pixels covers the display's scale and the page's zoom.
+        let bounds = (f64::from(client.right - client.left), f64::from(client.bottom - client.top));
+        let up = label == PILL && latched_anchor().is_some_and(|a| a.up);
+        let placed: Vec<_> = shapes.iter().filter_map(|s| to_points(*s, viewport, bounds, true, up)).collect();
+        if placed.is_empty() {
+            clear(label);
+            return SOLID;
+        }
+        match show(hwnd, label, &placed, bounds.1, up) {
+            Ok(()) => HUD,
+            Err(_) => {
+                clear(label);
+                SOLID
+            }
+        }
+    }
+
+    /// Tells the pill's page when Transparency effects is turned on or off (main thread; once a run).
+    fn watch_transparency(app: &AppHandle) {
+        WATCHING.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_some() {
+                return;
+            }
+            let Ok(settings) = UISettings::new() else { return };
+            let app = app.clone();
+            let changed = TypedEventHandler::new(move |_, _| {
+                let _ = app.emit_to(PILL, CHANGED, ());
+                Ok(())
+            });
+            if settings.AdvancedEffectsEnabledChanged(&changed).is_ok() {
+                *slot = Some(settings);
+            }
+        });
+    }
+
+    /// The backdrop under `shapes` on the pill's window. Waits for the main thread up to a second without holding a
+    /// worker; no answer counts as `solid`, so the pill is never see-through.
+    pub async fn apply(window: &WebviewWindow, shapes: Vec<Shape>, viewport: (f64, f64)) -> &'static str {
+        let Ok(hwnd) = window.hwnd() else { return SOLID };
+        let hwnd = hwnd.0 as isize;
+        let label = window.label().to_owned();
+        let app = window.app_handle().clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let asked = window.run_on_main_thread(move || {
+            watch_transparency(&app);
+            let _ = tx.send(sync(HWND(hwnd as *mut _), &label, &shapes, viewport));
+        });
+        if asked.is_err() {
+            return SOLID;
+        }
+        tokio::time::timeout(Duration::from_secs(1), rx).await.ok().and_then(Result::ok).unwrap_or(SOLID)
+    }
+
+    /// Takes the window's shapes away and keeps its target, so the pill shown again needs no new one (main thread).
+    pub fn clear(label: &str) {
+        BACKDROPS.with(|all| {
+            if let Some(backdrop) = all.borrow_mut().get_mut(label) {
+                if let Ok(children) = backdrop.root.Children() {
+                    let _ = children.RemoveAll();
+                }
+                backdrop.shapes.clear();
+            }
+        });
+    }
+
+    /// The window went: its target and shapes go with it (main thread).
+    pub fn forget(label: &str) {
+        if let Some(backdrop) = BACKDROPS.with(|all| all.borrow_mut().remove(label)) {
+            let _ = backdrop.target.Close();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +611,30 @@ mod tests {
     }
 
     #[test]
+    fn a_windows_backdrop_keeps_its_distance_from_the_edge_the_pill_sits_against() {
+        // Opening downwards: kept from the top, nothing of the window's height added.
+        assert_eq!(from_kept_edge(8.0, 300.0, false), (8.0, 0.0));
+        // Opening upwards: 4 px from the bottom of a 300 px window (top 264) is 36 px above the bottom edge, so the
+        // window shrunk to 84 px puts it at 48 from the top, where the page drew it.
+        let (offset, share) = from_kept_edge(264.0, 300.0, true);
+        assert_eq!((offset, share), (-36.0, 1.0));
+        assert_eq!(84.0 * f64::from(share) + offset, 48.0);
+        let low = Shape { y: 300.0 - 4.0 - 32.0, ..PILL };
+        let (_, top, ..) = to_points(low, (352.0, 300.0), (352.0, 84.0), true, true).unwrap();
+        assert_eq!(top, 48.0);
+    }
+
+    #[test]
+    fn the_windows_pill_asks_dwm_for_the_host_backdrop_before_its_target_is_made() {
+        // Without DWMWA_USE_HOSTBACKDROPBRUSH a Win32 window's host backdrop brush draws nothing (Windows 11).
+        let code = include_str!("hud.rs");
+        let win = &code[code.find("mod win {").unwrap()..];
+        let asked = win.find("DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH").unwrap();
+        let made = win.find("interop.CreateDesktopWindowTarget(hwnd, false)").unwrap();
+        assert!(asked < made);
+    }
+
+    #[test]
     fn a_zoomed_page_scales_the_shape_and_its_radius() {
         // The system's text size at 125 %: the page is 352 CSS px wide in a 440 pt window.
         let (x, y, w, h, r) = to_points(PILL, (352.0, 84.0), (440.0, 105.0), false, false).unwrap();
@@ -365,8 +659,10 @@ mod tests {
         let code = include_str!("hud.rs");
         let from = &code[code.find("pub fn clear(").unwrap()..];
         let clear = &from[..from.find("\n}\n").unwrap()];
-        let (gone, asked) = (clear.find("mac::forget(super::PILL);").unwrap(), clear.find("emit_to(super::PILL, CHANGED, ())").unwrap());
-        assert!(gone < asked, "the views go first, then the page sends what it still shows");
+        let asked = clear.find("emit_to(super::PILL, CHANGED, ())").unwrap();
+        for gone in ["mac::forget(super::PILL);", "win::clear(super::PILL);"] {
+            assert!(clear.find(gone).unwrap() < asked, "{gone}: the views go first, then the page sends what it still shows");
+        }
     }
 
     #[test]

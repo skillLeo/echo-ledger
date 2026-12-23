@@ -21,7 +21,7 @@ import org.junit.Test
  * goes as `practice` usage.
  */
 class PracticeMicTest {
-    private class FakeStream(val protocol: String? = null) : PracticeMic.Stream {
+    private class FakeStream(val protocol: String? = null, private val connects: Boolean = true) : PracticeMic.Stream {
         @Volatile var started = false
 
         @Volatile var stopped = false
@@ -56,9 +56,10 @@ class PracticeMicTest {
             stopped = true
         }
 
-        override fun opened(): Boolean = started
+        override fun opened(): Boolean = started && connects
 
-        override fun streamedMs(): Long = 1_500
+        // As SttStreamer's: 0 when its socket never opened.
+        override fun streamedMs(): Long = if (opened()) 1_500 else 0
     }
 
     private class FakeMic(private val reads: (ShortArray) -> Int) : PracticeMic.Microphone {
@@ -92,6 +93,9 @@ class PracticeMicTest {
         }
         var beforeMic: () -> Unit = {}
         var noMic = false
+
+        /** Whether the provider takes the streams' sockets. */
+        var connects = true
         val reports = CopyOnWriteArrayList<UsageReport>()
 
         override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse {
@@ -111,7 +115,7 @@ class PracticeMicTest {
         }
 
         override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): PracticeMic.Stream =
-            FakeStream(grant.protocol).also {
+            FakeStream(grant.protocol, connects).also {
                 it.events = onEvent
                 it.ends = onEnd
                 streams += it
@@ -176,6 +180,20 @@ class PracticeMicTest {
         assertTrue(parts.streams.isEmpty())
         assertTrue(parts.mics.isEmpty())
         assertTrue(troubles.isEmpty())
+        // The token came all the same: 0 ms, so the server closes its grant at nothing.
+        val report = parts.reports.single()
+        assertEquals(listOf("practice", "as-1"), listOf(report.useCase, report.sessionId))
+        assertEquals(0L, report.streamedMs)
+    }
+
+    @Test
+    fun `a stream whose socket never opened reports 0 ms as practice, so its grant closes at nothing`() = runTest {
+        parts.connects = false
+        assertTrue(mic.start())
+        mic.stop()
+        val report = parts.reports.single()
+        assertEquals(listOf("practice", "as-1", "assemblyai"), listOf(report.useCase, report.sessionId, report.provider))
+        assertEquals(0L, report.streamedMs)
     }
 
     @Test

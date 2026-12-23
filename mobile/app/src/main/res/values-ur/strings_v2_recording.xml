@@ -149,6 +149,7 @@
     <string name="v2_rec_fail_missing">آڈیو پوری طرح سرور تک نہیں پہنچی، یا اب محفوظ نہیں ہے۔</string>
     <string name="v2_rec_fail_needs_key">Free پلان آپ کی اپنی مفت Groq کلید سے ٹرانسکرائب کرتا ہے۔ اسے ترتیبات › ٹرانسکرپشن کی کلید میں شامل کریں، پھر “دوبارہ کوشش کریں” دبائیں۔</string>
     <string name="v2_rec_fail_own_key">Groq نے آپ کی کی قبول نہیں کی۔ ٹرانسکرپشن کی میں اسے چیک کریں، پھر دوبارہ کوشش کریں۔</string>
+    <string name="v2_rec_fail_turned_off">ٹرانسکرپشن ابھی بند ہے۔ آپ کی آڈیو محفوظ ہے: بعد میں دوبارہ کوشش کریں۔</string>
     <string name="v2_rec_fail_other">ٹرانسکرپٹ نہیں بن سکا۔ دوبارہ کوشش کریں دبائیں۔</string>
     <string name="v2_rec_retry">دوبارہ کوشش کریں</string>
     <string name="v2_rec_retrying">دوبارہ کوشش ہو رہی ہے…</string>

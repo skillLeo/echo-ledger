@@ -40,6 +40,7 @@ use App\Stt\Data\Segment;
 use App\Stt\SttManager;
 use App\Stt\TranscriptNormalizer;
 use App\Support\Api\FieldErrors;
+use App\Support\MediaLinks;
 use Closure;
 use DateTimeInterface;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -454,7 +455,7 @@ final class SessionController extends Controller
             'speaker_names' => (object) app(TranscriptEditor::class)->speakerNames($session),
             // (Since STO-B none while the audio is in Trash.)
             'playback_url' => $primary?->isReady() && $session->audio_deleted_at === null ? URL::temporarySignedRoute('api.recordings.audio',
-                now()->addMinutes((int) config('echoledger.playback_url_minutes', 30)), ['recording' => $primary->id]) : null,
+                now()->addMinutes(MediaLinks::minutes($request->user())), ['recording' => $primary->id]) : null,
         ]);
     }
 

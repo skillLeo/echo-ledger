@@ -34,6 +34,20 @@ function deviceMediaFirstChunk(object $test, string $bytes, string $mime = 'audi
     return [$id, $test->postChunk($id, 0, Fixtures::chunks($bytes, $size)[0])];
 }
 
+/**
+ * [$length] bytes that are no sound or video file, the same on every run: random bytes start like an MP3 or AAC frame
+ * about once in 3,000 buffers, and the check rightly takes those.
+ */
+function deviceMediaJunk(int $length = 4096): string
+{
+    $bytes = '';
+    for ($i = 0; strlen($bytes) < $length; $i++) {
+        $bytes .= hash('sha256', 'no sound or video file '.$i, true);
+    }
+
+    return "\x00".substr($bytes, 0, $length - 1);
+}
+
 it('refuses a first chunk that is no sound or video file, and keeps none of it', function (string $bytes) {
     [$id, $response] = deviceMediaFirstChunk($this, $bytes);
 
@@ -48,9 +62,9 @@ it('refuses a first chunk that is no sound or video file, and keeps none of it',
     $this->postJson("/api/recordings/{$id}/complete")->assertStatus(422);
     expect($recording->fresh()->upload_status)->not->toBe(UploadStatus::Ready);
 })->with([
-    'random bytes' => [random_bytes(4096)],
+    'binary bytes' => [deviceMediaJunk()],
     'a PDF' => ['%PDF-1.7'."\n".str_repeat('stream data ', 400)],
-    'a ZIP' => ["PK\x03\x04".random_bytes(4092)],
+    'a ZIP' => ["PK\x03\x04".deviceMediaJunk(4092)],
     'plain text' => [str_repeat('not audio at all ', 300)],
 ]);
 
@@ -76,14 +90,14 @@ it('looks at chunk 0 only: the later chunks of a sound file may come first and h
 });
 
 it('gives the same answer when the same file is sent again', function () {
-    $junk = random_bytes(4096);
+    $junk = deviceMediaJunk();
     [$id] = deviceMediaFirstChunk($this, $junk);
 
     $this->postChunk($id, 0, $junk)->assertStatus(422)->assertJsonPath('code', 'not_audio');
 });
 
 it('catches at the finish a chunk 0 stored while its own check still ran', function () {
-    $junk = random_bytes(4096);
+    $junk = deviceMediaJunk();
     $create = $this->createSession($junk)->assertSuccessful();
     $id = (string) $create->json('recordings.0.id');
     // Stored without the chunk request's check, as when a finish arrives while that check is still running.
@@ -94,7 +108,7 @@ it('catches at the finish a chunk 0 stored while its own check still ran', funct
 });
 
 it('keeps no file whose assembled bytes are no sound or video file, whatever path its parts came by', function () {
-    $junk = random_bytes(4096);
+    $junk = deviceMediaJunk();
     $id = (string) $this->createSession($junk)->assertSuccessful()->json('recordings.0.id');
     $uploads = app(ChunkedUploadService::class);
     $recording = Recording::query()->withoutGlobalScopes()->findOrFail($id);

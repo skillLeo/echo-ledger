@@ -7,6 +7,7 @@ use App\Http\Controllers\Connector\AuthorizeController;
 use App\Http\Controllers\Connector\ConfirmController;
 use App\Http\Controllers\Connector\RegisterController;
 use App\Http\Middleware\AccountLanguage;
+use App\Http\Middleware\RequireMcpAudience;
 use App\Http\Middleware\VisitorLanguage;
 use App\Mcp\Servers\EchoLedgerServer;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -41,5 +42,5 @@ Route::middleware(['web', 'auth:web', AuthenticateSession::class, 'throttle:oaut
 Route::post('/oauth/token', [AccessTokenController::class, 'issueToken'])->middleware('throttle:oauth-token')->name('passport.token');
 
 Mcp::web('/mcp', EchoLedgerServer::class)
-    ->middleware(['auth:api', CheckToken::using(Registrar::OAUTH_SCOPE), 'throttle:mcp'])
+    ->middleware(['auth:api', CheckToken::using(Registrar::OAUTH_SCOPE), RequireMcpAudience::class, 'throttle:mcp'])
     ->name('mcp');

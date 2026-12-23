@@ -324,9 +324,10 @@ pub struct Settings {
     pub send_diagnostics: bool,
     pub overlay_corner: Corner,
     pub autostart: bool,
-    /// FIX-11: EchoLedger's icon in the Mac menu bar (asked in setup; recommended).
+    /// FIX-11: EchoLedger's icon in the Mac menu bar (asked in setup; recommended), or in Windows' notification area.
+    /// Always shown while recording.
     pub menu_bar_icon: bool,
-    /// FIX-11: the recording's time beside the menu bar icon while it runs.
+    /// FIX-11: the recording's time beside the menu bar icon while it runs (in the icon's tooltip on Windows).
     pub menu_bar_timer: bool,
     /// FIX-11: the Activity number on the app's icon in the Dock (the rail's).
     pub dock_badge: bool,

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\AppRelease;
+use App\Support\ApkCheck;
 use Illuminate\Console\Command;
 use Illuminate\Http\File;
 use Illuminate\Support\Facades\Storage;
@@ -60,6 +61,12 @@ final class PublishRelease extends Command
             $code = filter_var($this->option('code'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             if ($code === false) {
                 return $this->refuse('A phone build needs --code, its version code (a whole number above 0).');
+            }
+            // After 2.2.0, only the release build, signed with the release key, goes on the downloads page.
+            $problems = app(ApkCheck::class)->check($file);
+            if ($problems !== []) {
+                return $this->refuse('This APK can\'t go on the downloads page: '.implode('; ', $problems)
+                    .'. Publish the release build (assembleFullRelease) signed with the release key: mobile/RELEASE.md.');
             }
         }
 
