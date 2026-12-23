@@ -253,16 +253,122 @@ pub fn progress_percent(done: usize, total: usize) -> Option<u64> {
     (total > 1 && done < total).then(|| (done * 100 / total) as u64)
 }
 
-/// The taskbar icon's small red dot while recording, none otherwise (Windows). Drawn when the recording starts or ends
-/// and when the main window is built; never animated.
+/// What the taskbar icon's one overlay shows (Windows, pure): the red dot while recording, else the count the Dock
+/// shows on a Mac (Activity and the calls waiting here, with the same setting: PARITY 37), else nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Overlay {
+    Nothing,
+    Recording,
+    Count(String),
+}
+
+pub fn overlay_for(recording: bool, count: u32) -> Overlay {
+    if recording {
+        Overlay::Recording
+    } else {
+        crate::dock::badge_label(count).map_or(Overlay::Nothing, Overlay::Count)
+    }
+}
+
+/// The taskbar icon's overlay (Windows): the small red dot while recording, else the count, else none. Drawn when the
+/// recording starts or ends, when the count changes and when the main window is built; never animated.
 pub fn overlay(app: &AppHandle, recording: bool) {
     #[cfg(windows)]
     {
         let Some(window) = app.get_webview_window(crate::lifecycle::MAIN) else { return };
-        let _ = window.set_overlay_icon(recording.then(red_dot));
+        let picture = match overlay_for(recording, crate::dock::shown()) {
+            Overlay::Nothing => None,
+            Overlay::Recording => Some(red_dot()),
+            Overlay::Count(label) => {
+                let size = count_size(window.scale_factor().unwrap_or(1.0));
+                Some(tauri::image::Image::new_owned(count_rgba(&label, size), size, size))
+            }
+        };
+        let _ = window.set_overlay_icon(picture);
     }
     #[cfg(not(windows))]
     let _ = (app, recording);
+}
+
+/// The count's picture size (pure): 16 px, 32 px from 150 % on, so its digits stay sharp where Windows draws it larger.
+pub fn count_size(scale: f64) -> u32 {
+    if scale >= 1.5 { 32 } else { 16 }
+}
+
+/// The count's colour: the app's accent (`--el-role-accent-default`), with white digits.
+pub const COUNT_COLOUR: [u8; 3] = [0x0F, 0x6E, 0x6A];
+
+/// Digits of five by seven for one or two of them, and of three by five for "99+" (rows top first, bits left first).
+const BIG: [[u8; 7]; 10] = [
+    [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+    [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+    [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
+    [0b11111, 0b00010, 0b00100, 0b00010, 0b00001, 0b10001, 0b01110],
+    [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+    [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+    [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+    [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+    [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+    [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+];
+const SMALL: [[u8; 5]; 11] = [
+    [0b111, 0b101, 0b101, 0b101, 0b111],
+    [0b010, 0b110, 0b010, 0b010, 0b111],
+    [0b111, 0b001, 0b111, 0b100, 0b111],
+    [0b111, 0b001, 0b111, 0b001, 0b111],
+    [0b101, 0b101, 0b111, 0b001, 0b001],
+    [0b111, 0b100, 0b111, 0b001, 0b111],
+    [0b111, 0b100, 0b111, 0b101, 0b111],
+    [0b111, 0b001, 0b001, 0b001, 0b001],
+    [0b111, 0b101, 0b111, 0b101, 0b111],
+    [0b111, 0b101, 0b111, 0b001, 0b111],
+    [0b000, 0b010, 0b111, 0b010, 0b000],
+];
+
+/// The count's picture (pure): a round badge in [`COUNT_COLOUR`] filling `size` (16 or 32), its label ("1" to "99",
+/// "99+") in white in the middle, on clear.
+pub fn count_rgba(label: &str, size: u32) -> Vec<u8> {
+    let n = size as usize;
+    let scale = (n / 16).max(1);
+    let mut rgba = vec![0u8; n * n * 4];
+    let [r, g, b] = COUNT_COLOUR;
+    let middle = (n as f32 - 1.0) / 2.0;
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = (x as f32 - middle, y as f32 - middle);
+            if (dx * dx + dy * dy).sqrt() <= n as f32 / 2.0 - 0.25 {
+                rgba[(y * n + x) * 4..(y * n + x) * 4 + 4].copy_from_slice(&[r, g, b, 255]);
+            }
+        }
+    }
+    let chars: Vec<char> = label.chars().collect();
+    let small = chars.len() > 2;
+    let (width, height) = if small { (3, 5) } else { (5, 7) };
+    let total = chars.len() * width + chars.len().saturating_sub(1);
+    let left = (16usize.saturating_sub(total) / 2) * scale;
+    let top = ((16 - height) / 2) * scale;
+    for (i, c) in chars.iter().enumerate() {
+        let rows: Vec<u8> = match (small, c.to_digit(10)) {
+            (false, Some(d)) => BIG[d as usize].to_vec(),
+            (true, Some(d)) => SMALL[d as usize].to_vec(),
+            (true, None) if *c == '+' => SMALL[10].to_vec(),
+            _ => continue,
+        };
+        let x0 = left + i * (width + 1) * scale;
+        for (row, bits) in rows.iter().enumerate() {
+            for col in 0..width {
+                if bits >> (width - 1 - col) & 1 == 1 {
+                    for (sy, sx) in (0..scale).flat_map(|sy| (0..scale).map(move |sx| (sy, sx))) {
+                        let (x, y) = (x0 + col * scale + sx, top + row * scale + sy);
+                        if x < n && y < n {
+                            rgba[(y * n + x) * 4..(y * n + x) * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    rgba
 }
 
 /// The overlay's picture (pure): a 16 × 16 red dot, the recording red the tray uses, on clear.
@@ -752,6 +858,44 @@ mod tests {
         // Wired on Windows only: a Mac's red button always keeps EchoLedger running.
         let lib = include_str!("lib.rs");
         assert!(lib.contains("#[cfg(windows)]\n        WindowEvent::CloseRequested { api, .. } if window.label() == lifecycle::MAIN =>"));
+    }
+
+    #[test]
+    fn the_taskbar_icon_counts_what_waits_as_the_dock_does_and_the_recording_dot_comes_first() {
+        // PARITY 37: one overlay; recording wins, then the count (the Dock's words), then nothing.
+        assert_eq!(overlay_for(true, 7), Overlay::Recording);
+        assert_eq!(overlay_for(false, 7), Overlay::Count("7".into()));
+        assert_eq!(overlay_for(false, 120), Overlay::Count("99+".into()));
+        assert_eq!(overlay_for(false, 0), Overlay::Nothing);
+        assert_eq!((count_size(1.0), count_size(1.25), count_size(1.5), count_size(2.0)), (16, 16, 32, 32));
+        for size in [16u32, 32] {
+            let n = size as usize;
+            for label in ["1", "7", "42", "99", "99+"] {
+                let rgba = count_rgba(label, size);
+                assert_eq!(rgba.len(), n * n * 4);
+                let pixel = |x: usize, y: usize| <[u8; 4]>::try_from(&rgba[(y * n + x) * 4..(y * n + x) * 4 + 4]).unwrap();
+                assert_eq!(pixel(0, 0)[3], 0, "clear corners: {label}");
+                let white = (0..n * n).filter(|i| rgba[i * 4..i * 4 + 4] == [255, 255, 255, 255]).count();
+                let accent = (0..n * n).filter(|i| rgba[i * 4..i * 4 + 3] == COUNT_COLOUR && rgba[i * 4 + 3] == 255).count();
+                assert!(white > 0 && accent > white, "{label} at {size}: digits on the badge");
+                // The digits sit in the middle, never touching its edge.
+                for y in 0..n {
+                    for x in 0..n {
+                        if pixel(x, y) == [255, 255, 255, 255] {
+                            assert!(x >= size as usize / 8 && x < n - n / 8 && y >= n / 8 && y < n - n / 8, "{label} {size}: ({x}, {y})");
+                        }
+                    }
+                }
+            }
+            // Each number its own picture; every digit drawn.
+            let pictures: std::collections::BTreeSet<Vec<u8>> = (0..10).map(|d| count_rgba(&d.to_string(), size)).collect();
+            assert_eq!(pictures.len(), 10);
+        }
+        // Drawn when the count changes as well as when recording starts or ends (dock.rs), and never on a Mac's taskbar.
+        let tray = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap().to_string();
+        assert!(tray.contains("    #[cfg(any(target_os = \"macos\", windows))]\n    crate::dock::follow(app);"), "the switch redraws it at once");
+        let dock = include_str!("dock.rs").split("#[cfg(test)]").next().unwrap().to_string();
+        assert!(dock.contains("#[cfg(windows)]\n    if changed {\n        let handle = app.clone();\n        let _ = app.run_on_main_thread(move || crate::taskbar::overlay(&handle, handle.state::<crate::AppState>().capture.is_recording()));"), "{dock}");
     }
 
     #[test]
