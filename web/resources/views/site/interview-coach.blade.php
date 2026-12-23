@@ -95,7 +95,7 @@
                     </tbody>
                 </table>
             </div>
-            <p class="s-note">{{ \App\Support\AssistName::site('Interview copilots on their own often cost US$50 or more a month. Here Call Assistant is part of the plan, with your calls recorded and written down too.') }}</p>
+            <p class="s-note">{{ \App\Support\AssistName::site('Meeting assistants on their own often cost US$50 or more a month. Here Call Assistant is part of the plan, with your calls recorded and written down too.') }}</p>
         </section>
     @endif
 
@@ -104,7 +104,7 @@
         <div class="pr-faq">
             <details class="pr-faq-item">
                 <summary>{{ __('Can I use it in a job interview?') }}</summary>
-                <p>{{ __("You decide where you use it. Follow each company's rules. Many people use Practice first, then use the Assistant in their client calls and meetings.") }}</p>
+                <p>{{ __("Use it only where it's allowed: follow each company's rules. Many people use Practice to get ready, then use the Assistant in their client calls and meetings.") }}</p>
             </details>
             <details class="pr-faq-item">
                 <summary>{{ __('Can I try it for free?') }}</summary>
