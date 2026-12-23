@@ -44,6 +44,8 @@ function Wait-Started([string]$Pattern, [int]$Seconds = 60) {
 function In-Package($process) { $process -and $process.ExecutablePath -like '*\WindowsApps\*' }
 
 # ---- Install, as the Store's package would be (its test certificate trusted first, as a sideload needs). ----------
+# PowerShell 7 on Server 2022 cannot load the Appx module itself: then it runs in Windows PowerShell's compatibility session.
+try { Import-Module Appx -ErrorAction Stop } catch { Import-Module Appx -UseWindowsPowerShell -WarningAction SilentlyContinue }
 Import-Certificate -FilePath $Cert -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 Add-AppxPackage -Path $Msix
 $package = Get-AppxPackage -Name $IdentityName
@@ -87,13 +89,30 @@ $json = Join-Path $Report 'package-check.json'
 # The results file goes in the environment (never on the command line) and must not exist yet.
 Remove-Item $json -ErrorAction SilentlyContinue
 $env:ECHOLEDGER_PACKAGE_CHECK_OUT = $json
+$checkStarted = Get-Date
 $process = Start-Process -FilePath $alias -ArgumentList '--smoke-test', '--package-check' -PassThru -RedirectStandardOutput (Join-Path $Report 'package-check-out.txt') -RedirectStandardError (Join-Path $Report 'package-check-err.txt')
 $null = $process.Handle
 if (-not $process.WaitForExit(180000)) { $process.Kill(); Add-Row 'package check' 'FAIL' 'still running after 180 s' }
-Get-Content (Join-Path $Report 'package-check-err.txt') -ErrorAction SilentlyContinue
-if (Test-Path $json) {
-  $result = Get-Content $json -Raw | ConvertFrom-Json
-  foreach ($check in $result.checks) {
+$said = @(Get-Content (Join-Path $Report 'package-check-err.txt') -ErrorAction SilentlyContinue)
+$said
+# The results: from the file, or, when the process ended before writing it, from what it said as each check ended.
+$results = $null
+if (Test-Path $json) { $results = (Get-Content $json -Raw | ConvertFrom-Json).checks }
+else {
+  $results = @($said | ForEach-Object {
+      if ($_ -match '^\[echoledger\] package check: (PASS|FAIL) (.+?): (.*)$') { [pscustomobject]@{ name = $Matches[2]; pass = ($Matches[1] -eq 'PASS'); detail = $Matches[3] } }
+    })
+  $last = @($said | Where-Object { $_ -match '^\[echoledger\] package check: checking ' } | ForEach-Object { $_ -replace '^\[echoledger\] package check: checking ', '' }) | Select-Object -Last 1
+  # What Windows recorded of the end (Application Error, event 1000): the faulting module and offset.
+  $crash = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $checkStarted } -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'EchoLedger' } | Select-Object -First 1
+  $why = if ($crash) { (($crash.Message -split "`r?`n") | Where-Object { $_ -match 'Faulting module name|Exception code|Fault offset' }) -join '; ' } else { 'no crash record' }
+  Add-Row 'package check' 'FAIL' "ended with exit $($process.ExitCode) during '$last' before writing its results; $why"
+}
+$checked = @{}
+if ($results) {
+  foreach ($check in $results) {
+    $checked[$check.name] = $check.pass
     $outcome = Pass-Or-Fail $check.pass
     if ($check.name -eq 'notification') {
       # Not on the Store list: said, never failing the run.
@@ -104,14 +123,15 @@ if (Test-Path $json) {
     }
     Add-Row $check.name $outcome $check.detail
   }
-} else {
-  Add-Row 'package check' 'FAIL' "no results (exit $($process.ExitCode))"
+} elseif (Test-Path $json) {
+  Add-Row 'package check' 'FAIL' "an empty results file (exit $($process.ExitCode))"
 }
 
 # Windows' own record of the StartupTask the check left on (2 = on).
 $record = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$family\EchoLedgerStartup"
 $state = (Get-ItemProperty -Path $record -Name State -ErrorAction SilentlyContinue).State
-if ($null -eq $state) { Add-Row "start at login, Windows' record" 'info' "no record at $record" }
+if (-not $checked['start at login']) { Add-Row "start at login, Windows' record" 'info' "State ${state}: the package check did not turn it on (see its row)" }
+elseif ($null -eq $state) { Add-Row "start at login, Windows' record" 'info' "no record at $record" }
 else { Add-Row "start at login, Windows' record" (Pass-Or-Fail ($state -eq 2)) "State $state (2 = on)" }
 
 # ---- Links and files, as a person opens them. ---------------------------------------------------------------------
@@ -127,13 +147,36 @@ $audio = Join-Path $Report 'msix check.m4a'
 $item = (New-Object -ComObject Shell.Application).Namespace($Report).ParseName((Split-Path $audio -Leaf))
 $verbs = @($item.Verbs())
 $verb = $verbs | Where-Object { ($_.Name -replace '&', '') -eq 'Transcribe with EchoLedger' } | Select-Object -First 1
-if ($verb) {
-  $verb.DoIt()
-  $started = Wait-Started 'msix check.m4a'
-  Add-Row 'file types: right-click Transcribe with EchoLedger' (Pass-Or-Fail (In-Package $started)) $(if ($started) { "started with $($started.CommandLine)" } else { 'the verb was there; the packaged app did not start with the file' })
-} else {
-  Add-Row 'file types: right-click Transcribe with EchoLedger' 'FAIL' "not in the menu: $(($verbs | ForEach-Object { $_.Name -replace '&', '' }) -join ', ')"
+# Windows shows a packaged app's verbs on the menu only while it is the type's default app (which a script cannot set):
+# the verb is proven as registered for the package and run as the menu runs it, through the package's own class.
+$progIds = @(Get-Item 'Registry::HKEY_CLASSES_ROOT\.m4a\OpenWithProgids' -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValueNames() } | Where-Object { $_ -like 'AppX*' })
+$ours = $progIds | Where-Object { (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$_\Application" -Name AppUserModelID -ErrorAction SilentlyContinue).AppUserModelID -like "$family!*" } | Select-Object -First 1
+if ($ours -and (Test-Path "Registry::HKEY_CLASSES_ROOT\$ours\Shell\transcribe")) {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ElVerb {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHELLEXECUTEINFO {
+        public int cbSize; public uint fMask; public IntPtr hwnd; public string lpVerb; public string lpFile; public string lpParameters;
+        public string lpDirectory; public int nShow; public IntPtr hInstApp; public IntPtr lpIDList; public string lpClass; public IntPtr hkeyClass;
+        public uint dwHotKey; public IntPtr hIcon; public IntPtr hProcess;
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ShellExecuteEx(ref SHELLEXECUTEINFO info);
+    /// The verb of the class `progId` on `file`, as Explorer's menu runs it (SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC).
+    public static int Run(string progId, string verb, string file) {
+        var info = new SHELLEXECUTEINFO { cbSize = Marshal.SizeOf(typeof(SHELLEXECUTEINFO)), fMask = 0x1 | 0x100, lpVerb = verb, lpFile = file, lpClass = progId, nShow = 1 };
+        return ShellExecuteEx(ref info) ? 0 : Marshal.GetLastWin32Error();
+    }
 }
+'@
+  $error32 = [ElVerb]::Run($ours, 'transcribe', $audio)
+  $started = Wait-Started 'msix check.m4a'
+  Add-Row 'file types: Transcribe with EchoLedger verb' (Pass-Or-Fail (In-Package $started)) $(if ($started) { "registered as $ours, started with $($started.CommandLine)" } else { "registered as $ours; ShellExecuteEx error $error32, the packaged app did not start with the file" })
+} else {
+  Add-Row 'file types: Transcribe with EchoLedger verb' 'FAIL' "not registered: .m4a's AppX classes $($progIds -join ', '), ours $ours"
+}
+Add-Row 'file types: Transcribe with EchoLedger on the menu' $(if ($verb) { 'pass' } else { 'gap' }) $(if ($verb) { 'on the right-click menu' } else { "shown only while EchoLedger is the type's default app (Windows' rule for packaged apps); the menu has: $(($verbs | ForEach-Object { $_.Name -replace '&', '' } | Where-Object { $_ }) -join ', ')" })
 Stop-EchoLedger
 
 Add-Type -TypeDefinition @'

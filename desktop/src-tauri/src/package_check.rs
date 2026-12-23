@@ -105,9 +105,6 @@ pub fn drive(app: AppHandle, out: PathBuf) {
             crate::smoke::end(EXIT_FAILED);
         }
         let checks = run(&app);
-        for c in &checks {
-            say(&format!("{} {}: {}", if c.pass { "PASS" } else { "FAIL" }, c.name, c.detail));
-        }
         let report = serde_json::json!({ "packaged": crate::package::packaged(), "checks": checks });
         if let Err(e) = write_new(&out, &serde_json::to_vec_pretty(&report).unwrap_or_default()) {
             say(&format!("failed: the results were not written to {}: {e}", out.display()));
@@ -117,28 +114,41 @@ pub fn drive(app: AppHandle, out: PathBuf) {
     });
 }
 
+/// One result as it comes, on the error stream too (the script reads them back if the process ends before the file).
+fn said(check: Check) -> Check {
+    say(&format!("{} {}: {}", if check.pass { "PASS" } else { "FAIL" }, check.name, check.detail));
+    check
+}
+
+/// Runs one check, saying first which (so a check that takes the process down is named by the last such line).
+fn one(name: &str, check: impl FnOnce() -> Result<String, String>) -> Check {
+    say(&format!("checking {name}"));
+    said(Check::of(name, check()))
+}
+
 fn run(app: &AppHandle) -> Vec<Check> {
-    let mut checks = vec![
-        Check::of(
-            "package identity",
-            match (crate::package::packaged(), crate::package::family_name()) {
-                (true, Some(family)) => Ok(family),
-                (packaged, family) => Err(format!("packaged {packaged}, family {family:?}")),
-            },
-        ),
-        Check::of("updater off", updater_off(app)),
-        Check::of("start at login", start_at_login(app)),
-        Check::of("global shortcut", shortcut(app)),
-        Check::of("tray icon", tray(app)),
+    let checks = vec![
+        one("package identity", || match (crate::package::packaged(), crate::package::family_name()) {
+            (true, Some(family)) => Ok(family),
+            (packaged, family) => Err(format!("packaged {packaged}, family {family:?}")),
+        }),
+        one("updater off", || updater_off(app)),
+        one("start at login", || start_at_login(app)),
+        one("global shortcut", || shortcut(app)),
+        one("tray icon", || tray(app)),
+        one("notification", || notification(app)),
     ];
+    // Sound last: it opens the same streams a recording does, in this process.
     #[cfg(windows)]
-    {
+    let checks = {
+        let mut checks = checks;
+        say("checking sound");
         let tone = std::env::var(TONE_PID_ENV).ok().and_then(|v| v.trim().parse().ok());
         for (name, level) in crate::audio::platform::windows::sound_check(tone, LISTEN) {
-            checks.push(sound_row(name, level));
+            checks.push(said(sound_row(name, level)));
         }
-    }
-    checks.push(Check::of("notification", notification(app)));
+        checks
+    };
     checks
 }
 

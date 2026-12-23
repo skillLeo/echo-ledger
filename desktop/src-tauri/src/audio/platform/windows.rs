@@ -602,6 +602,9 @@ pub fn sound_check(tone_pid: Option<u32>, listen: Duration) -> Vec<(&'static str
         let samples: Vec<f32> = rx.try_iter().filter(|chunk: &AudioChunk| chunk.channel == channel).flat_map(|chunk| chunk.samples).collect();
         level(&samples).map_err(|e| format!("{e} ({:?})", log.take()))
     };
+    // Each named before it opens, so a stream that takes the process down is the last one named.
+    let named = |name: &str| eprintln!("[echoledger] package check: checking {name}");
+    named("one app's sound");
     let one_app = match tone_pid {
         None => Err("no tone player was named".into()),
         Some(pid) => {
@@ -615,12 +618,15 @@ pub fn sound_check(tone_pid: Option<u32>, listen: Duration) -> Vec<(&'static str
         }
     };
     let own = os_build().is_some_and(supports_process_loopback);
-    vec![
-        ("one app's sound (Windows 11 per-app)", one_app),
-        ("all sound (Windows 10)", stream(Channel::System, false)),
-        (if own { "a recording's system sound (per-app, all but EchoLedger)" } else { "a recording's system sound (all sound)" }, stream(Channel::System, own)),
-        ("microphone", stream(Channel::Mic, false)),
-    ]
+    let mut rows = vec![("one app's sound (Windows 11 per-app)", one_app)];
+    named("all sound");
+    rows.push(("all sound (Windows 10)", stream(Channel::System, false)));
+    named("a recording's system sound");
+    let recording = if own { "a recording's system sound (per-app, all but EchoLedger)" } else { "a recording's system sound (all sound)" };
+    rows.push((recording, stream(Channel::System, own)));
+    named("microphone");
+    rows.push(("microphone", stream(Channel::Mic, false)));
+    rows
 }
 
 /// One app's sound for Live Translate (v1.3): process loopback that INCLUDES `pid` and its child processes (a
