@@ -446,7 +446,7 @@ final class UpgradeRequests
         [$workspace, $request, $plan] = $done;
         app(Entitlements::class)->forget();
         $this->audit->record('plan_assigned', null, $workspace, "{$workspace->name}'s plan ended: on {$plan->name} as asked ({$request->reference_code})");
-        $when = $request->approved_until?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+        $when = $request->approved_until?->copy()->setTimezone($this->settings->timezoneFor($request->user))->format('M j, Y');
         app(ActivityFeed::class)->post($request->user, 'upgrade_approved', ActivityFeed::line('You are on :plan now', ['plan' => $plan->name]),
             $when !== null ? ActivityFeed::line('Until :date. Thank you!', ['date' => $when]) : ActivityFeed::line('Thank you! Everything in it is on.'), null, 'heroicon-o-check-badge');
 
@@ -574,7 +574,7 @@ final class UpgradeRequests
     private function tellMoved(UpgradeRequest $waiting, User $staff, Plan $current): void
     {
         $name = $this->planName((string) $waiting->approved_plan);
-        $zone = $this->settings->displayTimezone();
+        $zone = $this->settings->timezoneFor($waiting->user);
         $from = (string) $waiting->starts_at?->copy()->setTimezone($zone)->format('M j, Y');
         $until = $waiting->approved_until?->copy()->setTimezone($zone)->format('M j, Y');
         $this->audit->record('plan_change_moved', $staff->id, $waiting, "Move to {$name} now on {$waiting->starts_at?->toDateString()}");
@@ -626,10 +626,11 @@ final class UpgradeRequests
     private function tell(UpgradeRequest $request, bool $approved, string $planName, ?Carbon $until, ?string $reply): void
     {
         $user = $request->user;
-        $when = $until?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+        $zone = $this->settings->timezoneFor($user);
+        $when = $until?->copy()->setTimezone($zone)->format('M j, Y');
         if ($approved && self::waitsToStart($request)) {
             // Since 2.0.0-ap: a lower plan that starts when the paid one ends.
-            $from = $request->starts_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+            $from = $request->starts_at?->copy()->setTimezone($zone)->format('M j, Y');
             Mail::to($user->email)->queue(new UpgradeDecidedMail(true, $planName, $when, $reply, url('/app'), $from));
             app(ActivityFeed::class)->post($user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $planName, 'date' => (string) $from]),
                 $reply ?? ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
