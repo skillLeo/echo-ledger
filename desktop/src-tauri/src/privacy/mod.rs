@@ -1425,6 +1425,10 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
 /// The captions on the screen take the size the flag gives them now: the place the person saved (grown by the line once),
 /// else the size of their lines, with the line's room only while the flag is on.
 fn resize_open_captions<R: Runtime>(app: &AppHandle<R>, settings: &Settings) {
+    // Small by default (RD-1), the captions keep their S, M, L or dragged size.
+    if crate::overlay::floating::on(crate::overlay::OVERLAY) {
+        return;
+    }
     let Some(window) = app.get_webview_window(crate::overlay::OVERLAY) else { return };
     match settings.caption_place {
         Some(place) => {

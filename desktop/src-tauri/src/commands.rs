@@ -1375,6 +1375,28 @@ pub async fn overlay_reset_place(app: AppHandle, window: WebviewWindow) {
     crate::overlay::place::reset(&app, window.label());
 }
 
+/// RD-1: the captions or the Call Assistant card (the window that asks) at S, M or L in its language now: grown from its
+/// nearest corner, kept for its display, and its page hears the size back (`floating:size`). Refused for a window that
+/// isn't small by default.
+#[tauri::command]
+pub async fn floating_size(window: WebviewWindow, size: crate::overlay::compact::FloatSize, urdu: bool) -> Result<crate::overlay::floating::SizeNews, String> {
+    crate::overlay::floating::set_size(&window, size, urdu)
+}
+
+/// RD-1: the size the window that asks has (none for a dragged size) and its language; `urdu`, the page's language now,
+/// gives an S, M or L that language's height first.
+#[tauri::command]
+pub async fn floating_state(window: WebviewWindow, urdu: Option<bool>) -> Result<crate::overlay::floating::SizeNews, String> {
+    crate::overlay::floating::state(&window, urdu)
+}
+
+/// RD-1: where the window that asks draws its toolbar tab (CSS px in the window; no size: none), so the pointer over it
+/// counts as over the window (`floating:pointer`).
+#[tauri::command]
+pub fn floating_tab_rect(window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
+    crate::overlay::floating::set_tab(&window, crate::overlay::floating::tab_rect(x, y, w, h))
+}
+
 #[tauri::command]
 pub async fn toggle_captions(app: AppHandle) -> AppResult<AppStatus> {
     crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await?;

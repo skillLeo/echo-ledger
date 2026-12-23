@@ -282,6 +282,11 @@ pub fn hide(app: &AppHandle, label: &'static str, reason: &'static str) {
     let generation = slots(app).hide(label, reason);
     if let Some(generation) = generation {
         schedule_expiry(app, label, generation);
+        // Small by default (RD-1), the captions and the card have the material under their body: it goes as they hide,
+        // whatever the page still names (`overlay::hud`).
+        if overlay::floating::on(label) {
+            overlay::hud::clear_window(app, label);
+        }
     }
     // The rest close up around the pill (PILL-06).
     overlay::restack_later(app);
