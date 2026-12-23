@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(named("Recording · :time"), "Recording · :time", "a line without the name is left alone");
         assert_eq!(crate::assist::stop::named("Call Assistant is starting.", true), "Call Assistant is starting.", "on: as written");
         let lib = include_str!("lib.rs");
-        let apply = &lib[lib.find("pub fn apply_config(&self, config: ServerConfig) {").unwrap()..];
+        let apply = &lib[lib.find("pub fn apply_config(&self, config: ServerConfig, read_for: &ReadFor) {").unwrap()..];
         assert!(apply[..apply.find("\n    }\n").unwrap()].contains("words::follow_names(config.ui().is_on(\"ca_names\"));"), "the flag as the menus read it");
         // And as soon as the account's flags change here (PUT /api/account/ui), before the config is read again.
         let commands = include_str!("commands.rs");

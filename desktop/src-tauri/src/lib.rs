@@ -89,6 +89,13 @@ use net::models::ServerConfig;
 use net::sync::{LibraryCache, paths};
 use settings::Settings;
 
+/// Which sign-in a config read is for (`AppState::read_for`): the server and the sign-in's id when the read started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadFor {
+    server_url: Option<String>,
+    sign_in: Option<String>,
+}
+
 pub struct AppState {
     pub data_dir: PathBuf,
     settings: Mutex<Settings>,
@@ -469,12 +476,25 @@ impl AppState {
         self.api_cache.get(&url, &settings.pins, &token)
     }
 
-    /// Stores a freshly fetched server config: rotates the pins when the server sent a usable set, and lifts a
-    /// budget block (the config's `usage` is authoritative again).
-    pub fn apply_config(&self, config: ServerConfig) {
-        if !net::pinning::parse_pins(&config.pins).is_empty() && self.settings().pins != config.pins {
-            let pins = config.pins.clone();
-            let _ = self.update_settings(|s| s.pins = pins);
+    /// Which sign-in a config read is for (`apply_config`): the server and the sign-in's id when the read started.
+    pub fn read_for(&self) -> ReadFor {
+        let settings = self.settings();
+        ReadFor { server_url: settings.server_url, sign_in: settings.sign_in_id }
+    }
+
+    /// Stores a freshly fetched server config, read for `read_for`: the pins follow the server's list
+    /// (`net::pinning::follow_server`: an empty list ends pinning, a new set rotates them, a list with no readable pin
+    /// keeps them), never onto a sign-in that came after the read started; and a budget block lifts (the config's
+    /// `usage` is authoritative again).
+    pub fn apply_config(&self, config: ServerConfig, read_for: &ReadFor) {
+        let stored = self.settings().pins;
+        if net::pinning::follow_server(&stored, config.pins.as_deref()) != stored && self.read_for() == *read_for {
+            // Checked again under the settings' lock: a sign-in noted meanwhile keeps its own pins.
+            let _ = self.update_settings(|s| {
+                if s.server_url == read_for.server_url && s.sign_in_id == read_for.sign_in {
+                    s.pins = net::pinning::follow_server(&s.pins, config.pins.as_deref());
+                }
+            });
         }
         self.budget_blocked.store(false, std::sync::atomic::Ordering::SeqCst);
         self.screens.note_config(&config);
@@ -671,9 +691,10 @@ pub fn run() {
             let startup = handle.clone();
             tauri::async_runtime::spawn(async move {
                 let state = startup.state::<AppState>();
+                let read_for = state.read_for();
                 if let Ok(api) = state.api() {
                     if let Ok(config) = api.config().await {
-                        state.apply_config(config);
+                        state.apply_config(config, &read_for);
                         // The tray follows the role too: a viewer's menu has no recording lines.
                         actions::emit_status(&startup);
                     }

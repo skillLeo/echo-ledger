@@ -236,7 +236,7 @@ fn config_carries_every_section_the_client_reads() {
     }
     assert_eq!(config.captions.channels, "both");
     assert!(
-        config.pins.is_empty(),
+        config.pins.as_ref().is_some_and(Vec::is_empty),
         "no SPKI pins are configured on the server these fixtures came from"
     );
 
@@ -1006,18 +1006,19 @@ fn an_on_device_final_provider_is_announced_as_device_mode() {
 fn pins_arrive_with_registration_and_the_client_can_use_them() {
     let registered: RegisterResponse = parse("register_201_with_pins");
     let fetched: ServerConfig = parse("config_200_with_pins");
-    assert_eq!(registered.config.pins.len(), 2);
+    assert_eq!(registered.config.pins.as_ref().map(Vec::len), Some(2));
     assert_eq!(registered.config.pins, fetched.pins);
-    for pin in &fetched.pins {
+    let fetched_pins = fetched.pins.expect("a list");
+    for pin in &fetched_pins {
         assert!(pin.starts_with("sha256/") && pin.len() == 51, "{pin}");
     }
     assert_eq!(
-        desktop_lib::net::pinning::parse_pins(&fetched.pins).len(),
+        desktop_lib::net::pinning::parse_pins(&fetched_pins).len(),
         2,
         "the desktop's own pin parser accepts what the server sends"
     );
     common::init_tls();
-    ApiClient::new("https://ledger.example.com", &fetched.pins, None).expect("a pinned client");
+    ApiClient::new("https://ledger.example.com", &fetched_pins, None).expect("a pinned client");
 }
 
 #[test]
