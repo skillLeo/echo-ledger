@@ -10,6 +10,7 @@ use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Services\Usage\SttGrants;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
@@ -81,10 +82,12 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         $expires = now()->addMinutes(14);
         $grants = [];
 
+        // Since 2.0.0-by ElevenLabs ends the session the token opens at the grant's length itself; since 2.0.0-bz only
+        // while short grants are on (off, a grant may last 3 hours and the app ends the stream, as before 2.0.0-by).
+        $ends = $request->maxSessionSeconds !== null && app(SttGrants::class)->shortGrants();
         // Tokens are single-use and realtime audio is mono: one token per channel.
         foreach ($request->channels as $channel) {
-            // Since 2.0.0-by ElevenLabs ends the session the token opens at the grant's length itself.
-            $path = '/v1/single-use-token/realtime_scribe'.($request->maxSessionSeconds !== null ? '?max_session_duration_seconds='.max(1, $request->maxSessionSeconds) : '');
+            $path = '/v1/single-use-token/realtime_scribe'.($ends ? '?max_session_duration_seconds='.max(1, (int) $request->maxSessionSeconds) : '');
             $token = (string) $this->http()->timeout(10)->send('POST', $path)->throw()->json('token');
             if ($token === '') {
                 throw new RuntimeException('ElevenLabs returned no realtime token.');

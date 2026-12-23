@@ -14,6 +14,7 @@ use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistStats;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\SettingsRepository;
+use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Http;
@@ -32,6 +33,8 @@ uses(InteractsWithDeviceApi::class);
  */
 
 beforeEach(function () {
+    // Since 2.0.0-bz the 15-minute grants of 2.0.0-by are Admin's streaming.short_grants, off until the release; these tests are written for them on.
+    app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
     [$this->device, $this->token] = $this->enroll(platform: 'macos');
     paidStreamingStarts();
     grantStreaming($this->device);
