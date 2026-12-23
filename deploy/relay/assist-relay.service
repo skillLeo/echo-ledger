@@ -1,6 +1,7 @@
 # The Live Assist relay's systemd unit (deploy/relay/HARDENING.md). Install it as
 # /etc/systemd/system/assist-relay.service, then: sudo systemctl daemon-reload && sudo systemctl enable --now assist-relay
-# It is the unit in services/assist-relay/DEPLOY.md section 5 with the limits HARDENING.md adds (marked "Added").
+# It is the only copy of the unit (services/assist-relay/DEPLOY.md section 5 installs it as it is); the limits
+# HARDENING.md adds are marked "Added".
 # deploy/relay/tests/check-unit.sh checks this file. Nothing in it is secret.
 
 [Unit]
