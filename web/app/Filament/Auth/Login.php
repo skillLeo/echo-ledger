@@ -13,10 +13,10 @@ use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\SignInGuard;
+use App\Services\Accounts\SignInNetwork;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\Accounts\TwoFactorCodes;
-use App\Support\IpNetwork;
 use App\Support\RecordingConsent;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Actions\Action;
@@ -64,11 +64,11 @@ class Login extends BaseLogin
     /** The tries of everyone on one network together, at one sign-in step, in a minute, on both pages (rateLimit). */
     public const PER_NETWORK_PER_MINUTE = 30;
 
-    /** Addresses looked up (Continue) by everyone on one network together in an hour, on both pages. */
-    public const LOOKUPS_PER_NETWORK_HOUR = 200;
+    /** Addresses looked up (Continue) by everyone on one network together in an hour, with the apps' (SignInNetwork). */
+    public const LOOKUPS_PER_NETWORK_HOUR = SignInNetwork::LOOKUPS_PER_HOUR;
 
-    /** Wrong passwords from everyone on one network together in 15 minutes, on both pages. */
-    public const WRONG_PASSWORDS_PER_NETWORK = 20;
+    /** Wrong passwords from everyone on one network together in 15 minutes, with the apps' (SignInNetwork). */
+    public const WRONG_PASSWORDS_PER_NETWORK = SignInNetwork::WRONG_PASSWORDS;
 
     #[Locked]
     public string $step = self::STEP_EMAIL;
@@ -450,24 +450,20 @@ class Login extends BaseLogin
         if ($method === 'authenticate') {
             // A place among the network's wrong passwords, taken before the password is checked so that tries sent
             // at once cannot all pass; a try that was not a wrong password gives it back (withPassword).
-            $limits[] = [self::networkKey('wrong-passwords'), self::WRONG_PASSWORDS_PER_NETWORK, 15 * 60];
+            $limits[] = [self::networkKey('wrong-passwords'), self::WRONG_PASSWORDS_PER_NETWORK, SignInNetwork::WRONG_PASSWORD_SECONDS];
         }
         // Each count takes its place first and checks what it came to, so tries sent at once cannot pass together;
         // a try refused gives back what it took.
         $taken = [];
         foreach ($limits as [$key, $max, $decay]) {
-            $over = RateLimiter::tooManyAttempts($key, $max);
-            if (! $over) {
-                $taken[] = [$key, $decay];
-                $over = RateLimiter::hit($key, $decay) > $max;
-            }
-            if ($over) {
+            if (! SignInNetwork::take($key, $max, $decay)) {
                 foreach ($taken as [$back, $backDecay]) {
-                    RateLimiter::decrement($back, $backDecay);
+                    SignInNetwork::giveBack($back, $backDecay);
                 }
 
-                throw new TooManyRequestsException($component, $method, $ip, max(1, RateLimiter::availableIn($key)));
+                throw new TooManyRequestsException($component, $method, $ip, SignInNetwork::secondsLeft($key));
             }
+            $taken[] = [$key, $decay];
         }
         $this->wrongPasswordPlace = $method === 'authenticate';
     }
@@ -478,7 +474,7 @@ class Login extends BaseLogin
         if ($this->wrongPasswordPlace) {
             $this->wrongPasswordPlace = false;
         } else {
-            RateLimiter::hit(self::networkKey('wrong-passwords'), 15 * 60);
+            RateLimiter::hit(self::networkKey('wrong-passwords'), SignInNetwork::WRONG_PASSWORD_SECONDS);
         }
 
         parent::throwFailureValidationException();
@@ -489,14 +485,14 @@ class Login extends BaseLogin
     {
         if ($this->wrongPasswordPlace) {
             $this->wrongPasswordPlace = false;
-            RateLimiter::decrement(self::networkKey('wrong-passwords'), 15 * 60);
+            SignInNetwork::giveBack(self::networkKey('wrong-passwords'), SignInNetwork::WRONG_PASSWORD_SECONDS);
         }
     }
 
-    /** A sign-in count of [$what] for the network the request comes from, the same on both pages. */
+    /** A sign-in count of [$what] for the network the request comes from, the same on both pages and in the apps. */
     public static function networkKey(string $what, ?string $ip = null): string
     {
-        return 'sign-in-steps:'.hash('sha256', $what.'|'.IpNetwork::of($ip ?? (string) request()->ip()));
+        return SignInNetwork::key($what, $ip);
     }
 
     /** The email the step's tries count for: the confirmed one, else the one typed (none yet: ''). */

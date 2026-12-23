@@ -67,6 +67,7 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
+use App\Support\IpNetwork;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
@@ -391,19 +392,21 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,
         // as it does after 5 failures for one email; the browser sign-in's code exchange and its approval page.
-        RateLimiter::for('auth-password', fn (Request $request) => Limit::perMinute(5)->by('auth-pw:'.$request->ip())
+        // The sign-in limits count a network: an IPv4 address as it is, an IPv6 address by its /64 (IpNetwork).
+        $network = fn (Request $request): string => IpNetwork::of((string) $request->ip());
+        RateLimiter::for('auth-password', fn (Request $request) => Limit::perMinute(5)->by('auth-pw:'.$network($request))
             ->response(fn (Request $request, array $headers) => response()->json(['message' => 'Too many sign-in attempts. Try again later.', 'code' => 'too_many_attempts'], 429, $headers)));
         RateLimiter::for('auth-token', fn (Request $request) => Limit::perMinute(10)->by('auth-token:'.$request->ip()));
         // Since v1.6: the email-code sign-in. Asking about an address: 10 a minute per IP address and 5 per address, so
         // probing many addresses is slow; the codes have their own limits per address and IP address (EmailCodes).
         $email = fn (Request $request): string => hash('sha256', EmailAddress::normalize((string) $request->input('email')));
         RateLimiter::for('auth-start', fn (Request $request) => [
-            Limit::perMinute(10)->by('auth-start:'.$request->ip()),
+            Limit::perMinute(10)->by('auth-start:'.$network($request)),
             Limit::perMinute(5)->by('auth-start-email:'.$email($request)),
         ]);
-        RateLimiter::for('auth-code', fn (Request $request) => Limit::perMinute(10)->by('auth-code:'.$request->ip()));
+        RateLimiter::for('auth-code', fn (Request $request) => Limit::perMinute(10)->by('auth-code:'.$network($request)));
         RateLimiter::for('auth-code-verify', fn (Request $request) => [
-            Limit::perMinute(10)->by('auth-verify:'.$request->ip()),
+            Limit::perMinute(10)->by('auth-verify:'.$network($request)),
             Limit::perMinute(10)->by('auth-verify-email:'.$email($request)),
         ]);
         // Since v1.6: a person's own transcription key, checked with Groq each time: 10 an hour per person.
@@ -437,7 +440,7 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perDay(60)->by('upgrade-payment:day:'.$who),
             ];
         });
-        RateLimiter::for('auth-sign-up', fn (Request $request) => Limit::perMinute(10)->by('auth-sign-up:'.$request->ip()));
+        RateLimiter::for('auth-sign-up', fn (Request $request) => Limit::perMinute(10)->by('auth-sign-up:'.$network($request)));
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
