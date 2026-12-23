@@ -248,7 +248,7 @@ reports.
   without the screen, the same picture sent again, and a look that failed, was stopped or was replaced by a newer one
   before any words came. When the looks run out, questions without the screen still work. You (the super admin) have
   no limit. While **Interface flags › Call Assistant: screen help** is on for them, people see "Screen help: 55 of 60
-  looks left" under **Settings › Profile › This month**. The pictures are never saved; each one's cost is in the Live
+  looks left" under **Settings › Account & plan › Plan & billing › This month**. The pictures are never saved; each one's cost is in the Live
   Assist usage like any other answer.
 - **Get ready, Go deeper and the preparing budget** (since 2.3, the **Call Assistant** section of each plan), each person
   their own a month:

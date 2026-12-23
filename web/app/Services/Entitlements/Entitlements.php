@@ -356,8 +356,9 @@ final class Entitlements
     /**
      * The month's meters (PR-H02): the plan's minutes, the live Live Assist time and (since CA-A10) screen help's looks,
      * each with its limit (null = no limit), what is used and when it starts again. GET /api/me/entitlements'
-     * `limits.monthly_minutes`, `limits.assist_seconds` and `limits.screen_looks`, and the console's meter on Settings ›
-     * Profile, so both always say the same.
+     * `limits.monthly_minutes`, `limits.assist_seconds` and `limits.screen_looks`, and the console's This month under
+     * Settings › Plan & billing (UpgradeFlow::meters, its screen help looks from AssistPlans::screenMeter), so both always
+     * say the same.
      *
      * @return array{monthly_minutes: array{limit: int|float|null, used: int, resets_at: string}, assist_seconds: array{limit: int|null, used: int, resets_at: string}, screen_looks: array{limit: int|null, used: int, resets_at: string}}
      */

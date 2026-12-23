@@ -6,6 +6,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Auth\EditProfile;
 use App\Filament\Concerns\FullConsoleOnly;
+use App\Filament\Support\ConsoleDates;
 use App\Models\AuditEvent;
 use App\Models\Device;
 use App\Services\AuditLog;
@@ -23,10 +24,14 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 
 /**
  * Settings › Sign-in & security › Sign-in activity (the security centre's log since plan B16; its passkeys and
- * browsers moved to Settings in v1.7): sign-ins, deletes, exports, share links and credential changes.
+ * browsers moved to Settings in v1.7): sign-ins, deletes, exports, share links and credential changes. Each event once:
+ * its name, in the console's language, with under it only what the name doesn't already say (details()); who did it
+ * and the IP address from a tablet's width up, so a phone has the time and the event side by side.
  */
 class Security extends Page implements HasTable
 {
@@ -66,19 +71,26 @@ class Security extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
+            // On a phone the day and the event's name take a second line (theme.css), so the table fits the screen.
+            ->extraAttributes(['class' => 'el-sign-in-activity'])
             ->query(fn (): Builder => AuditEvent::query()->where('user_id', auth()->id()))
             ->defaultSort('id', 'desc')
             ->columns([
-                TextColumn::make('created_at')->label(__('When'))->dateTime('M j, Y · g:i A'),
+                // The day in the reader's order: "Dec 22, 2026 · 3:32 PM", "22 دسمبر 2026 · 3:32 شام". On a phone it may take
+                // a second line, only after the dot: the day and the time each stay whole (no-break spaces).
+                TextColumn::make('created_at')->label(__('When'))->wrap()
+                    ->dateTime(fn (): string => str_replace(' ', "\u{00A0}", ConsoleDates::urdu() ? 'j F Y' : 'M j, Y').' · '.str_replace(' ', "\u{00A0}", 'g:i A')),
                 TextColumn::make('event')->label(__('Event'))->badge()->formatStateUsing(fn (string $state): string => __(AuditLog::label($state)))
                     ->color(fn (string $state): string => match ($state) {
                         'login_failed', 'session_deleted', 'device_revoked', 'mfa_disabled', 'passkey_removed', 'connector_token_reused' => 'danger',
                         'credentials_changed', 'password_changed', 'share_created', 'connector_connected' => 'warning',
                         default => 'gray',
-                    }),
-                TextColumn::make('summary')->label(__('What'))->limit(80)->wrap(),
-                TextColumn::make('actor')->label(__('settings_context.col_by'))->formatStateUsing(fn (AuditEvent $record): string => self::actorLabel($record)),
-                TextColumn::make('ip')->label(__('IP address'))->placeholder('—')->toggleable(),
+                    })
+                    // A device's name or a recording's title keeps its own direction in an Urdu page.
+                    ->description(fn (AuditEvent $record): ?HtmlString => ($details = self::details($record)) !== null ? new HtmlString('<bdi>'.e(Str::limit($details, 80)).'</bdi>') : null)
+                    ->wrap(),
+                TextColumn::make('actor')->label(__('settings_context.col_by'))->formatStateUsing(fn (AuditEvent $record): string => self::actorLabel($record))->visibleFrom('md'),
+                TextColumn::make('ip')->label(__('IP address'))->placeholder('—')->toggleable()->visibleFrom('md'),
             ])
             // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name carries the number.
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
@@ -92,14 +104,59 @@ class Security extends Page implements HasTable
             ->emptyStateHeading(__('Nothing recorded yet'));
     }
 
+    /** The sign-ins to the console: written before the browser holds the person, so their actor reads as the system. */
+    private const CONSOLE_SIGN_INS = ['login', 'login_failed'];
+
+    /** How the desktop and phone apps' failed sign-in reads (DeviceSignIn): also written with nobody signed in, but not the console. */
+    private const APP_SIGN_IN_FAILED = 'App sign-in failed for ';
+
     public static function actorLabel(AuditEvent $event): string
     {
-        return match ($event->actor) {
-            'device' => Device::query()->whereKey($event->device_id)->value('name') ?? __('A removed device'),
-            'web' => __('Console'),
+        return match (true) {
+            $event->actor === 'device' => Device::query()->whereKey($event->device_id)->value('name') ?? __('A removed device'),
+            $event->actor === 'web', in_array($event->event, self::CONSOLE_SIGN_INS, true) && ! str_starts_with((string) $event->summary, self::APP_SIGN_IN_FAILED) => __('Console'),
             // Since v1.5: the app the connector's call came from ("Claude").
-            'connector' => (string) ($event->meta['client'] ?? __('A connected app')),
+            $event->actor === 'connector' => (string) ($event->meta['client'] ?? __('A connected app')),
             default => Brand::name(),
         };
+    }
+
+    /**
+     * Lines the log writes in other words than the event's name, by how they start: only what follows is shown
+     * ("Work laptop (Windows) with a password" of "Signed in on Work laptop (Windows) with a password", under Device
+     * signed in).
+     */
+    private const LEADS = [
+        'device_signed_in' => ['Signed in on '],
+        'login_failed' => [self::APP_SIGN_IN_FAILED, 'Google sign-in not confirmed for '],
+        'transcript_exported' => ['Transcript exported as '],
+        'upgrade_requested' => ['Asked for the '],
+        'upgrade_paid' => ['Receipt sent for '],
+        'upgrade_receipt_requested' => ['New receipt asked for '],
+    ];
+
+    /**
+     * What an event's line says beyond its name: "Galaxy S25 Ultra" of "Device signed in with a code: Galaxy S25 Ultra",
+     * "Acme kickoff" of "Share link made for Acme kickoff", "PDF" of "Transcript exported as pdf" (LEADS); nothing when
+     * the line is the name ("Signed in"). A line in other words with nothing to take off (a connected app's call) is
+     * shown whole.
+     */
+    public static function details(AuditEvent $event): ?string
+    {
+        $summary = trim((string) $event->summary);
+        $name = AuditLog::EVENTS[$event->event] ?? null;
+        if ($summary === '' || $summary === $name) {
+            return null;
+        }
+        $leads = [...($name !== null ? [$name.': ', $name.' for ', $name.' to '] : []), ...(self::LEADS[$event->event] ?? [])];
+        foreach ($leads as $lead) {
+            $rest = str_starts_with($summary, $lead) ? trim(substr($summary, strlen($lead))) : '';
+            if ($rest !== '') {
+                // A file's format as the export menu writes it: PDF, not pdf.
+                return $event->event === 'transcript_exported' && preg_match('/^[a-z]{2,4}$/', $rest) === 1 ? Str::upper($rest) : $rest;
+            }
+        }
+
+        return $summary;
     }
 }

@@ -560,6 +560,17 @@ thead .fi-ta-selection-cell {
     }
 }
 
+/* Settings › Sign-in activity on a phone: the day and the event's name take a second line rather than push the table
+   past the screen's edge (who did it and the IP address show from a tablet's width up). */
+@media (max-width: 639.98px) {
+    .el-sign-in-activity .fi-ta-cell-event .fi-badge {
+        overflow: visible;
+        white-space: normal;
+        text-overflow: clip;
+        text-align: start;
+    }
+}
+
 /* The search field is the phone's search pill. */
 .fi-ta-search-field .fi-input-wrp,
 .fi-global-search-field .fi-input-wrp {
