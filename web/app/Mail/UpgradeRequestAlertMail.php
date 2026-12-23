@@ -32,7 +32,13 @@ final class UpgradeRequestAlertMail extends AccountMail
         public readonly ?string $note,
         public readonly string $url,
     ) {
-        $this->name = WebAddresses::unlinked($name);
+        $this->name = WebAddresses::unlinked(self::oneLine($name));
+    }
+
+    /** [$text] on one line, so a line break in what the customer typed cannot start a heading, a rule or a list item. */
+    private static function oneLine(string $text): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
     }
 
     protected function subjectLine(): string
@@ -52,7 +58,7 @@ final class UpgradeRequestAlertMail extends AccountMail
         // anything data() gives under that name, so the raw values must not share a name with the escaped ones.
         // Their account's address and our own values (plan, amount, reference) are only escaped.
         $md = fn (?string $text): ?string => $text === null ? null : TranscriptExporter::mdEscape($text);
-        $typed = fn (?string $text): ?string => $text === null ? null : $md(WebAddresses::unlinked($text));
+        $typed = fn (?string $text): ?string => $text === null ? null : $md(WebAddresses::unlinked(self::oneLine($text)));
 
         return [
             'alert' => [

@@ -118,6 +118,20 @@ it('does the same for a request and receipt sent from the console', function () 
         ->and(array_keys(upgradeBell($this->owner)))->toContain('New upgrade request: Pro', 'Receipt for Pro');
 });
 
+it('keeps the console to the apps\' daily limit on plan requests, so staff inboxes cannot be flooded', function () {
+    // Five tries from the apps (each counted, made or not) use up the day; the console's sixth is refused.
+    foreach (range(1, 5) as $_) {
+        $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'no-such-plan'])->assertUnprocessable();
+    }
+    Filament::setCurrentPanel('app');
+    $this->actingAs($this->person, 'web');
+    SettingsContext::forget();
+    Livewire::test(ChoosePlan::class)->call('choose', 'pro')->call('submit')
+        ->assertSet('error', __('Too many tries today. Please try again later.'))->assertNoRedirect();
+
+    expect(UpgradeRequest::query()->count())->toBe(0)->and(upgradeAlerts('owner@example.test'))->toBe([]);
+});
+
 it('says so when a promo code switched the plan on, and says nothing of a free move down', function () {
     PromoCode::query()->create(['code' => 'FREEPRO', 'plan' => 'pro', 'percent' => 100, 'months' => 1, 'one_per_person' => true, 'active' => true]);
     $this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro', 'promo_code' => 'FREEPRO'])->assertCreated()->assertJsonPath('status', 'approved');

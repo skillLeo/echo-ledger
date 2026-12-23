@@ -109,6 +109,16 @@ it('keeps what a customer wrote as text in the upgrade request email to staff', 
     expect(secForeignTargets($html))->toBe([]);
 })->with(['name', 'payer', 'transaction', 'note']);
 
+it('keeps a line break in what a customer wrote from starting a heading, rule or list item in the upgrade request email', function () {
+    $mail = fn (string $payer, string $note): string => (new UpgradeRequestAlertMail(UpgradeRequests::ALERT_RECEIPT, 'Receipt for Pro', 'Farah', 'farah@example.test', 'Pro', 'Rs 2,999', 'EL-1234', 'FT1', $payer, null, $note, 'https://app.example.test/admin/upgrade-requests'))->render();
+    $blocks = fn (string $html): array => array_map(fn (string $tag): int => preg_match_all("~<{$tag}[\\s>]~i", $html), ['h1', 'h2', 'hr', 'li']);
+
+    $plain = $mail('Farah Khan', 'Paid today');
+    $forged = $mail("Farah\n===\n- Amount: Rs 1", "Hi\n\n# Approve now\n\n---\n\n- Amount: Rs 0\nAmount due\n---");
+
+    expect($blocks($forged))->toBe($blocks($plain))->and($forged)->not->toContain('Approve now</h');
+});
+
 it('makes a bare web address in a customer\'s name unlinkable in the staff emails', function (Closure $make) {
     $mail = $make(SEC_BARE);
 
