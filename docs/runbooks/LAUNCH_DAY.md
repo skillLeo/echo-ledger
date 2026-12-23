@@ -114,9 +114,21 @@ it off reaches the apps the next time they read their settings.
 | `ca_project_folder` | Screen help reading the call's project folder | Off until the **Owner** decides |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | Off until the **Owner** decides |
 | `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | Off until the **Owner** decides |
+| `v21_aftercall_notify` | The phone's after-call notification with Transcribe and Delete | **Everyone** |
+| `v21_aftercall_card` | The desktop's small after-call card | **Everyone** |
+| `v21_panel_flyout` | The panel opens over the page under 1200 px (desktop and web) | **Everyone** |
+| `v21_zoom` | Zoom in Settings › Appearance (desktop and web) | **Everyone** |
+| `v21_preview_pane` | The Library's preview pane (desktop and web) | **Everyone** |
+| `v21_urdu` | The desktop app in the account's language (Urdu) | **Everyone** |
+| `call_rules` | After each call, and the rules per contact and app, kept for the whole account | **Everyone** |
+| `v21_win_titlebar` | The desktop's own title row on Windows | Off until the **Owner** decides |
 
-`live_assist` and the other flags stay as production has them. The same list is in services/assist-relay/DEPLOY.md §12;
-if the two ever differ, stop and ask before turning anything on.
+The v2.1 flags and `call_rules` have been on for the owner's account since 25 Nov, so they need only the Everyone step.
+`live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
+same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
+
+Once `ca_names` is on for everyone, the user guide's "(Live Assist until the new name reaches your account)" is out of
+date. It goes in the next web release, with the test that keeps it until then (CallAssistantNameTest).
 
 **Check:** a short live session on a Free test account in an updated app: Go deeper shows the upgrade line and starts
 nothing, fast answers go on. The post-deploy check once more.
