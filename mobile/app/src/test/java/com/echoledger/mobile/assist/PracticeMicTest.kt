@@ -37,6 +37,28 @@ class PracticeMicTest {
         lateinit var events: (SttEvent) -> Unit
         lateinit var ends: (SttCapacity.End) -> Unit
 
+        /** Its grant ends soon (API 2.0.0-by): a test says so. */
+        lateinit var nearEnd: () -> Unit
+
+        /** It failed to open after its token's time to open ran out (API 2.0.0-by). */
+        @Volatile var ranOut = false
+
+        /** What its stop runs once its socket closed: held until the test closes it ([closeNow]). */
+        @Volatile private var closes: (() -> Unit)? = null
+
+        override fun ranOut(): Boolean = ranOut
+
+        override fun stop(then: () -> Unit) {
+            stop()
+            closes = then
+        }
+
+        /** Its socket closed after its stop: its last words came. */
+        fun closeNow() {
+            closes?.invoke()
+            closes = null
+        }
+
         /** What it holds when handed over, and what an earlier one handed it. */
         var held = ByteArray(0)
         val carried = CopyOnWriteArrayList<ByteArray>()
@@ -140,12 +162,17 @@ class PracticeMicTest {
             )
         }
 
-        override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): PracticeMic.Stream =
-            FakeStream(grant.protocol, connects).also {
-                it.events = onEvent
-                it.ends = onEnd
-                streams += it
-            }
+        override fun stream(
+            grant: Grant,
+            onEvent: (SttEvent) -> Unit,
+            onEnd: (SttCapacity.End) -> Unit,
+            onNearEnd: () -> Unit
+        ): PracticeMic.Stream = FakeStream(grant.protocol, connects).also {
+            it.events = onEvent
+            it.ends = onEnd
+            it.nearEnd = onNearEnd
+            streams += it
+        }
 
         var now = 0L
 
@@ -415,6 +442,149 @@ class PracticeMicTest {
         assertTrue(mic.start())
         assertEquals(2, parts.tokens.size)
         assertEquals(emptyList<PracticeMic.Trouble>(), troubles.toList())
+        mic.stop()
+    }
+
+    private fun finals() = words.filterIsInstance<PracticeMic.Words.Final>().map { it.text }
+
+    /**
+     * API 2.0.0-by: near its grant's end the stream hands over to the next token's (the same language, no Soniox) once that
+     * one started. Until then every chunk goes to the old stream; from then on to the new one only, the old one's unsent
+     * audio first. The old one stops only after the new one started, its last words still heard before the new one's,
+     * and each stream reports under its own token's grant. Nothing is said.
+     */
+    @Test
+    fun `near its grant's end a stream hands over to the next token's once it started, each chunk to one stream, nothing said`() = runTest {
+        assertTrue(mic.start())
+        val old = parts.streams.single()
+        old.held = byteArrayOf(1, 2, 3)
+        waitFor("audio to the stream") { old.sent.size >= 3 }
+        old.nearEnd()
+        waitFor("the next stream") { parts.streams.size == 2 }
+        val next = parts.streams[1]
+        assertTrue(next.started)
+        assertEquals("the same language", listOf<String?>(null, null), parts.tokens.toList())
+        assertEquals("no Soniox", listOf(false, false), parts.fallbacks.toList())
+        val before = old.sent.size
+        waitFor("more audio to the old stream while the new one opens") { old.sent.size >= before + 3 }
+        assertTrue("nothing to the new stream before it started", next.sent.isEmpty())
+        assertFalse(old.handedOver)
+        assertFalse("the old one runs on", old.stopped)
+
+        next.events(SttEvent.Started)
+        assertTrue(old.handedOver)
+        assertTrue("stopped once the new one started", old.stopped)
+        assertEquals("the old one's unsent audio first", listOf(3), next.carried.map { it.size })
+        val oldTotal = old.sent.size
+        waitFor("audio to the new stream") { next.sent.size >= 3 }
+        assertEquals("nothing more to the old one", oldTotal, old.sent.size)
+
+        // The old stream's last words, then the new one's, in that order whatever order they came in.
+        next.events(SttEvent.Final("second", 0, 500))
+        old.events(SttEvent.Final("first", 0, 500))
+        assertEquals(listOf("first"), finals())
+        assertTrue("the old one is reported once it closed", parts.reports.isEmpty())
+        old.closeNow()
+        assertEquals(listOf("first", "second"), finals())
+        next.events(SttEvent.Final("third", 600, 900))
+        assertEquals(listOf("first", "second", "third"), finals())
+        assertTrue("nothing said", troubles.isEmpty())
+        assertTrue("no waits", parts.waits.isEmpty())
+
+        assertEquals(listOf("grant-1"), parts.reports.map { it.grantId })
+        waitFor("the new stream checkpointed under its own grant") {
+            parts.checkpoints.all().values.singleOrNull()?.grantId == "grant-2"
+        }
+        mic.stop()
+        waitFor("both reports") { parts.reports.size == 2 }
+        assertEquals(listOf("grant-1", "grant-2"), parts.reports.map { it.grantId })
+    }
+
+    /** A refused next token (too many live sessions) says nothing: the old stream runs to its end, as before; once a stream. */
+    @Test
+    fun `a refused next token leaves the old stream to its end with nothing said, and a stream hands over once`() = runTest {
+        assertTrue(mic.start())
+        val old = parts.streams.single()
+        parts.refuse = ApiException(429, "Too many live sessions are open on your account.", code = "live_sessions_open")
+        old.nearEnd()
+        waitFor("the next token asked for") { parts.tokens.size == 2 }
+        assertEquals("no new stream", 1, parts.streams.size)
+        assertTrue("nothing said", troubles.isEmpty())
+        assertFalse(old.handedOver)
+        assertFalse(old.stopped)
+        val before = old.sent.size
+        waitFor("the audio still to the old stream") { old.sent.size >= before + 3 }
+
+        old.nearEnd()
+        assertEquals("once a stream", 2, parts.tokens.size)
+        // Its end is as before: a dropped stream starts nothing and says nothing itself.
+        old.ends(SttCapacity.End.Dropped)
+        assertEquals(2, parts.tokens.size)
+        assertTrue(troubles.isEmpty())
+        assertTrue("no back-off", parts.waits.isEmpty())
+        mic.stop()
+    }
+
+    @Test
+    fun `a new stream that ends before it started is let go under its own grant, and the old one goes on`() = runTest {
+        assertTrue(mic.start())
+        val old = parts.streams.single()
+        old.nearEnd()
+        val next = parts.streams[1]
+        next.ends(SttCapacity.End.Dropped)
+        assertTrue(next.stopped)
+        assertFalse(old.handedOver)
+        assertEquals(listOf("grant-2"), parts.reports.map { it.grantId })
+        next.events(SttEvent.Started)
+        assertFalse("no switch once let go", old.handedOver)
+        val before = old.sent.size
+        waitFor("the audio still to the old stream") { old.sent.size >= before + 3 }
+        assertTrue(troubles.isEmpty())
+        mic.stop()
+    }
+
+    @Test
+    fun `the old stream's end before the new one started lets the new one go, and that end is as before`() = runTest {
+        assertTrue(mic.start())
+        val old = parts.streams.single()
+        old.nearEnd()
+        val next = parts.streams[1]
+        old.ends(SttCapacity.End.Dropped)
+        assertTrue(next.stopped)
+        assertEquals(listOf("grant-2"), parts.reports.map { it.grantId })
+        next.events(SttEvent.Started)
+        assertFalse(old.handedOver)
+        assertEquals("no new start", 2, parts.tokens.size)
+        assertTrue(troubles.isEmpty())
+        mic.stop()
+    }
+
+    /**
+     * API 2.0.0-by: a stream whose token ran out before it opened (a slow network) says nothing and opens again at once on
+     * a new token, its audio carried, its grant settled at 0 ms. Once: the next one running out too is said as before.
+     */
+    @Test
+    fun `a stream whose token ran out before it opened opens again at once on a new token, once, nothing said`() = runTest {
+        assertTrue(mic.start())
+        val first = parts.streams.single()
+        first.held = byteArrayOf(9, 9)
+        first.ranOut = true
+        first.events(SttEvent.Error("connection failed"))
+        first.ends(SttCapacity.End.Dropped)
+        waitFor("a new stream") { parts.streams.size == 2 }
+        val second = parts.streams[1]
+        assertTrue(second.started)
+        assertEquals("its audio carried", listOf(2), second.carried.map { it.size })
+        assertTrue("nothing said", troubles.isEmpty())
+        assertTrue("at once", parts.waits.isEmpty())
+        val settled = parts.reports.single()
+        assertEquals(listOf<Any?>("grant-1", 0L), listOf(settled.grantId, settled.streamedMs))
+
+        second.ranOut = true
+        second.events(SttEvent.Error("connection failed"))
+        second.ends(SttCapacity.End.Dropped)
+        assertEquals("the second time it is said", listOf(PracticeMic.Trouble.Unavailable), troubles.toList())
+        assertEquals("no third token", 2, parts.tokens.size)
         mic.stop()
     }
 }

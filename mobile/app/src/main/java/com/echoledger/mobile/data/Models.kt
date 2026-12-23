@@ -353,7 +353,9 @@ data class Grant(
     @SerialName("ws_url") val wsUrl: String? = null,
     @SerialName("max_session_seconds") val maxSessionSeconds: Long? = null,
     val audio: AudioSpec? = null,
-    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList()
+    @SerialName("init_messages") val initMessages: List<JsonElement> = emptyList(),
+    /** By when its stream must open (15 s after the answer since API 2.0.0-by); null from an older server's grant. */
+    @SerialName("redeem_by") val redeemBy: String? = null
 ) {
     override fun toString(): String = "Grant($channel, $transport, $protocol, ${initMessages.size} init messages)"
 }

@@ -99,7 +99,9 @@ class TokenUnavailable(message: String?, val permanent: Boolean) : Exception(mes
  * temporary key from the server ([fetchToken]); nothing is stored. The stream is opened when speech starts (frames
  * wait meanwhile, up to [MAX_PENDING_FRAMES]) and closed by [rest] after quiet; keepalives hold it open between words.
  * It reconnects with a growing pause after a failure (Wi-Fi ↔ mobile switches), fetches the next key before the
- * current one expires, and starts a new stream before Soniox's 300-minute limit. "No connection" is said once.
+ * current one expires, and starts a new stream before Soniox's 300-minute limit. "No connection" is said once. A key that
+ * ran out before its stream started (a slow network, API 2.0.0-by) is replaced at once and the stream opened again,
+ * before anything is said; once, until a stream is heard.
  */
 class LiveTranslateSession(
     private val client: OkHttpClient,
@@ -123,6 +125,12 @@ class LiveTranslateSession(
     private var wanted = false
     private var attempt = 0
     private var token: LiveTranslateToken? = null
+
+    /** The open socket has had a reply that is no error (its key was taken). */
+    private var heard = false
+
+    /** A key that ran out before its stream started was replaced at once; again only once a stream is heard. */
+    private var renewed = false
 
     /**
      * The keys fetched that no report named yet: the server counts a key with no report, so a box that goes quiet or
@@ -253,17 +261,19 @@ class LiveTranslateSession(
         unreported += fresh
     }
 
-    /** Must hold [lock]. */
-    private fun connect() {
+    /** Must hold [lock]. [quietly]: the box's status stays as it is (a key that ran out, replaced before anything is said). */
+    private fun connect(quietly: Boolean = false) {
         connectJob = scope.launch {
-            state.update {
-                it.copy(
-                    status = if (it.status == TranslateFeed.Status.IDLE || it.status == TranslateFeed.Status.QUIET) {
-                        TranslateFeed.Status.CONNECTING
-                    } else {
-                        TranslateFeed.Status.RECONNECTING
-                    }
-                )
+            if (!quietly) {
+                state.update {
+                    it.copy(
+                        status = if (it.status == TranslateFeed.Status.IDLE || it.status == TranslateFeed.Status.QUIET) {
+                            TranslateFeed.Status.CONNECTING
+                        } else {
+                            TranslateFeed.Status.RECONNECTING
+                        }
+                    )
+                }
             }
             val key = runCatching { usableToken() }.getOrElse { problem ->
                 retryLater(problem)
@@ -275,6 +285,7 @@ class LiveTranslateSession(
                     releaseUnusedKey()
                     return@launch
                 }
+                heard = false
                 socket = client.newWebSocket(Request.Builder().url(key.websocketUrl).build(), Listener(key))
             }
         }
@@ -292,6 +303,29 @@ class LiveTranslateSession(
 
     private fun expiresInMs(t: LiveTranslateToken): Long =
         runCatching { Instant.parse(t.expiresAt).toEpochMilli() - now().toEpochMilli() }.getOrDefault(0L)
+
+    /**
+     * The stream of [key] failed before it was heard and [key] has run out (API 2.0.0-by): it is replaced at once, the
+     * stream opened again with nothing said, once until a stream is heard. Its time is 0 ms: a key that was never taken.
+     * Must hold [lock]; true when that happens (the caller says nothing).
+     */
+    private fun renewRanOut(key: LiveTranslateToken): Boolean {
+        if (heard || renewed || stopped || !wanted || expiresInMs(key) > 0) return false
+        renewed = true
+        keepAliveJob?.cancel()
+        rotateJob?.cancel()
+        socket = null
+        live = false
+        if (openedAt > 0) {
+            openedAt = 0
+            val stream = openUsage
+            openUsage = null
+            runCatching { stream?.closed(0L) }
+        }
+        // The next key replaces it ([keep]); one no stream opened on is reported unused then.
+        connect(quietly = true)
+        return true
+    }
 
     private fun retryLater(problem: Throwable?) {
         val first: Boolean
@@ -385,9 +419,14 @@ class LiveTranslateSession(
         state.update { it.copy(status = TranslateFeed.Status.LIVE, notice = null) }
     }
 
-    private fun onReply(ws: WebSocket, reply: SonioxReply) {
+    private fun onReply(ws: WebSocket, reply: SonioxReply, key: LiveTranslateToken) {
         if (synchronized(lock) { ws !== socket }) return
         if (reply.errorCode != null) {
+            // A key that ran out before the stream was heard: a new one at once, nothing said.
+            if (synchronized(lock) { renewRanOut(key) }) {
+                runCatching { ws.close(NORMAL_CLOSURE, "error") }
+                return
+            }
             synchronized(lock) {
                 // A refused or expired key: drop it and start again with a new one.
                 if (reply.errorCode == 401 || reply.errorCode == 403) token = null
@@ -402,6 +441,9 @@ class LiveTranslateSession(
         }
         val t = elapsed()
         val latency = synchronized(lock) {
+            // Its key was taken: a key that runs out later may be replaced at once again.
+            heard = true
+            renewed = false
             if (reply.finalTranslation.isNotBlank() && speechEndAt != null) {
                 (t - speechEndAt!!).also { speechEndAt = null }
             } else {
@@ -456,11 +498,12 @@ class LiveTranslateSession(
     private inner class Listener(private val key: LiveTranslateToken) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = onOpen(webSocket, key)
 
-        override fun onMessage(webSocket: WebSocket, text: String) = onReply(webSocket, SonioxProtocol.parse(text))
+        override fun onMessage(webSocket: WebSocket, text: String) = onReply(webSocket, SonioxProtocol.parse(text), key)
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val again = synchronized(lock) {
                 if (webSocket !== socket) return
+                if (renewRanOut(key)) return
                 socket = null
                 live = false
                 countOpenTime()

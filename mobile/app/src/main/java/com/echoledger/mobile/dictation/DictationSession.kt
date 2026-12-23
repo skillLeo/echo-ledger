@@ -20,6 +20,7 @@ import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
+import com.echoledger.mobile.net.SttHandOver
 import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.net.UsageWorker
 import com.echoledger.mobile.recording.Pcm
@@ -161,6 +162,9 @@ data class DictationUi(
  * A busy provider is never "unavailable" (CA-A9): the server's queue is waited out, and a stream refused as busy opens
  * again on a new token after [plan]'s wait, the words said meanwhile going first; after a refusal and its two retries
  * the token asks for Soniox.
+ *
+ * A long dictation moves to its next token before its grant ends (API 2.0.0-by, [SttHandOver]) without losing a word or
+ * saying anything; a token that ran out before its stream opened is renewed at once, once.
  */
 class DictationSession(
     private val context: Context,
@@ -188,10 +192,37 @@ class DictationSession(
 
     /**
      * The number of the stream in use, under [streams]: a stream that ended busy opens again only while it is the one in
-     * use, and a new dictation or its end makes every earlier one's new start void.
+     * use, and a new dictation or its end makes every earlier one's new start void. [numbers] gives each stream its own.
      */
     private val streams = Any()
     private var streamSet = 0
+    private var numbers = 0
+
+    /** The audio goes to the stream under this lock, so a switch of streams falls between two chunks. */
+    private val audio = Any()
+
+    /** The hand-over under way (API 2.0.0-by), under [streams]; each stream's is tried once ([movesTried]). */
+    private var move: Move? = null
+    private var movesTried = -1
+
+    /** The stream in use is Soniox's in a busy AssemblyAI's place (CA-A9): its hand-over asks for Soniox again. */
+    @Volatile private var sonioxInUse = false
+
+    /** A token that ran out before its stream opened was renewed; again only once a stream has started (API 2.0.0-by). */
+    @Volatile private var renewed = false
+
+    /** One hand-over from stream [from]: the next token's stream, its number, token and usage, while it opens. */
+    private class Move(val from: Int) {
+        val move = SttHandOver.Move<SttStreamer>()
+
+        @Volatile var set = 0
+
+        @Volatile var token: SttTokenResponse? = null
+
+        @Volatile var usage: LiveUsage.Run? = null
+
+        @Volatile var sonioxNext = false
+    }
     private var tones: ToneGenerator? = null
 
     fun hasMicPermission(): Boolean =
@@ -202,7 +233,12 @@ class DictationSession(
         stopRequested = false
         turns = DictationTurns()
         capacity = plan()
-        val set = synchronized(streams) { ++streamSet }
+        sonioxInUse = false
+        renewed = false
+        val set = synchronized(streams) {
+            streamSet = ++numbers
+            streamSet
+        }
         _ui.value = DictationUi(DictationPhase.Connecting)
         scope.launch {
             val settings = graph.settings.current()
@@ -231,7 +267,8 @@ class DictationSession(
             }
             if (!openMic()) {
                 val made = synchronized(streams) {
-                    streamSet++
+                    streamSet = ++numbers
+                    move?.let { letGo(it) }
                     streamer?.stop()
                     streamer = null
                     usage.also { usage = null }
@@ -250,31 +287,184 @@ class DictationSession(
 
     /**
      * Opens [token]'s stream in place of stream [set] (the one in use), the audio that one had not sent going first, and
-     * reports the replaced one's time as its own engine's, under its own token's grant. False when [set] is no longer the
-     * one in use.
+     * reports the replaced one's time as its own engine's, under its own token's grant (0 ms when its token [ranOut]
+     * before it opened). [fallback]: the token asked for Soniox. False when [set] is no longer the one in use.
      */
-    private fun open(token: SttTokenResponse, set: Int, settings: AppSettings): Boolean {
+    private fun open(
+        token: SttTokenResponse,
+        set: Int,
+        settings: AppSettings,
+        fallback: Boolean = false,
+        ranOut: Boolean = false
+    ): Boolean {
         val grant = token.grants.first { it.protocol in DictationTokens.PROTOCOLS }
         val earlier: SttStreamer?
         val earlierUsage: LiveUsage.Run?
+        val moving: Move?
         synchronized(streams) {
             if (set != streamSet) return false
             capacity.granted(token.provider)
-            val mine = ++streamSet
+            val mine = ++numbers
+            streamSet = mine
             capacity.opened(mine, 1)
-            val next = SttStreamer(grant, { onEvent(it, mine) }, onEnd = { ended(mine, it) })
-            earlier = streamer
-            earlierUsage = usage
-            streamer = next
-            usage = track(next, token, settings)
-            earlier?.let {
-                next.carry(it.handOver())
-                it.stop()
+            lateinit var next: SttStreamer
+            next = SttStreamer(
+                grant,
+                { onEvent(it, mine, next, token) },
+                onEnd = { ended(mine, it, next, token) },
+                onNearEnd = { nearEnd(mine) }
+            )
+            // A new start takes the place of a hand-over still under way.
+            moving = move
+            move = null
+            synchronized(audio) {
+                earlier = streamer
+                streamer = next
+                earlier?.let { next.carry(it.handOver()) }
             }
+            earlierUsage = usage
+            usage = track(next, token, settings)
+            sonioxInUse = fallback && grant.protocol == SttCapacity.SONIOX
+            earlier?.stop()
             next.start()
         }
-        earlierUsage?.end()
+        moving?.let { letGo(it) }
+        earlierUsage?.let { if (ranOut) it.end(it.now().copy(streamedMs = 0)) else it.end() }
         return true
+    }
+
+    /**
+     * Stream [set]'s grant ends soon (API 2.0.0-by): its hand-over starts, once a stream and one at a time. Called on the
+     * streams' timer thread: the work goes to the dictation's scope.
+     */
+    private fun nearEnd(set: Int) {
+        val moving = synchronized(streams) {
+            if (set != streamSet || move != null || movesTried == set) return
+            movesTried = set
+            Move(set).also { move = it }
+        }
+        scope.launch { handOver(moving) }
+    }
+
+    /**
+     * Stream [Move.from]'s hand-over: the next token, asked for as a start asks for one (Soniox's only when the stream in
+     * use is Soniox's in a busy AssemblyAI's place), and its stream opened while the audio still goes to the old one
+     * ([switchTo] once it started). Nothing is said: a refused token or a stream that fails leaves the old stream's end
+     * as it was.
+     */
+    private suspend fun handOver(moving: Move) {
+        val from = moving.from
+        val api = graph.api() ?: return letGo(moving, "not signed in")
+        val settings = graph.settings.current()
+        val fallback = sonioxInUse
+        val outcome = DictationTokens(api).fetch(
+            settings.clientId,
+            fallback = fallback,
+            stillWanted = { wanted(from) && moving.move.pending }
+        ) { forgetClient() }
+        val token = when (outcome) {
+            is DictationTokens.Outcome.Token -> outcome.token
+
+            is DictationTokens.Outcome.Refused -> {
+                outcome.unused?.let { reportUnopened(it, settings) }
+                return letGo(moving, "no next token")
+            }
+
+            DictationTokens.Outcome.Abandoned -> return letGo(moving, "let go while the token came")
+        }
+        val grant = token.grants.first { it.protocol in DictationTokens.PROTOCOLS }
+        val set = synchronized(streams) { ++numbers }
+        lateinit var next: SttStreamer
+        next = SttStreamer(
+            grant,
+            { event -> moved(moving, next, event, set) },
+            onEnd = { end -> if (moving.move.switched) ended(set, end) else letGo(moving, "the new stream ended before it started") },
+            onNearEnd = { nearEnd(set) }
+        )
+        moving.set = set
+        moving.token = token
+        moving.sonioxNext = fallback && grant.protocol == SttCapacity.SONIOX
+        moving.usage = track(next, token, settings)
+        if (!moving.move.opening(listOf(next))) {
+            // Let go while its token came: its stream never opens, and its grant closes at nothing.
+            moving.usage?.end()
+            return
+        }
+        if (!wanted(from)) return letGo(moving, "the dictation ended")
+        next.start()
+    }
+
+    /** An event of a hand-over's new stream: its start makes the switch; its words wait for the old stream's last. */
+    private fun moved(moving: Move, stream: SttStreamer, event: SttEvent, set: Int) {
+        when {
+            event == SttEvent.Started -> if (moving.move.started(stream)) switchTo(moving)
+
+            // Nothing else comes before the switch (no audio went to it); a failure ends it.
+            !moving.move.switched -> Unit
+
+            else -> moving.move.words(stream) { onEvent(event, set) }
+        }
+    }
+
+    /**
+     * The new stream of [moving] started: between two chunks of audio it takes the microphone, the old stream's unsent
+     * audio first. The old stream then finishes as a stop finishes it: its last words come (the new stream's wait for
+     * them), and its report goes under its own token's grant once it closed.
+     */
+    private fun switchTo(moving: Move) {
+        val next = moving.move.streams.singleOrNull() ?: return
+        val token = moving.token ?: return
+        var earlier: SttStreamer? = null
+        var earlierUsage: LiveUsage.Run? = null
+        var oldFrames = 0
+        val switched = synchronized(streams) {
+            if (move !== moving || streamSet != moving.from || !wanted(moving.from)) return@synchronized false
+            synchronized(audio) {
+                earlier = streamer
+                oldFrames = earlier?.framesWithin(1_000) ?: 0
+                earlier?.let { next.carry(it.handOver()) }
+                streamer = next
+            }
+            earlierUsage = usage
+            usage = moving.usage
+            streamSet = moving.set
+            move = null
+            sonioxInUse = moving.sonioxNext
+            renewed = false
+            capacity.granted(token.provider)
+            capacity.opened(moving.set, 1)
+            capacity.started(moving.set, 0)
+            true
+        }
+        if (!switched) {
+            // The dictation ended or started again meanwhile: the new stream goes, under its own grant.
+            next.stop()
+            moving.usage?.end()
+            return
+        }
+        val old = earlier ?: return moving.move.lastWords(next)
+        old.stop {
+            earlierUsage?.end()
+            moving.move.lastWords(next)
+            SttHandOver.log(
+                SttHandOver.line(
+                    moving.move.askToStartMs,
+                    SttHandOver.overlapMs(listOf(old), listOf(next)),
+                    oldFrames,
+                    next.framesWithin(1_000)
+                )
+            )
+        }
+    }
+
+    /** [moving] is let go before its switch ([why] for the debug log): its new stream closes, its report under its grant. */
+    private fun letGo(moving: Move, why: String = "the dictation moved on") {
+        SttHandOver.log("hand-over not made: $why")
+        synchronized(streams) { if (move === moving) move = null }
+        val made = moving.move.letGo()
+        if (made.isEmpty()) return
+        made.forEach { it.stop() }
+        moving.usage?.end()
     }
 
     /** Stream [set] is still the one in use, and the dictation still wants it. */
@@ -283,24 +473,46 @@ class DictationSession(
 
     /**
      * Stream [set] ended without being stopped: refused as busy it opens again after the plan's wait, on a new token
-     * (Soniox's once the plan says so), listening on meanwhile; anything else leaves it to the person's finish.
+     * (Soniox's once the plan says so), listening on meanwhile. One whose token ran out before it opened ([stream] of
+     * [token], API 2.0.0-by) opens again at once on a new token, once until a stream starts. Anything else leaves it to
+     * the person's finish.
      */
-    private fun ended(set: Int, end: SttCapacity.End) {
-        if (end != SttCapacity.End.Busy || !wanted(set)) return
+    private fun ended(set: Int, end: SttCapacity.End, stream: SttStreamer? = null, token: SttTokenResponse? = null) {
+        // Its hand-over's new stream had not started: it goes, and this end is as before.
+        synchronized(streams) { move?.takeIf { it.from == set } }?.let { letGo(it, "the old stream ended first") }
+        if (end != SttCapacity.End.Busy) {
+            if (stream != null && renewable(stream, token) && wanted(set)) {
+                renewed = true
+                again(set, waitMs = 0L, ranOut = true)
+            }
+            return
+        }
+        if (!wanted(set)) return
         // Busy is always tried again: its wait is never null.
         val wait = capacity.ended(end).waitMs ?: return
+        again(set, wait)
+    }
+
+    /** A stream that failed before it started because its token ran out may open again at once (once until one starts). */
+    private fun renewable(stream: SttStreamer, token: SttTokenResponse?): Boolean = !renewed && stream.ranOut(token?.expiresAt)
+
+    /** Stream [set] opens again on a new token after [waitMs] (its replaced one's report 0 ms when its token [ranOut]). */
+    private fun again(set: Int, waitMs: Long, ranOut: Boolean = false) {
         scope.launch {
-            delay(wait)
+            delay(waitMs)
             if (!wanted(set)) return@launch
             val api = graph.api() ?: return@launch
             val settings = graph.settings.current()
+            val fallback = capacity.fallback()
             val outcome = DictationTokens(api).fetch(
                 settings.clientId,
-                fallback = capacity.fallback(),
+                fallback = fallback,
                 stillWanted = { wanted(set) }
             ) { forgetClient() }
             when (outcome) {
-                is DictationTokens.Outcome.Token -> if (!open(outcome.token, set, settings)) reportUnopened(outcome.token, settings)
+                is DictationTokens.Outcome.Token -> if (!open(outcome.token, set, settings, fallback, ranOut)) {
+                    reportUnopened(outcome.token, settings)
+                }
 
                 // Refused for good now: what was heard is typed, and the keyboard says why it stopped.
                 is DictationTokens.Outcome.Refused -> {
@@ -313,8 +525,10 @@ class DictationSession(
         }
     }
 
-    private fun onEvent(event: SttEvent, set: Int) {
-        if (event == SttEvent.Started) capacity.started(set, 0)
+    private fun onEvent(event: SttEvent, set: Int, stream: SttStreamer? = null, token: SttTokenResponse? = null) {
+        if (event == SttEvent.Started && capacity.started(set, 0)) renewed = false
+        // A stream whose token ran out before it opened says nothing: a new token comes at once ([ended]).
+        if (event is SttEvent.Error && stream != null && renewable(stream, token)) return
         turns.on(event)
         if (event is SttEvent.Error &&
             _ui.value.phase == DictationPhase.Listening
@@ -351,7 +565,9 @@ class DictationSession(
                     val n = record.read(shorts, 0, shorts.size)
                     if (n <= 0) continue
                     val chunk = shorts.copyOf(n)
-                    streamer?.sendPcm(Pcm.toLittleEndianBytes(chunk))
+                    val bytes = Pcm.toLittleEndianBytes(chunk)
+                    // Between two chunks only: a hand-over's switch never splits one.
+                    synchronized(audio) { streamer?.sendPcm(bytes) }
                     val now = System.currentTimeMillis()
                     if (now - lastLevel >= LEVEL_MS) {
                         lastLevel = now
@@ -392,11 +608,12 @@ class DictationSession(
         reading = false
         withContext(Dispatchers.IO) { reader?.join(2_000) }
         reader = null
-        // A busy stream's new start, still waiting, is void now.
+        // A busy stream's new start, still waiting, is void now, and so is a hand-over under way.
         val (stream, streamUsage) = synchronized(streams) {
-            streamSet++
+            streamSet = ++numbers
             streamer to usage
         }
+        synchronized(streams) { move }?.let { letGo(it, "the dictation ended") }
         stream?.stop()
         delay(FLUSH_MS) // the provider sends the last turn
         synchronized(streams) {

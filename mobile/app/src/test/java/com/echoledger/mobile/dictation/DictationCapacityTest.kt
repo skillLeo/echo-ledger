@@ -256,4 +256,119 @@ class DictationCapacityTest : AppTest() {
     private companion object {
         const val GRANT_1 = "01kxsamplegrant0000000000a"
     }
+
+    /**
+     * API 2.0.0-by: a long dictation moves to its next token shortly before the grant ends: the old stream is told to finish
+     * only once the new one began, no audio goes to both or to neither, its last words come before the new one's even when
+     * they come later, nothing is said, and each stream is reported under its own token's grant.
+     */
+    @Test
+    fun `a long dictation moves to its next token before the grant ends, every word kept in order and nothing said`() {
+        tone()
+        val first = com.echoledger.mobile.testsupport.HandOverStream(lastWords = "first part", lastWordsAfterMs = 600)
+        val second = com.echoledger.mobile.testsupport.HandOverStream(firstWords = "second part", beginAfterMs = 300)
+        listOf(first, second).forEach { provider.enqueue(MockResponse.Builder().webSocketUpgrade(it).build()) }
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val granted = AtomicInteger()
+        server.on("POST", "/api/stt/token") { _ ->
+            val grant = "01kxsamplegrant000000000%02d".format(granted.incrementAndGet())
+            FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "assemblyai", grantId = grant))
+        }
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val asked = AtomicInteger()
+        val before = com.echoledger.mobile.net.SttHandOver.timing
+        com.echoledger.mobile.net.SttHandOver.timing = { if (asked.getAndIncrement() == 0) 500L else null }
+        val typed = CopyOnWriteArrayList<String>()
+        val messages = CopyOnWriteArrayList<String?>()
+        // Waits so long that a reconnect could never come back within the test.
+        val session =
+            DictationSession(app, scope, {
+                typed += it
+            }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(60_000L), liveWaitsMs = listOf(60_000L)) })
+        try {
+            session.start()
+            pumpUntil("both parts heard") {
+                messages += session.ui.value.message
+                session.ui.value.preview.contains("second part")
+            }
+            val preview = session.ui.value.preview
+            assertTrue(preview, preview.indexOf("first part") in 0 until preview.indexOf("second part"))
+            val tokens = server.requestsTo("POST", "/api/stt/token").map { it.bodyText() }
+            assertEquals(2, tokens.size)
+            assertTrue(tokens.all { it.contains("\"use_case\":\"dictation\"") && !it.contains("\"fallback\"") })
+            assertTrue("the old stream was told to finish only once the new one began", first.terminatedAt > second.beganAt)
+            assertEquals("no audio to the old stream after that", 0, first.framesAfterTerminate)
+            assertTrue("no audio to the new stream before it began", second.firstFrameAt > second.beganAt)
+            assertEquals(DictationPhase.Listening, session.ui.value.phase)
+            assertFalse("nothing said: ${messages.toSet()}", messages.any { it != null })
+
+            session.finish()
+            pumpUntil("the words to be typed") { typed.isNotEmpty() }
+            val text = typed.single().lowercase()
+            assertTrue(text, text.indexOf("first part") in 0 until text.indexOf("second part"))
+            pumpUntil("both streams' reports") { dictationGrants().size >= 2 }
+            assertEquals(
+                listOf("01kxsamplegrant00000000001", "01kxsamplegrant00000000002"),
+                dictationGrants().map { it.second }.sortedBy { it }
+            )
+            // Debug builds write one line for it: timings and frame counts, never words.
+            val lines = { org.robolectric.shadows.ShadowLog.getLogsForTag(com.echoledger.mobile.net.SttHandOver.TAG).map { it.msg } }
+            pumpUntil("the hand-over's debug line") { lines().any { it.startsWith("hand-over: token to start") } }
+            val line = lines().single { it.startsWith("hand-over: token to start") }
+            val shape = Regex("""hand-over: token to start \d+ ms, overlap \d+ ms, frames in the last second: old \d+, new \d+""")
+            assertTrue(line, shape.matches(line))
+            assertFalse(line, line.contains("part"))
+        } finally {
+            com.echoledger.mobile.net.SttHandOver.timing = before
+        }
+    }
+
+    /**
+     * API 2.0.0-by: a dictation token that ran out before its stream opened is replaced at once, before anything is said,
+     * the run-out grant settled at 0 ms.
+     */
+    @Test
+    fun `a dictation token that ran out before its stream opened is replaced at once with nothing said`() {
+        tone()
+        provider.enqueue(MockResponse.Builder().code(401).build())
+        provider.enqueue(
+            MockResponse.Builder().webSocketUpgrade(com.echoledger.mobile.testsupport.HandOverStream(firstWords = "hello there")).build()
+        )
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val granted = AtomicInteger()
+        server.on("POST", "/api/stt/token") { _ ->
+            val n = granted.incrementAndGet()
+            val grant = "01kxsamplegrant000000000%02d".format(n)
+            val redeemBy = if (n == 1) ServerFixtures.RAN_OUT else ServerFixtures.openUntil()
+            FakeServer.json(
+                200,
+                ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x", grantId = grant, redeemBy = redeemBy)
+            )
+        }
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val typed = CopyOnWriteArrayList<String>()
+        val messages = CopyOnWriteArrayList<String?>()
+        val session =
+            DictationSession(app, scope, {
+                typed += it
+            }, plan = { SttCapacity.Plan(firstWaitsMs = listOf(60_000L), liveWaitsMs = listOf(60_000L)) })
+
+        session.start()
+        pumpUntil("the new token's words") {
+            messages += session.ui.value.message
+            session.ui.value.preview.contains("hello there")
+        }
+        assertEquals(2, server.requestsTo("POST", "/api/stt/token").size)
+        assertFalse("nothing said: ${messages.toSet()}", messages.any { it != null })
+        session.finish()
+        pumpUntil("the words to be typed") { typed.isNotEmpty() }
+        pumpUntil("both reports") { dictationGrants().size >= 2 }
+        val ranOut = "01kxsamplegrant00000000001"
+        val settled = com.echoledger.mobile.net.UsageQueue.of(app).all().filter { it.grantId == ranOut }.map { it.streamedMs } +
+            server.requestsTo("POST", "/api/usage").map { it.bodyText() }.filter { it.contains(ranOut) }
+                .map { it.substringAfter("\"streamed_ms\":").takeWhile(Char::isDigit).toLong() }
+        assertEquals("the run-out grant settled at 0 ms", listOf(0L), settled)
+    }
 }

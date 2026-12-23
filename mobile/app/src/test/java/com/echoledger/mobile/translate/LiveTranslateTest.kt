@@ -352,4 +352,66 @@ class LiveTranslateTest {
         assertTrue(LiveTranslateSession.ROTATE_AFTER_MS < 300L * 60_000L)
         session.stop()
     }
+
+    /** A stand-in for Soniox refusing a key that ran out: an error for its configuration, then its close. */
+    private fun refusesRanOutKey() {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    webSocket.send("""{"error_code":401,"error_message":"Invalid API key."}""")
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
+                }
+            }).build()
+        )
+    }
+
+    /**
+     * API 2.0.0-by: a key that ran out before its stream was heard (a slow network) is replaced at once and the stream
+     * opened again, the box saying nothing; the run-out key's stream is reported at 0 ms under its grant. Once: the next
+     * key running out too is a failure as before ("No connection").
+     */
+    @Test
+    fun `a key that ran out before its stream was heard is replaced at once with nothing said, once`() {
+        refusesRanOutKey()
+        upgrade()
+        val keys = listOf(token(expiresAt = "2020-01-01T00:00:00Z", grantId = "grant-1"), token(grantId = "grant-2"))
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val recorded = Recorded()
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            keys[asked.getAndIncrement()]
+        }, backoffMs = { 20 }, usage = recorded)
+        val seen = CopyOnWriteArrayList<TranslateFeed>()
+
+        session.send(speech())
+        assertTrue(opened.await(10, TimeUnit.SECONDS))
+        waitFor("the second stream's configuration") {
+            seen += session.feed.value
+            received.any { it is String && it.contains("temp:abc") }
+        }
+        seen += session.feed.value
+        assertEquals(2, asked.get())
+        assertTrue("nothing said: ${seen.map { it.notice }.toSet()}", seen.all { it.notice == null })
+        assertTrue("never reconnecting: ${seen.map { it.status }.toSet()}", seen.none { it.status == TranslateFeed.Status.RECONNECTING })
+        assertEquals(listOf("open grant-1", "closed grant-1 0", "open grant-2"), recorded.said.take(3))
+        session.stop()
+
+        // Once: two keys that ran out make the second a failure as before.
+        val twice = Recorded()
+        refusesRanOutKey()
+        refusesRanOutKey()
+        val old = java.util.concurrent.atomic.AtomicInteger()
+        val again = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            token(expiresAt = "2020-01-01T00:00:00Z", grantId = "old-${old.incrementAndGet()}")
+        }, backoffMs = { 60_000 }, usage = twice)
+        again.send(speech())
+        waitFor("the second failure said") { again.feed.value.notice == LiveTranslateSession.NO_CONNECTION }
+        assertEquals(TranslateFeed.Status.RECONNECTING, again.feed.value.status)
+        Thread.sleep(300)
+        // A key that ran out at its open also has its next one fetched ahead (as any key near its end): the streams count.
+        assertEquals("two streams, then the wait", 4, server.requestCount)
+        again.stop()
+    }
 }

@@ -13,6 +13,7 @@ import com.echoledger.mobile.net.ApiException
 import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
+import com.echoledger.mobile.net.SttHandOver
 import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.recording.Pcm
 import java.time.Instant
@@ -42,6 +43,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * [stop] may come at any moment, also while [start] or [listenIn] is still opening: whatever opened after it is closed
  * at once, so nothing keeps streaming.
+ *
+ * A long practice moves to its next token before its grant ends (API 2.0.0-by, [SttHandOver]) without losing a word or
+ * saying anything; a token that ran out before its stream opened is renewed at once, once.
  */
 class PracticeMic(
     private val sessionId: String,
@@ -89,6 +93,18 @@ class PracticeMic(
 
         /** The audio an earlier stream held, sent before this one's own. */
         fun carry(audio: ByteArray) = Unit
+
+        /** Finishes as [stop] does; [then] once its socket closed (its last words came). */
+        fun stop(then: () -> Unit) {
+            stop()
+            then()
+        }
+
+        /** It failed to open after its grant's time to open ran out (API 2.0.0-by): a new token may come at once. */
+        fun ranOut(): Boolean = false
+
+        /** What a hand-over's debug line reads of it; null for none. */
+        fun measured(): SttHandOver.Measured? = null
     }
 
     /** The microphone itself: 16 kHz mono 16-bit. */
@@ -106,8 +122,11 @@ class PracticeMic(
         /** A speech token for the microphone alone, in [language] (null: the person's own); [fallback] asks for Soniox (CA-A9). */
         suspend fun token(language: String?, fallback: Boolean): SttTokenResponse
 
-        /** A stream of [grant]: its events, and how it ended when it wasn't stopped ([onEnd]). */
-        fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): Stream
+        /**
+         * A stream of [grant]: its events, how it ended when it wasn't stopped ([onEnd]), and when its grant ends soon
+         * ([onNearEnd], API 2.0.0-by).
+         */
+        fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit, onNearEnd: () -> Unit): Stream
 
         /** The microphone opened, or null when it can't be. */
         fun microphone(): Microphone?
@@ -141,8 +160,28 @@ class PracticeMic(
 
     @Volatile private var stopped = false
 
-    /** The stream's generation: a stream closed for a new one (or at the end) is no longer heard. */
+    /** The stream's generation: a stream closed for a new one (or at the end) is no longer heard. [numbers] gives each its own. */
     private val generation = AtomicInteger(0)
+    private val numbers = AtomicInteger(0)
+
+    /** The stream that handed its audio to the next one (API 2.0.0-by): still heard until it said its last words. */
+    @Volatile private var finishing = -1
+
+    /** The audio goes to the stream under this lock, so a switch of streams falls between two chunks. */
+    private val audio = Any()
+
+    /** The hand-over under way, under [audio]; each stream's is tried once ([movesTried]). */
+    private var move: Move? = null
+    private var movesTried = -1
+
+    /** The stream in use is Soniox's in a busy AssemblyAI's place (CA-A9): its hand-over asks for Soniox again. */
+    @Volatile private var sonioxInUse = false
+
+    /** The last token asked for Soniox. */
+    @Volatile private var askedSoniox = false
+
+    /** A token that ran out before its stream opened was renewed; again only once a stream has started (API 2.0.0-by). */
+    @Volatile private var renewed = false
 
     @Volatile private var reader: Thread? = null
 
@@ -155,6 +194,17 @@ class PracticeMic(
 
     /** A stream in use, its engine (its time is reported as that engine's) and its usage under its token's grant. */
     private class Open(val stream: Stream, val provider: String?, val usage: LiveUsage.Run)
+
+    /** One hand-over from stream [from]: the next token's stream and its number while it opens. */
+    private class Move(val from: Int) {
+        val move = SttHandOver.Move<Stream>()
+
+        @Volatile var next: Open? = null
+
+        @Volatile var set = 0
+
+        @Volatile var sonioxNext = false
+    }
 
     private val streamer = AtomicReference<Open?>(null)
     private val order = Mutex()
@@ -213,11 +263,13 @@ class PracticeMic(
     }
 
     /**
-     * A token, then the stream in [language] in place of the one in use (a busy one: the audio it held goes first); null
-     * (with its trouble said, unless stopped) when it can't open.
+     * A token, then the stream in [language] in place of the one in use (a busy one: the audio it held goes first, its
+     * report 0 ms when its token [ranOut] before it opened); null (with its trouble said, unless stopped) when it can't
+     * open.
      */
-    private suspend fun open(language: String?): Stream? {
+    private suspend fun open(language: String?, ranOut: Boolean = false): Stream? {
         val token = token(language) ?: return null
+        val fallback = askedSoniox
         if (stopped) {
             // Stopped while the token came: no stream is made for it, and its grant closes at nothing.
             reportUnopened(token)
@@ -231,17 +283,29 @@ class PracticeMic(
             return null
         }
         capacity.granted(token.provider)
-        val mine = generation.incrementAndGet()
+        val mine = numbers.incrementAndGet()
+        generation.set(mine)
         capacity.opened(mine, 1)
-        val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event, mine) }, { end -> ended(end, mine) })
+        lateinit var stream: Stream
+        stream = parts.stream(
+            grant,
+            { event -> if (generation.get() == mine || finishing == mine) heard(event, mine, stream) },
+            { end -> ended(end, mine, stream) },
+            { nearEnd(mine) }
+        )
         // Its report, under its token's grant, is checkpointed from before its socket opens (API 2.0.0-bx).
         val usage = parts.usage.start { id ->
             usage(id, token.provider, sessionId, stream.streamedMs(), Instant.now().toString(), token.grantId, token.account)
         }
-        streamer.getAndSet(Open(stream, token.provider, usage))?.let { earlier ->
-            stream.carry(earlier.stream.handOver())
-            close(earlier)
+        sonioxInUse = fallback && grant.protocol == SttCapacity.SONIOX
+        // Between two chunks of audio; a hand-over under way gives way to this stream.
+        val (earlier, moving) = synchronized(audio) {
+            val replaced = streamer.getAndSet(Open(stream, token.provider, usage))
+            replaced?.let { stream.carry(it.stream.handOver()) }
+            (replaced to move).also { move = null }
         }
+        moving?.let { letGo(it, "a new stream") }
+        earlier?.let { close(it, unused = ranOut) }
         stream.start()
         // Stopped while it opened: it closes at once.
         if (stopped) {
@@ -255,7 +319,9 @@ class PracticeMic(
     private suspend fun token(language: String?): SttTokenResponse? {
         while (true) {
             try {
-                return parts.token(language, capacity.fallback())
+                val fallback = capacity.fallback()
+                askedSoniox = fallback
+                return parts.token(language, fallback)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -275,9 +341,24 @@ class PracticeMic(
 
     /**
      * Stream [mine] ended without being stopped: refused as busy, it opens again after the plan's wait while it is still
-     * the one in use; one that can't stops the microphone (its trouble said). Anything else is said by its events.
+     * the one in use; one that can't stops the microphone (its trouble said). One whose token ran out before it opened
+     * ([stream], API 2.0.0-by) opens again at once on a new token, once until a stream starts. Anything else is said by
+     * its events.
      */
-    private fun ended(end: SttCapacity.End, mine: Int) {
+    private fun ended(end: SttCapacity.End, mine: Int, stream: Stream? = null) {
+        // Its hand-over's new stream had not started: it goes, and this end is as before.
+        synchronized(audio) { move?.takeIf { it.from == mine } }?.let { letGo(it, "the old stream ended first") }
+        if (end != SttCapacity.End.Busy && stream != null && !stopped && generation.get() == mine && renewable(stream)) {
+            renewed = true
+            parts.background {
+                runBlocking {
+                    order.withLock {
+                        if (!stopped && generation.get() == mine && open(language, ranOut = true) == null && !stopped) stop()
+                    }
+                }
+            }
+            return
+        }
         if (end != SttCapacity.End.Busy || stopped || generation.get() != mine) return
         // Busy is always tried again: its wait is never null.
         parts.later(capacity.ended(end).waitMs ?: return) {
@@ -289,8 +370,147 @@ class PracticeMic(
         }
     }
 
-    private fun heard(event: SttEvent, mine: Int) {
-        if (event == SttEvent.Started) capacity.started(mine, 0)
+    /** A stream that failed before it started because its token ran out may open again at once (once until one starts). */
+    private fun renewable(stream: Stream): Boolean = !renewed && stream.ranOut()
+
+    /**
+     * Stream [mine]'s grant ends soon (API 2.0.0-by): its hand-over starts, once a stream and one at a time, away from the
+     * streams' timer thread.
+     */
+    private fun nearEnd(mine: Int) {
+        val moving = synchronized(audio) {
+            if (stopped || generation.get() != mine || move != null || movesTried == mine) return
+            movesTried = mine
+            Move(mine).also { move = it }
+        }
+        parts.background { runBlocking { handOver(moving) } }
+    }
+
+    /**
+     * Stream [Move.from]'s hand-over: the next token in the language listened in now (Soniox's only when the stream in use
+     * is Soniox's in a busy AssemblyAI's place), its stream opened while the audio still goes to the old one ([switchTo]
+     * once it started). Nothing is said: a refused token or a stream that fails leaves the old stream's end as it was.
+     */
+    private suspend fun handOver(moving: Move) {
+        val fallback = sonioxInUse
+        val token = quietToken(moving, fallback)
+        if (token == null || stopped || !moving.move.pending) {
+            token?.let(::reportUnopened)
+            return letGo(moving, "no next token")
+        }
+        val grant = token.grants.firstOrNull { it.protocol in SttCapacity.STREAMS }
+        if (token.mode != "cloud" || grant == null) {
+            if (token.grantId != null) reportUnopened(token)
+            return letGo(moving, "the next token opens nothing here")
+        }
+        val set = numbers.incrementAndGet()
+        lateinit var stream: Stream
+        stream = parts.stream(
+            grant,
+            { event -> moved(moving, stream, event, set) },
+            { end -> if (moving.move.switched) ended(end, set) else letGo(moving, "the new stream ended before it started") },
+            { nearEnd(set) }
+        )
+        val usage = parts.usage.start { id ->
+            usage(id, token.provider, sessionId, stream.streamedMs(), Instant.now().toString(), token.grantId, token.account)
+        }
+        moving.next = Open(stream, token.provider, usage)
+        moving.set = set
+        moving.sonioxNext = fallback && grant.protocol == SttCapacity.SONIOX
+        if (!moving.move.opening(listOf(stream))) {
+            // Let go while its token came: its stream never opens, and its grant closes at nothing.
+            usage.end()
+            return
+        }
+        if (stopped || generation.get() != moving.from) return letGo(moving, "the stream in use changed")
+        stream.start()
+    }
+
+    /** A token for a hand-over: the server's queue waited out while it is wanted; null when refused (nothing said). */
+    private suspend fun quietToken(moving: Move, fallback: Boolean): SttTokenResponse? {
+        while (true) {
+            try {
+                return parts.token(language, fallback)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.code != "streaming_busy" || stopped || !moving.move.pending) return null
+                delay(SttCapacity.queueWaitMs(e) + Random.nextLong(0, SttCapacity.QUEUE_SPREAD_MS + 1))
+            } catch (e: Exception) {
+                return null
+            }
+        }
+    }
+
+    /** An event of a hand-over's new stream: its start makes the switch; its words wait for the old stream's last. */
+    private fun moved(moving: Move, stream: Stream, event: SttEvent, set: Int) {
+        when {
+            event == SttEvent.Started -> if (moving.move.started(stream)) switchTo(moving)
+
+            // Nothing else comes before the switch (no audio went to it); a failure ends it.
+            !moving.move.switched -> Unit
+
+            else -> moving.move.words(stream) { if (generation.get() == set || finishing == set) heard(event, set, stream) }
+        }
+    }
+
+    /**
+     * The new stream of [moving] started: between two chunks of audio it takes the microphone, the old stream's unsent
+     * audio first. The old stream then finishes as a stop finishes it: its last words are still heard (the new stream's
+     * wait for them), and its report goes under its own token's grant once it closed.
+     */
+    private fun switchTo(moving: Move) {
+        val next = moving.next ?: return
+        var oldFrames = 0
+        val earlier: Open? = synchronized(audio) {
+            if (stopped || move !== moving || generation.get() != moving.from) return@synchronized null
+            val current = streamer.get() ?: return@synchronized null
+            oldFrames = current.stream.measured()?.framesWithin(1_000) ?: 0
+            next.stream.carry(current.stream.handOver())
+            streamer.set(next)
+            finishing = moving.from
+            generation.set(moving.set)
+            move = null
+            current
+        }
+        if (earlier == null) {
+            // Practice stopped or moved on meanwhile: the new stream goes, under its own grant.
+            close(next)
+            return
+        }
+        sonioxInUse = moving.sonioxNext
+        renewed = false
+        capacity.granted(next.provider)
+        capacity.opened(moving.set, 1)
+        capacity.started(moving.set, 0)
+        earlier.stream.stop {
+            earlier.usage.end()
+            if (finishing == moving.from) finishing = -1
+            moving.move.lastWords(next.stream)
+            val measured = listOfNotNull(earlier.stream.measured()) to listOfNotNull(next.stream.measured())
+            SttHandOver.log(
+                SttHandOver.line(
+                    moving.move.askToStartMs,
+                    SttHandOver.overlapMs(measured.first, measured.second),
+                    oldFrames,
+                    measured.second.sumOf { it.framesWithin(1_000) }
+                )
+            )
+        }
+    }
+
+    /** [moving] is let go before its switch ([why] for the debug log): its new stream closes, its report under its grant. */
+    private fun letGo(moving: Move, why: String) {
+        SttHandOver.log("hand-over not made: $why")
+        synchronized(audio) { if (move === moving) move = null }
+        if (moving.move.letGo().isEmpty()) return
+        moving.next?.let { close(it) }
+    }
+
+    private fun heard(event: SttEvent, mine: Int, stream: Stream? = null) {
+        if (event == SttEvent.Started && capacity.started(mine, 0)) renewed = false
+        // A stream whose token ran out before it opened says nothing: a new token comes at once ([ended]).
+        if (event is SttEvent.Error && stream != null && renewable(stream)) return
         when (event) {
             is SttEvent.Partial -> if (!held) onWords(Words.Partial(event.text))
             is SttEvent.Final -> if (event.text.isNotBlank()) onWords(Words.Final(event.text.trim(), event.startMs, event.endMs))
@@ -322,7 +542,9 @@ class PracticeMic(
                     }
                     if (n == 0) continue
                     val chunk = if (held) ShortArray(n) else shorts.copyOf(n)
-                    streamer.get()?.stream?.send(Pcm.toLittleEndianBytes(chunk))
+                    val bytes = Pcm.toLittleEndianBytes(chunk)
+                    // Between two chunks only: a hand-over's switch never splits one.
+                    synchronized(audio) { streamer.get()?.stream?.send(bytes) }
                     val now = System.currentTimeMillis()
                     if (now - lastLevel >= LEVEL_MS) {
                         lastLevel = now
@@ -337,17 +559,21 @@ class PracticeMic(
         return true
     }
 
-    /** Closes the stream under way (its words no longer heard) and reports its time. */
+    /** Closes the stream under way (its words no longer heard) and reports its time; a hand-over under way goes too. */
     private fun closeCurrent() {
-        generation.incrementAndGet()
-        streamer.getAndSet(null)?.let(::close)
+        generation.set(numbers.incrementAndGet())
+        finishing = -1
+        val (current, moving) = synchronized(audio) { streamer.getAndSet(null) to move }
+        moving?.let { letGo(it, "the stream closed") }
+        current?.let { close(it) }
     }
 
-    private fun close(open: Open) {
+    /** [open] closes; its report goes (0 ms when its token ran out before it opened: [unused], API 2.0.0-by). */
+    private fun close(open: Open, unused: Boolean = false) {
         open.stream.stop()
         // One whose socket never opened reports 0 ms, so the server closes its token's grant at nothing (API 2.0.0-bf). A
         // server without practice usage yet answers 422: the report is dropped then, never retried in a loop.
-        open.usage.end()
+        if (unused) open.usage.end(open.usage.now().copy(streamedMs = 0)) else open.usage.end()
     }
 
     /** A token no stream was made for: 0 ms under its grant. */
@@ -360,13 +586,15 @@ class PracticeMic(
         if (stopped) return
         stopped = true
         reading = false
-        generation.incrementAndGet()
-        val stream = streamer.getAndSet(null)
+        generation.set(numbers.incrementAndGet())
+        finishing = -1
+        val (stream, moving) = synchronized(audio) { streamer.getAndSet(null) to move }
         val running = reader
         reader = null
         parts.background {
+            moving?.let { letGo(it, "practice stopped") }
             running?.join(STOP_WAIT_MS)
-            stream?.let(::close)
+            stream?.let { close(it) }
         }
     }
 
@@ -378,16 +606,19 @@ class PracticeMic(
         override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse =
             api.sttToken(USE_CASE, listOf("me"), clientId = null, sessionId = sessionId, language = language, fallback = fallback)
 
-        override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit): Stream {
-            val stream = SttStreamer(grant, onEvent, onEnd = onEnd)
+        override fun stream(grant: Grant, onEvent: (SttEvent) -> Unit, onEnd: (SttCapacity.End) -> Unit, onNearEnd: () -> Unit): Stream {
+            val stream = SttStreamer(grant, onEvent, onEnd = onEnd, onNearEnd = onNearEnd)
             return object : Stream {
                 override fun start() = stream.start()
                 override fun send(pcm: ByteArray) = stream.sendPcm(pcm)
                 override fun stop() = stream.stop()
+                override fun stop(then: () -> Unit) = stream.stop(then)
                 override fun opened(): Boolean = stream.opened()
                 override fun streamedMs(): Long = stream.streamedMs()
                 override fun handOver(): ByteArray = stream.handOver()
                 override fun carry(audio: ByteArray) = stream.carry(audio)
+                override fun ranOut(): Boolean = stream.ranOut()
+                override fun measured(): SttHandOver.Measured = stream
             }
         }
 

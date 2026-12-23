@@ -165,19 +165,29 @@ object ServerFixtures {
         keyterms: List<String> = listOf("Acme Holdings", "Farah Khan"),
         wsUrl: String =
             "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=120&token=abc",
-        grantId: String? = null
+        grantId: String? = null,
+        redeemBy: String = openUntil()
     ): String {
         val terms = keyterms.joinToString(",") { "\"$it\"" }
         val init = if (keyterms.isEmpty()) "[]" else """[{"type":"UpdateConfiguration","keyterms_prompt":[$terms]}]"""
         val grants = channels.joinToString(",") { channel ->
             """{"channel":"$channel","transport":"websocket","protocol":"assemblyai_v3",
                 "ws_url":"$wsUrl",
-                "redeem_by":"2026-10-24T09:01:00+00:00","max_session_seconds":10800,
+                "redeem_by":"$redeemBy","max_session_seconds":10800,
                 "audio":{"encoding":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":50},"init_messages":$init}"""
         }
-        return """{"provider":"assemblyai","mode":"cloud","expires_at":"2026-10-24T09:01:00+00:00",""" +
+        return """{"provider":"assemblyai","mode":"cloud","expires_at":"$redeemBy",""" +
             """"keyterms":[$terms],"grants":[$grants]${grantField(grantId)}}"""
     }
+
+    /**
+     * By when a grant's stream must open (`redeem_by`, and its token's `expires_at`): ten minutes from now, so a test's
+     * streams never find their token run out (API 2.0.0-by) unless the test says so.
+     */
+    fun openUntil(): String = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).plusMinutes(10).withNano(0).toString()
+
+    /** A time to open that has run out. */
+    const val RAN_OUT = "2026-10-24T09:01:00+00:00"
 
     /** A token answer's `grant_id` (API 2.0.0-bx), left out for none. */
     private fun grantField(grantId: String?) = grantId?.let { ""","grant_id":"$it"""" }.orEmpty()
@@ -189,16 +199,17 @@ object ServerFixtures {
     fun sonioxGrants(
         channels: List<String> = listOf("me"),
         wsUrl: String = "wss://stt-rt.soniox.com/transcribe-websocket",
-        grantId: String? = null
+        grantId: String? = null,
+        redeemBy: String = openUntil()
     ): String {
         val grants = channels.joinToString(",") { channel ->
             val config = """{"api_key":"temp:${"t".repeat(16)}","model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
                 """"num_channels":1,"enable_endpoint_detection":true,"language_hints":["ur","en"],"context":{"terms":["Acme Holdings"]}}"""
             """{"channel":"$channel","transport":"websocket","protocol":"soniox_rt","ws_url":"$wsUrl",
-                "redeem_by":"2026-10-24T09:01:00+00:00","max_session_seconds":null,
+                "redeem_by":"$redeemBy","max_session_seconds":null,
                 "audio":{"encoding":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":50},"init_messages":[$config]}"""
         }
-        return """{"provider":"soniox","mode":"cloud","expires_at":"2026-10-24T09:01:00+00:00",""" +
+        return """{"provider":"soniox","mode":"cloud","expires_at":"$redeemBy",""" +
             """"keyterms":["Acme Holdings"],"grants":[$grants]${grantField(grantId)}}"""
     }
 }

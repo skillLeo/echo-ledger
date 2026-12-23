@@ -924,4 +924,103 @@ class SttStreamerTest {
         assertTrue("handed over: it takes no more", refused.handOver().isEmpty())
         next.stop()
     }
+
+    /** API 2.0.0-by: its grant ends soon, said once at the hand-over's time from its socket's open, never after its hand-over. */
+    @Test
+    fun `a stream says its grant ends soon at the hand-over time from its open, once, and never after its hand-over`() {
+        val before = SttHandOver.timing
+        val lengths = CopyOnWriteArrayList<Long?>()
+        SttHandOver.timing = { length ->
+            lengths += length
+            300L
+        }
+        try {
+            upgrade(begin)
+            val near = java.util.concurrent.atomic.AtomicInteger()
+            val sut = SttStreamer(grant().copy(maxSessionSeconds = 900), { events += it }, onNearEnd = { near.incrementAndGet() })
+            sut.start()
+            awaitEvent { it == SttEvent.Started }
+            val deadline = System.nanoTime() + 3_000_000_000L
+            while (near.get() == 0 && System.nanoTime() < deadline) Thread.sleep(10)
+            assertEquals(1, near.get())
+            assertEquals("timed from its grant's length", listOf<Long?>(900L), lengths.toList())
+            Thread.sleep(500)
+            assertEquals("once", 1, near.get())
+            sut.stop()
+
+            upgrade(begin)
+            val handed = SttStreamer(grant().copy(maxSessionSeconds = 900), { events += it }, onNearEnd = { near.incrementAndGet() })
+            handed.start()
+            val until = System.nanoTime() + 5_000_000_000L
+            while (events.count { it == SttEvent.Started } < 2 && System.nanoTime() < until) Thread.sleep(10)
+            handed.handOver()
+            Thread.sleep(600)
+            assertEquals("never after its hand-over", 1, near.get())
+            handed.stop()
+
+            // No hand-over asked for: nothing is timed.
+            upgrade(begin)
+            val plain = streamer(grant().copy(maxSessionSeconds = 900))
+            plain.start()
+            Thread.sleep(300)
+            assertEquals(2, lengths.size)
+            plain.stop()
+        } finally {
+            SttHandOver.timing = before
+        }
+    }
+
+    /** What a stop is given runs once the socket closed: after the provider's last words, or at once for one never opened. */
+    @Test
+    fun `what a stop is given runs once the socket closed after the provider's last words, and at once for one never opened`() {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(begin)
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("Terminate")) {
+                        webSocket.send("""{"type":"Turn","transcript":"last words","end_of_turn":true,"turn_is_formatted":true}""")
+                        webSocket.send("""{"type":"Termination"}""")
+                    }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
+                }
+            }).build()
+        )
+        val sut = streamer(grant())
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        val closed = CountDownLatch(1)
+        val asked = System.nanoTime()
+        sut.stop { closed.countDown() }
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
+        assertTrue("as soon as it closed, before the 2.5 s close", (System.nanoTime() - asked) / 1_000_000 < 2_000)
+        assertTrue("after its last words", events.any { it is SttEvent.Final && it.text == "last words" })
+
+        var ran = 0
+        val never = SttStreamer(grant(url = "ws://127.0.0.1:9/never"), {})
+        never.stop { ran++ }
+        assertEquals("at once, never opened", 1, ran)
+        never.start()
+        assertEquals("a stopped stream never opens", null, never.openedAt())
+    }
+
+    /** A hand-over's next stream times its words on from the audio this one sent; the debug line counts the last second's frames. */
+    @Test
+    fun `the audio sent is counted in whole frames, and the frames of the last second`() {
+        upgrade(begin)
+        val sut = streamer(grant(frameMs = 50))
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        sut.sendPcm(ByteArray(1_600 * 5 + 100))
+        awaitFrames(5)
+        assertEquals(250L, sut.sentAudioMs())
+        assertEquals(5, sut.framesWithin(1_000))
+        assertEquals("the part of a frame goes to the next stream", 100, sut.handOver().size)
+        sut.stop()
+    }
 }

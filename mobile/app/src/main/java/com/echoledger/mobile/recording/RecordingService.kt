@@ -1656,7 +1656,11 @@ class RecordingService : LifecycleService() {
         graph.recordings.update(recordingId) { if (it.serverSessionId == null) it.copy(serverSessionId = sessionId) else it }
     }
 
-    private suspend fun startCaptions(session: Capture, clientId: String?) {
+    /**
+     * Starts the recording's caption streams on a new token. [ranOut]: in place of streams whose token ran out before they
+     * opened (API 2.0.0-by), whose reports are 0 ms.
+     */
+    private suspend fun startCaptions(session: Capture, clientId: String?, ranOut: Boolean = false) {
         val api = graph.api() ?: return
         // Captions stopped while this start waited (Help on every call let go of them) start no stream.
         val run = session.captionsRun
@@ -1668,6 +1672,8 @@ class RecordingService : LifecycleService() {
         val notice = { words: String, calm: Boolean ->
             main.post { if (stillWanted()) captionFeed.value = captionFeed.value.copy(notice = words, calm = calm) }
         }
+        // CA-A9: AssemblyAI refused this recording's start as busy, and its two retries: this token asks for Soniox.
+        val fallback = session.capacity.fallback()
         // The Call Assistant session's names reach these captions (V23-32): noted before the token is asked for.
         val outcome = CaptionTokens(api, terms = com.echoledger.mobile.net.AssistTerms.shared).fetch(
             settings.serverIsV1_1,
@@ -1686,8 +1692,7 @@ class RecordingService : LifecycleService() {
             // The server queuing new live sessions (429 streaming_busy): "Starting…" until it lets this one start, or
             // "Connecting…" for captions that were live already.
             onBusy = { notice(captionWords(CaptionTokens.words(session.capacity.queued())), true) },
-            // CA-A9: AssemblyAI refused this recording's start as busy, and its two retries: this token asks for Soniox.
-            fallback = session.capacity.fallback()
+            fallback = fallback
         ) {
             graph.settings.update { it.copy(clientId = null) }
         }
@@ -1727,8 +1732,10 @@ class RecordingService : LifecycleService() {
         }
         session.capacity.granted(token.provider)
         session.provider = token.provider
-        val set = ++session.streamSet
+        val set = session.nextSet().also { session.streamSet = it }
         val grants = token.grants.filter { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
+        // Soniox's stream in a busy AssemblyAI's place: its hand-over asks for Soniox again (API 2.0.0-by).
+        session.sonioxInUse = fallback && grants.any { it.protocol == com.echoledger.mobile.net.SttCapacity.SONIOX }
         // The refusals are over only once every stream of this set has started (CA-A9).
         session.capacity.opened(set, grants.size)
         if (grants.isEmpty()) {
@@ -1739,27 +1746,196 @@ class RecordingService : LifecycleService() {
             val channel = if (grant.channel == "client") 2 else 1
             // Only AssemblyAI streams hear the session's names (never ElevenLabs, nor Soniox in a busy AssemblyAI's place).
             val names = (outcome as? CaptionTokens.Outcome.Token)?.names?.takeIf { grant.protocol == "assemblyai_v3" }?.forSocket()
-            channel to SttStreamer(
+            lateinit var stream: SttStreamer
+            stream = SttStreamer(
                 grant,
                 { event -> onCaption(session, channel, event, set) },
                 wsClient,
                 terms = names,
-                onEnd = { end -> captionStreamEnded(session, set, end) }
+                onEnd = { end -> captionStreamEnded(session, set, end, stream, token) },
+                onNearEnd = { captionsNearEnd(session, set) }
             )
+            channel to stream
         }
         // One report for the token's streams, under its grant, checkpointed from before they open (API 2.0.0-bx).
         session.track(token, made.map { it.second })
+        // A new start takes the place of a hand-over still under way.
+        session.move?.let { letGoMove(session, it, "a new start") }
         val replaced = mutableListOf<SttStreamer>()
-        for ((channel, streamer) in made) {
-            // A stream a busy provider ended hands the audio it held to this one, which sends it first (CA-A9).
-            session.streamers.put(channel, streamer)?.let { earlier ->
-                streamer.carry(earlier.handOver())
-                earlier.stop()
-                replaced += earlier
+        // Between two chunks of audio: every chunk goes to the old streams or the new ones, never to both or neither.
+        synchronized(session.audioLock) {
+            for ((channel, streamer) in made) {
+                // A stream a busy provider ended hands the audio it held to this one, which sends it first (CA-A9).
+                session.streamers.put(channel, streamer)?.let { earlier ->
+                    streamer.carry(earlier.handOver())
+                    earlier.stop()
+                    replaced += earlier
+                }
+                streamer.start()
             }
-            streamer.start()
         }
-        if (replaced.isNotEmpty()) thread(name = "el-captions-busy") { session.reportUsage(replaced) }
+        if (replaced.isNotEmpty()) thread(name = "el-captions-busy") { session.reportUsage(replaced, unused = ranOut) }
+    }
+
+    /**
+     * Caption set [set]'s grant ends soon (API 2.0.0-by, its streams' [SttStreamer] says so): its hand-over starts, once
+     * a set and one at a time. Called on the streams' timer thread: the work goes to the service's scope.
+     */
+    private fun captionsNearEnd(session: Capture, set: Int) {
+        if (capture !== session || !session.active) return
+        val move = session.beginMove(set) ?: return
+        lifecycleScope.launch { handOverCaptions(session, move) }
+    }
+
+    /**
+     * Caption set [CaptionMove.from]'s hand-over (API 2.0.0-by): the next token, asked for as a start asks for one (the
+     * same session, language and streams; Soniox's only when this set is Soniox's in a busy AssemblyAI's place), and its
+     * streams opened while the audio still goes to the old ones ([switchCaptions] once they started). Nothing is said: a
+     * refused token (live sessions, the budget, no connection) or a new stream that fails leaves the old streams' end as
+     * it was, a reconnect.
+     */
+    private suspend fun handOverCaptions(session: Capture, move: CaptionMove) {
+        val api = graph.api() ?: return letGoMove(session, move, "not signed in")
+        val run = session.captionsRun
+        val wanted = {
+            capture === session && session.active && run == session.captionsRun && move.from == session.streamSet && move.move.pending
+        }
+        val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
+        val open = OpenSessionRequest(session.id, session.sourceApp, session.clientId, session.startedAt.toString(), session.language)
+        val fallback = session.sonioxInUse
+        val outcome = CaptionTokens(api, terms = com.echoledger.mobile.net.AssistTerms.shared).fetch(
+            settings.serverIsV1_1,
+            open,
+            channels,
+            session.serverSessionId,
+            stillWanted = wanted,
+            language = { session.language },
+            onSession = { id -> session.serverSessionId = id },
+            // The server's queue says nothing here: the captions are live.
+            onBusy = {},
+            fallback = fallback
+        ) {
+            graph.settings.update { it.copy(clientId = null) }
+        }
+        val token = (outcome as? CaptionTokens.Outcome.Token)?.token
+            ?: return letGoMove(session, move, "no next token (${outcome::class.simpleName})")
+        val grants = token.grants.filter { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
+        if (token.mode != "cloud" || grants.isEmpty() || !wanted()) {
+            session.reportUnopened(token)
+            return letGoMove(session, move, "the next token opens nothing here")
+        }
+        val set = session.nextSet()
+        val names = (outcome as? CaptionTokens.Outcome.Token)?.names
+        val made = grants.map { grant ->
+            val channel = if (grant.channel == "client") 2 else 1
+            lateinit var stream: SttStreamer
+            stream = SttStreamer(
+                grant,
+                { event -> movedCaption(session, move, stream, channel, event, set) },
+                wsClient,
+                terms = names?.takeIf { grant.protocol == "assemblyai_v3" }?.forSocket(),
+                onEnd = { end -> movedEnded(session, move, set, end) },
+                onNearEnd = { captionsNearEnd(session, set) }
+            )
+            move.channels[stream] = channel
+            stream
+        }
+        move.set = set
+        move.token = token
+        move.sonioxNext = fallback && grants.any { it.protocol == com.echoledger.mobile.net.SttCapacity.SONIOX }
+        session.track(token, made)
+        if (!move.move.opening(made)) {
+            // Let go while its token came: its streams never open, and its grant closes at nothing.
+            session.reportUsage(made)
+            return
+        }
+        made.forEach { it.start() }
+    }
+
+    /** An event of a hand-over's new stream: its start counts toward the switch; its words wait for the old streams' last. */
+    private fun movedCaption(session: Capture, move: CaptionMove, stream: SttStreamer, channel: Int, event: SttEvent, set: Int) {
+        when {
+            event == SttEvent.Started -> if (move.move.started(stream)) switchCaptions(session, move)
+
+            // Nothing else comes before the switch (no audio went to it); a failure ends it ([movedEnded]).
+            !move.move.switched -> Unit
+
+            else -> move.move.words(stream) { onCaption(session, channel, event, set, session.baseOf(stream)) }
+        }
+    }
+
+    /** A hand-over's new stream ended: before the switch the hand-over is let go (the old streams end as before). */
+    private fun movedEnded(session: Capture, move: CaptionMove, set: Int, end: com.echoledger.mobile.net.SttCapacity.End) {
+        if (!move.move.switched) return letGoMove(session, move, "a new stream ended before it started")
+        captionStreamEnded(session, set, end)
+    }
+
+    /**
+     * Every new stream of [move] started: between two chunks of audio each channel's audio moves to its new stream, the
+     * old one's unsent audio first, and the new stream's words are timed on from the old one's. The old streams then
+     * finish as a stop finishes them: their last words come (the new streams' wait for them), and their report goes
+     * under their own token's grant once they closed.
+     */
+    private fun switchCaptions(session: Capture, move: CaptionMove) {
+        val token = move.token ?: return
+        val next = move.move.streams
+        val old = ArrayList<Pair<SttStreamer, SttStreamer>>()
+        var oldFrames = 0
+        val switched = synchronized(session.audioLock) {
+            if (capture !== session || !session.active || session.move !== move || move.from != session.streamSet) return@synchronized false
+            for (stream in next) {
+                val channel = move.channels[stream] ?: continue
+                session.streamers[channel]?.let { earlier ->
+                    oldFrames += earlier.framesWithin(1_000)
+                    session.bases[stream] = session.baseOf(earlier) + earlier.sentAudioMs()
+                    stream.carry(earlier.handOver())
+                    old += earlier to stream
+                }
+                session.streamers[channel] = stream
+            }
+            session.streamSet = move.set
+            session.move = null
+            true
+        }
+        if (!switched) {
+            // The captions stopped or started again meanwhile: the new streams go, under their own grant.
+            if (session.move === move) session.move = null
+            thread(name = "el-captions-handover") {
+                next.forEach { it.stop() }
+                session.reportUsage(next)
+            }
+            return
+        }
+        session.provider = token.provider
+        session.sonioxInUse = move.sonioxNext
+        session.renewed = false
+        session.capacity.granted(token.provider)
+        session.capacity.opened(move.set, next.size)
+        next.forEach { stream -> move.channels[stream]?.let { session.capacity.started(move.set, it) } }
+        next.filter { stream -> old.none { it.second === stream } }.forEach { move.move.lastWords(it) }
+        val left = java.util.concurrent.atomic.AtomicInteger(old.size)
+        for ((earlier, stream) in old) {
+            earlier.stop {
+                move.move.lastWords(stream)
+                if (left.decrementAndGet() == 0) {
+                    session.reportUsage(old.map { it.first })
+                    com.echoledger.mobile.net.SttHandOver.log(
+                        com.echoledger.mobile.net.SttHandOver.line(
+                            move.move.askToStartMs,
+                            com.echoledger.mobile.net.SttHandOver.overlapMs(old.map { it.first }, next),
+                            oldFrames,
+                            next.sumOf { it.framesWithin(1_000) }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /** [move] is let go before its switch ([why] for the debug log): its new streams close, each report under its grant. */
+    private fun letGoMove(session: Capture, move: CaptionMove, why: String) {
+        com.echoledger.mobile.net.SttHandOver.log("hand-over not made: $why")
+        thread(name = "el-captions-handover") { session.letGoMove(move) }
     }
 
     /**
@@ -1769,9 +1945,31 @@ class RecordingService : LifecycleService() {
      * a refused one (a key, a balance) says so at once and isn't tried again. Each new start is a new token for all the
      * recording's streams (Soniox's after a busy refusal and its two retries), the audio they held going to the new ones.
      */
-    private fun captionStreamEnded(session: Capture, set: Int, end: com.echoledger.mobile.net.SttCapacity.End) {
+    private fun captionStreamEnded(
+        session: Capture,
+        set: Int,
+        end: com.echoledger.mobile.net.SttCapacity.End,
+        stream: SttStreamer? = null,
+        token: com.echoledger.mobile.data.SttTokenResponse? = null
+    ) {
         if (capture !== session || !session.active) return
+        // Its hand-over's new streams had not started: they go, and this end is as before (API 2.0.0-by).
+        session.move?.takeIf { it.from == set }?.let { letGoMove(session, it, "the old streams ended first") }
         if (!session.restarting(set)) return
+        // Its token ran out before the stream opened (a slow network, API 2.0.0-by): a new one at once, before anything is
+        // said, once until a stream starts. Its grant is settled at 0 ms.
+        if (stream != null && end != com.echoledger.mobile.net.SttCapacity.End.Busy && !session.renewed &&
+            stream.ranOut(token?.expiresAt)
+        ) {
+            session.renewed = true
+            CaptureLog.add(this, "captions", "the token ran out before its stream opened: a new one")
+            val run = session.captionsRun
+            lifecycleScope.launch {
+                if (capture !== session || !session.active || run != session.captionsRun || set != session.streamSet) return@launch
+                startCaptions(session, session.clientId, ranOut = true)
+            }
+            return
+        }
         val next = session.capacity.ended(end)
         CaptureLog.add(this, "captions", "${end.name.lowercase()}: " + (next.waitMs?.let { "starting again in $it ms" } ?: "no more tries"))
         main.post {
@@ -1906,8 +2104,10 @@ class RecordingService : LifecycleService() {
         val old = session.streamers.values.toList()
         session.streamers.clear()
         CaptureLog.add(this, "call assistant", "on every call: captions stopped")
-        if (old.isEmpty()) return
+        val moving = session.move
+        if (old.isEmpty() && moving == null) return
         thread(name = "el-captions-stop") {
+            moving?.let { session.letGoMove(it) }
             old.forEach { it.stop() }
             session.reportUsage(old)
         }
@@ -1969,7 +2169,10 @@ class RecordingService : LifecycleService() {
         if (session.streamers.isEmpty()) return
         val old = session.streamers.values.toList()
         session.streamers.clear()
+        val moving = session.move
         thread(name = "el-captions-reconnect") {
+            // A hand-over under way was for the old language.
+            moving?.let { session.letGoMove(it) }
             old.forEach { it.stop() }
             session.reportUsage(old)
         }
@@ -2102,12 +2305,17 @@ class RecordingService : LifecycleService() {
         }
     }
 
-    private fun onCaption(session: Capture, channel: Int, event: SttEvent, set: Int) {
+    /**
+     * A caption stream's event. [baseMs]: where its words' times start on the captions' timeline (a hand-over's stream
+     * goes on from the one it took over from, API 2.0.0-by).
+     */
+    private fun onCaption(session: Capture, channel: Int, event: SttEvent, set: Int, baseMs: Long = 0L) {
         val speaker = Speakers.forChannel(channel, session.channels == 2)
         when (event) {
             // Every stream of the set started: its refusals and failures are over, and the bubble's line goes (CA-A9).
             SttEvent.Started -> {
                 if (!session.capacity.started(set, channel)) return
+                session.renewed = false
                 main.post {
                     if (capture === session &&
                         captionFeed.value.calm
@@ -2128,8 +2336,8 @@ class RecordingService : LifecycleService() {
 
             is SttEvent.Final -> {
                 val offset = session.recordedMs()
-                val startMs = event.startMs ?: (offset - 1500).coerceAtLeast(0)
-                val endMs = event.endMs ?: offset
+                val startMs = event.startMs?.plus(baseMs) ?: (offset - 1500).coerceAtLeast(0)
+                val endMs = event.endMs?.plus(baseMs) ?: offset
                 synchronized(session.segments) {
                     session.segments += SegmentDto(channel, speaker, startMs, endMs, event.text)
                 }
@@ -2454,6 +2662,21 @@ class RecordingService : LifecycleService() {
         super.onDestroy()
     }
 
+    /**
+     * One hand-over of caption set [from] to the next token (API 2.0.0-by): its new streams' channels, their set and token,
+     * and whether that token is Soniox's in a busy AssemblyAI's place.
+     */
+    private class CaptionMove(val from: Int) {
+        val move = com.echoledger.mobile.net.SttHandOver.Move<SttStreamer>()
+        val channels = ConcurrentHashMap<SttStreamer, Int>()
+
+        @Volatile var set = 0
+
+        @Volatile var token: com.echoledger.mobile.data.SttTokenResponse? = null
+
+        @Volatile var sonioxNext = false
+    }
+
     /** One active capture: encoder + live caption streams. */
     private inner class Capture(val id: String, val sourceApp: String, channels: Int, val fromCall: Boolean, val clientId: String?) {
         val startedAt: Instant = Instant.now()
@@ -2538,6 +2761,43 @@ class RecordingService : LifecycleService() {
         @Volatile var streamSet = 0
         private var restartingSet = -1
         private val restartLock = Any()
+        private val sets = java.util.concurrent.atomic.AtomicInteger(0)
+
+        /** A new set's number (never reused); [streamSet] is the set in use. */
+        fun nextSet(): Int = sets.incrementAndGet()
+
+        /** Audio goes to the streams under this lock, so a switch of streams falls between two chunks. */
+        val audioLock = Any()
+
+        /** Where each hand-over stream's words start on the captions' timeline (none: 0, the first streams'). */
+        val bases = ConcurrentHashMap<SttStreamer, Long>()
+
+        fun baseOf(stream: SttStreamer): Long = bases[stream] ?: 0L
+
+        /** The set in use is Soniox's in a busy AssemblyAI's place (CA-A9): its hand-over asks for Soniox again. */
+        @Volatile var sonioxInUse = false
+
+        /** A token that ran out before its streams opened was renewed; again only once a set has started (API 2.0.0-by). */
+        @Volatile var renewed = false
+
+        /** The hand-over under way (API 2.0.0-by), at most one; each set's is tried once. */
+        @Volatile var move: CaptionMove? = null
+        private val movesTried = HashSet<Int>()
+
+        /** Set [set]'s hand-over starts: null while it is not the set in use, another is under way, or it was tried. */
+        fun beginMove(set: Int): CaptionMove? = synchronized(restartLock) {
+            if (set != streamSet || move != null || !movesTried.add(set)) return null
+            CaptionMove(set).also { move = it }
+        }
+
+        /** [moving] is let go before its switch: its new streams close, their report under their own grant. */
+        fun letGoMove(moving: CaptionMove) {
+            synchronized(restartLock) { if (move === moving) move = null }
+            val streams = moving.move.letGo()
+            if (streams.isEmpty()) return
+            streams.forEach { it.stop() }
+            reportUsage(streams)
+        }
 
         /** The first busy end of streams set [set] starts it again; the other channel's, or an older set's, doesn't. */
         fun restarting(set: Int): Boolean = synchronized(restartLock) {
@@ -2698,10 +2958,15 @@ class RecordingService : LifecycleService() {
             if (!stream || streamers.isEmpty()) return
             if (channels == 2) {
                 val (me, client) = Pcm.deinterleave(samples)
-                streamers[1]?.sendPcm(Pcm.toLittleEndianBytes(Pcm.downsample48To16(me)))
-                streamers[2]?.sendPcm(Pcm.toLittleEndianBytes(Pcm.downsample48To16(client)))
+                val meBytes = Pcm.toLittleEndianBytes(Pcm.downsample48To16(me))
+                val clientBytes = Pcm.toLittleEndianBytes(Pcm.downsample48To16(client))
+                synchronized(audioLock) {
+                    streamers[1]?.sendPcm(meBytes)
+                    streamers[2]?.sendPcm(clientBytes)
+                }
             } else {
-                streamers[1]?.sendPcm(Pcm.toLittleEndianBytes(Pcm.downsample48To16(samples)))
+                val bytes = Pcm.toLittleEndianBytes(Pcm.downsample48To16(samples))
+                synchronized(audioLock) { streamers[1]?.sendPcm(bytes) }
             }
         }
 
@@ -2724,6 +2989,7 @@ class RecordingService : LifecycleService() {
             active = false
             helperStop?.invoke()
             readerThread?.join(3_000)
+            move?.let { letGoMove(it) }
             streamers.values.forEach { it.stop() }
             if (streamers.isNotEmpty()) Thread.sleep(1_500) // last caption turns arrive
             reportUsage()
@@ -2766,12 +3032,16 @@ class RecordingService : LifecycleService() {
         /**
          * One usage report per captions run (A5.4): each token's streams among [run] as their own token's engine's and
          * under its grant (API 2.0.0-bx; a run a busy provider ended is its own engine's). A run whose streams never
-         * opened reports 0 ms on its channels, so the server closes its token's grant at nothing (API 2.0.0-bf); a v1
-         * server has no usage endpoint, so nothing is queued.
+         * opened reports 0 ms on its channels, so the server closes its token's grant at nothing (API 2.0.0-bf); so does
+         * one whose token ran out before they opened ([unused]). A v1 server has no usage endpoint, so nothing is queued.
          */
-        fun reportUsage(run: Collection<SttStreamer> = streamers.values) {
+        fun reportUsage(run: Collection<SttStreamer> = streamers.values, unused: Boolean = false) {
             if (run.isEmpty()) return
-            run.toList().mapNotNull { usageRuns.remove(it) }.distinct().forEach { it.end() }
+            // [unused]: streams whose token ran out before they opened (API 2.0.0-by) settle their grant at 0 ms.
+            val runs = run.toList().mapNotNull { usageRuns.remove(it) }.distinct()
+            runs.forEach { usage ->
+                if (unused) usage.end(usage.now().copy(streamedMs = 0)) else usage.end()
+            }
         }
 
         /**
@@ -2807,6 +3077,7 @@ class RecordingService : LifecycleService() {
             active = false
             helperStop?.invoke()
             readerThread?.join(3_000)
+            move?.let { letGoMove(it) }
             streamers.values.forEach { it.stop() }
             reportUsage()
             runCatching { encoder.finish() }

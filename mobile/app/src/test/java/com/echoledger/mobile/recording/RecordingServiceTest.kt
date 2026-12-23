@@ -1592,12 +1592,15 @@ class RecordingServiceTest : AppTest() {
      * A recording's captions through the service's own start, their streams on a provider of [streams] (in order):
      * tokens ask for Soniox when the plan says so (its grant then), else AssemblyAI's; [plan] the busy and drop waits.
      * [body] gets the service, the provider and every notice the bubble showed as the main looper's clock moves on.
-     * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there).
+     * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there); [redeemBy]
+     * is the n-th token's time to open (API 2.0.0-by), and [refused] says which tokens are refused as too many live sessions.
      */
     private fun captionsOn(
         streams: List<mockwebserver3.MockResponse>,
         plan: () -> com.echoledger.mobile.net.SttCapacity.Plan,
         beforeToken: () -> Unit = {},
+        redeemBy: (Int) -> String = { com.echoledger.mobile.testsupport.ServerFixtures.openUntil() },
+        refused: (Int) -> Boolean = { false },
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
         // Each token names its own grant (API 2.0.0-bx): the n-th token's ends in n.
@@ -1622,17 +1625,29 @@ class RecordingServiceTest : AppTest() {
         server.on("POST", "/api/stt/token") { request ->
             val asked = request.body?.utf8().orEmpty()
             beforeToken()
-            val grant = "01kxsamplegrant000000000%02d".format(granted.incrementAndGet())
+            val n = granted.incrementAndGet()
+            val grant = "01kxsamplegrant000000000%02d".format(n)
+            if (refused(n)) {
+                return@on com.echoledger.mobile.testsupport.FakeServer.json(
+                    429,
+                    """{"message":"Too many live sessions are open on your account.","code":"live_sessions_open","retry_after_ms":60000}"""
+                )
+            }
             com.echoledger.mobile.testsupport.FakeServer.json(
                 200,
                 if (asked.contains("\"fallback\":\"soniox\"")) {
-                    com.echoledger.mobile.testsupport.ServerFixtures.sonioxGrants(wsUrl = ws + "soniox", grantId = grant)
+                    com.echoledger.mobile.testsupport.ServerFixtures.sonioxGrants(
+                        wsUrl = ws + "soniox",
+                        grantId = grant,
+                        redeemBy = redeemBy(n)
+                    )
                 } else {
                     com.echoledger.mobile.testsupport.ServerFixtures.assemblyAiGrants(
                         listOf("me"),
                         emptyList(),
                         wsUrl = ws + "assemblyai",
-                        grantId = grant
+                        grantId = grant,
+                        redeemBy = redeemBy(n)
                     )
                 }
             )
@@ -1869,4 +1884,161 @@ class RecordingServiceTest : AppTest() {
             stopRecording(service)
         }
     }
+
+    private fun upgrade(stream: okhttp3.WebSocketListener) = mockwebserver3.MockResponse.Builder().webSocketUpgrade(stream).build()
+
+    private fun lines() = RecordingService.captionFeed.value.lines.map { it.text }
+
+    /** Waits long after any end, so captions that waited out a reconnect would never come back within a test. */
+    private fun longWaits() = com.echoledger.mobile.net.SttCapacity.Plan(
+        firstWaitsMs = listOf(60_000L),
+        liveWaitsMs = listOf(60_000L)
+    )
+
+    private val paused = "Captions paused · reconnecting"
+
+    /**
+     * API 2.0.0-by: shortly before its grant ends, a caption stream moves to the next token's (asked for as a start asks:
+     * the same session and language, no Soniox) with nothing said. Until the new stream has begun the audio goes to the old
+     * one only, and after it to the new one only; the old one is told to finish only then, its last words come before the
+     * new one's even when they come later, the new one's words are timed on from the old one's, and each stream is
+     * reported under its own token's grant. No reconnect, no wait.
+     */
+    @Test
+    fun `captions move to the next token before the grant ends, one timeline, nothing said, each stream under its own grant`() {
+        val first = com.echoledger.mobile.testsupport.HandOverStream(lastWords = "first words", lastWordsAfterMs = 700)
+        val second = com.echoledger.mobile.testsupport.HandOverStream(firstWords = "second words", beginAfterMs = 300)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val before = com.echoledger.mobile.net.SttHandOver.timing
+        // The first stream's grant ends soon after it opened; the next one's far later.
+        com.echoledger.mobile.net.SttHandOver.timing = { if (asked.getAndIncrement() == 0) 600L else null }
+        try {
+            captionsOn(listOf(upgrade(first), upgrade(second)), ::longWaits) { service, _, look ->
+                pumpUntil("the new stream's words") {
+                    look()
+                    "second words" in lines()
+                }
+                assertEquals("the old stream's last words first", listOf("first words", "second words"), lines())
+                val tokens = tokenAsks()
+                assertEquals(2, tokens.size)
+                assertTrue("captions, the same session and language", tokens.all { it.contains("\"use_case\":\"live_captions\"") })
+                assertEquals(tokens[0].substringAfter("\"session_id\":").take(30), tokens[1].substringAfter("\"session_id\":").take(30))
+                assertTrue("no Soniox", tokens.none { it.contains("\"fallback\"") })
+                assertTrue("the old stream had audio", first.frames.get() > 0)
+                assertTrue("the old stream was told to finish only once the new one began", first.terminatedAt > second.beganAt)
+                assertEquals("no audio to the old stream after that", 0, first.framesAfterTerminate)
+                assertTrue("no audio to the new stream before it began", second.firstFrameAt > second.beganAt)
+                assertTrue("the new stream has the audio", second.frames.get() > 0)
+                val notices = look()
+                assertFalse("nothing said: ${notices.toSet()}", notices.any { it == paused || it == "Connecting…" || it == unavailable })
+
+                stopRecording(service)
+                pumpUntil("both streams' reports") { captionGrants().size >= 2 }
+                assertEquals(
+                    listOf("01kxsamplegrant00000000001", "01kxsamplegrant00000000002"),
+                    captionGrants().map {
+                        it.orEmpty()
+                    }.sorted()
+                )
+                // One timeline: the new stream's words are timed on from the old one's, in the recording's live transcript.
+                pumpUntil("the recording's live transcript") { app.graph.recordings.all().any { it.liveSegments.size >= 2 } }
+                val saved = app.graph.recordings.all().flatMap { it.liveSegments }
+                assertEquals(listOf("first words", "second words"), saved.sortedBy { it.startMs }.map { it.text })
+                assertTrue("$saved", saved.single { it.text == "second words" }.startMs >= 600)
+            }
+        } finally {
+            com.echoledger.mobile.net.SttHandOver.timing = before
+        }
+    }
+
+    /**
+     * A refused next token (too many live sessions open) says nothing: the old stream runs to its end as before, and that
+     * end is today's reconnect.
+     */
+    @Test
+    fun `a refused next token leaves captions on the old stream with nothing said, to its end as before`() {
+        val first = com.echoledger.mobile.testsupport.HandOverStream(firstWords = "still here", firstWordsAfterFrames = 30)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val before = com.echoledger.mobile.net.SttHandOver.timing
+        com.echoledger.mobile.net.SttHandOver.timing = { if (asked.getAndIncrement() == 0) 300L else null }
+        try {
+            captionsOn(listOf(upgrade(first)), ::longWaits, refused = { it == 2 }) { service, provider, look ->
+                pumpUntil("the next token asked for") {
+                    look()
+                    tokenAsks().size >= 2
+                }
+                pumpUntil("the old stream's words") {
+                    look()
+                    "still here" in lines()
+                }
+                assertEquals("no new stream", 1, provider.requestCount)
+                assertEquals(0, first.terminatedAt)
+                val notices = look()
+                assertFalse("nothing said: ${notices.toSet()}", notices.any { it == paused || it == "Connecting…" || it == unavailable })
+                stopRecording(service)
+            }
+        } finally {
+            com.echoledger.mobile.net.SttHandOver.timing = before
+        }
+    }
+
+    /**
+     * API 2.0.0-by: a token that ran out before its stream opened (a slow network) is replaced at once, before anything is
+     * said, and its grant settled at 0 ms; once: a second one that ran out is a failure as before.
+     */
+    @Test
+    fun `a captions token that ran out before its stream opened is replaced at once with nothing said, once`() {
+        val live = com.echoledger.mobile.testsupport.HandOverStream(firstWords = "hello")
+        val refused = mockwebserver3.MockResponse.Builder().code(401).build()
+        captionsOn(
+            listOf(refused, upgrade(live)),
+            ::longWaits,
+            redeemBy = { n ->
+                if (n ==
+                    1
+                ) {
+                    com.echoledger.mobile.testsupport.ServerFixtures.RAN_OUT
+                } else {
+                    com.echoledger.mobile.testsupport.ServerFixtures.openUntil()
+                }
+            }
+        ) { service, _, look ->
+            pumpUntil("the new token's words") {
+                look()
+                "hello" in lines()
+            }
+            assertEquals(2, tokenAsks().size)
+            val notices = look()
+            assertFalse("nothing said: ${notices.toSet()}", notices.any { it == paused || it == "Connecting…" || it == unavailable })
+            stopRecording(service)
+            pumpUntil("both reports") { captionGrants().size >= 2 }
+            assertEquals("the run-out token's grant is settled at 0 ms", listOf(0L), captionReportsOf("01kxsamplegrant00000000001"))
+        }
+    }
+
+    @Test
+    fun `a second token that ran out before its stream opened is a failure as before`() {
+        val live = com.echoledger.mobile.testsupport.HandOverStream(firstWords = "hello")
+        val refused = { mockwebserver3.MockResponse.Builder().code(401).build() }
+        captionsOn(
+            listOf(refused(), refused(), upgrade(live)),
+            ::shortWaits,
+            redeemBy = { com.echoledger.mobile.testsupport.ServerFixtures.RAN_OUT }
+        ) { service, _, look ->
+            pumpUntil("captions back after a wait") {
+                look()
+                "hello" in lines()
+            }
+            assertEquals(3, tokenAsks().size)
+            assertTrue("the second one is said as any failure: ${look().toSet()}", "Connecting…" in look())
+            stopRecording(service)
+        }
+    }
+
+    /** One grant's caption reports (queued or sent) as their streamed milliseconds. */
+    private fun captionReportsOf(grant: String): List<Long> =
+        com.echoledger.mobile.net.UsageQueue.of(app).all().filter { it.grantId == grant }.map { it.streamedMs } +
+            server.requestsTo("POST", "/api/usage").map { it.body?.utf8().orEmpty() }
+                .filter { it.contains("\"grant_id\":\"$grant\"") }
+                .map { it.substringAfter("\"streamed_ms\":").takeWhile(Char::isDigit).toLong() }
 }

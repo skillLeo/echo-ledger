@@ -25,7 +25,9 @@ import okio.ByteString.Companion.toByteString
  *
  * A Soniox or ElevenLabs stream ends at its grant's `max_session_seconds` (API 2.0.0-bf: what is left of the person's
  * minutes and the server's limit, plus 5 minutes), as AssemblyAI ends its own there: its last words come, and it ends as
- * dropped, so its user asks for a new token (which the server grants only while minutes are left).
+ * dropped, so its user asks for a new token (which the server grants only while minutes are left). Since API 2.0.0-by a
+ * grant lasts at most 15 minutes: [SttHandOver.LEAD_MS] before its end [onNearEnd] says so, and its user moves to the next
+ * token's stream ([handOver], [carry]) before it ends.
  */
 class SttStreamer(
     private val grant: Grant,
@@ -34,8 +36,10 @@ class SttStreamer(
     private val terms: AssistTerms.Listener? = null,
     private val onEnd: (SttCapacity.End) -> Unit = {},
     private val openTimeoutMs: Long = OPEN_TIMEOUT_MS,
-    private val keepAliveAfterMs: Long = KEEPALIVE_AFTER_MS
-) {
+    private val keepAliveAfterMs: Long = KEEPALIVE_AFTER_MS,
+    /** Its grant ends soon ([SttHandOver.startAfterMs] from its socket's open): its user moves to the next token now. */
+    private val onNearEnd: (() -> Unit)? = null
+) : SttHandOver.Measured {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
 
@@ -82,6 +86,17 @@ class SttStreamer(
     /** The end at [limitMs] from the socket's open ([limitReached]). */
     @Volatile private var limitCheck: java.util.concurrent.ScheduledFuture<*>? = null
 
+    /** The hand-over's start, [SttHandOver.startAfterMs] from the socket's open ([nearEnd]). */
+    @Volatile private var nearEndCheck: java.util.concurrent.ScheduledFuture<*>? = null
+
+    /** The audio sent to the provider (its words are timed from the first of it), and when its last frames went. */
+    private var sentBytes = 0L
+    private var sentFrames = 0L
+    private val sentAt = LongArray(RECENT_FRAMES)
+
+    /** What [stop] runs once the socket has closed (its last words came), or at once when it never opened. */
+    private val afterClose = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
+
     /**
      * What keeps the session open while no audio goes (a call still ringing with captions open, a paused recording):
      * AssemblyAI's KeepAlive and Soniox's keepalive, as the desktop's and Live Translate's; none for ElevenLabs.
@@ -109,7 +124,33 @@ class SttStreamer(
 
     fun opened(): Boolean = openedAtMs != null
 
+    override fun openedAt(): Long? = openedAtMs
+
+    override fun closedAt(): Long? = closedAtMs
+
+    /** The provider started it (its Begin, or Soniox's first good reply). */
+    fun hasStarted(): Boolean = providerStarted()
+
+    /**
+     * It has not started and its grant's time to open has run out (`redeem_by`, else [tokenExpiresAt]): a stream that
+     * failed to open for that is opened again at once on a new token (API 2.0.0-by), before anything is said.
+     */
+    fun ranOut(tokenExpiresAt: String? = null): Boolean = !providerStarted() && SttHandOver.ranOut(grant.redeemBy ?: tokenExpiresAt)
+
+    /** How much audio went to the provider (16 kHz mono): its words are timed from the start of it. */
+    @Synchronized
+    fun sentAudioMs(): Long = sentBytes / BYTES_PER_MS
+
+    @Synchronized
+    override fun framesWithin(ms: Long): Int {
+        val now = nowMs()
+        val kept = minOf(sentFrames, RECENT_FRAMES.toLong()).toInt()
+        return (0 until kept).count { now - sentAt[it] < ms }
+    }
+
     fun start() {
+        // Stopped before it started (a hand-over let go while it was made): nothing opens.
+        if (closed) return
         val url = grant.wsUrl ?: error("grant has no ws_url")
         socket = http.newWebSocket(Request.Builder().url(url).header("User-Agent", "EchoLedger-Android").build(), listener)
         openCheck = openChecks.schedule(::openTimedOut, openTimeoutMs, TimeUnit.MILLISECONDS)
@@ -131,6 +172,12 @@ class SttStreamer(
             openedAtMs = System.currentTimeMillis()
             // The provider bills open time: the limit counts from here.
             limitMs?.let { limitCheck = openChecks.schedule(::limitReached, it, TimeUnit.MILLISECONDS) }
+            // API 2.0.0-by: its user moves to the next token shortly before the grant ends.
+            if (onNearEnd != null) {
+                SttHandOver.timing(grant.maxSessionSeconds)?.let { at ->
+                    nearEndCheck = openChecks.schedule(::nearEnd, at, TimeUnit.MILLISECONDS)
+                }
+            }
             lastSentAtMs = nowMs()
             if (keepAliveText != null) {
                 val every = (keepAliveAfterMs / 2).coerceAtLeast(10)
@@ -180,6 +227,7 @@ class SttStreamer(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             terms?.close()
             if (openedAtMs != null && closedAtMs == null) closedAtMs = System.currentTimeMillis()
+            if (closed) closedNow()
             if (closed || endTold.get()) return
             // A provider that turns the connection away as busy (429, 503) is busy, as its close would be.
             val how = when (response?.code) {
@@ -204,6 +252,7 @@ class SttStreamer(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             terms?.close()
             if (openedAtMs != null && closedAtMs == null) closedAtMs = System.currentTimeMillis()
+            if (closed) closedNow()
         }
     }
 
@@ -243,6 +292,12 @@ class SttStreamer(
         stop()
     }
 
+    /** [SttHandOver.LEAD_MS] before its grant ends: its user asks for the next token (never after its end, [stop] or [handOver]). */
+    private fun nearEnd() {
+        if (closed || handedOver || endTold.get()) return
+        onNearEnd?.invoke()
+    }
+
     /**
      * Nothing went to a started session for [keepAliveAfterMs]: its keepalive goes, so the provider never ends it for
      * quiet (AssemblyAI's inactivity timeout, Soniox's 20 s). Never before it started, after its end, [stop] or [handOver].
@@ -261,6 +316,7 @@ class SttStreamer(
     private fun ended(how: SttCapacity.End) {
         openCheck?.cancel(false)
         limitCheck?.cancel(false)
+        nearEndCheck?.cancel(false)
         keepAliveCheck?.cancel(false)
         if (closed || handedOver || !endTold.compareAndSet(false, true)) return
         onEnd(how)
@@ -293,18 +349,23 @@ class SttStreamer(
             if (!ok) break
             offset += frameBytes
             lastSentAtMs = nowMs()
+            sentBytes += frameBytes
+            sentAt[(sentFrames % RECENT_FRAMES).toInt()] = lastSentAtMs
+            sentFrames++
         }
         pending.reset()
         if (offset < data.size) pending.write(data, offset, data.size - offset)
     }
 
     /**
-     * A stream that ended busy hands its audio not yet sent to the next one (CA-A9): it takes no more after this and says
-     * nothing more of how it ended; [stop] still closes it.
+     * Its audio not yet sent goes to the next stream: one that ended busy (CA-A9), or one whose grant ends soon (API
+     * 2.0.0-by). It takes no more after this and says nothing more of how it ended; its words still come, and [stop]
+     * finishes it.
      */
     @Synchronized
     fun handOver(): ByteArray {
         handedOver = true
+        nearEndCheck?.cancel(false)
         keepAliveCheck?.cancel(false)
         terms?.close()
         val waiting = pending.toByteArray()
@@ -324,21 +385,31 @@ class SttStreamer(
         socket?.let { if (started) flush(it) }
     }
 
-    /** Asks the provider to finish (final turn is still delivered), then closes; one not open yet is let go at once. */
-    fun stop() {
-        if (closed) return
+    /**
+     * Asks the provider to finish (final turn is still delivered), then closes; one not open yet is let go at once.
+     * [then] runs once the socket has closed (its last words came), at the latest when it is closed here.
+     */
+    fun stop(then: (() -> Unit)? = null) {
+        then?.let { afterClose.set(it) }
+        if (closed) {
+            if (openedAtMs == null || closedAtMs != null) closedNow()
+            return
+        }
         closed = true
         openCheck?.cancel(false)
         limitCheck?.cancel(false)
+        nearEndCheck?.cancel(false)
         keepAliveCheck?.cancel(false)
         // No names after Terminate.
         terms?.close()
-        if (openedAtMs == null) {
+        if (openedAtMs == null || closedAtMs != null) {
             // Nothing to finish: the connection still being made goes now, never left to its timeout.
             socket?.cancel()
+            closedNow()
             return
         }
-        socket?.let { ws ->
+        val ws = socket ?: return closedNow()
+        run {
             when {
                 // An empty frame: Soniox sends what it still has, then its last reply (`finished`).
                 soniox != null -> ws.send(com.echoledger.mobile.translate.SonioxProtocol.END_OF_AUDIO)
@@ -350,8 +421,14 @@ class SttStreamer(
             Thread {
                 Thread.sleep(2_500)
                 ws.close(1000, null)
+                closedNow()
             }.start()
         }
+    }
+
+    /** The socket closed after [stop] (or never opened): what [stop] was given to run then runs, once. */
+    private fun closedNow() {
+        afterClose.getAndSet(null)?.let { runCatching(it) }
     }
 
     companion object {
@@ -365,6 +442,12 @@ class SttStreamer(
 
         /** A keepalive goes after this long with nothing sent (the desktop's KEEPALIVE_AFTER; Soniox ends at 20 s). */
         const val KEEPALIVE_AFTER_MS = 10_000L
+
+        /** 16 kHz mono 16-bit audio: this many bytes a millisecond. */
+        const val BYTES_PER_MS = 32L
+
+        /** The frames whose send times are kept, for [framesWithin] (a second of the shortest frames, twice over). */
+        private const val RECENT_FRAMES = 64
 
         /**
          * One daemon thread for every stream's [openTimedOut], [limitReached] and [keepAlive] checks; a cancelled check
