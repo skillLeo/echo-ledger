@@ -44,7 +44,15 @@ never their recordings. A workspace always has one owner, so an owner who wants 
 1. **Email.** Admin panel → Settings → Email: the SMTP server, port, encryption, user, password and sender. **Send a test email**
    tries the values on the page before you save them. Then add the SPF, DKIM and DMARC records in
    [EMAIL_DNS.md](EMAIL_DNS.md) at your domain's DNS host. Invitations, confirmations, password resets and sign-in
-   alerts all need this.
+   alerts all need this. Every sign-in code goes through this server, so:
+   - only the super admin and staff whose role has *Provider keys* can change the server, port, encryption, user,
+     password or From address; other staff with *Server settings* see them locked, and their saves, imported settings
+     files and test emails keep the saved ones;
+   - a change needs **Confirm it's you** (under the email settings) in the 10 minutes before you save;
+   - every super admin gets an email about the change, sent through the server and From address it was before, and
+     the same in their bell;
+   - **Encryption: None** is only for a server on this machine or a private network (localhost, a private IP address
+     such as 10.0.0.5, a name without dots, or a name under .local, .internal or .lan).
 2. **Google sign-in (optional).** One OAuth client of type *Web application*: the steps are in
    [Google sign-in: the OAuth client](#google-sign-in-the-oauth-client) below.
 3. **Who can sign up.** Admin panel → Sign-up → Who can sign up:
