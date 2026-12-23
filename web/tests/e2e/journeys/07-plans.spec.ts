@@ -29,6 +29,9 @@ test('Free → Pro: request, pay, send the receipt; staff approve; the plan is P
     });
 
     await page.locator('.fi-main a[href$="/receipt"]').first().click();
+    // A file given before the page's scripts listen is never uploaded: wait for the page to load first.
+    await expect(page).toHaveURL(/\/receipt$/);
+    await settle(page);
     await page.locator('input[type=file]').first().setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: RECEIPT });
     await expect(page.locator('.fi-main a[href*="/account-media/payment-proofs/"]').first()).toBeVisible();
     await checkScreen(page, testInfo, 'plans-4-receipt');

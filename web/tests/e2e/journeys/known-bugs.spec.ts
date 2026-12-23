@@ -209,6 +209,21 @@ test.describe('Home on Free', () => {
     });
 });
 
+test.describe('Change plan on Free', () => {
+    test.use({ who: 'free' });
+
+    // Screen help is off at launch: this runs in the pass that turns it on (E2E_SCREEN_HELP=1, README).
+    test('BW-50: with screen help on, Change plan counts its looks like the pricing page', async ({ page }) => {
+        test.skip(process.env.E2E_SCREEN_HELP !== '1', 'only with screen help on');
+        test.fail(true, 'BW-50 open');
+        await page.goto('/app/settings/plan/upgrade');
+        await settle(page);
+        // Free 5 looks a month, Pro 60 (config/assist.php, the pricing page).
+        await expect(page.locator('[data-plan-assistant="chosen"] [data-row="assistant-screen_help"]')).toContainText('60', { timeout: 5_000 });
+        await expect(page.locator('[data-plan-assistant="yours"] [data-row="assistant-screen_help"]')).toContainText('5', { timeout: 5_000 });
+    });
+});
+
 test.describe('admin', () => {
     test.use({ who: 'admin' });
 
@@ -230,7 +245,6 @@ test.describe('admin', () => {
 
     test('BW-25: the admin list tables that scroll sideways can be reached from the keyboard (Staff)', async ({ page }, testInfo) => {
         test.skip(testInfo.project.name.startsWith('desktop'), 'the tables scroll sideways only on a phone');
-        test.fail(true, 'BW-25 open');
         await page.goto('/admin/staff');
         await settle(page);
         const axe = await new AxeBuilder({ page }).withRules(['scrollable-region-focusable']).analyze();

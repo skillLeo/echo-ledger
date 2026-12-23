@@ -23,6 +23,7 @@ use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\RecordingIngestor;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAddons;
 use App\Services\Workspaces\Workspaces;
 use Database\Seeders\ConsoleTourSeeder;
 use Database\Seeders\DemoSeeder;
@@ -30,6 +31,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 
 $root = dirname(__DIR__, 3);
 require $root.'/vendor/autoload.php';
@@ -160,6 +162,18 @@ foreach ($projects as $project) {
     if (filled($guard->getAppAuthenticationSecret())) {
         $guard->saveAppAuthenticationSecret(null);
         $guard->saveAppAuthenticationRecoveryCodes(null);
+    }
+    // The plans journey asks for Pro and Business: one that stopped part way leaves its request open, and each request
+    // counts against the day's five (StorageAddons::REQUESTS_A_DAY). Start with no requests and the count at nought.
+    foreach (['buyer', 'pro'] as $who) {
+        $id = $accounts['projects'][$project][$who]['id'];
+        if ($who === 'buyer') {
+            $requests = DB::table('upgrade_requests')->where('user_id', $id)->pluck('id');
+            DB::table('promo_code_uses')->whereIn('upgrade_request_id', $requests)->delete();
+            DB::table('upgrade_request_proofs')->whereIn('upgrade_request_id', $requests)->delete();
+            DB::table('upgrade_requests')->whereIn('id', $requests)->delete();
+        }
+        RateLimiter::clear(StorageAddons::requestLimiterKey($id));
     }
 }
 
