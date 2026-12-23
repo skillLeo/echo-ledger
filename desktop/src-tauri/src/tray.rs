@@ -72,6 +72,12 @@ pub fn with_readiness(state: TrayState, calls_not_ready: bool) -> TrayState {
     }
 }
 
+/// The icon's tooltip with the recording's time (pure; Windows, whose notification area icons can't show text beside
+/// them): "EchoLedger — Recording · 12:04" while "Show timer" is on; [`tooltip`]'s plain words when it is off.
+pub fn timed_tooltip(paused: bool, time: &str) -> String {
+    format!("EchoLedger — {}", status_line(true, paused, None, false, Some(time)))
+}
+
 pub fn tooltip(state: TrayState) -> &'static str {
     match state {
         TrayState::Idle => "EchoLedger",
@@ -433,6 +439,12 @@ pub fn words_changed(app: &AppHandle) {
 }
 
 impl TrayCache {
+    /// The state the icon shows now (drawn on the main thread): what the time and the tooltip follow, so a tick queued just
+    /// before a recording ended never draws its time back.
+    fn drawn_state(&self) -> Option<TrayState> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).state
+    }
+
     /// What the tray must change to show `state` and `shape` from status read `generation`, kept as what it shows. A read
     /// older than the one shown changes nothing: several threads queue drawings on the main thread, and one read earlier
     /// can arrive after a newer one. The lock is let go when this returns: the tray calls that follow wait for the main
@@ -906,10 +918,9 @@ fn draw(app: &AppHandle, generation: u64, state: TrayState, shape: MenuShape) {
             // The recording ended: no time beside the icon.
             let _ = tray.set_title(None::<&str>);
         }
-        // Shown while recording whatever the setting; as the setting says otherwise.
-        if cfg!(target_os = "macos") {
-            let _ = tray.set_visible(icon_shown(menu_bar_icon_setting(app), recording));
-        }
+        // Shown while recording whatever the setting; as the setting says otherwise (the menu bar, or Windows'
+        // notification area).
+        let _ = tray.set_visible(icon_shown(menu_bar_icon_setting(app), recording));
     }
     if let Some(shape) = shape {
         // FIX-12 S4: the main window's thumbnail buttons follow the menu's moment (Windows).
@@ -942,9 +953,10 @@ fn keep_status(app: &AppHandle, status: Option<MenuItem<tauri::Wry>>) {
 #[derive(Default)]
 pub struct TrayStatus(Mutex<Option<MenuItem<tauri::Wry>>>);
 
-/// Once a second while recording (the recording's ticker): the status line says the time ("Recording · 12:04"), and on a
-/// Mac the time shows beside the menu bar icon unless "Show timer in the menu bar" is off. Posted to the main thread;
-/// the status line is taken out of its lock before it changes.
+/// Once a second while recording (the recording's ticker): the status line says the time ("Recording · 12:04"), and
+/// unless "Show timer" is off the icon shows it too: beside it in a Mac's menu bar, in its tooltip on Windows. Posted to
+/// the main thread; the status line is taken out of its lock before it changes, and the icon's time is drawn only while
+/// the icon still shows a recording.
 pub fn tick(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     if !state.capture.is_recording() {
@@ -960,8 +972,14 @@ pub fn tick(app: &AppHandle) {
         if let Some(status) = status {
             let _ = status.set_text(crate::native_menu::menu_words(&status_line(true, paused, None, false, Some(&time))));
         }
+        let drawn = handle.try_state::<TrayCache>().and_then(|c| c.drawn_state());
+        if !matches!(drawn, Some(TrayState::Recording | TrayState::Paused)) {
+            return;
+        }
         if cfg!(target_os = "macos") {
             let _ = tray.set_title(timer.then_some(time.as_str()));
+        } else if timer {
+            let _ = tray.set_tooltip(Some(timed_tooltip(paused, &time)));
         }
     });
 }
@@ -972,8 +990,9 @@ pub fn icon_shown(setting: bool, recording: bool) -> bool {
     setting || recording
 }
 
-/// "Show EchoLedger in the menu bar" and "Show timer in the menu bar" changed: the icon shown or not, the time taken off
-/// at once when it is off. The Dock's number follows too (`dock::follow`).
+/// "Show EchoLedger in the menu bar" and "Show timer in the menu bar" changed (on Windows: in the notification area, on
+/// its icon): the icon shown or not, the time taken off at once when it is off. The Dock's number follows too
+/// (`dock::follow`).
 pub fn follow_settings(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     let settings = state.settings();
@@ -981,11 +1000,12 @@ pub fn follow_settings(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(tray) = handle.tray_by_id(TRAY_ID) {
-            if cfg!(target_os = "macos") {
-                let _ = tray.set_visible(shown);
-            }
+            let _ = tray.set_visible(shown);
             if !settings.menu_bar_timer {
                 let _ = tray.set_title(None::<&str>);
+                if let Some(state) = handle.try_state::<TrayCache>().and_then(|c| c.drawn_state()) {
+                    let _ = tray.set_tooltip(Some(tooltip(state)));
+                }
             }
         }
     });
@@ -1089,7 +1109,7 @@ pub(crate) mod tests {
         assert_eq!(line(true), "Record Now");
         let dock = crate::dock::dock_lines(false, false, true, false, crate::assist::stop::Assistant::Off, false);
         assert!(matches!(&dock[0], crate::dock::DockLine::Item { id: "action:file.newRecording", label } if label == "Record Now"));
-        let jump = crate::taskbar::JUMP_TASKS.iter().find(|(_, _, action)| *action == "file.newRecording").unwrap();
+        let jump = crate::taskbar::jump_tasks(crate::taskbar::JumpMoment::IDLE).into_iter().find(|(arg, _)| *arg == "new-recording").unwrap();
         assert_eq!(jump.1, record);
     }
 
@@ -1187,6 +1207,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn windows_shows_the_recording_s_time_in_the_icon_s_tooltip() {
+        assert_eq!(timed_tooltip(false, "12:04"), "EchoLedger — Recording · 12:04");
+        assert_eq!(timed_tooltip(true, "1:02:04"), "EchoLedger — Paused · 1:02:04");
+        let code = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap();
+        let tick = &code[code.find("pub fn tick(app: &AppHandle)").unwrap()..];
+        let tick = &tick[..tick.find("\n}\n").unwrap()];
+        // Only while "Show timer" is on, and only while the icon still shows the recording: a tick queued just before it
+        // ended never draws its time back over the plain tooltip.
+        assert!(tick.contains("} else if timer {\n            let _ = tray.set_tooltip(Some(timed_tooltip(paused, &time)));"));
+        let gate = tick.find("if !matches!(drawn, Some(TrayState::Recording | TrayState::Paused))").expect("the drawn state is checked");
+        assert!(gate < tick.find("set_title(").unwrap() && gate < tick.find("set_tooltip(").unwrap());
+        // The plain words come back as the recording ends (its state drawn) and as soon as the timer is turned off.
+        let follow = &code[code.find("pub fn follow_settings(").unwrap()..];
+        let follow = &follow[..follow.find("\n}\n").unwrap()];
+        assert!(follow.contains("if !settings.menu_bar_timer {") && follow.contains("let _ = tray.set_tooltip(Some(tooltip(state)));"));
+        assert!(code.contains("let _ = tray.set_tooltip(Some(tooltip(state)));"));
+    }
+
+    #[test]
     fn hide_from_screen_shares_is_the_one_set_every_menu_has() {
         let shown = labels(&MenuShape { main_share: Some(MainShare::Shown), ..MenuShape::default() });
         assert!(shown.contains(&"Hide from screen shares ▸ For 15 minutes | For 1 hour | Until I quit | Until I turn it off".to_string()), "{shown:?}");
@@ -1226,6 +1265,9 @@ pub(crate) mod tests {
         let code = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap();
         assert!(code.contains("let _ = tray.set_visible(icon_shown(menu_bar_icon_setting(app), recording));"), "followed as the recording starts and ends");
         assert!(code.contains("let shown = icon_shown(settings.menu_bar_icon, state.capture.is_recording());"), "and as the setting changes");
+        // On Windows too (PARITY 39: "Show EchoLedger in the notification area"): no platform check around either.
+        assert!(code.contains("        let _ = tray.set_visible(icon_shown(menu_bar_icon_setting(app), recording));\n    }"));
+        assert!(code.contains("            let _ = tray.set_visible(shown);\n            if !settings.menu_bar_timer {"));
     }
 
     #[test]
@@ -1782,9 +1824,9 @@ pub(crate) mod tests {
         for (name, assistant, recording) in [("none", A::Off, false), ("card-shown", A::Listening, true)] {
             menus.insert(format!("dock-mac-{name}"), dock(crate::dock::dock_lines(recording, false, true, false, assistant, true)).into());
         }
-        let jump: Vec<serde_json::Value> = crate::taskbar::JUMP_TASKS
-            .iter()
-            .map(|(_, title, _)| serde_json::json!({"kind": "item", "label": crate::taskbar::jump_title(title, true), "enabled": true}))
+        let jump: Vec<serde_json::Value> = crate::taskbar::jump_tasks(crate::taskbar::JumpMoment::IDLE)
+            .into_iter()
+            .map(|(_, title)| serde_json::json!({"kind": "item", "label": crate::taskbar::jump_title(title, true), "enabled": true}))
             .collect();
         menus.insert("jumplist-windows".into(), jump.into());
         // V23-11: Show in Screen Shares › with the card private, the captions shown, the main window closed.

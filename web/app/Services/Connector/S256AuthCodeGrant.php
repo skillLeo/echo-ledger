@@ -18,7 +18,8 @@ use Psr\Http\Message\ServerRequestInterface;
  * The authorization code grant with PKCE S256 only (since v1.5, docs/API.md "Claude and ChatGPT connector"). The library
  * also takes `plain`, and takes it silently when the method is left out, so every other request is refused here, before
  * the person sees anything, for every client. A used code coming back means it leaked (OAuth 2.1 section 4.1.3): it is
- * refused as the library does, and what it gave stops too.
+ * refused as the library does, and what it gave stops too. A `resource` other than this server's is refused at both steps
+ * (McpResource).
  */
 final class S256AuthCodeGrant extends AuthCodeGrant
 {
@@ -40,12 +41,19 @@ final class S256AuthCodeGrant extends AuthCodeGrant
         if (($query['code_challenge_method'] ?? null) !== 'S256') {
             throw OAuthServerException::invalidRequest('code_challenge_method', 'Only the S256 code challenge method is supported.');
         }
+        if (! McpResource::accepts($query['resource'] ?? null)) {
+            throw McpResource::refusal();
+        }
 
         return parent::validateAuthorizationRequest($request);
     }
 
     public function respondToAccessTokenRequest(ServerRequestInterface $request, ResponseTypeInterface $responseType, DateInterval $accessTokenTTL): ResponseTypeInterface
     {
+        // Before the code is looked at, so a refused request leaves it unused.
+        if (! McpResource::accepts(((array) $request->getParsedBody())['resource'] ?? null)) {
+            throw McpResource::refusal();
+        }
         try {
             return parent::respondToAccessTokenRequest($request, $responseType, $accessTokenTTL);
         } catch (OAuthServerException $e) {

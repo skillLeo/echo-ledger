@@ -14,10 +14,12 @@ use App\Models\AssistPrep;
 use App\Models\AssistPrepItem;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\AssistPrepBuild;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\PrepLimits;
+use App\Services\Assist\PrepVoice;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
@@ -41,7 +43,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * each a column of bubbles (typed or pasted text, files and photos, the saved CV; voice notes come from the apps), the
  * name the person introduces themself with, the tier the plan allows, Get ready, and "Here's what I understood" to read
  * and fix (an answer in the person's own words, "Something wrong? Tell me", the quick questions; while ca_prep_v2 is on,
- * the opening's Edit and Shorter and "Save this CV for next time?", as the desktop). The same prep, bubbles
+ * the opening's Edit and Shorter, "Save this CV for next time?", and voice notes and spoken answers recorded in the
+ * browser, as the desktop). The same prep, bubbles
  * and preparation the apps read; the limits are PrepLimits', and the server's codes are worded here. Only the person's
  * own prep in this workspace opens; anyone else's id is the same 404 as an unknown one; the small read-only console
  * reads it and changes nothing. While a file is read or Get ready works, the page looks again every 2 seconds.
@@ -94,6 +97,9 @@ class AssistPrepPage extends Page
 
     public const OPENING_SHORTER = 'Make the opening shorter.';
 
+    /** The most a recorded voice note or spoken answer may weigh, as `POST …/items/voice` takes (max:51200). */
+    public const VOICE_UPLOAD_KB = 51200;
+
     #[Locked]
     public string $prepId = '';
 
@@ -116,6 +122,25 @@ class AssistPrepPage extends Page
     public bool $editingOpening = false;
 
     public string $openingDraft = '';
+
+    /**
+     * A voice note recorded in the browser, by its box (ca_prep_v2): heard by the server as the apps' are (AssistPrepWork::
+     * addVoice: its type from its bytes, its length decoded here, the prep's and the month's voice notes, the minutes).
+     *
+     * @var array<string, TemporaryUploadedFile|null>
+     */
+    public array $voiceNotes = [];
+
+    /**
+     * A quick question's spoken answer, by the question's place: only its words come back, into its field, to read
+     * first (AssistPrepWork::voiceWords); nothing is added to the prep.
+     *
+     * @var array<int|string, TemporaryUploadedFile|null>
+     */
+    public array $spoken = [];
+
+    /** The server said it can't hear spoken words now (503 voice_not_set_up): the quick questions' microphone goes. */
+    public bool $speakingOff = false;
 
     /** The CV file just attached to About you, offered to be kept for next time (the page's own, never the browser's). */
     #[Locked]
@@ -266,6 +291,141 @@ class AssistPrepPage extends Page
         }
     }
 
+    /** A voice note recorded here, sent to its box: heard and added as a bubble, its audio gone when this returns. */
+    public function updatedVoiceNotes(mixed $value, string $key): void
+    {
+        $audio = $this->voiceNotes[$key] ?? null;
+        $this->voiceNotes[$key] = null;
+        if (! $audio instanceof TemporaryUploadedFile) {
+            return;
+        }
+        try {
+            if (! self::canChange() || ! $this->isBox($key)) {
+                return;
+            }
+            if (! $this->voiceOn()) {
+                if ($this->prepV2()) {
+                    $this->voiceGone(answer: false);
+                }
+
+                return;
+            }
+            if ($this->voiceFits($audio) && $this->withinMinute('upload')) {
+                $this->run(fn () => app(AssistPrepWork::class)->addVoice($this->prep(), $key, $audio, null));
+            }
+        } finally {
+            $audio->delete();
+        }
+    }
+
+    /**
+     * A quick question's spoken answer: its words after anything typed in its field, for the person to read and send;
+     * refusals said as an answer's, never a voice note's (the desktop's words).
+     */
+    public function updatedSpoken(mixed $value, string|int $key): void
+    {
+        $audio = $this->spoken[$key] ?? null;
+        $this->spoken[$key] = null;
+        if (! $audio instanceof TemporaryUploadedFile) {
+            return;
+        }
+        try {
+            $index = (int) $key;
+            $question = $this->prep()->prep_result['missing_info'][$index]['question'] ?? null;
+            if (! self::canChange() || ! is_string($question)) {
+                return;
+            }
+            if (! $this->voiceOn() || $this->speakingOff) {
+                if ($this->prepV2()) {
+                    $this->voiceGone(answer: true);
+                }
+
+                return;
+            }
+            if (! $this->voiceFits($audio) || ! $this->withinMinute('upload')) {
+                return;
+            }
+            try {
+                $words = trim(app(AssistPrepWork::class)->voiceWords($this->prep(), $audio, null));
+            } catch (ApiError $e) {
+                $this->spokenRefused($e);
+
+                return;
+            }
+            if ($words === '') {
+                Notification::make()->title(__('I couldn\'t hear your answer. Try again.'))->danger()->send();
+
+                return;
+            }
+            $typed = rtrim((string) ($this->quick[$index] ?? ''));
+            $this->quick[$index] = $typed === '' ? $words : $typed.' '.$words;
+        } finally {
+            $audio->delete();
+        }
+    }
+
+    /** What a refused spoken answer says: speaking off now (a note, and the microphones go), unheard, too long, or the code's words. */
+    private function spokenRefused(ApiError $e): void
+    {
+        $code = $e->apiCode();
+        if ($code === 'voice_not_set_up') {
+            $this->voiceGone(answer: true);
+
+            return;
+        }
+        $title = match ($code) {
+            'voice_unreadable', 'voice_type_not_supported' => __('I couldn\'t hear your answer. Try again.'),
+            'voice_too_long' => (int) ($e->extra()['value'] ?? 0) > 0
+                ? __('Answers can be up to :time.', ['time' => self::clock((int) $e->extra()['value'])]) : __('This answer is too long.'),
+            default => self::problem($code, $e->extra()),
+        };
+        Notification::make()->title($title)->danger()->send();
+    }
+
+    /**
+     * The server can't hear spoken words any more (it could when the page drew its microphones): a recording that
+     * arrives now is said to be lost, never dropped without a word. A spoken answer says it as the desktop does and its
+     * microphones go; a voice note says what the server says for it.
+     */
+    private function voiceGone(bool $answer): void
+    {
+        if ($answer) {
+            $this->speakingOff = true;
+            Notification::make()->title(__('Speaking isn\'t available right now. Type your answer.'))->warning()->send();
+
+            return;
+        }
+        Notification::make()->title(self::problem('voice_not_set_up'))->warning()->send();
+    }
+
+    /**
+     * Whether a recorded upload is within what the apps may send (`assist_prep.voice_upload_kb`, the API's own 50 MB); a
+     * notice when not. Its type, length and minutes are the server's to find out, from the audio itself.
+     */
+    private function voiceFits(TemporaryUploadedFile $audio): bool
+    {
+        if ((int) $audio->getSize() <= self::VOICE_UPLOAD_KB * 1024) {
+            return true;
+        }
+        Notification::make()->title(self::problem('voice_too_long', ['value' => $this->limits()['voice_seconds']]))->danger()->send();
+
+        return false;
+    }
+
+    /** Whether voice notes and spoken answers are recorded here: ca_prep_v2, and the server can hear them now. */
+    private function voiceOn(): bool
+    {
+        return $this->prepV2() && app(PrepVoice::class)->available();
+    }
+
+    /** m:ss, as the apps write a voice note's length. */
+    public static function clock(int $seconds): string
+    {
+        $seconds = max(0, $seconds);
+
+        return sprintf('%d:%02d', intdiv($seconds, 60), $seconds % 60);
+    }
+
     /**
      * An upload Livewire's own rule refused (larger than the console takes): worded as the prep words a file too large,
      * with the prep's own limit, instead of the rule's message. (Livewire's own signature, untyped.)
@@ -277,7 +437,10 @@ class AssistPrepPage extends Page
     public function _uploadErrored($name, $errorsInJson, $isMultiple): void
     {
         $this->dispatch('upload:errored', name: $name)->self();
-        Notification::make()->title(self::problem('file_too_large', ['value' => $this->limits()['file_mb']]))->danger()->send();
+        // A recording too large for the console is a voice note too long, never a file.
+        $voice = str_starts_with((string) $name, 'voiceNotes.') || str_starts_with((string) $name, 'spoken.');
+        Notification::make()->title($voice ? self::problem('voice_too_long', ['value' => $this->limits()['voice_seconds']])
+            : self::problem('file_too_large', ['value' => $this->limits()['file_mb']]))->danger()->send();
     }
 
     /** Whether one more request of [$kind] fits this minute's per-person limit (`assist_prep.per_minute`); a notice when not. */
@@ -505,6 +668,10 @@ class AssistPrepPage extends Page
                 : collect(),
             'canChange' => self::canChange(),
             'prepV2' => $this->prepV2(),
+            // Voice notes and spoken answers (ca_prep_v2, and the server can hear them now): the prep's used of its limit.
+            'voice' => $this->voiceOn() ? ['used' => $prep->voice_notes_added, 'limit' => $limits['voice_notes'], 'seconds' => $limits['voice_seconds'],
+                'full' => $prep->voice_notes_added >= $limits['voice_notes'] && ! app(AssistPlans::class)->hasNoLimit(self::personId()),
+                'spoken' => ! $this->speakingOff] : null,
             'offeredCv' => $this->offeredCv($prep),
         ];
     }
@@ -524,6 +691,8 @@ class AssistPrepPage extends Page
                 'files_per_box' => __('One box takes :n files.', ['n' => $value]),
                 'pages' => __('This PDF is longer than your plan reads: :n pages.', ['n' => $value]),
                 'saved_cvs' => __('Your plan keeps :n saved CVs.', ['n' => $value]),
+                'voice_notes' => trans_choice('This prep takes :count voice note.|This prep takes :count voice notes.', $value, ['count' => $value]),
+                'voice_notes_month' => trans_choice('You\'ve used this month\'s :count voice note.|You\'ve used this month\'s :count voice notes.', $value, ['count' => $value]),
                 default => __('You have reached a limit of your plan.'),
             },
             'file_too_large' => $value > 0 ? __('This file is too large. The most is :size.', ['size' => $value.' MB']) : __('This file is too large.'),
@@ -532,6 +701,9 @@ class AssistPrepPage extends Page
             'pdf_pages_unknown' => __('This PDF could not be read. It may be locked.'),
             'pdf_not_set_up' => __('PDFs can’t be read here yet. Try a Word or text file.'),
             'photo_too_large' => __('This picture is too large.'),
+            'voice_too_long' => $value > 0 ? __('Voice notes can be up to :time.', ['time' => self::clock($value)]) : __('This voice note is too long.'),
+            'voice_unreadable', 'voice_type_not_supported' => __('I couldn\'t hear this voice note. Try again.'),
+            'budget_exceeded' => __('This month\'s minutes are used.'),
             'budget_exhausted' => ($extra['reason'] ?? null) === AiPause::REASON ? __(AiPause::GET_READY) : __('This month’s preparing is used up. It starts again next month.'),
             'prep_busy' => __('Wait a moment: your other prep or files are still being read.'),
             'prep_building' => __('Get ready is still working on this prep.'),
@@ -539,7 +711,7 @@ class AssistPrepPage extends Page
             'corrections_used' => __('Press Get ready again.'),
             'feature_not_in_plan' => __('This choice is not in your plan.'),
             'storage_full' => __('Your storage is full. Delete something to make room.'),
-            'prep_not_set_up' => __('Get ready isn’t set up on the server yet.'),
+            'prep_not_set_up', 'voice_not_set_up' => __('Get ready isn’t set up on the server yet.'),
             default => __('Get ready could not finish. Try again.'),
         };
     }

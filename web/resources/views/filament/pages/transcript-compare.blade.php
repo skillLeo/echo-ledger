@@ -8,14 +8,14 @@
 <div class="el-compare">
     <style>
         .el-compare { font-size: .875rem; }
-        .el-compare .el-muted { color: #475569; } .dark .el-compare .el-muted { color: #CBD5E1; }
+        .el-compare .el-muted { color: var(--text-muted); }
         .el-compare .el-grid { display: grid; grid-template-columns: 4rem minmax(0, 1fr) minmax(0, 1fr); gap: .5rem 1rem; }
         .el-compare .el-h { font-weight: 600; }
         .el-compare .el-t { font-variant-numeric: tabular-nums; }
         .el-compare .el-txt { line-height: 1.6; overflow-wrap: anywhere; unicode-bidi: plaintext; }
         .el-compare mark { background: rgba(250,204,21,.45); color: inherit; border-radius: 3px; padding: 0 .1rem; }
         .dark .el-compare mark { background: rgba(250,204,21,.35); }
-        .el-compare .el-err { color: #E11D48; }
+        .el-compare .el-err { color: var(--danger); }
         @media (max-width: 720px) { .el-compare .el-grid { grid-template-columns: minmax(0, 1fr); } .el-compare .el-blank { display: none; } }
     </style>
     @if ($alternate === null)

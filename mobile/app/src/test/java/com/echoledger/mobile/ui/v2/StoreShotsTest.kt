@@ -7,12 +7,12 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.PlanState
-import com.echoledger.mobile.data.LimitDto
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.data.LimitDto
 import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptSummary
@@ -53,8 +53,23 @@ class StoreShotsTest : ScreenTest() {
     private val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots").parentFile!!.parentFile, "store/assets/play")
     private val record = System.getProperty("roborazzi.test.record") == "true"
 
-    private val classic = ClassicScreens(home = { Text("") }, library = { Text("") }, live = { Text("") }, ask = { Text("") }, settings = { Text("") }, upgrade = {})
-    private val v2 = UiFlags(mapOf("ui_v2.shell" to true, "ui_v2.library" to true, "ui_v2.live" to true, "ui_v2.ask" to true, "ui_v2.settings" to true))
+    private val classic = ClassicScreens(
+        home = { Text("") },
+        library = { Text("") },
+        live = { Text("") },
+        ask = { Text("") },
+        settings = { Text("") },
+        upgrade = {}
+    )
+    private val v2 = UiFlags(
+        mapOf(
+            "ui_v2.shell" to true,
+            "ui_v2.library" to true,
+            "ui_v2.live" to true,
+            "ui_v2.ask" to true,
+            "ui_v2.settings" to true
+        )
+    )
 
     private fun sample(name: String) = File("../../docs/api-samples/$name.json").readText()
     private fun words(id: Int) = V2Testing.resources(EchoLanguage.English).getString(id)
@@ -80,7 +95,11 @@ class StoreShotsTest : ScreenTest() {
         server.on("GET", "/api/account", FakeServer.json(200, sample("account").replace("\"language\": \"en\"", "\"language\": null")))
         server.on("GET", "/api/account/security", FakeServer.json(200, sample("account_security")))
         server.on("GET", "/api/clients", FakeServer.json(200, sample("clients")))
-        server.on("GET", "/api/storage", FakeServer.json(200, """{"recordings_bytes": 1500000000, "recordings_count": 12, "retention_days": 30}"""))
+        server.on(
+            "GET",
+            "/api/storage",
+            FakeServer.json(200, """{"recordings_bytes": 1500000000, "recordings_count": 12, "retention_days": 30}""")
+        )
         server.on("GET", "/api/activity", FakeServer.json(200, """{"data": [], "unread_count": 0}"""))
         server.on("GET", "/api/library/views", FakeServer.json(200, """{"folders":{"imported":2,"shared":1}}"""))
         val today = OffsetDateTime.now().withHour(9).withMinute(30).withSecond(0).withNano(0)
@@ -92,27 +111,52 @@ class StoreShotsTest : ScreenTest() {
                 200,
                 ServerFixtures.libraryPage(
                     listOf(
-                        ServerFixtures.libraryItem("01JA", title = "Invoice questions", startedAt = at(0, 11), preview = "The second half is due on the 30th.")
+                        ServerFixtures.libraryItem(
+                            "01JA",
+                            title = "Invoice questions",
+                            startedAt = at(0, 11),
+                            preview = "The second half is due on the 30th."
+                        )
                             .lasting(742_000),
                         ServerFixtures.libraryItem(
-                            "01JB", title = "Weekly sync", sourceApp = "zoom", startedAt = at(0, 9),
-                            preview = "Let us go over the roadmap for the next quarter.", client = "Northwind"
+                            "01JB",
+                            title = "Weekly sync",
+                            sourceApp = "zoom",
+                            startedAt = at(0, 9),
+                            preview = "Let us go over the roadmap for the next quarter.",
+                            client = "Northwind"
                         ).lasting(1_934_000),
                         ServerFixtures.libraryItem(
-                            "01JC", title = "Shop ideas", sourceApp = "voice_note", startedAt = at(1, 18),
-                            preview = "Bigger windows, and samples by the door.", client = null
+                            "01JC",
+                            title = "Shop ideas",
+                            sourceApp = "voice_note",
+                            startedAt = at(1, 18),
+                            preview = "Bigger windows, and samples by the door.",
+                            client = null
                         ).lasting(96_000),
                         ServerFixtures.libraryItem(
-                            "01JD", title = "Design check-in", sourceApp = "google_meet", startedAt = at(1, 15),
-                            preview = "The new logo goes on the packaging first.", client = "Aria Studio"
+                            "01JD",
+                            title = "Design check-in",
+                            sourceApp = "google_meet",
+                            startedAt = at(1, 15),
+                            preview = "The new logo goes on the packaging first.",
+                            client = "Aria Studio"
                         ).lasting(1_508_000),
                         ServerFixtures.libraryItem(
-                            "01JE", title = "Contract review", sourceApp = "whatsapp", startedAt = at(2, 14),
-                            preview = "Clause seven needs a change before we sign.", client = "Acme Holdings"
+                            "01JE",
+                            title = "Contract review",
+                            sourceApp = "whatsapp",
+                            startedAt = at(2, 14),
+                            preview = "Clause seven needs a change before we sign.",
+                            client = "Acme Holdings"
                         ).lasting(1_127_000),
                         ServerFixtures.libraryItem(
-                            "01JF", title = "Shipment dates", sourceApp = "whatsapp", startedAt = at(3, 12),
-                            preview = "The cargo leaves on Monday morning.", client = "Zed Logistics"
+                            "01JF",
+                            title = "Shipment dates",
+                            sourceApp = "whatsapp",
+                            startedAt = at(3, 12),
+                            preview = "The cargo leaves on Monday morning.",
+                            client = "Zed Logistics"
                         ).lasting(305_000)
                     )
                 )
@@ -164,7 +208,13 @@ class StoreShotsTest : ScreenTest() {
         "Of course. Anything else before Friday's delivery?",
         "Only the packing list. Could you send it with the invoice?"
     ).mapIndexed { i, text ->
-        SegmentDto(channel = 1 + i % 2, speaker = if (i % 2 == 0) "Me" else "Client", startMs = 14_000L * i, endMs = 14_000L * i + 12_000, text = text)
+        SegmentDto(
+            channel = 1 + i % 2,
+            speaker = if (i % 2 == 0) "Me" else "Client",
+            startMs = 14_000L * i,
+            endMs = 14_000L * i + 12_000,
+            text = text
+        )
     }
 
     @Test
@@ -188,7 +238,9 @@ class StoreShotsTest : ScreenTest() {
         shoot("phone-3-projects")
 
         // The account sheet › Settings (every avatar opens the account sheet).
-        compose.onAllNodes(hasContentDescription(words(R.string.v2_account), substring = true) and hasClickAction()).onFirst().performClick()
+        compose.onAllNodes(
+            hasContentDescription(words(R.string.v2_account), substring = true) and hasClickAction()
+        ).onFirst().performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasText(words(R.string.v2_settings))).onFirst().performClick()
         waitFor("the profile card") { seen("Sample Owner") && seen(words(R.string.v2_set_group_recording)) }

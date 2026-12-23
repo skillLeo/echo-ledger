@@ -137,7 +137,7 @@ describe("the recording page's words for a transcript's state (D-052)", () => {
 
 describe("why a transcription failed, in the app's own words (D-130)", () => {
   it("has a plain sentence for every documented error_code and one for anything else, never a vendor", () => {
-    const codes = ["no_audio", "budget_exceeded", "provider_unreachable", "provider_rejected", "provider_not_configured", "provider_timeout", "interrupted", "recording_missing", "needs_transcription_key"];
+    const codes = ["no_audio", "budget_exceeded", "provider_unreachable", "provider_rejected", "provider_not_configured", "provider_timeout", "interrupted", "recording_missing", "needs_transcription_key", "turned_off"];
     const lines = codes.map(failureLine);
     expect(new Set(lines).size).toBe(codes.length);
     for (const line of [...lines, failureLine(null), failureLine("something_new")]) {
@@ -159,7 +159,9 @@ describe("why a transcription failed, in the app's own words (D-130)", () => {
     for (const code of ["no_audio", "needs_transcription_key", "own_key_rejected", "budget_exceeded", "provider_not_configured", "recording_missing"]) {
       expect(canTryAgain(code), code).toBe(false);
     }
-    for (const code of ["provider_unreachable", "provider_rejected", "provider_timeout", "interrupted", "something_new", null]) {
+    // Turned off for now (2.0.0-bv): the same recording transcribes once the console turns it back on.
+    expect(failureLine("turned_off")).toBe("Transcription is turned off for now. Your audio is safe: try again later.");
+    for (const code of ["provider_unreachable", "provider_rejected", "provider_timeout", "interrupted", "turned_off", "something_new", null]) {
       expect(canTryAgain(code), String(code)).toBe(true);
     }
   });

@@ -11,9 +11,9 @@ import { ACTIONS, CONDITIONS, accelerator, actionLabel, available, canRun, findA
 import { t } from "../../i18n";
 
 /** One place in the layout: an action, a line, or a sub-menu (its own title, or an action's; its choices from the page). */
-type Layout = string | { title?: string; action?: string; item?: string; items?: readonly Layout[]; choices?: true; after?: readonly Layout[];
+export type Layout = string | { title?: string; action?: string; item?: string; items?: readonly Layout[]; choices?: true; after?: readonly Layout[];
   only?: "privacyV2" | "notPrivacyV2" | "assistantNames" | "notAssistantNames" };
-const LINE = "-";
+export const LINE = "-";
 
 /** The menus, in the plan's order (3b, FIX-05). */
 export const MENU_BAR: readonly { title: string; role?: "window" | "help"; items: readonly Layout[] }[] = [
@@ -96,7 +96,8 @@ export const MENU_BAR: readonly { title: string; role?: "window" | "help"; items
  */
 const TITLE_KEYS: Readonly<Record<string, string>> = { Edit: "actions_context.menu_edit", View: "actions_context.menu_view", Find: "actions_context.menu_find" };
 /** A menu's or a titled sub-menu's name in the window's language (EchoLedger, the app's own menu, as it is). */
-const menuTitle = (title: string) => nativeWords(t(TITLE_KEYS[title] ?? title));
+export const menuTitleWords = (title: string) => t(TITLE_KEYS[title] ?? title);
+const menuTitle = (title: string) => nativeWords(menuTitleWords(title));
 
 /** What the core draws (app_menu.rs): our items, macOS's own, lines and sub-menus. */
 export type { NativeBarEntry as NativeEntry, NativeMenuBar } from "../../lib/ipc";

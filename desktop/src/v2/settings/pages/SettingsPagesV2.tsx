@@ -142,8 +142,9 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "devices": return <DevicesPageV2 run={run} />;
       case "about": return <AboutPageV2 status={status} run={run} onImported={setSettings} onDevices={() => open("devices")} onTechnical={() => open("about.technical")} />;
       case "about.technical": return <TechnicalPageV2 status={status} />;
-      // On a Mac only, as today (the registry asks for macOS).
+      // Each on its own system (the registry asks for it): the same page, the core runs that system's checks.
       case "help.mac_check": return platform === "macos" ? <MacCheckPageV2 status={status} /> : null;
+      case "help.windows_check": return platform === "windows" ? <MacCheckPageV2 status={status} /> : null;
       case "calls.sites": return <CallSitesPageV2 rules={settings.siteRules} onSave={(siteRules) => patch({ siteRules })} />;
       case "calls.rules": return <CallRulesPageV2 />;
       default: return null;

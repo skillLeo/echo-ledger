@@ -183,6 +183,8 @@ final class StorageAddons
         $this->audit->record('storage_addon_requested', $user->id, $request, 'Asked for '.self::label($pack->bytes)." ({$request->reference_code})",
             ['addon_id' => $pack->id, 'bytes' => $pack->bytes, 'period' => $period]);
         $this->tell($request, StorageAddonMail::REQUESTED);
+        // Staff hear of it at once, bell and email, as of a plan request.
+        app(UpgradeRequests::class)->alertStaff($request, UpgradeRequests::ALERT_REQUESTED);
 
         return $request;
     }
@@ -488,7 +490,7 @@ final class StorageAddons
         }
         $size = self::size($addon->bytes);
         $language = StorageAlerts::language($user);
-        $end = $addon->ends_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        $end = $addon->ends_at->copy()->setTimezone(app(SettingsRepository::class)->timezoneFor($user));
         $renew = self::renewUrl($addon);
         try {
             Mail::to($user->email)->queue(new StorageAddonMail(state: $state, language: $language, size: $size, amount: '', reference: '',
@@ -511,7 +513,7 @@ final class StorageAddons
         $bytes = $request->addonBytes();
         $size = self::size($bytes);
         $language = StorageAlerts::language($user);
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->timezoneFor($user);
         $until = $request->approved_until?->copy()->setTimezone($zone);
         $from = $from?->copy()->setTimezone($zone);
         $amount = $request->amount_due_pkr !== null ? Plan::rupees($request->amount_due_pkr) : trim(str_replace([' a month', ' a year'], '', (string) $request->amount_due));

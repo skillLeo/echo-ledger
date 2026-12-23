@@ -274,6 +274,11 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   Keep or Discard, an answer to an upgrade request; **9+** above nine); help; and the menu under your initials:
   **Account**, **Plan & usage**, the **Admin panel** (for our staff only, in the browser), the theme and
   **Sign out**.
+- **Every command in one menu.** On a Mac it is the menu bar at the top of the screen. On Windows, press **☰** at the
+  top left of the window, or press and let go of **Alt** (or press **F10**): **File**, **Edit**, **View**, **Go**,
+  **Recording**, **Call**, **Window** and **Help**, with the same commands and their keys. A command you can't use at
+  the moment is greyed. **Settings**, **Account & plan** and **Quit** are at the end of **File**; **Check for updates**
+  and **About** at the end of **Help**. **Esc** closes it.
 - **The Library** has a column on the left when the window is wide enough: **All**, **Waiting**, **Pinned**, **Failed
   uploads**, the smart folders with their counts, then your projects. Drag recordings onto the Inbox or a project to move
   them. Above the list: search, **Filters**, project and label, **View** (Group by, Sort by, Density), **List** or
@@ -593,17 +598,20 @@ account). It is the same prep the computer and phone apps use.
   or a photo. Any language is fine. Each item shows as a message; the pencil edits a typed one, the bin deletes it.
   A saved CV shows as **Use my saved CV** under About you. With no CV saved yet, the first CV you attach there asks
   **Save this CV for next time?**: **Save** keeps it for your next preps (it is not read again), **Not now** leaves it
-  in this prep only. Voice notes are added from the apps.
+  in this prep only. The microphone adds a voice note, in any language: your browser asks once to let the page use
+  it, **Stop** sends the note (it stops by itself at the plan's longest) and **Cancel** drops it. The server turns it
+  into words; the audio isn't kept. Each prep and each month take a number of voice notes (the page says how many).
 - Your plan sets how many files a prep takes; the page shows **2 of 10 files**, and says so when the limit is reached.
 - Check **Your name** (how you introduce yourself) and, on a plan with a choice, pick the **Quality**: **Light**
   (fastest, good for most calls), **Standard** (smarter on "why" and "how" questions) or **Best** (strongest for hard
   technical rounds). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
-- **Here's what I understood** shows the summary, up to three quick questions (answer them, then press **Get ready
-  again**), and for an interview your 60-second intro, the likely questions with what you can say, what the job asks
-  that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Your opening** (shown
-  on the card when the call starts), what is done and not done, the likely questions and what to ask. **Edit** puts an
-  answer in your own words (marked **Your words**, kept when you get ready again). **Something wrong? Tell me** fixes
-  the preparation, five times per Get ready; the opening's **Edit** and **Shorter** each use one of those five too.
+- **Here's what I understood** shows the summary, up to three quick questions (type or speak an answer, read it, then
+  press **Get ready again**), and for an interview your 60-second intro, the likely questions with what you can say,
+  what the job asks that you haven't shown yet, your stories and questions to ask them. A client or boss call gets
+  **Your opening** (shown on the card when the call starts), what is done and not done, the likely questions and what
+  to ask. **Edit** puts an answer in your own words (marked **Your words**, kept when you get ready again).
+  **Something wrong? Tell me** fixes the preparation, five times per Get ready; the opening's **Edit** and **Shorter**
+  each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:

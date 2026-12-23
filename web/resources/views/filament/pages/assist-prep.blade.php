@@ -1,8 +1,9 @@
 {{--
     One prep's Get ready page (V23-30, App\Filament\Pages\LiveAssist\AssistPrepPage): the two boxes of its kind of call
     as columns of messages, the name and the tier, Get ready, then "Here's what I understood" to read and fix. While
-    ca_prep_v2 is on, as the desktop: the opening's Edit and Shorter, and "Save this CV for next time?" after the first
-    CV file. While a file is read or Get ready works it looks again every 2 s.
+    ca_prep_v2 is on, as the desktop: the opening's Edit and Shorter, "Save this CV for next time?" after the first CV
+    file, and the microphone (a voice note for a box, a quick question's spoken answer: assist-prep-voice-script). While
+    a file is read or Get ready works it looks again every 2 s.
 --}}
 @php
     use App\Filament\Pages\LiveAssist\AssistPrepPage;
@@ -42,9 +43,19 @@
         return implode(' · ', $parts);
     };
     $r = $result ?? [];
+    // The microphone's words for elPrepVoice (assist-prep-voice-script), in the console's language.
+    $voiceWords = fn (bool $answer): array => [
+        'timer' => $answer ? __('Recording your answer, :time', ['time' => ':time']) : __('Recording a voice note, :time', ['time' => ':time']),
+        'cannot' => __('This browser can’t record. Type or attach instead.'),
+        'blocked' => __('Allow the microphone for this site in your browser, then try again.'),
+        'noMic' => __('Check your microphone and the audio device, then try again.'),
+    ];
     $list = fn (string $key): array => array_values(array_filter((array) ($r[$key] ?? []), fn ($v) => is_string($v) && trim($v) !== ''));
 @endphp
 <x-filament-panels::page class="el-prep-page">
+    @if ($voice)
+        @include('filament.pages.assist-prep-voice-script')
+    @endif
     <div class="el-prep" @if ($state === 'building' || $reading) wire:poll.2s @endif>
         <p class="el-muted el-prep-lead">{{ __('Tell the assistant what you know, in any language. Type, paste or attach, then press Get ready.') }}</p>
 
@@ -119,7 +130,10 @@
                             maxlength="{{ $limits['item_chars'] }}" placeholder="{{ $box['hint'] }}"
                             x-data x-on:input="$el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 320) + 'px'"
                             x-on:keydown.meta.enter.prevent="$el.form.requestSubmit()" x-on:keydown.ctrl.enter.prevent="$el.form.requestSubmit()"></textarea>
-                        <div class="el-prep-composer-row">
+                        @if ($voice)
+                            <div class="el-prep-voice" x-data="elPrepVoice(@js(['target' => 'voiceNotes.'.$section, 'max' => $voice['seconds'], 'words' => $voiceWords(false)]))">
+                        @endif
+                        <div class="el-prep-composer-row" @if ($voice) x-show="! recording" @endif>
                             @if ($full)
                                 <span class="el-caption">{{ __('No more files: :n of :n', ['n' => $limits['files']]) }}</span>
                             @else
@@ -130,8 +144,21 @@
                                 </label>
                                 <span class="el-caption" wire:loading wire:target="uploads.{{ $section }}" role="status">{{ __('Uploading…') }}</span>
                             @endif
+                            @if ($voice)
+                                {{-- A voice note: recorded only on this click, heard by the server as the apps' are. --}}
+                                {{-- A prep whose voice notes are used up keeps its mic off: Alpine's binding replaces the server's disabled. --}}
+                                <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="@js($voice['full']) || state !== 'idle' || $store.elVoice.on"
+                                    @disabled($voice['full']) aria-label="{{ __('Voice note') }}"
+                                    title="{{ $voice['full'] ? AssistPrepPage::problem('limit_reached', ['limit' => 'voice_notes', 'value' => $voice['limit']]) : __('Voice note') }}">
+                                    @svg('heroicon-o-microphone', ['aria-hidden' => 'true'])
+                                </button>
+                            @endif
                             <button type="submit" class="el-pill el-pill-sm el-prep-add" wire:loading.attr="disabled" wire:target="send">{{ __('Add') }}</button>
                         </div>
+                        @if ($voice)
+                                @include('filament.pages.assist-prep-recording', ['answer' => false])
+                            </div>
+                        @endif
                     </form>
                     @if ($section === 'cv' && $offeredCv)
                         {{-- After the first CV file attached here, while no CV is saved (the desktop's offer). --}}
@@ -189,7 +216,7 @@
                         @elseif (! $hasWords)
                             {{ __('Add something first: type, paste or attach.') }}
                         @else
-                            {{ __(':used of :limit files · PDF, Word, text or a photo, up to :size each', ['used' => $files, 'limit' => $limits['files'], 'size' => $limits['file_mb'].' MB']) }}
+                            {{ __(':used of :limit files · PDF, Word, text or a photo, up to :size each', ['used' => $files, 'limit' => $limits['files'], 'size' => $limits['file_mb'].' MB']) }}@if ($voice) · {{ trans_choice(':used of :count voice note|:used of :count voice notes', $voice['limit'], ['used' => $voice['used'], 'count' => $voice['limit']]) }}@endif
                         @endif
                     </p>
                 </div>
@@ -217,12 +244,27 @@
                     <div class="el-prep-part">
                         <h3 class="el-section-header">{{ __('A few quick questions') }}</h3>
                         @foreach ($quick as $i => $q)
+                            @php($speak = $voice && $voice['spoken'])
                             <form class="el-prep-quick" wire:submit="answerQuick({{ $i }})" wire:key="quick-{{ $i }}">
                                 <label for="quick-{{ $i }}" dir="auto">{{ $q['question'] }}</label>
-                                <div class="el-prep-composer-row">
+                                @if ($speak)
+                                    <div class="el-prep-voice" x-data="elPrepVoice(@js(['target' => 'spoken.'.$i, 'max' => $voice['seconds'], 'words' => $voiceWords(true)]))">
+                                @endif
+                                <div class="el-prep-composer-row" @if ($speak) x-show="! recording" @endif>
                                     <input id="quick-{{ $i }}" type="text" class="el-field-input" dir="auto" wire:model="quick.{{ $i }}" maxlength="1000">
+                                    @if ($speak)
+                                        {{-- A spoken answer: only its words come back, into the field, to read first. --}}
+                                        <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="state !== 'idle' || $store.elVoice.on"
+                                            aria-label="{{ __('Answer by speaking: :question', ['question' => $q['question']]) }}" title="{{ __('Answer by speaking: :question', ['question' => $q['question']]) }}">
+                                            @svg('heroicon-o-microphone', ['aria-hidden' => 'true'])
+                                        </button>
+                                    @endif
                                     <button type="submit" class="el-pill el-pill-sm">{{ __('Add') }}</button>
                                 </div>
+                                @if ($speak)
+                                        @include('filament.pages.assist-prep-recording', ['answer' => true])
+                                    </div>
+                                @endif
                             </form>
                         @endforeach
                     </div>
@@ -360,7 +402,7 @@
         .el-prep { display: flex; flex-direction: column; gap: var(--space-4); max-width: 760px; }
         /* The title, its crumbs and Details · Delete end where the column ends, in both directions. */
         .el-prep-page .fi-header { max-width: 760px; }
-        .el-prep-lead { margin: 0; font-size: 15px; }
+        .el-prep-lead { margin: 0; font-size: 14px; line-height: 20px; }
         .el-prep-box { display: flex; flex-direction: column; gap: var(--space-3); transition: border-color var(--motion-fast, .15s); }
         .el-prep-box[data-over] { border-color: var(--accent); }
         .el-prep-bubbles { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
@@ -371,7 +413,7 @@
         /* A file's or voice note's kind: a plain icon at the line's start, no coloured tile. */
         .el-prep-kind { display: inline-flex; flex: none; padding-block: 5px; color: var(--text-muted); }
         .el-prep-kind > svg { width: 20px; height: 20px; }
-        .el-prep-text { margin: 0; font-size: 15px; line-height: 22px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+        .el-prep-text { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
         .el-prep-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
         .el-prep-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
         .el-prep-composer { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -384,17 +426,17 @@
         .el-prep-label { display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; font-weight: 600; }
         .el-prep-label > .el-caption { font-weight: 400; }
         .el-prep-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
-        .el-prep-go-btn { min-height: 44px; padding-inline: var(--space-5); font-size: 15px; }
+        .el-prep-go-btn { min-height: 44px; padding-inline: var(--space-5); font-size: 14px; }
         .el-prep-go-btn:disabled { opacity: .55; cursor: not-allowed; }
         .el-prep-go .el-caption { margin: 0; }
         .el-prep-alert { margin: var(--space-3) 0 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background-color: var(--danger-soft); color: var(--danger-strong); font-size: 14px; }
         .el-prep-alert-soft { margin: 0; background-color: var(--warning-fill); color: var(--text); }
         .el-prep-result { display: flex; flex-direction: column; gap: var(--space-3); }
-        .el-prep-summary { margin: 0; font-size: 15px; line-height: 23px; white-space: pre-line; }
+        .el-prep-summary { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-line; }
         .el-prep-part { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
         .el-prep-part > .el-section-header { margin: 0; }
         .el-prep-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
-        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 15px; line-height: 23px; }
+        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 14px; line-height: 20px; }
         .el-prep-quality { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
         .el-prep-quality > legend { padding: 0; margin-bottom: var(--space-1); font-size: 14px; font-weight: 600; }
         .el-prep-quality-option { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 14px; cursor: pointer; }
@@ -414,6 +456,22 @@
         .el-prep-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3);
             padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
         .el-prep-offer-actions { display: flex; align-items: center; gap: var(--space-3); }
+        .el-prep-voice { display: flex; flex-direction: column; gap: var(--space-1); }
+        .el-prep-mic > svg { width: 20px; height: 20px; }
+        .el-prep-recording { display: flex; align-items: center; gap: var(--space-3); min-height: 36px; }
+        .el-prep-rec-state { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; font-size: 14px; }
+        /* At 390 px the time stays on one line; the state's words give way first, with an ellipsis. */
+        .el-prep-rec-state > [role='timer'], .el-prep-level, .el-prep-rec-dot { flex: none; white-space: nowrap; }
+        .el-prep-rec-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .el-prep-rec-dot { width: 10px; height: 10px; border-radius: 50%; background-color: var(--danger); animation: el-prep-rec 1.2s ease-in-out infinite; }
+        @keyframes el-prep-rec { 50% { opacity: .35; } }
+        @media (prefers-reduced-motion: reduce) { .el-prep-rec-dot { animation: none; } }
+        .el-prep-level { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+        .el-prep-level > span { width: 3px; height: 4px; border-radius: 1px; background-color: var(--border); }
+        .el-prep-level > span:nth-child(2) { height: 6px; } .el-prep-level > span:nth-child(3) { height: 9px; }
+        .el-prep-level > span:nth-child(4) { height: 11px; } .el-prep-level > span:nth-child(5) { height: 14px; }
+        .el-prep-level > span[data-on] { background-color: var(--accent); }
+        .el-prep-voice-error { margin: 0; color: var(--danger); }
         .el-prep-story { margin: 0; line-height: 22px; }
         .el-prep-quick { display: flex; flex-direction: column; gap: var(--space-1); }
         .el-prep-quick > label { font-size: 14px; }

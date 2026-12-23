@@ -81,6 +81,19 @@ describe('adding a passkey', function () {
         expect(Passkey::query()->pluck('name')->all())->toBe(['First']);
     });
 
+    it('says why the form is gone at the most passkeys an account can have, and how to add another', function () {
+        $this->signInAsAdmin();
+        // One authenticator per passkey: each makes its own credential.
+        foreach (range(1, Passkeys::MAX_PER_USER - 1) as $n) {
+            addPasskey($this, new SoftAuthenticator, "Key {$n}");
+        }
+        $full = 'You have 10 passkeys, the most an account can have. Remove one to add another.';
+        confirmedSecurityPage($this)->assertSeeHtml('for="el-passkey-name"')->assertDontSee($full);
+
+        addPasskey($this, new SoftAuthenticator, 'Key 10');
+        confirmedSecurityPage($this)->assertDontSeeHtml('for="el-passkey-name"')->assertSee($full);
+    });
+
     it('removes a passkey', function () {
         $this->signInAsAdmin();
         addPasskey($this, new SoftAuthenticator)->call('removePasskey', Passkey::query()->sole()->id)->assertNotified('Passkey removed');
