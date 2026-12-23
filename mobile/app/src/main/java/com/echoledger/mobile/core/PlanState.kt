@@ -64,6 +64,12 @@ data class PlanState(
     /** A Free plan transcribes with the person's own key (or on a computer): true when the platform's engines are not in it. */
     val needsOwnKey: Boolean get() = features["platform_transcription"]?.enabled == false
 
+    /**
+     * A free plan's included transcription minutes a month, as the web's free line says them ("120 transcription minutes
+     * a month, free."); null when the plan has no transcription of its own (then the person's own key is its line).
+     */
+    val freeMinutes: Long? get() = monthlyMinutes?.takeIf { features["platform_transcription"]?.enabled == true && it > 0 }
+
     data class Lock(
         val feature: String,
         val featureName: String,

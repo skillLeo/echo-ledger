@@ -351,7 +351,10 @@ private fun CurrentPlan(
                 stringResource(R.string.v2_pl_member, plan.workspace ?: stringResource(R.string.v2_pl_your_workspace), plan.displayName)
             )
 
-            !paid -> Line(stringResource(R.string.v2_pl_free_key))
+            !paid -> Line(
+                plan.freeMinutes?.let { stringResource(R.string.v2_pl_free_minutes, "%,d".format(java.util.Locale.ENGLISH, it)) }
+                    ?: stringResource(R.string.v2_pl_free_key)
+            )
 
             else -> {
                 if (showPrice) {
@@ -624,7 +627,8 @@ private fun PlanCard(offer: PlanOfferDto, enabled: Boolean, onChoose: (PlanOffer
             Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
             price?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
         }
-        // A plan that costs nothing says what it is instead ("Transcripts use your own free Groq key.").
+        // A plan that costs nothing says what it is instead, in the server's words ("Transcription on EchoLedger: 120
+        // minutes a month.").
         if (price == null) {
             offer.description?.takeIf {
                 it.isNotBlank()

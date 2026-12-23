@@ -191,7 +191,12 @@ private fun CurrentPlanCard(plan: PlanState, canUpgrade: Boolean, member: Boolea
                     color = c.textMuted
                 )
             } else if (!paid) {
-                Text("Transcripts use your own free Groq key.", style = type.body, color = c.textMuted)
+                Text(
+                    plan.freeMinutes?.let { "${"%,d".format(java.util.Locale.ENGLISH, it)} transcription minutes a month, free." }
+                        ?: "Transcripts use your own free Groq key.",
+                    style = type.body,
+                    color = c.textMuted
+                )
             } else {
                 if (manualPayments) {
                     plan.offers.firstOrNull { it.key == plan.key }?.let { o -> PlanFormat.price(o.priceText, o.pricePkr, o.price) }?.let {
