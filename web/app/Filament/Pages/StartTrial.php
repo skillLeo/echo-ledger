@@ -6,7 +6,9 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\Notice as Notification;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Accounts\Turnstile;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Trials;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
@@ -44,10 +46,18 @@ class StartTrial extends Page
 
     public function content(Schema $schema): Schema
     {
-        if (app(Trials::class)->offerFor($this->account()) === null) {
+        $trials = app(Trials::class);
+        if ($trials->offerFor($this->account()) === null) {
+            // A trial that runs already says so with its days left, as the Library's line does.
+            $own = $trials->ownWorkspace($this->account());
+            $end = $own instanceof Workspace ? app(Entitlements::class)->trialEndsAt($own->id) : null;
+            $days = $end === null ? 0 : Trials::daysLeft($end);
+
             return $schema->components([
                 Section::make()->schema([
-                    Text::make(__('This account cannot start a free trial. A trial is for new accounts, once per person.')),
+                    Text::make($days > 0
+                        ? trans_choice(':count day left in your free Pro trial|:count days left in your free Pro trial', $days, ['count' => $days])
+                        : __('This account cannot start a free trial. A trial is for new accounts, once per person.')),
                     Actions::make([Action::make('openDashboard')->label(__('Open the dashboard'))->url(Dashboard::getUrl())]),
                 ]),
             ]);

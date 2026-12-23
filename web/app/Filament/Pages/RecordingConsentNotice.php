@@ -16,7 +16,8 @@ use Filament\Support\Icons\Heroicon;
 
 /**
  * The recording-consent notice, shown once after sign-up (since v1.5): the words the apps show, and "I understand".
- * Until then every console page leads here (AccountGate); the profile keeps the notice afterwards.
+ * Until then every console page leads here (AccountGate), and "I understand" opens the page asked for; the profile
+ * keeps the notice afterwards.
  */
 class RecordingConsentNotice extends Page
 {
@@ -46,7 +47,8 @@ class RecordingConsentNotice extends Page
                             /** @var User $user */
                             $user = auth()->user();
                             $user->forceFill(['consent_seen_at' => now()])->save();
-                            $this->redirect(Dashboard::getUrl());
+                            // Back to the page that led here (AccountGate), such as the free trial an app opened.
+                            $this->redirectIntended(Dashboard::getUrl());
                         }),
                     Action::make('terms')->label(__('Terms of Service'))->color('gray')->url(route('legal.terms'), shouldOpenInNewTab: true),
                     Action::make('privacy')->label(__('Privacy Policy'))->color('gray')->url(route('legal.privacy'), shouldOpenInNewTab: true),
