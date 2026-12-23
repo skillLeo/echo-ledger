@@ -142,7 +142,7 @@
             <x-filament::section :heading="__('Questions and answers')" :description="count($r['qa'] ?? []) === 0 ? __('No questions were asked.') : null">
                 @if (($r['qa'] ?? []) !== [])
                     @php($hasHints = collect($r['qa'])->contains(fn ($row) => filled($row['hint']['text'] ?? null)))
-                    <div style="overflow-x:auto">
+                    <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('Questions and answers') }}">
                         <table style="width:100%;border-collapse:collapse;font-size:.875rem">
                             <thead><tr>
                                 <th scope="col" style="{{ $head }}">{{ __('Question') }}</th>
