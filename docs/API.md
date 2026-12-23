@@ -3038,7 +3038,8 @@ Limits: 3 requests an hour; 5 code attempts an hour, after which the change is c
 #### 8. Passkeys on the phone
 1. `POST /api/account/passkeys/options {…proof}` → `200 {"ceremony": "…", "options": {…WebAuthn PublicKeyCredentialCreationOptions JSON…}}`.
    - The proof is asked here, and only this ceremony (of this person, used once) can add the passkey.
-   - The rp id is the console host, the same passkeys as the website.
+   - The rp id is the website's (the console host, or the older name the server keeps passkeys on), the same passkeys as
+     the website. Use `options.rp.id` as given.
    - The options are valid for 5 minutes.
    - Errors: `409 too_many_passkeys` (10), `409 passkeys_unavailable` when `passkeys_available` is false, and the proof
      errors listed above.
