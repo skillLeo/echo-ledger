@@ -44,6 +44,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentReader;
 use App\Services\Documents\PdfTool;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Health\ErrorAlerts;
 use App\Services\Health\ServerHealth;
@@ -87,6 +88,7 @@ use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -98,6 +100,7 @@ use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
+use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
@@ -196,6 +199,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         self::useAppUrl($this->app);
+
+        // One plan read per request while it is handled (a page asks about many features; forget() after a plan
+        // change reaches it); outside one (a queued job, a command) each use reads afresh.
+        Event::listen(RouteMatched::class, fn () => $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest()));
+        Event::listen(RequestHandled::class, fn () => $this->app->forgetInstance(Entitlements::class));
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
