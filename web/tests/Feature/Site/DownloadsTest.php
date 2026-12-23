@@ -3,9 +3,12 @@
 declare(strict_types=1);
 
 use App\Models\AppRelease;
+use App\Support\Formats;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 /*
@@ -196,4 +199,101 @@ it('says how to get started in three steps (since v1.5, Phase 1C)', function () 
 
     expect($html)->toContain('How to get started')->toContain('Download and install')->toContain('Sign in')->toContain('Run the Ready check')
         ->and(substr_count((string) preg_replace('/.*How to get started(.*?)<\/ol>.*/s', '$1', $html), '<li'))->toBe(3);
+});
+
+/*
+ * QA-H04: the check after a release, `echoledger:check-downloads`. Its requests to this server's own address are
+ * answered by the app itself here, as visitors and the apps would get them.
+ */
+function downloadsCheckOverApp(): void
+{
+    Http::fake(function (HttpRequest $request) {
+        $response = test()->call($request->method(), (string) parse_url($request->url(), PHP_URL_PATH));
+        $body = $request->method() === 'HEAD' ? '' : (string) $response->baseResponse->getContent();
+
+        return Http::response($body, $response->baseResponse->getStatusCode(), ['Content-Type' => (string) $response->headers->get('Content-Type')]);
+    });
+}
+
+/** Every platform's build of [$version], each desktop one signed, as a release publishes them. */
+function publishEveryBuild(string $version, int $code): void
+{
+    publishRelease(releaseFile('apk', "apk {$version}"), ['--platform' => 'android', '--app-version' => $version, '--code' => $code]);
+    publishRelease(releaseFile('exe', "win {$version}"), ['--platform' => 'windows', '--app-version' => $version, '--signature' => releaseFile('sig', "sig-win-{$version}")]);
+    foreach (['macos-arm', 'macos-intel'] as $platform) {
+        publishRelease(releaseFile('dmg', "{$platform} {$version}"), ['--platform' => $platform, '--app-version' => $version,
+            '--updater-file' => releaseFile('app.tar.gz', "{$platform} app {$version}"), '--signature' => releaseFile('sig', "sig-{$platform}-{$version}")]);
+    }
+}
+
+describe('the check after a release (QA-H04)', function () {
+    beforeEach(fn () => downloadsCheckOverApp());
+
+    it('says what is missing on a server with no builds, and exits 1', function () {
+        $this->artisan('echoledger:check-downloads')
+            ->expectsOutputToContain('MISSING  Android phone: no build published (php artisan echoledger:publish-release <file> --platform=android …).')
+            ->expectsOutputToContain('MISSING  Windows: no build published')
+            ->expectsOutputToContain('MISSING  Mac (Apple silicon): no build published')
+            ->expectsOutputToContain('MISSING  Mac (Intel): no build published')
+            ->expectsOutputToContain('MISSING  Desktop updater (desktop.json): no signed desktop build, so it answers 404 and installed apps never update')
+            ->expectsOutputToContain('OK       The downloads page: answers, with no build to link yet.')
+            ->expectsOutputToContain('MISSING  The update manifests: none to offer yet')
+            ->expectsOutputToContain('MISSING  The files: none published yet.')
+            ->expectsOutputToContain('Not ready: publish what is missing')
+            ->assertExitCode(1);
+    });
+
+    it('passes once every platform\'s newest build is published, signed and downloads as visitors get it', function () {
+        publishEveryBuild('2.1.0', 38);
+        publishEveryBuild('2.2.0', 39);
+
+        $this->artisan('echoledger:check-downloads --app-version=v2.2.0')
+            ->expectsOutputToContain('OK       Android phone: 2.2.0 (code 39), EchoLedger-2.2.0.apk, '.Formats::size(9).'.')
+            ->expectsOutputToContain('OK       Windows: 2.2.0, EchoLedger-2.2.0-setup.exe, '.Formats::size(9).'.')
+            ->expectsOutputToContain('OK       Mac (Apple silicon): 2.2.0, EchoLedger-2.2.0-mac-apple-silicon.dmg')
+            ->expectsOutputToContain('OK       Mac (Intel): 2.2.0, EchoLedger-2.2.0-mac-intel.dmg')
+            ->expectsOutputToContain('OK       Desktop updater (desktop.json): offers 2.2.0 to Windows, Mac (Apple silicon) and Mac (Intel).')
+            ->expectsOutputToContain('OK       The downloads page: links the newest build of each platform.')
+            ->expectsOutputToContain('OK       The update manifests: desktop.json 2.2.0 and android.json 2.2.0.')
+            // Four builds and the two Macs' updater archives (Windows updates with its installer).
+            ->expectsOutputToContain('OK       The files: all 6 published download.')
+            ->expectsOutputToContain('Ready: every build is published and offered.')
+            ->doesntExpectOutputToContain('MISSING')
+            ->assertExitCode(0);
+        Http::assertSent(fn (HttpRequest $r): bool => $r->method() === 'HEAD' && str_ends_with($r->url(), '/downloads/files/EchoLedger-2.2.0-mac-intel.app.tar.gz'));
+    });
+
+    it('fails while a platform or the updater is not on the release just published', function () {
+        publishEveryBuild('2.2.0', 39);
+        publishRelease(releaseFile('exe', 'win 2.3.0'), ['--platform' => 'windows', '--app-version' => '2.3.0', '--signature' => releaseFile('sig', 'sig-win-230')]);
+
+        $this->artisan('echoledger:check-downloads --app-version=2.3.0')
+            ->expectsOutputToContain('MISSING  Android phone: the newest build is 2.2.0, not 2.3.0.')
+            ->expectsOutputToContain('OK       Windows: 2.3.0, EchoLedger-2.3.0-setup.exe')
+            ->expectsOutputToContain('MISSING  Mac (Intel): the newest build is 2.2.0, not 2.3.0.')
+            ->expectsOutputToContain('MISSING  Desktop updater (desktop.json): offers 2.3.0, but not to Mac (Apple silicon) and Mac (Intel): publish 2.3.0 there with --signature.')
+            ->assertExitCode(1);
+    });
+
+    it('names an unsigned newer desktop build, a file gone from the folder, and a file that does not download', function () {
+        publishEveryBuild('2.2.0', 39);
+        publishRelease(releaseFile('exe', 'win 2.3.0 unsigned'), ['--platform' => 'windows', '--app-version' => '2.3.0']);
+        Storage::disk('downloads')->delete('macos-intel/EchoLedger-2.2.0-mac-intel.dmg');
+
+        $this->artisan('echoledger:check-downloads')
+            ->expectsOutputToContain('MISSING  Desktop updater (desktop.json): offers 2.2.0, but the newest Windows has no signature: publish it with --signature.')
+            ->expectsOutputToContain('MISSING  Mac (Intel): 2.2.0 is listed, but EchoLedger-2.2.0-mac-intel.dmg is not in the downloads folder: publish it again.')
+            ->expectsOutputToContain('MISSING  The files: EchoLedger-2.2.0-mac-intel.dmg (404) did not download.')
+            ->assertExitCode(1);
+    });
+
+    it('says when this server cannot reach its own address', function () {
+        publishEveryBuild('2.2.0', 39);
+        Http::fake(['*' => Http::failedConnection()]);
+
+        $this->artisan('echoledger:check-downloads')
+            ->expectsOutputToContain('MISSING  The downloads page: could not be reached from this server at '.route('downloads').': open it in a browser to check.')
+            ->expectsOutputToContain('OK       Desktop updater (desktop.json): offers 2.2.0')
+            ->assertExitCode(1);
+    });
 });

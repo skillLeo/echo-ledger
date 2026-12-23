@@ -187,6 +187,11 @@ The scheduler (`routes/console.php`) runs:
   the `schedule:run` cron runs: `php artisan schedule:list` must show it. Meanwhile an upload that cannot be assembled keeps its parts, and
   `recordings:recover` finishes it once PHP is fixed, with no new upload: for up to 48 hours after `complete` or 8
   recovery rounds (15 minutes apart at first, doubling up to 8 hours), after which the device is asked for the file.
+- since launch (2.3, QA-H10), `echoledger:preflight --report` hourly at :45 (`withoutOverlapping(10)`): the deploy
+  preflight (below), run as the workers run. A check that still fails a minute later goes to the error alerts
+  (`ERROR_ALERT_WEBHOOK_URL`, `ERROR_ALERT_EMAIL`; nothing is sent while neither is set): at once when what fails
+  changes, once a day while the same checks fail, and "passes again" once they all pass. The log gets the failing
+  checks' names only.
 - `recordings:retention` daily at 03:00 Asia/Karachi (since STO-A: recordings past their retention go to Trash, their
   audio only unless the person chose Everything; people are told 3 days before). It is a dry run until an admin turns
   off Admin › Settings › Storage › Retention dry run: until then it only logs counts and ids and warns nobody, so the

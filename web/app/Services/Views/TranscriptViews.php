@@ -516,12 +516,12 @@ final class TranscriptViews
     }
 
     /**
-     * Said in every app when the AI key is missing, with where to add it: in plain words, never which provider (since
-     * v1.8.1, D-129); API Credentials names it for the person who runs the server.
+     * Said in every app when the AI key is missing: in plain words, never which provider (since v1.8.1, D-129). Since
+     * launch (2.3, PR-M10) without "whoever runs the server" and the admin's address: people of the service read it.
      */
     public static function missingKeyMessage(): string
     {
-        return 'Roman Urdu and English views are not set up on this server yet. Whoever runs it adds the AI key under API Credentials: '.rtrim((string) config('app.url'), '/').'/admin/api-credentials';
+        return 'Roman Urdu and English views are not set up yet. Try again later.';
     }
 
     /** Whether views can be made at all now (a key is set; the vault keeps it once a request or a queued job). */

@@ -10,13 +10,19 @@ use App\Services\Health\Uptime;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingStarts;
 use App\Stt\Audio\AudioPrep;
+use Carbon\CarbonInterval;
 use Composer\InstalledVersions;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Http\Client\Request;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 
 /*
  * The deploy's check before it turns flags on (`php artisan echoledger:preflight`): one plain line per check, OK or what
@@ -516,4 +522,134 @@ it('tells shared hosting how to put qpdf in the account\'s home, and the templat
         ->toContain('php artisan echoledger:preflight')
         ->toContain('`PDF reader (qpdf)`')
         ->and(preflightChecks())->toHaveKey('PDF reader (qpdf)');
+});
+
+/** The alerts the webhook got, each as [title, lines]. */
+function preflightAlerts(): array
+{
+    return collect(Http::recorded())->map(fn (array $pair): array => [$pair[0]['title'], $pair[0]['lines']])->values()->all();
+}
+
+/** The scheduler and each queue's worker beat now, as on a running server. */
+function preflightBeats(): void
+{
+    Cache::put(Uptime::HEARTBEAT, now()->getTimestamp());
+    Uptime::forgetWorkerBeats();
+    foreach (['default', ...DeployPreflight::OWN_QUEUES] as $queue) {
+        event(new Looping('database', $queue));
+    }
+}
+
+describe('every hour, with --report (QA-H10)', function () {
+    beforeEach(function () {
+        config(['echoledger.alerts.cache_store' => 'array', 'echoledger.alerts.webhook_url' => 'https://alerts.example/hook']);
+        Http::fake(['alerts.example/*' => Http::response('{}')]);
+        Sleep::fake();
+    });
+
+    it('is scheduled every hour with --report', function () {
+        $events = collect(app(Schedule::class)->events())->filter(fn (Event $e): bool => str_contains((string) $e->command, 'echoledger:preflight'));
+
+        expect($events)->toHaveCount(1)
+            ->and((string) $events->first()->command)->toContain('echoledger:preflight --report')
+            ->and($events->first()->expression)->toBe('45 * * * *');
+    });
+
+    it('tells nothing while every check passes', function () {
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+
+        Http::assertNothingSent();
+        Sleep::assertNeverSlept();
+    });
+
+    it('checks a failing check again a minute later, and tells nothing when it passes then', function () {
+        // A qpdf that is not there at the first look only (a worker or a tool that was starting).
+        app()->instance(PdfTool::class, new class extends PdfTool
+        {
+            private int $asked = 0;
+
+            public function __construct() {}
+
+            public function version(): ?string
+            {
+                return $this->asked++ === 0 ? null : 'qpdf version 12.4.3';
+            }
+        });
+
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+
+        Sleep::assertSleptTimes(1);
+        Sleep::assertSlept(fn (CarbonInterval $duration): bool => (int) $duration->totalSeconds === 60);
+        Http::assertNothingSent();
+    });
+
+    it('tells a failing check off the server with its line only, never a key, and logs only its name', function () {
+        Log::spy();
+        preflightQpdf(null);
+
+        $this->artisan('echoledger:preflight --report')->assertExitCode(1);
+
+        Sleep::assertSleptTimes(1);
+        expect(preflightAlerts())->toBe([['Preflight: 1 check failed on echoledger.test', [
+            'PDF reader (qpdf): not found. Install qpdf, or set ASSIST_QPDF_BINARY to its full path.',
+            'On the server: php artisan echoledger:preflight shows every check.',
+            'Time: '.now()->utc()->format('Y-m-d H:i:s').' UTC',
+        ]]]);
+        Http::assertSent(fn (Request $request): bool => ! str_contains($request->body(), PREFLIGHT_SONIOX_KEY) && ! str_contains($request->body(), 'OK '));
+        Log::shouldHaveReceived('warning')->with('Deploy preflight: checks failing', ['checks' => ['PDF reader (qpdf)']])->once();
+    });
+
+    it('tells the same failure once a day, a change at once, and that it passes again once', function () {
+        preflightQpdf(null);
+        $this->artisan('echoledger:preflight --report');
+        $this->travel(2)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(1);
+
+        // Another check fails too: told at once, with both lines.
+        app(SettingsRepository::class)->set(StreamingStarts::SETTING, 20);
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(2)
+            ->and(preflightAlerts()[1][0])->toBe('Preflight: 2 checks failed on echoledger.test')
+            ->and(preflightAlerts()[1][1][0])->toStartWith('PDF reader (qpdf): not found.')
+            ->and(preflightAlerts()[1][1][1])->toBe('AssemblyAI new live sessions per minute: 20 stored, the AssemblyAI plan allows 5: set it in Admin › Settings › New live sessions per minute.');
+
+        // The same two still fail: told again a day after the last alert, as a reminder.
+        $this->travel(23)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(2);
+        $this->travel(1)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(3);
+
+        // Fixed: "passes again" once, then nothing.
+        preflightQpdf('qpdf version 12.4.3');
+        app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+        $this->travel(1)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+        expect(preflightAlerts())->toHaveCount(4)
+            ->and(preflightAlerts()[3])->toBe(['Preflight passes again on echoledger.test', [
+                'Every check passed: nothing to do.', 'Time: '.now()->subHour()->utc()->format('Y-m-d H:i:s').' UTC',
+            ]]);
+    });
+
+    it('tells nothing without --report or with no alert address, and tells the failure once an address is set', function () {
+        preflightQpdf(null);
+        $this->artisan('echoledger:preflight')->assertExitCode(1);
+        Http::assertNothingSent();
+        Sleep::assertNeverSlept();
+
+        config(['echoledger.alerts.webhook_url' => null]);
+        $this->artisan('echoledger:preflight --report')->assertExitCode(1);
+        Http::assertNothingSent();
+
+        config(['echoledger.alerts.webhook_url' => 'https://alerts.example/hook']);
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(1)->and(preflightAlerts()[0][0])->toBe('Preflight: 1 check failed on echoledger.test');
+    });
 });
