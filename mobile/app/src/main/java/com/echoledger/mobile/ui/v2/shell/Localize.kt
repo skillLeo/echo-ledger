@@ -110,7 +110,6 @@ object VmMessages {
         "The brief could not be made again." to R.string.v2_vm_ws_the_brief_could_not_be_made_again,
         "The brief could not be saved." to R.string.v2_vm_ws_the_brief_could_not_be_saved,
         "The export could not be checked." to R.string.v2_vm_ws_the_export_could_not_be_checked,
-        "The export could not be started." to R.string.v2_vm_ws_the_export_could_not_be_started,
         "The file could not be removed." to R.string.v2_vm_ws_the_file_could_not_be_removed,
         "The files could not be added." to R.string.v2_vm_ws_the_files_could_not_be_added,
         "The filing rules could not be loaded." to R.string.v2_vm_ws_the_filing_rules_could_not_be_loaded,

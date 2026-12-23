@@ -155,7 +155,6 @@
     <string name="v2_vm_ws_the_brief_could_not_be_made_again">بریف دوبارہ نہیں بن سکا۔</string>
     <string name="v2_vm_ws_the_brief_could_not_be_saved">بریف محفوظ نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_export_could_not_be_checked">ایکسپورٹ کی جانچ نہیں ہو سکی۔</string>
-    <string name="v2_vm_ws_the_export_could_not_be_started">ایکسپورٹ شروع نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_file_could_not_be_removed">فائل ہٹائی نہیں جا سکی۔</string>
     <string name="v2_vm_ws_the_files_could_not_be_added">فائلیں شامل نہیں ہو سکیں۔</string>
     <string name="v2_vm_ws_the_filing_rules_could_not_be_loaded">فائلنگ کے قواعد لوڈ نہیں ہو سکے۔</string>
