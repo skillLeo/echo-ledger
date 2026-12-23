@@ -1058,33 +1058,22 @@ pub enum UsageStep {
 /// About this often while a stream is open, its run's checkpoint is kept (API 2.0.0-bx).
 pub const CHECKPOINT_EVERY: Duration = Duration::from_secs(30);
 
-/// Where a streaming run's usage goes ([`UsageStep`]), how often it is checkpointed while it streams, and whose it is
-/// (`crate::actions::usage_sink` in the app; a list in tests).
+/// Where a streaming run's usage goes ([`UsageStep`]) and how often it is checkpointed while it streams
+/// (`crate::actions::usage_sink` in the app; a list in tests). Whose each step is comes with it: the account read with
+/// the API client its token was asked with.
 #[derive(Clone)]
 pub struct UsageSink {
     pub every: Duration,
     send: Arc<dyn Fn(UsageStep) + Send + Sync>,
-    owner: Arc<dyn Fn() -> Option<crate::owner::Owner> + Send + Sync>,
 }
 
 impl UsageSink {
-    /// A sink whose runs have no account known (tests).
     pub fn new(every: Duration, send: impl Fn(UsageStep) + Send + Sync + 'static) -> Self {
-        Self { every, send: Arc::new(send), owner: Arc::new(|| None) }
-    }
-
-    /// The same sink, reading the account signed in from `owner`.
-    pub fn owned_by(self, owner: impl Fn() -> Option<crate::owner::Owner> + Send + Sync + 'static) -> Self {
-        Self { owner: Arc::new(owner), ..self }
+        Self { every, send: Arc::new(send) }
     }
 
     pub fn send(&self, step: UsageStep) {
         (self.send)(step)
-    }
-
-    /// The account signed in now: a run takes it as its own when its token is granted, and its reports keep it.
-    pub fn owner(&self) -> Option<crate::owner::Owner> {
-        (self.owner)()
     }
 }
 
@@ -1097,8 +1086,16 @@ pub struct Checkpoint {
     pub start: String,
     pub report: UsageReport,
     /// None: the account signed in here (a sign-in as someone else stamps it with the one before, `owner::hand_over`).
+    /// Never an account whose email is not known ([`pinned`]): that says only the server, and would let the report go
+    /// under any account of it.
     #[serde(default)]
     pub owner: Option<crate::owner::Owner>,
+}
+
+/// The account a report is pinned to (pure): `owner` when its email is known; none for one that names only the server
+/// (an account not read yet), so a sign-in as someone else stamps it with the account it was made under instead.
+pub fn pinned(owner: Option<&crate::owner::Owner>) -> Option<crate::owner::Owner> {
+    owner.filter(|o| o.email.is_some()).cloned()
 }
 
 /// The checkpoints of streaming runs still open (`streaming.json`, API 2.0.0-bx), by `report_id`: each is replaced by
@@ -1127,11 +1124,13 @@ impl StreamingCheckpoints {
 }
 
 /// Keeps `report` as its run's checkpoint in `streaming.json`, replacing the one before, with the account its token was
-/// granted to (the caller holds the queue lock).
+/// granted to when that is known ([`pinned`]); a sign-in stamps one without it. The caller holds the queue lock.
 pub fn keep_checkpoint(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner::Owner>, start: &str) -> AppResult<()> {
     let path = super::sync::paths::streaming(data_dir);
     let mut kept = StreamingCheckpoints::load(&path);
-    kept.items.insert(report.report_id.clone(), Checkpoint { start: start.to_string(), report, owner: owner.cloned() });
+    // A checkpoint stamped at a sign-in since keeps that account: the run is the same one.
+    let owner = pinned(owner).or_else(|| kept.items.get(&report.report_id).and_then(|c| c.owner.clone()));
+    kept.items.insert(report.report_id.clone(), Checkpoint { start: start.to_string(), report, owner });
     kept.save(&path)
 }
 
@@ -1151,13 +1150,13 @@ fn queue_owned(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner
 
 /// Queues a run's report and drops its checkpoint, in that order (the caller holds the queue lock): a crash between the
 /// two leaves both under one `report_id`, which the queue and the server take once. The report is `owner`'s, the account
-/// its token was granted to (or the one its checkpoint was stamped with at a sign-in meanwhile): with another account
-/// signed in now (`current`) it waits for its own.
+/// its token was granted to; when that names only its server (its email not read yet), the account its checkpoint was
+/// stamped with at a sign-in meanwhile. With another account signed in now (`current`) it waits for its own.
 pub fn finish_report(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner::Owner>, current: Option<&crate::owner::Owner>) -> AppResult<()> {
     let path = super::sync::paths::streaming(data_dir);
     let mut kept = StreamingCheckpoints::load(&path);
     let checkpoint = kept.items.remove(&report.report_id);
-    let owner = owner.cloned().or_else(|| checkpoint.as_ref().and_then(|c| c.owner.clone()));
+    let owner = pinned(owner).or_else(|| checkpoint.as_ref().and_then(|c| c.owner.clone())).or_else(|| owner.cloned());
     queue_owned(data_dir, report, owner.as_ref(), current)?;
     if checkpoint.is_some() {
         kept.save(&path)?;

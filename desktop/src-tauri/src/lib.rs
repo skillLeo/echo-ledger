@@ -462,6 +462,19 @@ impl AppState {
         owner::current(&self.data_dir, self.lock_settings().server_url.as_deref())
     }
 
+    /// The API client and the account it signs in as, read together under the queue lock (a sign-in changes both under
+    /// it): what a token asked with this client is granted to.
+    pub fn api_with_owner(&self) -> AppResult<(ApiClient, Option<owner::Owner>)> {
+        let _guard = self.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        Ok((self.api()?, self.owner()))
+    }
+
+    /// The account signed in now, read under the queue lock (as a sign-in changes it).
+    pub fn owner_now(&self) -> Option<owner::Owner> {
+        let _guard = self.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        self.owner()
+    }
+
     pub fn api(&self) -> AppResult<ApiClient> {
         let settings = self.settings();
         let url = settings.server_url.ok_or(AppError::NotPaired)?;

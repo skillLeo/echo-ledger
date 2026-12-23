@@ -2767,11 +2767,10 @@ pub fn keep_usage_checkpoint(app: &AppHandle, report: UsageReport, owner: Option
 }
 
 /// Where a streaming run's usage goes (API 2.0.0-bx): a checkpoint about every 30 s while it streams, then its report,
-/// each with the account signed in when its token was granted. A file that cannot be written is said in the log; the
-/// run goes on.
+/// each with the account its token was asked for as. A file that cannot be written is said in the log; the run goes on.
 pub fn usage_sink(app: &AppHandle) -> crate::net::uploader::UsageSink {
     use crate::net::uploader::{CHECKPOINT_EVERY, UsageSink, UsageStep};
-    let (app, reader) = (app.clone(), app.clone());
+    let app = app.clone();
     UsageSink::new(CHECKPOINT_EVERY, move |step| {
         let kept = match step {
             UsageStep::Checkpoint(report, owner) => keep_usage_checkpoint(&app, report, owner.as_ref()),
@@ -2781,7 +2780,6 @@ pub fn usage_sink(app: &AppHandle) -> crate::net::uploader::UsageSink {
             eprintln!("[echoledger] usage report not queued: {e}");
         }
     })
-    .owned_by(move || reader.state::<crate::AppState>().owner())
 }
 
 /// Every checkpoint a streaming run of an earlier start left (a crash or a forced quit ended it) is queued as that run's
@@ -3723,11 +3721,11 @@ mod streaming_usage_tests {
         assert!(held < current && current < finish, "{queue}");
         let keep = body(code, "pub fn keep_usage_checkpoint(");
         assert!(keep.find("queue_lock.lock()") < keep.find("keep_checkpoint(") && keep.contains("StreamingCheckpoints::this_start()"), "{keep}");
-        // Each step carries the account its token was granted to, read from the account signed in.
+        // Each step carries the account its token was asked for as; the sink never reads who is signed in later.
         let sink = body(code, "pub fn usage_sink(");
         assert!(sink.contains("UsageStep::Checkpoint(report, owner) => keep_usage_checkpoint(&app, report, owner.as_ref())"), "{sink}");
         assert!(sink.contains("UsageStep::Final(report, owner) => queue_usage_report(&app, report, owner.as_ref())"), "{sink}");
-        assert!(sink.contains(".owned_by(move || reader.state::<crate::AppState>().owner())"), "{sink}");
+        assert!(!sink.contains("owner()"), "{sink}");
     }
 }
 

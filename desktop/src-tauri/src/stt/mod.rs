@@ -42,6 +42,9 @@ pub const CAPTIONS_TOO_LONG: &str = "Live captions stopped: this recording is to
 pub const CAPTIONS_OFF_IN_ADMIN: &str = "Live captions are turned off in admin Settings.";
 /// Network trouble or a provider outage while starting captions.
 pub const CAPTIONS_UNAVAILABLE: &str = "Live captions are unavailable right now. Recording continues.";
+/// Someone else signed in while a speech token was asked for: the token is the account's before, and its run never
+/// starts (the stream tries again as after a lost connection; dictation says this).
+pub const ACCOUNT_CHANGED: &str = "You signed in as someone else while this started. Try again.";
 
 fn is_transient(e: &AppError) -> bool {
     match e {
@@ -100,11 +103,10 @@ fn unopened_report(use_case: &str, session_id: Option<String>, granted: &Granted
 }
 
 /// Queues the 0 ms report of a grant no socket will use (a run that ended while its token came), so the server closes
-/// it at nothing; it is the account's signed in as it was granted.
+/// it at nothing; it is the account's its token was asked for as ([`Granted::owner`]), held when another is signed in.
 fn unopened(app: &AppHandle, use_case: &str, session_id: Option<String>, granted: &Granted) {
-    let owner = app.state::<crate::AppState>().owner();
     if let Some(report) = unopened_report(use_case, session_id, granted, &chrono::Utc::now().to_rfc3339())
-        && let Err(e) = crate::actions::queue_usage_report(app, report, owner.as_ref())
+        && let Err(e) = crate::actions::queue_usage_report(app, report, granted.owner.as_ref())
     {
         eprintln!("[echoledger] usage report not queued: {e}");
     }
@@ -255,6 +257,16 @@ struct Granted {
     grants: Vec<(Channel, crate::net::models::Grant)>,
     /// The grant the server keeps for the token (API 2.0.0-bx), named by the run's every report.
     grant_id: Option<String>,
+    /// The account the token was asked for as, read with the API client that asked ([`crate::AppState::api_with_owner`]):
+    /// the run's every report is that account's, whoever is signed in when it is sent.
+    owner: Option<crate::owner::Owner>,
+}
+
+/// Whether a token asked for as `asked_as` may start its run with `now` signed in (pure): the same account, or one read
+/// since (its email learnt). Else someone else signed in while it came: the grant is settled for its own account and
+/// nothing opens.
+fn still_theirs(asked_as: Option<&crate::owner::Owner>, now: Option<&crate::owner::Owner>) -> bool {
+    crate::owner::may_upload(asked_as, now)
 }
 
 /// One run's provider sockets still open (also after `stop`, until they have closed).
@@ -415,9 +427,9 @@ impl LiveCaptions {
         names: Option<terms::TermsListener>,
     ) -> (Senders, Vec<watch::Sender<bool>>, Arc<RunOpen>) {
         let (reported_use_case, reported_session) = reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()));
-        // The run is the account's signed in now, as its token was just granted.
+        // The run is the account's its token was asked for as.
         let sink = crate::actions::usage_sink(app);
-        let run = Arc::new(Mutex::new(RunUsage::new(reported_use_case, reported_session, granted.provider.clone().unwrap_or_default(), granted.grant_id.clone(), sink.owner(), granted.grants.len())));
+        let run = Arc::new(Mutex::new(RunUsage::new(reported_use_case, reported_session, granted.provider.clone().unwrap_or_default(), granted.grant_id.clone(), granted.owner.clone(), granted.grants.len())));
         let provider = granted.provider.clone();
         let mut options = stream::SessionOptions::for_use_case(use_case);
         if let Some(hooks) = &hooks {
@@ -573,7 +585,8 @@ impl LiveCaptions {
 /// the next config read).
 async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>, fallback: bool) -> AppResult<Granted> {
     let state = app.state::<crate::AppState>();
-    let api = state.api()?;
+    // The client and the account it signs in as, together: the grant is that account's.
+    let (api, owner) = state.api_with_owner()?;
     let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
     let client_id = state.settings().client_id.clone();
     let session_id = session_id.map(str::to_string);
@@ -617,7 +630,12 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
             channels.contains(&channel).then_some((channel, grant))
         })
         .collect();
-    let granted = Granted { provider: token.provider, grants, grant_id: token.grant_id };
+    let granted = Granted { provider: token.provider, grants, grant_id: token.grant_id, owner };
+    // Someone else signed in while it came: settled for the account it was asked for as (held for it), never opened.
+    if !still_theirs(granted.owner.as_ref(), state.owner_now().as_ref()) {
+        unopened(app, use_case, session_id, &granted);
+        return Err(AppError::msg(ACCOUNT_CHANGED));
+    }
     if granted.grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
         // No socket will use it: a grant the server keeps is settled at nothing (API 2.0.0-bx).
         if granted.grant_id.is_some() {
@@ -895,7 +913,7 @@ mod tests {
         assert_eq!(older.grant_id, None, "a server that keeps no grant");
         // A run that ended while its token came: 0 ms on both channels, its grant named (one token, one grant).
         let at = "2026-12-23T04:00:00Z";
-        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id };
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default()), (Channel::System, Grant::default())], grant_id: token.grant_id, owner: None };
         let report = unopened_report("live_captions", Some("s1".into()), &granted, at).expect("its report");
         assert_eq!((report.streamed_ms, report.channels, report.grant_id.as_deref()), (0, 2, Some("01JGRANT00000000000000000A")));
         assert_eq!(serde_json::to_value(&report).unwrap()["grant_id"], "01JGRANT00000000000000000A");
@@ -946,8 +964,47 @@ mod tests {
         let locked = ticker.find("let run = run.lock()").expect("under the run's lock");
         let finished = ticker.find("if run.finished() {").expect("never after the run ended");
         assert!(locked < finished && finished < ticker.find("sink.send(UsageStep::Checkpoint(report, run.owner.clone()));").unwrap(), "{ticker}");
-        // The account is taken as the token is granted, before the run's first socket opens.
-        assert!(spawn.find("sink.owner()") < spawn.find("spawn_checkpoints("), "{spawn}");
+        // The run is the account's its token was asked for as.
+        assert!(spawn.contains("granted.grant_id.clone(), granted.owner.clone(), granted.grants.len())"), "{spawn}");
+    }
+
+    #[test]
+    fn a_token_that_comes_after_someone_else_signed_in_is_settled_for_the_account_it_was_asked_for_as() {
+        use crate::net::models::Grant;
+        use crate::net::sync::paths;
+        use crate::net::uploader::UsageQueue;
+        use crate::owner::Owner;
+        const SERVER: &str = "https://ledger.example.test";
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        // Asked for as Ayesha (the client and the account read together); Sara signed in before it came.
+        assert!(!still_theirs(Some(&a), Some(&b)), "someone else: nothing opens");
+        assert!(still_theirs(Some(&a), Some(&a)));
+        assert!(still_theirs(Some(&Owner::new(SERVER, None)), Some(&a)), "the account read meanwhile is the same one");
+        assert!(!still_theirs(Some(&a), Some(&Owner::new("https://other.example.test", Some("ayesha@example.test")))), "another server");
+        // Its grant is settled at 0 ms for Ayesha: held for her, never in the queue Sara's token sends.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        b.save(dir).unwrap();
+        let granted = Granted { provider: Some("assemblyai".into()), grants: vec![(Channel::Mic, Grant::default())], grant_id: Some("G-A".into()), owner: Some(a.clone()) };
+        let report = unopened_report("live_captions", Some("s1".into()), &granted, "2026-12-23T04:00:00Z").unwrap();
+        crate::net::uploader::finish_report(dir, report, granted.owner.as_ref(), Some(&b)).unwrap();
+        assert!(UsageQueue::load(&paths::usage(dir)).items.is_empty(), "nothing of Ayesha's goes with Sara's token");
+        // Ayesha signs in again: her grant's report is hers to send.
+        assert!(crate::owner::hand_over(dir, Some(&b), &a).unwrap());
+        let queued = UsageQueue::load(&paths::usage(dir)).items;
+        assert_eq!((queued.len(), queued[0].grant_id.as_deref(), queued[0].streamed_ms), (1, Some("G-A"), 0));
+        // In the app: the client and the account are read together before the token is asked for, and the account again
+        // once it came; someone else's grant is settled and the run never starts.
+        let src = include_str!("mod.rs");
+        let asks = &src[src.find("async fn grants_for(").unwrap()..src.find("pub fn listens_for_terms(").unwrap()];
+        let read = asks.find("let (api, owner) = state.api_with_owner()?;").expect("together");
+        let fetched = asks.find("api.stt_token_with(").unwrap();
+        let check = asks.find("if !still_theirs(granted.owner.as_ref(), state.owner_now().as_ref()) {").expect("checked once it came");
+        assert!(read < fetched && fetched < check, "{asks}");
+        let settled = &asks[check..];
+        assert!(settled.find("unopened(app, use_case, session_id, &granted);") < settled.find("return Err(AppError::msg(ACCOUNT_CHANGED));"), "{settled}");
+        assert_eq!(shared::open_failure(&AppError::msg(ACCOUNT_CHANGED)), shared::OpenFailure::Dropped, "the stream asks again, as after a lost connection");
     }
 
     #[test]

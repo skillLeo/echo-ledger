@@ -517,14 +517,17 @@ fn end_if_current(stop: &Arc<AtomicBool>) -> Option<u64> {
     }
 }
 
-/// Starts Live Translate for `pid`; `fetch_token` asks the server for a temporary Soniox key.
+/// Starts Live Translate for `pid`; `fetch_token` asks the server for a temporary Soniox key as `owner`, the account
+/// read with its API client: every key's report is that account's.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
+#[allow(clippy::too_many_arguments)]
 pub fn start<F, Fut>(
     app: AppHandle,
     pid: u32,
     name: String,
     mode: Mode,
     speed: Speed,
+    owner: Option<crate::owner::Owner>,
     fetch_token: F,
 ) -> Result<(), String>
 where
@@ -570,7 +573,7 @@ where
     {
         // Every key gets its one usage report (API 2.0.0-bx), one that comes after Stop too.
         let usage = crate::actions::usage_sink(&app);
-        let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone());
+        let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), owner.clone());
         let emit = move |f: &Feed| {
             let _ = app.emit(FEED_EVENT, f);
         };
@@ -584,6 +587,7 @@ where
             speed,
             fetch_token,
             usage,
+            owner,
         ));
         Ok(())
     }
@@ -591,7 +595,7 @@ where
 
 /// The session: frames to Soniox while someone speaks, its replies to the window (`emit`). Ends at once on `stop`, even
 /// mid-connect or in a back-off, and drops the capture's queue as it goes. Each key fetched gets one report to `usage`
-/// ([`KeyUsage`]), checkpointed while its stream is open.
+/// ([`KeyUsage`]), checkpointed while its stream is open, as `owner`'s (the account its keys are asked for as).
 #[allow(clippy::too_many_arguments)]
 async fn run_session<F, Fut>(
     emit: impl Fn(&Feed) + Send + Sync,
@@ -603,6 +607,7 @@ async fn run_session<F, Fut>(
     speed: Speed,
     fetch_token: F,
     usage: UsageSink,
+    owner: Option<crate::owner::Owner>,
 ) where
     F: Fn() -> Fut + Send + Sync,
     Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
@@ -640,7 +645,7 @@ async fn run_session<F, Fut>(
             }
         };
         // The key's one report goes when `key` does, however its stream ends (API 2.0.0-bx).
-        let mut key = KeyUsage::new(mode, token.grant_id.clone(), usage.clone());
+        let mut key = KeyUsage::new(mode, token.grant_id.clone(), owner.clone(), usage.clone());
         let connect = tokio_tungstenite::connect_async_tls_with_config(
             token.websocket_url.as_str(),
             None,
@@ -784,7 +789,7 @@ pub fn key_report(mode: Mode, report_id: &str, grant_id: Option<String>, streame
 /// One key while the session holds it (API 2.0.0-bx): its one report goes when it is let go, whatever ended its stream
 /// (a quiet rest, an error, Stop, the capture's end), with the time from its connect to then; 0 ms for a key whose
 /// connect failed or that a Stop cut before it connected. While its stream is open its checkpoints have the same
-/// `report_id`. They are the account's signed in when the key came, whoever is signed in when they are sent.
+/// `report_id`. They are the account's the key was asked for as, whoever is signed in when they are sent.
 struct KeyUsage {
     mode: Mode,
     report_id: String,
@@ -795,8 +800,8 @@ struct KeyUsage {
 }
 
 impl KeyUsage {
-    fn new(mode: Mode, grant_id: Option<String>, usage: UsageSink) -> Self {
-        Self { mode, report_id: uuid::Uuid::new_v4().to_string(), grant_id, owner: usage.owner(), connected: None, usage }
+    fn new(mode: Mode, grant_id: Option<String>, owner: Option<crate::owner::Owner>, usage: UsageSink) -> Self {
+        Self { mode, report_id: uuid::Uuid::new_v4().to_string(), grant_id, owner, connected: None, usage }
     }
 
     /// Its stream opened: its time counts from now.
@@ -826,14 +831,14 @@ impl Drop for KeyUsage {
 
 /// `fetch_token` whose key is reported even when the session no longer waits for it (API 2.0.0-bx): each request runs
 /// on by itself, and a key that comes after Stop (or the capture's end) let the session go gets its 0 ms report. The
-/// session sees the answer it waited for, as before.
-fn reporting_late_keys<F, Fut>(fetch_token: F, mode: Mode, usage: UsageSink) -> impl Fn() -> futures_util::future::BoxFuture<'static, Result<LiveTranslateToken, String>> + Send + Sync
+/// session sees the answer it waited for, as before. Every key is `owner`'s, the account it is asked for as.
+fn reporting_late_keys<F, Fut>(fetch_token: F, mode: Mode, usage: UsageSink, owner: Option<crate::owner::Owner>) -> impl Fn() -> futures_util::future::BoxFuture<'static, Result<LiveTranslateToken, String>> + Send + Sync
 where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
 {
     move || {
-        let asked = AskedKey { request: Some(tokio::spawn(fetch_token())), mode, usage: usage.clone() };
+        let asked = AskedKey { request: Some(tokio::spawn(fetch_token())), mode, usage: usage.clone(), owner: owner.clone() };
         Box::pin(asked.answer())
     }
 }
@@ -844,6 +849,7 @@ struct AskedKey {
     request: Option<tokio::task::JoinHandle<Result<LiveTranslateToken, String>>>,
     mode: Mode,
     usage: UsageSink,
+    owner: Option<crate::owner::Owner>,
 }
 
 impl AskedKey {
@@ -859,11 +865,11 @@ impl AskedKey {
 impl Drop for AskedKey {
     fn drop(&mut self) {
         let Some(request) = self.request.take() else { return };
-        let (mode, usage) = (self.mode, self.usage.clone());
+        let (mode, usage, owner) = (self.mode, self.usage.clone(), self.owner.take());
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 if let Ok(Ok(token)) = request.await {
-                    drop(KeyUsage::new(mode, token.grant_id, usage));
+                    drop(KeyUsage::new(mode, token.grant_id, owner, usage));
                 }
             });
         }
@@ -1043,7 +1049,7 @@ mod tests {
         let (usage, kept) = kept_usage(Duration::from_secs(30));
         let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), Mode::Game, Speed::default(), || async {
             Err::<LiveTranslateToken, String>("No server".into())
-        }, usage));
+        }, usage, None));
         // The token fails: the session backs off (2 s) and reads nothing, so the capture's queue fills.
         let until = Instant::now() + Duration::from_secs(5);
         while !(feed.lock().unwrap().status == "reconnecting" && queue.upgrade().is_some_and(|q| q.capacity() == 0)) {
@@ -1180,7 +1186,7 @@ mod tests {
         let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
-        }, usage));
+        }, usage, None));
         let pressed = if in_handshake {
             Instant::now()
         } else {
@@ -1268,7 +1274,7 @@ mod tests {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }
-        }, usage));
+        }, usage, None));
         until("the failed key is reported", || !finals(&kept).is_empty());
         // Reported before the back-off (2 s), not after it.
         assert_eq!(fetched.load(Ordering::SeqCst), 1);
@@ -1316,7 +1322,7 @@ mod tests {
             let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
             let token = key_for(&url, &format!("G{n}"));
             async move { Ok(token) }
-        }, usage));
+        }, usage, None));
         until("the first key's stream ended and was reported", || finals(&kept).len() == 1);
         // Someone speaks again: a new key, a new stream.
         tx.try_send(speech()).unwrap();
@@ -1346,6 +1352,7 @@ mod tests {
             },
             Mode::Watch,
             usage,
+            None,
         );
         let (stop, wake) = (AtomicBool::new(false), Notify::new());
         runtime.block_on(async {
@@ -1360,7 +1367,7 @@ mod tests {
         assert_eq!((report.streamed_ms, report.grant_id.as_deref(), report.use_case.as_str()), (0, Some("G9"), "watch_translate"));
         // A key the session takes is its own: nothing is reported for it here.
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let fetch = reporting_late_keys(|| async { Ok(key_for("wss://example.test", "G10")) }, Mode::Game, usage);
+        let fetch = reporting_late_keys(|| async { Ok(key_for("wss://example.test", "G10")) }, Mode::Game, usage, None);
         let token = runtime.block_on(async { fetch().await }).unwrap();
         assert_eq!(token.grant_id.as_deref(), Some("G10"));
         runtime.block_on(async { tokio::time::sleep(Duration::from_millis(100)).await });
@@ -1368,28 +1375,54 @@ mod tests {
         // The app's session asks through it.
         let source = include_str!("mod.rs");
         let start = &source[source.find("pub fn start<").unwrap()..source.find("/// The session: frames to Soniox").unwrap()];
-        assert!(start.contains("let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone());"), "{start}");
+        assert!(start.contains("let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), owner.clone());"), "{start}");
         let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
         assert_eq!(session.matches("KeyUsage::new(").count(), 1, "one report per key fetched");
     }
 
     #[test]
-    fn a_key_s_reports_are_the_account_s_signed_in_when_it_came() {
+    fn a_key_s_reports_are_the_account_s_it_was_asked_for_as() {
         use crate::owner::Owner;
-        let (a, b) = (Owner::new("https://ledger.example.test", Some("ayesha@example.test")), Owner::new("https://ledger.example.test", Some("sara@example.test")));
-        let signed_in = Arc::new(Mutex::new(Some(a.clone())));
-        let reader = signed_in.clone();
+        let a = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+        let owners = |kept: &Arc<Mutex<Vec<UsageStep>>>| -> Vec<Option<Owner>> {
+            kept.lock().unwrap().iter().map(|step| match step {
+                UsageStep::Checkpoint(_, owner) | UsageStep::Final(_, owner) => owner.clone(),
+            }).collect()
+        };
+        // The session's account, read with its API client at start: whoever signs in while its stream runs, its
+        // checkpoint and its report stay Ayesha's.
         let (usage, kept) = kept_usage(Duration::from_secs(30));
-        let mut key = KeyUsage::new(Mode::Game, Some("G1".into()), usage.owned_by(move || reader.lock().unwrap().clone()));
+        let mut key = KeyUsage::new(Mode::Game, Some("G1".into()), Some(a.clone()), usage);
         key.connected();
-        // Someone else signs in while its stream runs: its checkpoint and its report stay Ayesha's.
-        *signed_in.lock().unwrap() = Some(b);
         key.checkpoint();
         drop(key);
-        let owners: Vec<Option<Owner>> = kept.lock().unwrap().iter().map(|step| match step {
-            UsageStep::Checkpoint(_, owner) | UsageStep::Final(_, owner) => owner.clone(),
-        }).collect();
-        assert_eq!(owners, [Some(a.clone()), Some(a)]);
+        assert_eq!(owners(&kept), [Some(a.clone()), Some(a.clone())]);
+        // A key that comes after Stop let the session go: Ayesha's too.
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let fetch = reporting_late_keys(
+            || async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok(key_for("wss://example.test", "G2"))
+            },
+            Mode::Watch,
+            usage,
+            Some(a.clone()),
+        );
+        runtime.block_on(async {
+            drop(fetch());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        });
+        assert_eq!(owners(&kept), [Some(a)]);
+        // In the app: the account is read with the client at start, never when a key comes.
+        let source = include_str!("mod.rs");
+        let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
+        assert!(session.contains("KeyUsage::new(mode, token.grant_id.clone(), owner.clone(), usage.clone())"), "{session}");
+        let commands = include_str!("../commands.rs");
+        let begin = &commands[commands.find("pub async fn translate_start(").unwrap()..];
+        let begin = &begin[..begin.find("\n}\n").unwrap()];
+        assert!(begin.contains("let (api, owner) = state.api_with_owner()?;"), "{begin}");
+        assert!(begin.contains("crate::translate::start(app.clone(), pid, name, mode, speed, owner, fetch)"), "{begin}");
     }
 
     #[test]

@@ -145,6 +145,24 @@ fn stamp<'a>(owners: impl Iterator<Item = &'a mut Option<Owner>>, owner: &Owner)
     changed
 }
 
+/// [`stamp`], and with `owner`'s email known, also every item that names only `owner`'s server (made while the account
+/// here was not read yet): it is `owner`'s, never left to go under whichever account of the server signs in next. True
+/// when one changed.
+fn stamp_known<'a>(owners: impl Iterator<Item = &'a mut Option<Owner>>, owner: &Owner) -> bool {
+    let mut changed = false;
+    for slot in owners {
+        let unknown = match slot {
+            None => true,
+            Some(o) => o.email.is_none() && owner.email.is_some() && o.server.eq_ignore_ascii_case(&owner.server),
+        };
+        if unknown {
+            *slot = Some(owner.clone());
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// This computer is now signed in as `incoming` (the caller holds the queue lock). When that is someone else than
 /// `outgoing`, the account here until now, everything without an owner is stamped as `outgoing`'s and its usage
 /// reports, server deletions and ends of calls are set aside. Then `incoming`'s own set-aside work comes back, and `incoming` is
@@ -174,10 +192,11 @@ pub fn hand_over(data_dir: &Path, outgoing: Option<&Owner>, incoming: &Owner) ->
         if stamp(skipped.items.iter_mut().map(|c| &mut c.decision.owner), outgoing) {
             skipped.save(&skipped_path)?;
         }
-        // A live session still streaming, or one a crash ended, is the account's it was granted to.
+        // A live session still streaming, or one a crash ended, is the account's it was granted to: one that names only
+        // this server (its account not read then) is that account's too, now that it is known.
         let streaming_path = paths::streaming(data_dir);
         let mut streaming = StreamingCheckpoints::load(&streaming_path);
-        if stamp(streaming.items.values_mut().map(|c| &mut c.owner), outgoing) {
+        if stamp_known(streaming.items.values_mut().map(|c| &mut c.owner), outgoing) {
             streaming.save(&streaming_path)?;
         }
         let screens = ScreenStore::in_dir(data_dir);
@@ -429,6 +448,52 @@ mod tests {
         assert_eq!(queued(), ["run-a1", "run-a3", "run-a2"]);
         assert_eq!(held_for(&b), ["run-b1"]);
         assert!(held_for(&a).is_empty());
+    }
+
+    #[test]
+    fn a_live_session_granted_before_its_account_was_read_is_the_account_s_signed_in_until_the_switch() {
+        // A run whose token was asked for while account.json named only the server: never pinned to "any account of the
+        // server", so a sign-in as someone else stamps it with the account it ran under.
+        use crate::net::uploader::{StreamingCheckpoints, finish_report, keep_checkpoint, pinned, recover_checkpoints};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let unknown = Owner::new(SERVER, None);
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let queued = || UsageQueue::load(&paths::usage(dir)).items.into_iter().map(|r| r.report_id).collect::<Vec<_>>();
+        let held_for = |owner: &Owner| {
+            Held::load(dir).accounts.into_iter().find(|w| w.owner == *owner).map(|w| w.usage.into_iter().map(|r| r.report_id).collect::<Vec<_>>()).unwrap_or_default()
+        };
+        let stamped = |id: &str| StreamingCheckpoints::load(&paths::streaming(dir)).items.get(id).and_then(|c| c.owner.clone());
+        assert_eq!(pinned(Some(&unknown)), None, "the server alone pins nothing");
+        assert_eq!(pinned(Some(&a)), Some(a.clone()));
+        unknown.save(dir).unwrap();
+        keep_checkpoint(dir, report("run-1"), Some(&unknown), "first-start").unwrap();
+        keep_checkpoint(dir, report("run-2"), Some(&unknown), "first-start").unwrap();
+        assert_eq!(stamped("run-1"), None);
+        // An older file pinned one to the server alone: the switch replaces it as well.
+        let path = paths::streaming(dir);
+        let mut kept = StreamingCheckpoints::load(&path);
+        kept.items.get_mut("run-2").unwrap().owner = Some(unknown.clone());
+        kept.save(&path).unwrap();
+        // The account is read (Ayesha): the same one, nothing stamped yet.
+        assert!(!hand_over(dir, Some(&unknown), &a).unwrap());
+        assert_eq!(stamped("run-1"), None);
+        // Sara signs in while they run: both are Ayesha's.
+        assert!(hand_over(dir, Some(&a), &b).unwrap());
+        assert_eq!((stamped("run-1"), stamped("run-2")), (Some(a.clone()), Some(a.clone())));
+        // The run's next checkpoint names only the server still: the stamp stays.
+        keep_checkpoint(dir, report("run-1"), Some(&unknown), "first-start").unwrap();
+        assert_eq!(stamped("run-1"), Some(a.clone()));
+        // It ends: its checkpoint's account, not the server alone (which Sara's token would have sent).
+        finish_report(dir, report("run-1"), Some(&unknown), Some(&b)).unwrap();
+        // The other one a crash ends: Ayesha's too.
+        assert_eq!(recover_checkpoints(dir, "second-start", Some(&b)).unwrap(), 1);
+        assert!(queued().is_empty(), "nothing goes with Sara's token: {:?}", queued());
+        assert_eq!(held_for(&a), ["run-1", "run-2"]);
+        // A run with no checkpoint and only its server known still goes to that server alone, never another's.
+        finish_report(dir, report("run-3"), Some(&Owner::new("https://other.example.test", None)), Some(&b)).unwrap();
+        assert_eq!(held_for(&Owner::new("https://other.example.test", None)), ["run-3"]);
     }
 
     #[test]

@@ -297,14 +297,14 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // The keychain first, outside the queue's lock (it may be slow, or ask the person): the token the app uses is the one
     // in memory, set under the lock below. A keychain that refuses leaves everything as it was.
     state.token_store.save(&registered.token).map_err(AppError::Keychain)?;
+    let someone_else;
     {
         // Held until the new sign-in's id is noted: whatever reads the sign-in id and the token under this lock
         // (call_prefs) finds both of the last sign-in or both of this one, never one of each.
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let outgoing = state.owner();
-        if crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming)?
-            && let (Some(outgoing), Some(recording)) = (outgoing, state.capture.info())
-        {
+        someone_else = crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming)?;
+        if someone_else && let (Some(outgoing), Some(recording)) = (outgoing, state.capture.info()) {
             *state.recording_owner.lock().unwrap_or_else(|p| p.into_inner()) = Some((recording.client_ref, outgoing));
         }
         // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for it
@@ -313,6 +313,10 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         *state.token.lock().unwrap() = Some(registered.token);
         // A new sign-in: what the window kept for the last one is not this one's (a fresh sign-in id).
         state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)?;
+    }
+    // Live Translate asks for its keys as the account before: it stops (outside the queue's lock: it closes its window).
+    if someone_else {
+        stop_live_translate(app);
     }
     // Another account may be signing in: the last one's storage, its refusals and their waits go.
     crate::storage::forget(app);
@@ -323,6 +327,15 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
     Ok(status(app))
+}
+
+/// Live Translate stops (its window closes, the tray stops saying listening) when the account it asks for keys as goes:
+/// a sign-out, or a sign-in as someone else. Nothing when it is off.
+fn stop_live_translate(app: &AppHandle) {
+    if crate::translate::current_feed().is_some() {
+        crate::translate::stop(app);
+        crate::actions::emit_status(app);
+    }
 }
 
 /// What a sign-in came to (v1.5): signed in, the account wants its two-factor code, or the server only pairs.
@@ -561,6 +574,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::secret_copy::clear_now(&app).await;
     state.token_store.forget().map_err(AppError::Keychain)?;
     *state.token.lock().unwrap() = None;
+    // Live Translate asks for its keys as this account: it stops with the sign-out.
+    stop_live_translate(&app);
     // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
     // here (an older write is left out, and a write reads the token as it writes).
     crate::taskbar::recent_now(&app);
@@ -4971,7 +4986,9 @@ pub async fn translate_start(app: AppHandle, state: State<'_, AppState>, request
     if !state.plan_info().live_translate {
         return Err(AppError::Message(crate::plan::feature_text(Some("live_translate"))));
     }
-    let api = state.api()?;
+    // The client and the account it signs in as, together: every key is that account's (a sign-in as someone else stops
+    // the session).
+    let (api, owner) = state.api_with_owner()?;
     let fetch = move || {
         let (api, target, hints) = (api.clone(), target.clone(), hints.clone());
         async move { api.live_translate_token(mode.key(), &target, &hints).await.map_err(|e| e.to_string()) }
@@ -4985,7 +5002,7 @@ pub async fn translate_start(app: AppHandle, state: State<'_, AppState>, request
         .await
         .map_err(|e| AppError::Message(e.to_string()))?
         .map_err(|e| AppError::Message(e.to_string()))?;
-    crate::translate::start(app.clone(), pid, name, mode, speed, fetch).map_err(AppError::Message)?;
+    crate::translate::start(app.clone(), pid, name, mode, speed, owner, fetch).map_err(AppError::Message)?;
     let taken = crate::translate::register_hotkeys(&app);
     // The tray says it is listening (with Stop) for as long as it does.
     crate::actions::emit_status(&app);
