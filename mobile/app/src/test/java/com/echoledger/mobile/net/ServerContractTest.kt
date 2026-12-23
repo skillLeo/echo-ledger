@@ -158,7 +158,7 @@ class ServerContractTest {
         assertEquals(r.device.id, r.config.device.id)
         assertEquals(5_242_880L, r.config.upload.chunkSizeBytes)
         assertEquals(2_147_483_648L, r.config.upload.maxRecordingBytes)
-        assertTrue(r.config.pins.isEmpty())
+        assertEquals("an empty list, said", emptyList<String>(), r.config.pins)
     }
 
     @Test
@@ -588,10 +588,11 @@ class ServerContractTest {
     fun `pins arrive with registration and the app accepts them`() {
         val registered = ApiJson.decodeFromString(RegisterResponse.serializer(), raw("register_201_with_pins"))
         val fetched = ApiJson.decodeFromString(ServerConfig.serializer(), raw("config_200_with_pins"))
-        assertEquals(2, registered.config.pins.size)
+        assertEquals(2, registered.config.pins?.size)
         assertEquals(registered.config.pins, fetched.pins)
-        assertEquals("the app's own pin parser keeps every pin the server sent", fetched.pins, Pins.normalize(fetched.pins))
-        assertNotNull(Pins.pinnerFor("https://ledger.example.com", fetched.pins))
+        val pins = checkNotNull(fetched.pins)
+        assertEquals("the app's own pin parser keeps every pin the server sent", pins, Pins.normalize(pins))
+        assertNotNull(Pins.pinnerFor("https://ledger.example.com", pins))
     }
 
     @Test

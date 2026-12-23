@@ -366,6 +366,13 @@ class MainViewModelTest : AppTest() {
         server.on("GET", "/api/config", FakeServer.json(503, """{"message":"down"}"""))
         syncNow()
         assertEquals(stored, settings().pins)
+
+        // A config with no pins list (an older or broken server) says nothing about them: they stay.
+        val noList = ServerFixtures.config().replace(Regex(",\\s*\"pins\": \\[[^\\]]*\\]"), "")
+        check(!noList.contains("\"pins\"")) { noList }
+        server.on("GET", "/api/config", FakeServer.json(200, noList))
+        syncNow()
+        assertEquals(stored, settings().pins)
     }
 
     @Test

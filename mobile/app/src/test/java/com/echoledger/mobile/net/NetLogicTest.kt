@@ -61,6 +61,7 @@ class PinsTest {
         assertEquals("pins arrive on a phone that had none", listOf(a, b), Pins.fromServer(emptyList(), listOf(a, b)))
         assertEquals("no readable pin keeps them", listOf(a), Pins.fromServer(listOf(a), listOf("sha256/short", "nonsense")))
         assertEquals("nothing stored, nothing sent", emptyList<String>(), Pins.fromServer(emptyList(), emptyList()))
+        assertEquals("an answer with no list keeps them", listOf(a, b), Pins.fromServer(listOf(a, b), null))
     }
 
     @Test
