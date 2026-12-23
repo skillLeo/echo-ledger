@@ -33,6 +33,7 @@ use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
@@ -313,7 +314,8 @@ class Login extends BaseLogin
                 }
                 $codes->assertMaySignUp($email);
                 $user = app(SignUp::class)->create(['name' => (string) $state['name'], 'email' => $email, 'password' => Str::password(40)],
-                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip);
+                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip,
+                    language: App::getLocale());
                 // The profile step showed the recording-consent words with the Terms.
                 $user->forceFill(['consent_seen_at' => now()])->save();
 
