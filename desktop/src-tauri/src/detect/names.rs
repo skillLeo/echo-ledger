@@ -1,8 +1,9 @@
 //! The names people know apps by (pure). The "Record?" chip and Settings never show a bundle id or a file name: a known
 //! app by its own name ("Google Chrome", "WhatsApp"), else the name the system gives it (its bundle's display name on a
 //! Mac, its file's description on Windows, read by the caller), else a readable form of its identity
-//! ("Softphone.exe" → "Softphone", "com.acme.SoftPhone" → "SoftPhone"). src/lib/appNames.ts has the same table
-//! (appNames.test.ts compares them).
+//! ("Softphone.exe" → "Softphone", "com.acme.SoftPhone" → "SoftPhone"). A Mac program with no bundle id, such as a
+//! command-line tool, goes by the app it runs inside or its program's own name ([`program_name`]). src/lib/appNames.ts
+//! has the same table (appNames.test.ts compares them).
 
 use super::PROTECTED;
 
@@ -134,6 +135,18 @@ pub fn display_name(identity: &str, system: Option<&str>) -> Option<String> {
     }
     let system = system.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(identity.trim()));
     system.map(str::to_string).or_else(|| readable_identity(identity))
+}
+
+/// What a program with no identity of its own is called (pure; a Mac process Core Audio gives no bundle id, such as a
+/// command-line tool), from its file's path: the app it runs inside (`/Applications/Foo Bar.app/Contents/MacOS/foo` →
+/// `Foo Bar`, the outermost app), else its file's name (`/usr/local/bin/callsim` → `callsim`). None for an empty path,
+/// or a name that reads like a bundle id or an image name, which the prompt never shows.
+pub fn program_name(path: &str) -> Option<String> {
+    let path = path.trim();
+    let app = path.split('/').find_map(|part| part.strip_suffix(".app")).map(str::trim).filter(|name| !name.is_empty());
+    let name = app.unwrap_or_else(|| file_name(path).trim());
+    let identity_like = name.split('.').count() > 2 || name.to_ascii_lowercase().ends_with(".exe");
+    (!name.is_empty() && !identity_like).then(|| name.to_string())
 }
 
 /// macOS: WebKit's shared processes (`com.apple.WebKit.GPU`, `.WebContent`), where Safari and every app showing web
@@ -328,6 +341,22 @@ mod tests {
         // An image name is matched whole, never as a bundle id's prefix.
         assert!(known_app("zoom.exe.bak").is_none());
         assert!(known_app("notzoom.exe").is_none());
+    }
+
+    #[test]
+    fn a_program_with_no_bundle_id_is_named_by_its_app_or_its_file() {
+        // BA-09: a command-line tool holding the microphone was "a protected process" in the first look.
+        assert_eq!(program_name("/Users/someone/bin/callsim").as_deref(), Some("callsim"));
+        assert_eq!(program_name("/opt/homebrew/Cellar/python@3.12/3.12.4/bin/python3.12").as_deref(), Some("python3.12"));
+        assert_eq!(program_name("/Applications/Foo Bar.app/Contents/MacOS/foobar").as_deref(), Some("Foo Bar"));
+        assert_eq!(program_name("/Applications/Foo.app/Contents/Frameworks/Foo Helper.app/Contents/MacOS/Foo Helper").as_deref(), Some("Foo"), "the app people know, not its helper");
+        // Nothing to say, or a name that reads like an identity: none, so the prompt says "An app".
+        for path in ["", "  ", "/", "/usr/bin/", "/usr/libexec/com.example.agent.daemon", "/tmp/tool.exe"] {
+            assert_eq!(program_name(path), None, "{path:?}");
+        }
+        // The prompt takes it as the system's name of a process with no identity, and keeps no rule for it.
+        assert_eq!(display_name(PROTECTED, program_name("/Users/someone/bin/callsim").as_deref()).as_deref(), Some("callsim"));
+        assert_eq!(display_name(PROTECTED, program_name("").as_deref()), None);
     }
 
     #[test]
