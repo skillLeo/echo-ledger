@@ -11,7 +11,8 @@
 // it doesn't have, and listed in the job's summary.
 //
 // A slow server, for the title bar's switch while the window is already open: `POST /__shots/config-delay?ms=15000`
-// (with the same bearer) holds back the next `GET /api/config` answer that long (once).
+// (with the same bearer) holds back every `GET /api/config` answer until that long from now (the app asks more than
+// once at start), so the window is open with the cached look before the flags arrive.
 //   SHOTS_TOKEN=… node desktop/scripts/wintitle-stand-in.mjs --log requests.jsonl --ready ready.json [--port 0]
 // Plain Node, no packages.
 import { createServer } from "node:http";
@@ -121,15 +122,16 @@ const compiled = Object.fromEntries(
   Object.entries(ROUTES).map(([method, routes]) => [method, routes.map(([path, answer]) => [new RegExp(`^${path}$`), answer])]),
 );
 
-/** How long the next `GET /api/config` answer waits (ms), set by `POST /__shots/config-delay`; 0: at once. */
-let configDelay = 0;
+/** Until when (epoch ms) `GET /api/config` answers are held back, set by `POST /__shots/config-delay`; 0: not at all. */
+let configHeldUntil = 0;
 
 /** The answer to a request (pure but for the samples and the delay): its status, body, the sample used and its wait. */
 function answer(method, url, authorization) {
   if (url.pathname === "/__shots/config-delay" && method === "POST") {
     if (authorization !== `Bearer ${token}`) return { status: 401, body: { message: "Unauthenticated." }, sample: null };
-    configDelay = Math.max(0, Math.min(60_000, Number(url.searchParams.get("ms")) || 0));
-    return { status: 200, body: { config_delay_ms: configDelay }, sample: null };
+    const ms = Math.max(0, Math.min(60_000, Number(url.searchParams.get("ms")) || 0));
+    configHeldUntil = ms > 0 ? Date.now() + ms : 0;
+    return { status: 200, body: { config_delay_ms: ms }, sample: null };
   }
   if (!url.pathname.startsWith("/api/")) return { status: 404, body: { message: "Not found." }, sample: null };
   const path = url.pathname.slice("/api/".length).replace(/\/+$/, "");
@@ -138,8 +140,7 @@ function answer(method, url, authorization) {
   if (!route) return { status: 404, body: { message: "Not found." }, sample: null };
   const [, how] = route;
   const body = typeof how === "string" ? sample(how) : how(url.searchParams);
-  let wait = 0;
-  if (path === "config" && configDelay > 0) [wait, configDelay] = [configDelay, 0];
+  const wait = path === "config" ? Math.max(0, configHeldUntil - Date.now()) : 0;
   return { status: 200, body, sample: typeof how === "string" ? how : path, wait };
 }
 

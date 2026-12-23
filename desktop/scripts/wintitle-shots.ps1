@@ -558,6 +558,7 @@ function Set-Resolution([int]$w, [int]$h) {
 function Mode-List { $modes -split ' ' | Where-Object { $_ } | ForEach-Object { $p = $_ -split 'x'; [pscustomobject]@{ W = [int]$p[0]; H = [int]$p[1] } } }
 
 function Start-App {
+  $null = Clear-PrivacyScreen
   $script:runs++
   $log = Join-Path $temp "wintitle-app-$($script:runs)"
   $process = Start-Process -FilePath $Exe -PassThru -RedirectStandardOutput "$log-out.txt" -RedirectStandardError "$log-err.txt"
@@ -638,16 +639,25 @@ function Fit($hwnd, [int]$cssW, [int]$cssH) {
 }
 # One picture of the window, and its line in the summary.
 function Shot([string]$name, $hwnd, [string]$state, [string]$note = '', [switch]$AsIs) {
+  $cleared = ''
   if (-not $AsIs) {
+    if (Clear-PrivacyScreen) { $cleared = 'the first sign-in privacy screen came back and was closed before it' }
     $null = Focus-Window $hwnd
     Start-Sleep -Milliseconds 700
   }
   $file = "$name.png"
   $alone = Join-Path $Out "$name-printwindow.png"
   Remove-Item $alone -ErrorAction SilentlyContinue
+  # The caption is read on both sides of the capture: the picture is of the first, and a switch while it was taken is
+  # said (the window can change within milliseconds of showing).
+  $captionPx = [ElShots]::Caption($hwnd)
   $shot = [ElShots]::Capture($hwnd, (Join-Path $Out $file), $alone)
   $s = Scale-Of $hwnd
-  $captionPx = [ElShots]::Caption($hwnd)
+  $captionAfter = [ElShots]::Caption($hwnd)
+  $also = @($note, $cleared)
+  if ($captionAfter -ne $captionPx) { $also += "the caption went from $captionPx to $captionAfter px while the picture was taken" }
+  if ($shot.Covered -match 'WWAHost' -and (Clear-PrivacyScreen)) { $also += 'the first sign-in privacy screen lay over it and was closed after it' }
+  $note = ($also | Where-Object { $_ }) -join '; '
   $entry = [pscustomobject][ordered]@{
     name = $name; file = $file
     printwindow = if (Test-Path $alone) { "$name-printwindow.png" } else { '' }
@@ -655,7 +665,7 @@ function Shot([string]$name, $hwnd, [string]$state, [string]$note = '', [switch]
     windowRect = ([ElShots]::WindowRect($hwnd) -join ', ')
     scale = "$([int]($s * 100)) %"
     theme = if ($script:light) { 'light' } else { 'dark' }
-    ownRow = (Is-OwnRow $hwnd $captionPx); captionPx = $captionPx
+    ownRow = (Is-OwnRow $hwnd $captionPx); captionPx = $captionPx; captionAfterPx = $captionAfter
     state = $state; maximized = [ElShots]::Maximized($hwnd); foreground = [ElShots]::IsForeground($hwnd)
     method = $shot.Method; covered = $shot.Covered; printError = $shot.PrintError
     luma = $shot.Luma; topLuma = $shot.TopLuma; note = $note
@@ -663,6 +673,22 @@ function Shot([string]$name, $hwnd, [string]$state, [string]$note = '', [switch]
   $shots.Add($entry)
   Say "Shot $name`: $($entry.rect) at $($entry.scale), $($entry.theme), own row $($entry.ownRow) (caption $captionPx px), $state, foreground $($entry.foreground)$(if ($shot.Covered) { ", covered by $($shot.Covered)" })$(if ($note) { "; $note" })"
   return $entry
+}
+# Windows 11's image may show its first sign-in screen ("Choose privacy settings for your device", a CoreWindow of
+# WWAHost, which has no main window for Get-Process) over every window, taking the clicks and the keys: closed, and kept
+# from coming back. True if one was running.
+function Clear-PrivacyScreen {
+  $hosts = @(Get-Process -Name WWAHost -ErrorAction SilentlyContinue)
+  if (-not $hosts.Count) { return $false }
+  try {
+    $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
+    if (-not (Test-Path $oobe)) { $null = New-Item -Path $oobe -Force }
+    Set-ItemProperty -Path $oobe -Name DisablePrivacyExperience -Value 1 -Type DWord
+  } catch { Say "The privacy screen's policy could not be set: $($_.Exception.Message)" }
+  $hosts | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 2
+  Say "Closed WWAHost ($($hosts.Count) process(es))."
+  return $true
 }
 # The app started again (a theme it doesn't follow while running): its window once it has its row and the Library.
 function Restart-App {
@@ -797,19 +823,7 @@ try {
   $check | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $dataDir 'share-check.json') -Encoding utf8NoBOM
   $facts.app = "$([System.IO.Path]::GetFileName($Exe)) $appVersion"
 
-  # Windows 11's image may still show its first sign-in screen ("Choose privacy settings for your device", WWAHost)
-  # over every window, taking the clicks and the keys: it is closed, and kept from coming back.
-  $cover = @(Get-Process -Name WWAHost -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
-  if ($cover.Count) {
-    try {
-      $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
-      if (-not (Test-Path $oobe)) { $null = New-Item -Path $oobe -Force }
-      Set-ItemProperty -Path $oobe -Name DisablePrivacyExperience -Value 1 -Type DWord
-    } catch { Say "The privacy screen's policy could not be set: $($_.Exception.Message)" }
-    $cover | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-    Note "This runner's first sign-in privacy screen (WWAHost: $($cover[0].MainWindowTitle)) lay over every window: it was closed before the app started."
-  }
+  if (Clear-PrivacyScreen) { Note "This runner's first sign-in privacy screen (WWAHost) was running: it was closed before the app started." }
 
   # ---- A. A cold start: the window is built before the config answer (all flags off), which then turns the row on --
   $app = Start-App
@@ -947,7 +961,8 @@ try {
   if ($scale.Count) { $null = [ElShots]::SetScale(100); Start-Sleep -Seconds 2 }
   $null = Set-Resolution 1920 1080
 
-  # ---- C. A cold start with a slow server: the window is open when the config answer turns the row on --------------
+  # ---- C. A cold start with a slow server: the window is open when the config answer turns the row on (every config
+  # answer is held until 15 s from now) -----------------------------------------------------------------------------
   Stop-App $app
   $null = Invoke-RestMethod -Method Post -Uri "$serverUrl/__shots/config-delay?ms=15000" -Headers @{ Authorization = "Bearer $token" }
   $app = Start-App
@@ -992,6 +1007,7 @@ try {
     unknown = $unknown
   }
   $report | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $Out 'shots.json') -Encoding utf8NoBOM
+  if (Test-Path $requests) { Copy-Item $requests (Join-Path $Out 'requests.jsonl') }
 
   $md = [System.Text.StringBuilder]::new()
   $null = $md.AppendLine("### Title row pictures: $Runner")
