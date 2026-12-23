@@ -6,6 +6,7 @@ namespace App\Services\Projects;
 
 use App\Enums\SourceApp;
 use App\Exceptions\ApiError;
+use App\Filament\Support\V2RecordingRow;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientContact;
@@ -219,6 +220,37 @@ final class FilingRules
         $session->forceFill(['client_id' => $match->client_id, 'filed_by' => CaptureSession::FILED_BY_RULE])->save();
 
         return true;
+    }
+
+    /**
+     * How [$session] got into its project, as the apps' "Filed by" line says it: one of the project's contacts called,
+     * or one of the person's rules for that project filed it (the title rule it matches first, else the app rule, as
+     * apply() chose); null when it was filed by hand or is in no project.
+     */
+    public static function filedByLine(CaptureSession $session): ?string
+    {
+        $project = $session->client;
+        if ($project === null) {
+            return null;
+        }
+        if ($session->filed_by === CaptureSession::FILED_BY_CONTACT) {
+            return __("Filed by contact: the caller is one of :project's contacts", ['project' => $project->name]);
+        }
+        if ($session->filed_by !== CaptureSession::FILED_BY_RULE) {
+            return null;
+        }
+        $rules = FilingRule::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $session->workspace_id)->where('user_id', $session->user_id)
+            ->where('client_id', $project->id)->whereIn('kind', ['title', 'app'])->orderBy('id')->get(['id', 'kind', 'value', 'match_value']);
+        $title = mb_strtolower(self::titleOf($session));
+        $byTitle = $title === '' ? null : $rules->first(fn (FilingRule $r): bool => $r->kind === 'title' && $r->match_value !== '' && str_contains($title, $r->match_value));
+        if ($byTitle instanceof FilingRule) {
+            return __('Filed by rule: title contains :text', ['text' => trim($byTitle->value)]);
+        }
+        $byApp = $rules->first(fn (FilingRule $r): bool => $r->kind === 'app' && $r->match_value === $session->source_app->value);
+
+        return $byApp instanceof FilingRule
+            ? __('Filed by rule: from :app', ['app' => V2RecordingRow::source($session->source_app)])
+            : __('Filed by a rule');
     }
 
     /** The title a rule reads: the recording's own, else the meeting window's or calendar's name or the caller's. */
