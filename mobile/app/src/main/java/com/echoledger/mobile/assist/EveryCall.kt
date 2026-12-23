@@ -105,7 +105,7 @@ object EveryCall {
             settings.relayPins,
             scope,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
+            cardV2 = UiFlags.cardV2(settings.uiFlags),
             onChosen = keep
         )
     }

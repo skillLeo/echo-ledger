@@ -109,8 +109,8 @@ class AssistantHost internal constructor(
     private var pendingCamera: File? = null
     private var afterMicrophone: (() -> Unit)? = null
 
-    /** The microphone was asked for a quick question's spoken answer (its refusal says so, not a voice note's). */
-    private var afterMicrophoneQuick = false
+    /** The microphone was asked for this quick question's spoken answer (its refusal is said under it, not a voice note's). */
+    private var afterMicrophoneQuick: String? = null
 
     // ---- the hub ----------------------------------------------------------------------------------------------------
 
@@ -369,7 +369,7 @@ class AssistantHost internal constructor(
             mode = mode,
             endOther = endOther,
             remembered = AssistChoice.of(settings.assistHintLevel, settings.assistThinking),
-            cardV2 = settings.uiFlags[UiFlags.CARD_V2] == true,
+            cardV2 = UiFlags.cardV2(settings.uiFlags),
             onChosen = { choice ->
                 graph.scope.launch {
                     graph.settings.update { it.copy(assistHintLevel = choice.hintLevel?.wire, assistThinking = choice.thinking?.wire) }
@@ -576,7 +576,7 @@ class AssistantHost internal constructor(
     override fun speak(key: String) {
         val s = session ?: return
         if (s.page.value.recording != null || s.page.value.hearing != null) return
-        withMicrophone(quick = true) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
+        withMicrophone(quick = key) { s.startVoice(if (s.page.value.kind.interview) "extra" else "notes", quick = key) }
     }
 
     /** Files picked for the box asked: copied one after another, each checked against the limits, then sent. */
@@ -623,8 +623,8 @@ class AssistantHost internal constructor(
     private fun micAllowed() =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    /** Runs [then] once the microphone is allowed ([quick]: for a quick question's spoken answer, not a voice note). */
-    private fun withMicrophone(quick: Boolean = false, then: () -> Unit) {
+    /** Runs [then] once the microphone is allowed ([quick]: the quick question it answers by speaking, not a voice note). */
+    private fun withMicrophone(quick: String? = null, then: () -> Unit) {
         if (micAllowed()) return then()
         afterMicrophone = then
         afterMicrophoneQuick = quick
@@ -638,8 +638,12 @@ class AssistantHost internal constructor(
             then?.invoke()
         } else {
             val s = session
-            val words = if (afterMicrophoneQuick) R.string.ca_quick_no_mic else R.string.ca_voice_no_mic
-            if (s != null) s.error(PrepSession.RESULT, res.getString(words))
+            val quick = afterMicrophoneQuick
+            when {
+                s == null -> Unit
+                quick != null -> s.quickRefused(quick, res.getString(R.string.ca_quick_no_mic))
+                else -> s.error(PrepSession.RESULT, res.getString(R.string.ca_voice_no_mic))
+            }
         }
     }
 

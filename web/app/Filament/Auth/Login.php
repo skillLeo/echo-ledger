@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\EmailCodes;
@@ -77,12 +78,12 @@ class Login extends BaseLogin
     {
         parent::mount();
         if (session()->pull('account.suspended') === true) {
-            Notification::make()->title(__('This account is suspended'))->body(__(self::SUSPENDED))->danger()->persistent()->send();
+            Notification::make()->title(__('This account is suspended'))->body(self::suspended())->danger()->persistent()->send();
         }
     }
 
     /** What a suspended account is told when it tries to sign in (since v1.6); the English key, shown through the translator. */
-    public const SUSPENDED = 'This account is suspended. Write to the owner of this server to ask why.';
+    public const SUSPENDED = EnsureNotSuspended::MESSAGE;
 
     public function authenticate(): ?LoginResponse
     {
@@ -106,22 +107,49 @@ class Login extends BaseLogin
     {
         $email = $this->email();
         if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.email' => self::suspended()]);
         }
         // A password signs in only to the account whose stored address is the one typed (User::byEmail).
         if (User::lookAlikeTaken($email)) {
             $this->throwFailureValidationException();
         }
+        // The count is the account's: its stored address.
+        $account = User::byEmail($email);
+        $key = $account instanceof User ? $account->email : $email;
         $guard = app(SignInGuard::class);
-        $locked = $guard->lockedFor($email);
+        $locked = $guard->lockedFor($key);
         if ($locked > 0) {
             $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), $locked))?->send();
 
             return null;
         }
-        $response = parent::authenticate();
+
+        // A two-step code counts as a try before it is checked, as the apps' codes do (SignInGuard::claim): five in
+        // 15 minutes close the address for the rest of them, however slowly they come, and codes sent at once cannot
+        // all pass the check. A right code starts the count again; a try that checked no code gives its place back.
+        $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        if ($challenged) {
+            try {
+                $guard->claim($key);
+            } catch (ApiError) {
+                $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), max(1, $guard->lockedFor($key))))?->send();
+
+                return null;
+            }
+        }
+        try {
+            $response = parent::authenticate();
+        } catch (ValidationException $e) {
+            if ($challenged) {
+                $guard->claimedFailed($key, $account?->id);
+            }
+
+            throw $e;
+        }
         if ($response !== null) {
-            $guard->clear($email);
+            $guard->clear($key);
+        } elseif ($challenged) {
+            $guard->release($key);
         }
 
         return $response;
@@ -141,7 +169,7 @@ class Login extends BaseLogin
             throw ValidationException::withMessages(['data.email' => self::codeError($e)]);
         }
         if ($answer['account'] === 'existing' && User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.email' => self::suspended()]);
         }
         $this->confirmedEmail = $email;
         $this->data['email'] = $email;
@@ -313,7 +341,7 @@ class Login extends BaseLogin
                 : __($e->getMessage()),
             'too_many_attempts' => __('Too many codes asked for. Try again later.'),
             'turnstile_failed' => __('The check that you are not a robot did not pass. Try it again.'),
-            'sign_up_closed' => __('Sign-up is closed on this server. Ask the owner for an invitation.'),
+            'sign_up_closed' => __('Sign-up is by invitation only. Ask a workspace owner for an invitation.'),
             'email_not_allowed' => __('This email address cannot be used to sign up. Use your usual email address.'),
             'sign_up_limit' => __('Too many new accounts from this network today. Try again tomorrow.'),
             default => __($e->getMessage()),
@@ -351,7 +379,7 @@ class Login extends BaseLogin
     private function signInAs(User $user): LoginResponse
     {
         if ($user->isSuspended()) {
-            throw ValidationException::withMessages(['data.code' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.code' => self::suspended()]);
         }
         if (! $this->isUserAllowedToAccessPanel($user)) {
             throw ValidationException::withMessages(['data.code' => __('This account cannot use the console. Ask a workspace owner to add you.')]);
@@ -507,5 +535,11 @@ class Login extends BaseLogin
             self::STEP_PASSWORD => null,
             default => app(SignUp::class)->mode() === SignUp::ANYONE ? __('Enter your email. New here? We will make your free account.') : __('Enter your email to continue.'),
         };
+    }
+
+    /** The suspended account's line, with our support address (since launch, 2.3, PR-M10). */
+    private static function suspended(): string
+    {
+        return EnsureNotSuspended::message();
     }
 }

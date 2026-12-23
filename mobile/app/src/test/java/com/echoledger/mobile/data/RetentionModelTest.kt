@@ -19,7 +19,7 @@ class RetentionModelTest {
                "never_allowed": false, "custom": {"min": 1, "max": 365}, "trash_days": 7, "trash_hours": 168,
                "options": [{"days": 7, "available": true, "lowest_plan": null},
                            {"days": 90, "available": false, "lowest_plan": "pro", "something_new": 1},
-                           {"days": 0, "available": false, "lowest_plan": "ultra"}],
+                           {"days": 0, "available": false, "lowest_plan": "business"}],
                "something_else": true}}
             """.trimIndent()
         )
@@ -34,7 +34,7 @@ class RetentionModelTest {
         assertEquals(7, r.trashDays)
         assertEquals(168, r.trashHours)
         assertEquals(listOf(7, 90, 0), r.options.map { it.days })
-        assertEquals("ultra", r.options.last().lowestPlan)
+        assertEquals("business", r.options.last().lowestPlan)
         assertFalse(r.options[1].available)
     }
 

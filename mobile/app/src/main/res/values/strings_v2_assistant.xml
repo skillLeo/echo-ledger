@@ -122,7 +122,7 @@
     <string name="ca_tier_standard">Standard</string>
     <string name="ca_tier_best">Best</string>
     <string name="ca_tier_light_line">Fastest. Good for most calls.</string>
-    <string name="ca_tier_standard_line">Smarter on \'why\' and \'how\' questions.</string>
+    <string name="ca_tier_standard_line">Smarter on “why” and “how” questions.</string>
     <string name="ca_tier_best_line">Strongest for hard technical rounds.</string>
     <string name="ca_lang_english">English</string>
     <string name="ca_lang_roman_urdu">Roman Urdu</string>
@@ -193,7 +193,7 @@
     <string name="ca_quick_line">Your answers make the help better.</string>
     <string name="ca_quick_speak">Answer by speaking: %1$s</string>
     <string name="ca_updating">Updating…</string>
-    <string name="ca_update_prep">Update my preparation</string>
+    <string name="ca_update_prep">Update my prep</string>
     <string name="ca_opening">Your opening</string>
     <string name="ca_opening_line">Shown on the card when the call starts.</string>
     <string name="ca_shorter">Shorter</string>
@@ -347,6 +347,10 @@
     <string name="ca_session_deleted">Session deleted</string>
     <!-- A quick question answered by speaking: its words only, nothing kept. -->
     <string name="ca_quick_reading">Reading your answer…</string>
-    <string name="ca_quick_nothing_heard">Nothing was heard</string>
+    <!-- Each quick question's own line under its field, the desktop's words. -->
+    <string name="ca_quick_unheard">I couldn\'t hear your answer. Try again.</string>
+    <string name="ca_quick_too_long">Answers can be up to %1$s.</string>
+    <string name="ca_quick_too_long_plain">This answer is too long.</string>
+    <string name="ca_quick_speaking_off">Speaking isn\'t available right now. Type your answer.</string>
     <string name="ca_quick_no_mic">Allow the microphone to answer by speaking.</string>
 </resources>

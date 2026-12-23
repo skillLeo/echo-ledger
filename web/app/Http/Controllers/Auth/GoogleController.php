@@ -6,9 +6,9 @@ namespace App\Http\Controllers\Auth;
 
 use App\Exceptions\ApiError;
 use App\Filament\Auth\EditProfile;
-use App\Filament\Auth\Login;
 use App\Filament\Pages\GetTheApps;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Mail\SecurityChangeMail;
 use App\Models\User;
 use App\Services\Accounts\EmailCodes;
@@ -138,7 +138,7 @@ final class GoogleController extends Controller
         $link = app(InviteLinks::class)->find(JoinSession::token());
         SignUp::withLink($link);
         if (! $signUp->allows($profile['email'])) {
-            return $this->message('No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.');
+            return $this->message('No account uses this address', 'Sign-up is by invitation only. Ask a workspace owner to invite you.');
         }
         // Since the follow-up review, every other gate of the email sign-up, with its words: the allowed domains, no
         // throwaway or reserved address, and one of the network's new accounts for today (taken first, given back
@@ -336,10 +336,10 @@ final class GoogleController extends Controller
         };
     }
 
-    /** What the password sign-in says to a suspended account (Login::SUSPENDED); nobody is signed in. */
+    /** What the password sign-in says to a suspended account, with the support address; nobody is signed in. */
     private function suspended(): Response
     {
-        return $this->message(__('This account is suspended'), __(Login::SUSPENDED));
+        return $this->message(__('This account is suspended'), EnsureNotSuspended::message());
     }
 
     private function message(string $title, string $message): Response

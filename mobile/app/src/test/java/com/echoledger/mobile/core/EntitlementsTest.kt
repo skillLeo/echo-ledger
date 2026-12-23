@@ -38,7 +38,8 @@ class EntitlementsTest {
         assertEquals("pro", views.planKey)
         assertNull(views.color)
         assertEquals("Read any call in Roman Urdu or English.", views.description)
-        assertEquals("Ultra", plan.lockFor("live_translate")!!.badge)
+        // The server's name for the top plan, as the desktop and the web say it.
+        assertEquals("Business", plan.lockFor("live_translate")!!.badge)
         assertNull(plan.lockFor("record"))
         assertFalse(plan.liveTranslate)
         assertTrue(plan.needsOwnKey)
@@ -69,7 +70,9 @@ class EntitlementsTest {
 
     @Test
     fun `plan names are never keys, and Free shows no minutes line (v1_7)`() {
-        assertEquals("Ultra", PlanState.planName("business"))
+        assertEquals("Business", PlanState.planName("business"))
+        assertEquals("Business", PlanState.planName("BUSINESS"))
+        assertEquals("Business", PlanState.badgeText("Business"))
         assertEquals("Pro", PlanState.planName("PRO"))
         assertNull(PlanState(name = "Free", monthlyMinutes = 0, usedMinutes = 0).summary())
         assertEquals("120 of 300 min this month", PlanState(name = "Pro", monthlyMinutes = 300, usedMinutes = 120).summary())

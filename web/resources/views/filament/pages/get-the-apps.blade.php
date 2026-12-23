@@ -21,7 +21,10 @@
         <ol style="display:grid;gap:.5rem;list-style:decimal;padding-left:1.25rem">
             <li>{{ __('Open the app and enter your email.') }}</li>
             <li>{{ __('Type the code we email you. That is it: no password needed.') }}</li>
-            <li>{{ __('On the Free plan, add your own free Groq key in Account → Transcription key to get transcripts.') }}</li>
+            {{-- Only where the plan transcribes with the person's own key and none is saved yet (BW-03). --}}
+            @if (($settings = \App\Filament\Support\SettingsContext::current()) !== null && $settings->flag('free_or_key') && ! $settings->flag('key'))
+                <li><a class="underline" href="{{ \App\Filament\Auth\EditProfile::settingsUrl('transcription-key') }}">{{ __('This plan transcribes with your own Groq key. Add it in Settings › Transcription key.') }}</a></li>
+            @endif
         </ol>
         <div style="margin-top:1rem">
             <x-filament::button tag="a" :href="\App\Filament\Pages\Dashboard::getUrl()">{{ __('Continue to :brand', ['brand' => \App\Support\Brand::name()]) }}</x-filament::button>

@@ -163,6 +163,7 @@ class SettingsRowsShotsTest : ScreenTest() {
         // Settings reads the account as it opens: the profile card shows who is signed in, not the error.
         // No account language, so each picture keeps the language it is drawn in.
         val account = java.io.File("../../docs/api-samples/account.json").readText().replace("\"language\": \"en\"", "\"language\": null")
+            .replace("Sample Owner", PROFILE_NAME).replace("sample@example.test", PROFILE_EMAIL)
         server.on("GET", "/api/account", FakeServer.json(200, account))
         val storage = """{"recordings_bytes": 1500000000, "recordings_count": 12, "retention_days": 30}"""
         server.on("GET", "/api/storage", FakeServer.json(200, storage))
@@ -173,7 +174,7 @@ class SettingsRowsShotsTest : ScreenTest() {
         compose.onAllNodes(hasText(words(R.string.v2_settings))).onFirst().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(words(R.string.v2_set_group_recording))).fetchSemanticsNodes().isNotEmpty() }
         // The profile card with the account's name, not its skeleton.
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sample Owner", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(PROFILE_NAME, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

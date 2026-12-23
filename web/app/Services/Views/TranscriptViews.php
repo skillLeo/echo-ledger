@@ -17,6 +17,7 @@ use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\UnusableAnswer;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
@@ -515,12 +516,12 @@ final class TranscriptViews
     }
 
     /**
-     * Said in every app when the AI key is missing, with where to add it: in plain words, never which provider (since
-     * v1.8.1, D-129); API Credentials names it for the person who runs the server.
+     * Said in every app when the AI key is missing: in plain words, never which provider (since v1.8.1, D-129). Since
+     * launch (2.3, PR-M10) without "whoever runs the server" and the admin's address: people of the service read it.
      */
     public static function missingKeyMessage(): string
     {
-        return 'Roman Urdu and English views are not set up on this server yet. Whoever runs it adds the AI key under API Credentials: '.rtrim((string) config('app.url'), '/').'/admin/api-credentials';
+        return 'Roman Urdu and English views are not set up yet. Try again later.';
     }
 
     /** Whether views can be made at all now (a key is set; the vault keeps it once a request or a queued job). */
@@ -867,6 +868,9 @@ final class TranscriptViews
             $answer = $this->converter->romanWords($words, $language);
         } catch (Throwable $e) {
             Log::info('Roman Urdu word by word failed', ['error' => mb_substr($e->getMessage(), 0, 200)]);
+            if ($e instanceof UnusableAnswer) {
+                self::addUsage($tokens, $model, $e->usage);
+            }
 
             return [];
         }
@@ -896,6 +900,21 @@ final class TranscriptViews
     }
 
     /**
+     * Adds an answer's [$usage] to the run's [$tokens] (and its model, when it names one).
+     *
+     * @param  array{input: int, output: int}  $tokens
+     * @param  array{input_tokens: int, output_tokens: int, model: string}  $usage
+     */
+    private static function addUsage(array &$tokens, ?string &$model, array $usage): void
+    {
+        $tokens['input'] += $usage['input_tokens'];
+        $tokens['output'] += $usage['output_tokens'];
+        if ($usage['model'] !== '') {
+            $model = $usage['model'];
+        }
+    }
+
+    /**
      * One chunk, split in two when its answer does not fit in one request.
      *
      * @param  array<int, string>  $chunk
@@ -908,8 +927,10 @@ final class TranscriptViews
     {
         try {
             $answer = $this->converter->convert($chunk, $language, $views);
-        } catch (TooLongForOneRequest $e) {
-            if (count($chunk) < 2) {
+        } catch (UnusableAnswer $e) {
+            // Paid for though it cannot be used: on the run's usage row before it is split or fails.
+            self::addUsage($tokens, $model, $e->usage);
+            if (! $e instanceof TooLongForOneRequest || count($chunk) < 2) {
                 throw $e;
             }
             $half = (int) ceil(count($chunk) / 2);

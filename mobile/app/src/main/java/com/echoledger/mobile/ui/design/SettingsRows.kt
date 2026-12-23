@@ -93,7 +93,7 @@ fun RowDivider(inset: Boolean = true) {
 }
 
 /**
- * The plan tag (since v1.7): the plan's name in sentence case, "Free", "Pro" or "Ultra", on the muted surface. Never a
+ * The plan tag (since v1.7): the plan's name in sentence case, "Free", "Pro" or "Business", on the muted surface. Never a
  * plan colour, a lock, a star or capitals: the same quiet tag wherever a plan is named.
  */
 @Composable

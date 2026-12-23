@@ -100,12 +100,22 @@ fun V2HelpScreen(
     modifier: Modifier = Modifier,
     startTab: Int = 0,
     /** A Settings search for the device check: its row is lit. */
-    phoneCheckLit: Boolean = false
+    phoneCheckLit: Boolean = false,
+    /** A guide to open first (Privacy & data's Learn more): its back leaves Help, where the person came from. */
+    startGuide: String? = null
 ) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
-    var openGuide by rememberSaveable { mutableStateOf<String?>(null) }
+    var openGuide by rememberSaveable { mutableStateOf(startGuide) }
+    var fromOutside by rememberSaveable { mutableStateOf(startGuide != null) }
     openGuide?.let { id ->
-        GuidePage(source, id, onBack = { openGuide = null }, modifier = modifier)
+        GuidePage(
+            source,
+            id,
+            onBack = {
+                if (fromOutside) onBack() else openGuide = null
+            },
+            modifier = modifier
+        )
         return
     }
     BackHandler(onBack = onBack)
@@ -125,8 +135,18 @@ fun V2HelpScreen(
         Column(Modifier.weight(1f).keepingInView(keep, rememberScrollState())) {
             androidx.compose.runtime.CompositionLocalProvider(com.echoledger.mobile.ui.v2.settings.LocalKeepInView provides keep) {
                 when (tab) {
-                    0 -> Guides(source, onOpen = { openGuide = it }, onPhoneCheck = onPhoneCheck, phoneCheckLit)
+                    0 -> Guides(
+                        source,
+                        onOpen = {
+                            fromOutside = false
+                            openGuide = it
+                        },
+                        onPhoneCheck = onPhoneCheck,
+                        phoneCheckLit
+                    )
+
                     1 -> WhatsNew(source)
+
                     else -> ContactSupport(source)
                 }
             }

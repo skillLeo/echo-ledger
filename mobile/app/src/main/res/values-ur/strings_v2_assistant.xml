@@ -122,7 +122,7 @@
     <string name="ca_tier_standard">معیاری</string>
     <string name="ca_tier_best">بہترین</string>
     <string name="ca_tier_light_line">سب سے تیز۔ زیادہ تر کالز کے لیے اچھا۔</string>
-    <string name="ca_tier_standard_line">\'کیوں\' اور \'کیسے\' والے سوالوں پر زیادہ سمجھدار۔</string>
+    <string name="ca_tier_standard_line">“کیوں” اور “کیسے” والے سوالوں پر زیادہ سمجھدار۔</string>
     <string name="ca_tier_best_line">مشکل تکنیکی راؤنڈز کے لیے سب سے مضبوط۔</string>
     <string name="ca_lang_english">انگریزی</string>
     <string name="ca_lang_roman_urdu">رومن اردو</string>
@@ -347,6 +347,10 @@
     <string name="ca_session_deleted">سیشن حذف ہو گیا</string>
     <!-- A quick question answered by speaking: its words only, nothing kept. -->
     <string name="ca_quick_reading">آپ کا جواب پڑھا جا رہا ہے…</string>
-    <string name="ca_quick_nothing_heard">کچھ سنائی نہیں دیا</string>
+    <!-- Each quick question's own line under its field, the desktop's words. -->
+    <string name="ca_quick_unheard">آپ کا جواب سنا نہیں جا سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="ca_quick_too_long">جواب زیادہ سے زیادہ %1$s کا ہو سکتا ہے۔</string>
+    <string name="ca_quick_too_long_plain">یہ جواب بہت لمبا ہے۔</string>
+    <string name="ca_quick_speaking_off">ابھی بول کر جواب نہیں دیا جا سکتا۔ اپنا جواب لکھیں۔</string>
     <string name="ca_quick_no_mic">بول کر جواب دینے کے لیے مائیکروفون کی اجازت دیں۔</string>
 </resources>

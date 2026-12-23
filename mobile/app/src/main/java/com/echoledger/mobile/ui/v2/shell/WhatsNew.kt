@@ -38,11 +38,13 @@ object WhatsNew {
     data class Item(val icon: ImageVector, val words: Int)
 
     /**
-     * The changes this phone shows, in the order the person meets them: the after-call notification only while it is on
-     * for the person ([afterCallNotice]), the new Library's header only with the new Library ([library]), Assist among
-     * the icon's shortcuts only while Live Assist is on ([assist]).
+     * The changes this phone shows: Call Assistant first, while it is on for the person ([assist]), then in the order the
+     * person meets them: the after-call notification only while it is on for the person ([afterCallNotice]), the new
+     * Library's header only with the new Library ([library]), Assistant among the icon's shortcuts only with Call
+     * Assistant.
      */
     fun items(afterCallNotice: Boolean, library: Boolean, assist: Boolean): List<Item> = listOfNotNull(
+        Item(EchoIcons.Assist, R.string.v2_wn_call_assistant).takeIf { assist },
         Item(EchoIcons.Bell, R.string.v2_wn_after_call).takeIf { afterCallNotice },
         Item(EchoIcons.Search, R.string.v2_wn_header).takeIf { library },
         Item(EchoIcons.Record, R.string.v2_wn_record),
@@ -86,7 +88,12 @@ fun ColumnScope.WhatsNewBody(items: List<WhatsNew.Item>, onDone: () -> Unit) {
                     tint = c.accent,
                     modifier = Modifier.padding(top = EchoTokens.Space.s2).size(EchoTokens.Space.s20)
                 )
-                Text(stringResource(item.words), style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
+                Text(
+                    EchoV2.type.latinRuns(stringResource(item.words)),
+                    style = EchoV2.type.body,
+                    color = c.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

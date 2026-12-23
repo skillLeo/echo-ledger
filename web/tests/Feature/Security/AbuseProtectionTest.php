@@ -6,6 +6,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\Plans;
 use App\Filament\Admin\Pages\Settings;
 use App\Filament\Auth\Login;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Mail\EmailCodeMail;
 use App\Mail\UnusualUsageMail;
 use App\Models\AuditEvent;
@@ -46,7 +47,9 @@ describe('the suspend switch', function () {
         foreach (['/api/config', '/api/library', '/api/me/entitlements', '/api/account'] as $uri) {
             $this->api($token)->getJson($uri)->assertForbidden()->assertJsonPath('code', 'account_suspended');
         }
-        $this->api($token)->postJson('/api/sessions', Fx::sessionPayload())->assertForbidden()->assertJsonPath('code', 'account_suspended');
+        $this->api($token)->postJson('/api/sessions', Fx::sessionPayload())->assertForbidden()->assertJsonPath('code', 'account_suspended')
+            // Since launch (2.3, PR-M10): our support address, not "the owner of this server".
+            ->assertJsonPath('message', 'This account is suspended. To ask why, write to us at '.config('echoledger.site.support_email').'.');
         expect($device->tokens()->count())->toBe(1);
 
         $person->forceFill(['suspended_at' => null])->save();
@@ -81,7 +84,7 @@ describe('the suspend switch', function () {
         $person->forceFill(['suspended_at' => now(), 'consent_seen_at' => now()])->save();
 
         Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test'])->call('authenticate')
-            ->assertHasFormErrors(['email' => Login::SUSPENDED])->assertSet('step', Login::STEP_EMAIL);
+            ->assertHasFormErrors(['email' => EnsureNotSuspended::message()])->assertSet('step', Login::STEP_EMAIL);
         Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test', 'password' => 'a-good-password-42'])->call('authenticate')
             ->assertHasFormErrors(['email']);
         $this->assertGuest('web');

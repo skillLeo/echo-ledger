@@ -87,7 +87,7 @@ data class PlanState(
         return "${usedMinutes ?: 0} of ${"%,d".format(limit)} min this month"
     }
 
-    /** The plan's display name ("Free", "Pro", "Ultra"), never its key. */
+    /** The plan's display name, the server's ("Free", "Pro", "Business"), never its key. */
     val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: planName(key)
 
     /** Whether the server marks each plan `current`, `higher` or `lower` (since 2.0.0-ap): then those marks alone rank. */
@@ -145,19 +145,19 @@ data class PlanState(
         )
 
         /**
-         * A plan tag's text (since v1.7): the plan's name in sentence case, "Pro" or "Ultra", with no mark and no
+         * A plan tag's text (since v1.7): the plan's name in sentence case, "Pro" or "Business", with no mark and no
          * capitals, the same neutral tag on every app (docs/DESIGN_SYSTEM.md "Settings").
          */
         fun badgeText(name: String): String = planName(name)
 
-        /** "business" or "BUSINESS" → "Ultra" (its display name), "PRO" → "Pro"; null or blank → "Pro". */
+        /**
+         * A plan's name where only its key or name is known, in sentence case as the desktop and the web say it:
+         * "business" or "BUSINESS" → "Business", "PRO" → "Pro"; null or blank → "Pro".
+         */
         fun planName(keyOrName: String?): String {
             val t = keyOrName?.trim().orEmpty()
-            return when (t.lowercase()) {
-                "" -> "Pro"
-                "business", "ultra" -> "Ultra"
-                else -> t.lowercase().replaceFirstChar { it.titlecase() }
-            }
+            if (t.isEmpty()) return "Pro"
+            return t.lowercase().replaceFirstChar { it.titlecase() }
         }
 
         /** The v1.6 entitlements on top of what the config said (an older server's answer keeps [base]). */

@@ -5,7 +5,7 @@
     $roles = ['owner' => __('Owner'), 'admin' => __('Admin'), 'member' => __('Member'), 'viewer' => __('Viewer')];
 @endphp
 <x-filament::section :heading="__('What each role may do')" :description="__('Each person\'s recordings and projects are theirs alone, owners and admins included, until they share them.')" collapsible collapsed data-workspace-roles>
-    <div style="overflow-x:auto">
+    <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('What each role may do') }}">
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
             <thead>
                 <tr>

@@ -9,7 +9,7 @@
     @else
         {{-- W-220: the box that scrolls holds the table's hidden "Actions" too (position), so on a phone the page
              itself never scrolls sideways (right to left it shifted the page and showed the hidden panel). --}}
-        <div style="overflow-x:auto;position:relative">
+        <div style="overflow-x:auto;position:relative" tabindex="0" role="region" aria-label="{{ __('Pending invitations') }}">
             <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead>
                     <tr style="text-align:left;opacity:.7"<?php if ($v2 ?? false): ?> class="v2-plain-thead"<?php endif; ?>>
@@ -39,7 +39,7 @@
     @if ($links === [])
         <p style="font-size:.85rem;opacity:.7;margin:0">{{ __('No invite link is open.') }}</p>
     @else
-        <div style="overflow-x:auto;position:relative">
+        <div style="overflow-x:auto;position:relative" tabindex="0" role="region" aria-label="{{ __('Invite links') }}">
             <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                 <thead>
                     <tr style="text-align:left;opacity:.7"<?php if ($v2 ?? false): ?> class="v2-plain-thead"<?php endif; ?>>

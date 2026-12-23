@@ -21,6 +21,7 @@ use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
@@ -28,11 +29,15 @@ use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\PaidCall;
+use App\Services\Usage\UnusableAnswer;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\SttManager;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -70,10 +75,13 @@ final class ClientWorkspace
      * `409 ai_unavailable`: no AI key on the server. Plain words for whoever reads it in an app (since v1.8.1, D-129);
      * the person who runs the server finds the key on API Credentials.
      */
-    public const NOT_SET_UP = 'AI is not set up on this server yet. Whoever runs it adds the AI key under API Credentials.';
+    public const NOT_SET_UP = 'AI is not set up yet. Try again later.';
 
     /** How many passages one question carries (about 8 000 tokens). */
     private const PASSAGES = 12;
+
+    /** What a project AI request's instructions and answer form take at most, in tokens. */
+    private const PROMPT_TOKENS = 3000;
 
     /** Since 2.0.0-o: how many of a person's latest transcribed recordings Ask across all recordings reads. */
     public const ASK_ALL_RECORDINGS = 100;
@@ -139,41 +147,139 @@ final class ClientWorkspace
         }
     }
 
-    /** @param array{input_tokens: int, output_tokens: int, model: string} $usage */
-    private function bill(Client $client, string $purpose, array $usage, ?string $sessionId = null): void
+    /**
+     * What a project's Claude request is paid by: its maker, its workspace and itself, with the recording [$sessionId]
+     * when it is about one.
+     *
+     * @return array{user: int, workspace: int, client: ?string, session: ?string}
+     */
+    private static function payer(Client $client, ?string $sessionId = null): array
     {
-        $this->charge($client->user_id, $client->workspace_id, $client->id, $purpose, $usage, $sessionId);
+        return ['user' => (int) $client->user_id, 'workspace' => (int) $client->workspace_id, 'client' => (string) $client->id, 'session' => $sessionId];
+    }
+
+    /**
+     * One Claude request of [$purpose] for [$payer] (since launch, 2.3): its worst case [$worst] goes in the usage ledger
+     * before it is sent, under the workspace's lock and after the budget check, so requests at the same moment each
+     * count the others' and only the last one let in can pass the month's budget. The row then takes what the answer
+     * used, an answer that cannot be used included; a try lost after it was sent (it may have been billed) stays at its
+     * worst case, as its only row; one the provider never worked on goes.
+     *
+     * @template T of array<string, mixed>
+     *
+     * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
+     * @param  array{input_tokens: int, output_tokens: int, model: string}  $worst
+     * @param  Closure(): T  $call
+     * @return T
+     */
+    private function spend(array $payer, string $purpose, array $worst, Closure $call): array
+    {
+        $row = DB::transaction(function () use ($payer, $purpose, $worst): UsageLedgerEntry {
+            // One request of a workspace at a time is checked and booked.
+            Workspace::query()->whereKey($payer['workspace'])->lockForUpdate()->first();
+            $this->assertCanSpend($payer['workspace']);
+
+            return $this->charge($payer, $purpose, $worst);
+        });
+        try {
+            $result = PaidCall::booked($call);
+        } catch (Throwable $e) {
+            if ($e instanceof UnusableAnswer) {
+                $this->settle($row, $e->usage);
+            } elseif (PaidCall::lostOnTheWay($e)) {
+                $this->settle($row, $worst);
+            } else {
+                $row->delete();
+            }
+
+            throw $e;
+        }
+        $this->settle($row, $result);
+
+        return $result;
+    }
+
+    /** What a request sends, as one text, to size its worst case. */
+    private static function material(mixed ...$parts): string
+    {
+        return (string) json_encode($parts, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * The most a request may use: about a token for every two characters of what it sends ([$material]) plus its
+     * instructions, [$pages] of PDF at most 3 000 tokens each (a page's text and its picture), never more than the
+     * model reads in one request (a longer one is refused unread), and [$output].
+     *
+     * @return array{input_tokens: int, output_tokens: int, model: string}
+     */
+    private static function worst(string $material, int $output, int $pages = 0, string $model = ClaudeClientAi::MODEL): array
+    {
+        $input = (int) min(ClaudeClientAi::MAX_INPUT, ceil(mb_strlen($material) / 2) + 3000 * $pages + self::PROMPT_TOKENS);
+
+        return ['input_tokens' => $input, 'output_tokens' => $output, 'model' => $model];
+    }
+
+    /** About how many pages a PDF has: its page objects, or one for every 100 KB when they are packed out of sight; 1 to 600. */
+    private static function pdfPages(string $pdf): int
+    {
+        return max(1, min(ClaudeClientAi::MAX_PDF_PAGES, max(preg_match_all('#/Type\s*/Page\b(?!s)#', $pdf), (int) ceil(strlen($pdf) / 100_000))));
     }
 
     /**
      * One Claude request in the usage ledger, counted against the workspace's AI budget (`client_*`): a project's, or
      * since 2.0.0-o a person's Ask about a recording or across their recordings (no project, or the recording's).
      *
+     * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer
      * @param  array{input_tokens: int, output_tokens: int, model: string}  $usage
      */
-    private function charge(int $userId, int $workspaceId, ?string $clientId, string $purpose, array $usage, ?string $sessionId = null): void
+    private function charge(array $payer, string $purpose, array $usage): UsageLedgerEntry
     {
-        [$in, $out] = ClaudeClientAi::PRICES[$usage['model']] ?? ClaudeClientAi::PRICES[ClaudeClientAi::MODEL];
-        UsageLedgerEntry::query()->create([
-            'user_id' => $userId,
-            'workspace_id' => $workspaceId,
-            'capture_session_id' => $sessionId,
-            'client_id' => $clientId,
+        // Booked without its notices: the limit notices read the row once it holds what the answer used (settle()).
+        return UsageLedgerEntry::withoutEvents(fn (): UsageLedgerEntry => UsageLedgerEntry::query()->create([
+            'user_id' => $payer['user'],
+            'workspace_id' => $payer['workspace'],
+            'capture_session_id' => $payer['session'],
+            'client_id' => $payer['client'],
             'report_id' => 'client-ai/'.Str::ulid(),
             'source' => UsageLedgerEntry::SOURCE_SERVER,
             'use_case' => 'client_'.$purpose,
             'provider' => 'claude',
-            'model' => mb_substr($usage['model'], 0, 64),
             'duration_ms' => 0,
             'channels' => 1,
             'billed_ms' => 0,
-            'input_tokens' => $usage['input_tokens'],
-            'output_tokens' => $usage['output_tokens'],
             'unit_price_usd' => 0,
-            'cost_usd' => round(($usage['input_tokens'] * $in + $usage['output_tokens'] * $out) / 1_000_000, 6),
             'billable' => true,
             'occurred_at' => now(),
-        ]);
+        ] + self::priced($usage)));
+    }
+
+    /**
+     * A booked request takes what its answer used ([$usage]: its tokens and model).
+     *
+     * @param  array<string, mixed>  $usage
+     */
+    private function settle(UsageLedgerEntry $row, array $usage): void
+    {
+        $model = is_string($usage['model'] ?? null) && $usage['model'] !== '' ? $usage['model'] : (string) $row->model;
+        $row->forceFill(self::priced(['input_tokens' => (int) ($usage['input_tokens'] ?? 0), 'output_tokens' => (int) ($usage['output_tokens'] ?? 0), 'model' => $model]))->save();
+        // Now it is told as every new row is (the limit notices in Activity, the Call Assistant alerts).
+        UsageLedgerEntry::getEventDispatcher()?->dispatch('eloquent.created: '.UsageLedgerEntry::class, $row);
+    }
+
+    /**
+     * @param  array{input_tokens: int, output_tokens: int, model: string}  $usage
+     * @return array{model: string, input_tokens: int, output_tokens: int, cost_usd: float}
+     */
+    private static function priced(array $usage): array
+    {
+        [$in, $out] = ClaudeClientAi::price($usage['model'], $usage['input_tokens']);
+
+        return [
+            'model' => mb_substr($usage['model'], 0, 64),
+            'input_tokens' => $usage['input_tokens'],
+            'output_tokens' => $usage['output_tokens'],
+            'cost_usd' => round(($usage['input_tokens'] * $in + $usage['output_tokens'] * $out) / 1_000_000, 6),
+        ];
     }
 
     /** This month's spend on one client. */
@@ -257,14 +363,21 @@ final class ClientWorkspace
             ];
         }
         $brief = ClientBrief::query()->withoutGlobalScopes()->where('client_id', $client->id)->first();
+        $sections = $brief?->toApi()['sections'] ?? [];
         try {
-            $result = $this->ai->callNotes($client->name, $brief?->toApi()['sections'] ?? [], $lines, $note->language);
+            $result = $this->spend(self::payer($client, $session->id), 'notes',
+                self::worst(self::material($sections, $lines), ClaudeClientAi::MAX_OUTPUT['notes']),
+                fn () => $this->ai->callNotes($client->name, $sections, $lines, $note->language));
+        } catch (ApiError $e) {
+            // The budget, used up by another request in the meantime.
+            $note->fill(['status' => 'skipped', 'error' => $e->getMessage()])->save();
+
+            return $note;
         } catch (Throwable $e) {
             $note->fill(['status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 300)])->save();
 
             return $note;
         }
-        $this->bill($client, 'notes', $result, $session->id);
         $note->fill(['status' => 'ready', 'error' => null, 'model' => $result['model'], 'sections' => self::cleanNotes($result['sections'], $segments)])->save();
         $this->remember($note, $session);
         $this->suggestFixes($transcript, $client);
@@ -358,13 +471,15 @@ final class ClientWorkspace
             foreach ($segments as $i => $segment) {
                 $lines[] = ['i' => $i, 'text' => (string) ($segment['text'] ?? '')];
             }
-            $result = $this->ai->suggestFixes($client->name, array_slice($terms, 0, 200), $lines);
+            $terms = array_slice($terms, 0, 200);
+            $result = $this->spend(self::payer($client, $transcript->capture_session_id), 'fixes',
+                self::worst(self::material($terms, $lines), ClaudeClientAi::MAX_OUTPUT['fixes']),
+                fn () => $this->ai->suggestFixes($client->name, $terms, $lines));
         } catch (Throwable $e) {
             Log::info('Suggested fixes skipped', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
 
             return;
         }
-        $this->bill($client, 'fixes', $result, $transcript->capture_session_id);
         $fixes = [];
         foreach ($result['fixes'] as $fix) {
             $line = $fix['line'];
@@ -438,13 +553,15 @@ final class ClientWorkspace
         }
         try {
             $this->assertCanWriteNotes($client->workspace_id);
-            $result = $this->ai->brief($client->name, $documents, $notes);
+            $pages = array_sum(array_map(fn (array $d): int => isset($d['pdf']) ? self::pdfPages($d['pdf']) : 0, $documents));
+            $texts = array_map(fn (array $d): array => array_diff_key($d, ['pdf' => true]), $documents);
+            $result = $this->spend(self::payer($client), 'brief', self::worst(self::material($texts, $notes), ClaudeClientAi::MAX_OUTPUT['brief'], $pages),
+                fn () => $this->ai->brief($client->name, $documents, $notes));
         } catch (Throwable $e) {
             $brief->fill(['sections' => $brief->sections ?? ClientBrief::emptySections(), 'status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 300)])->save();
 
             return $brief;
         }
-        $this->bill($client, 'brief', $result);
         $brief->fill([
             'sections' => ClientBrief::clean($result['sections']),
             'status' => 'ready',
@@ -573,9 +690,8 @@ final class ClientWorkspace
         }
         try {
             if ($file->mime === 'application/pdf') {
-                $this->assertCanSpend($file->workspace_id);
-                $result = $this->ai->pdfText($bytes, $file->name);
-                $this->bill($client, 'file', $result);
+                $result = $this->spend(self::payer($client), 'file', self::worst('', ClaudeClientAi::MAX_OUTPUT['file'], self::pdfPages($bytes), ClaudeClientAi::CHEAP_MODEL),
+                    fn () => $this->ai->pdfText($bytes, $file->name));
                 $file->forceFill(['text' => $result['text'], 'pages' => $result['pages']]);
             } elseif ($file->mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
                 $file->forceFill(['text' => self::docxText($bytes)]);
@@ -664,10 +780,9 @@ final class ClientWorkspace
         $brief = ClientBrief::query()->withoutGlobalScopes()->where('client_id', $client->id)->first();
         $memory = ClientMemoryItem::query()->withoutGlobalScopes()->ofProjectMaker($client)->orderByDesc('pinned')->orderBy('happened_on')
             ->limit(200)->get()->map(fn (ClientMemoryItem $m): string => '- '.ucfirst($m->kind).($m->happened_on ? ' ('.$m->happened_on->toDateString().')' : '').': '.$m->text)->all();
-        [$answer, $usage] = $this->answer($client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language);
-        $this->bill($client, 'ask', $usage);
 
-        return $answer;
+        return $this->answer(self::payer($client),
+            $client->name, $brief?->toApi()['sections'] ?? ClientBrief::emptySections(), array_values($memory), $passages, $question, $language);
     }
 
     /**
@@ -686,10 +801,9 @@ final class ClientWorkspace
         }
         $note = CallNote::query()->withoutGlobalScopes()->where('capture_session_id', $session->id)->where('status', 'ready')->first();
         $memory = $note instanceof CallNote ? [$this->noteText($note->setRelation('captureSession', $session))] : [];
-        [$answer, $usage] = $this->answer($session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, ClientAi::ASK_RECORDING);
-        $this->charge($session->user_id, $session->workspace_id, $session->client_id, 'ask', $usage, $session->id);
 
-        return $answer;
+        return $this->answer(['user' => (int) $session->user_id, 'workspace' => (int) $session->workspace_id, 'client' => $session->client_id, 'session' => (string) $session->id],
+            $session->displayTitle(), ClientBrief::emptySections(), $memory, $passages, $question, $language, ClientAi::ASK_RECORDING);
     }
 
     /**
@@ -716,34 +830,30 @@ final class ClientWorkspace
         if ($passages === []) {
             throw new ApiError(409, 'no_transcript', 'None of your recordings has a transcript to ask about yet.');
         }
-        [$answer, $usage] = $this->answer('your recordings', ClientBrief::emptySections(), [], $passages, $question, $language, ClientAi::ASK_RECORDINGS);
-        $this->charge($userId, $workspaceId, null, 'ask', $usage);
 
-        return $answer;
+        return $this->answer(['user' => $userId, 'workspace' => $workspaceId, 'client' => null, 'session' => null],
+            'your recordings', ClientBrief::emptySections(), [], $passages, $question, $language, ClientAi::ASK_RECORDINGS);
     }
 
     /**
      * Claude's answer from the passages, with each citation as a call and its moment or a file and its page.
      *
+     * @param  array{user: int, workspace: int, client: ?string, session: ?string}  $payer  who pays for it (spend())
      * @param  array<string, mixed>  $brief
      * @param  list<string>  $memory
      * @param  list<array<string, mixed>>  $passages
-     * @return array{0: array{answer: string, citations: list<array<string, mixed>>}, 1: array{input_tokens: int, output_tokens: int, model: string}}
+     * @return array{answer: string, citations: list<array<string, mixed>>}
      */
-    private function answer(string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
+    private function answer(array $payer, string $name, array $brief, array $memory, array $passages, string $question, string $language, string $scope = ClientAi::ASK_PROJECT): array
     {
+        $sent = array_map(fn (array $p): array => ['title' => $p['title'], 'blocks' => $p['blocks']], $passages);
         try {
-            $result = $this->ai->ask(
-                $name,
-                $brief,
-                $memory,
-                array_map(fn (array $p): array => ['title' => $p['title'], 'blocks' => $p['blocks']], $passages),
-                $question,
-                $language,
-                $scope,
-            );
+            $result = $this->spend($payer, 'ask', self::worst(self::material($brief, $memory, $sent, $question), ClaudeClientAi::MAX_OUTPUT['ask']),
+                fn () => $this->ai->ask($name, $brief, $memory, $sent, $question, $language, $scope));
+        } catch (ApiError $e) {
+            throw $e;
         } catch (Throwable $e) {
-            throw new ApiError(502, 'provider_error', 'The AI could not answer right now. Try again in a minute.');
+            throw new ApiError(502, 'provider_error', $e instanceof AnswerCut ? AnswerCut::MESSAGE : 'The AI could not answer right now. Try again in a minute.');
         }
         $citations = [];
         foreach ($result['citations'] as $citation) {
@@ -758,8 +868,7 @@ final class ClientWorkspace
             $citations[json_encode([$entry['type'], $passage['id'], $where])] = $entry;
         }
 
-        return [['answer' => $result['answer'], 'citations' => array_values($citations)],
-            ['input_tokens' => $result['input_tokens'], 'output_tokens' => $result['output_tokens'], 'model' => $result['model']]];
+        return ['answer' => $result['answer'], 'citations' => array_values($citations)];
     }
 
     /** "Copy for AI": the brief, the memory and the last [$notes] call notes, ready to paste into a chat project. */
