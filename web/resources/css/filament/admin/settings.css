@@ -1243,6 +1243,71 @@ details.el-set-group[open] > summary .el-set-chevron {
     min-width: 0;
 }
 
+/* Settings › Calls & meetings: a call rule's form, its two fields and Add rule on one line (one under the other on a
+   phone), and a rule's choice beside its Remove. */
+.el-call-rule-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+}
+
+.el-call-rule-form label {
+    margin-bottom: 0;
+}
+
+.el-call-rule-form label > input,
+.el-call-rule-form label > select {
+    margin-top: 6px;
+}
+
+.el-call-rule-form .el-btn {
+    min-height: 44px;
+}
+
+/* The same arrow as the page's other choices (.el-select), not the browser's own. */
+.el-call-rule-form select {
+    padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2360646c'%3E%3Cpath fill-rule='evenodd' d='M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z' clip-rule='evenodd'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px;
+    appearance: none;
+}
+
+@media (max-width: 640px) {
+    .el-call-rule-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.el-call-rule-control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+/* On a phone a rule's choice and Remove go under its name, lined up with the text, so the name keeps the width. */
+@media (max-width: 640px) {
+    .el-call-rule {
+        flex-wrap: wrap;
+    }
+
+    .el-call-rule > .el-set-text {
+        flex-basis: 0;
+    }
+
+    .el-call-rule-control {
+        flex: 1 1 100%;
+        padding-inline-start: 32px;
+    }
+
+    .el-call-rule-control .el-select {
+        flex: 1 1 auto;
+    }
+}
+
 /* ---------- the request's steps ---------- */
 .el-timeline {
     margin: 0;

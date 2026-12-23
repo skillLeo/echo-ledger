@@ -22,6 +22,8 @@ final class SettingsRegistry
 {
     /** The root sections in their order, and the pages under each. */
     public const SECTIONS = [
+        // Since the parity work: the account's own part of the apps' Calls & meetings, while call rules are on.
+        'Recording' => ['calls'],
         'Transcription' => ['language', 'transcription-key'],
         'App' => ['appearance', 'notifications', 'storage', 'shortcuts'],
         'Account' => ['profile', 'plan', 'security', 'devices', 'workspace', 'privacy'],
@@ -30,6 +32,7 @@ final class SettingsRegistry
 
     /** Page slug => the id of its root row. */
     public const PAGES = [
+        'calls' => 'calls',
         'language' => 'transcription.language',
         'transcription-key' => 'key',
         'appearance' => 'appearance',
@@ -68,6 +71,24 @@ final class SettingsRegistry
         ];
 
         $list = [
+            // Recording: the account's After each call, When to ask, Short calls and call rules (the apps' settingsRegistry.ts
+            // ids), while the person's call_rules flag is on; the apps' own per-device rows aren't here.
+            $e('calls', 'Calls & meetings', 'calls', 'page', ['section' => 'Recording', 'requires' => ['call_rules' => true],
+                'keywords' => ['call recording', 'auto record', 'meeting', 'whatsapp call', 'call'], 'ru' => ['call', 'kol', 'call record', 'mulaqat'], 'ur' => ['کال', 'ریکارڈنگ', 'میٹنگ']]),
+            $e('calls.after', 'After each call', 'calls', 'choice', ['requires' => ['call_rules' => true], 'resettable' => true, 'default' => 'ask',
+                'aliases' => ['After a call', 'Auto-record calls'], 'options' => ['Ask me', 'Transcribe every call', 'Save audio only', "Don't record calls"],
+                'keywords' => ['save', 'save audio', 'audio only', 'transcribe', 'delete', 'ask before saving', 'card after the call', "don't record", 'automatic', 'record calls', 'auto record'],
+                'ru' => ['baad mein', 'save karo', 'khud record'], 'ur' => ['ہر کال کے بعد', 'کال کے بعد', 'خودکار ریکارڈ']]),
+            $e('calls.ask_when', 'When to ask', 'calls', 'choice', ['requires' => ['call_rules' => true], 'resettable' => true, 'default' => 'after',
+                'options' => ['After the call (recommended)', 'At the start of the call'], 'keywords' => ['ask at the start', 'banner', 'start of the call', 'after the call'],
+                'ru' => ['kab poochen'], 'ur' => ['کب پوچھیں']]),
+            $e('calls.short_calls', "Don't keep short calls", 'calls', 'switch', ['requires' => ['call_rules' => true], 'resettable' => true, 'default' => true,
+                'keywords' => ['short calls', 'skip', 'minimum length', 'missed calls'], 'ru' => ['chhoti call'], 'ur' => ['مختصر کال']]),
+            $e('calls.rules', 'Call rules', 'calls', 'list', ['requires' => ['call_rules' => true],
+                'keywords' => ['rule', 'contact', 'per app', "don't record", 'always transcribe'], 'ru' => ['call ke qawaid'], 'ur' => ['کال کے قواعد']]),
+            $e('calls.offers_reset', 'Show these offers again', 'calls', 'action', ['requires' => ['call_rules' => true],
+                'keywords' => ['offer', 'always for', 'turned down', 'declined', 'ask again'], 'ru' => ['dobara poochen'], 'ur' => ['پیشکشیں دوبارہ']]),
+
             // Transcription
             $e('transcription.language', 'Language', 'language', 'choice', ['section' => 'Transcription', 'aliases' => ['Transcription language'],
                 'description' => 'The language your recordings are transcribed in.', 'options' => self::LANGUAGES,
