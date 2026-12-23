@@ -1010,6 +1010,7 @@ pub fn run() {
             commands::shares_of,
             commands::send_to_teammate,
             commands::sent_of,
+            commands::project_members,
             commands::stop_sharing,
             commands::shared_with_me,
             commands::shared_save,

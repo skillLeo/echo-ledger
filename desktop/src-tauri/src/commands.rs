@@ -3281,6 +3281,15 @@ pub async fn shares_of(state: State<'_, AppState>, session_id: Option<String>, c
     when_available(state.api()?.shares(session_id.as_deref(), client_id.as_deref()).await)
 }
 
+/// Who can open one of the person's projects (the people, each with every way they have, and the open links), the
+/// projects it sits in counted as on the web; `None` on a server before 2.0.0-bp (Members then reads `shares_of` and
+/// `sent_of`).
+#[tauri::command]
+pub async fn project_members(state: State<'_, AppState>, client_id: String) -> AppResult<Option<serde_json::Value>> {
+    ensure_unlocked(&state)?;
+    when_available(state.api()?.project_members(&client_id).await)
+}
+
 /// What this person sent of a recording or a project; `None` on a server older than this list.
 #[tauri::command]
 pub async fn sent_of(state: State<'_, AppState>, session_id: Option<String>, client_id: Option<String>) -> AppResult<Option<serde_json::Value>> {
