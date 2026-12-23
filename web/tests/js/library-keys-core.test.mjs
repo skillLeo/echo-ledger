@@ -103,6 +103,12 @@ test('Cmd+F and Ctrl+F go to the Library search, from another field too', () => 
     assert.equal(core.shellKey(key('f', { ctrlKey: true, defaultPrevented: true }), shell()), null);
 });
 
+test('Ctrl+Shift+F is left to the filters (commandKey), not taken by the search', () => {
+    assert.equal(core.shellKey(key('F', { ctrlKey: true, shiftKey: true }), shell()), null);
+    assert.equal(core.shellKey(key('F', { ctrlKey: true, shiftKey: true, target: field }), shell()), null);
+    assert.equal(core.shellKey(key('f', { metaKey: true, shiftKey: true }), shell()), null);
+});
+
 test('Esc closes the panel first; with it closed, Esc is the selection\'s', () => {
     assert.deepEqual(core.shellKey(key('Escape'), shell({ panelOpen: true })), { do: 'close-filters' });
     assert.deepEqual(core.shellKey(key('Escape', { target: field }), shell({ panelOpen: true })), { do: 'close-filters' });
