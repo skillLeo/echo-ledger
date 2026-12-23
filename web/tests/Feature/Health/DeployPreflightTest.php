@@ -161,6 +161,7 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       Session cookie (Secure): sent over HTTPS only.')
         ->expectsOutputToContain('OK       Debug mode (APP_DEBUG): off.')
         ->expectsOutputToContain('OK       Environment (APP_ENV): testing (on echoledger.test).')
+        ->expectsOutputToContain('OK       Sessions in the database: array (production needs the database).')
         ->expectsOutputToContain('OK       Queue retry window (default): a job is given back after 960 s; the longest runs 900 s.')
         ->expectsOutputToContain('OK       Queue retry window (transcript-views): a job is given back after 1860 s; the longest runs 1800 s.')
         ->expectsOutputToContain('OK       Scheduler: last heartbeat 40 seconds ago.')
@@ -173,7 +174,7 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->doesntExpectOutputToContain(PREFLIGHT_TURNSTILE_SECRET)
         ->doesntExpectOutputToContain('MISSING')
         ->assertExitCode(0);
-    expect(preflightChecks())->toHaveCount(23);
+    expect(preflightChecks())->toHaveCount(24);
 });
 
 it('is red in production while the anti-bot check does not run, and says how to turn it on, never naming its keys', function () {
@@ -687,4 +688,17 @@ it('is red when a development environment serves a public address, and lets stag
 
 it('suggests the warning log level in the example environment file (SW-10)', function () {
     expect((string) file_get_contents(base_path('.env.example')))->toContain("\nLOG_LEVEL=warning\n")->not->toContain('LOG_LEVEL=debug');
+});
+
+it('is red in production unless browsers\' sessions are kept in the database, where signing out everywhere ends them (SW-29)', function () {
+    config(['session.driver' => 'file']);
+    expect(preflightChecks()['Sessions in the database'])->toMatchArray(['ok' => true, 'line' => 'OK       Sessions in the database: file (production needs the database).']);
+
+    app()->detectEnvironment(fn (): string => 'production');
+    expect(preflightChecks()['Sessions in the database'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Sessions in the database: file: set SESSION_DRIVER=database in .env, then php artisan config:cache; signing out everywhere cannot end browsers otherwise.']);
+    $this->artisan('echoledger:preflight')->expectsOutputToContain('MISSING  Sessions in the database')->assertExitCode(1);
+
+    config(['session.driver' => 'database']);
+    expect(preflightChecks()['Sessions in the database']['ok'])->toBeTrue();
 });
