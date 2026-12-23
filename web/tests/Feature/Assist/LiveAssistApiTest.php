@@ -62,6 +62,7 @@ describe('the relay pins', function () {
 
     it('lets the super admin keep the relay pins next to its address, valid ones only', function () {
         Filament::setCurrentPanel('admin');
+        $this->provesOnSignIn = true;
         $this->actingAs(Fx::superAdmin(), 'web');
         Livewire::test(ApiCredentials::class)
             ->set('data.relay_pins', ['sha256/AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE='])->call('save')->assertHasNoErrors();

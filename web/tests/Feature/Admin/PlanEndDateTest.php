@@ -23,6 +23,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true;
     Mail::fake();
     $this->freezeTime();
     $this->ana = Fx::user(['name' => 'Ana', 'email' => 'ana@example.test']);

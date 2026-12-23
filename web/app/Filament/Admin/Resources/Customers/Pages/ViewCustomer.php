@@ -10,6 +10,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\Support\OverridesForm;
 use App\Filament\Admin\Widgets\CustomerUsageChart;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Models\AdminNote;
@@ -99,8 +100,10 @@ class ViewCustomer extends ViewRecord
                     Select::make('plan_id')->label('Plan')->required()->selectablePlaceholder(false)
                         ->options(fn (): array => Plan::query()->orderBy('sort_order')->orderBy('id')->pluck('name', 'id')->all()),
                     DateTimePicker::make('until')->label('Until (optional)')->seconds(false),
+                    ConfirmItsYou::field(),
                 ])
-                ->action(function (array $data): void {
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $plan = Plan::query()->findOrFail((int) $data['plan_id']);
                     $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
                     $done = app(Customers::class)->changePlan($this->customer(), $plan, $until, $this->staff());
@@ -199,7 +202,9 @@ class ViewCustomer extends ViewRecord
                     ->visible(fn (): bool => $this->customer()->hasTwoFactor() && $notStaff())
                     ->requiresConfirmation()
                     ->modalDescription('For someone who lost their authenticator and recovery codes: they sign in with their password alone and can set it up again. Make sure it is really them first.')
-                    ->action(function (): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         app(Customers::class)->resetTwoFactor($this->customer(), $this->staff());
                         Notification::make()->title('Two-step sign-in is off for them now')->success()->send();
                     }),
@@ -218,8 +223,9 @@ class ViewCustomer extends ViewRecord
                     ->modalDescription(fn (): string => $this->customer()->isSuspended()
                         ? 'They can sign in again and their devices work again.'
                         : 'They cannot sign in anywhere, and their phones and computers are refused on every call until you restore them.')
-                    ->schema(fn (): array => $this->customer()->isSuspended() ? [] : [TextInput::make('reason')->label('Why (for you)')->maxLength(500)])
-                    ->action(function (array $data): void {
+                    ->schema(fn (): array => [...($this->customer()->isSuspended() ? [] : [TextInput::make('reason')->label('Why (for you)')->maxLength(500)]), ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $on = ! $this->customer()->isSuspended();
                         app(Customers::class)->suspend($this->customer(), $on, $data['reason'] ?? null, $this->staff());
                         Notification::make()->title($on ? 'Suspended' : 'Restored')->success()->send();
@@ -230,7 +236,9 @@ class ViewCustomer extends ViewRecord
                     ->requiresConfirmation()
                     ->modalHeading('Delete this account?')
                     ->modalDescription('As if they asked for it: they are signed out everywhere, get an email with the date, and everything only they own is erased after 7 days. Signing in before then and choosing "Keep my account" cancels it.')
-                    ->action(function (): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         try {
                             $when = app(Customers::class)->delete($this->customer(), $this->staff());
                             Notification::make()->title('Erased on '.$when->format('M j, Y'))->success()->send();

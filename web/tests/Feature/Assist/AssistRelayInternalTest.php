@@ -285,6 +285,7 @@ describe('rotating the secret', function () {
 describe('the admin panel', function () {
     beforeEach(function () {
         Filament::setCurrentPanel('admin');
+        $this->provesOnSignIn = true;
         $this->actingAs(Fx::superAdmin(), 'web');
     });
 
