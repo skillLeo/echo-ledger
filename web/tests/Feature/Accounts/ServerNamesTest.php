@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Support\Notice;
+use App\Models\AssistSession;
 use App\Providers\AppServiceProvider;
 use App\Services\Assist\Http\HttpBlock;
 use App\Services\PairingService;
@@ -85,7 +86,7 @@ it('puts the console\'s name in the pairing code and the live address', function
     twoNamesRequest('https://second.test/app/devices');
 
     expect(json_decode(app(PairingService::class)->qrPayload('ABCD-EFGH'), true)['url'])->toBe('https://second.test')
-        ->and(HttpBlock::liveUrl(new App\Models\AssistSession(['id' => 'x'])))->toStartWith('https://second.test/api/assist/sessions/');
+        ->and(HttpBlock::liveUrl(new AssistSession(['id' => 'x'])))->toStartWith('https://second.test/api/assist/sessions/');
 });
 
 it('keeps activity links on either name and drops any other address', function () {
