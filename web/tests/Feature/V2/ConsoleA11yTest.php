@@ -137,13 +137,22 @@ it('keeps the help script\'s rules as its Node test says (the rail\'s keys, the 
     expect($result->exitCode())->toBe(0, $result->output().$result->errorOutput());
 })->skip(fn (): bool => trim((string) shell_exec('command -v node')) === '', 'Node is not installed here');
 
-it('installs the keyboard and screen-reader help in the new console only, never in the admin panel', function () {
+it('installs the keyboard and screen-reader help in the new console and the new admin panel, never in classic', function () {
     a11yConsole(true);
     expect((string) $this->get('/app/sessions')->assertOk()->getContent())
         ->toContain('window.ElA11yCore.install(document, window);')->toContain('function markGroupHeaders(doc)');
     a11yConsole(false);
     expect((string) $this->get('/app/sessions')->assertOk()->getContent())->not->toContain('ElA11yCore');
-    expect((string) view('filament.v2.head', ['sheet' => 'admin'])->render())->not->toContain('ElA11yCore');
+
+    // The admin panel's list tables scroll sideways on a phone (Staff, Promo codes…): under ui_v2.admin they take the
+    // focus as the console's do; the classic admin panel keeps every byte (AdminClassicGoldenTest).
+    $staff = Fx::superAdmin();
+    Filament::setCurrentPanel('admin');
+    app(InterfaceFlags::class)->set('ui_v2.admin', false, 0, [], [$staff->id]);
+    expect((string) $this->actingAs($staff, 'web')->get('/admin/staff')->assertOk()->getContent())
+        ->toContain('window.ElA11yCore.install(document, window);')->toContain("const SCROLLERS = '.fi-ta-content-ctn';");
+    app(InterfaceFlags::class)->set('ui_v2.admin', false, 0, [], []);
+    expect((string) $this->actingAs($staff, 'web')->get('/admin/staff')->assertOk()->getContent())->not->toContain('ElA11yCore');
 });
 
 it('keeps the fixes for size and contrast in the new design\'s styles', function () {

@@ -40,7 +40,7 @@
     <section aria-labelledby="files-heading">
         <h3 id="files-heading" class="el-section-header">{{ __('Files') }}</h3>
         @if ($files->isEmpty())
-            <p class="el-muted" style="font-size: 15px">{{ __('Nothing yet. The brief is written from the call notes until there is a document.') }}</p>
+            <p class="el-muted" style="font-size: 14px">{{ __('Nothing yet. The brief is written from the call notes until there is a document.') }}</p>
         @else
             <ul class="el-rows" role="list">
                 @foreach ($files as $file)

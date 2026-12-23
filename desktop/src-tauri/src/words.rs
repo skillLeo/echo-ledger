@@ -409,6 +409,7 @@ mod tests {
             crate::native_menu::STOP_HIDING.3,
             crate::taskbar::STILL_RUNNING.0,
             crate::taskbar::STILL_RUNNING.1,
+            crate::taskbar::STILL_RUNNING_NO_ICON.1,
             crate::taskbar::TRAY_TIP.0,
             crate::taskbar::TRAY_TIP.1,
             crate::call_guard::STOP_FIRST,

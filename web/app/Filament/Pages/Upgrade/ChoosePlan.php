@@ -17,11 +17,13 @@ use App\Services\Entitlements\PlanChange;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Services\Storage\StorageAddons;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Support\Brand;
 use App\Support\Formats;
 use Filament\Pages\Page;
 use Filament\Panel;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
@@ -204,6 +206,15 @@ class ChoosePlan extends Page
 
             return;
         }
+        // The same daily bucket as POST /api/upgrade-requests and Get more storage (throttle:upgrade-request): each
+        // request reaches the staff by email, so the website must not make more of them than the apps can.
+        $key = StorageAddons::requestLimiterKey($context->user->id);
+        if (RateLimiter::tooManyAttempts($key, StorageAddons::REQUESTS_A_DAY)) {
+            $this->error = __('Too many tries today. Please try again later.');
+
+            return;
+        }
+        RateLimiter::hit($key, 86400);
         try {
             // A lower plan that costs nothing has nothing to pay, so no promo code goes with it.
             $promo = $this->lower() && $plan->costsNothing() ? null : ($this->promoApplied['code'] ?? null);
