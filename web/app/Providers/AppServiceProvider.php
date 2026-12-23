@@ -328,6 +328,12 @@ class AppServiceProvider extends ServiceProvider
             'screen' => Screen::class,
         ]);
 
+        // Since launch (SW-21): the console's own downloads, per person. Audio and screen pictures are many small
+        // requests (a recording page loads every thumbnail, a player asks in ranges); a transcript export builds a file;
+        // a meeting pack builds a ZIP or a print page with every screen. "For AI" has its own start limit (AiExports).
+        RateLimiter::for('console-media', fn (Request $request) => Limit::perMinute(600)->by('console-media:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+        RateLimiter::for('console-export', fn (Request $request) => Limit::perMinute(30)->by('console-export:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+        RateLimiter::for('console-pack', fn (Request $request) => Limit::perMinute(10)->by('console-pack:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // Since QA-H10: an outside uptime monitor asks every minute or five; 30 a minute per address is plenty.
         RateLimiter::for('healthz', fn (Request $request) => Limit::perMinute(30)->by('healthz:'.$request->ip()));
         RateLimiter::for('device', fn (Request $request) => Limit::perMinute(240)->by('device:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
