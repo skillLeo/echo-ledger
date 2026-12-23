@@ -143,6 +143,12 @@ windows = { version = "0.62.2", features = [
   # tauri-winrt-notification (under the notification plugin) makes, with the tag it cannot set.
   "UI_Notifications",
   "Data_Xml_Dom",
+  # The recording pill's material on Windows 11 (PILL-07, overlay/hud.rs): a composition target behind the pill's page,
+  # the host backdrop brush under each shape, clipped to its rounded rectangle, on the main thread's dispatcher queue.
+  "System",
+  "UI_Composition",
+  "UI_Composition_Desktop",
+  "Win32_System_WinRT_Composition",
 ] }
 windows-future = "0.3.2"
 # The share's list of files (IIterable<IStorageItem>): the windows crate takes it from here and does not re-export it.

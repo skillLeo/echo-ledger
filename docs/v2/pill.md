@@ -49,9 +49,21 @@ open        (  ●  1:40  Muneeb · WhatsApp  ┊  ⏸  ■  CC  🖥  📷  ⋯
 - **Reduce transparency** (System Settings › Accessibility › Display) switches to the solid surface at once, and back:
   the core tells the page when it changes.
 
-**Windows (10 and 11): solid dark.**
+**Windows 11: the system's blur.**
+- Under each shape the core puts a composition sprite with the host backdrop brush (what is behind the window, blurred
+  by the system), behind the page and clipped to the shape's rounded rectangle. The window itself stays transparent, as
+  on a Mac; the shapes are the same ones the page reports there, with the same wait for `data-material-on`.
+- Not the window-wide acrylic or Mica: those cover the whole window, which is bigger than the pill while a menu or a
+  notice shows, and acrylic lags behind the window while it's dragged.
+- The brush has no tint of its own, so a shape draws `role.hud.surface` at 85 % over it: white words keep 4.5:1 over a
+  white window behind, and what is behind shows as a shade.
+- Each sprite keeps its distance from the edge the pill sits against while the window grows and shrinks (counted from
+  the bottom when the pill opens upwards).
+- **Transparency effects** off (Settings › Personalisation › Colours) is Windows' Reduce transparency: the solid
+  surface at once, and back; the core tells the page when it changes.
+
+**Windows 10: solid dark.**
 - `role.hud.surface` with a 1 px `role.hud.border` inside the edge.
-- No acrylic or Mica on the pill: acrylic lags behind the window while it's dragged.
 
 **Both:**
 - The shadow is `component.pill.shadow` (2 px down, 8 px blur); the window's sizes leave room for it under the last
@@ -62,7 +74,7 @@ open        (  ●  1:40  Muneeb · WhatsApp  ┊  ⏸  ■  CC  🖥  📷  ⋯
 
 | role | use |
 |---|---|
-| surface | the solid background (Windows, Reduce transparency, fallback) |
+| surface | the solid background (Windows 10, Reduce transparency or Transparency effects off, fallback); at 85 % over the Windows 11 blur |
 | veil | over the Mac material, so white words keep 4.5:1 over a bright window behind |
 | text | the time, the label, menu items |
 | text-secondary | the "·" before Retry, shortcuts in menus, a sub-menu's first row |
@@ -120,8 +132,9 @@ Pictures: `docs/design/screens/desktop/ux-12/after-*`.
 - The window grows before the menu (or a row under the pill) shows, and shrinks once it's gone.
 - The material shape changes once, to its final size, at the start of opening. On a Mac the menu and the start banner
   appear at once, as the system's own menus do (a fade would show the material before them), Reduce transparency or
-  not. On Windows the menu fades in and grows from 96 % over `motion.fast`, and the banner fades in sliding 12 px down
-  over `motion.base`. A closing menu has no material: it fades out on the solid surface.
+  not; so do they on Windows 11 while its blur is on. With Transparency effects off, and on Windows 10, the menu fades
+  in and grows from 96 % over `motion.fast`, and the banner fades in sliding 12 px down over `motion.base`. A closing
+  menu has no material: it fades out on the solid surface.
 - Under Reduce motion there's no fade or slide.
 
 ## Menus (⋯)
@@ -148,7 +161,7 @@ Pictures: `docs/design/screens/desktop/ux-12/after-*`.
 ## Pictures for the visual check
 Our pill window only, never the full screen:
 - collapsed, open and the menu, on a Mac over a light window and over a dark window;
-- the same on Windows;
+- the same on Windows 11, over a light and a dark window, and dragged;
 - paused, the notice and a problem line;
 - Urdu, open with the menu;
-- Mac with Reduce transparency on.
+- Mac with Reduce transparency on; Windows 11 with Transparency effects off; Windows 10.
