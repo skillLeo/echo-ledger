@@ -103,7 +103,10 @@ class Activity extends Page
                 }),
             Action::make('markAllRead')->label(__('Mark all as read'))->color('gray')->icon(Heroicon::OutlinedCheck)
                 ->visible(fn (): bool => $this->user()?->unreadNotifications()->exists() === true)
-                ->action(fn () => $this->user()?->unreadNotifications()->update(['read_at' => now()])),
+                ->action(function (): void {
+                    $this->user()?->unreadNotifications()->update(['read_at' => now()]);
+                    app(ActionBadge::class)->forget();
+                }),
         ];
     }
 
