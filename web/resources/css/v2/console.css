@@ -82,7 +82,7 @@ html[lang='ur'] .v2-row-meta {
 
 /* the classic pages' text sizes, with Nastaliq's room above and below */
 html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-description, .fi-wi-stats-overview-stat-description,
-    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title) {
+    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose) {
     line-height: var(--el-text-urdu-body-line);
 }
 
