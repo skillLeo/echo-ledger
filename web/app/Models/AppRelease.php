@@ -45,6 +45,9 @@ final class AppRelease extends Model
 
     public const LABELS = [self::ANDROID => 'Android phone', self::WINDOWS => 'Windows', self::MAC_ARM => 'Mac with Apple chip, M1 or newer', self::MAC_INTEL => 'Mac with Intel chip'];
 
+    /** The short names the staff check prints: they sit in lists ("Windows, Mac (Apple silicon) and Mac (Intel)"), so no commas. */
+    public const CHECK_NAMES = [self::ANDROID => 'Android phone', self::WINDOWS => 'Windows', self::MAC_ARM => 'Mac (Apple silicon)', self::MAC_INTEL => 'Mac (Intel)'];
+
     protected $fillable = [
         'platform', 'version', 'code', 'path', 'file_name', 'bytes', 'sha256', 'updater_path', 'updater_file_name', 'signature', 'notes',
         'published_at',

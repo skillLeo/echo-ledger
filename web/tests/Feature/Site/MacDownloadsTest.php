@@ -44,6 +44,13 @@ it('names the Macs by their chip', function () {
         ->and(AppRelease::LABELS[AppRelease::MAC_INTEL])->toBe('Mac with Intel chip');
 });
 
+it('keeps the short names, without commas, in the staff check', function () {
+    expect(AppRelease::CHECK_NAMES[AppRelease::MAC_ARM])->toBe('Mac (Apple silicon)')
+        ->and(AppRelease::CHECK_NAMES[AppRelease::MAC_INTEL])->toBe('Mac (Intel)')
+        ->and(array_keys(AppRelease::CHECK_NAMES))->toBe(AppRelease::PLATFORMS)
+        ->and(implode('', AppRelease::CHECK_NAMES))->not->toContain(',');
+});
+
 it('offers the Apple chip build first and the Intel build as a small line under it', function (bool $v2) {
     macBuild(AppRelease::MAC_ARM, '1.6.0', 'apple chip');
     macBuild(AppRelease::MAC_INTEL, '1.6.0', 'intel chip');
