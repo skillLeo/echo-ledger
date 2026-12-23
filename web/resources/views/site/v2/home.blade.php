@@ -9,7 +9,7 @@
     <section class="s-hero" aria-labelledby="s-hero-title">
         <h1 id="s-hero-title" class="s-display">{{ __('Your calls and meetings, written down.') }}</h1>
         <p class="s-lead">
-            {{ __(':name records calls and meetings on your phone and computer, both sides of the conversation, and writes them down as transcripts you can trust, in English, Urdu and Roman Urdu. Everything is kept in projects you can search, share with your team, and open in Claude or ChatGPT.', ['name' => \App\Support\Brand::name()]) }}
+            {{ __(':name records your own calls and meetings on your phone and computer, both sides of the conversation, and writes them down as transcripts you can trust, in English, Urdu and Roman Urdu. Everything is kept in projects you can search, share with your team, and open in Claude or ChatGPT.', ['name' => \App\Support\Brand::name()]) }}
         </p>
         <p class="s-actions">
             <a class="s-btn s-btn-primary" href="{{ route('sign-up') }}">{{ __('Get started free') }}</a>

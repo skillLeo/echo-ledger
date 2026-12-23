@@ -23,7 +23,7 @@
     <section>
         <h1>{{ __('Your calls and meetings, written down word for word.') }}</h1>
         <p class="muted" style="max-width: 640px; font-size: 18px;">
-            {{ __(':name records calls and meetings on your phone and computer, both sides of the conversation, and turns them into accurate transcripts, in English, Urdu and Roman Urdu. Everything is kept in projects you can search, share with your team, and open in Claude or ChatGPT.', ['name' => \App\Support\Brand::name()]) }}
+            {{ __(':name records your own calls and meetings on your phone and computer, both sides of the conversation, and turns them into accurate transcripts, in English, Urdu and Roman Urdu. Everything is kept in projects you can search, share with your team, and open in Claude or ChatGPT.', ['name' => \App\Support\Brand::name()]) }}
         </p>
         <p style="display: flex; gap: 12px; flex-wrap: wrap;">
             <a class="button" href="{{ route('sign-up') }}">{{ __('Get started free') }}</a>
