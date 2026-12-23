@@ -44,7 +44,6 @@ test('BW-06: Sign-in activity names its events in Urdu', async ({ page, language
 
 test('BW-28: the photo picker\'s own words read in Urdu', async ({ page, language }) => {
     test.skip(language !== 'ur', 'Urdu only');
-    test.fail(true, 'BW-28 open');
     await page.goto('/app/settings/profile');
     await page.locator('.fi-main button[wire\\:click="mountAction(\'changePhoto\')"]').last().click();
     const dialog = page.locator('.fi-modal-window:visible');
@@ -107,7 +106,6 @@ test.describe('upgrade', () => {
     // With no bank details saved, Pay shows the server's own "how to pay" sentence: it should be in the console's language.
     test('BW-48: the Pay page says how to pay in Urdu', async ({ page, language }) => {
         test.skip(language !== 'ur', 'Urdu only');
-        test.fail(true, 'BW-48 open');
         await page.goto('/app/settings/plan/upgrade');
         await settle(page);
         await page.locator(`button[wire\\:click="choose('business')"]`).click();

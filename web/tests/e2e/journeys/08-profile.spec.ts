@@ -27,6 +27,9 @@ test('profile: the language switch turns the console to Urdu (right to left) and
     const other = language === 'ur' ? 'en' : 'ur';
     await page.locator(`.fi-main button[lang="${other}"], .fi-main [role=radio][lang="${other}"], .fi-main button:has-text("${other === 'ur' ? 'اردو' : 'English'}")`).first().click();
     await expect(page.locator('html')).toHaveAttribute('dir', other === 'ur' ? 'rtl' : 'ltr', { timeout: 15_000 });
+    // The switch reloads the page: a press before its scripts listen does nothing, and leaves the account in the other
+    // language for the tests after this one.
+    await settle(page);
     await page.locator(`.fi-main button[lang="${language}"], .fi-main button:has-text("${language === 'ur' ? 'اردو' : 'English'}")`).first().click();
     await expect(page.locator('html')).toHaveAttribute('dir', language === 'ur' ? 'rtl' : 'ltr', { timeout: 15_000 });
 });
