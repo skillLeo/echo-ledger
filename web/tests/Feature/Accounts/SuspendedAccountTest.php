@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
-use App\Filament\Auth\Login;
 use App\Http\Middleware\AccountGate;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Models\AuditEvent;
 use App\Models\User;
 use App\Models\Workspace;
@@ -31,7 +31,7 @@ uses(AdminTestHelpers::class);
 /*
 | The pre-launch audit (S2): a suspended account signs in nowhere, and an account signed in before it was suspended, or
 | while it is being deleted, cannot accept an invitation, join with a link or ask to delete itself as if nothing
-| happened. Google and passkey sign-in refuse it as the password and the email code do (Login::SUSPENDED).
+| happened. Google and passkey sign-in refuse it as the password and the email code do (EnsureNotSuspended::message(), with the support address).
 */
 
 beforeEach(function () {
@@ -128,7 +128,7 @@ describe('signing in with Google', function () {
         suspend($person);
         fakeGoogle();
 
-        $this->get('/auth/google/callback')->assertStatus(422)->assertSee('This account is suspended')->assertSee(Login::SUSPENDED);
+        $this->get('/auth/google/callback')->assertStatus(422)->assertSee('This account is suspended')->assertSee(EnsureNotSuspended::message())->assertDontSee(':email');
         $this->assertGuest('web');
         expect(AuditEvent::query()->where('event', 'google_login')->exists())->toBeFalse();
     });
@@ -137,7 +137,7 @@ describe('signing in with Google', function () {
         // Not linked yet: Google's address is the account's, which would ask for its password to link.
         suspend(Fx::user(['email' => 'person@example.test']));
         fakeGoogle();
-        $this->get('/auth/google/callback')->assertStatus(422)->assertSee(Login::SUSPENDED);
+        $this->get('/auth/google/callback')->assertStatus(422)->assertSee(EnsureNotSuspended::message())->assertDontSee(':email');
         expect(session()->has('google.pending'))->toBeFalse();
 
         // Linked, with two-step sign-in: no code is asked for either.
@@ -146,7 +146,7 @@ describe('signing in with Google', function () {
         accountsEnrolTotp($other);
         suspend($other);
         fakeGoogle('google-sub-2', 'other@example.test');
-        $this->get('/auth/google/callback')->assertStatus(422)->assertSee(Login::SUSPENDED);
+        $this->get('/auth/google/callback')->assertStatus(422)->assertSee(EnsureNotSuspended::message())->assertDontSee(':email');
         $this->assertGuest('web');
     });
 
@@ -156,7 +156,7 @@ describe('signing in with Google', function () {
         $this->get('/auth/google/callback')->assertRedirect(route('auth.google.confirm'));
 
         suspend($person);
-        $this->post(route('auth.google.confirm.store'), ['password' => 'password'])->assertStatus(422)->assertSee(Login::SUSPENDED);
+        $this->post(route('auth.google.confirm.store'), ['password' => 'password'])->assertStatus(422)->assertSee(EnsureNotSuspended::message())->assertDontSee(':email');
         $this->assertGuest('web');
     });
 });
@@ -174,7 +174,7 @@ describe('signing in with a passkey', function () {
 
         $options = $this->postJson('/passkeys/login/options')->assertOk()->json();
         $this->postJson('/passkeys/login', ['credential' => $authenticator->get($options)])
-            ->assertStatus(422)->assertJsonPath('message', Login::SUSPENDED);
+            ->assertStatus(422)->assertJsonPath('message', EnsureNotSuspended::message());
         $this->assertGuest('web');
         expect(AuditEvent::query()->where('event', 'passkey_login')->exists())->toBeFalse();
     });

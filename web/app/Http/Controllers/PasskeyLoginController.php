@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Filament\Auth\Login;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Services\AuditLog;
 use App\Services\Passkeys;
 use Filament\Facades\Filament;
@@ -36,7 +36,7 @@ final class PasskeyLoginController extends Controller
         if ($user !== null && $user->isSuspended()) {
             $audit->record('login_failed', $user->id, null, 'Sign-in with a passkey refused: the account is suspended');
 
-            return response()->json(['message' => __(Login::SUSPENDED)], 422);
+            return response()->json(['message' => EnsureNotSuspended::message()], 422);
         }
         if ($user === null || ! $user->canAccessPanel($panel)) {
             $audit->record('login_failed', $user?->id, null, 'Sign-in with a passkey failed');

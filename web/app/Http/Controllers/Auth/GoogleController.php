@@ -6,9 +6,9 @@ namespace App\Http\Controllers\Auth;
 
 use App\Exceptions\ApiError;
 use App\Filament\Auth\EditProfile;
-use App\Filament\Auth\Login;
 use App\Filament\Pages\GetTheApps;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Mail\SecurityChangeMail;
 use App\Models\User;
 use App\Services\Accounts\EmailCodes;
@@ -336,10 +336,10 @@ final class GoogleController extends Controller
         };
     }
 
-    /** What the password sign-in says to a suspended account (Login::SUSPENDED); nobody is signed in. */
+    /** What the password sign-in says to a suspended account, with the support address; nobody is signed in. */
     private function suspended(): Response
     {
-        return $this->message(__('This account is suspended'), __(Login::SUSPENDED));
+        return $this->message(__('This account is suspended'), EnsureNotSuspended::message());
     }
 
     private function message(string $title, string $message): Response
