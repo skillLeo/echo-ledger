@@ -109,6 +109,29 @@ What we recommend: an OV certificate for "SkillLeo" (or Hassam as an individual)
 the "Desktop (Windows)" workflow can sign every tagged build; the token option if cost matters more than CI. The
 publisher name in `tauri.conf.json` (`bundle.publisher`, now "SkillLeo") should be the certificate's name.
 
+## The Microsoft Store's MSIX (Windows, first)
+
+Windows ships through the Microsoft Store first, as an MSIX package with full trust. The Store signs what it publishes,
+so Store installs show no SmartScreen warning and need no certificate of ours. The direct installer (NSIS) stays as
+"Download the installer".
+
+- **What CI makes.** Every "Desktop (Windows)" build packs `desktop/msix/EchoLedger-test-<chip>.msix`: the manifest is
+  `desktop/src-tauri/windows/msix/AppxManifest.xml` and the script is `desktop/scripts/make-msix.ps1`. It uses a test
+  identity (`EchoLedger.Test`, publisher `CN=EchoLedger Test`) and is signed with a throwaway certificate made inside
+  the job. The "MSIX check" job installs it on Server 2025 and Server 2022 and proves, in the packaged app, sound
+  capture, the microphone, a global shortcut, windows hidden from capture, start at login, links, file types, the tray
+  icon and the updater being off (`desktop/scripts/msix-check.ps1`).
+- **Once Partner Center gives the identity.** Set the repository variables `MSIX_IDENTITY_NAME` (Package/Identity/Name)
+  and `MSIX_PUBLISHER` (Package/Identity/Publisher, the `CN=…` string) from Partner Center › Product identity. Builds
+  then also pack `desktop/msix/store/EchoLedger-<chip>.msix`, unsigned: that is the file to upload in the submission.
+  They are variables, not secrets: they appear in the Store listing anyway.
+- **What a package changes in the app** (`desktop/src-tauri/src/package.rs`):
+  - start at login is the manifest's StartupTask, not the Run value;
+  - Open with, "Transcribe with EchoLedger" and `echoledger://` links come from the manifest;
+  - EchoLedger's own updater never runs, because the Store updates the app.
+
+  The installer's EchoLedger keeps all of these as before.
+
 ## Apple Developer ID and notarization
 
 | Item | Cost | Notes |

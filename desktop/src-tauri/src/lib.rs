@@ -58,6 +58,8 @@ pub mod share_sheet;
 pub mod sharing;
 pub mod shortcuts;
 pub mod skipped;
+pub mod package;
+pub mod package_check;
 pub mod smoke;
 pub mod start_log;
 pub mod stall;
@@ -537,8 +539,9 @@ pub fn run() {
 
     // The smoke test runs beside a running EchoLedger instead of handing itself over to it.
     let smoke_dir = smoke::requested(std::env::args(), std::env::var(smoke::ENV).ok()).then(smoke::begin);
-    // Started at login (the autostart launch agent): no window, and on a Mac the focus stays with the app in front.
-    let autostart = std::env::args().any(|a| a == "--autostart");
+    // Started at login (the autostart value, or a package's StartupTask): no window, and on a Mac the focus stays with the
+    // app in front.
+    let autostart = package::started_at_login(&std::env::args().collect::<Vec<_>>());
     let mut builder = tauri::Builder::default();
     if smoke_dir.is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| actions::show_main_from_outside(app, &argv))); // must be first
@@ -592,6 +595,9 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
                 if smoke::share_check_requested(std::env::args()) {
                     smoke::drive_share_check(handle);
+                } else if let Some(out) = crate::package_check::requested(std::env::args()) {
+                    // The Microsoft Store's package, checked from inside (CI's MSIX job: package_check.rs).
+                    package_check::drive(handle, out);
                 } else {
                     smoke::drive(handle);
                 }

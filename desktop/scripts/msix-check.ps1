@@ -1,0 +1,199 @@
+# Installs the Microsoft Store's MSIX of EchoLedger (desktop/scripts/make-msix.ps1) and proves, in the packaged app,
+# each thing a package changes, with real checks: the app's own package check from inside the package
+# (src-tauri/src/package_check.rs: identity, updater off, start at login, a global shortcut heard, the tray icon's place,
+# sound with -Sound), then from outside: Windows' record of start at login, an echoledger:// link and the right-click
+# "Transcribe with EchoLedger" each starting the packaged app with what they carry, Open with listing it, the smoke test
+# and the Share Check (a protected window measured in a real capture) run as the packaged app, and the uninstall.
+# Writes a table of pass and FAIL rows to the job's summary and to -Report, and fails when any required row failed.
+#   pwsh -File desktop/scripts/msix-check.ps1 -Msix EchoLedger-x64.msix -Cert EchoLedger-test.cer -IdentityName EchoLedger.Test [-Sound]
+param(
+  [Parameter(Mandatory = $true)][string]$Msix,
+  [Parameter(Mandatory = $true)][string]$Cert,
+  [Parameter(Mandatory = $true)][string]$IdentityName,
+  # A virtual sound card is in place (install-test-audio.ps1): the sound rows must pass. Without it they are unproven.
+  [switch]$Sound,
+  [string]$Report = (Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }) 'msix-check')
+)
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Path $Report -Force | Out-Null
+$build = [System.Environment]::OSVersion.Version.Build
+$caption = (Get-CimInstance Win32_OperatingSystem).Caption
+"Windows: $caption, build $build"
+
+$rows = [System.Collections.Generic.List[object]]::new()
+function Add-Row([string]$Feature, [string]$Result, [string]$Detail) {
+  $rows.Add([pscustomobject]@{ Feature = $Feature; Result = $Result; Detail = ($Detail -replace '\|', '/' -replace '\r?\n', ' ') })
+  "$Result  ${Feature}: $Detail"
+}
+function Pass-Or-Fail([bool]$ok) { if ($ok) { 'pass' } else { 'FAIL' } }
+
+function Stop-EchoLedger {
+  Get-Process -Name EchoLedger -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 2
+}
+# The packaged app started with `$Pattern` in its command line, within `$Seconds`: its process, or none.
+function Wait-Started([string]$Pattern, [int]$Seconds = 60) {
+  $deadline = (Get-Date).AddSeconds($Seconds)
+  do {
+    $found = Get-CimInstance Win32_Process -Filter "Name = 'EchoLedger.exe'" | Where-Object { $_.CommandLine -like "*$Pattern*" } | Select-Object -First 1
+    if ($found) { return $found }
+    Start-Sleep -Seconds 1
+  } while ((Get-Date) -lt $deadline)
+  $null
+}
+function In-Package($process) { $process -and $process.ExecutablePath -like '*\WindowsApps\*' }
+
+# ---- Install, as the Store's package would be (its test certificate trusted first, as a sideload needs). ----------
+Import-Certificate -FilePath $Cert -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Add-AppxPackage -Path $Msix
+$package = Get-AppxPackage -Name $IdentityName
+if (-not $package) { throw "The package $IdentityName is not installed." }
+$family = $package.PackageFamilyName
+Add-Row 'MSIX installs' 'pass' "$($package.PackageFullName), signed by the test certificate"
+$alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\EchoLedger.exe'
+Add-Row 'execution alias' (Pass-Or-Fail (Test-Path $alias)) $alias
+
+# ---- Sound: the tone, and the microphone answer a person gives once. -----------------------------------------------
+$player = $null
+if ($Sound) {
+  # Windows asks the person once whether EchoLedger may use the microphone; this answers yes as they would.
+  $consent = "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\$family"
+  $before = (Get-ItemProperty -Path $consent -Name Value -ErrorAction SilentlyContinue).Value
+  New-Item -Path $consent -Force | Out-Null
+  Set-ItemProperty -Path $consent -Name Value -Value 'Allow'
+  $machine = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+  $machineBefore = (Get-ItemProperty -Path $machine -Name Value -ErrorAction SilentlyContinue).Value
+  if ($machineBefore -and $machineBefore -ne 'Allow') { Set-ItemProperty -Path $machine -Name Value -Value 'Allow' }
+  Add-Row 'microphone consent' 'info' "was '$before' for the app and '$machineBefore' for the machine; answered Allow, as a person's yes would"
+
+  # A 440 Hz tone, half loud, played over and over by a process of its own: "one app's sound".
+  $rate = 48000; $count = $rate * 5
+  $stream = [IO.MemoryStream]::new(); $writer = [IO.BinaryWriter]::new($stream)
+  $writer.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $writer.Write([int](36 + $count * 2))
+  $writer.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt ')); $writer.Write([int]16); $writer.Write([int16]1); $writer.Write([int16]1)
+  $writer.Write([int]$rate); $writer.Write([int]($rate * 2)); $writer.Write([int16]2); $writer.Write([int16]16)
+  $writer.Write([Text.Encoding]::ASCII.GetBytes('data')); $writer.Write([int]($count * 2))
+  for ($i = 0; $i -lt $count; $i++) { $writer.Write([int16]([math]::Sin(2 * [math]::PI * 440 * $i / $rate) * 16000)) }
+  $writer.Flush()
+  $wav = Join-Path $Report 'tone.wav'
+  [IO.File]::WriteAllBytes($wav, $stream.ToArray())
+  $player = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-Command', "`$p = New-Object System.Media.SoundPlayer '$wav'; `$p.PlayLooping(); Start-Sleep -Seconds 900" -PassThru -WindowStyle Hidden
+  Start-Sleep -Seconds 3
+  $env:ECHOLEDGER_PACKAGE_CHECK_TONE_PID = "$($player.Id)"
+}
+
+# ---- The app's own check, inside the package. -----------------------------------------------------------------------
+$json = Join-Path $Report 'package-check.json'
+$process = Start-Process -FilePath $alias -ArgumentList '--smoke-test', "--package-check=$json" -PassThru -RedirectStandardOutput (Join-Path $Report 'package-check-out.txt') -RedirectStandardError (Join-Path $Report 'package-check-err.txt')
+$null = $process.Handle
+if (-not $process.WaitForExit(180000)) { $process.Kill(); Add-Row 'package check' 'FAIL' 'still running after 180 s' }
+Get-Content (Join-Path $Report 'package-check-err.txt') -ErrorAction SilentlyContinue
+if (Test-Path $json) {
+  $result = Get-Content $json -Raw | ConvertFrom-Json
+  foreach ($check in $result.checks) {
+    $outcome = Pass-Or-Fail $check.pass
+    if ($check.name -eq 'notification') {
+      # Not on the Store list: said, never failing the run.
+      $outcome = if ($check.pass) { 'pass' } else { 'info' }
+    } elseif ($check.name -match 'sound|microphone') {
+      if (-not $Sound) { $outcome = 'unproven' }
+      elseif ($check.name -like "one app's sound*" -and $build -lt 20348) { $outcome = 'info' }
+    }
+    Add-Row $check.name $outcome $check.detail
+  }
+} else {
+  Add-Row 'package check' 'FAIL' "no results (exit $($process.ExitCode))"
+}
+
+# Windows' own record of the StartupTask the check left on (2 = on).
+$record = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$family\EchoLedgerStartup"
+$state = (Get-ItemProperty -Path $record -Name State -ErrorAction SilentlyContinue).State
+if ($null -eq $state) { Add-Row "start at login, Windows' record" 'info' "no record at $record" }
+else { Add-Row "start at login, Windows' record" (Pass-Or-Fail ($state -eq 2)) "State $state (2 = on)" }
+
+# ---- Links and files, as a person opens them. ---------------------------------------------------------------------
+Stop-EchoLedger
+$link = 'echoledger://open?link=https%3A%2F%2Fexample.test%2Fs%2Fmsixcheck'
+Start-Process $link
+$opened = Wait-Started 'echoledger://open'
+Add-Row 'deep link (echoledger://)' (Pass-Or-Fail (In-Package $opened)) $(if ($opened) { "started $($opened.ExecutablePath) with $($opened.CommandLine)" } else { 'the packaged app did not start with the link' })
+Stop-EchoLedger
+
+$audio = Join-Path $Report 'msix check.m4a'
+[IO.File]::WriteAllBytes($audio, [byte[]](0..255))
+$item = (New-Object -ComObject Shell.Application).Namespace($Report).ParseName((Split-Path $audio -Leaf))
+$verbs = @($item.Verbs())
+$verb = $verbs | Where-Object { ($_.Name -replace '&', '') -eq 'Transcribe with EchoLedger' } | Select-Object -First 1
+if ($verb) {
+  $verb.DoIt()
+  $started = Wait-Started 'msix check.m4a'
+  Add-Row 'file types: right-click Transcribe with EchoLedger' (Pass-Or-Fail (In-Package $started)) $(if ($started) { "started with $($started.CommandLine)" } else { 'the verb was there; the packaged app did not start with the file' })
+} else {
+  Add-Row 'file types: right-click Transcribe with EchoLedger' 'FAIL' "not in the menu: $(($verbs | ForEach-Object { $_.Name -replace '&', '' }) -join ', ')"
+}
+Stop-EchoLedger
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class OpenWithList {
+  [ComImport, Guid("F04061AC-1659-4a3f-A954-775AA57FC083"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IAssocHandler {
+    [PreserveSig] int GetName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+    [PreserveSig] int GetUIName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+  }
+  [ComImport, Guid("973810ae-9599-4b88-9e4d-6ee98c9552da"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IEnumAssocHandlers {
+    [PreserveSig] int Next(uint count, [MarshalAs(UnmanagedType.Interface)] out IAssocHandler handler, out uint fetched);
+  }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern int SHAssocEnumHandlers(string extension, int filter, out IEnumAssocHandlers handlers);
+  public static List<string> Of(string extension) {
+    var names = new List<string>();
+    IEnumAssocHandlers all;
+    if (SHAssocEnumHandlers(extension, 0, out all) != 0 || all == null) return names;
+    IAssocHandler handler;
+    uint fetched;
+    while (all.Next(1, out handler, out fetched) == 0 && fetched == 1) {
+      string ui, path;
+      handler.GetUIName(out ui);
+      handler.GetName(out path);
+      names.Add(ui + " (" + path + ")");
+    }
+    return names;
+  }
+}
+'@
+$handlers = [OpenWithList]::Of('.m4a')
+$ours = $handlers | Where-Object { $_ -like '*EchoLedger*' }
+Add-Row 'file types: Open with lists EchoLedger' (Pass-Or-Fail ([bool]$ours)) $(if ($ours) { "$ours" } else { "Open with for .m4a: $($handlers -join '; ')" })
+
+# ---- The windows and the capture rule, run as the packaged app. ---------------------------------------------------
+foreach ($run in @(
+    @{ Feature = 'smoke test in the package (windows open, capture affinity as the policy says)'; Script = 'smoke-windows.ps1' },
+    @{ Feature = 'windows hidden from capture (Share Check: a protected window in a real WGC and DXGI capture)'; Script = 'share-check-windows.ps1' })) {
+  try {
+    & (Join-Path $PSScriptRoot $run.Script) -Exe $alias | Out-Host
+    Add-Row $run.Feature 'pass' "$($run.Script) through the execution alias"
+  } catch {
+    Add-Row $run.Feature 'FAIL' "$($run.Script): $($_.Exception.Message)"
+  }
+}
+
+# ---- Uninstall: the app, its alias and its start at login go. -----------------------------------------------------
+Stop-EchoLedger
+if ($player) { Stop-Process -Id $player.Id -Force -ErrorAction SilentlyContinue }
+Remove-AppxPackage -Package $package.PackageFullName
+$gone = -not (Get-AppxPackage -Name $IdentityName) -and -not (Test-Path $alias)
+Add-Row 'uninstall' (Pass-Or-Fail $gone) 'the package and its alias are gone'
+Add-Row "uninstall: start at login's record" 'info' $(if (Test-Path $record) { "still at $record" } else { 'gone' })
+
+# ---- The table. -------------------------------------------------------------------------------------------------
+$table = @("### MSIX check: $caption, build $build$(if (-not $Sound) { ' (no sound card: sound rows unproven)' })", '', '| Feature | Result | Detail |', '|---|---|---|')
+$table += $rows | ForEach-Object { "| $($_.Feature) | $($_.Result) | $($_.Detail) |" }
+$table | Set-Content -Path (Join-Path $Report 'msix-check.md') -Encoding utf8NoBOM
+if ($env:GITHUB_STEP_SUMMARY) { $table | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM }
+$table
+$failed = @($rows | Where-Object { $_.Result -eq 'FAIL' })
+if ($failed.Count) { throw "MSIX check: $($failed.Count) required row(s) failed: $(($failed | ForEach-Object { $_.Feature }) -join '; ')" }

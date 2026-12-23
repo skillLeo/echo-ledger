@@ -1,0 +1,258 @@
+//! The package check (Windows, the Microsoft Store's MSIX): `EchoLedger.exe --smoke-test --package-check=<file>`, run by
+//! CI through the package's execution alias, so it runs as the packaged app (desktop/scripts/msix-check.ps1). It starts
+//! as the smoke test does (a temporary folder, no account, no network) and checks, inside the package, what a package
+//! changes:
+//! - the package identity;
+//! - EchoLedger's own updater stays off (the real check, which must say the Store updates it);
+//! - start at login: the StartupTask turned off and on again through the setting's own path, and Windows saying so;
+//! - a global shortcut: a test key held as every shortcut is, then pressed by sent key strokes, and heard;
+//! - the tray icon: Windows tells where it is in the notification area;
+//! - sound (with a virtual sound card that plays a tone, [`TONE_PID_ENV`] the player's process): one app's sound
+//!   (Windows 11's per-app loopback), all sound (Windows 10's), a recording's system sound and the microphone;
+//! - a notification is taken by Windows (not on the Store list, but every call result needs it).
+//!
+//! It writes every result to the file, as JSON, and exits 0 when all passed, [`EXIT_FAILED`] when any did not. The
+//! script decides which may fail where (no sound card: the sound rows). Nothing of it runs outside this mode.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+
+pub const ARG: &str = "--package-check=";
+/// The process whose sound is "one app's" (the script's tone player).
+pub const TONE_PID_ENV: &str = "ECHOLEDGER_PACKAGE_CHECK_TONE_PID";
+/// Some check did not pass (not 2–11: the smoke test's and the Share Check's).
+pub const EXIT_FAILED: i32 = 12;
+/// The whole check, from the event loop running to the file written.
+pub const TIMEOUT: Duration = Duration::from_secs(120);
+/// How long each sound is listened to.
+pub const LISTEN: Duration = Duration::from_secs(3);
+/// A level over this is the tone (a 0.5 sine is about 0.35; a quiet card's noise is far under).
+pub const HEARD: f32 = 0.01;
+/// The test key: held by no shortcut of EchoLedger's (shortcuts.rs) and pressed only by this check.
+pub const TEST_KEY: &str = "Ctrl+Alt+Shift+F9";
+
+/// The file the results go to, when this mode is asked for.
+pub fn requested(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
+    args.into_iter().find_map(|a| a.strip_prefix(ARG).filter(|p| !p.trim().is_empty()).map(PathBuf::from))
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Check {
+    pub name: String,
+    pub pass: bool,
+    pub detail: String,
+}
+
+impl Check {
+    fn of(name: &str, result: Result<String, String>) -> Self {
+        match result {
+            Ok(detail) => Check { name: name.into(), pass: true, detail },
+            Err(detail) => Check { name: name.into(), pass: false, detail },
+        }
+    }
+}
+
+/// A sound row (pure): heard when its level is over [`HEARD`].
+pub fn sound_row(name: &str, level: Result<f32, String>) -> Check {
+    Check::of(
+        name,
+        level.and_then(|l| if l > HEARD { Ok(format!("level {l:.3}")) } else { Err(format!("level {l:.3}: nothing heard")) }),
+    )
+}
+
+/// The exit code for the results (pure).
+pub fn exit_code(checks: &[Check]) -> i32 {
+    if !checks.is_empty() && checks.iter().all(|c| c.pass) { 0 } else { EXIT_FAILED }
+}
+
+fn say(line: &str) {
+    eprintln!("[echoledger] package check: {line}");
+}
+
+/// Runs the checks on a thread of its own once the event loop runs, writes `out` and ends the process.
+pub fn drive(app: AppHandle, out: PathBuf) {
+    std::thread::spawn(|| {
+        std::thread::sleep(TIMEOUT);
+        say(&format!("failed: no result after {} s", TIMEOUT.as_secs()));
+        crate::smoke::end(EXIT_FAILED);
+    });
+    std::thread::spawn(move || {
+        // The plugins' calls wait for the main thread: only once its loop runs.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = app.run_on_main_thread(move || {
+            let _ = tx.send(());
+        });
+        if rx.recv_timeout(Duration::from_secs(60)).is_err() {
+            say("failed: the event loop did not start");
+            crate::smoke::end(EXIT_FAILED);
+        }
+        let checks = run(&app);
+        for c in &checks {
+            say(&format!("{} {}: {}", if c.pass { "PASS" } else { "FAIL" }, c.name, c.detail));
+        }
+        let report = serde_json::json!({ "packaged": crate::package::packaged(), "checks": checks });
+        if let Err(e) = std::fs::write(&out, serde_json::to_vec_pretty(&report).unwrap_or_default()) {
+            say(&format!("failed: the results were not written to {}: {e}", out.display()));
+            crate::smoke::end(EXIT_FAILED);
+        }
+        crate::smoke::end(exit_code(&checks));
+    });
+}
+
+fn run(app: &AppHandle) -> Vec<Check> {
+    let mut checks = vec![
+        Check::of(
+            "package identity",
+            match (crate::package::packaged(), crate::package::family_name()) {
+                (true, Some(family)) => Ok(family),
+                (packaged, family) => Err(format!("packaged {packaged}, family {family:?}")),
+            },
+        ),
+        Check::of("updater off", updater_off(app)),
+        Check::of("start at login", start_at_login(app)),
+        Check::of("global shortcut", shortcut(app)),
+        Check::of("tray icon", tray(app)),
+    ];
+    #[cfg(windows)]
+    {
+        let tone = std::env::var(TONE_PID_ENV).ok().and_then(|v| v.trim().parse().ok());
+        for (name, level) in crate::audio::platform::windows::sound_check(tone, LISTEN) {
+            checks.push(sound_row(name, level));
+        }
+    }
+    checks.push(Check::of("notification", notification(app)));
+    checks
+}
+
+/// The real check, as Check for updates runs it: in a package it asks nothing and says the Store updates EchoLedger.
+fn updater_off(app: &AppHandle) -> Result<String, String> {
+    if crate::updates::runs(crate::package::packaged()) {
+        return Err("EchoLedger's own updater would run".into());
+    }
+    tauri::async_runtime::block_on(crate::updates::check(app.clone(), false));
+    let status = app.state::<crate::AppState>().updates.status();
+    match (status.phase, status.message.as_deref()) {
+        (crate::updates::UpdatePhase::Unavailable, Some(crate::updates::FROM_THE_STORE)) => Ok(crate::updates::FROM_THE_STORE.into()),
+        (phase, message) => Err(format!("the check said {phase:?}: {message:?}")),
+    }
+}
+
+/// Off, then on, through the setting's path; each time Windows' own StartupTask must agree. Left on: the script reads
+/// Windows' record of it too, and the uninstall takes it away.
+fn start_at_login(app: &AppHandle) -> Result<String, String> {
+    for on in [false, true] {
+        let now = crate::package::set_start_at_login(app, on)?;
+        let windows = crate::package::startup_task_on();
+        if now != on || windows != Some(on) {
+            return Err(format!("asked {on}: the setting says {now}, Windows {windows:?}"));
+        }
+    }
+    Ok(format!("StartupTask {} turned off and on, Windows agrees", crate::package::STARTUP_TASK))
+}
+
+/// The test key, held as EchoLedger holds its shortcuts, pressed by sent key strokes, and heard within 3 s.
+fn shortcut(app: &AppHandle) -> Result<String, String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+    let key: Shortcut = TEST_KEY.parse().map_err(|e| format!("{e}"))?;
+    let heard = Arc::new(AtomicBool::new(false));
+    let hearing = heard.clone();
+    app.global_shortcut()
+        .on_shortcut(key, move |_, _, event| {
+            if event.state() == ShortcutState::Pressed {
+                hearing.store(true, Ordering::SeqCst);
+            }
+        })
+        .map_err(|e| format!("not held: {e}"))?;
+    let sent = press_test_key();
+    let started = Instant::now();
+    while !heard.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = app.global_shortcut().unregister(key);
+    sent?;
+    if heard.load(Ordering::SeqCst) { Ok(format!("{TEST_KEY} held and heard in {} ms", started.elapsed().as_millis())) } else { Err(format!("{TEST_KEY} held, pressed, not heard")) }
+}
+
+#[cfg(windows)]
+fn press_test_key() -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_F9, VK_MENU, VK_SHIFT};
+    let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+    let down = KEYBD_EVENT_FLAGS(0);
+    let inputs = [
+        key(VK_CONTROL, down),
+        key(VK_MENU, down),
+        key(VK_SHIFT, down),
+        key(VK_F9, down),
+        key(VK_F9, KEYEVENTF_KEYUP),
+        key(VK_SHIFT, KEYEVENTF_KEYUP),
+        key(VK_MENU, KEYEVENTF_KEYUP),
+        key(VK_CONTROL, KEYEVENTF_KEYUP),
+    ];
+    // SAFETY: a slice of fully built keyboard inputs, with their own size.
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize == inputs.len() { Ok(()) } else { Err(format!("Windows took {sent} of {} key strokes", inputs.len())) }
+}
+
+#[cfg(not(windows))]
+fn press_test_key() -> Result<(), String> {
+    Err("the package check runs on Windows".into())
+}
+
+/// Windows says where the icon is in the notification area (it knows none for an icon it never added).
+fn tray(app: &AppHandle) -> Result<String, String> {
+    let icon = app.tray_by_id(crate::tray::TRAY_ID).ok_or("no tray icon was made")?;
+    match icon.rect().map_err(|e| e.to_string())? {
+        Some(rect) => Ok(format!("in the notification area at {:?}, size {:?}", rect.position, rect.size)),
+        None => Err("Windows knows no place for it".into()),
+    }
+}
+
+fn notification(app: &AppHandle) -> Result<String, String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification().builder().title("EchoLedger").body("The package check's notification.").show().map(|()| "taken by Windows".into()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| a.to_string()).collect()
+    }
+
+    #[test]
+    fn the_check_runs_only_when_asked_with_a_file() {
+        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test", r"--package-check=C:\t\out.json"])), Some(PathBuf::from(r"C:\t\out.json")));
+        assert_eq!(requested(args(&["EchoLedger.exe", "--smoke-test"])), None);
+        assert_eq!(requested(args(&["EchoLedger.exe", "--package-check="])), None, "no file, no check");
+        assert_eq!(requested(args(&["EchoLedger.exe", "--autostart"])), None);
+    }
+
+    #[test]
+    fn a_sound_passes_only_when_the_tone_is_heard_and_any_failure_fails_the_run() {
+        assert!(sound_row("microphone", Ok(0.35)).pass);
+        assert!(!sound_row("microphone", Ok(0.001)).pass, "silence is not the tone");
+        assert!(!sound_row("microphone", Err("no sound came".into())).pass);
+        let pass = Check::of("a", Ok("fine".into()));
+        let fail = Check::of("b", Err("broken".into()));
+        assert_eq!(exit_code(std::slice::from_ref(&pass)), 0);
+        assert_eq!(exit_code(&[pass, fail]), EXIT_FAILED);
+        assert_eq!(exit_code(&[]), EXIT_FAILED, "nothing checked is no pass");
+    }
+
+    #[test]
+    fn the_test_key_is_none_of_echoledgers_shortcuts() {
+        let ours: Vec<String> = crate::shortcuts::default_map().values().map(|k| k.to_lowercase()).collect();
+        assert!(!ours.is_empty());
+        assert!(!ours.iter().any(|k| k.contains("f9")), "{ours:?}");
+        // Only the smoke test's start reaches it, beside the Share Check.
+        let lib = include_str!("lib.rs");
+        let smoke = &lib[lib.find("if smoke_test {").unwrap()..];
+        assert!(smoke.find("crate::package_check::requested(std::env::args())").unwrap() < smoke.find("return Ok(());").unwrap());
+    }
+}
