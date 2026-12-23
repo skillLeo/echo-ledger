@@ -622,17 +622,21 @@
         };
 
         /**
-         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit'
-         * or 'text'), text (the announcement's).
+         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit',
+         * 'text' or 'day'), text (the announcement's).
          */
         window.elBanner = (options) => {
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const day = options.remember === 'day';
             const store = () => {
                 try {
-                    return options.remember === 'text' ? window.localStorage : window.sessionStorage;
+                    return options.remember === 'text' || day ? window.localStorage : window.sessionStorage;
                 } catch (e) {
                     return null;
                 }
             };
+            // Closed for a day: kept as the time it was closed, open again once 24 hours have passed.
+            const closed = (value) => (day ? Number(value) > 0 && Date.now() - Number(value) >= 0 && Date.now() - Number(value) < DAY_MS : value === '1');
             const key = core.storageKey(options.id, options.remember === 'text' ? core.hash(options.text) : options.state);
             return {
                 open: true,
@@ -640,7 +644,7 @@
                 unhook: null,
                 init() {
                     try {
-                        this.open = store()?.getItem(key) !== '1';
+                        this.open = !closed(store()?.getItem(key) ?? null);
                     } catch (e) {
                         this.open = true;
                     }
@@ -661,7 +665,7 @@
                 dismiss() {
                     this.open = false;
                     try {
-                        store()?.setItem(key, '1');
+                        store()?.setItem(key, day ? String(Date.now()) : '1');
                     } catch (e) {
                         // Storage off: closed for this page only.
                     }
@@ -1042,7 +1046,7 @@
 </svg>                    <span class="el-sb-label">Settings</span>
                 </a>
                 <button type="button" class="el-sb-item el-sb-collapse" x-on:click="toggle()" x-bind:aria-expanded="rail() ? 'false' : 'true'"
-                    x-bind:aria-label="rail() ? 'Expand the sidebar' : 'Collapse the sidebar'" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
+                    x-bind:aria-label="rail() ? 'Expand the sidebar' : null" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
                     <svg class="el-sb-icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125Z"/>
 </svg>                    <span class="el-sb-label">Collapse sidebar</span>
@@ -1572,7 +1576,7 @@
                 <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022419\\u0022:{\\u0022title\\u0022:null,\\u0022body\\u0022:null,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:true},\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;paginators.page&quot;:{&quot;as&quot;:&quot;page&quot;,&quot;use&quot;:&quot;push&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;keepRestoredForever&quot;,&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Pages\RecentlyDeleted"
     class="fi-page"
 >
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
 
     <div class="fi-page-header-main-ctn">
         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
@@ -1962,10 +1966,10 @@
 
             
 
-            <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+            <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
         </div>
 

@@ -82,7 +82,10 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         // No account language, so the pictures keep the language each one is drawn in.
-        server.on("GET", "/api/account", FakeServer.json(200, sample("account").replace("\"language\": \"en\"", "\"language\": null")))
+        // A real-looking person in the pictures, not the sample's placeholder.
+        val account = sample("account").replace("\"language\": \"en\"", "\"language\": null")
+            .replace("Sample Owner", PROFILE_NAME).replace("sample@example.test", PROFILE_EMAIL)
+        server.on("GET", "/api/account", FakeServer.json(200, account))
         server.on("GET", "/api/account/security", FakeServer.json(200, sample("account_security")))
         val storage = """{"recordings_bytes": 1500000000, "recordings_count": 12, "retention_days": 30}"""
         server.on("GET", "/api/storage", FakeServer.json(200, storage))
@@ -192,7 +195,7 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
         compose.onAllNodes(hasText(words(R.string.v2_settings))).onFirst().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(words(R.string.v2_set_group_recording))).fetchSemanticsNodes().isNotEmpty() }
         // The profile card with the account's name, not its skeleton.
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sample Owner", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(PROFILE_NAME, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** The root's row of the group titled [title]. */

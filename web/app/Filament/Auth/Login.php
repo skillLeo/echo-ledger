@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\EmailCodes;
@@ -77,12 +78,12 @@ class Login extends BaseLogin
     {
         parent::mount();
         if (session()->pull('account.suspended') === true) {
-            Notification::make()->title(__('This account is suspended'))->body(__(self::SUSPENDED))->danger()->persistent()->send();
+            Notification::make()->title(__('This account is suspended'))->body(self::suspended())->danger()->persistent()->send();
         }
     }
 
     /** What a suspended account is told when it tries to sign in (since v1.6); the English key, shown through the translator. */
-    public const SUSPENDED = 'This account is suspended. Write to the owner of this server to ask why.';
+    public const SUSPENDED = EnsureNotSuspended::MESSAGE;
 
     public function authenticate(): ?LoginResponse
     {
@@ -106,18 +107,49 @@ class Login extends BaseLogin
     {
         $email = $this->email();
         if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.email' => self::suspended()]);
         }
+        // A password signs in only to the account whose stored address is the one typed (User::byEmail).
+        if (User::lookAlikeTaken($email)) {
+            $this->throwFailureValidationException();
+        }
+        // The count is the account's: its stored address.
+        $account = User::byEmail($email);
+        $key = $account instanceof User ? $account->email : $email;
         $guard = app(SignInGuard::class);
-        $locked = $guard->lockedFor($email);
+        $locked = $guard->lockedFor($key);
         if ($locked > 0) {
             $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), $locked))?->send();
 
             return null;
         }
-        $response = parent::authenticate();
+
+        // A two-step code counts as a try before it is checked, as the apps' codes do (SignInGuard::claim): five in
+        // 15 minutes close the address for the rest of them, however slowly they come, and codes sent at once cannot
+        // all pass the check. A right code starts the count again; a try that checked no code gives its place back.
+        $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        if ($challenged) {
+            try {
+                $guard->claim($key);
+            } catch (ApiError) {
+                $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), max(1, $guard->lockedFor($key))))?->send();
+
+                return null;
+            }
+        }
+        try {
+            $response = parent::authenticate();
+        } catch (ValidationException $e) {
+            if ($challenged) {
+                $guard->claimedFailed($key, $account?->id);
+            }
+
+            throw $e;
+        }
         if ($response !== null) {
-            $guard->clear($email);
+            $guard->clear($key);
+        } elseif ($challenged) {
+            $guard->release($key);
         }
 
         return $response;
@@ -137,7 +169,7 @@ class Login extends BaseLogin
             throw ValidationException::withMessages(['data.email' => self::codeError($e)]);
         }
         if ($answer['account'] === 'existing' && User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.email' => self::suspended()]);
         }
         $this->confirmedEmail = $email;
         $this->data['email'] = $email;
@@ -192,7 +224,8 @@ class Login extends BaseLogin
         $codes = app(EmailCodes::class);
         try {
             $row = $codes->check($this->confirmedEmail, (string) ($this->data['code'] ?? ''));
-            $user = User::query()->where('email', $this->confirmedEmail)->first();
+            // Only the account whose stored address is the one the code went to (User::byEmail).
+            $user = User::byEmail($this->confirmedEmail);
             if (! $user instanceof User) {
                 $codes->assertMaySignUp($this->confirmedEmail);
                 $this->signUpToken = $codes->signUpToken($row);
@@ -233,7 +266,8 @@ class Login extends BaseLogin
 
             throw ValidationException::withMessages(['data.code' => self::codeError($e)]);
         }
-        $user = User::query()->where('email', $this->confirmedEmail)->firstOrFail();
+        $user = User::byEmail($this->confirmedEmail);
+        abort_unless($user instanceof User, 404);
         if (! app(TwoFactorCodes::class)->verify($user, trim((string) ($this->data['otp'] ?? '')))) {
             $guard->fail($this->confirmedEmail, $user->id);
 
@@ -254,20 +288,21 @@ class Login extends BaseLogin
         $codes = app(EmailCodes::class);
         $ip = request()->ip();
         try {
-            $codes->assertSignUpQuota($ip);
-            $user = DB::transaction(function () use ($codes, $state): User {
-                $email = $codes->redeemSignUpToken((string) $this->signUpToken);
+            // One of the network's new accounts for today, taken first and given back when none is made.
+            $user = $codes->withSignUpPlace($ip, fn (): User => DB::transaction(function () use ($codes, $state, $ip): User {
+                $code = $codes->redeemSignUp((string) $this->signUpToken);
+                $email = $code->email;
                 if (User::query()->where('email', $email)->exists()) {
                     throw new ApiError(422, 'invalid_code', 'An account with this email exists already. Sign in instead.', ['account' => 'existing']);
                 }
                 $codes->assertMaySignUp($email);
                 $user = app(SignUp::class)->create(['name' => (string) $state['name'], 'email' => $email, 'password' => Str::password(40)],
-                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true);
+                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip);
                 // The profile step showed the recording-consent words with the Terms.
                 $user->forceFill(['consent_seen_at' => now()])->save();
 
                 return $user;
-            });
+            }));
         } catch (ApiError $e) {
             $this->signUpToken = null;
             $this->step = self::STEP_EMAIL;
@@ -275,7 +310,6 @@ class Login extends BaseLogin
 
             return null;
         }
-        $codes->countSignUp($ip);
         Filament::auth()->login($user);
         session()->regenerate();
         $this->redirect(GetTheApps::getUrl(panel: 'app'));
@@ -307,7 +341,7 @@ class Login extends BaseLogin
                 : __($e->getMessage()),
             'too_many_attempts' => __('Too many codes asked for. Try again later.'),
             'turnstile_failed' => __('The check that you are not a robot did not pass. Try it again.'),
-            'sign_up_closed' => __('Sign-up is closed on this server. Ask the owner for an invitation.'),
+            'sign_up_closed' => __('Sign-up is by invitation only. Ask a workspace owner for an invitation.'),
             'email_not_allowed' => __('This email address cannot be used to sign up. Use your usual email address.'),
             'sign_up_limit' => __('Too many new accounts from this network today. Try again tomorrow.'),
             default => __($e->getMessage()),
@@ -345,7 +379,7 @@ class Login extends BaseLogin
     private function signInAs(User $user): LoginResponse
     {
         if ($user->isSuspended()) {
-            throw ValidationException::withMessages(['data.code' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.code' => self::suspended()]);
         }
         if (! $this->isUserAllowedToAccessPanel($user)) {
             throw ValidationException::withMessages(['data.code' => __('This account cannot use the console. Ask a workspace owner to add you.')]);
@@ -387,6 +421,17 @@ class Login extends BaseLogin
     private function email(): string
     {
         return EmailCodes::normalize(is_string($this->data['email'] ?? null) ? $this->data['email'] : '');
+    }
+
+    /**
+     * The password is checked for the account whose stored address is the one typed (User::byEmail).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function getCredentialsFromFormData(#[\SensitiveParameter] array $data): array
+    {
+        return ['email' => User::byEmail($this->email())->email ?? $this->email(), 'password' => $data['password']];
     }
 
     public function form(Schema $schema): Schema
@@ -501,5 +546,11 @@ class Login extends BaseLogin
             self::STEP_PASSWORD => null,
             default => app(SignUp::class)->mode() === SignUp::ANYONE ? __('Enter your email. New here? We will make your free account.') : __('Enter your email to continue.'),
         };
+    }
+
+    /** The suspended account's line, with our support address (since launch, 2.3, PR-M10). */
+    private static function suspended(): string
+    {
+        return EnsureNotSuspended::message();
     }
 }

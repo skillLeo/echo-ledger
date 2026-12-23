@@ -124,8 +124,8 @@ describe("scaled fills", () => {
     const css = readFileSync(join(here, "styles", "v2.css"), "utf8");
     expect(css).toMatch(/\.el-row__title, [^{]*\{\s*text-align: match-parent;\s*text-align: -webkit-match-parent;\s*\}/);
     // A panel row's line under its name too (Storage's "774.4 MB" under "اسٹوریج", left to right on its own): under the
-    // name at the window's start edge, never at the row's far end.
-    expect(css).toMatch(/\.el-screens-strip__title, \.el-nav-item__label, \.el-nav-item__sub \{\s*text-align: match-parent;/);
+    // name at the window's start edge, never at the row's far end (the line drawn on screen and its copy for readers).
+    expect(css).toMatch(/\.el-screens-strip__title, \.el-nav-item__label, \.el-nav-item__sub, \.el-nav-item__line \{\s*text-align: match-parent;/);
     // Change plan's rows (Settings › Account & plan): a row's name and the line under it, in their own directions.
     expect(readFileSync(join(here, "plan", "plan.css"), "utf8"))
       .toMatch(/\.el-change-row__title, \.el-change-row__sub \{\s*text-align: match-parent;\s*text-align: -webkit-match-parent;\s*\}/);

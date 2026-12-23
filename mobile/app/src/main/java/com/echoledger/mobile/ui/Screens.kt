@@ -62,13 +62,11 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -137,9 +135,11 @@ import com.echoledger.mobile.data.TranscriptDto
 import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.privilege.Capabilities
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.BarIcon
 import com.echoledger.mobile.ui.design.ButtonKind
+import com.echoledger.mobile.ui.design.DropdownMenu
 import com.echoledger.mobile.ui.design.EchoButton
 import com.echoledger.mobile.ui.design.EchoTopBar
 import com.echoledger.mobile.ui.design.InlineBanner
@@ -196,6 +196,8 @@ fun SessionScreen(
     }
     val clipboard = LocalClipboard.current
     val player = rememberRecordingPlayer(playbackUrl)
+    // A playback link that ran out while the page was open: a new one, and playback goes on at the same spot.
+    player.freshUrl = remember(item.id) { suspend { vm.playbackUrl(item.id) } }
     player.knownMs = item.durationMs ?: 0L
     // The newest version is shown first; the previous one (after Re-transcribe as) is one tap away.
     var version by remember(item.id) { mutableStateOf(TranscriptVersion.CURRENT) }

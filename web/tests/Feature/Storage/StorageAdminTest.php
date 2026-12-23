@@ -27,6 +27,7 @@ use Tests\Feature\Storage\Support\StorageFixtures as St;
 */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Fx::fakeRecordingsDisk();
     Mail::fake();
 });

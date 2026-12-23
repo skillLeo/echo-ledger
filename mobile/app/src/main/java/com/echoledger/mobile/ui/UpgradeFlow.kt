@@ -68,7 +68,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.echoledger.mobile.core.PlanFormat
 import com.echoledger.mobile.core.PlanState
@@ -80,6 +79,7 @@ import com.echoledger.mobile.data.UpgradeRequestDto
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.ButtonKind
 import com.echoledger.mobile.ui.design.CopyRow
+import com.echoledger.mobile.ui.design.Dialog
 import com.echoledger.mobile.ui.design.EchoButton
 import com.echoledger.mobile.ui.design.InlineBanner
 import com.echoledger.mobile.ui.design.OutlinedTextField
@@ -789,7 +789,7 @@ private fun StatusStep(vm: MainViewModel, plan: PlanState, request: UpgradeReque
     val is24 = android.text.format.DateFormat.is24HourFormat(context)
     var confirmCancel by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val copy = RequestCopy.card(request, planName, is24)
+    val copy = RequestCopy.card(request, planName, is24, plan.approvedNameOf(request, planName))
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = Space.s2, bottom = Space.s5)) {
         SettingsSection(null) {
             Column(Modifier.padding(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s2)) {

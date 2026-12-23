@@ -6,37 +6,40 @@
     <string name="share_private">Private</string>
     <string name="share_visible">Visible</string>
     <string name="share_private_line">Private · only you can see this</string>
-    <!-- Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: no Private claim. -->
-    <string name="share_not_checked_line">Private · not yet checked on this phone</string>
+    <!-- Android 15 and later, until a whole-screen share and the phone's own recorder are measured there: each line says
+         only "Private · Change", and Privacy & data says what isn't checked yet. -->
+    <string name="share_not_checked_note">Not yet checked on this phone: Android 15 and later should keep the recording pill, captions and Call Assistant card out of screen shares and recordings, but EchoLedger hasn\'t confirmed it on this phone yet.</string>
     <string name="share_visible_line">Visible · others can see this in screen shares and recordings</string>
     <!-- The switch's name for screen readers; on means Private. -->
-    <string name="share_switch">Hide this window from screen shares</string>
+    <string name="share_switch">Hide from screen shares</string>
     <string name="share_settings_title">Screen shares and recordings</string>
     <!-- Android 15 and later: a Private window is left out only while a share or recording runs. -->
-    <string name="share_settings_note">In a call, the recording pill, the captions, Call Assistant and Live Translate start Private: hidden in screen shares and recordings, and screenshots keep working. Each window has its own switch to make it Visible until it closes or the call ends. The after-call card always shows.</string>
+    <string name="share_settings_note">In a call, the recording pill, the captions, the Call Assistant card and Live Translate start Private: hidden in screen shares and recordings, and screenshots keep working. Each has its own switch to make it Visible until it closes or the call ends. The after-call card always shows.</string>
     <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->
-    <string name="share_settings_note_old">In a call, the recording pill, the captions, Call Assistant and Live Translate start Private: hidden in screen shares and recordings, and screenshots are blocked while they are open. Each window has its own switch to make it Visible until it closes or the call ends. The after-call card always shows.</string>
+    <string name="share_settings_note_old">In a call, the recording pill, the captions, the Call Assistant card and Live Translate start Private: hidden in screen shares and recordings, and screenshots are blocked while they are open. Each has its own switch to make it Visible until it closes or the call ends. The after-call card always shows.</string>
     <!-- V23-12, with ca_privacy_v2 (the desktop's V23-11 words): the account's switch on Privacy & data, the windows' rows,
          the reason on a window the account made Private, and the line when a window's flag did not hold. -->
-    <string name="share_account_switch">During calls, keep EchoLedger windows private</string>
-    <string name="share_account_line">People watching your screen share or recording don\'t see the assistant card, captions or controls. You can show any window from the window itself.</string>
-    <string name="share_account_off">Private during calls is off: EchoLedger\'s windows show in screen shares during calls. Each has its own switch to make it private.</string>
+    <string name="share_account_switch">Keep EchoLedger private in screen shares during calls</string>
+    <string name="share_account_line">People watching your screen share or recording don\'t see the Call Assistant card, captions or recording pill. Each has its own switch to show it.</string>
+    <string name="share_account_off">Private during calls is off: EchoLedger shows in screen shares during calls. The recording pill, captions and Call Assistant card each have their own switch to make them private.</string>
     <string name="share_next_call">Applies from your next call.</string>
     <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
-    <string name="share_now_on">Private during calls is now on: the recording controls, captions and assistant card are left out of screen shares in calls. You can turn it off here.</string>
+    <string name="share_now_on">Private during calls is now on: the recording pill, captions and Call Assistant card are left out of screen shares in calls. You can turn it off here.</string>
     <!-- Android 14 and older, where nothing reports a screen share. -->
-    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switch decides: private windows are left out of screen shares and recordings, and screenshots are blocked while one is open.</string>
+    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switches decide: the recording pill, captions, Call Assistant card and Live Translate are left out of screen shares and recordings while they\'re private, and screenshots are blocked while one is open.</string>
     <string name="share_set_for_account">Set for your account</string>
+    <!-- A window's line while the account's switch made it Private (lower case after the dot). -->
+    <string name="share_private_for_account">Private · set for your account</string>
     <string name="share_change">Change</string>
-    <string name="share_failed_line">Couldn\'t keep this window private. It may show in screen shares.</string>
+    <string name="share_failed_line">Couldn\'t keep this private. It may show in screen shares.</string>
     <string name="share_try_again">Try again</string>
-    <string name="share_row_card">Assistant card</string>
+    <string name="share_row_card">Call Assistant card</string>
     <string name="share_row_captions">Captions</string>
-    <string name="share_row_pill">Recording controls</string>
+    <string name="share_row_pill">Recording pill</string>
     <!-- A row's window that is not open now: the state it starts with. -->
     <string name="share_row_closed">Not\u00A0open</string>
     <!-- A row's switch for screen readers: the window's name in it ("Hide Captions from screen shares"). -->
     <string name="share_switch_named">Hide %1$s from screen shares</string>
     <!-- The one-time notice on Library (the Privacy page has its own words). -->
-    <string name="share_now_on_home">Private during calls is now on: the recording controls, captions and assistant card are left out of screen shares in calls. Turn it off in Settings.</string>
+    <string name="share_now_on_home">Private during calls is now on: the recording pill, captions and Call Assistant card are left out of screen shares in calls. Turn it off in Settings.</string>
 </resources>

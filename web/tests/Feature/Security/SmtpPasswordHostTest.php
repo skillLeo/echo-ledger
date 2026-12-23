@@ -45,7 +45,10 @@ it('never sends the stored SMTP password to a server other than the saved one', 
         ->fillForm(['mail_host' => 'evil.test', 'mail_port' => 25, 'mail_encryption' => 'none', 'mail_username' => 'mailer'])
         ->callAction(TestAction::make('sendTestEmail')->schemaComponent('email.smtp-actions', schema: 'form'), ['to' => 'ops@example.com']);
 
-    expect(collect($carried)->pluck('password')->filter()->all())->not->toContain(SEC_SMTP_SECRET);
+    // Staff who may not change the server test the saved one: the password goes nowhere else.
+    expect($carried)->toHaveCount(1)
+        ->and(collect($carried)->filter(fn (array $c): bool => $c['password'] === SEC_SMTP_SECRET)->pluck('host')->unique()->all())->toBe(['smtp.saved.test'])
+        ->and(collect($carried)->pluck('host')->all())->not->toContain('evil.test');
 });
 
 /**
@@ -83,6 +86,25 @@ it('sends the stored password with the saved server only, never in plain text, a
     'another host' => [['mail_host' => 'evil.test'], null],
     'another port' => [['mail_port' => 2525], null],
     'another user' => [['mail_username' => 'someone'], null],
-    'no encryption' => [['mail_encryption' => 'none'], null],
+    'no encryption, on a private network' => [['mail_host' => '10.0.0.5', 'mail_encryption' => 'none'], null],
     'a typed password to another host' => [['mail_host' => 'new.example.com', 'mail_password' => 'typed-secret'], 'typed-secret'],
 ]);
+
+it('sends no test email without encryption to a server outside a private network', function () {
+    Filament::setCurrentPanel('admin');
+    $this->actingAs(Fx::superAdmin(), 'web');
+    app(CredentialVault::class)->put(...[...MailSettings::VAULT, SEC_SMTP_SECRET]);
+    $sent = 0;
+    Event::listen(MessageSending::class, function () use (&$sent): bool {
+        $sent++;
+
+        return false;
+    });
+
+    Livewire::test(Settings::class)->set('activeTab', 'email')
+        ->fillForm(['mail_host' => 'smtp.example.com', 'mail_port' => 25, 'mail_encryption' => 'none', 'mail_password' => 'typed-secret'])
+        ->callAction(TestAction::make('sendTestEmail')->schemaComponent('email.smtp-actions', schema: 'form'), ['to' => 'ops@example.com'])
+        ->assertNotified('Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.');
+
+    expect($sent)->toBe(0);
+});

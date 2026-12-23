@@ -40,6 +40,7 @@ use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
 use App\Services\TranscriptExporter;
+use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\PlanLimits;
 use App\Support\UrduText;
 use Filament\Actions\Action;
@@ -110,6 +111,9 @@ class ViewClient extends ViewRecord
 
     #[Url]
     public string $sort = 'newest';
+
+    /** Recordings: also those of the project's subfolders, at every level (the apps' "Include its folders"). */
+    public bool $withFolders = false;
 
     public string $ruleKind = 'title';
 
@@ -391,7 +395,9 @@ class ViewClient extends ViewRecord
         ], [], self::fieldNames(['question' => 'question']));
         $this->askError = null;
         try {
-            $this->answer = app(ClientWorkspace::class)->ask($this->client(), trim($this->question), $this->askLanguage);
+            $client = $this->client();
+            $this->answer = AskOnce::answer(['project', $client->user_id, $client->workspace_id, $client->id, $this->askLanguage], $this->question, null,
+                fn (): array => app(ClientWorkspace::class)->ask($client, trim($this->question), $this->askLanguage));
         } catch (ApiError $e) {
             $this->answer = null;
             $this->askError = $e->getMessage();
@@ -484,6 +490,7 @@ class ViewClient extends ViewRecord
                 'recordings' => $this->recordings()->with(['finalTranscript', 'client', 'labels', 'device'])->limit(100)->get()
                     ->map(fn (CaptureSession $s): array => RecordingRow::for($s) + ['url' => CaptureSessionResource::getUrl('view', ['record' => $s])])->all(),
                 'subfolders' => Client::query()->where('parent_id', $client->id)->withCount('captureSessions')->orderBy('name')->get(),
+                'canNest' => ConsoleV2::library(),
                 'sorts' => self::SORTS,
                 'libraryUrl' => CaptureSessionResource::getUrl('index', ['tableFilters' => ['client' => ['value' => $client->id]]])],
             'rules' => ['rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
@@ -533,7 +540,9 @@ class ViewClient extends ViewRecord
      */
     private function recordings(): Builder
     {
-        $query = CaptureSession::query()->where('workspace_id', $this->client()->workspace_id)->where('user_id', $this->client()->user_id)->where('client_id', $this->client()->id);
+        $client = $this->client();
+        $projects = $this->withFolders && ConsoleV2::library() ? app(ProjectTree::class)->withDescendants($client) : [$client->id];
+        $query = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $projects);
         $search = trim($this->search);
         if ($search !== '') {
             $pattern = '%'.strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';

@@ -14,7 +14,7 @@ import { snippetParts } from "../../lib/player";
 import type { MainTab } from "../../lib/mainView";
 import type { PageEntry } from "../../lib/shell";
 import type { NoticeTarget } from "../../lib/notice";
-import { featureWords, isLocked, lowestPlan, openUpgradeSheet, useEntitlements } from "../../lib/entitlements";
+import { featureWords, isLocked, lowestPlan, openUpgradeSheet, planName, useEntitlements } from "../../lib/entitlements";
 import { BadgeMark } from "./Upgrade";
 import { LucideSearchIcon, LucideXIcon } from "../../components/Icons";
 import { ACTIONS, actionLabel, available, canRun, runAction, type ActionContext } from "../../v2/actions/registry";
@@ -214,7 +214,7 @@ export function paletteCommands(status: AppStatus, actions: {
     { id: "settings", ...goTo("Settings"), keywords: "settings preferences account profile", run: () => actions.go("settings") },
     ...(extra.upgrade ? [extra.upgrade.open
       ? { id: "upgrade", ...said("Your upgrade request"), keywords: "plan payment receipt pending status", run: extra.upgrade.run }
-      : { id: "upgrade", ...said("Upgrade plan"), keywords: "pro ultra buy price plan", run: extra.upgrade.run }] : []),
+      : { id: "upgrade", ...said("Upgrade plan"), keywords: "pro business ultra buy price plan", run: extra.upgrade.run }] : []),
     ...(extra.help ? [{ id: "help", ...said("Help & shortcuts"), keywords: "keys keyboard help", run: extra.help }] : []),
   );
   return list;
@@ -471,7 +471,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
                     onMouseMove={(e) => pointed(e, i)} onMouseDown={(e) => { e.preventDefault(); choose(o); }}>
                     <span className="palette-label">{record && inRow ? marked(o.label, query) : o.view ?? o.label}{o.feature && <BadgeMark feature={o.feature} />}</span>
                     {o.detail && <span className="palette-detail small muted">{o.detail}</span>}
-                    {o.feature && isLocked(entitlements, o.feature) && <span className="sr-only">{lockedWords(featureWords(entitlements, o.feature).name, lowestPlan(entitlements, o.feature)?.name)}</span>}
+                    {o.feature && isLocked(entitlements, o.feature) && <span className="sr-only">{lockedWords(featureWords(entitlements, o.feature).name, planName(lowestPlan(entitlements, o.feature)) || null)}</span>}
                     {crumb && <span className="palette-detail small muted">{crumb}</span>}
                     {hit && (
                       <span className="palette-detail small muted" dir="auto">{timestamp(hit.start_ms)} · {snippetParts(hit.snippet, hit.highlights).map((p, k) => (p.hit ? <mark key={k}>{p.text}</mark> : <span key={k}>{p.text}</span>))}</span>

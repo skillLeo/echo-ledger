@@ -7,14 +7,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -234,11 +239,20 @@ class LaunchPhoneUiTest : ScreenTest() {
         compose.onNode(hasText("Start Call Assistant") and hasClickAction()).performClick()
         assertEquals(listOf(LiveEntry.LiveAssist), opened)
 
+        // The desktop's words, and one main button on the tab.
+        compose.onNodeWithText(
+            "Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share."
+        ).assertExists()
+        compose.onAllNodes(hasText("Start Call Assistant") and hasClickAction()).assertCountEquals(1)
+
+        // The recording notice is one switch with one line, on by default; turning it answers, and it stays on the tab.
         compose.onNodeWithTag(NOTICE_TAG).assertExists()
-        compose.onNodeWithText("In some places everyone on a call must agree to be recorded.").assertExists()
-        compose.onNode(hasText("Remind me to tell them") and hasClickAction()).performClick()
-        compose.onNode(hasText("I'll handle it myself") and hasClickAction()).performClick()
-        assertEquals(listOf(true, false), answers)
+        compose.onNodeWithText("A short reminder as each call recording starts.", substring = true).assertExists()
+        compose.onNode(hasText("Remind me to tell them") and isToggleable()).assertIsOn().performClick()
+        compose.onNodeWithTag(NOTICE_TAG).assertExists()
+        compose.onNode(hasText("Remind me to tell them") and isToggleable()).assertIsOff().performClick()
+        assertEquals(listOf(false, true), answers)
+        compose.onAllNodesWithText("I'll handle it myself").assertCountEquals(0)
     }
 
     @Test
@@ -429,13 +443,14 @@ class LaunchPhoneUiTest : ScreenTest() {
     }
 
     @Test
-    fun `the recording notice explains both answers`() {
+    fun `the recording notice says what its switch does`() {
         show {
             EchoV2Theme(darkTheme = false) {
                 V2LiveTab(liveAssist = false, liveTranslate = true, onOpen = {}, notice = RecordingNoticeAsk { })
             }
         }
-        compose.onNodeWithText("Recommended. A short reminder as each call recording starts.").assertExists()
-        compose.onNodeWithText("No reminder. You can turn it on in Settings.").assertExists()
+        // One switch row, as the desktop: what it does under its name, and no second answer to explain.
+        compose.onNodeWithText("A short reminder as each call recording starts.", substring = true).assertExists()
+        compose.onAllNodesWithText("No reminder", substring = true).assertCountEquals(0)
     }
 }

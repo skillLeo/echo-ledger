@@ -17,6 +17,7 @@ use App\Services\ClientAi\ClientWorkspace;
 use App\Services\RecordingCipher;
 use App\Services\Screens\ScreenStore;
 use App\Services\Views\TranscriptViews;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -85,7 +86,8 @@ it('makes one ZIP of the account: audio, every view as .txt and .json, screens, 
     $url = (string) $status->json('url');
     expect($url)->toContain('/account/export/')->toContain('signature=')
         ->and($status->json('expires_at'))->not->toBeNull();
-    Mail::assertQueued(ExportReadyMail::class, fn (ExportReadyMail $mail): bool => $mail->hasTo('keeper@example.test') && $mail->url === $url);
+    // The email opens Privacy & data (signed in, "Confirm it's you"), never the ZIP itself.
+    Mail::assertQueued(ExportReadyMail::class, fn (ExportReadyMail $mail): bool => $mail->hasTo('keeper@example.test') && $mail->url === EditProfile::settingsUrl('privacy', 'privacy.export'));
 
     // Stored encrypted, with nothing readable on the disk.
     $export = AccountExport::query()->findOrFail($started->json('id'));
@@ -167,7 +169,20 @@ it('starts an export from the profile and offers the download once it is ready',
 
     $export = AccountExport::query()->where('user_id', $user->id)->sole();
     expect($export->status)->toBe('ready');
-    Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Ready until')->assertSeeHtml('href="'.e((string) $export->fresh()->downloadUrl()).'"')->assertSee('Delete my account');
+    Livewire::test(EditProfile::class, ['subpage' => 'privacy'])->assertSee('Ready until')->assertSeeHtml('/account/export/'.$export->id.'/download?')->assertSee('Delete my account');
+});
+
+it('says in the window and the note, in Urdu too, that the email only says it is ready and the download is here', function () {
+    $user = Fx::user();
+    $user->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    $this->actingAs($user->fresh(), 'web');
+    app()->setLocale('ur');
+    WebProof::remember();
+
+    Livewire::test(EditProfile::class, ['subpage' => 'privacy'])
+        ->assertActionExists('exportData', fn (Action $a): bool => $a->getModalHeading() === 'میرا ڈیٹا ایکسپورٹ کریں؟'
+            && str_contains((string) $a->getModalDescription(), 'تیار ہونے پر ہم آپ کو ای میل کریں گے، اور آپ اسے 24 گھنٹوں تک یہیں سے ڈاؤن لوڈ'))
+        ->callAction('exportData')->assertNotified('آپ کا ایکسپورٹ بن رہا ہے');
 });
 
 it('includes a recording\'s other engines and live captions, never trial runs', function () {

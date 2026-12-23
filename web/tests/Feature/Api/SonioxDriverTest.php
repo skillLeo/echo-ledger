@@ -258,3 +258,11 @@ it('grants a fallback live stream per channel, each with its own temporary key i
     expect($auto['grants'][0]['init_messages'][0]['language_hints'])->toBe(['en', 'ur', 'ar'])
         ->and($auto['grants'][0]['init_messages'][0])->not->toHaveKey('context');
 });
+
+it('names in every channel\'s grant the longest session the person has left, which the app ends there', function () {
+    Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'temp:key', 'expires_at' => now()->addMinutes(1)->toIso8601String()], 201)]);
+
+    $grant = app(SonioxDriver::class)->streamingGrant(new StreamingRequest(SttUseCase::LiveCaptions, ['me', 'client'], 16000, 'ur', [], maxSessionSeconds: 2100))->toArray();
+
+    expect(array_column($grant['grants'], 'max_session_seconds'))->toBe([2100, 2100]);
+});

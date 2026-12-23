@@ -123,10 +123,16 @@ final class TranscribeFinalJob implements ShouldQueue
         }
         // Monthly limit (A5 server cap or the workspace plan, B20): nothing is sent to a paid provider once it is reached
         // (Retry from the console after raising it). A person's own key is theirs: no limit of the server applies to it.
-        if (! $ownKey && UsageLedger::isBillable($provider) && (app(BudgetGuard::class)->limitReached() || app(PlanLimits::class)->minutesReached($session->workspace_id, $session->user_id))) {
-            $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
+        // Since launch (2.3) the plan's minutes are what is used, what is on its way (the transcripts started before this
+        // one) and this recording: one that would pass the limit waits, so uploads at once near it cannot all pass. Since
+        // 2.0.0-bh the server's monthly limit (minutes and US$) counts them so too.
+        if (! $ownKey && UsageLedger::isBillable($provider)) {
+            $left = app(PlanLimits::class)->minutesLeft($session->workspace_id, $session->user_id, $transcript);
+            if (app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || PlanLimits::estimatedMinutes($session, $provider) > $left))) {
+                $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
 
-            return;
+                return;
+            }
         }
 
         $driver = $stt->driver($provider);
@@ -264,7 +270,7 @@ final class TranscribeFinalJob implements ShouldQueue
         } catch (ProviderJobFailed $e) {
             $store->fail($transcript, TranscriptErrorCode::rejectedMessage($e->getMessage()), TranscriptErrorCode::ProviderRejected);
         } catch (RequestException $e) {
-            // Since v1.8.1: Groq refusing the person's own key is theirs to fix in Account → Transcription key; another
+            // Since v1.8.1: Groq refusing the person's own key is theirs to fix in Settings › Transcription key; another
             // try with the same key, or another engine, cannot help.
             if ((bool) (($transcript->meta ?? [])['own_key'] ?? false) && in_array($e->response->status(), [401, 403], true)) {
                 $store->fail($transcript, TranscriptErrorCode::OwnKeyRejected->message().' '.TranscriptErrorCode::rejectedMessage(self::providerReason($e)), TranscriptErrorCode::OwnKeyRejected);

@@ -11,7 +11,7 @@
     <string name="v2_assist_shorter">Shorter</string>
     <string name="v2_assist_formal">Professional</string>
     <string name="v2_assist_urdu">Explain in Urdu</string>
-    <string name="v2_assist_writing">Writing a suggestion</string>
+    <string name="v2_assist_writing">Writing a suggestion…</string>
     <string name="v2_assist_no_reply">No reply needed</string>
     <string name="v2_assist_waiting">Suggestions appear here when they ask you something.</string>
     <string name="v2_assist_say_next">Say next</string>
@@ -22,8 +22,8 @@
     <string name="v2_assist_mode_deep">Deep</string>
     <string name="v2_assist_mode_max">Max</string>
     <string name="v2_assist_mode_captions_only">Captions only</string>
-    <string name="v2_assist_mode_off_plan">Call Assistant isn\'t in your plan. Captions go on.</string>
-    <string name="v2_assist_mode_off_budget">This month\'s Call Assistant hours are used. Call Assistant is paused; captions go on.</string>
+    <string name="v2_assist_mode_off_plan">Call Assistant isn\'t in your plan. Captions keep running.</string>
+    <string name="v2_assist_mode_off_budget">This month\'s Call Assistant hours are used. Call Assistant is paused; captions keep running.</string>
     <string name="v2_assist_mode_budget">Switched to %1$s to stay within your Call Assistant hours.</string>
     <string name="v2_assist_mode_restored">Back to %1$s.</string>
     <string name="v2_assist_mode_plan">%1$s is the best mode your plan has.</string>
@@ -38,7 +38,7 @@
     <string name="v2_assist_error_documents_too_large">Those documents are too large. The earlier ones are still in use.</string>
     <string name="v2_assist_error_too_fast">Too many requests. Wait a moment and try again.</string>
     <string name="v2_assist_error_bad_message">That request didn\'t go through. Try again.</string>
-    <string name="v2_assist_error_budget_off">Suggestions are off: this month\'s Call Assistant hours are used. Captions go on.</string>
+    <string name="v2_assist_error_budget_off">Suggestions are off: this month\'s Call Assistant hours are used. Captions keep running.</string>
     <string name="v2_assist_error_budget_wait">Try again in a moment.</string>
     <string name="v2_assist_error_update_app">Call Assistant needs the latest version of the app.</string>
     <string name="v2_assist_error_cant_connect">Call Assistant can\'t connect right now. Try again in a few minutes.</string>

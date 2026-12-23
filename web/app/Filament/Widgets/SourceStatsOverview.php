@@ -11,9 +11,11 @@ use App\Models\CaptureSession;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\HtmlString;
 
 /** Counts by source device (icon + label), transcribed minutes in the last 30 days and this month's usage. */
@@ -28,6 +30,15 @@ class SourceStatsOverview extends StatsOverviewWidget
     }
 
     protected ?string $pollingInterval = null;
+
+    /** While it loads: its cards (one per source, Transcribed with no line under it, This month) at their final size, not a spinner. */
+    protected ?string $placeholderHeight = 'auto';
+
+    #[Unexposed]
+    public function getLoadingPlaceholder(): View
+    {
+        return view('filament.widgets.stats-skeleton', ['cards' => [...array_fill(0, count(SourceDevice::cases()), true), false, true], 'heading' => false]);
+    }
 
     protected function getStats(): array
     {

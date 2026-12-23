@@ -1,5 +1,22 @@
-# Live Assist contract — revision 1.10.8 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22)
+# Live Assist contract — revision 1.10.10 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23)
 
+1.10.10 (one answer for one question; built on 1.10.9; docs/API.md 2.0.0-bg): `POST /api/assist/sessions/{id}/ask`
+takes an optional `Idempotency-Key` header. The same key and question from the same person about the same session
+within 60 seconds gets the first answer again (billed once); without it the same question within 10 seconds does.
+While the first is still being answered the second is `409 ask_in_progress`. A failed request is not kept. Additions
+only; the apps send one key per question, the same on a retry.
+
+1.10.9 (the server's AI pause; built on 1.10.8; docs/API.md 2.0.0-bf): once the month's spend reaches the AI share
+of the server's monthly US$ limit (Admin › Settings › Storage › Monthly limit › AI stops at, 90% by default), nothing new is
+spent on AI while captions go on: `POST /api/assist/sessions` and `POST /api/assist/sessions/{id}/ask` answer `402
+budget_exhausted` with `reason: "ai_paused"` ("Live Assist is paused for now: this month's AI limit is reached. Try
+again later.", "Practice is paused for now: …"; `fallback` as for a spent allowance), Get ready answers `402
+budget_exhausted` with the same `reason` ("Get ready is paused for now: …"), a suggestion asked for in HTTP mode gets
+`budget_exhausted` ("Suggestions are paused for now: this month's AI limit is reached. Captions continue.") and an
+automatic one none, Practice's questions get `budget_exhausted`, background calls and the call's report wait, and a
+relay token minted or refreshed meanwhile has `budget.cents_left: 0`, `screen_looks_left: 0` and no
+`light_at_cents`, so the relay starts no new answer and takes no picture. An answer on its way finishes. The app
+reads it as a spent allowance; `reason` lets it say why. Additions only.
 1.10.8 (each AssemblyAI model's own turn silence; built on 1.10.7): `captions.assemblyai` gains `turn_silence`, each
 streaming model's own `min_turn_silence` while the Call Assistant listens (`update`) and after (`restore`), keyed by
 the `speech_model` in an AssemblyAI grant's `ws_url`: `{"universal-3-6-pro": {"update": 128, "restore": 80},
@@ -397,7 +414,7 @@ Errors added by Live Assist:
 | Status | `code` | When |
 |---|---|---|
 | 403 | `feature_not_in_plan` | `feature: "live_assist"` (a live session on a plan with no live modes) or `feature: "assist_mode"` with `mode` and `lowest_plan` |
-| 402 | `budget_exhausted` | The month's allowance is used; `fallback`: `"captions_only"` (live) or `"none"` (Practice) |
+| 402 | `budget_exhausted` | The month's allowance is used; `fallback`: `"captions_only"` (live) or `"none"` (Practice). Since 1.10.9 also while the server's AI is paused, with `reason: "ai_paused"` |
 | 409 | `session_ended` | Turns, refresh or end on a session that has ended |
 | 409 | `session_active` | A second live session from the same person while one runs |
 
@@ -682,7 +699,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   session's own lines, summary and facts; citations are the session's own lines, never the model's words; nothing is
   stored. Billed as usage kind `ask` to the session's allowance (reserved at the worst case before the call). `402
   budget_exhausted`, `503 provider_not_configured`, `502` when the call fails, `422` for a question over the limit or a
-  session with nothing said.
+  session with nothing said. Since 1.10.10 a question is answered once: the same `Idempotency-Key` and question within
+  60 seconds, or the same question within 10 seconds without one, gets the first answer; `409 ask_in_progress` while
+  the first is still being answered.
 - `POST /api/assist/sessions/{id}/suggestions/{suggestionId}/action` `{"action": "shown" | "used" | "dismissed" |
   "regenerated" | "shorter" | "formal" | "detailed" | "humanized" | "translated"}` → `204` (`shown` with `render_ms` and
   `e2e_ms`, below).
@@ -724,6 +743,8 @@ admin's token has every tier and feature, a large `screen_looks_left`, and no `d
 Since 1.10.1 `budget.light_at_cents`: the month's Light line in US cents left (Admin › Plans › Light line since
 1.10.7, else config/assist.php `light_from`, 0.9, of the live budget spent), at or below which the relay runs the deep jobs on Light and sends `budget_light`; HTTP mode
 switches at the same point (1.10.0). None in Practice, on a plan with no tier above Light (Free), or for the super admin.
+Since 1.10.9, while the server's AI is paused (Admin › Settings › Storage › Monthly limit › AI stops at), `budget.cents_left` is 0,
+`screen_looks_left` 0 and `light_at_cents` absent, whoever the person is.
 Since 1.10.4 `role`: `"companion"` for the phone's view of a running session (below); absent for the session's own
 token; any other value is refused. A companion token carries the session's `sid`, `sub` and `ws`; the relay reads
 none of its plan or budget claims and never lets it run or take over the session. Since 1.10.5 its `aud` is

@@ -20,6 +20,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
     $this->actingAs(Fx::superAdmin(), 'web');
     Filament::setCurrentPanel('admin');
 });

@@ -20,6 +20,10 @@ use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
+beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
+});
+
 /*
 | v1.6 P2.7: the admin panel's System pages: sign-up, app versions, the announcement, maintenance and the activity log.
 */

@@ -13,7 +13,9 @@ use App\Models\Client;
 use App\Services\Screens\ScreenDescriptions;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 uses(AdminTestHelpers::class);
@@ -26,6 +28,7 @@ require_once __DIR__.'/../Api/Support/screen_helpers.php';
  */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // spend limits ask Confirm it's you (Security/AdminSpendProofTest)
     Filament::setCurrentPanel('app');
     Http::preventStrayRequests();
     $this->admin = $this->signInAsAdmin();
@@ -170,6 +173,32 @@ describe('the console meeting pack', function () {
     });
 });
 
+describe('download limits (SW-21)', function () {
+    it('answers 429 to the 11th meeting pack in a minute, per person', function () {
+        $pack = fn () => $this->get(route('admin.sessions.pack', ['session' => $this->session->id, 'format' => 'html']));
+        foreach (range(1, 10) as $n) {
+            $pack()->assertOk();
+        }
+        $pack()->assertStatus(429);
+
+        $this->travel(61)->seconds();
+        $pack()->assertOk();
+    });
+
+    it('limits the console\'s audio, screen pictures and transcript exports per person too', function () {
+        $limits = collect(['admin.recordings.stream' => 'throttle:console-media', 'admin.screens.media' => 'throttle:console-media',
+            'admin.transcripts.export' => 'throttle:console-export', 'admin.sessions.pack' => 'throttle:console-pack']);
+        foreach ($limits as $route => $throttle) {
+            expect(app('router')->getRoutes()->getByName($route)?->gatherMiddleware())->toContain($throttle);
+        }
+        $request = Request::create('/');
+        $request->setUserResolver(fn () => $this->admin);
+        expect(RateLimiter::limiter('console-media')($request)->maxAttempts)->toBe(600)
+            ->and(RateLimiter::limiter('console-export')($request)->maxAttempts)->toBe(30)
+            ->and(RateLimiter::limiter('console-pack')($request)->maxAttempts)->toBe(10);
+    });
+});
+
 describe('the project page', function () {
     it('has a Screens tab with the screens of its recordings and subfolders, newest recording first', function () {
         $sub = Client::factory()->create(['user_id' => $this->admin->id, 'name' => 'Website', 'parent_id' => $this->project->id]);
@@ -208,5 +237,16 @@ describe('settings', function () {
         $page->set('data.screens_describe', false)->call('save')->assertHasNoFormErrors();
         expect(app(SettingsRepository::class)->get(ScreenDescriptions::SETTING))->toBeFalse();
         $this->panelComponent(Settings::class)->set('data.settings_search', 'screenshots')->assertSet('activeTab', 'recording');
+    });
+
+    it('sets how many screens a workspace has described a month, empty for no limit (the default)', function () {
+        $page = $this->panelComponent(Settings::class)->set('activeTab', 'recording')->assertSet('data.screens_describe_monthly', null)
+            ->assertSee('Screens described per workspace (a month)');
+
+        $page->set('data.screens_describe_monthly', 0)->call('save')->assertHasFormErrors(['screens_describe_monthly']);
+        $page->set('data.screens_describe_monthly', 500)->call('save')->assertHasNoFormErrors();
+        expect(app(ScreenDescriptions::class)->monthlyLimit())->toBe(500);
+        $this->panelComponent(Settings::class)->set('data.screens_describe_monthly', null)->call('save')->assertHasNoFormErrors();
+        expect(app(ScreenDescriptions::class)->monthlyLimit())->toBeNull();
     });
 });

@@ -1,17 +1,15 @@
 package com.echoledger.mobile.ui.v2.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -24,11 +22,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.ReadyChip
 import com.echoledger.mobile.ui.v2.components.EchoBanner
@@ -207,12 +209,8 @@ private fun UseCaseQuestion(ui: FirstDayUi) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
             ) {
-                Box(
-                    Modifier.size(EchoTokens.Icon.lg + EchoTokens.Space.s16).background(c.accentSoft, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
-                }
+                // A plain icon in the accent colour, no tile behind it.
+                Icon(icon, null, Modifier.size(EchoTokens.Icon.lg), tint = c.accentText)
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(words.first), style = EchoV2.type.bodyStrong, color = c.textPrimary)
                     Text(stringResource(words.second), style = EchoV2.type.meta, color = c.textSecondary)
@@ -357,6 +355,33 @@ private fun ServerLine(banner: com.echoledger.mobile.core.ServerBanners.Banner, 
     )
 }
 
+/** A checklist item's action word. */
+private fun actionWords(item: ChecklistItem): Int = when (item) {
+    ChecklistItem.Capture -> R.string.v2_home_action_set_up
+    ChecklistItem.Permissions -> R.string.v2_home_action_allow
+    ChecklistItem.FirstRecording -> R.string.v2_home_action_record
+    ChecklistItem.Language -> R.string.v2_home_action_choose
+    ChecklistItem.Coach -> R.string.v2_fd_action_start
+    ChecklistItem.Sample -> R.string.v2_fd_action_open
+}
+
+/**
+ * The width the setup card's action buttons share: the widest of [words] as a button draws it (its words, its sides
+ * and its border); null when that is more than a third of the screen, so the words beside it keep their room.
+ */
+@Composable
+private fun actionsWidth(words: List<Int>): Dp? {
+    if (words.isEmpty()) return null
+    val measurer = rememberTextMeasurer()
+    val style = EchoV2.type.label
+    val labels = words.map { stringResource(it) }
+    val density = LocalDensity.current
+    val screen = LocalConfiguration.current.screenWidthDp * density.density
+    val widest = labels.maxOf { measurer.measure(it, style).size.width }
+    val width = with(density) { widest + (EchoTokens.Space.s16 * 2 + EchoTokens.Border.hairline * 2).toPx() }
+    return with(density) { width.toDp() }.takeIf { width <= screen / 3 }
+}
+
 /** Whether the setup card is on screen with its "Call recording ready" row still to do. */
 fun setupShowsCapture(checklist: List<Pair<ChecklistItem, Boolean>>, setupHidden: Boolean): Boolean =
     !setupHidden && checklist.any { (item, done) -> item == ChecklistItem.Capture && !done }
@@ -383,6 +408,9 @@ private fun SetupCard(items: List<Pair<ChecklistItem, Boolean>>, actions: Librar
             EchoIconButton(EchoIcons.Close, stringResource(R.string.v2_lib_setup_hide), actions.onHideSetup)
         }
         firstDay?.takeIf { it.state.asks }?.let { UseCaseQuestion(it) }
+        // The actions on the right share one width (the widest's), so they line up; not when that would crowd the
+        // words (large text, a narrow phone): then each is as wide as its own.
+        val actionWidth = actionsWidth(items.filter { !it.second }.map { actionWords(it.first) })
         items.forEach { (item, done) ->
             val (title, action, run) = when (item) {
                 ChecklistItem.Capture -> Triple(R.string.v2_home_check_capture, R.string.v2_home_action_set_up, actions.onSetup)
@@ -419,7 +447,12 @@ private fun SetupCard(items: List<Pair<ChecklistItem, Boolean>>, actions: Librar
                     modifier = Modifier.weight(1f)
                 )
                 if (!done) {
-                    EchoButton(stringResource(action), run, kind = EchoButtonKind.Secondary)
+                    EchoButton(
+                        stringResource(action),
+                        run,
+                        Modifier.then(actionWidth?.let { Modifier.widthIn(min = it) } ?: Modifier),
+                        kind = EchoButtonKind.Secondary
+                    )
                 } else if (item == ChecklistItem.Sample) {
                     // The sample can be opened again while the card shows.
                     EchoButton(stringResource(action), run, kind = EchoButtonKind.Quiet)

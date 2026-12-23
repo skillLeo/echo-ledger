@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Accuracy;
 
+use App\Services\Documents\DocumentText;
 use RuntimeException;
 use ZipArchive;
 
@@ -73,7 +74,13 @@ final class ReferenceText
             throw new RuntimeException('That Word file could not be read.');
         }
         try {
-            $xml = $zip->getFromName('word/document.xml');
+            // Capped like every other Word file (DocumentText): a small file can otherwise unpack into gigabytes. Read
+            // no more than the size it says it has, so a file that understates it cannot unpack further.
+            $size = DocumentText::wordBodySize($zip);
+            if ($size !== null && $size > DocumentText::MAX_WORD_BODY_BYTES) {
+                throw new RuntimeException(DocumentText::WORD_TOO_LARGE);
+            }
+            $xml = $size !== null && $size > 0 ? $zip->getFromName('word/document.xml', $size) : '';
         } finally {
             $zip->close();
         }

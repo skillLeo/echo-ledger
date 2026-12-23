@@ -87,11 +87,11 @@ describe("the prep screen", () => {
 
   it("a refusal is said in place (a mode the plan hasn't)", async () => {
     respond("assist_prep_save", { ...PREP, id: "pr9", status: "draft" });
-    fail("assist_start", "Deep is in the Ultra plan.");
+    fail("assist_start", "Deep is in the Business plan.");
     render(<PrepScreen projects={[]} onBack={vi.fn()} onStarted={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Start now" }));
     await act(flushAsync);
-    expect(screen.getByRole("alert")).toHaveTextContent("Deep is in the Ultra plan.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Deep is in the Business plan.");
   });
 });
 

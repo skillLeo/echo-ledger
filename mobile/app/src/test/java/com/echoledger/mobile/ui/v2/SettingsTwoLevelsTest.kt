@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -74,8 +75,24 @@ class SettingsTwoLevelsTest : ScreenTest() {
 
     private fun list() = compose.onNode(hasScrollToIndexAction())
 
+    /**
+     * What each root row says with the settings as they come: where the goal stands, else what is inside (Account too, while
+     * no plan is named yet: never a guessed plan).
+     */
+    private fun firstLine(goal: SettingsGoal): String = when (goal) {
+        SettingsGoal.Recording -> "Auto-record off"
+        SettingsGoal.Transcription -> en.getString(R.string.v2_tr_lang_auto)
+        SettingsGoal.Live -> "Captions on"
+        SettingsGoal.Privacy -> "App lock off"
+        SettingsGoal.Notifications -> "On"
+        SettingsGoal.Appearance -> "System theme · English"
+        SettingsGoal.Account -> en.getString(goal.description)
+        SettingsGoal.About -> "EchoLedger " + com.echoledger.mobile.BuildConfig.VERSION_NAME
+        else -> en.getString(goal.description)
+    }
+
     @Test
-    fun theRootHasOneRowForEachGoalWithWhatIsInsideAndNoPageOfItsOwn() {
+    fun theRootHasOneRowForEachGoalWithWhereItStandsAndNoPageOfItsOwn() {
         var opened: SettingsGoal? = null
         themed {
             V2SettingsRoot(AppSettings(), ProfileState.Loading, true, {}, {}, { _, _ -> }, {}, {}, onOpenGroup = { opened = it })
@@ -83,7 +100,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
         assertEquals("nine goals and Storage on its own", 10, SettingsTree.goals.size)
         for ((goal, _) in SettingsTree.goals) {
             val title = en.getString(goal.title)
-            val row = hasClickAction() and hasText(title) and hasText(en.getString(goal.description))
+            val row = hasClickAction() and hasText(title) and hasText(firstLine(goal))
             list().performScrollToNode(row)
             compose.onNode(row and hasAnyAncestor(hasTestTag(GROUP_CARD_TAG))).performClick()
             assertEquals(goal, opened)
@@ -91,6 +108,67 @@ class SettingsTwoLevelsTest : ScreenTest() {
         // The pages are inside their goals now: Calls & meetings is Recording's, not a row of its own here.
         val calls = en.getString(R.string.v2_set_page_calls)
         assertTrue(compose.onAllNodesWithText(calls).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** WhatsApp's and Instagram's way: each row says where it stands, in one short line, as the settings change. */
+    @Test
+    fun theRootRowsSayTheirValues() {
+        val settings = AppSettings(
+            autoRecordArmed = true,
+            captionsEnabled = false,
+            appLockEnabled = true,
+            quietHours = true,
+            themeMode = "dark",
+            transcriptionLanguage = "ur",
+            plan = com.echoledger.mobile.core.PlanState(
+                name = "Pro",
+                limits = mapOf("devices" to com.echoledger.mobile.data.LimitDto(limit = 5, used = 2))
+            )
+        )
+        var signedIn by androidx.compose.runtime.mutableStateOf(true)
+        themed { V2SettingsRoot(settings, ProfileState.Loading, signedIn, {}, {}, { _, _ -> }, {}, {}) }
+        val lines = mapOf(
+            SettingsGoal.Recording to "Auto-record on",
+            SettingsGoal.Transcription to en.getString(R.string.v2_tr_lang_ur),
+            SettingsGoal.Live to "Captions off",
+            SettingsGoal.Privacy to "App lock on",
+            SettingsGoal.Notifications to "Quiet 22:00–07:00",
+            SettingsGoal.Appearance to "Dark theme · English",
+            SettingsGoal.Account to "Pro plan"
+        )
+        for ((goal, line) in lines) {
+            val row = hasClickAction() and hasText(en.getString(goal.title)) and hasText(line)
+            list().performScrollToNode(row)
+            compose.onNode(row).assertExists()
+        }
+        signedIn = false
+        val account = hasClickAction() and hasText(en.getString(SettingsGoal.Account.title)) and hasText("Not signed in")
+        list().performScrollToNode(account)
+        compose.onNode(account).assertExists()
+    }
+
+    /** Account & plan names the plan as the profile card does, no plan while none is named; Appearance the language spoken. */
+    @Test
+    fun theAccountRowNamesThePlanAndAppearanceTheLanguageSpoken() {
+        var settings by androidx.compose.runtime.mutableStateOf(
+            AppSettings(plan = com.echoledger.mobile.core.PlanState(key = "free", badge = "Free"), appLanguage = "ur")
+        )
+        themed { V2SettingsRoot(settings, ProfileState.Loading, true, {}, {}, { _, _ -> }, {}, {}) }
+        fun row(goal: SettingsGoal, line: String) = (hasClickAction() and hasText(en.getString(goal.title)) and hasText(line)).also {
+            list().performScrollToNode(it)
+            compose.onNode(it).assertExists()
+        }
+        row(SettingsGoal.Account, "Free plan")
+        // Not named yet (the plan still loading): no guessed "Free plan".
+        settings = settings.copy(plan = com.echoledger.mobile.core.PlanState())
+        row(SettingsGoal.Account, en.getString(SettingsGoal.Account.description))
+        compose.onAllNodesWithText("Free plan").assertCountEquals(0)
+        // The server's name, never its badge's capitals.
+        settings = settings.copy(plan = com.echoledger.mobile.core.PlanState(name = "Business", key = "business", badge = "BUSINESS"))
+        row(SettingsGoal.Account, "Business plan")
+        // Signed in, the account's language is the one spoken, whatever this phone chose before.
+        settings = settings.copy(serverUrl = "https://echoledger.test", deviceId = "d1", accountLanguage = "en")
+        row(SettingsGoal.Appearance, "System theme · English")
     }
 
     @Test

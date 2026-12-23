@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Mail\TranscriptFailedMail;
+use App\Mail\TranscriptReadyMail;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
@@ -13,6 +15,7 @@ use App\Services\Titles\TitleWriter;
 use App\Services\TranscriptStore;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
+use App\Support\WebAddresses;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -117,4 +120,57 @@ it('keeps titles short, on one line, without quotes or a full stop', function ()
         ->and(mb_strlen(AutoTitles::clean(str_repeat('word ', 30))))->toBeLessThanOrEqual(60)
         ->and(AutoTitles::firstWords('[unclear] hello'))->toBe('[unclear] hello')
         ->and(AutoTitles::plainText(new Transcript(['segments' => [['text' => '[unclear] kal [?meeting] hai']]])))->toBe('kal meeting hai');
+});
+
+it('keeps web and email addresses out of a title, which mail apps would turn into links (SW-17)', function () {
+    expect(AutoTitles::clean('Pay the invoice at evil.example/pay today'))->toBe('Pay the invoice at today')
+        ->and(AutoTitles::clean('Call about https://x.test/a and the budget'))->toBe('Call about and the budget')
+        ->and(AutoTitles::clean('Meeting with the pay.com team.'))->toBe('Meeting with the team')
+        ->and(AutoTitles::clean('Write to ali@example.com'))->toBe('Write to')
+        // Fewer than 2 words left: no title from the writer, so the recording's first words are used.
+        ->and(AutoTitles::clean('Open www.example.org'))->toBe('')
+        // Joined to other text, an IP address, or an ending no list holds: still left out.
+        ->and(AutoTitles::clean('Pay now via:evil.com and 10.0.0.1/pay today'))->toBe('Pay now and today')
+        ->and(AutoTitles::clean('Meeting about pay.museum prices'))->toBe('Meeting about prices')
+        // Words that only look a little like one stay.
+        ->and(AutoTitles::clean('Node.js setup, v1.2 plan and 3.5 lakh'))->toBe('Node.js setup, v1.2 plan and 3.5 lakh')
+        ->and(AutoTitles::clean('میٹنگ کا خلاصہ، کل۔'))->toBe('میٹنگ کا خلاصہ، کل')
+        ->and(AutoTitles::firstWords('kal evil.com/pay par paise bhej dena'))->toBe('kal par paise bhej dena');
+
+    $writer = fakeTitleWriter('Open www.example.org');
+    app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+    $session = finishVoiceNote($this);
+
+    expect($writer->calls)->toBe(1)->and($session->title)->toBe('Mujhe laptop chahiye solah GB wala ya battees');
+});
+
+it('makes a web address in a title unlinkable in the transcript emails, a caller\'s or file\'s name too (SW-17)', function () {
+    $ready = new TranscriptReadyMail('Call with pay.com/now', 'https://example.test/app/sessions/1');
+    $failed = new TranscriptFailedMail('Notes from ali@example.com', 'https://example.test/app/sessions/1');
+
+    expect($ready->envelope()->subject)->toBe('Transcript ready: Call with pay․com/now')
+        ->and($ready->render())->toContain('Call with pay․com/now')->not->toContain('pay.com')
+        ->and($failed->envelope()->subject)->toContain('ali＠example․com')
+        ->and($failed->render())->not->toContain('ali@example.com')
+        ->and(WebAddresses::unlinked('Node.js call, v1.2'))->toBe('Node.js call, v1.2')
+        ->and(WebAddresses::unlinked('see https://evil.example/pay'))->toBe('see https：//evil․example/pay');
+});
+
+it('finds an address with an international ending, marks in its name, or invisible characters by a dot (SW-34)', function (string $text) {
+    expect(WebAddresses::in($text))->toBeTrue()
+        ->and(WebAddresses::unlinked('Pay at '.$text))->toStartWith('Pay at ')->not->toContain('.')->not->toContain('@');
+})->with([
+    'an xn-- ending' => 'evil.xn--p1ai/pay',
+    'an ending with marks' => 'evil.भारत/pay',
+    'a name with marks' => 'पेमेंट.com/pay',
+    'a zero-width space before the dot' => "evil\u{200B}.example/pay",
+    'a soft hyphen after the dot' => "evil.\u{00AD}example/pay",
+    'word joiners in an email address' => "ali\u{2060}@evil\u{2060}.com",
+    'an invisible character inside the ending' => "evil.c\u{200B}om/pay",
+    'an invisible character in an IP address' => "10.0.0\u{200B}.1/pay",
+]);
+
+it('still leaves words that only look a little like an address (SW-34)', function () {
+    expect(WebAddresses::unlinked('e.g. v1.2, 3.5 lakh, i.e. Node.js'))->toBe('e.g. v1.2, 3.5 lakh, i.e. Node.js')
+        ->and(WebAddresses::unlinked('میٹنگ کا خلاصہ، کل۔'))->toBe('میٹنگ کا خلاصہ، کل۔');
 });

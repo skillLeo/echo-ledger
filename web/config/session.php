@@ -169,7 +169,9 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE'),
+    // On in production unless .env turns it off (the pre-launch audit): echoledger:preflight fails there without it.
+    // Elsewhere unset: Secure exactly when the request came over HTTPS.
+    'secure' => env('SESSION_SECURE_COOKIE', env('APP_ENV', 'production') === 'production' ? true : null),
 
     /*
     |--------------------------------------------------------------------------

@@ -165,3 +165,24 @@ it('keeps the sheet and the checks in step, and every done web row tested', func
     expect(array_diff(array_keys($checks), array_column($rows, 0)))->toBe([])
         ->and(count(array_unique(array_column($rows, 0))))->toBe(count($rows));
 });
+
+it('marks the same controls as required in the sheet as its check reads them', function () {
+    $checks = json_decode((string) file_get_contents(WEB_PARITY_CHECKS), true);
+    $starred = fn (array $names): array => array_values(array_filter(array_map(fn (string $n): string => mb_strtolower(trim($n)), $names), fn (string $n): bool => str_ends_with($n, '*')));
+    $listed = 0;
+    $differ = [];
+    foreach (webParitySheet() as $row) {
+        $check = $checks[$row[0]] ?? null;
+        if (($check['type'] ?? null) !== 'controls' || preg_match('/\((\d+): ([^;)]*)/u', $row[3] ?? '', $m) !== 1) {
+            continue;
+        }
+        $listed++;
+        $sheet = $starred(explode(',', $m[2]));
+        $read = $starred(array_map(fn (string $key): string => explode('|', $key, 2)[1] ?? $key, $check['keys']));
+        if ($sheet !== $read) {
+            $differ[] = $row[0].': the sheet stars '.implode(', ', $sheet ?: ['none']).', the check '.implode(', ', $read ?: ['none']);
+        }
+    }
+
+    expect($listed)->toBeGreaterThan(30)->and($differ)->toBe([]);
+});

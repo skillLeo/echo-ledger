@@ -167,8 +167,8 @@ it('words the sign-up page in the visitor\'s language, and its invitation-only l
 
     app(SettingsRepository::class)->set('signup.mode', SignUp::INVITED);
     expect(html_entity_decode(visitorPage($this, '/app/register', cookies: [VisitorLanguage::COOKIE => 'ur']), ENT_QUOTES))
-        ->toContain('اس سرور پر اکاؤنٹ صرف دعوت سے بنتا ہے۔ اسے چلانے والے سے یا کسی ورک اسپیس کے مالک سے دعوت مانگیں، پھر ان کا بھیجا ہوا لنک کھولیں۔')
-        ->not->toContain('Sign-up on this server is by invitation.');
+        ->toContain('اکاؤنٹ صرف دعوت سے بنتا ہے۔ کسی ورک اسپیس کے مالک سے دعوت مانگیں، پھر ان کا بھیجا ہوا لنک کھولیں۔')
+        ->not->toContain('Sign-up is by invitation only.');
 });
 
 it('says a signed-out answer varies by Accept-Language and Cookie, so a cache never hands one visitor\'s language to another', function () {

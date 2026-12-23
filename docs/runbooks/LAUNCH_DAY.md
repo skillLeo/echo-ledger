@@ -52,6 +52,42 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 | **Check** | Preflight "Ready". One token mint: a test account starts one session, the answer is `201` with `relay.url` and `relay.token`, and the relay's journal shows `attached`. Then the post-deploy check: every line `ok` except, before step 3, possibly the manifest line. |
 | **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. |
 
+### The migrations, rehearsed (23 Dec 2026)
+
+From the code production runs (8d8747387, 18 Dec) to v1.1: **9 new migrations**; none of the earlier ones changed.
+
+**How it was rehearsed:**
+- A throwaway MariaDB 11.8 database at production's schema, with the plan values set by hand as on production.
+- 1,000,000 rows each in `assist_usage` (312 MB) and `assist_suggestions` (517 MB), far more than production holds
+  today, so the real times are shorter.
+- A second connection kept writing to `assist_usage` and reading `assist_suggestions` every 0.1 s, to see what waits.
+
+It has **not** been run on a copy of production's data yet. When the owner runs the restore test
+(docs/runbooks/BACKUP_RESTORE.md, with `--keep`), run `php artisan migrate --force` on that copy and add its times here.
+
+| Migration | Time at 1M rows | What waits |
+|---|---|---|
+| `2027_01_24_000001_add_screen_looks_to_plans` | 0.1 s | nothing (the 4 plans) |
+| `2027_01_25_000001_call_assistant_prep_items` | 20–23 s | **writes to `assist_usage`**: a column becomes nullable and gets a foreign key, so the table is copied. The probe's one long wait (an insert held 11.5 s) comes from this migration, the only one that copies a table. The rest is new tables. |
+| `2027_01_26_000001_add_e2e_ms_to_assist_suggestions` | 0.2 s | nothing (columns added instantly) |
+| `2027_01_26_000002_add_route_to_assist_usage` | 1 s | nothing (instant columns; the index is built online) |
+| `2027_01_27_000001_add_call_assistant_counts_to_plans` | 0.5 s | nothing (plans, one instant column, a new table) |
+| `2027_01_27_000002_create_practice_speech_grants` | 0.3 s | nothing (a new table) |
+| `2027_01_28_000001_add_shown_index_to_assist_suggestions` | 2 s | nothing (built online; reads stayed under 40 ms) |
+| `2027_01_29_000001_launch_plan_values_on_a_fresh_install` | < 0.01 s | changes nothing on production: plans set by hand are left as they are (checked: no `launch_plan_values_moved` table) |
+| `2027_01_29_000002_free_plan_description_names_its_transcription` | < 0.01 s | the Free plan's description, only while it holds the old text |
+| **All 9** | **26–29 s** | `migrate:rollback --step=9` undoes all 9 in 9.7 s |
+
+**What this means on the day:**
+- **Before `artisan down`:** `select count(*) from assist_usage;` gives the scale. The slow migration takes about
+  23 s per million rows; today that is seconds.
+- **During the migrations:** they run inside `artisan down` (step 2), so nobody waits on them.
+- **Rolling back:** if step 2 is rolled back, these 9 undo with `php artisan migrate:rollback --step=9`. The rule
+  "restore the backup instead of rolling back far" is about older migrations.
+- **The post-deploy check on the copy (served locally over HTTPS):** 11 ok. The 2 misses are expected on a copy:
+  `/healthz` (no scheduler or backup runs there), and `/downloads/desktop.json` (no desktop build published, as on
+  production today).
+
 ## Step 3: the apps (**Owner**: a release to users)
 
 | | |
@@ -78,9 +114,21 @@ it off reaches the apps the next time they read their settings.
 | `ca_project_folder` | Screen help reading the call's project folder | Off until the **Owner** decides |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | Off until the **Owner** decides |
 | `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | Off until the **Owner** decides |
+| `v21_aftercall_notify` | The phone's after-call notification with Transcribe and Delete | **Everyone** |
+| `v21_aftercall_card` | The desktop's small after-call card | **Everyone** |
+| `v21_panel_flyout` | The panel opens over the page under 1200 px (desktop and web) | **Everyone** |
+| `v21_zoom` | Zoom in Settings › Appearance (desktop and web) | **Everyone** |
+| `v21_preview_pane` | The Library's preview pane (desktop and web) | **Everyone** |
+| `v21_urdu` | The desktop app in the account's language (Urdu) | **Everyone** |
+| `call_rules` | After each call, and the rules per contact and app, kept for the whole account | **Everyone** |
+| `v21_win_titlebar` | The desktop's own title row on Windows | Off until the **Owner** decides |
 
-`live_assist` and the other flags stay as production has them. The same list is in services/assist-relay/DEPLOY.md §12;
-if the two ever differ, stop and ask before turning anything on.
+The v2.1 flags and `call_rules` have been on for the owner's account since 25 Nov, so they need only the Everyone step.
+`live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
+same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
+
+Once `ca_names` is on for everyone, the user guide's "(Live Assist until the new name reaches your account)" is out of
+date. It goes in the next web release, with the test that keeps it until then (CallAssistantNameTest).
 
 **Check:** a short live session on a Free test account in an updated app: Go deeper shows the upgrade line and starts
 nothing, fast answers go on. The post-deploy check once more.

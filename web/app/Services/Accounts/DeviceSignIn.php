@@ -66,10 +66,10 @@ final class DeviceSignIn
     public function withPassword(array $data, ?string $ip, ?string $country): array
     {
         $keep = (bool) ($data['keep'] ?? false);
-        $email = Str::lower(trim($data['email']));
+        $email = EmailCodes::normalize($data['email']);
         $this->guard->assertNotLocked($email);
 
-        $user = User::query()->where('email', $email)->first();
+        $user = User::byEmail($email);
         $hash = $user instanceof User ? $user->password : self::dummyHash();
         $passwordOk = Hash::check($data['password'], $hash);
         if (! $user instanceof User || ! $passwordOk) {
@@ -114,7 +114,7 @@ final class DeviceSignIn
         $keep = (bool) ($data['keep'] ?? false);
         $email = EmailCodes::normalize($data['email']);
         $row = $this->emailCodes->check($email, $data['code']);
-        $user = User::query()->where('email', $email)->first();
+        $user = User::byEmail($email);
         if (! $user instanceof User) {
             $this->emailCodes->assertMaySignUp($email);
 
@@ -155,17 +155,19 @@ final class DeviceSignIn
      */
     public function signUp(array $data, ?string $ip, ?string $country): array
     {
-        $this->emailCodes->assertSignUpQuota($ip);
-        $user = DB::transaction(function () use ($data): User {
-            $email = $this->emailCodes->redeemSignUpToken($data['sign_up_token']);
+        // One of the network's new accounts for today, taken first and given back when none is made.
+        $user = $this->emailCodes->withSignUpPlace($ip, fn (): User => DB::transaction(function () use ($data, $ip): User {
+            $code = $this->emailCodes->redeemSignUp($data['sign_up_token']);
+            $email = $code->email;
             if (User::query()->where('email', $email)->exists()) {
                 throw new ApiError(422, 'invalid_code', 'An account with this email exists already. Sign in instead.');
             }
             $this->emailCodes->assertMaySignUp($email);
 
-            return $this->signUp->create(['name' => $data['name'], 'email' => $email, 'password' => Str::password(40)], emailVerified: true, via: 'code', acceptedTerms: true);
-        });
-        $this->emailCodes->countSignUp($ip);
+            // While the anti-bot check is on, the free trial only for a sign-up that passed it (the apps send no answer).
+            return $this->signUp->create(['name' => $data['name'], 'email' => $email, 'password' => Str::password(40)], emailVerified: true, via: 'code', acceptedTerms: true,
+                humanChecked: $code->human_checked_at !== null, ip: $ip);
+        }));
         $deviceName = trim((string) ($data['device_name'] ?? ''));
         $device = [
             ...$data,
@@ -196,7 +198,7 @@ final class DeviceSignIn
     {
         // Since v1.6: the super admin's suspend switch.
         if ($user->isSuspended()) {
-            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::MESSAGE);
+            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::message());
         }
         if (! $user->hasVerifiedEmail()) {
             throw new ApiError(403, 'email_not_verified', 'Confirm your email first: open the link in the email the console sent you.');
@@ -219,7 +221,7 @@ final class DeviceSignIn
     private function assertNotBlocked(User $user, bool $emailProven = false): void
     {
         if ($user->isSuspended()) {
-            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::MESSAGE);
+            throw new ApiError(403, 'account_suspended', EnsureNotSuspended::message());
         }
         if (! $emailProven && ! $user->hasVerifiedEmail()) {
             throw new ApiError(403, 'email_not_verified', 'Confirm your email first: open the link in the email the console sent you.');

@@ -756,7 +756,8 @@ describe('names in the security emails (security review of 2.0.0-l)', function (
         Mail::assertQueued(SecurityChangeMail::class, function (SecurityChangeMail $mail): bool {
             $html = $mail->render();
             $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            // The name may read as text, but nothing in it is a link, an image, emphasis, a heading or HTML.
+            // The name may read as text, but nothing in it is a link, an image, emphasis, a heading or HTML; its web
+            // address comes out unlinkable (SW-34), as mail apps link a bare one in the text they show.
             $dom = new DOMDocument;
             @$dom->loadHTML($html);
             $links = array_map(fn (DOMElement $a): string => $a->getAttribute('href'), iterator_to_array($dom->getElementsByTagName('a')));
@@ -765,7 +766,7 @@ describe('names in the security emails (security review of 2.0.0-l)', function (
                 ->and($links)->toContain(EditProfile::settingsUrl('security'))
                 ->and($html)->not->toContain('<img src="https://evil')->not->toContain('<strong>now</strong>')->not->toContain('<h1>Heading')
                 ->and($html)->not->toContain("\u{202E}")
-                ->and($text)->toContain('[click](https://evil.example) **now**');
+                ->and($text)->toContain('[click](https：//evil․example) **now**')->not->toContain('evil.example');
 
             return true;
         });

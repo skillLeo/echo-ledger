@@ -14,6 +14,7 @@ use App\Services\Accuracy\AccuracyLab;
 use App\Services\Accuracy\ErrorRates;
 use App\Services\Accuracy\ReferenceText;
 use App\Services\CredentialVault;
+use App\Services\Documents\DocumentText;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptStore;
 use App\Services\Views\TranscriptConverter;
@@ -45,6 +46,7 @@ function labRun(CaptureSession $session, string $provider, string $text, int $se
 }
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
     Filament::setCurrentPanel('app');
 });
 
@@ -258,6 +260,20 @@ it('reads TurboScribe and subtitle texts: only the spoken words stay', function 
         @unlink($docx);
     }
     expect(fn () => ReferenceText::fromFile($docx, 'call.pdf'))->toThrow(RuntimeException::class, 'Upload a .txt, .srt, .vtt or .docx file.');
+});
+
+it('refuses a reference Word file whose body would unpack into too much, without reading it', function () {
+    $docx = tempnam(sys_get_temp_dir(), 'ref').'.docx';
+    $zip = new ZipArchive;
+    $zip->open($docx, ZipArchive::CREATE);
+    $zip->addFromString('word/document.xml', '<w:document><w:body><w:p><w:r><w:t>'.str_repeat('a', DocumentText::MAX_WORD_BODY_BYTES).'</w:t></w:r></w:p></w:body></w:document>');
+    $zip->close();
+    try {
+        expect(filesize($docx))->toBeLessThan(ReferenceText::MAX_BYTES)
+            ->and(fn () => ReferenceText::fromFile($docx, 'call.docx'))->toThrow(RuntimeException::class, DocumentText::WORD_TOO_LARGE);
+    } finally {
+        @unlink($docx);
+    }
 });
 
 it('takes an uploaded TurboScribe file on the recording page, with a Roman Urdu reference and a category', function () {

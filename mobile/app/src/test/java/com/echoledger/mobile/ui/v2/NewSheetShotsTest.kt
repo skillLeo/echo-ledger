@@ -163,14 +163,18 @@ class NewSheetShotsTest : ScreenTest() {
                 // Each variant is the app opened again, with the hint not yet shown three times.
                 // Through the view model with the main thread pumped (a blocking write on the main thread could wait
                 // for the shell's own, which go on the main thread, and never end).
-                val opens = vm.settings.value.appOpens + 1
+                // The shell counts its own opening as each variant is drawn, and that write can land after this read:
+                // the jump is more than one so the count still changes after it, and the shell looks at the hint again.
+                // The hint is looked for on every turn of the main thread, as it shows for a set time only.
+                val opens = vm.settings.value.appOpens + 10
                 vm.updateSettings { it.copy(appOpens = opens, recordHintShows = 0, recordHintDone = false) }
-                com.echoledger.mobile.testsupport.pumpUntil("opened again") { vm.settings.value.appOpens >= opens }
                 val hint = androidx.compose.ui.test.SemanticsMatcher.expectValue(
                     com.echoledger.mobile.ui.v2.shell.RecordHintText,
                     words(R.string.v2_rs_hint)
                 )
-                compose.waitUntil(5_000) { compose.onAllNodes(hint).fetchSemanticsNodes().isNotEmpty() }
+                com.echoledger.mobile.testsupport.pumpUntil("the Record hint") {
+                    vm.settings.value.appOpens >= opens && compose.onAllNodes(hint).fetchSemanticsNodes().isNotEmpty()
+                }
             }
         )
     }

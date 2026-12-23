@@ -384,11 +384,14 @@ object Notifications {
         paused: Boolean = false,
         startedAtMs: Long? = null,
         discarding: Boolean = false,
-        /** A call recording: its delete button says Stop and delete, the pill's call menu word (2.0.5); else Discard. */
+        /** A call recording: no delete button (the app asks first), only Undo while a delete runs; else Discard. */
         call: Boolean = false,
         /** The Call Assistant's one action by its state (V23-10), on its own row; null: none. */
         assist: com.echoledger.mobile.assist.AssistQuickStart.NoticeAction? = null
     ): Notification {
+        // A call's recording is deleted only in the app, after a question (one tap from Stop here was too easy); while
+        // a delete runs, its Undo shows here too. A recording by hand keeps Discard, with its Undo.
+        val deleteShown = !call || discarding
         val deleteWord = com.echoledger.mobile.notify.AppWords.resources(context).let {
             if (call) {
                 com.echoledger.mobile.notify.NoticeWords.drawn(
@@ -419,6 +422,7 @@ object Notifications {
                 R.id.rec_discard,
                 serviceAction(context, if (discarding) RecordingService.ACTION_UNDO_DISCARD else RecordingService.ACTION_DISCARD_NOW, 17)
             )
+            if (!deleteShown) setViewVisibility(R.id.rec_discard, android.view.View.GONE)
             if (assist != null) {
                 val res = com.echoledger.mobile.notify.AppWords.resources(context)
                 val words = res.getString(
@@ -479,11 +483,19 @@ object Notifications {
                 com.echoledger.mobile.notify.NoticeWords.say(context, "Stop"),
                 serviceAction(context, RecordingService.ACTION_STOP, 11)
             )
-            .addAction(
-                0,
-                deleteWord,
-                serviceAction(context, if (discarding) RecordingService.ACTION_UNDO_DISCARD else RecordingService.ACTION_DISCARD_NOW, 17)
-            )
+            .apply {
+                if (deleteShown) {
+                    addAction(
+                        0,
+                        deleteWord,
+                        serviceAction(
+                            context,
+                            if (discarding) RecordingService.ACTION_UNDO_DISCARD else RecordingService.ACTION_DISCARD_NOW,
+                            17
+                        )
+                    )
+                }
+            }
             .build()
     }
 

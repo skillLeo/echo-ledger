@@ -271,6 +271,16 @@ describe("Check screen-share privacy v2", () => {
     expect(callsOf("share_check_answer")).toEqual([{ meetingApp: "zoom", visible: false }]);
     expect(callsOf("share_check_card")).toEqual([{ open: true }, { open: false }, { open: true }]);
   });
+
+  it("an app tested before says Test again, and its name holds those words in order with the app's (WCAG 2.5.3)", async () => {
+    respond("privacy_status", makePrivacyStatus({ platform: "macos", apps: [
+      { app: "zoom", name: "Zoom", version: "7.1.9", state: "hidden", line: "Zoom: hidden", needsTest: false },
+    ] }));
+    check();
+    await act(flushAsync);
+    const again = screen.getByRole("button", { name: "Test again for Zoom" });
+    expect(again).toHaveTextContent(/^Test again$/);
+  });
 });
 
 /** Parity: every control today's pages show, in each state, is on the v2 pages. */

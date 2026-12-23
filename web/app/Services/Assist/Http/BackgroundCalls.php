@@ -11,6 +11,7 @@ use App\Services\Assist\Http\Ai\ModelFailure;
 use App\Services\Assist\Http\Ai\ModelGateway;
 use App\Services\Assist\Http\Ai\ModelRequest;
 use App\Services\Assist\Http\Prompt\Prompt;
+use App\Services\Usage\AiPause;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -33,6 +34,11 @@ class BackgroundCalls
      */
     public function run(AssistSession $session, string $kind, string $id, Prompt $prompt, int $max, ?EventStream $stream = null, int $keepCents = 0): ?array
     {
+        // Since launch (2.3): no new call while the month's AI spend is at its stop (AiPause), as when the budget cannot
+        // take it.
+        if (AiPause::on()) {
+            return null;
+        }
         $fast = (array) config('assist.modes.fast', []);
         $models = array_values(array_filter([$fast['primary'] ?? null, $fast['fallback'] ?? null], fn (mixed $m): bool => is_string($m) && self::enabled($m)));
         if ($models === []) {

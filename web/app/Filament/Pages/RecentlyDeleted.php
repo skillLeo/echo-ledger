@@ -7,6 +7,7 @@ namespace App\Filament\Pages;
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\FullConsoleOnly;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
@@ -69,10 +70,14 @@ class RecentlyDeleted extends Page implements HasTable
     {
         return [
             Action::make('emptyTrash')->label(__('Empty trash…'))->color('danger')->icon(Heroicon::OutlinedTrash)->requiresConfirmation()
-                ->modalHeading(__('Empty trash?'))->modalDescription(__('Empty the trash? Its recordings can\'t be brought back.'))
+                // SW-24: erasing for good asks "Confirm it's you" first (ConfirmItsYou).
+                ->modalHeading(__('Empty trash?'))->modalDescription(fn (): string => ConfirmItsYou::withLine(__('Empty the trash? Its recordings can\'t be brought back.')))
                 ->modalSubmitActionLabel(__('Empty trash'))
                 ->visible(fn (): bool => ConsoleV2::any() && ! ConsoleAccess::readOnly() && app(RetentionPolicy::class)->bin((int) CurrentWorkspace::id())->isNotEmpty())
-                ->action(function (): void {
+                ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                ->schema([ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $retention = app(RetentionPolicy::class);
                     $bin = $retention->bin((int) CurrentWorkspace::id());
                     foreach ($bin as $session) {
@@ -163,10 +168,13 @@ class RecentlyDeleted extends Page implements HasTable
                     }),
                 Action::make('eraseNow')->label(__('Delete now'))->icon(Heroicon::OutlinedTrash)->color('danger')
                     ->authorize(fn (CaptureSession $record): bool => Gate::allows('forceDelete', $record))
-                    ->requiresConfirmation()->modalDescription(fn (CaptureSession $record): string => $record->trashed()
+                    ->requiresConfirmation()->modalDescription(fn (CaptureSession $record): string => ConfirmItsYou::withLine($record->trashed()
                         ? __('The audio and transcript are erased now. This cannot be undone.')
-                        : __('The audio is erased now. The recording and its transcript stay. This cannot be undone.'))
-                    ->action(function (CaptureSession $record): void {
+                        : __('The audio is erased now. The recording and its transcript stay. This cannot be undone.')))
+                    ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (CaptureSession $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $audioOnly = ! $record->trashed();
                         app(RetentionPolicy::class)->deleteNow($record);
                         Notification::make()->title($audioOnly ? __('Audio erased') : __('Recording erased'))->success()->send();

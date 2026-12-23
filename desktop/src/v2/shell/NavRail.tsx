@@ -170,7 +170,7 @@ export function RailMore({ places, current, icons, activityCount, activityTone, 
   const items = placeMenuItems(places, current, icons, activityCount, onPick);
   return (
     <div className="el-rail__more" data-testid="rail-more">
-      <Menu label={t("More places")} items={items} align="start"
+      <Menu label={t("More places")} items={items} align="start" beside
         button={{ variant: "quiet", className: "el-rail__item", "aria-label": spoken, "aria-current": here ? "page" : undefined, ...tipProps,
           text: <><span className="el-rail__icon"><Icon icon={Icons.MoreIcon} size="md" />
             {count ? <span className={`el-rail__count el-num${failed ? " el-rail__count--danger" : ""}`} data-count={railBadgeLabel(count) ?? undefined} aria-hidden="true" />

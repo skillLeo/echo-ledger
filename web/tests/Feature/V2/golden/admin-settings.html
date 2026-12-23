@@ -622,17 +622,21 @@
         };
 
         /**
-         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit'
-         * or 'text'), text (the announcement's).
+         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit',
+         * 'text' or 'day'), text (the announcement's).
          */
         window.elBanner = (options) => {
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const day = options.remember === 'day';
             const store = () => {
                 try {
-                    return options.remember === 'text' ? window.localStorage : window.sessionStorage;
+                    return options.remember === 'text' || day ? window.localStorage : window.sessionStorage;
                 } catch (e) {
                     return null;
                 }
             };
+            // Closed for a day: kept as the time it was closed, open again once 24 hours have passed.
+            const closed = (value) => (day ? Number(value) > 0 && Date.now() - Number(value) >= 0 && Date.now() - Number(value) < DAY_MS : value === '1');
             const key = core.storageKey(options.id, options.remember === 'text' ? core.hash(options.text) : options.state);
             return {
                 open: true,
@@ -640,7 +644,7 @@
                 unhook: null,
                 init() {
                     try {
-                        this.open = store()?.getItem(key) !== '1';
+                        this.open = !closed(store()?.getItem(key) ?? null);
                     } catch (e) {
                         this.open = true;
                     }
@@ -661,7 +665,7 @@
                 dismiss() {
                     this.open = false;
                     try {
-                        store()?.setItem(key, '1');
+                        store()?.setItem(key, day ? String(Date.now()) : '1');
                     } catch (e) {
                         // Storage off: closed for this page only.
                     }
@@ -750,7 +754,7 @@
     >
         <div class="el-sb-inner" x-data="elShellSidebar(JSON.parse('{\u0022width\u0022:240,\u0022min\u0022:200,\u0022max\u0022:320,\u0022usual\u0022:240,\u0022collapsed\u0022:false,\u0022open\u0022:[\u0022projects\u0022,\u0022shared\u0022],\u0022pages\u0022:[{\u0022id\u0022:\u0022018540cc29b9cc6dc822edf64c64a4c1\u0022,\u0022label\u0022:\u0022Overview\u0022,\u0022group\u0022:\u0022\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022aaa2081d6892b0c68cf869f7c29d5b85\u0022,\u0022label\u0022:\u0022Customers\u0022,\u0022group\u0022:\u0022Customers\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/customers\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002293b3d986236a5270456b565c1d9ae4cf\u0022,\u0022label\u0022:\u0022Plans\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/plans\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c482ea84f2c78f58a8bce2df77c2e135\u0022,\u0022label\u0022:\u0022Upgrade requests\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/upgrade-requests\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002283a5096e9bd17af6be8bfda821c96919\u0022,\u0022label\u0022:\u0022Promo codes\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/promo-codes\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c83817acbdd5b6e8f086919039cb1226\u0022,\u0022label\u0022:\u0022Storage add-ons\u0022,\u0022group\u0022:\u0022Plans\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-addons\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022f5a23c74b00e5c21bb1850fa3622ceb7\u0022,\u0022label\u0022:\u0022Server usage\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/server-usage\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00226c276c63ec7ba8a795dd1cfaffd5da95\u0022,\u0022label\u0022:\u0022Call Assistant stats\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/live-assist\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002264529ef696591b114c68586ba885250c\u0022,\u0022label\u0022:\u0022Storage\u0022,\u0022group\u0022:\u0022Usage\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-report\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00224f06cd73374bf6f803a21ab35b1f4ab6\u0022,\u0022label\u0022:\u0022API Credentials\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/api-credentials\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00222bc29039b1b853a2fec5095b88ffe855\u0022,\u0022label\u0022:\u0022Settings\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/settings\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002234aa7b174c3b86ef7eafb6a02ead665c\u0022,\u0022label\u0022:\u0022Staff\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/staff\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022f68a249de5c699eba288d85a0fb7b62e\u0022,\u0022label\u0022:\u0022Sign-up\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/sign-up\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022fec96dULID\u0022,\u0022label\u0022:\u0022Device reports\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/device-reports\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022bd69c481970f6e7207080c571148cd6a\u0022,\u0022label\u0022:\u0022Accuracy Lab\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/accuracy-lab\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022dd43a53a3359cd501b93fbdca1862d4d\u0022,\u0022label\u0022:\u0022Storage alerts\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/storage-alerts\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022bd8af2f33c5d555ea5cd526a5089baa3\u0022,\u0022label\u0022:\u0022App versions\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/app-versions\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022aec6a1f3df749a03cb2c1368f11f6385\u0022,\u0022label\u0022:\u0022Announcement\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/announcement\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u00228cf2eb4290f859d757032c19ef0592cf\u0022,\u0022label\u0022:\u0022Activity log\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/activity-log\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022cd781f561a624d384f7c316182748db9\u0022,\u0022label\u0022:\u0022Interface flags\u0022,\u0022group\u0022:\u0022System\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/interface-flags\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u002201567a2288a1c0c2f8bc5f79d29411b5\u0022,\u0022label\u0022:\u0022Screen-share checks\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/share-checks\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022c7ff3240bb50f799ef8c1b9d9e4644f9\u0022,\u0022label\u0022:\u0022Missed recordings\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/missed-recordings\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022d3c832914416539019f68391fd0debcc\u0022,\u0022label\u0022:\u0022Reported answers\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/reported-answers\u0022,\u0022words\u0022:\u0022\u0022},{\u0022id\u0022:\u0022bfebaab3a352e78a4200d9ebe3b54180\u0022,\u0022label\u0022:\u0022Feedback\u0022,\u0022group\u0022:\u0022Diagnostics\u0022,\u0022url\u0022:\u0022https:\\\/\\\/echoledger.test\\\/admin\\\/feedback\u0022,\u0022words\u0022:\u0022\u0022}],\u0022place\u0022:null}'))" x-on:el-place.window="place = $event.detail.place ?? place">
             <header class="el-sb-brand">
-                <a href="https://echoledger.test/admin" class="el-sb-logo" aria-label="Admin panel home">
+                <a href="https://echoledger.test/admin" class="el-sb-logo" aria-label="EchoLedger Admin home">
                     <!--[if BLOCK]><![endif]-->        <div
             style="height: 1.5rem;" class="fi-logo"
         >
@@ -976,7 +980,7 @@
 </svg>                    <span class="el-sb-label">Settings</span>
                 </a>
                 <button type="button" class="el-sb-item el-sb-collapse" x-on:click="toggle()" x-bind:aria-expanded="rail() ? 'false' : 'true'"
-                    x-bind:aria-label="rail() ? 'Expand the sidebar' : 'Collapse the sidebar'" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
+                    x-bind:aria-label="rail() ? 'Expand the sidebar' : null" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
                     <svg class="el-sb-icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125Z"/>
 </svg>                    <span class="el-sb-label">Collapse sidebar</span>
@@ -2816,10 +2820,10 @@
 
             
 
-            <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+            <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
         </div>
 

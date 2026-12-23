@@ -28,6 +28,10 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 | v1.6 P2.2: Admin panel → Customers. Metadata and usage only, recordings only while the person lets support look.
 */
 
+beforeEach(function () {
+    $this->provesOnSignIn = true;
+});
+
 function staffOnAdmin(): User
 {
     $staff = Fx::superAdmin();
