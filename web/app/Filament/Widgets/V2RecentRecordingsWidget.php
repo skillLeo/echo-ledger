@@ -29,9 +29,10 @@ class V2RecentRecordingsWidget extends Widget
 
     protected string $view = 'filament.v2.home-recent';
 
+    /** Only for someone the Library is open to (ConsoleAccess: not a member or viewer while Settings closes the console). */
     public static function canView(): bool
     {
-        return ConsoleV2::shell() && ConsoleV2::library() && auth()->check();
+        return ConsoleV2::shell() && ConsoleV2::library() && CaptureSessionResource::canAccess();
     }
 
     /** @return array{rows: list<array<string, mixed>>, library: string} */

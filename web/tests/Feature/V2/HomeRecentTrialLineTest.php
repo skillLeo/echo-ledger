@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\SettingsContext;
 use App\Models\Plan;
@@ -11,6 +12,8 @@ use App\Services\Accounts\SignUp;
 use App\Services\Entitlements\Entitlements;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\ConsoleAccess;
+use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
@@ -74,6 +77,21 @@ it('says where recordings will appear before there are any, and stays off the cl
         app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
     }
     $this->get('/app')->assertOk()->assertDontSee('Recent recordings');
+});
+
+it('keeps Recent recordings from a member the console is closed to', function () {
+    $owner = Fx::user();
+    $team = Workspace::query()->findOrFail($owner->current_workspace_id);
+    $member = Fx::user();
+    app(Workspaces::class)->addMember($team, $member, WorkspaceRole::Member);
+    $member->forceFill(['current_workspace_id' => $team->id, 'consent_seen_at' => now()])->save();
+    Fx::session($member, null, ['workspace_id' => $team->id, 'title' => 'Member call', 'started_at' => now()]);
+    $this->actingAs($member->fresh(), 'web');
+
+    $this->get('/app')->assertOk()->assertSee('Recent recordings')->assertSee('Member call');
+
+    app(SettingsRepository::class)->set(ConsoleAccess::SETTING, false);
+    $this->get('/app')->assertOk()->assertDontSee('Recent recordings')->assertDontSee('Member call');
 });
 
 it('says the free Pro trial\'s days left above the new Library, with See plans', function () {
