@@ -91,6 +91,31 @@ it('hides the names the way the screen-reader-only text is hidden, and keeps the
     expect((string) file_get_contents(resource_path('css/v2/console.css')))->not->toMatch('/\[data-compact-rail\][^{]*\.v2-rail\s*[,{]/');
 });
 
+it('keeps every name in the menu\'s drawer on a phone, where nothing can be pointed at', function () {
+    $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(resource_path('css/v2/console.css')));
+    $hiding = '[data-compact-rail] .v2-rail-label';
+    preg_match_all('/@media([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/', $css, $media, PREG_SET_ORDER);
+    $outside = $css;
+    $beside = [];
+    foreach ($media as [$block, $query, $body]) {
+        $outside = str_replace($block, '', $outside);
+        if (! str_contains($body, $hiding)) {
+            continue;
+        }
+        $query = trim((string) preg_replace('/\s+/', ' ', $query));
+        $beside[] = $query;
+        // Under 1024 px Filament makes the sidebar the drawer: there only a rail the frame script keeps beside the page.
+        if ($query === 'not all and (min-width: 1024px)') {
+            preg_match_all('/([^{}]+)\{[^{}]*\}/', $body, $rules);
+            foreach (array_filter($rules[1], fn (string $selector): bool => str_contains($selector, $hiding)) as $selector) {
+                expect($selector)->toContain(":root:is([data-el-panel='dock'], [data-el-panel='flyout'])");
+            }
+        }
+    }
+    expect($outside)->not->toContain($hiding)
+        ->and($beside)->toBe(['(min-width: 1024px)', 'not all and (min-width: 1024px)']);
+});
+
 it('says On or Off in Settings search, is found by its words, and goes back to the names on Reset', function () {
     compactRailFrame($this->admin);
     $ids = fn (string $query): array => array_map(fn (array $hit): string => (string) $hit['entry']['id'], (new SettingsIndex(SettingsRegistry::entries()))->search($query)['settings']);
