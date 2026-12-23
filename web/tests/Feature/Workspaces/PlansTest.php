@@ -36,6 +36,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 uses(ApiClient::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Fx::fakeRecordingsDisk();
     Filament::setCurrentPanel('app');
     Mail::fake();

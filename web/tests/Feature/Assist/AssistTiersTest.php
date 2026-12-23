@@ -39,6 +39,7 @@ uses(ApiClient::class);
  */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     assistRelaySetUp();
     Storage::fake('recordings');
 });

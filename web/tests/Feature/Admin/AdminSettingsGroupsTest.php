@@ -16,6 +16,7 @@ use Tests\Feature\Admin\Support\AdminTestHelpers;
 uses(AdminTestHelpers::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
     Filament::setCurrentPanel('app');
 });
 

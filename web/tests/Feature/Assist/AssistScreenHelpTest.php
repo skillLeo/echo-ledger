@@ -23,6 +23,10 @@ require_once __DIR__.'/Support/assist_helpers.php';
 
 uses(ApiClient::class);
 
+beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
+});
+
 /*
  * Screen help's looks (plan CA-A10, CA-C6; services/assist-relay/PROTOCOL.md "What the relay needs from the server" 8).
  * The relay reports each screen answer as usage `kind` `screen_help`, with `trigger` `screen_look` when a picture went to

@@ -27,6 +27,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 uses(ApiClient::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     app(SettingsRepository::class)->set('upgrade.payment_instructions', "JazzCash 0300 0000000\nReference: your email");
     $this->person = Fx::user(['name' => 'Nida', 'email' => 'nida@example.test']);

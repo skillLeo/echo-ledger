@@ -46,6 +46,7 @@ function labRun(CaptureSession $session, string $provider, string $text, int $se
 }
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
     Filament::setCurrentPanel('app');
 });
 
