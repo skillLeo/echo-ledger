@@ -37,19 +37,34 @@
                 // small line under it, so nobody takes it by mistake (on an Apple chip it runs through Rosetta, which
                 // macOS 28 drops). Without an Apple chip build, the Intel build keeps a card of its own.
                 $intel = $latest->has(\App\Models\AppRelease::MAC_ARM) ? $latest->get(\App\Models\AppRelease::MAC_INTEL) : null;
+                // Owner decision 3: with the Store listing's address set, Windows opens the Store (it updates itself, and
+                // Windows trusts it); the installer is a quiet second way with its SHA-256. Unset, the installer keeps the button.
+                $store = config('downloads.windows_store_url');
+                $viaStore = fn (string $platform): bool => $store !== null && $platform === \App\Models\AppRelease::WINDOWS;
             @endphp
             <ul class="s-builds">
                 @foreach ($intel ? $latest->except(\App\Models\AppRelease::MAC_INTEL) : $latest as $platform => $release)
                     <li class="s-build">
                         <div class="s-build-main">
                             <h3 class="s-build-name">{{ \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform]) }}</h3>
-                            <p class="s-meta"><bdi>{{ __('Version :version', ['version' => $release->version]) }}</bdi> · <bdi>{{ $size($release->bytes) }}</bdi> · <bdi>{{ $release->published_at->locale(app()->getLocale())->translatedFormat('j M Y') }}</bdi></p>
+                            <p class="s-meta"><bdi>{{ __('Version :version', ['version' => $release->version]) }}</bdi> · @unless ($viaStore($platform))<bdi>{{ $size($release->bytes) }}</bdi> · @endunless<bdi>{{ $release->published_at->locale(app()->getLocale())->translatedFormat('j M Y') }}</bdi></p>
                             @if ($release->notes)
                                 <p class="s-text">{{ $release->notes }}</p>
                             @endif
-                            <p class="s-meta">SHA-256 <span class="s-code s-hash">{{ $release->sha256 }}</span></p>
+                            @unless ($viaStore($platform))
+                                <p class="s-meta">SHA-256 <span class="s-code s-hash">{{ $release->sha256 }}</span></p>
+                            @endunless
                         </div>
-                        <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a>
+                        @if ($viaStore($platform))
+                            <a class="s-btn s-btn-primary" href="{{ $store }}" rel="noopener">{{ __('Get it from Microsoft Store') }}</a>
+                            <div class="s-build-alt" data-windows-installer>
+                                <p class="s-meta"><a href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download the installer') }}</a> · <bdi>{{ $size($release->bytes) }}</bdi></p>
+                                <p class="s-meta">SHA-256 <span class="s-code s-hash">{{ $release->sha256 }}</span></p>
+                                <p class="s-meta">{{ __('Windows may warn about the installer; the Store version updates itself.') }}</p>
+                            </div>
+                        @else
+                            <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a>
+                        @endif
                         @if ($intel && $platform === \App\Models\AppRelease::MAC_ARM)
                             <div class="s-build-alt" data-intel-build>
                                 <p class="s-meta">{{ __('Older Intel Mac?') }} <a href="{{ route('downloads.file', ['name' => $intel->file_name]) }}" download>{{ __('Download the Intel version') }}</a></p>
