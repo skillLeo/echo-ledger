@@ -31,6 +31,7 @@ use App\Services\Assist\PromptPack;
 use App\Services\CredentialVault;
 use App\Services\Documents\PdfTool;
 use App\Services\Usage\StreamingStarts;
+use App\Services\WebSessions;
 use App\Stt\Audio\AudioPrep;
 use Closure;
 use Composer\InstalledVersions;
@@ -130,6 +131,7 @@ final class DeployPreflight
             $this->guard('Session cookie (Secure)', fn (): array => $this->secureCookie()),
             $this->guard('Debug mode (APP_DEBUG)', fn (): array => $this->debugMode()),
             $this->guard('Environment (APP_ENV)', fn (): array => $this->environment()),
+            $this->guard('Sessions in the database', fn (): array => $this->sessionDriver(), 'the database'),
             ...$this->retryWindows(),
             $this->guard('Scheduler', fn (): array => $this->scheduler(), 'the cache'),
             ...$this->workers(),
@@ -371,6 +373,27 @@ final class DeployPreflight
         return $private
             ? self::result($name, true, $env.' (on '.($host === '' ? 'no address' : $host).').')
             : self::result($name, false, $env.' on '.$host.': set APP_ENV=production in .env, then php artisan config:cache.');
+    }
+
+    /**
+     * SW-29: browsers' sessions kept in the database table, the only place "Sign out everywhere", a password change and
+     * a staff sign-out can end them (WebSessions). With files or Redis those browsers would stay signed in.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function sessionDriver(): array
+    {
+        $name = 'Sessions in the database';
+        if (WebSessions::available()) {
+            return self::result($name, true, 'yes: signing out everywhere ends every browser.');
+        }
+        $driver = (string) config('session.driver');
+        $why = $driver === 'database' ? 'the sessions table is missing: run php artisan migrate.'
+            : $driver.': set SESSION_DRIVER=database in .env, then php artisan config:cache; signing out everywhere cannot end browsers otherwise.';
+
+        return app()->isProduction()
+            ? self::result($name, false, $why)
+            : self::result($name, true, $driver.' (production needs the database).');
     }
 
     /**
