@@ -292,9 +292,16 @@ impl Follow {
     }
 
     /// One look while the stream runs: a step once the rule gave the same other answer twice in a row, none otherwise.
+    /// While there is a call app but it plays on no device (the call ended and an auto stop comes, or it is on hold),
+    /// the stream stays where it is: that look says nothing about where their voice comes next, and is not one of the
+    /// row.
     pub fn check(&mut self, look: &Look, now: Instant) -> Option<Step> {
         self.keep_peaks(look);
         let (listening, device) = self.open.clone()?;
+        if look.call.is_some() && call_peaks(look).is_empty() {
+            self.pending = None;
+            return None;
+        }
         let answer = self.answer(look, now);
         if answer == listening {
             self.pending = None;
@@ -721,10 +728,16 @@ mod tests {
         assert_eq!(follow.listening(), None, "until the stream opens there");
         follow.opened(Listen::Call(HEADSET.into()), HEADSET.into());
         assert_eq!(follow.check(&on_headset, t0 + LOOK_EVERY * 5), None, "where it should be");
-        // The call ends (no session): back to the default device, also only after two looks.
+        // The call ends, its app still there (no session anywhere until the auto stop): the stream stays where it is,
+        // however many looks.
         let ended = Look { devices: vec![device(SPEAKERS, "Speakers", vec![]), device(HEADSET, "Headset", vec![])], ..on_speakers.clone() };
         assert_eq!(follow.check(&ended, t0 + LOOK_EVERY * 6), None);
-        assert_eq!(follow.check(&ended, t0 + LOOK_EVERY * 7), Some(Step::Move(Listen::Default)));
+        assert_eq!(follow.check(&ended, t0 + LOOK_EVERY * 7), None);
+        assert_eq!(follow.check(&ended, t0 + LOOK_EVERY * 8), None);
+        // No call app any more: back to the default device, also only after two looks.
+        let gone = Look { call: None, ..ended };
+        assert_eq!(follow.check(&gone, t0 + LOOK_EVERY * 9), None);
+        assert_eq!(follow.check(&gone, t0 + LOOK_EVERY * 10), Some(Step::Move(Listen::Default)));
     }
 
     #[test]
@@ -739,10 +752,14 @@ mod tests {
         // Now it follows the call app there: a change of the default alone no longer moves it.
         assert_eq!(follow.listening(), Some(&(Listen::Call(SPEAKERS.into()), SPEAKERS.to_string())));
         assert_eq!(follow.check(&playing, t0 + LOOK_EVERY * 2), None);
-        // The call app stops on the speakers, still the default: the default again, on the same stream.
+        // The call app stops playing, still there: the stream stays by the call.
         let stopped = Look { devices: vec![device(SPEAKERS, "Speakers", vec![])], ..playing };
         assert_eq!(follow.check(&stopped, t0 + LOOK_EVERY * 3), None);
-        assert_eq!(follow.check(&stopped, t0 + LOOK_EVERY * 4), Some(Step::Keep(Listen::Default)));
+        assert_eq!(follow.check(&stopped, t0 + LOOK_EVERY * 4), None);
+        // No call app any more, the speakers still the default: the default again, on the same stream.
+        let gone = Look { call: None, ..stopped };
+        assert_eq!(follow.check(&gone, t0 + LOOK_EVERY * 5), None);
+        assert_eq!(follow.check(&gone, t0 + LOOK_EVERY * 6), Some(Step::Keep(Listen::Default)));
     }
 
     #[test]
@@ -974,11 +991,48 @@ mod tests {
         assert_eq!(following.poll(t0 + LOOK_EVERY * 3), Some(Step::Move(Listen::Call(SPEAKERS.into()))));
         following.prepare(Some(APP), true, t0 + LOOK_EVERY * 3);
         following.opened(SPEAKERS.into());
-        // Then it plays nowhere: the default device, which is the one the stream is on: kept, with no new stream.
+        // Then it plays nowhere, still the call app: the stream stays on the speakers by the call, no step.
         looker.give.try_send(playing_on(None)).unwrap();
         looker.give.try_send(playing_on(None)).unwrap();
-        assert_eq!(following.poll(t0 + LOOK_EVERY * 4), Some(Step::Keep(Listen::Default)));
+        assert_eq!(following.poll(t0 + LOOK_EVERY * 4), None);
+        assert_eq!((following.call_device(), following.moving()), (Some(SPEAKERS), false));
+        // No call app any more: the default device, which is the one the stream is on: kept, with no new stream.
+        looker.give.try_send(Look { call: None, ..playing_on(None) }).unwrap();
+        looker.give.try_send(Look { call: None, ..playing_on(None) }).unwrap();
+        assert_eq!(following.poll(t0 + LOOK_EVERY * 5), Some(Step::Keep(Listen::Default)));
         assert_eq!((following.call_device(), following.moving()), (None, false));
+    }
+
+    #[test]
+    fn the_call_app_quiet_on_every_device_keeps_the_stream_where_it_is() {
+        let t0 = Instant::now();
+        let routes = shared(playing_on(Some(HEADSET)).devices);
+        let (mut following, looker) = following(routes);
+        following.prepare(Some(APP), true, t0);
+        following.opened(HEADSET.into());
+        // The call ends or is put on hold: the app's session on the headset goes inactive, it plays nowhere. Looks well
+        // past two (and past the auto stop's 5 s) ask nothing: never the speakers before the recording stops.
+        let quiet = || {
+            let mut look = playing_on(None);
+            look.devices[1].sessions = vec![Session { pid: APP, active: false, peak: 0.0 }];
+            look
+        };
+        for n in 1..=4 {
+            looker.give.try_send(quiet()).unwrap();
+            looker.give.try_send(quiet()).unwrap();
+            assert_eq!(following.poll(t0 + LOOK_EVERY * n), None, "look pair {n}");
+        }
+        assert_eq!((following.call_device(), following.moving()), (Some(HEADSET), false));
+        // Their voice comes back on the headset: still nothing to do.
+        looker.give.try_send(playing_on(Some(HEADSET))).unwrap();
+        assert_eq!(following.poll(t0 + LOOK_EVERY * 5), None);
+        // A quiet look between two on the monitor breaks the row: only two in a row move it.
+        looker.give.try_send(playing_on(Some(MONITOR))).unwrap();
+        looker.give.try_send(quiet()).unwrap();
+        looker.give.try_send(playing_on(Some(MONITOR))).unwrap();
+        assert_eq!(following.poll(t0 + LOOK_EVERY * 6), None);
+        looker.give.try_send(playing_on(Some(MONITOR))).unwrap();
+        assert_eq!(following.poll(t0 + LOOK_EVERY * 7), Some(Step::Move(Listen::Call(MONITOR.into()))));
     }
 
     #[test]
