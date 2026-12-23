@@ -622,15 +622,16 @@ pub fn seen_now(label: &str, asked: bool) -> bool {
     comes_on_when_ready(label) && ((label != DICTATION && label != ASSIST) || asked)
 }
 
-/// What the after-call window does with what its page draws now (pure): on the screen with a card (a hit region),
-/// see-through with nothing (its clicks go through then too: no region for the click-through poll). None for the other
-/// windows, which keep their own way.
+/// What the after-call window and the Record? prompt's do with what their page draws now (pure): on the screen with a
+/// card or a prompt (a hit region), off it with nothing (a Mac: `macos::see_through`; elsewhere clear, its clicks going
+/// through: no region for the click-through poll). None for the other windows, which keep their own way.
 pub fn shown_for_regions(label: &str, regions: &[RectPx]) -> Option<bool> {
     (label == REVIEW || label == MIC_PROMPT).then_some(!regions.is_empty())
 }
 
 /// The page of `window` said what it draws (`overlay_set_hit_regions`): the after-call window comes on with a card in
-/// it and goes see-through as soon as it has none (a Mac; elsewhere it is clear and lets clicks through, as before).
+/// it, the prompt's with a prompt, and each leaves the screen as soon as it has none (a Mac: see-through at once, then
+/// ordered out, so it never takes a click meant for a window under it; elsewhere it is clear and lets clicks through).
 pub fn regions_drawn<R: Runtime>(window: &WebviewWindow<R>, regions: &[RectPx]) {
     let Some(shown) = shown_for_regions(window.label(), regions) else { return };
     #[cfg(target_os = "macos")]

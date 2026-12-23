@@ -534,6 +534,16 @@ impl Privacy {
         lock(&self.registry).get(label).copied()
     }
 
+    /// See [`keeps_off`]: whether a reason keeps `label`'s kind off the screen now, and if so it is put away.
+    pub fn keeps_off(&self, label: &str, choice: &Choice) -> bool {
+        let Some(kind) = self.kind_of(label) else { return false };
+        let off = away(kind, &self.reasons(), choice, self.main_asked());
+        if off {
+            lock(&self.put_away).insert(label.to_string());
+        }
+        off
+    }
+
     /// A question of the app's own is up in this window (until [`Privacy::question_closed`]).
     pub fn question_open(&self, window: usize) {
         lock(&self.questions).insert(window);
@@ -1725,6 +1735,14 @@ pub fn may_show_main<R: Runtime>(app: &AppHandle<R>, quiet: bool) -> bool {
     privacy.may_show_main(&choice_now(app), quiet)
 }
 
+/// A floating window that left the screen with nothing in it (a Mac: `overlay::macos::see_through`) has something drawn
+/// in it again: whether a reason keeps its kind off the screen now (on the main thread, as [`reconcile`]). If one does,
+/// it counts as put away, so the reconcile that ends the reason brings it back with the rest.
+#[cfg(target_os = "macos")]
+pub fn keeps_off<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    app.try_state::<Privacy>().is_some_and(|privacy| privacy.keeps_off(label, &choice_now(app)))
+}
+
 /// Puts every window where the reasons want it, on the main thread: there a window's state is read without a round trip
 /// (no lock is ever held across one) and two changes never cross. A window that must be off and is on screen is ordered
 /// out; one the service took off and that may come back is ordered in.
@@ -2147,6 +2165,27 @@ mod tests {
         let flag = body_of(include_str!("mod.rs"), "fn flag_held_here<");
         assert!(flag.contains("set_and_read_back(app, window.label()"), "Windows: set and read back");
         assert!(flag.contains("read_flag_here(window) == Some(wanted)"), "macOS: read back");
+    }
+
+    #[test]
+    fn a_window_that_left_the_screen_empty_comes_back_only_when_nothing_keeps_its_kind_off() {
+        // The Record? prompt's window left the screen with nothing in it (a Mac: overlay::macos::see_through); a prompt
+        // is drawn in it again.
+        let privacy = Privacy::new();
+        privacy.register(crate::overlay::MIC_PROMPT, Kind::Floating);
+        let choice = choice(ShareHiding::All, false);
+        assert!(!privacy.keeps_off(crate::overlay::MIC_PROMPT, &choice), "nothing in the way: back on the screen");
+        assert!(!lock(&privacy.put_away).contains(crate::overlay::MIC_PROMPT));
+        // The person hid EchoLedger's windows meanwhile: it stays off, tracked, so the reconcile that ends the hide brings
+        // it back with the rest.
+        privacy.set_hidden(HideReason::Person, true);
+        assert!(privacy.keeps_off(crate::overlay::MIC_PROMPT, &choice));
+        assert!(lock(&privacy.put_away).contains(crate::overlay::MIC_PROMPT));
+        // A window the service does not know is never kept off by it.
+        assert!(!privacy.keeps_off("not-a-window", &choice));
+        // The Mac's way back asks it on the main thread, after the window left the list of empty ones.
+        let mac = body_of(include_str!("mod.rs"), "pub fn keeps_off<");
+        assert!(mac.contains("privacy.keeps_off(label, &choice_now(app))"), "{mac}");
     }
 
     #[test]
