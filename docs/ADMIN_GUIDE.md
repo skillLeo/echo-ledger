@@ -990,8 +990,9 @@ reads, and sees only what that person can open in the apps.
 - **What a person controls:** Account → Devices → Connected apps lists each app with its last use and Disconnect. **Sign out
   everywhere** disconnects them too.
 - **What a workspace owner controls:** Workspace → **AI apps** turns them off for everyone else in that workspace: Allow
-  is refused and the tools answer "Your workspace owner turned off AI apps.", also for apps connected before. On unless
-  the owner turns it off; each change is in **Security**.
+  is refused and the tools answer "Your workspace owner turned off AI apps.", also for apps connected before, and leave
+  out what was sent from that workspace when the person works in another. On unless the owner turns it off; each change
+  is in **Security**.
 - **What you can see:** every tool call is in **Security** (the tool, the arguments without content, the size of the
   answer). "App disconnected: used token came back" means a sign-in token was used twice, so the connection was ended; the
   person connects again. If it keeps happening with one app, check that app first.

@@ -8,9 +8,11 @@ use App\Models\AuditEvent;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\WebProof;
+use App\Services\Sharing\Teammates;
 use App\Services\Workspaces\Workspaces;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -101,4 +103,23 @@ it('words the switch in Urdu', function () {
         ->assertActionExists('aiApps', fn (Action $action): bool => $action->getLabel() === 'اے آئی ایپس')
         ->callAction('aiApps', ['ai_apps' => false])
         ->assertNotified('اے آئی ایپس یہاں آپ کے سوا سب کے لیے بند ہیں');
+});
+
+it('keeps out what was sent from that workspace while the member works in another', function () {
+    $sent = Fx::session($this->owner, Fx::device($this->owner), ['title' => 'Team pricing call', 'workspace_id' => $this->team->id]);
+    Fx::transcript($sent, 'The walrus discount stays at ten percent');
+    app(Teammates::class)->send($this->owner, $sent, [$this->mate->email], null);
+    $own = Workspace::query()->whereKey(DB::table('workspace_user')->where('user_id', $this->mate->id)->where('role', 'owner')->value('workspace_id'))->firstOrFail();
+    app(Workspaces::class)->switchTo($this->mate, $own);
+    $token = connectorConnect($this, $this->mate->fresh())['access'];
+    expect(connectorTool($this, $token, 'list_recent')['text'])->toContain('Team pricing call');
+
+    $this->team->forceFill(['ai_apps' => false])->save();
+
+    expect(connectorTool($this, $token, 'list_recent')['text'])->not->toContain('Team pricing call')
+        ->and(connectorTool($this, $token, 'search', ['query' => 'walrus'])['text'])->not->toContain('walrus')
+        ->and(connectorTool($this, $token, 'get_recording', ['id' => $sent->id]))->toBe(['text' => 'No recording with that id.', 'error' => true]);
+
+    $this->team->forceFill(['ai_apps' => true])->save();
+    expect(connectorTool($this, $token, 'get_recording', ['id' => $sent->id])['error'])->toBeFalse();
 });
