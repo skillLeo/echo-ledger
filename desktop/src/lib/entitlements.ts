@@ -269,6 +269,22 @@ export function monthlyPrice(plan: Pick<OfferedPlan, "price" | "price_pkr" | "pr
   return wordsIn(lang).t(":price a month", { price: `Rs ${pkr.toLocaleString("en-US")}` });
 }
 
+/**
+ * A free plan's line where a price would be, as the web says it (UpgradeFlow::freeLine): its transcription minutes when
+ * EchoLedger makes its transcripts ("120 transcription minutes a month, free."), else the person's own Groq key.
+ */
+export function freeLine(platform: boolean, minutes: number | null | undefined, lang: Lang = language()): string {
+  const { t } = wordsIn(lang);
+  return platform && typeof minutes === "number" && minutes > 0
+    ? t(":minutes transcription minutes a month, free.", { minutes: Math.round(minutes).toLocaleString("en-US") })
+    : t("Transcripts use your own free Groq key.");
+}
+
+/** [freeLine] for a plan on offer: the features it includes and its own monthly minutes. */
+export function offeredFreeLine(plan: Pick<OfferedPlan, "features" | "limits">, lang: Lang = language()): string {
+  return freeLine((plan.features ?? []).includes("platform_transcription"), plan.limits?.monthly_minutes, lang);
+}
+
 /** Whether this person transcribes with their own key: the plan has no platform transcription. */
 export function needsOwnKey(e: Entitlements | null | undefined): boolean {
   return isLocked(e, "platform_transcription");

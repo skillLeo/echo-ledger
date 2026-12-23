@@ -129,6 +129,15 @@ describe("the profile card and the state row", () => {
 });
 
 describe("Plan & usage", () => {
+  it("Free with minutes included (the launch's plan): its minutes instead of the Groq key line", () => {
+    const e = sampleEntitlements("free");
+    e.features.platform_transcription = { ...e.features.platform_transcription, enabled: true };
+    e.limits.monthly_minutes = { limit: 120, used: 0, resets_at: "2027-01-01" };
+    page(e);
+    expect(screen.getByText("120 transcription minutes a month, free.")).toBeInTheDocument();
+    expect(screen.queryByText("Transcripts use your own free Groq key.")).toBeNull();
+  });
+
   it("Free: the plan, one filled Upgrade, the Groq key instead of 0 of 0 minutes, and Pro and Business stacked with Choose", () => {
     page(sampleEntitlements("free"));
     expect(screen.getByText("Free plan")).toBeInTheDocument();
