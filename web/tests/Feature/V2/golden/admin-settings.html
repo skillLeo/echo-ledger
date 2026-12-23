@@ -2629,6 +2629,76 @@
                     </div>
 
                                                                         
+        <div                                        wire:partial="schema-component::form.general.hedge_after_ms"
+                                        x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:\u0022form.general.hedge_after_ms\u0022,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022data.hedge_after_ms\u0022,\u0022containerPath\u0022:\u0022data\u0022}'))"
+                                                        wire:key="KEY" class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
+                            <div
+                    class="fi-sc-component"
+                >
+                    
+        <div data-field-wrapper class="fi-fo-field">
+            
+                            <div
+                    class="fi-fo-field-label-col"                >
+                    
+                    <div
+                        class="fi-fo-field-label-ctn"                    >
+                        
+                                                    <label                                                                    for="form.general.hedge_after_ms"
+                                                                class="fi-fo-field-label"
+                            >
+                                
+                                                                    <span class="fi-fo-field-label-content">
+                                        Ask the backup model after (ms)                                    </span>
+                                
+                                                            </label>
+                        
+                                            </div>
+
+                                    </div>
+            
+                            <div class="fi-fo-field-content-col">
+                    
+                                            
+        <div x-on:focus-input.stop="$el.querySelector('input')?.focus()" class="fi-fo-text-input fi-input-wrp">
+            
+                        <div class="fi-input-wrp-content-ctn">
+                
+        <input aria-describedby="form.general.hedge_after_ms-helper-text" id="form.general.hedge_after_ms" inputmode="numeric" max="10000" min="0" placeholder="Automatic" step="1" type="number" wire:model="data.hedge_after_ms" class="fi-input" />
+
+        
+                    </div>
+
+                    </div>
+
+                            
+                    
+        <div id="form.general.hedge_after_ms-helper-text" class="fi-sc fi-inline  fi-sc-has-gap fi-sc-dense">
+                                                
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022data.hedge_after_ms\u0022,\u0022containerPath\u0022:\u0022data\u0022}'))"
+                                                                >
+                            <div
+                    class="fi-sc-component"
+                >
+                    
+        <span
+                                    class="fi-sc-text"        >
+            When the answer model has said nothing after this long, the backup model is asked too and the first to answer is used; both are paid for. Empty: worked out each hour so about 1 answer in 20 asks both (800 to 2,200 ms; 1,200 until 200 answers are counted). 0: never. Call Assistant stats shows the value in use.        </span>
+
+                        </div>
+                    </div>
+
+                                            </div>
+
+        
+                                    </div>
+            
+                    </div>
+
+                        </div>
+                    </div>
+
+                                                                        
         <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022data\u0022,\u0022containerPath\u0022:\u0022data\u0022}'))"
                                                         class="fi-grid-col" style="--col-span-default: 1 / -1;"        >
                             <div
