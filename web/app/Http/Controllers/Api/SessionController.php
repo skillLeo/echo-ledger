@@ -454,7 +454,7 @@ final class SessionController extends Controller
             'speaker_names' => (object) app(TranscriptEditor::class)->speakerNames($session),
             // (Since STO-B none while the audio is in Trash.)
             'playback_url' => $primary?->isReady() && $session->audio_deleted_at === null ? URL::temporarySignedRoute('api.recordings.audio',
-                now()->addMinutes((int) config('echoledger.playback_url_minutes', 30)), ['recording' => $primary->id]) : null,
+                now()->addMinutes((int) config('echoledger.playback_url_minutes', 10)), ['recording' => $primary->id]) : null,
         ]);
     }
 

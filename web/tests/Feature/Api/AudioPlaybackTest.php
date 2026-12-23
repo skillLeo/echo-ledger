@@ -39,7 +39,7 @@ describe('the signed URL', function () {
 
         expect($parts['path'])->toBe("/api/recordings/{$this->flow['recording']}/audio")
             ->and($query)->toHaveKeys(['expires', 'signature'])
-            ->and((int) $query['expires'])->toBe(now()->addMinutes(30)->getTimestamp());
+            ->and((int) $query['expires'])->toBe(now()->addMinutes(10)->getTimestamp());
     });
 
     it('streams the decrypted recording without any bearer token', function () {
@@ -49,11 +49,11 @@ describe('the signed URL', function () {
         expect($response->streamedContent())->toBe($this->bytes);
     });
 
-    it('works for the whole thirty minutes and not after', function () {
+    it('works for the whole ten minutes and not after', function () {
         $this->freezeTime();
         $url = $this->asToken($this->token)->getJson("/api/sessions/{$this->flow['session']}")->json('playback_url');
 
-        $this->travel(29)->minutes();
+        $this->travel(9)->minutes();
         $this->get($url)->assertOk();
 
         $this->travel(2)->minutes();

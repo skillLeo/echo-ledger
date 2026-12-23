@@ -64,7 +64,8 @@ return [
 
     'pairing_code_minutes' => 10,
 
-    'playback_url_minutes' => 30,
+    // Audio links for the apps and the console (since 2.0.0-bm, 10 instead of 30): the apps ask for a fresh one on 403.
+    'playback_url_minutes' => 10,
 
     // Plaintext temp files (decrypt for provider upload) live here and are deleted in `finally`.
     'tmp_dir' => storage_path('app/private/tmp'),

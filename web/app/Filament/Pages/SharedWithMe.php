@@ -189,7 +189,7 @@ class SharedWithMe extends Page implements HasTable
             'sessions' => null,
             'lines' => $transcript instanceof Transcript ? app(TranscriptExporter::class)->lines($transcript, $session) : [],
             'audio' => $primary !== null && $primary->isReady()
-                ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes((int) config('echoledger.playback_url_minutes', 30)), ['recording' => $primary->id])
+                ? URL::temporarySignedRoute('api.recordings.audio', now()->addMinutes((int) config('echoledger.playback_url_minutes', 10)), ['recording' => $primary->id])
                 : null,
         ];
     }

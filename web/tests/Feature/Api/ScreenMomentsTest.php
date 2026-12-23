@@ -78,7 +78,7 @@ describe('sending a screen', function () {
             ->and($response->json('data'))->toMatchArray(['index' => 1, 'at_ms' => 872000, 'width' => 1920, 'height' => 1080, 'trigger' => 'change', 'ocr_text' => null, 'description' => null]);
         parse_str((string) parse_url((string) $response->json('data.image_url'), PHP_URL_QUERY), $query);
         expect($query)->toHaveKeys(['expires', 'signature'])
-            ->and((int) $query['expires'])->toBeGreaterThanOrEqual(now()->addMinutes(30)->getTimestamp() - 2)->toBeLessThanOrEqual(now()->addMinutes(30)->getTimestamp())
+            ->and((int) $query['expires'])->toBeGreaterThanOrEqual(now()->addMinutes(10)->getTimestamp() - 2)->toBeLessThanOrEqual(now()->addMinutes(10)->getTimestamp())
             ->and(Storage::disk('recordings')->allFiles('screens'))->toHaveCount(2);
     });
 
