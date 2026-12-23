@@ -11,7 +11,7 @@ use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 /*
-| SW-09: an app's upload is looked at as the website's is. Chunk 0 must be a sound or video container; anything else
+| An app's upload is looked at as the website's is. Chunk 0 must be a sound or video container; anything else
 | (a document, a ZIP, random bytes declared as audio) is discarded at once, so it takes no storage and never reaches a
 | paid speech engine.
 */
@@ -82,7 +82,7 @@ it('gives the same answer when the same file is sent again', function () {
     $this->postChunk($id, 0, $junk)->assertStatus(422)->assertJsonPath('code', 'not_audio');
 });
 
-it('checks chunk 0 again when the upload is finished, so one stored while its own check ran is caught', function () {
+it('catches at the finish a chunk 0 stored while its own check still ran', function () {
     $junk = random_bytes(4096);
     $create = $this->createSession($junk)->assertSuccessful();
     $id = (string) $create->json('recordings.0.id');
@@ -91,4 +91,20 @@ it('checks chunk 0 again when the upload is finished, so one stored while its ow
 
     $this->postJson("/api/recordings/{$id}/complete")->assertStatus(422)->assertJsonPath('code', 'not_audio');
     expect(Recording::query()->withoutGlobalScopes()->findOrFail($id)->upload_status)->toBe(UploadStatus::Failed);
+});
+
+it('keeps no file whose assembled bytes are no sound or video file, whatever path its parts came by', function () {
+    $junk = random_bytes(4096);
+    $id = (string) $this->createSession($junk)->assertSuccessful()->json('recordings.0.id');
+    $uploads = app(ChunkedUploadService::class);
+    $recording = Recording::query()->withoutGlobalScopes()->findOrFail($id);
+    // Parts stored without any check, then assembled as the queue's job does.
+    $uploads->storeChunk($recording, 0, hash('sha256', $junk), fopen('data://text/plain;base64,'.base64_encode($junk), 'rb'));
+    $uploads->markComplete($recording->refresh());
+
+    $recording->refresh();
+    expect($recording->upload_status)->toBe(UploadStatus::Failed)
+        ->and($recording->error)->toBe('This is not a sound or video file EchoLedger can read.')
+        ->and($recording->isReady())->toBeFalse();
+    $this->postJson("/api/recordings/{$id}/complete")->assertStatus(422)->assertJsonPath('code', 'not_audio');
 });

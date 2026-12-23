@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\UploadStatus;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RecordingUploadResource;
@@ -20,7 +19,6 @@ use App\Services\Workspaces\PlanLimits;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -46,7 +44,7 @@ final class RecordingController extends Controller
         }
 
         $recording = $uploads->storeChunk($recording, (int) $index, (string) $request->header('Upload-Chunk-Sha256', ''), $body);
-        // SW-09: the first chunk shows what the file is. Anything but a sound or video container is not stored or sent
+        // The first chunk shows what the file is. Anything but a sound or video container is not stored or sent
         // to an engine, as on the website and through request links (since 2.0.0-bk).
         if ((int) $index === 0) {
             $this->assertMedia($recording, $uploads);
@@ -74,16 +72,15 @@ final class RecordingController extends Controller
             $longest = max((int) ($recording->duration_ms ?? 0), (int) ($session->duration_ms ?? 0));
             app(PlanLimits::class)->assertFileMinutes($device->workspace_id, $longest > 0 ? $longest : null, $device->user_id);
         }
-        // Checked again here, as the website does: a chunk 0 stored while its own check was still running is caught.
-        if (! in_array($recording->upload_status, [UploadStatus::Assembling, UploadStatus::Ready], true)
-            && Storage::disk('recordings')->exists($recording->partsDirectory().'/0.part')) {
-            $this->assertMedia($recording, $uploads);
-        }
+        // The assembled file is looked at too (ChunkedUploadService::assemble): a finish that came while chunk 0's own
+        // check still ran keeps nothing either.
         $outcome = $uploads->markComplete($recording);
 
         return match ($outcome->state) {
             CompleteOutcome::INCOMPLETE => throw new ApiError(422, 'upload_incomplete', 'Upload is incomplete.', ['missing_chunks' => $outcome->missing]),
-            CompleteOutcome::FAILED => throw new ApiError(422, 'verification_failed', ChunkedUploadService::VERIFICATION_FAILED),
+            CompleteOutcome::FAILED => $recording->refresh()->error === ConsoleUploads::notMediaMessage()
+                ? throw new ApiError(422, 'not_audio', ConsoleUploads::notMediaMessage())
+                : throw new ApiError(422, 'verification_failed', ChunkedUploadService::VERIFICATION_FAILED),
             default => response()->json(['status' => $outcome->state], 202),
         };
     }
@@ -166,13 +163,13 @@ final class RecordingController extends Controller
             ->findOrFail($id);
     }
 
-    /** SW-09: refuses (and discards) an upload whose chunk 0 is not a sound or video container (422 not_audio). */
+    /** Refuses (and discards) an upload whose chunk 0 is not a sound or video container (422 not_audio). */
     private function assertMedia(Recording $recording, ChunkedUploadService $uploads): void
     {
         if (ConsoleUploads::firstChunkIsMedia($recording)) {
             return;
         }
-        $uploads->discard($recording, 'not_audio');
+        $uploads->discard($recording, ConsoleUploads::notMediaMessage());
 
         throw new ApiError(422, 'not_audio', ConsoleUploads::notMediaMessage());
     }
