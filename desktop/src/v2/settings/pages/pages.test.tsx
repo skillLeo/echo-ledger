@@ -308,6 +308,9 @@ describe("Transcription & language v2", () => {
     respond("groq_console_open", null);
     respond("entitlements_get", sampleEntitlements("free"));
     await show("key");
+    // Free includes minutes: the own key belongs to a plan without included transcription.
+    expect(screen.getByText("On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.")).toBeInTheDocument();
+    expect(screen.queryByText(/on Free/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open console.groq.com" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Groq key"), { target: { value: "gsk_abcdefghijklmnopqrstuvwxyz" } });

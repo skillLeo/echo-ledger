@@ -204,7 +204,10 @@ export function Meter({ id, label, limitKey, limit, quiet, onUpgrade }: {
   );
 }
 
-/** "This month": the minutes (or, on Free, the own key), storage, devices and a team's members. */
+/**
+ * "This month": the minutes (or, on a plan without included transcription, the own key), storage, devices and a
+ * team's members.
+ */
 export function ThisMonth({ e, quiet, onKey, onUpgrade, footer = true }: { e: Entitlements; quiet: boolean; onKey: () => void; onUpgrade?: () => void; footer?: boolean }) {
   const minutes = e.limits.monthly_minutes;
   const ownKey = isLocked(e, "platform_transcription") || !minutes || minutes.limit === 0;
@@ -594,7 +597,7 @@ export function TranscriptionKeyPage({ e }: { e: Entitlements }) {
           <InfoRow id="key.saved" value={`Ending in ${key.last4 ?? "…"}`} />
           <button type="button" className="set-row set-link set-danger" disabled={busy} onClick={() => void remove()}><span className="set-title">Remove key</span></button>
         </Section>
-      ) : <p className="set-intro">Transcripts on Free use your own free Groq key. It takes about 2 minutes.</p>}
+      ) : <p className="set-intro">On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.</p>}
       <Section title={key?.set ? "Replace the key" : "Add your key"}>
         <ol className="key-steps set-block">
           <li>

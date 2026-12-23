@@ -302,7 +302,7 @@ describe("Transcription key", () => {
     respond("transcription_key_set", { provider: "groq", set: true, last4: "3f9a" });
     respond("entitlements_get", { ...e, transcription_key: { provider: "groq", set: true, last4: "3f9a" } });
     render(<TranscriptionKeyPage e={e} />);
-    expect(screen.getByText("Transcripts on Free use your own free Groq key. It takes about 2 minutes.")).toBeInTheDocument();
+    expect(screen.getByText("On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.")).toBeInTheDocument();
     const save = screen.getByRole("button", { name: "Save" });
     fireEvent.change(screen.getByLabelText("Groq key"), { target: { value: "gsk_short" } });
     expect(save).toBeDisabled();
