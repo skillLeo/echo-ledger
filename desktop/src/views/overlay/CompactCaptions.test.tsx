@@ -54,7 +54,7 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     expect(container.querySelector(".overlay-head")).toBeNull();
     for (let i = 1; i <= 6; i++) await pushChannelMessage(final(i % 2 ? 2 : 1, `Line ${i}`, i * 10_000));
     const lines = [...container.querySelectorAll(".el-fcap__line")];
-    // M draws the newest four (three show, the one above fades at the top edge); the newest is at the bottom.
+    // M draws the newest four (three show, the one above is clipped at the top edge); the newest is at the bottom.
     expect(lines.map((l) => l.textContent)).toEqual(["ClientLine 3", "MeLine 4", "ClientLine 5", "MeLine 6"]);
     expect(lines[2]).toHaveAttribute("data-channel", "them");
     expect(container.querySelector(".el-fcap__time")).toBeNull();

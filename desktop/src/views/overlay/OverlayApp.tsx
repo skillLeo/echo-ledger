@@ -18,17 +18,7 @@ import { useT } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
 import { CompactCaptions, retryCaptions } from "./CompactCaptions";
 import type { FloatSize } from "../../v2/floating/compactFloating";
-
-/** The S, M and L keys from the settings' shortcuts (an empty one: none). */
-function sizeKeysOf(shortcuts: Record<string, string> | undefined): Partial<Record<FloatSize, string>> {
-  const keys: Partial<Record<FloatSize, string>> = {};
-  if (shortcuts?.small_window) keys.S = shortcuts.small_window;
-  if (shortcuts?.medium_window) keys.M = shortcuts.medium_window;
-  if (shortcuts?.large_window) keys.L = shortcuts.large_window;
-  return keys;
-}
-
-const isMac = () => typeof navigator !== "undefined" && /mac/i.test(navigator.platform || navigator.userAgent);
+import { floatingPlatform, sizeKeysOf } from "../../v2/floating/coreBridge";
 
 /** Urdu words in the header get the Urdu face (`lang="ur"`); the rest none. */
 const urdu = (words: string) => (/[\u0600-\u06FF]/.test(words) ? "ur" : undefined);
@@ -425,7 +415,7 @@ export default function OverlayApp() {
     return (
       <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}${idle ? " el-fcap-root--idle" : ""}`} data-testid="caption-card">
         <CompactCaptions captions={captions} notes={notes} warning={share.problem} stream={state.message} retry={state.retry} onRetry={retryCaptions} whoSays={whoSays}
-          shown={shown} share={share.view} onShare={share.toggle} keys={sizeKeys} platform={isMac() ? "macos" : "windows"} onDrag={drag} onResize={resize} />
+          shown={shown} share={share.view} onShare={share.toggle} keys={sizeKeys} platform={floatingPlatform()} onDrag={drag} onResize={resize} />
       </div>
     );
   }

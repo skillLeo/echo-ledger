@@ -30,26 +30,32 @@
   top: calc(var(--el-desktop-floating-tab-height) + var(--el-desktop-floating-tab-gap));
   left: var(--el-space-24);
   right: var(--el-space-24);
-  bottom: 40px;
+  bottom: var(--el-space-40);
 }
 .el-fwin__body > .el-fbody {
   width: 100%;
   height: 100%;
 }
 
-/* Lines: S two of 16 px, M three of 18 px, centred in the body with the newest at the bottom; what doesn't fit fades
-   out at the top. L and a dragged size: every line of the call with its time, scrolling. Urdu: Nastaliq at 18 px with a
-   line height of 1.9, never cut at the bottom (the core makes S and M taller for it). */
+/* Lines: S two (small), M three (medium), centred in the body with the newest at the bottom; what doesn't fit is
+   clipped at a whole row above. L and a dragged size: every line of the call with its time, scrolling. Urdu: Nastaliq
+   at its own size and line, never cut at the bottom (the core makes S and M taller for it). */
 .el-fcap {
-  --el-fcap-size: 16px;
-  --el-fcap-line: 1.4;
+  --el-fcap-size: var(--el-desktop-floating-captions-small-size);
+  --el-fcap-line: var(--el-desktop-floating-captions-small-line);
   --el-fcap-rows: 2;
 }
-.el-fcap[data-size="M"] { --el-fcap-size: 18px; --el-fcap-rows: 3; }
+.el-fcap[data-size="M"] { --el-fcap-rows: 3; }
+.el-fcap[data-size="M"],
 .el-fcap[data-size="L"],
-.el-fcap[data-size="custom"] { --el-fcap-size: 18px; }
-.el-fcap[data-urdu="true"] { --el-fcap-line: 1.9; }
-.el-fcap[data-urdu="true"]:not([data-size="L"]):not([data-size="custom"]) { --el-fcap-size: 18px; }
+.el-fcap[data-size="custom"] {
+  --el-fcap-size: var(--el-desktop-floating-captions-medium-size);
+  --el-fcap-line: var(--el-desktop-floating-captions-medium-line);
+}
+.el-fcap[data-urdu="true"] {
+  --el-fcap-size: var(--el-desktop-floating-captions-urdu-size);
+  --el-fcap-line: var(--el-desktop-floating-captions-urdu-line);
+}
 
 /* The share warning sits above the lines and keeps its place: the lines give up a row for it at S and M. */
 .el-fcap__inner {
@@ -79,10 +85,8 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  max-height: calc(var(--el-fcap-rows) * var(--el-fcap-size) * var(--el-fcap-line));
+  max-height: calc(var(--el-fcap-rows) * var(--el-fcap-line));
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 calc(var(--el-fcap-size) * 0.6));
-  mask-image: linear-gradient(to bottom, transparent 0, #000 calc(var(--el-fcap-size) * 0.6));
 }
 .el-fcap[data-size="L"] .el-fcap__lines,
 .el-fcap[data-size="custom"] .el-fcap__lines {
@@ -96,8 +100,6 @@
   display: block;
   max-height: none;
   overflow: visible;
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 .el-fcap__line {
   margin: 0;
@@ -109,25 +111,25 @@
 }
 .el-fcap__line:lang(ur),
 .el-fcap__line[lang="ur"] {
-  font-family: var(--el-font-family-urdu);
-  font-size: 18px;
-  line-height: 1.9;
+  font-family: var(--el-desktop-floating-captions-urdu-font);
+  font-size: var(--el-desktop-floating-captions-urdu-size);
+  line-height: var(--el-desktop-floating-captions-urdu-line);
 }
 .el-fcap__who {
-  margin-inline-end: 0.4em;
+  margin-inline-end: var(--el-space-8);
   font-weight: 700;
   color: var(--el-role-speaker-me);
 }
 .el-fcap__line[data-channel="them"] .el-fcap__who { color: var(--el-role-speaker-them); }
 /* Nastaliq's letters reach past their word: more room between the time, the name and the words. */
-.el-fcap__line[lang="ur"] .el-fcap__who { margin-inline-end: 0.75em; }
+.el-fcap__line[lang="ur"] .el-fcap__who { margin-inline-end: var(--el-space-16); }
 /* The time is left to right on its own, so its room is on the line's side: left of it in a right-to-left line. */
-.el-fcap__line[lang="ur"] .el-fcap__time { margin-right: 0; margin-left: 1em; }
+.el-fcap__line[lang="ur"] .el-fcap__time { margin-right: 0; margin-left: var(--el-space-20); }
 .el-fcap__line--partial .el-fcap__words { color: var(--el-role-text-secondary); }
 .el-fcap__line--waiting { color: var(--el-role-text-secondary); }
 .el-fcap__time {
   display: inline-block;
-  min-width: 3.2em;
+  min-width: var(--el-space-40);
   margin-inline-end: var(--el-space-8);
   font-size: var(--el-text-caption-size);
   font-variant-numeric: tabular-nums;
@@ -156,7 +158,7 @@
   position: absolute;
   right: var(--el-space-8);
   bottom: var(--el-space-8);
-  height: 24px;
+  height: var(--el-desktop-floating-size-button-hit);
   padding-inline: var(--el-space-12);
   border: var(--el-border-hairline) solid var(--el-role-hud-border);
   border-radius: var(--el-radius-full);

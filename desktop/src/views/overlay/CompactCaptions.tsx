@@ -32,7 +32,7 @@ export function CompactCaptions({ captions, notes, warning = null, stream, retry
   captions: ShownCaption[];
   /** Short lines about the recording (what it misses, a language or Live Assist that failed), above the captions. */
   notes: string[];
-  /** Why the share toggle failed: pinned above the lines with the share line, never faded out with old captions. */
+  /** Why the share toggle failed: pinned above the lines with the share line, never clipped away with old captions. */
   warning?: string | null;
   /** Where the live stream stands (reconnecting, unavailable), under the newest words. */
   stream: string | null;
