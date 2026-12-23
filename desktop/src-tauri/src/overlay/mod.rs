@@ -74,10 +74,11 @@ pub const DICTATION_SIZE: (f64, f64) = (320.0, 52.0);
 /// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84: any row under it, a
 /// warning or the start banner, gets [`PILL_WARNING_SIZE`].)
 pub const PILL_SIZE: (f64, f64) = (352.0, 84.0);
-/// The pill window while its menu (More: the call's choice, Show captions, Capture screen now, Capture slides
-/// automatically, Hide from screen shares ›, Stop and delete) shows. (Room for a pill a little
-/// taller with a right-to-left name in Urdu metrics too.)
-pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 300.0);
+/// The pill window while its menu (More at its longest, eight rows: the call's two choices, Show captions, Show Live
+/// Assist card, Capture screen now, Capture slides automatically, Hide from screen shares ›, Stop and delete) shows. The
+/// last row ends at 309 px in English and 317 in Urdu; the rest is room for its edge and shadow, so Stop and delete is
+/// never cut.
+pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 340.0);
 /// The warning under the pill (the other side not being recorded, 2.0.6): its sentence on a line of its own and its two
 /// buttons under it, kept above the open menu or banner: 70 px in an Urdu window, with the gap above it.
 pub const PILL_WARNING_ROW: f64 = 80.0;
@@ -2071,10 +2072,10 @@ mod tests {
         // The pill: its old size while the menu is closed, room for the menu only while it is open.
         assert_eq!(pill_base(false, false), (352.0, 84.0));
         assert_eq!(pill_base(false, true), (352.0, 132.0), "the warning's sentence and its buttons under the pill");
-        assert_eq!(pill_base(true, false), (352.0, 300.0), "More's seven rows under the pill");
-        assert_eq!(pill_base(true, true), (352.0, 380.0), "the menu and the warning both, neither clipped");
-        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 600.0), "at 200 % text too");
-        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 760.0), "both at 200 % text: twice in each direction");
+        assert_eq!(pill_base(true, false), (352.0, 340.0), "More's eight rows under the pill");
+        assert_eq!(pill_base(true, true), (352.0, 420.0), "the menu and the warning both, neither clipped");
+        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 680.0), "at 200 % text too");
+        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 840.0), "both at 200 % text: twice in each direction");
         assert_eq!(scaled_size(pill_base(false, true), 2.0), (704.0, 264.0));
         // The after-call window: its old size for a confirmation, the grouped card or nothing; taller only for the card.
         let done = CallDone {
