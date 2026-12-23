@@ -921,6 +921,8 @@ class Settings extends Page
     private const PLAIN_SMTP_REFUSED = 'Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.';
 
     /** What a save that changes the mail server answers without a recent "Confirm it's you". */
+    private const SPEND_PROOF_NEEDED = 'Confirm it\'s you, then save again: changing a spend limit needs it.';
+
     private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server, its password or the From address needs it.';
 
     /**
@@ -1045,8 +1047,72 @@ class Settings extends Page
         }
     }
 
+    /** "Confirm it's you" before a spend limit changes (save()): after the proof, the page saves. */
+    public function confirmItsYouAction(): Action
+    {
+        return Action::make('confirmItsYou')->modalHeading('Confirm it\'s you')
+            ->modalDescription(fn (): string => 'Needed to change a spend limit, for 10 minutes. '.ConfirmItsYou::line())
+            ->modalSubmitActionLabel('Save')->modalWidth('md')
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $this->save(app(SettingsRepository::class));
+            });
+    }
+
+    /**
+     * The spend limits as [$state] would save them: the server's monthly limits and when AI stops, the monthly AI
+     * budgets and the plan's limits. A change needs a "Confirm it's you" from the last 10 minutes: with someone else's
+     * staff session, emptying one would open spending without a limit.
+     *
+     * @param  array<string, mixed>  $state
+     * @return array<string, int|float|null>
+     */
+    private static function spendLimits(array $state): array
+    {
+        $int = fn (string $key): ?int => filled($state[$key] ?? null) ? (int) $state[$key] : null;
+
+        return [
+            'monthly_minutes' => $int('monthly_minutes'),
+            'monthly_usd' => filled($state['monthly_usd'] ?? null) ? round((float) $state['monthly_usd'], 2) : null,
+            'ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
+            'client_ai_monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
+            'views_monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
+            'screens_describe_monthly' => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
+            'live_translate_monthly_usd' => filled($state['live_translate_monthly_usd'] ?? null) ? max(0.0, round((float) $state['live_translate_monthly_usd'], 2)) : null,
+            'plan_monthly_minutes' => $int('plan_monthly_minutes'),
+            'plan_storage_gb' => $int('plan_storage_gb'),
+            'plan_max_devices' => $int('plan_max_devices'),
+        ];
+    }
+
+    /**
+     * The first spend limit [$state] changes from the stored settings [$before] and the plan, or null for none.
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $before
+     */
+    private function spendChange(array $state, array $before): ?string
+    {
+        $now = self::spendLimits([...self::formState($before), ...self::planState()]);
+        foreach (self::spendLimits($state) as $field => $value) {
+            if ($value !== $now[$field]) {
+                return $field;
+            }
+        }
+
+        return null;
+    }
+
     public function save(SettingsRepository $settings): void
     {
+        // A spend limit changes only after "Confirm it's you" (spendLimits()): the window asks for it, then saves.
+        if (! ConfirmItsYou::done() && $this->spendChange($this->form->getState(), $settings->all()) !== null) {
+            $this->mountAction('confirmItsYou');
+
+            return;
+        }
         $this->persist($settings);
 
         Notification::make()->title('Settings saved')->success()->send();
@@ -1056,6 +1122,11 @@ class Settings extends Page
     {
         $state = $this->form->getState();
         $before = $settings->all();
+        $spend = self::spendLimits($state);
+        $changed = $this->spendChange($state, $before);
+        if ($changed !== null && ! WebProof::fresh()) {
+            throw ValidationException::withMessages(['data.'.$changed => self::SPEND_PROOF_NEEDED]);
+        }
         // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
         // too, so the email goes with the server and sender as they were.
         $mail = $this->mailServerChange($state, $before);
@@ -1086,14 +1157,14 @@ class Settings extends Page
             'accuracy.double_check_clients' => (bool) ($state['double_check_clients'] ?? true),
             'accuracy.double_check_short' => (bool) ($state['double_check_short'] ?? true),
             'arabic.dialect' => array_key_exists((string) ($state['arabic_dialect'] ?? ''), DialectHint::OPTIONS) ? $state['arabic_dialect'] : null,
-            'client_ai.monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
+            'client_ai.monthly_usd' => $spend['client_ai_monthly_usd'],
             'claude.model' => in_array($state['claude_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['claude_model'] : 'claude-sonnet-5-5',
             'views.short_model' => in_array($state['views_short_model'] ?? null, array_keys(self::CLAUDE_MODELS), true) ? $state['views_short_model'] : null,
-            'views.monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
+            'views.monthly_usd' => $spend['views_monthly_usd'],
             'views.max_chars' => filled($state['views_max_chars'] ?? null) ? max(1000, min(1_000_000, (int) $state['views_max_chars'])) : TranscriptViews::DEFAULT_MAX_CHARS,
             'views.edit_wait_seconds' => filled($state['views_edit_wait_seconds'] ?? null) ? max(0, min(TranscriptViews::MAX_EDIT_WAIT_SECONDS, (int) $state['views_edit_wait_seconds'])) : TranscriptViews::DEFAULT_EDIT_WAIT_SECONDS,
             'screens.describe' => (bool) ($state['screens_describe'] ?? true),
-            ScreenDescriptions::MONTHLY_SETTING => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
+            ScreenDescriptions::MONTHLY_SETTING => $spend['screens_describe_monthly'],
             'views.default_ur' => in_array($state['views_default_ur'] ?? null, ['original', 'roman', 'urdu', 'english'], true) ? $state['views_default_ur'] : 'roman',
             'views.default_en' => in_array($state['views_default_en'] ?? null, ['original', 'urdu'], true) ? $state['views_default_en'] : 'original',
             'views.default_ar' => in_array($state['views_default_ar'] ?? null, ['original', 'english', 'urdu'], true) ? $state['views_default_ar'] : 'original',
@@ -1128,10 +1199,10 @@ class Settings extends Page
             'whisper.chunk_seconds' => (int) ($state['whisper_chunk_seconds'] ?: 600),
             'whisper.vad' => (bool) ($state['whisper_vad'] ?? true),
             'app.pins' => array_values(array_filter((array) ($state['app_pins'] ?? []))),
-            'budget.monthly_minutes' => filled($state['monthly_minutes'] ?? null) ? (int) $state['monthly_minutes'] : null,
-            'budget.monthly_usd' => filled($state['monthly_usd'] ?? null) ? round((float) $state['monthly_usd'], 2) : null,
+            'budget.monthly_minutes' => $spend['monthly_minutes'],
+            'budget.monthly_usd' => $spend['monthly_usd'],
             'budget.warn_percent' => filled($state['warn_percent'] ?? null) ? (int) $state['warn_percent'] : 80,
-            'budget.ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
+            'budget.ai_stop_percent' => $spend['ai_stop_percent'],
             SttGrants::SETTING => filled($state['open_live_sessions'] ?? null)
                 ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
             SttGrants::CHARGE_SETTING => (bool) ($state['charge_unreported'] ?? false),
@@ -1140,7 +1211,7 @@ class Settings extends Page
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',
             'live_translate.game_spoken' => array_values(array_intersect(array_keys(self::LIVE_TRANSLATE_LANGUAGES), (array) ($state['live_translate_game_spoken'] ?? []))),
             'live_translate.game_speed' => array_key_exists($state['live_translate_game_speed'] ?? '', self::LIVE_TRANSLATE_SPEEDS) ? $state['live_translate_game_speed'] : 'fastest',
-            'live_translate.monthly_usd' => filled($state['live_translate_monthly_usd'] ?? null) ? max(0.0, round((float) $state['live_translate_monthly_usd'], 2)) : null,
+            'live_translate.monthly_usd' => $spend['live_translate_monthly_usd'],
             'live_translate.watch_target' => array_key_exists($state['live_translate_watch_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_watch_target'] : 'ur',
             'live_translate.watch_speed' => array_key_exists($state['live_translate_watch_speed'] ?? '', self::LIVE_TRANSLATE_SPEEDS) ? $state['live_translate_watch_speed'] : 'balanced',
             'routing.final' => self::routingFromState($state),
@@ -1156,12 +1227,11 @@ class Settings extends Page
         $this->data['mail_password_forget'] = false;
         app(MailSettings::class)->apply();
         // Plan limits live on the plan of the current workspace, not in settings (never exported).
-        $limit = fn (string $key): ?int => filled($state[$key] ?? null) ? (int) $state[$key] : null;
-        $gb = $limit('plan_storage_gb');
+        $gb = $spend['plan_storage_gb'];
         app(PlanLimits::class)->plan((int) CurrentWorkspace::id())->update([
-            'monthly_minutes' => $limit('plan_monthly_minutes'),
+            'monthly_minutes' => $spend['plan_monthly_minutes'],
             'storage_bytes' => $gb === null ? null : $gb * 1024 ** 3,
-            'max_devices' => $limit('plan_max_devices'),
+            'max_devices' => $spend['plan_max_devices'],
         ]);
         // Since v1.5 the audit log names what changed (the keys only: values stay in the settings).
         $after = $settings->all();

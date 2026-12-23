@@ -104,11 +104,29 @@ class Plans extends Page implements HasTable
         ];
     }
 
+    /** "Confirm it's you" for a box of the matrix (ConfirmItsYou): after the proof, the box changes as clicked. */
+    public function confirmItsYouAction(): Action
+    {
+        return Action::make('confirmItsYou')->modalHeading('Confirm it\'s you')->modalDescription(fn (): string => ConfirmItsYou::line())
+            ->modalSubmitActionLabel('Continue')->modalWidth('md')
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema, array $arguments): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $this->toggleFeature((int) ($arguments['plan'] ?? 0), (string) ($arguments['feature'] ?? ''));
+            });
+    }
+
     /** One box of the matrix: [$feature] on or off in [$plan]. */
     public function toggleFeature(int $plan, string $feature): void
     {
         abort_unless(StaffAccess::can('plans.manage'), 403);
         abort_unless(in_array($feature, Plan::FEATURES, true), 404);
+        if (! ConfirmItsYou::done()) {
+            $this->mountAction('confirmItsYou', ['plan' => $plan, 'feature' => $feature]);
+
+            return;
+        }
         $record = Plan::query()->whereNull('archived_at')->findOrFail($plan);
         $features = $record->featureMap();
         $features[$feature] = ! $features[$feature];

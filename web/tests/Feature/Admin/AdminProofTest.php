@@ -19,6 +19,7 @@ use App\Models\StaffRole;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
+use App\Services\SettingsRepository;
 use App\Services\SettingsTransfer;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
@@ -184,4 +185,26 @@ it('asks for it before plans and promo codes change', function () {
     Livewire::test(PromoCodesPage::class)->callAction('create', ['code' => 'SPRING', 'plan' => 'pro', 'percent' => 20, 'months' => 1])
         ->assertHasActionErrors(['proof' => 'required']);
     expect(PromoCode::query()->count())->toBe(0);
+});
+
+it('asks for it before a spend limit changes, and saves after the code; other settings need none', function () {
+    app(SettingsRepository::class)->set('budget.monthly_usd', 50.0);
+    $page = Livewire::test(Settings::class)->set('data.monthly_usd', null)->call('save')->assertActionMounted('confirmItsYou');
+    expect(app(SettingsRepository::class)->get('budget.monthly_usd'))->toEqual(50.0);
+    $page->fillForm(['proof' => adminCode()])->call('callMountedAction')->assertHasNoErrors();
+    expect(app(SettingsRepository::class)->get('budget.monthly_usd'))->toBeNull();
+
+    session()->forget(WebProof::SESSION);
+    Livewire::test(Settings::class)->set('data.retention_days', 45)->call('save')->assertActionNotMounted('confirmItsYou')->assertHasNoErrors();
+    expect(app(SettingsRepository::class)->get('retention_days'))->toBe(45);
+});
+
+it('asks for it before a plan\'s feature box changes, and changes it after the code', function () {
+    $plan = Plan::query()->whereNull('archived_at')->firstOrFail();
+    $feature = Plan::FEATURES[0];
+    $before = $plan->featureMap()[$feature];
+    $plans = Livewire::test(Plans::class)->call('toggleFeature', $plan->id, $feature)->assertActionMounted('confirmItsYou');
+    expect($plan->fresh()->featureMap()[$feature])->toBe($before);
+    $plans->fillForm(['proof' => adminCode()])->call('callMountedAction');
+    expect($plan->fresh()->featureMap()[$feature])->toBe(! $before);
 });

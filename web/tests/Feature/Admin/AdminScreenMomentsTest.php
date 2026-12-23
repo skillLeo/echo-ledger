@@ -26,6 +26,7 @@ require_once __DIR__.'/../Api/Support/screen_helpers.php';
  */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // spend limits ask Confirm it's you (Security/AdminSpendProofTest)
     Filament::setCurrentPanel('app');
     Http::preventStrayRequests();
     $this->admin = $this->signInAsAdmin();
