@@ -51,7 +51,8 @@ open        (  ●  1:40  Muneeb · WhatsApp  ┊  ⏸  ■  CC  🖥  📷  ⋯
 
 **Windows 11: the system's blur.**
 - Under each shape the core puts a composition sprite with the host backdrop brush (what is behind the window, blurred
-  by the system), behind the page and clipped to the shape's rounded rectangle. The window itself stays transparent, as
+  by the system), behind the page and clipped to the shape's rounded rectangle. The window first asks DWM for the host
+  backdrop (`DWMWA_USE_HOSTBACKDROPBRUSH`); without it the brush draws nothing. The window itself stays transparent, as
   on a Mac; the shapes are the same ones the page reports there, with the same wait for `data-material-on`.
 - Not the window-wide acrylic or Mica: those cover the whole window, which is bigger than the pill while a menu or a
   notice shows, and acrylic lags behind the window while it's dragged.

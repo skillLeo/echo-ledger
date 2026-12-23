@@ -13,7 +13,8 @@
 //!
 //! APIs checked against objc2-app-kit 0.3.2 (`NSVisualEffectView`, `NSImage::imageWithSize_flipped_drawingHandler`,
 //! `NSView::setAutoresizingMask`, `NSWorkspace::accessibilityDisplayShouldReduceTransparency`,
-//! `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`) and windows 0.62.2 (`ICompositorDesktopInterop::
+//! `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`) and windows 0.62.2 (`DWMWA_USE_HOSTBACKDROPBRUSH`,
+//! `ICompositorDesktopInterop::
 //! CreateDesktopWindowTarget`, `Compositor::{CreateHostBackdropBrush, CreateRoundedRectangleGeometry,
 //! CreateGeometricClipWithGeometry}`, `Visual::SetRelativeOffsetAdjustment`, `CreateDispatcherQueueController`,
 //! `UISettings::{AdvancedEffectsEnabled, AdvancedEffectsEnabledChanged}`).
@@ -315,10 +316,11 @@ mod win {
     use windows::UI::Composition::{CompositionRoundedRectangleGeometry, Compositor, ContainerVisual, SpriteVisual};
     use windows::UI::ViewManagement::UISettings;
     use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmSetWindowAttribute};
     use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
     use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
     use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
-    use windows::core::{Interface, Result as WinResult};
+    use windows::core::{BOOL, Interface, Result as WinResult};
 
     use super::{CHANGED, HUD, SOLID, Shape, from_kept_edge, to_points};
     use crate::overlay::{PILL, latched_anchor};
@@ -378,6 +380,13 @@ mod win {
     }
 
     fn backdrop(compositor: &Compositor, hwnd: HWND) -> WinResult<Backdrop> {
+        // A desktop window's host backdrop brush draws nothing until the window asks DWM for it (Windows 11 22000 and
+        // later): without this "hud" would tint a see-through window instead of the blur.
+        let on = BOOL::from(true);
+        // SAFETY: the window's own handle, on the thread that owns it; a BOOL that outlives the call, with its size.
+        unsafe {
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, (&raw const on).cast(), std::mem::size_of::<BOOL>() as u32)
+        }?;
         let interop: ICompositorDesktopInterop = compositor.cast()?;
         // Not topmost: behind the window's children, so the page draws over it.
         // SAFETY: the window's own handle, on the thread that owns it.
@@ -586,6 +595,16 @@ mod tests {
         let low = Shape { y: 300.0 - 4.0 - 32.0, ..PILL };
         let (_, top, ..) = to_points(low, (352.0, 300.0), (352.0, 84.0), true, true).unwrap();
         assert_eq!(top, 48.0);
+    }
+
+    #[test]
+    fn the_windows_pill_asks_dwm_for_the_host_backdrop_before_its_target_is_made() {
+        // Without DWMWA_USE_HOSTBACKDROPBRUSH a Win32 window's host backdrop brush draws nothing (Windows 11).
+        let code = include_str!("hud.rs");
+        let win = &code[code.find("mod win {").unwrap()..];
+        let asked = win.find("DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH").unwrap();
+        let made = win.find("interop.CreateDesktopWindowTarget(hwnd, false)").unwrap();
+        assert!(asked < made);
     }
 
     #[test]
