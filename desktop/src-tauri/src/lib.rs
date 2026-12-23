@@ -786,7 +786,6 @@ pub fn run() {
             commands::account_recovery_codes_copy,
             commands::account_sign_out_everywhere,
             commands::account_delete,
-            commands::account_export_start,
             commands::account_export_status,
             commands::account_export_open,
             commands::server_page_open,

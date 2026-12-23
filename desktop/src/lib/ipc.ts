@@ -2678,7 +2678,6 @@ export const api = {
   saveRecoveryCodes: (codes: string[], email: string) => invoke<string | null>("account_recovery_codes_save", { codes, email }),
   /** Copy codes: on the clipboard, left out of clipboard history and managers, and taken off it after a minute. */
   copyRecoveryCodes: (codes: string[]) => invoke<void>("account_recovery_codes_copy", { codes }),
-  startExport: () => invoke<AccountExport>("account_export_start"),
   exportStatus: (id: string) => invoke<AccountExport>("account_export_status", { id }),
   openExport: (url: string) => invoke<void>("account_export_open", { url }),
   /** The server's Terms, Privacy, account deletion or downloads page in the browser; `serverUrl` before signing in. */

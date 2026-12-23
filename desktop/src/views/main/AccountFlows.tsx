@@ -4,7 +4,7 @@
 // Every change that needs proof asks for it the way the account can give it: a two-step code when two-step is on
 // (never the password alone), else the password, else a code sent to the email.
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, type Account } from "../../lib/ipc";
+import { api, type Account, type AccountExport } from "../../lib/ipc";
 import {
   ACCOUNT_WORDS, accountLang, call, cleanCode, DEFAULT_PASSWORD_RULES, failureText, fieldErrors, fieldText, looksLikeEmail, nameProblem, PASSKEY_NAME_MAX, passwordProblems,
   proofAfter, proofBody, proofFor, replyText, rulesLine, sentence, spacedSecret, type AccountReply, type PasswordRules, type ProofKind, type SecurityInfo,
@@ -194,6 +194,37 @@ function ProofDialog({ kit, account, action, id, title, description, confirm, da
       actions={<>
         <kit.Button onClick={onClose} disabled={busy}>Cancel</kit.Button>
         <kit.Button kind={danger ? "danger" : "primary"} type="submit" form={formId} busy={busy} busyLabel="Working…" disabled={!proof.ready}>{confirm}</kit.Button>
+      </>}>
+      <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
+        <ProofField kit={kit} kind={proof.kind} value={proof.value} onChange={proof.setValue} email={account.email} onSent={setProblem} />
+        {problem && <kit.Problem>{problem}</kit.Problem>}
+      </form>
+    </kit.Dialog>
+  );
+}
+
+/**
+ * Export my data's "Confirm it's you" (2.0.0-bk, the website's words): the proof this account gives, then the export
+ * the server starts making. Both designs' Privacy pages open it; a refusal asks again, for another proof if need be.
+ */
+export function ExportProofDialog({ kit, account, onClose, onExport }: {
+  kit: AccountKit; account: Account; onClose: () => void; onExport: (started: AccountExport) => void;
+}) {
+  const proof = useProof(account);
+  const { busy, problem, send, setProblem } = useSend();
+  const formId = useId();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const reply = await send(() => call<AccountExport>("export", proof.body()));
+    if (!reply) return;
+    if (reply.ok && reply.data) onExport(reply.data);
+    else if (!reply.ok) proof.after(reply);
+  };
+  return (
+    <kit.Dialog title={t("Confirm it’s you")} onClose={onClose} busy={busy}
+      actions={<>
+        <kit.Button onClick={onClose} disabled={busy}>{t("Cancel")}</kit.Button>
+        <kit.Button kind="primary" type="submit" form={formId} busy={busy} busyLabel="Working…" disabled={!proof.ready}>{t("Export my data")}</kit.Button>
       </>}>
       <form id={formId} className="account-form" onSubmit={(e) => void submit(e)} noValidate>
         <ProofField kit={kit} kind={proof.kind} value={proof.value} onChange={proof.setValue} email={account.email} onSent={setProblem} />

@@ -345,15 +345,22 @@ describe("Privacy & data v2", () => {
     expect(screen.getByTestId("consent-done")).toBeInTheDocument();
   });
 
-  it("Export my data: made on the server, asked about, then its link opened once", async () => {
+  it("Export my data: Confirm it's you first, then made on the server, asked about, then its link opened once", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
-      respond("account_export_start", { id: "x1", status: "making", url: null });
+      respond("account_call", { ok: true, status: 202, data: { id: "x1", status: "making", url: null }, code: null, message: null, accepts: [], errorCodes: null, errors: null, retryAfter: null, qr: null });
       respond("account_export_status", { id: "x1", status: "ready", url: "https://ledger.example.com/x1.zip" });
       respond("account_export_open", null);
       await show("privacy");
       fireEvent.click(screen.getByRole("button", { name: "Export my data" }));
+      // This account has two-step on: the proof is a two-step code (2.0.0-bk).
+      const proof = screen.getByRole("dialog", { name: "Confirm it’s you" });
+      expect(callsOf("account_call").filter((c) => c.action === "export")).toEqual([]);
+      fireEvent.change(within(proof).getByLabelText("Two-step code"), { target: { value: "123456" } });
+      fireEvent.click(within(proof).getByRole("button", { name: "Export my data" }));
       await act(flushAsync);
+      expect(callsOf("account_call").filter((c) => c.action === "export")).toEqual([{ action: "export", id: null, body: { otp: "123456" } }]);
+      expect(screen.queryByRole("dialog", { name: "Confirm it’s you" })).toBeNull();
       expect(screen.getByRole("button", { name: "Making your export…" })).toBeDisabled();
       await act(async () => { vi.advanceTimersByTime(5000); });
       await act(flushAsync);

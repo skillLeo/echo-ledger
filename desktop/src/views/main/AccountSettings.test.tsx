@@ -82,6 +82,57 @@ describe("Privacy & data", () => {
     render(<PrivacyPage account={account} settings={makeSettings({ consentAcknowledged: consent })} onAccount={onAccount} onConsent={onConsent} />);
     return { onAccount, onConsent };
   };
+  // Export my data goes through the account call (2.0.0-bk), so a refusal comes back whole.
+  const answered = (data: unknown) => ({ ok: true, status: 202, data, code: null, message: null, accepts: [], errorCodes: null, errors: null, retryAfter: null, qr: null });
+  const refused = (code: string, accepts: string[] = []) =>
+    ({ ok: false, status: 422, data: null, code, message: "Not accepted.", accepts, errorCodes: null, errors: null, retryAfter: null, qr: null });
+  const exportCalls = () => callsOf("account_call").filter((c) => c.action === "export");
+  const proofDialog = () => screen.getByRole("dialog", { name: "Confirm it’s you" });
+  /** Export my data, then the proof in "Confirm it's you" and its own Export my data. */
+  const confirmExport = async (secret = "hunter22", label = "Your password") => {
+    fireEvent.click(screen.getByRole("button", { name: /^Export my data/ }));
+    fireEvent.change(within(proofDialog()).getByLabelText(label), { target: { value: secret } });
+    fireEvent.click(within(proofDialog()).getByRole("button", { name: "Export my data" }));
+    await act(flushAsync);
+  };
+
+  it("asks Confirm it's you before the export: nothing is sent until the proof, and Cancel sends nothing", async () => {
+    respond("account_call", answered({ id: "01JFEXPORT", status: "making", url: null, expires_at: null }));
+    privacy();
+    fireEvent.click(screen.getByRole("button", { name: /^Export my data/ }));
+    const dialog = proofDialog();
+    expect(within(dialog).getByRole("button", { name: "Export my data" })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Confirm it’s you" })).toBeNull();
+    expect(exportCalls()).toEqual([]);
+    await confirmExport("hunter22");
+    expect(exportCalls()).toEqual([{ action: "export", id: null, body: { password: "hunter22" } }]);
+    expect(screen.queryByRole("dialog", { name: "Confirm it’s you" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Making your export…/ })).toBeDisabled();
+  });
+
+  it("says a wrong password in the dialog, which stays open, and makes no export", async () => {
+    respond("account_call", refused("wrong_password"));
+    privacy();
+    await confirmExport("nope");
+    expect(within(proofDialog()).getByRole("alert")).toHaveTextContent("That password isn't right.");
+    expect(screen.queryByRole("button", { name: /Making your export…/ })).toBeNull();
+  });
+
+  it("with two-step on asks for the two-step code and sends it without spaces", async () => {
+    respond("account_call", answered({ id: "01JFEXPORT", status: "making", url: null, expires_at: null }));
+    privacy(makeAccount({ two_factor: true }));
+    await confirmExport("123 456", "Two-step code");
+    expect(exportCalls()).toEqual([{ action: "export", id: null, body: { otp: "123456" } }]);
+  });
+
+  it("asks for an emailed code when the server says that is what this account gives", async () => {
+    respond("account_call", refused("proof_required", ["email_code"]));
+    privacy();
+    await confirmExport("hunter22");
+    expect(within(proofDialog()).getByLabelText("Code from your email")).toHaveValue("");
+    expect(within(proofDialog()).getByRole("button", { name: "Send me a code" })).toBeInTheDocument();
+  });
 
   it("says whether the consent notice was read and opens it; it is never a switch", async () => {
     const { onConsent } = privacy(makeAccount(), false);
@@ -97,14 +148,14 @@ describe("Privacy & data", () => {
 
   it("makes the export, asks about it every 5 seconds and opens the link once it is ready", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    respond("account_export_start", { id: "01JFEXPORT", status: "making", url: null, expires_at: null });
+    respond("account_call", answered({ id: "01JFEXPORT", status: "making", url: null, expires_at: null }));
     respondWith("account_export_status", ({ id }) =>
       callsOf("account_export_status").length < 2
         ? { id, status: "making", url: null, expires_at: null }
         : { id, status: "ready", url: "https://ledger.example.test/exports/x.zip", expires_at: "2026-11-07T09:00:00+00:00" });
     respond("account_export_open", undefined);
     privacy();
-    fireEvent.click(screen.getByRole("button", { name: /^Export my data/ }));
+    await confirmExport();
     expect(await screen.findByRole("button", { name: /Making your export…/ })).toBeDisabled();
     await act(async () => void vi.advanceTimersByTime(EXPORT_POLL_MS));
     expect(callsOf("account_export_status")).toEqual([{ id: "01JFEXPORT" }]);
@@ -120,10 +171,10 @@ describe("Privacy & data", () => {
 
   it("stops asking when the server can't say, and says why", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    respond("account_export_start", { id: "01JFEXPORT", status: "making", url: null, expires_at: null });
+    respond("account_call", answered({ id: "01JFEXPORT", status: "making", url: null, expires_at: null }));
     fail("account_export_status", "Couldn't reach EchoLedger. Try again.");
     privacy();
-    fireEvent.click(screen.getByRole("button", { name: /^Export my data/ }));
+    await confirmExport();
     await screen.findByRole("button", { name: /Making your export…/ });
     await act(async () => void vi.advanceTimersByTime(EXPORT_POLL_MS));
     await flushAsync();
