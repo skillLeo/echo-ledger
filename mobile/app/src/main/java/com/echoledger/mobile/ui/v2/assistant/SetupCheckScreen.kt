@@ -156,7 +156,7 @@ fun SetupCheckScreen(
                 modifier = margin
             )
             // Each card names its side in its title ("You: heard", "The other side: ready"), as the desktop's: no labels above.
-            YouCard(step, level, margin.padding(top = EchoTokens.Space.s16)) {
+            YouCard(step, level, recording, margin.padding(top = EchoTokens.Space.s16)) {
                 context.startActivity(permissionIntent(context, "microphone") ?: return@YouCard)
             }
             ThemCard(capture, margin.padding(top = EchoTokens.Space.s12), onOpenSetup)
@@ -190,11 +190,15 @@ private class CheckRun {
 private fun micAllowed(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-/** The person's side: what was heard, the meter while it runs, and the plain fix. */
+/**
+ * The person's side: what was heard, the meter while it runs, and the plain fix. While something records and no check has
+ * run, it has nothing to ask yet: no meter and no "say a few words" (the line above says it waits for the recording).
+ */
 @Composable
-private fun YouCard(step: CheckStep, level: Float, modifier: Modifier, onMicSettings: () -> Unit) {
+private fun YouCard(step: CheckStep, level: Float, recording: Boolean, modifier: Modifier, onMicSettings: () -> Unit) {
     val c = EchoV2.colors
     val me = (step as? CheckStep.Done)?.result?.me
+    val waiting = recording && step == CheckStep.Idle
     EchoCard(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             val title = when (me) {
@@ -211,14 +215,14 @@ private fun YouCard(step: CheckStep, level: Float, modifier: Modifier, onMicSett
             }
         }
         // The meter while it can move: before and during a run (after it, the words say what it found).
-        if (me == null && step != CheckStep.Failed) {
+        if (me == null && step != CheckStep.Failed && !waiting) {
             Meter(stringResource(R.string.ca_setup_level), if (step == CheckStep.Running) Levels.meter(level) else 0f)
         }
         val tip = when {
             step == CheckStep.Failed -> R.string.ca_setup_failed
             me == SetupSide.Quiet -> R.string.ca_setup_quiet_tip
             me == SetupSide.Nothing -> R.string.ca_setup_nothing_tip
-            me == SetupSide.Heard -> null
+            me == SetupSide.Heard || waiting -> null
             else -> R.string.ca_setup_say
         }
         tip?.let { Text(stringResource(it), style = EchoV2.type.body, color = c.textSecondary) }
