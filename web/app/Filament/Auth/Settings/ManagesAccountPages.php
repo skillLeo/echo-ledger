@@ -32,7 +32,6 @@ use App\Services\SettingsRepository;
 use App\Support\Brand;
 use App\Support\Formats;
 use App\Support\RecordingConsent;
-use chillerlan\QRCode\QRCode;
 use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -343,7 +342,7 @@ trait ManagesAccountPages
         }
         $this->watchPairing($code);
 
-        return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+        return ['pairing' => $pairing->window($code)];
     }
 
     /** @return list<Component> The pairing window's body: the proof until it is given, then the QR and code. */

@@ -9,6 +9,7 @@ use App\Services\Assist\Http\HttpBlock;
 use App\Services\PairingService;
 use App\Services\ShareLinks;
 use App\Support\ServerNames;
+use chillerlan\QRCode\QRCode;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
@@ -88,6 +89,18 @@ it('puts the console\'s name in the pairing code and the live address', function
     expect(json_decode(app(PairingService::class)->qrPayload('ABCD-EFGH'), true)['url'])->toBe('https://second.test')
         ->and(HttpBlock::liveUrl(new AssistSession(['id' => 'x'])))->toStartWith('https://second.test/api/assist/sessions/');
 });
+
+it('shows the pairing window\'s server line with the same name as its code, on either name', function (string $name) {
+    twoNamesRequest($name.'/app/devices');
+    $pairing = app(PairingService::class);
+
+    $window = $pairing->window('ABCD-EFGH');
+
+    expect($window['url'])->toBe($name)
+        ->and(json_decode($pairing->qrPayload('ABCD-EFGH'), true)['url'])->toBe($name)
+        ->and($window['qr'])->toBe((new QRCode)->render($pairing->qrPayload('ABCD-EFGH')))
+        ->and($window['code'])->toBe('ABCD-EFGH');
+})->with(['the older name' => 'https://second.test', 'the main name' => 'https://echoledger.test']);
 
 it('keeps activity links on either name and drops any other address', function () {
     expect(Notice::internal('https://second.test/app/sessions/abc'))->toBe('https://second.test/app/sessions/abc')
