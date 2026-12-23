@@ -64,7 +64,7 @@ return [
 
     'pairing_code_minutes' => 10,
 
-    // Audio and screen links for the phone (since 2.0.0-bq, 10 instead of 30): it asks for a fresh one on every 403.
+    // Audio and screen links for the phone (since 2.0.0-br, 10 instead of 30): it asks for a fresh one on every 403.
     'playback_url_minutes' => 10,
     // A desktop app's links stay 30 until a desktop release asks for a fresh one on every 403 (today once per open
     // recording); then this comes down to 10 (App\Support\MediaLinks).
