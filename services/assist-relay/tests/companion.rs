@@ -601,3 +601,64 @@ async fn a_phone_that_stops_reading_is_let_go_its_socket_closes_and_the_desktop_
     .await;
     assert!(closed.is_ok(), "the phone's socket is still open");
 }
+
+/// A phone whose socket is emptied as fast as the words come, but that never reads them as WebSocket messages, so it
+/// answers no ping: what a Linux server sees of a phone that stopped reading while its socket buffers still take the
+/// whole answer in (they grow to megabytes there). The relay lets it go during the answer all the same, on any system.
+#[tokio::test]
+async fn a_phone_that_takes_the_bytes_but_reads_no_message_is_let_go_whatever_the_socket_buffers_hold() {
+    use tokio::io::AsyncReadExt;
+    let mut config = quiet();
+    config.models.get_mut("claude-haiku-5-5").expect("the answer model").mock = assist_relay::config::MockLatency { first_token_ms: 50, token_ms: 1 };
+    let relay = listen(config).await;
+    let reply: String = (0..3000).map(|i| format!("{i}{} ", "w".repeat(200))).collect();
+    relay.harness.mock(ProviderKind::Anthropic).push(MockBehavior::Reply(reply.clone()));
+
+    let mut desktop = open(relay.addr, Some(&sign(&claims("s-drained")))).await.expect("desktop");
+    assert_eq!(receive(&mut desktop).await["type"], "ready");
+    send(&mut desktop, json!({"type": "companion_offer", "seq": 1})).await;
+    assert_eq!(receive(&mut desktop).await["connected"], false);
+    let mut phone = open_and_never_read(relay.addr, &sign(&companion_claims("s-drained"))).await;
+    assert_eq!(receive(&mut desktop).await["connected"], true);
+    // Every byte taken off the socket and dropped, never parsed: no pong ever goes back.
+    let drained = tokio::spawn(async move {
+        let mut buffer = vec![0u8; 64 * 1024];
+        let mut total = 0usize;
+        loop {
+            match phone.get_mut().read(&mut buffer).await {
+                Ok(0) | Err(_) => return total,
+                Ok(n) => total += n,
+            }
+        }
+    });
+
+    let mut question = final_turn("o-1", "other", QUESTION);
+    question["seq"] = json!(2);
+    send(&mut desktop, question).await;
+    let (mut text, mut slowest, mut let_go) = (String::new(), Duration::ZERO, None);
+    let mut last = Instant::now();
+    loop {
+        let message = receive(&mut desktop).await;
+        let now = Instant::now();
+        if message["type"] == "token" {
+            slowest = slowest.max(now - last);
+            text.push_str(message["text"].as_str().unwrap());
+        }
+        last = now;
+        if message["type"] == "companion" && message["connected"] == false {
+            let_go.get_or_insert(text.len());
+        }
+        assert_ne!(message["type"], "close", "{message}");
+        if message["type"] == "suggestion_end" {
+            assert_eq!(message["status"], "done");
+            break;
+        }
+    }
+    assert!(text.trim_end() == reply.trim_end(), "every word reached the desktop: {} of {} bytes", text.len(), reply.len());
+    assert!(slowest < Duration::from_secs(1), "a word waited {slowest:?}: the phone held the desktop back");
+    let let_go = let_go.expect("the desktop hears the phone is gone");
+    assert!(let_go < reply.len(), "during the answer: after {let_go} of {} bytes", reply.len());
+    // The relay closed the phone's socket, after far less than the answer: what it sent waited for pongs.
+    let taken = tokio::time::timeout(Duration::from_secs(20), drained).await.expect("the phone's socket is still open").expect("drain");
+    assert!(taken < reply.len(), "the phone was sent {taken} of {} bytes", reply.len());
+}

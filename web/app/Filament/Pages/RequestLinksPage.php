@@ -85,6 +85,14 @@ class RequestLinksPage extends Page implements HasTable
                     TextInput::make('max_files')->label($t('Files at most'))->numeric()->integer()->default(20)->minValue(1)->maxValue(RequestLinks::MAX_FILES)->required(),
                     TextInput::make('max_mb')->label($t('Each file at most (MB)'))->numeric()->integer()->default(100)->minValue(1)->maxValue(RequestLinks::maxMegabytes())->required(),
                 ])
+                // A project's menu › Request files… opens this with that project chosen (one of the person's own).
+                ->mountUsing(function (Schema $schema, array $arguments): void {
+                    $schema->fill();
+                    $project = $arguments['project'] ?? null;
+                    if (is_string($project) && array_key_exists($project, SharingActions::folderOptions())) {
+                        $schema->fillPartially(['client_id' => $project], ['client_id']);
+                    }
+                })
                 ->modalSubmitActionLabel($t('Make the link'))
                 ->action(function (array $data) use ($t): void {
                     $user = auth()->user();
