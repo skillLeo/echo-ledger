@@ -1,0 +1,33 @@
+{{--
+    Home's "Recent recordings" in the new design (App\Filament\Widgets\V2RecentRecordingsWidget): the last five, each a
+    link to its page with the source's mark, the title, the time and the length, as the apps' Home lists them.
+--}}
+<x-filament-widgets::widget>
+    <section class="v2-group" aria-labelledby="home-recent" data-home-recent>
+        <div class="flex items-center justify-between gap-3">
+            <h2 class="v2-group-title" id="home-recent">{{ __('Recent recordings') }}</h2>
+            <a href="{{ $library }}" class="v2-link v2-group-title">{{ __('Open Library') }}</a>
+        </div>
+        @if ($rows === [])
+            <p class="v2-help" data-home-recent-empty>{{ __('Your recordings appear here once you record a call or import a file.') }}</p>
+        @else
+            <ul class="v2-list">
+                @foreach ($rows as $row)
+                    <li>
+                        <a href="{{ $row['url'] }}" class="v2-row" data-recent="{{ $row['id'] }}">
+                            @include('filament.v2.components.source-logo', ['app' => $row['app'], 'device' => $row['device_kind'], 'label' => $row['source_words'], 'fallback' => $row['icon']])
+                            <span class="v2-row-main">
+                                <span class="v2-row-title" dir="auto">{{ $row['title'] }}</span>
+                                @if ($row['line'] !== '')<span class="v2-row-meta" dir="auto">{{ $row['line'] }}</span>@endif
+                            </span>
+                            <span class="v2-row-value">
+                                <span>{{ $row['time'] }}</span>
+                                @if ($row['length'] !== '')<span dir="ltr">{{ $row['length'] }}</span>@endif
+                            </span>
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </section>
+</x-filament-widgets::widget>
