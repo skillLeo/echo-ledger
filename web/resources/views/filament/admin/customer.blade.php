@@ -41,7 +41,8 @@
         $fmt = fn (int $b): string => \App\Support\Formats::size($b);
         $at = app(\App\Services\Storage\StorageAlertSettings::class)->percents();
         $levelNames = ['notice' => 'Notice ('.$at['notice'].'%)', 'warning' => 'Warning ('.$at['warning'].'%)', 'urgent' => 'Urgent ('.$at['urgent'].'%)', 'full' => 'Full'];
-        $barColor = match ($storage['level']) { 'full', 'urgent' => '#dc2626', 'warning' => '#d97706', 'notice' => '#2563eb', default => '#16a34a' };
+        // As the customer's own meter (Settings › Storage): the accent, then warning, then danger, by the theme's tokens.
+        $barColor = match ($storage['level']) { 'full', 'urgent' => 'var(--danger)', 'warning' => 'var(--warning)', default => 'var(--accent)' };
     @endphp
     <x-filament::section heading="Storage" compact data-customer-storage>
         <p style="font-size:.95rem;font-weight:600;font-variant-numeric:tabular-nums">
