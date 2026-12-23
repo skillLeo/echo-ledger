@@ -43,8 +43,9 @@ function targetOf(goal: { page: string; setting: string | null }, seq: number, g
   return { id: goal.page, seq, how: group && entryOf(group) === goal.page ? "top" : "part" };
 }
 
-/** The Mac's menu bar icon, its timer and the Dock's number, under their own title. */
+/** The Mac's menu bar icon, its timer and the Dock's number, under their own title; Windows' notification area icon and its timer under theirs. */
 const ICON_IDS: readonly string[] = ["app.menu_bar_icon", "app.menu_bar_timer", "app.dock_badge"];
+const TRAY_IDS: readonly string[] = ["app.tray_icon", "app.tray_timer"];
 
 export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true }: {
   section: { id: string; seq: number };
@@ -142,8 +143,9 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "devices": return <DevicesPageV2 run={run} />;
       case "about": return <AboutPageV2 status={status} run={run} onImported={setSettings} onDevices={() => open("devices")} onTechnical={() => open("about.technical")} />;
       case "about.technical": return <TechnicalPageV2 status={status} />;
-      // On a Mac only, as today (the registry asks for macOS).
+      // Each on its own system (the registry asks for it): the same page, the core runs that system's checks.
       case "help.mac_check": return platform === "macos" ? <MacCheckPageV2 status={status} /> : null;
+      case "help.windows_check": return platform === "windows" ? <MacCheckPageV2 status={status} /> : null;
       case "calls.sites": return <CallSitesPageV2 rules={settings.siteRules} onSave={(siteRules) => patch({ siteRules })} />;
       case "calls.rules": return <CallRulesPageV2 />;
       default: return null;
@@ -218,13 +220,15 @@ function GroupParts({ group, available, body, settings, onSettings, onHelp }: {
     if ((STARTUP_IDS as readonly string[]).includes(id)) {
       if (id !== startup[0]) continue;
       const row = (rowId: string) => <StartupRowV2 key={rowId} id={rowId} settings={settings} onSettings={onSettings} />;
-      const own = startup.filter((s) => !ICON_IDS.includes(s));
+      const own = startup.filter((s) => !ICON_IDS.includes(s) && !TRAY_IDS.includes(s));
       const icons = startup.filter((s) => ICON_IDS.includes(s));
+      const tray = startup.filter((s) => TRAY_IDS.includes(s));
       // The start-up switches, with a title of their own on the group's page (Shortcuts & start-up).
       parts.push({ key: "startup", title: t("Start-up"), body: (
         <>
           {own.length > 0 && <Group>{own.map(row)}</Group>}
           {icons.length > 0 && <Group title={t("Menu bar & Dock")}>{icons.map(row)}</Group>}
+          {tray.length > 0 && <Group title={t("Notification area")}>{tray.map(row)}</Group>}
         </>
       ) });
       continue;

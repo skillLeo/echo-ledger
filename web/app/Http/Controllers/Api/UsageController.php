@@ -44,6 +44,8 @@ final class UsageController extends Controller
             'streamed_ms' => ['required', 'integer', 'min:0', 'max:86400000'],
             'channels' => ['required', 'integer', 'min:1', 'max:2'],
             'ended_at' => ['nullable', ...SessionController::instantRules()],
+            // Since 2.0.0-bx: the grant it streamed under (`grant_id` of its token); a 0 ms report naming one settles it.
+            'grant_id' => ['nullable', 'string', 'ulid'],
         ]);
 
         $practice = $data['use_case'] === PracticeSpeech::USE_CASE ? $practices->session($device, $data['session_id'] ?? null) : null;

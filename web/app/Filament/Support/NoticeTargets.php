@@ -32,8 +32,13 @@ use Throwable;
  */
 final class NoticeTargets
 {
-    /** The page a stored notification is about, for [$viewer]; null when there is none they may open. */
-    public static function forNotification(DatabaseNotification $notification, User $viewer): ?string
+    /**
+     * The page a stored notification is about, for [$viewer]; null when there is none they may open. [$inLibrary] is
+     * inLibrary() of a list it belongs to, read once for the whole list; without it the recording is looked up.
+     *
+     * @param  array<string, true>|null  $inLibrary
+     */
+    public static function forNotification(DatabaseNotification $notification, User $viewer, ?array $inLibrary = null): ?string
     {
         $item = ActivityFeed::payload($notification);
         $stored = Notice::internal(is_string($notification->data['viewData']['url'] ?? null) ? $notification->data['viewData']['url'] : null);
@@ -43,7 +48,7 @@ final class NoticeTargets
 
         return match ($item['kind']) {
             // The recording, while it is still in the person's Library; else the view that lists what failed.
-            'transcript_ready', 'transcript_failed', 'upload_failed' => $session !== null && CaptureSessionResource::getEloquentQuery()->whereKey($session)->exists()
+            'transcript_ready', 'transcript_failed', 'upload_failed' => $session !== null && ($inLibrary !== null ? isset($inLibrary[(string) $session]) : CaptureSessionResource::getEloquentQuery()->whereKey($session)->exists())
                 ? CaptureSessionResource::getUrl('view', ['record' => $session], panel: 'app')
                 : ($item['kind'] === 'transcript_ready' ? null : CaptureSessionResource::getUrl('index', ['tab' => 'failed'], panel: 'app')),
             'shared_with_you' => SharedWithMe::getUrl(panel: 'app'),
@@ -64,6 +69,26 @@ final class NoticeTargets
             'server_problem' => $viewer->is_super_admin ? Dashboard::getUrl(panel: 'admin') : null,
             default => $stored !== null && ! str_contains($stored, '/admin') ? $stored : null,
         };
+    }
+
+    /**
+     * The recordings [$notifications] are about that are still in the reader's Library, in one query for all of them.
+     *
+     * @param  iterable<DatabaseNotification>  $notifications
+     * @return array<string, true>
+     */
+    public static function inLibrary(iterable $notifications): array
+    {
+        $ids = [];
+        foreach ($notifications as $notification) {
+            $session = ActivityFeed::payload($notification)['session_id'];
+            if ($session !== null) {
+                $ids[(string) $session] = true;
+            }
+        }
+
+        return $ids === [] ? [] : array_fill_keys(CaptureSessionResource::getEloquentQuery()->whereKey(array_keys($ids))->pluck('id')
+            ->map(fn ($id): string => (string) $id)->all(), true);
     }
 
     /**

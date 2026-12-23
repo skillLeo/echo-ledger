@@ -45,8 +45,12 @@ final class AssemblyAiDriver implements SttProvider
 
     private const STREAM_HOST = 'streaming.assemblyai.com';
 
-    /** A streaming token is redeemed within this many seconds of the grant, */
-    public const REDEEM_SECONDS = 60;
+    /**
+     * A streaming token is redeemed within this many seconds of the grant (since 2.0.0-by 15, was 60: AssemblyAI's token
+     * opens any number of sessions until then, so the window is the shortest an app needs to open its socket; an app
+     * whose token ran out first asks for a new one, once),
+     */
+    public const REDEEM_SECONDS = 15;
 
     /** and the live session it opens lasts at most this long (3 hours). */
     public const MAX_SESSION_SECONDS = 10800;

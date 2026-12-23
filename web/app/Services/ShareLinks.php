@@ -10,6 +10,7 @@ use App\Models\Client;
 use App\Models\ShareLink;
 use App\Services\Views\TranscriptViews;
 use App\Support\EmailAddress;
+use App\Support\ServerNames;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
@@ -160,13 +161,13 @@ final class ShareLinks
 
     public static function url(string $token): string
     {
-        return url('/s/'.$token);
+        return ServerNames::onMain(fn (): string => url('/s/'.$token));
     }
 
     /** A project's link (since v1.5). */
     public static function projectUrl(string $token): string
     {
-        return url('/p/'.$token);
+        return ServerNames::onMain(fn (): string => url('/p/'.$token));
     }
 
     public static function hash(string $token): string

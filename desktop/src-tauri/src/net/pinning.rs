@@ -10,6 +10,17 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, Error as TlsError, RootCertStore, SignatureScheme};
 
+/// The pins to keep once the server answered (`pins` in its config or its sign-in answer, read over the pinned
+/// connection) (pure): an empty list ends pinning (the server stopped pinning, as before a move behind a CDN), a list
+/// with a readable pin replaces `current` (a rotation), and a list with no readable pin keeps `current`, as does an
+/// answer with no list at all (absent or null). The same rule as the phone's (`Pins.fromServer`).
+pub fn follow_server(current: &[String], server: Option<&[String]>) -> Vec<String> {
+    match server {
+        Some(server) if server.is_empty() || !parse_pins(server).is_empty() => server.to_vec(),
+        _ => current.to_vec(),
+    }
+}
+
 /// Parses pins of the form `sha256/<base64>` (or bare base64) into 32-byte digests; invalid entries are skipped.
 pub fn parse_pins(pins: &[String]) -> Vec<[u8; 32]> {
     pins.iter()

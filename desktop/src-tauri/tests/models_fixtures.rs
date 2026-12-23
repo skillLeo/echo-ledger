@@ -57,7 +57,7 @@ fn config_parses_every_documented_field() {
     assert_eq!(config.upload.max_recording_bytes, 2_147_483_648);
     assert_eq!(config.upload.accepted_mimes.len(), 10);
     assert_eq!(config.captions.channels, "both");
-    assert_eq!(config.pins.len(), 2);
+    assert_eq!(config.pins.as_ref().map(Vec::len), Some(2));
     assert_eq!(config.providers.len(), 4);
     let live = &config.providers["live_captions"];
     assert_eq!(
@@ -90,7 +90,7 @@ fn config_for_a_provider_that_needs_channel_artifacts() {
         "null preferred_primary"
     );
     assert_eq!(config.captions.channels, "client_only");
-    assert!(config.pins.is_empty());
+    assert_eq!(config.pins, Some(vec![]), "an empty list, said");
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn config_tolerates_missing_optional_sections() {
     let config: ServerConfig = serde_json::from_value(v).expect("optional sections may be absent");
     assert!(
         config.providers.is_empty()
-            && config.pins.is_empty()
+            && config.pins.is_none()
             && config.upload.accepted_mimes.is_empty()
     );
     assert_eq!(config.captions.channels, "");
@@ -169,7 +169,7 @@ fn register_response_parses_the_token_and_embedded_config() {
     assert_eq!(r.device.name, "Work laptop");
     assert_eq!(
         r.config.pins,
-        ["sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
+        Some(vec!["sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string()])
     );
     assert_eq!(r.config.upload.chunk_size_bytes, 5_242_880);
 }

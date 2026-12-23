@@ -345,15 +345,22 @@ describe("Privacy & data v2", () => {
     expect(screen.getByTestId("consent-done")).toBeInTheDocument();
   });
 
-  it("Export my data: made on the server, asked about, then its link opened once", async () => {
+  it("Export my data: Confirm it's you first, then made on the server, asked about, then its link opened once", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
-      respond("account_export_start", { id: "x1", status: "making", url: null });
+      respond("account_call", { ok: true, status: 202, data: { id: "x1", status: "making", url: null }, code: null, message: null, accepts: [], errorCodes: null, errors: null, retryAfter: null, qr: null });
       respond("account_export_status", { id: "x1", status: "ready", url: "https://ledger.example.com/x1.zip" });
       respond("account_export_open", null);
       await show("privacy");
       fireEvent.click(screen.getByRole("button", { name: "Export my data" }));
+      // This account has two-step on: the proof is a two-step code (2.0.0-bq).
+      const proof = screen.getByRole("dialog", { name: "Confirm it’s you" });
+      expect(callsOf("account_call").filter((c) => c.action === "export")).toEqual([]);
+      fireEvent.change(within(proof).getByLabelText("Two-step code"), { target: { value: "123456" } });
+      fireEvent.click(within(proof).getByRole("button", { name: "Export my data" }));
       await act(flushAsync);
+      expect(callsOf("account_call").filter((c) => c.action === "export")).toEqual([{ action: "export", id: null, body: { otp: "123456" } }]);
+      expect(screen.queryByRole("dialog", { name: "Confirm it’s you" })).toBeNull();
       expect(screen.getByRole("button", { name: "Making your export…" })).toBeDisabled();
       await act(async () => { vi.advanceTimersByTime(5000); });
       await act(flushAsync);
@@ -632,7 +639,7 @@ describe("Storage v2", () => {
     expect(screen.getByText("Trash")).toBeInTheDocument();
   });
 
-  it("says the same facts as today's page (the Bin there, Trash here, both with the server's hours)", async () => {
+  it("says the same facts as today's page (Trash in both, with the server's hours)", async () => {
     resetTrashKeepHoursForTests();
     respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
     respond("trash_keep_hours", 72);
@@ -642,7 +649,7 @@ describe("Storage v2", () => {
     cleanup();
     await show("storage");
     const v2 = document.body.textContent ?? "";
-    for (const fact of ["Your storage", "1 recording", "Keep recordings for", "30 days", "3 days"]) {
+    for (const fact of ["Your storage", "1 recording", "Keep recordings for", "30 days", "3 days", "Trash"]) {
       expect(today, fact).toContain(fact);
       expect(v2, fact).toContain(fact);
     }
@@ -1141,6 +1148,41 @@ describe("Mac check v2", () => {
 
   it("isn't on Windows", async () => {
     await show("help.mac_check");
+    expect(screen.queryByTestId("mac-check")).toBeNull();
+  });
+});
+
+describe("Windows check v2", () => {
+  const showWindows = async (section = "help.windows_check", status = makeStatus({ platform: "windows" })) => {
+    render(<div className="el-root"><SettingsPagesV2 section={{ id: section, seq: 1 }} onHome={vi.fn()} onSection={vi.fn()} run={run} status={status} onUnpaired={vi.fn()} /></div>);
+    await act(flushAsync);
+  };
+  const windowsReport = macReport({
+    platform: "windows",
+    items: [{ key: "share_flag", title: "Captions and recording controls in screen shares", state: "failed", detail: "The captions are in screen shares, though your settings hide them.", fix: null },
+      { key: "system_audio_test", title: "System audio test", state: "failed", detail: "The test tone played, but EchoLedger did not hear it.", fix: { label: "Open Settings", settings: "sound" } }],
+  });
+
+  it("is the same page in Windows words: the core's Windows check runs, its fixes open Windows Settings", async () => {
+    respond("mac_check_run", windowsReport);
+    respond("open_privacy_settings", null);
+    await showWindows();
+    expect(screen.getByText(/^The Windows check looks at Windows/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Run Windows check" }));
+    await act(flushAsync);
+    const rows = within(screen.getByRole("list", { name: "Windows check results" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "Open Settings" }));
+    expect(callsOf("open_privacy_settings")).toEqual([{ kind: "sound" }]);
+    expect(screen.getByRole("button", { name: "Run Windows check again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to my admin" })).toBeEnabled();
+  });
+
+  it("says Windows during a recording, and is not on a Mac", async () => {
+    await showWindows("help.windows_check", makeStatus({ platform: "windows", recording: { clientRef: "r", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" } }));
+    expect(screen.getByTestId("mac-check-recording")).toHaveTextContent("Finish the current recording to run the Windows check.");
+    cleanup();
+    await showWindows("help.windows_check", makeStatus({ platform: "macos" }));
     expect(screen.queryByTestId("mac-check")).toBeNull();
   });
 });
