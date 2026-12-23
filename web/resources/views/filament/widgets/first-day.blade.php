@@ -18,7 +18,7 @@
             @if ($ask)
                 <div class="el-first-day-ask">
                     <div role="group" aria-labelledby="first-day-question" class="el-first-day-question">
-                        <p id="first-day-question" class="el-first-day-question-text" dir="auto">{{ __('What will you use EchoLedger for?') }}</p>
+                        <p id="first-day-question" class="el-first-day-question-text" dir="auto">{{ __('What will you use :brand for?', ['brand' => \App\Support\Brand::name()]) }}</p>
                         <div class="el-first-day-choices">
                             @foreach ($uses as $use)
                                 <button type="button" class="el-first-day-choice" wire:click="answer('{{ $use['id'] }}')" wire:loading.attr="disabled" data-use="{{ $use['id'] }}">

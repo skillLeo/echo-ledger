@@ -172,10 +172,11 @@ it('keeps the first day off the small console and the classic Library, and leave
 it('reads the first day in Urdu', function () {
     FirstDay::decide(firstDayNewcomer());
     app()->setLocale('ur');
-    expect(__('What will you use EchoLedger for?'))->not->toBe('What will you use EchoLedger for?')
+    // The name comes from the brand, held apart from the Urdu around it.
+    expect(__('What will you use :brand for?', ['brand' => 'EchoLedger']))->toBe("آپ \u{2068}EchoLedger\u{2069} کس کام کے لیے استعمال کریں گے؟")
         ->and(__('Explore a sample recording'))->not->toBe('Explore a sample recording')
         ->and(__('Sign in your first device'))->toBe('اپنی پہلی ڈیوائس پر سائن اِن کریں');
 
-    Livewire::test(FirstDayWidget::class)->assertSee(__('What will you use EchoLedger for?'))->assertSee(__('Hide Get started'))
+    Livewire::test(FirstDayWidget::class)->assertSee(__('What will you use :brand for?', ['brand' => 'EchoLedger']))->assertSee(__('Hide Get started'))
         ->assertSee(__('WhatsApp call with Bilal · 1 min'))->assertDontSee('Make a test recording');
 });
