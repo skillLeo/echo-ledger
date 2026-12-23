@@ -73,17 +73,18 @@ final class AiExportBuilder
     }
 
     /**
-     * Writes the package of [$transcript] (its recording's final transcript, finished).
+     * Writes the package of [$transcript] (its recording's final transcript, finished), its time in [$zone], else the
+     * asking person's (requestTimezone): an export made on the queue passes its person's.
      *
      * @return array{path: string, name: string, mime: string}
      */
-    public function build(Transcript $transcript, string $format): array
+    public function build(Transcript $transcript, string $format, ?string $zone = null): array
     {
         if (! in_array($format, self::FORMATS, true)) {
             throw new RuntimeException("Unknown export format {$format}.");
         }
         $session = $transcript->captureSession;
-        $package = $this->package($session, $transcript);
+        $package = $this->package($session, $transcript, $zone);
         $path = $this->uploads->tempPath('ai-export');
         try {
             match ($format) {
@@ -104,7 +105,7 @@ final class AiExportBuilder
      *
      * @return array{session: CaptureSession, title: string, hours: bool, facts: array<string, string>, note: string|null, recording: array<string, mixed>, segments: list<array<string, mixed>>, screens: list<array<string, mixed>>, items: list<array<string, mixed>>}
      */
-    public function package(CaptureSession $session, Transcript $transcript): array
+    public function package(CaptureSession $session, Transcript $transcript, ?string $zone = null): array
     {
         $transcript->setRelation('captureSession', $session);
         $lines = $this->exporter->lines($transcript, $session);
@@ -146,7 +147,7 @@ final class AiExportBuilder
             'title' => $session->outsideTitle(),
             'hours' => $hours,
             'facts' => array_filter([
-                'Date' => $session->started_at->copy()->setTimezone($this->settings->requestTimezone())->format('j M Y, H:i T'),
+                'Date' => $session->started_at->copy()->setTimezone($zone ?? $this->settings->requestTimezone())->format('j M Y, H:i T'),
                 'Length' => $session->duration_ms ? AiTimeline::clock($session->duration_ms, $hours) : '',
                 'Speakers' => implode(', ', $speakers),
                 'Language' => (string) $transcript->language,

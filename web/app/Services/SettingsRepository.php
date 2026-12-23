@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Models\Device;
 use App\Models\Setting;
 use App\Models\User;
 use App\Rules\CertificatePin;
@@ -276,14 +277,18 @@ final class SettingsRepository
     }
 
     /**
-     * The zone of the person this request is for, signed in to the console, an app or an AI app (the route's guard), else
-     * the site's: the zone exports and PDFs print their times in, named.
+     * The zone of the person this request is for, signed in to the console, an app (its device's person) or an AI app
+     * (the route's guard), else the site's: the zone exports and PDFs print their times in, named.
      */
     public function requestTimezone(): string
     {
-        $user = auth()->user();
+        $asker = auth()->user();
 
-        return $this->timezoneFor($user instanceof User ? $user : null);
+        return $this->timezoneFor(match (true) {
+            $asker instanceof User => $asker,
+            $asker instanceof Device => $asker->user,
+            default => null,
+        });
     }
 
     /** Whether [$zone] is an IANA zone name PHP knows (DateTimeZone::listIdentifiers()), the only names a person may keep. */
