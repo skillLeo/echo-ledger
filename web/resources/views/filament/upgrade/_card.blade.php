@@ -7,7 +7,7 @@
             <div class="el-set-box" style="padding:16px">
                 <form method="POST" action="{{ $card['url'] }}">
                     @csrf
-                    <button type="submit" class="el-btn el-btn-outline el-btn-block">@svg('heroicon-o-credit-card', ['aria-hidden' => 'true']) {{ __('Pay by card') }}</button>
+                    <button type="submit" class="el-btn el-btn-outline el-btn-block">@svg('heroicon-o-credit-card', ['aria-hidden' => 'true', 'style' => 'width:20px;height:20px;flex:none']) {{ __('Pay by card') }}</button>
                 </form>
                 <p class="el-set-sub" style="margin-top:8px">{{ __("This opens Freemius, our card payment partner, where you see the price in US dollars before you pay. You pay as :email. We never see your card number.", ['email' => $card['email']]) }}</p>
             </div>

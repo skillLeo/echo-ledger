@@ -232,7 +232,7 @@ class Plans extends Page implements HasTable
                     }),
                 // Card payments (Freemius): the test mode and each paid plan's Freemius plan ID. The keys are on API Credentials.
                 Action::make('cardPayments')->label('Card payments')->icon(Heroicon::OutlinedCreditCard)->color('gray')
-                    ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
+                    ->authorize(fn (): bool => StaffAccess::can('settings.manage'))->modalSubmitActionLabel('Save')
                     ->modalDescription('Pay by card through Freemius, shown only to the people the card_payments interface flag is on for, once the product ID and keys are saved on API Credentials. A plan with no Freemius plan ID is paid by bank transfer only.')
                     ->fillForm(fn (): array => ['sandbox' => app(Freemius::class)->sandbox(), 'plan_ids' => app(Freemius::class)->planIds()])
                     ->schema(fn (): array => [
