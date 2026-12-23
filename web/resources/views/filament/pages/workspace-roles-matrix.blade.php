@@ -9,9 +9,9 @@
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
             <thead>
                 <tr>
-                    <th style="padding:.5rem .75rem;text-align:start;opacity:.7;font-weight:500">{{ __('workspace_context.roles_may') }}</th>
+                    <th style="padding:.5rem .75rem;text-align:start;font-weight:500">{{ __('workspace_context.roles_may') }}</th>
                     @foreach ($roles as $key => $label)
-                        <th style="{{ $head }}">{{ $label }}@if ($mine === $key)<div style="font-weight:400;font-size:.75rem;opacity:.7">{{ __('workspace_context.roles_you') }}</div>@endif</th>
+                        <th style="{{ $head }}">{{ $label }}@if ($mine === $key)<div style="font-weight:400;font-size:.75rem">{{ __('workspace_context.roles_you') }}</div>@endif</th>
                     @endforeach
                 </tr>
             </thead>

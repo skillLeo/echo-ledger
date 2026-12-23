@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\AiFeedback;
+use App\Models\Device;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -52,6 +53,8 @@ Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('assist:relay-check')->everyFiveMinutes()->withoutOverlapping(5);
 
 Schedule::command('stt:reconcile')->everyFiveMinutes()->withoutOverlapping(10);
+// Since launch (2.3): a live session whose usage report never came counts at its full length once it ran out (SttGrants).
+Schedule::command('stt:charge-unreported')->everyFiveMinutes()->withoutOverlapping(10);
 // Since ADM-01: AssemblyAI refused live sessions for no credit or a bad key: the super admins are emailed, at most once a day.
 Schedule::command('stt:refusal-alert')->everyFifteenMinutes()->withoutOverlapping(10);
 
@@ -82,6 +85,9 @@ Schedule::command('recordings:empty-trash')->hourly()->withoutOverlapping(30);
 // corrected and logged.
 Schedule::command('storage:alerts')->hourly()->withoutOverlapping(30);
 Schedule::command('storage:recount')->dailyAt('02:30')->withoutOverlapping(60);
+// Since launch (2.3): a customer spending far above their usual day, the server's day past its budget, and the monthly
+// budget alert (no longer after every ledger row): told to the super admins, at most once a day each (SpendAlerts).
+Schedule::command('usage:spend-alerts')->hourly()->withoutOverlapping(30);
 // Since STO-D: storage add-ons whose period is over are written down as ended (they stop counting at their end).
 Schedule::command('storage:expire-addons')->hourlyAt(20)->withoutOverlapping(30);
 
@@ -104,6 +110,8 @@ Schedule::command('echoledger:end-trials')->hourlyAt(10)->withoutOverlapping(30)
 Schedule::command('echoledger:prune-payment-proofs')->daily()->withoutOverlapping(30);
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+// And the tokens of devices 90 days without a call (Expired): refused since then, removed here.
+Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name('prune-expired-device-tokens')->withoutOverlapping(30);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

@@ -29,6 +29,9 @@ final class Avatars
 {
     public const MAX_BYTES = 5 * 1024 * 1024;
 
+    /** The kinds of picture kept: JPEG, PNG and WebP (check() reads the bytes; these name them to a file picker). */
+    public const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
     public const MIN_SIDE = 128;
 
     public const MAX_RATIO = 4.0;

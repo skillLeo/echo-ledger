@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.InlineBanner
 import com.echoledger.mobile.ui.design.TextButton

@@ -46,7 +46,7 @@ final class Invitations
         if ($role === WorkspaceRole::Owner) {
             throw new InvalidArgumentException('A workspace has one owner: invite them as an admin and hand it over later.');
         }
-        $existing = User::query()->where('email', $email)->first();
+        $existing = User::byEmail($email);
         if ($existing instanceof User && $workspace->roleOf($existing) !== null) {
             throw new InvalidArgumentException('That person is in this workspace already.');
         }
@@ -107,7 +107,7 @@ final class Invitations
         // Only one whose sender may still invite (since v1.8 P6.3): a removed or deleted sender's lets nobody in.
         return WorkspaceInvitation::query()->where('email', Str::lower(trim($email)))->whereNull('accepted_at')
             ->where('expires_at', '>', now())->latest('id')->with('workspace')->limit(20)->get()
-            ->first(fn (WorkspaceInvitation $i): bool => self::inviterMay($i, $i->workspace));
+            ->first(fn (WorkspaceInvitation $i): bool => User::sameAddress($i->email, $email) && self::inviterMay($i, $i->workspace));
     }
 
     public function matches(WorkspaceInvitation $invitation, string $email): bool

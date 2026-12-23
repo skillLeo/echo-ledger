@@ -156,7 +156,8 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
       ) : (
         <Card>
           <List label={query.trim() ? t("Matching guides") : t("Guides")} className="el-group__rows">
-            {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={g.excerpt || undefined} chevron onClick={() => setOpenId(g.id)} />)}
+            {/* The guides are the server's, in English in every language (their titles and lines too): said so. */}
+            {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={g.excerpt || undefined} lang="en" chevron onClick={() => setOpenId(g.id)} />)}
           </List>
         </Card>
       )}
@@ -198,8 +199,10 @@ function GuideReader({ id, onBack }: { id: string; onBack: () => void }) {
           action={<Button onClick={() => { setGuide({ state: "loading" }); setAttempt((n) => n + 1); }}>{t("Try again")}</Button>} />
       ) : (
         <>
-          <h2 className="el-title-m" ref={heading} tabIndex={-1} dir="auto">{guide.value.title}</h2>
-          <Markdown text={stripTitle(guide.value.markdown, guide.value.title)} top={3} />
+          {/* The server keeps a guide's text in English in every language: said so, for a screen reader's voice and the
+              type. The app's own words round it stay the window's. */}
+          <h2 className="el-title-m" ref={heading} tabIndex={-1} dir="auto" lang="en">{guide.value.title}</h2>
+          <Markdown text={stripTitle(guide.value.markdown, guide.value.title)} top={3} lang="en" />
         </>
       )}
     </article>

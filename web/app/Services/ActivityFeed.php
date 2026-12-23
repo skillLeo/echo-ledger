@@ -28,7 +28,6 @@ use App\Services\Assist\AssistBudgetAlerts;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\UnusualUsage;
 use App\Services\Library\ReadyNotices;
-use App\Services\Usage\CostAlerts;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\PlanLimits;
@@ -129,8 +128,7 @@ final class ActivityFeed
         Screen::created(fn (Screen $s) => $feed()->planLimitChanged($s->workspace_id, self::LIMIT_STORAGE));
         Device::created(fn (Device $d) => $feed()->post($d->user, 'device_paired', self::line(':name signed in', ['name' => $d->readableName()]), self::line('It can now record, sync and see the library.'), null, $d->sourceDevice() === SourceDevice::Desktop ? 'heroicon-o-computer-desktop' : 'heroicon-o-device-phone-mobile'));
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => $feed()->budgetChanged($e));
-        // Since v1.6 (P2.6): the server's monthly budget alert for staff.
-        UsageLedgerEntry::created(fn () => app(CostAlerts::class)->check());
+        // The server's monthly budget alert for staff (since v1.6, P2.6) runs hourly since launch (usage:spend-alerts).
         // Since PR-C02: a person's Call Assistant spend past 80% of their month's budget, for staff.
         UsageLedgerEntry::created(fn (UsageLedgerEntry $e) => app(AssistBudgetAlerts::class)->check($e));
         // Since v1.8 (P0 0.2): an app found a call it did not record. A repeated event is no new row, so no new item.

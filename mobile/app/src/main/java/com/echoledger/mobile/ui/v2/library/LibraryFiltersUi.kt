@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,6 +60,8 @@ import com.echoledger.mobile.core.LibraryKind
 import com.echoledger.mobile.core.LibraryPlace
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.data.MyView
+import com.echoledger.mobile.ui.design.DatePickerDialog
+import com.echoledger.mobile.ui.design.DropdownMenu
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -882,7 +883,7 @@ private fun DayPicker(initial: String?, onDismiss: () -> Unit, onPick: (String) 
         initialSelectedDateMillis = start.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
     )
     val look = rememberPageLook()
-    androidx.compose.material3.DatePickerDialog(
+    DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             EchoButton(stringResource(R.string.v2_lf_save), {

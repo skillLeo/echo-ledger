@@ -82,9 +82,10 @@ class AssistSettings extends Page
             $sections[] = Section::make(__(AssistRecords::MEETING_CHOICES[$type]))->compact()->statePath($type)->schema([
                 // The mode stays as saved (the old speed choice is gone; a prep's Quality sets its own).
                 Hidden::make('mode'),
+                // Each choice always has a value, so none is starred as a form's must-fill would be (as Settings' own rows).
                 Grid::make(['default' => 1, 'sm' => 2])->schema([
-                    Select::make('hint_level')->label(__('Hints'))->options(self::words(AssistRecords::HINT_LEVELS))->required()->selectablePlaceholder(false),
-                    Select::make('language_help')->label(__('Language help'))->options(self::words(AssistRecords::LANGUAGE_HELP))->required()->selectablePlaceholder(false),
+                    Select::make('hint_level')->label(__('Hints'))->options(self::words(AssistRecords::HINT_LEVELS))->required()->markAsRequired(false)->selectablePlaceholder(false),
+                    Select::make('language_help')->label(__('Language help'))->options(self::words(AssistRecords::LANGUAGE_HELP))->required()->markAsRequired(false)->selectablePlaceholder(false),
                 ]),
             ]);
         }

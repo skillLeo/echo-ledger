@@ -107,13 +107,13 @@ final class GenericTitles
         return $title !== '' && $fileName !== '' && ($title === $fileName || $title === ConsoleUploads::titleFromFileName($fileName));
     }
 
-    /** @return list<string> every app's title for an untitled recording, lower case */
+    /** @return list<string> every app's title for an untitled recording, lower case, in English as titles are stored */
     private static function fallbacks(): array
     {
         static $fallbacks = null;
 
         return $fallbacks ??= array_values(array_unique(array_map(
-            fn (SourceApp $app): string => mb_strtolower(CaptureSession::fallbackTitleFor($app)),
+            fn (SourceApp $app): string => mb_strtolower(CaptureSession::fallbackTitleFor($app, 'en')),
             SourceApp::cases(),
         )));
     }

@@ -51,7 +51,7 @@ const asComputer = (page, platform) => page.addInitScript((mac) => {
 
 /** The names kept as they are inside Urdu (decision 30): the app's, the brands' and the plans', and AI as the export for
  * AI says it (the web's words too); longer ones first. */
-const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Ultra", "Pro", "Free", "AI"];
+const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Business", "Pro", "Free", "AI"];
 /** English words D1b says in Urdu (the sidebar's Labels and New label, the colours), so never on an Urdu screen. */
 const ENGLISH = ["Labels", "New label", "New label…", "Colour", "Grey", "Red", "Orange", "Amber", "Green", "Teal", "Blue", "Pink"];
 

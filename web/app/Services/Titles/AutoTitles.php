@@ -11,6 +11,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
+use App\Services\Usage\AiPause;
 use App\Services\Views\TranscriptViews;
 use App\Stt\ScriptCheck;
 use Illuminate\Support\Facades\Log;
@@ -176,10 +177,13 @@ final class AutoTitles
         return ScriptCheck::counts($text)['arabic'] > 0;
     }
 
-    /** The writer's title (billed), or null without a key or when it could not answer. */
+    /**
+     * The writer's title (billed), or null without a key or when it could not answer; since launch (2.3) also while the
+     * month's AI spend is at its stop (AiPause): the title is then the first words, as without a key.
+     */
     private function write(CaptureSession $session, string $text, string $language, bool $roman): ?string
     {
-        if (! $this->configured()) {
+        if (! $this->configured() || AiPause::on()) {
             return null;
         }
         try {

@@ -176,18 +176,23 @@ describe("command palette (B9)", () => {
       };
       show("invite");
       const invite = screen.getByRole("option", { name: /^Invite people to the workspace/ });
-      expect(invite).toHaveTextContent("Invite people to the workspaceUltra");
-      expect(invite).toHaveAccessibleName("Invite people to the workspace, Team workspace is in Ultra");
+      expect(invite).toHaveTextContent("Invite people to the workspaceBusiness");
+      expect(invite).toHaveAccessibleName("Invite people to the workspace, Team workspace is in Business");
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
       expect(sheet.result.current?.feature).toBe("team");
       expect(extra.invite).not.toHaveBeenCalled();
       show("live translate");
-      expect(screen.getByRole("option", { name: /^Live Translate/ })).toHaveTextContent("Live TranslateUltra");
+      expect(screen.getByRole("option", { name: /^Live Translate/ })).toHaveTextContent("Live TranslateBusiness");
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
       expect(sheet.result.current?.feature).toBe("live_translate");
       expect(onGo).not.toHaveBeenCalled();
 
-      act(() => resetEntitlementsForTests(sampleEntitlements("ultra")));
+      // A plan the answer does not offer reads by its key, never as an empty name.
+      act(() => resetEntitlementsForTests({ ...sampleEntitlements("free"), plans: [] }));
+      show("invite");
+      expect(screen.getByRole("option", { name: /^Invite people to the workspace/ })).toHaveAccessibleName("Invite people to the workspace, Team workspace is in Business");
+
+      act(() => resetEntitlementsForTests(sampleEntitlements("business")));
       show("invite");
       expect(screen.getByRole("option", { name: "Invite people to the workspace" })).not.toHaveTextContent("✦");
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
@@ -370,6 +375,11 @@ describe("settings in the palette (v1.7)", () => {
     const { unmount } = render(<CommandPalette status={makeStatus()} onClose={vi.fn()} onGo={vi.fn()} run={vi.fn()} onOpenRecording={vi.fn()} extra={{ upgrade: { open: false, run } }} />);
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "upgrade" } });
     expect(screen.getByRole("option", { name: "Upgrade plan" })).toBeInTheDocument();
+    // The plans by name find it too: Business is the top plan's.
+    for (const q of ["pro", "business"]) {
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: q } });
+      expect(screen.getByRole("option", { name: "Upgrade plan" }), q).toBeInTheDocument();
+    }
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.getByRole("combobox")).toHaveValue("");
     unmount();

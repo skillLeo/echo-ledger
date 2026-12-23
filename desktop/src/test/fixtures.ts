@@ -441,11 +441,11 @@ const PRO_FEATURES = FEATURE_REGISTRY.filter(([, , , lowest]) => lowest === "pro
 const PAID_KEYS = FEATURE_REGISTRY.filter(([, , , lowest]) => lowest).map(([key]) => key);
 
 /**
- * The real sample's answer for a plan: `free` has the six free features, `pro` adds its five, and `ultra` (the top
- * plan; the sample calls it Business, the badge is whatever the server sends) has all fifteen.
+ * The real sample's answer for a plan: `free` has the six free features, `pro` adds its five, and `business` (the top
+ * plan, by the key and name the server sends for it) has all fifteen.
  */
-export function sampleEntitlements(planKey: "free" | "pro" | "ultra"): Entitlements {
-  const top = { key: "ultra", name: "Ultra", badge: "ULTRA", color: "#0369a1" };
+export function sampleEntitlements(planKey: "free" | "pro" | "business"): Entitlements {
+  const top = { key: "business", name: "Business", badge: "BUSINESS", color: "#0369a1" };
   // Since v1.7 the plans carry their price in rupees and as written, and the server's highlights (docs/API.md).
   const plans: OfferedPlan[] = [
     { key: "free", name: "Free", badge: "FREE", color: "#64748b", price: null, price_pkr: null, price_text: null, highlights: [], description: "Record, organise, search, share links and export.",
@@ -459,12 +459,12 @@ export function sampleEntitlements(planKey: "free" | "pro" | "ultra"): Entitleme
       description: "Everything in Pro, and a team with roles, premium engines, Live Translate and AI notes.",
       features: PAID_KEYS, limits: { monthly_minutes: 3000, devices: 5, storage_bytes: 107374182400, retention_days: 365, seats: 10, max_file_minutes: 480, uploads_per_day: 500 } },
   ];
-  const has = (lowest: string | null) => !lowest || planKey === "ultra" || (planKey === "pro" && lowest === "pro");
+  const has = (lowest: string | null) => !lowest || planKey === "business" || (planKey === "pro" && lowest === "pro");
   const plan = planKey === "free" ? { key: "free", name: "Free", badge: "FREE", color: "#64748b" } : planKey === "pro" ? { key: "pro", name: "Pro", badge: "PRO", color: "#7c3aed" } : top;
   return {
     plan: { ...plan, expires_at: planKey === "free" ? null : "2026-12-09T10:00:00Z", trial_minutes_left: planKey === "free" ? 0 : null },
     features: Object.fromEntries(FEATURE_REGISTRY.map(([key, name, description, lowest]) => [key, {
-      enabled: has(lowest), name, description, cost: lowest ? "paid" : "free", lowest_plan: lowest === "business" ? "ultra" : lowest,
+      enabled: has(lowest), name, description, cost: lowest ? "paid" : "free", lowest_plan: lowest,
     }])),
     // All eight limits, as the server sends them (DK9); the minutes say when they reset.
     limits: planKey === "free"
@@ -474,7 +474,7 @@ export function sampleEntitlements(planKey: "free" | "pro" | "ultra"): Entitleme
           storage_bytes: { limit: planKey === "pro" ? 21474836480 : 107374182400, used: 1503238554 }, retention_days: { limit: 365, used: null },
           seats: { limit: planKey === "pro" ? 1 : 10, used: planKey === "pro" ? 1 : 2 }, max_file_minutes: { limit: planKey === "pro" ? 240 : 480, used: null },
           uploads_per_day: { limit: planKey === "pro" ? 200 : 500, used: 4 }, ai_usd_month: { limit: 5, used: 1.2 } },
-    engines: planKey === "free" ? ["own_groq", "on_device"] : ["own_groq", "on_device", "assemblyai", "groq", "soniox", "azure_mai", ...(planKey === "ultra" ? ["elevenlabs", "gemini"] : [])],
+    engines: planKey === "free" ? ["own_groq", "on_device"] : ["own_groq", "on_device", "assemblyai", "groq", "soniox", "azure_mai", ...(planKey === "business" ? ["elevenlabs", "gemini"] : [])],
     transcription_key: { provider: "groq", set: false, last4: null },
     upgrade_request: null,
     plans,

@@ -83,9 +83,9 @@ it('gives each person the name the flag says, and the website the new one only o
 it('has both names of every string it picks between in Urdu, each in its own name', function () {
     $ur = json_decode((string) file_get_contents(lang_path('ur.json')), true);
     $strings = caNamedStrings();
-    // The console's pages, the meters, the website and the pricing rows at least.
+    // The console's pages, the meters (Plan & billing › This month), the website and the pricing rows at least.
     expect(count($strings))->toBeGreaterThanOrEqual(30)
-        ->and($strings)->toHaveKeys(['Call Assistant | Live Assist', 'Call Assistant | Interview coach', 'Call Assistant: :left of :limit minutes left | Live Assist: :left of :limit minutes left']);
+        ->and($strings)->toHaveKeys(['Call Assistant | Live Assist', 'Call Assistant | Interview coach', 'Call Assistant in calls, :value | Live Assist in calls, :value']);
 
     $missing = [];
     foreach ($strings as [$new, $old]) {

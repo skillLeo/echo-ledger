@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,6 +19,7 @@ import com.echoledger.mobile.core.Density
 import com.echoledger.mobile.core.GroupBy
 import com.echoledger.mobile.core.LibrarySort
 import com.echoledger.mobile.core.LibraryViewChoice
+import com.echoledger.mobile.ui.design.ModalBottomSheet
 
 /**
  * The Library's View sheet (since v1.6, Phase 1C D4): Group by, Sort by and Density, each one tap, remembered for this
