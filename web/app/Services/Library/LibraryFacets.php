@@ -158,7 +158,7 @@ final class LibraryFacets
      */
     public function facets(int $workspaceId, int $userId, array $filters, ?string $query = null, ?string $zone = null, ?string $place = null, ?array $sources = null): array
     {
-        $zone ??= $this->settings->displayTimezone();
+        $zone ??= $this->settings->consoleTimezone();
         $query = self::cleanQuery($query);
         $place = self::place($place);
         $version = $this->version($workspaceId, $userId);
@@ -216,7 +216,7 @@ final class LibraryFacets
         if ($filters === [] && $query === null && $place === 'all' && $sources === null) {
             return null;
         }
-        $zone ??= $this->settings->displayTimezone();
+        $zone ??= $this->settings->consoleTimezone();
         $rows = $this->searched($workspaceId, $userId, $query, $this->version($workspaceId, $userId));
         $ranges = self::ranges($filters, $zone);
         $now = Carbon::now()->getTimestamp();

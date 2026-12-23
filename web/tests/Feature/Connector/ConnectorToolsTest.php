@@ -230,7 +230,7 @@ describe('get_recording', function () {
             ->toContain('App: WhatsApp')
             ->toContain('View: Original')
             ->toContain("[0:05] Me: Let me share my screen\n[Screen 1 at 0:30]\n[1:00] Omar: Please send the pelican invoice\n[Screen 2 at 14:32 — The client's invoice page with the Pay button]\n[15:00] Me: Click here to pay")
-            ->toContain('each picture link works for 30 minutes')
+            ->toContain('each picture link works for 10 minutes')
             ->toContain("Text: Invoice #2041\nTotal walrus 85,000")
             ->toContain('/screen-media/'.$world['first']->id.'/image?')
             ->toContain('/screen-media/'.$world['second']->id.'/image?');
@@ -245,7 +245,7 @@ describe('get_recording', function () {
         expect($text)->toContain('Please send the pelican invoice')->not->toContain('[Screen')->not->toContain('screen-media')->not->toContain('walrus');
     });
 
-    it('gives links that work without a token for 30 minutes, then stop', function () {
+    it('gives links that work without a token for 10 minutes, then stop', function () {
         $world = connectorWorld();
         $token = connectorConnect($this, $world['person'])['access'];
         $text = connectorTool($this, $token, 'get_recording', ['id' => $world['call']->id])['text'];
@@ -255,7 +255,7 @@ describe('get_recording', function () {
 
         $this->flushHeaders()->get($link[0])->assertOk()->assertHeader('Content-Type', 'image/png');
 
-        $this->travel(29)->minutes();
+        $this->travel(9)->minutes();
         $this->get($link[0])->assertOk();
         $this->travel(2)->minutes();
         $this->get($link[0])->assertForbidden();

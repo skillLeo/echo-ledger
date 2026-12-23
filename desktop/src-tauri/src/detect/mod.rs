@@ -368,13 +368,18 @@ fn hide_target(app: &AppHandle, target: Option<&AskTarget>) {
     }
 }
 
-/// The name the system gives a tree's app: its bundle's display name on a Mac, its file's description on Windows.
+/// The name the system gives a tree's app: its bundle's display name on a Mac, its file's description on Windows. A Mac
+/// process with no bundle id goes by its program (the app it runs inside, else its file's name: BA-09), never as "a
+/// protected process".
 fn system_name(t: &TreeAudio) -> Option<String> {
     if names::known_app(&t.name).is_some() {
         return None; // named already, nothing to ask the system
     }
     #[cfg(target_os = "macos")]
     {
+        if t.name == PROTECTED {
+            return crate::audio::platform::macos::process_path(t.root_pid).and_then(|path| names::program_name(&path));
+        }
         crate::audio::platform::macos::app_display_name(&t.name)
     }
     #[cfg(windows)]
@@ -613,7 +618,12 @@ fn tick(app: &AppHandle, settings: &crate::settings::Settings, now_ms: u64, tree
         *missed = keep_not_recorded(&users, std::mem::take(&mut *missed), chrono::Utc::now());
     }
     *lock(&detect.users) = users;
-    *lock(&detect.meeting) = meeting_tree(trees, rules, recorded.filter(|_| recording));
+    let meeting = meeting_tree(trees, rules, recorded.filter(|_| recording));
+    // Windows 10 records their voice from one device, the call app's (audio::sound_route): while auto mode records a call,
+    // the app it records, until the recording stops (also once that app has let the microphone go).
+    let follows = crate::audio::sound_route::call_app_root(recording, recorded.map(|(pid, _)| pid), meeting.as_ref().map(|m| m.root_pid));
+    crate::audio::sound_route::set_call_app(follows);
+    *lock(&detect.meeting) = meeting;
 
     // Caller names (since v1.2): who the recorded call is with, from its app's window titles.
     if recording
@@ -1128,6 +1138,22 @@ mod tests {
         assert_eq!(identities_shown(&leaky), ["com.google.Chrome"]);
         let exe = crate::commands::AskPayload { app: Some("chrome.exe".into()), ..payload(&browser("x", &[], &[]), None, true) };
         assert_eq!(identities_shown(&exe), ["chrome.exe"]);
+    }
+
+    #[test]
+    fn a_program_with_no_bundle_id_is_named_in_both_looks_and_keeps_no_rule() {
+        // BA-09: a Mac command-line tool holding the microphone; the system's name for it is its program's.
+        for v2 in [false, true] {
+            let p = payload(&browser(PROTECTED, &[], &[]), Some("callsim"), v2);
+            assert_eq!((p.app.as_deref(), p.can_rule), (Some("callsim"), false), "v2 {v2}");
+            assert_eq!(identities_shown(&p), Vec::<String>::new());
+            // Nothing could be read: no name, and the page says "An app".
+            assert_eq!(payload(&browser(PROTECTED, &[], &[]), None, v2).app, None);
+        }
+        let code = include_str!("mod.rs");
+        let system = &code[code.find("fn system_name(t: &TreeAudio)").unwrap()..];
+        let system = &system[..system.find("\n}\n").unwrap()];
+        assert!(system.contains("if t.name == PROTECTED {\n            return crate::audio::platform::macos::process_path(t.root_pid).and_then(|path| names::program_name(&path));"));
     }
 
     #[test]

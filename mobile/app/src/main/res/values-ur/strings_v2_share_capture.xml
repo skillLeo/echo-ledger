@@ -26,7 +26,7 @@
     <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
     <string name="share_now_on">کالز کے دوران نجی اب آن ہے: کالز میں ریکارڈنگ پِل، کیپشنز اور کال اسسٹنٹ کارڈ اسکرین شیئرز سے باہر رہتے ہیں۔ آپ اسے یہاں بند کر سکتے ہیں۔</string>
     <!-- Android 14 and older, where nothing reports a screen share. -->
-    <string name="share_switch_decides">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے سوئچ فیصلہ کرتے ہیں: جن کا سوئچ آن ہو وہ ریکارڈنگ پِل، کیپشنز اور کال اسسٹنٹ کارڈ اسکرین شیئرز اور ریکارڈنگز سے باہر رہتے ہیں، اور جب تک ان میں سے کوئی کھلا ہو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
+    <string name="share_switch_decides">یہ فون نہیں بتا سکتا کہ آپ اسکرین کب شیئر کرتے ہیں، اس لیے سوئچ فیصلہ کرتے ہیں: جن کا سوئچ آن ہو وہ ریکارڈنگ پِل، کیپشنز، کال اسسٹنٹ کارڈ اور لائیو ترجمہ اسکرین شیئرز اور ریکارڈنگز سے باہر رہتے ہیں، اور جب تک ان میں سے کوئی کھلا ہو اسکرین شاٹس نہیں لیے جا سکتے۔</string>
     <string name="share_set_for_account">آپ کے اکاؤنٹ کے لیے طے ہے</string>
     <!-- A window's line while the account's switch made it Private (lower case after the dot). -->
     <string name="share_private_for_account">نجی · آپ کے اکاؤنٹ کے لیے طے ہے</string>

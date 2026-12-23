@@ -9,6 +9,7 @@ use App\Mail\VerifyEmailMail;
 use App\Services\Accounts\EmailChange;
 use App\Services\ActivityFeed;
 use App\Services\Staff\StaffAccess;
+use App\Support\EmailAddress;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthentication;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthenticationRecovery;
@@ -20,6 +21,7 @@ use Filament\Panel;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -42,6 +44,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string $name
  * @property string $email
  * @property Carbon|null $email_verified_at
+ * @property string|null $timezone the IANA zone the person reads times in (their browser's, or chosen in Profile); null: the site's
  * @property Carbon|null $retry_requested_at the person's latest Retry all (since 2.0.0-r, BE-03)
  * @property bool $is_super_admin
  * @property int $views_version moves with every change of the person's saved Library views (contract 2.0.0-p)
@@ -162,32 +165,48 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         Mail::to($this->email)->queue(new VerifyEmailMail(Filament::getPanel('app')->getVerifyEmailUrl($this)));
     }
 
-    /** @param  string  $token */
     /**
      * The account whose stored address is exactly [$email] (letters A to Z in either case count as the same; nothing else
      * does), or null. The database's own comparison may take other spellings for an address, so it never decides alone.
+     * Every spelling an address may have been saved under is looked up (EmailAddress::spellings()).
      */
     public static function byEmail(string $email): ?self
     {
-        $user = self::query()->where('email', strtolower(trim($email)))->first();
-
-        return $user instanceof self && self::sameAddress($user->email, $email) ? $user : null;
+        return self::query()->whereIn('email', EmailAddress::spellings($email))->get()
+            ->first(fn (self $user): bool => self::sameAddress($user->email, $email));
     }
 
-    /** Whether the database matches [$email] to an account whose stored address is spelled otherwise. */
+    /**
+     * Whether the database matches [$email], in the ASCII spelling an account would be saved under, only to accounts
+     * whose stored address is spelled otherwise.
+     */
     public static function lookAlikeTaken(string $email): bool
     {
-        $user = self::query()->where('email', strtolower(trim($email)))->first();
+        $found = self::query()->where('email', EmailAddress::normalize($email))->get();
 
-        return $user instanceof self && ! self::sameAddress($user->email, $email);
+        return $found->isNotEmpty() && ! $found->contains(fn (self $user): bool => self::sameAddress($user->email, $email));
     }
 
-    /** The same address: equal once spaces around them go and A to Z are lower case (strtolower folds ASCII only). */
+    /**
+     * The same address: equal once spaces around them go, the domain is in ASCII and A to Z are lower case (strtolower
+     * folds ASCII only).
+     */
     public static function sameAddress(string $stored, string $typed): bool
     {
-        return strtolower(trim($stored)) === strtolower(trim($typed));
+        return strtolower(EmailAddress::asciiDomain(trim($stored))) === strtolower(EmailAddress::asciiDomain(trim($typed)));
     }
 
+    /**
+     * Saved with its domain in ASCII (EmailAddress), whoever saves it.
+     *
+     * @return Attribute<?string, ?string>
+     */
+    protected function email(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value): ?string => $value === null ? null : EmailAddress::asciiDomain($value));
+    }
+
+    /** @param  string  $token */
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
         Mail::to($this->email)->queue(new ResetPasswordMail(Filament::getPanel('app')->getResetPasswordUrl($token, $this)));

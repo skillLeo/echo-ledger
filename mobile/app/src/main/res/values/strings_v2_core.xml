@@ -155,7 +155,6 @@
     <string name="v2_vm_ws_the_brief_could_not_be_made_again">The brief could not be made again.</string>
     <string name="v2_vm_ws_the_brief_could_not_be_saved">The brief could not be saved.</string>
     <string name="v2_vm_ws_the_export_could_not_be_checked">The export could not be checked.</string>
-    <string name="v2_vm_ws_the_export_could_not_be_started">The export could not be started.</string>
     <string name="v2_vm_ws_the_file_could_not_be_removed">The file could not be removed.</string>
     <string name="v2_vm_ws_the_files_could_not_be_added">The files could not be added.</string>
     <string name="v2_vm_ws_the_filing_rules_could_not_be_loaded">The filing rules could not be loaded.</string>

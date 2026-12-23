@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\User;
 use App\Models\Workspace;
@@ -117,7 +118,8 @@ class InterfaceFlagsPage extends Page
             ]);
         }
 
-        return $schema->statePath('data')->components($sections);
+        // "Confirm it's you" before the save (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
+        return $schema->statePath('data')->components([...$sections, ConfirmItsYou::field()]);
     }
 
     public function content(Schema $schema): Schema
@@ -132,6 +134,8 @@ class InterfaceFlagsPage extends Page
     {
         abort_unless(self::canAccess(), 403);
         $data = $this->form->getState();
+        ConfirmItsYou::confirm($data, $this->form);
+        unset($data['proof']);
         foreach (InterfaceFlags::names() as $name) {
             $row = (array) ($data[self::key($name)] ?? []);
             $availability = (string) ($row['availability'] ?? InterfaceFlags::defaultAvailability($name));

@@ -73,6 +73,11 @@ class EntitlementsTest {
         assertEquals("Business", PlanState.planName("business"))
         assertEquals("Business", PlanState.planName("BUSINESS"))
         assertEquals("Business", PlanState.badgeText("Business"))
+        // A name as the server wrote it, as the desktop and the web show it; only a key or a badge's capitals change.
+        assertEquals("Pro Plus", PlanState.badgeText("Pro Plus"))
+        assertEquals("Business AI", PlanState.badgeText(" Business AI "))
+        assertEquals("Business", PlanState.badgeText("BUSINESS"))
+        assertEquals("Business", PlanState.badgeText("business"))
         assertEquals("Pro", PlanState.planName("PRO"))
         assertNull(PlanState(name = "Free", monthlyMinutes = 0, usedMinutes = 0).summary())
         assertEquals("120 of 300 min this month", PlanState(name = "Pro", monthlyMinutes = 300, usedMinutes = 120).summary())

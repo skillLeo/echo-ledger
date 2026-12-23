@@ -44,7 +44,8 @@ final class Passkeys
 
     private const REGISTER_KEY = 'passkeys.register';
 
-    private const LOGIN_KEY = 'passkeys.login';
+    /** Each sign-in challenge is kept under its own key with the browser session it was made for, until answered. */
+    private const LOGIN_KEY = 'passkeys.login:';
 
     private const TIMEOUT_MS = 120_000;
 
@@ -188,14 +189,17 @@ final class Passkeys
     /** JSON options for `navigator.credentials.get()`: any passkey of this site may answer. */
     public function loginOptions(): string
     {
+        $challenge = random_bytes(32);
         $options = PublicKeyCredentialRequestOptions::create(
-            challenge: random_bytes(32),
+            challenge: $challenge,
             rpId: self::rpId(),
             userVerification: PublicKeyCredentialRequestOptions::USER_VERIFICATION_REQUIREMENT_REQUIRED,
             timeout: self::TIMEOUT_MS,
         );
         $json = $this->toJson($options);
-        session()->put(self::LOGIN_KEY, $json);
+        // Not in the session: the sign-in page asks quietly on load and again for its button, and the two requests may
+        // save the session in either order, leaving the answer's challenge out. Each stays its own until its time is over.
+        Cache::put(self::loginKey($challenge), ['session' => self::browser(), 'options' => $json], now()->addMilliseconds(self::TIMEOUT_MS));
 
         return $json;
     }
@@ -203,16 +207,17 @@ final class Passkeys
     /** The user a verified passkey answer belongs to; null for anything that does not verify. */
     public function verifyLogin(string $responseJson): ?User
     {
-        $optionsJson = session()->pull(self::LOGIN_KEY);
-        if (! is_string($optionsJson)) {
-            return null;
-        }
         try {
             $credential = $this->serializer()->deserialize($responseJson, PublicKeyCredential::class, 'json');
-            $options = $this->serializer()->deserialize($optionsJson, PublicKeyCredentialRequestOptions::class, 'json');
             if (! $credential->response instanceof AuthenticatorAssertionResponse) {
                 return null;
             }
+            // The challenge the answer signed, asked by this browser session, once.
+            $kept = Cache::pull(self::loginKey($credential->response->clientDataJSON->challenge));
+            if (! is_array($kept) || ! hash_equals(self::browser(), (string) ($kept['session'] ?? '')) || ! is_string($kept['options'] ?? null)) {
+                return null;
+            }
+            $options = $this->serializer()->deserialize($kept['options'], PublicKeyCredentialRequestOptions::class, 'json');
             $passkey = Passkey::query()->where('credential_id', self::encode($credential->rawId))->first();
             if (! $passkey instanceof Passkey || ! $passkey->user instanceof User) {
                 return null;
@@ -228,6 +233,17 @@ final class Passkeys
         $passkey->update(['credential' => $this->toJson($updated), 'last_used_at' => now()]);
 
         return $passkey->user;
+    }
+
+    private static function loginKey(string $challenge): string
+    {
+        return self::LOGIN_KEY.hash('sha256', $challenge);
+    }
+
+    /** The browser session a challenge is for, by its form token: made with the page, the same for both requests. */
+    private static function browser(): string
+    {
+        return hash('sha256', (string) session()->token());
     }
 
     /** Renames one of the person's passkeys (since 2.0.0-l); null when it is not theirs. */

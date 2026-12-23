@@ -9,6 +9,7 @@ use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\Security;
 use App\Filament\Pages\WorkspaceSettings;
+use App\Models\CallRule;
 use App\Models\Plan;
 use App\Models\UpgradeRequest;
 use App\Models\User;
@@ -18,6 +19,7 @@ use App\Services\Accounts\EmailPreferences;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\Accounts\SettingsIndex;
 use App\Services\Accounts\SettingsRegistry;
+use App\Services\CallRules;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\StudentOffer;
@@ -98,6 +100,10 @@ final class SettingsContext
             'ca_screen_help' => $workspace > 0 && app(InterfaceFlags::class)->active(InterfaceFlags::CA_SCREEN_HELP, $user, $workspace),
             'v2' => ConsoleV2::any(),
             'v2_shell' => ConsoleV2::shell(),
+            // The rail, its panels and the page's tabs (the new frame and the new Library together).
+            'v2_frame' => ConsoleV2::frame(),
+            // The account's call rules (Settings › Calls & meetings), as the apps have them.
+            'call_rules' => app(InterfaceFlags::class)->active(InterfaceFlags::CALL_RULES, $user, $workspace > 0 ? $workspace : null),
             // Since V23-15: Settings › Plan › View as, the super admin's way to try Call Assistant as a plan.
             'super_admin' => (bool) $user->is_super_admin,
         ];
@@ -318,6 +324,11 @@ final class SettingsContext
             'transcription.language' => __($this->languageName(Shell::preferences($this->user)['language'])),
             'key' => $this->flag('key') ? __('Added') : __('Not added'),
             'notifications' => __(':on of :total emails on', ['on' => $this->emailsOn(), 'total' => count(EmailPreferences::CATEGORIES)]),
+            // Calls & meetings: After each call's choice, as the apps' row says it; the rules counted.
+            'calls', 'calls.after' => $this->callChoiceWords(),
+            'calls.ask_when' => __(app(CallRules::class)->settings($this->user)['ask_when'] === 'at_start' ? 'At the start of the call' : 'After the call (recommended)'),
+            'calls.short_calls' => app(CallRules::class)->settings($this->user)['short_calls'] === 'keep' ? __('Off') : __('On'),
+            'calls.rules' => (string) CallRule::query()->where('user_id', $this->user->id)->count(),
             // The person's storage, as Settings › Storage says it (StorageAccount).
             'storage' => $this->storageValue(),
             'plan', 'plan.current' => $this->plan()->name,
@@ -328,9 +339,18 @@ final class SettingsContext
             'appearance.sidebar' => ConsoleV2::shell() ? __(Shell::STYLES[ConsoleV2Nav::style($this->user)]) : Shell::STYLES[Shell::preferences($this->user)['style']],
             'appearance.density' => __(Shell::DENSITIES[Shell::preferences($this->user)['density']]),
             'appearance.clock' => Shell::preferences($this->user)['clock'] === '24h' ? __('24-hour') : __('12-hour'),
+            'appearance.compact_rail' => Shell::preferences($this->user)['compact_rail'] ? __('On') : __('Off'),
             'appearance.library_view' => __(Shell::LAYOUTS[Shell::preferences($this->user)['layout']]),
             default => null,
         };
+    }
+
+    /** After each call's choice in the apps' words (Ask me while none was chosen). */
+    private function callChoiceWords(): string
+    {
+        $after = app(CallRules::class)->settings($this->user)['after_call'];
+
+        return __(EditProfile::CALL_CHOICES[$after === 'dont_record' ? 'off' : ($after ?? 'ask')][0] ?? 'Ask me');
     }
 
     /**

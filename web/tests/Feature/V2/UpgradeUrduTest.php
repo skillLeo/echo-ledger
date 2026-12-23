@@ -19,6 +19,7 @@ use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\Help\SupportMessages;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
@@ -125,6 +126,8 @@ function upgradeUrduAs(object $test, string $language): void
 it('renders the English Upgrade page byte for byte as before', function () {
     expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
     upgradeUrduBankDetails(); // the line under Request Pro promises them only when some are saved
+    // The saved page has no Call Assistant rows, also in the flags-on run (ChangePlanAssistantRowsTest draws them).
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_TIERS, false, 0, [], [], 'off');
     upgradeUrduAs($this, 'en');
     upgradeUrduGolden('upgrade-choose-en', upgradeUrduMain($this, '/app/settings/plan/upgrade'));
 });

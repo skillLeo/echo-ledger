@@ -1,7 +1,8 @@
 {{--
     Ask (v2.0): the apps' Ask, one project at a time. The question, the language of the answer, then the answer with
     where it comes from (a recording at its moment, a file at its page). Designed empty, loading and error states.
-    Since PR-H08 each answer ends with a thumbs up and down and "Report this answer".
+    Under each answer Copy answer and Clear the answer, as the apps' Ask; it ends with a thumbs up and down and "Report
+    this answer" (PR-H08). A project's Ask tab has the same (filament.v2.answer-tools, answer-feedback).
 --}}
 <x-filament-panels::page>
     <div class="v2-page v2-stack v2-narrow">
@@ -62,6 +63,7 @@
                     <section class="v2-card v2-stack-s" aria-labelledby="ask-answer">
                         <h2 id="ask-answer" class="v2-sr">{{ __('Answer') }}</h2>
                         <p class="v2-answer" dir="auto">{{ $answer['answer'] }}</p>
+                        @include('filament.v2.answer-tools', ['text' => $answer['answer']])
                         @if ($answer['citations'] !== [])
                             <h3 class="v2-group-title">{{ __('From') }}</h3>
                             <ul class="v2-list">
@@ -88,25 +90,7 @@
                                 @endforeach
                             </ul>
                         @endif
-                        <div class="v2-answer-foot">
-                            <div class="v2-answer-rate" role="group" aria-label="{{ __('Rate this answer') }}">
-                                <button type="button" class="v2-icon-btn v2-rate-btn" wire:click="rate('up')" wire:loading.attr="disabled" wire:target="rate"
-                                    aria-pressed="{{ $rating === 'up' ? 'true' : 'false' }}" aria-label="{{ __('Good answer') }}" title="{{ __('Good answer') }}">
-                                    <x-el.v2.icon name="thumb-up" :filled="$rating === 'up'" />
-                                </button>
-                                <button type="button" class="v2-icon-btn v2-rate-btn" wire:click="rate('down')" wire:loading.attr="disabled" wire:target="rate"
-                                    aria-pressed="{{ $rating === 'down' ? 'true' : 'false' }}" aria-label="{{ __('Bad answer') }}" title="{{ __('Bad answer') }}">
-                                    <x-el.v2.icon name="thumb-down" :filled="$rating === 'down'" />
-                                </button>
-                            </div>
-                            @if ($reported)
-                                <p class="v2-answer-reported" role="status"><x-el.v2.icon name="check" /> {{ __('Reported. Thanks for telling us.') }}</p>
-                            @else
-                                <button type="button" class="v2-answer-report" wire:click="mountAction('reportAnswer')">
-                                    <x-el.v2.icon name="flag" /> {{ __('Report this answer') }}
-                                </button>
-                            @endif
-                        </div>
+                        @include('filament.v2.answer-feedback')
                     </section>
                 @else
                     <div class="v2-empty">

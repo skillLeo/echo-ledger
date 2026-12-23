@@ -46,7 +46,8 @@ data class ServerConfig(
     val upload: UploadConfig,
     val providers: Map<String, ProviderConfig> = emptyMap(),
     val captions: CaptionsConfig = CaptionsConfig(),
-    val pins: List<String> = emptyList(),
+    /** The server's pins; absent or null says nothing about them, and the stored pins stay (`Pins.fromServer`). */
+    val pins: List<String>? = null,
     /** "1.1" on a v1.1 server; absent on a v1 server (the app then uses the v1 flows). */
     @SerialName("api_version") val apiVersion: String? = null,
     val usage: UsageDto? = null,
@@ -1065,8 +1066,31 @@ data class ShareLinkDto(
     /** Null unless the link is for chosen people. */
     val people: List<String>? = null,
     @SerialName("allow_download") val allowDownload: Boolean? = null,
-    @SerialName("last_viewed_at") val lastViewedAt: String? = null
+    @SerialName("last_viewed_at") val lastViewedAt: String? = null,
+    /** Only in a project's Members (since 2.0.0-bp): the project it sits in whose link this is; null for its own. */
+    val project: MemberProjectDto? = null
 )
+
+/** A project a project sits in, as Members names it (since 2.0.0-bp). */
+@Serializable
+data class MemberProjectDto(val id: String, val name: String)
+
+/** Why a person can open a project: `sent` or `link`, of it ([project] null) or of a project it sits in. */
+@Serializable
+data class MemberWayDto(val via: String, val project: MemberProjectDto? = null)
+
+/** A person who can open a project (since 2.0.0-bp); a link's people have only [email]. */
+@Serializable
+data class ProjectMemberDto(
+    val name: String? = null,
+    val email: String? = null,
+    @SerialName("avatar_color") val avatarColor: Int? = null,
+    val ways: List<MemberWayDto> = emptyList()
+)
+
+/** `GET /api/clients/{id}/members` (since 2.0.0-bp): everyone besides you, and the open links that open it. */
+@Serializable
+data class ProjectMembersResponse(val people: List<ProjectMemberDto> = emptyList(), val links: List<ShareLinkDto> = emptyList())
 
 @Serializable
 data class ShareResponse(val data: ShareLinkDto)

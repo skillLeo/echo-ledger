@@ -124,6 +124,15 @@ class LiveAssistUiTest {
         }
     }
 
+    /** One condition for "Get help on this call", the start screen's: a call recorded and no assistant on it yet. */
+    @Test
+    fun getHelpOnThisCallIsOfferedOnlyWhereTheStartScreenStartsOnTheCall() {
+        assertEquals(false, com.echoledger.mobile.ui.v2.assistant.helpsOnCall(null, null))
+        assertEquals(true, com.echoledger.mobile.ui.v2.assistant.helpsOnCall("rec-1", null))
+        // An assistant on the call already: the start screen shows it, so the button is not "Get help on this call".
+        assertEquals(false, com.echoledger.mobile.ui.v2.assistant.helpsOnCall("rec-1", Any()))
+    }
+
     @Test
     fun theFixtureStreamFillsTheCardAndTheButtonsAsk() {
         val adapter = FixtureAssistAdapter(meetingType = MeetingType.ExistingClient, stepMs = 10)

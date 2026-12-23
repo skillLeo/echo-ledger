@@ -86,9 +86,13 @@ final class Fixtures
      */
     public static function audio(int $length, string $marker = 'PLAINTEXT-MARKER-0042'): string
     {
-        $head = 'OggS'.$marker;
+        // A real first Ogg page with an Opus header, as the apps' recordings start: the server looks at chunk 0's
+        // first bytes and takes only a sound or video file. Always exactly $length bytes.
+        $opusHead = 'OpusHead'."\x01\x01".pack('v', 312).pack('V', 48000).pack('v', 0)."\x00";
+        $head = 'OggS'."\x00\x02".str_repeat("\x00", 8).pack('V', 1).pack('V', 0).pack('V', 0)."\x01".chr(strlen($opusHead)).$opusHead.$marker;
+        $rest = $length - strlen($head);
 
-        return $head.random_bytes(max(0, $length - strlen($head)));
+        return $rest > 0 ? $head.random_bytes($rest) : substr($head, 0, max(0, $length));
     }
 
     /** @return list<string> */

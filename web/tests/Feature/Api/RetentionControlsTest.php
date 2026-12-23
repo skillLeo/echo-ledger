@@ -137,6 +137,7 @@ describe('storage', function () {
 });
 
 describe('the console', function () {
+    beforeEach(fn () => $this->provesOnSignIn = true); // erasing and handing over ask Confirm it's you (Accounts/ConsoleFreshProofTest)
     it('restores and erases from Recently deleted', function () {
         $admin = $this->signInAsAdmin();
         $restore = CaptureSession::factory()->create(['user_id' => $admin->id, 'title' => 'Bring me back']);

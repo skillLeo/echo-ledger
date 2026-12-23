@@ -318,7 +318,10 @@ The console in the browser has the computer app's frame.
 - **The top bar:** your workspace and your role there (the other workspaces you belong to are one click away); the
   search box, "Search recordings, transcripts, pages… or type a command" (**Ctrl+K**, **⌘K** on a Mac): type a word to
   find it in your transcripts, a page's name, or a command: **Record now** (the console does not record calls: it
-  opens the apps' page, or on a phone a voice note), **Upload**, **New project**, **Invite**, **New request link**; **+**
+  opens the apps' page, or on a phone a voice note), **Upload**, **New project**, **Invite**, **New request link**; with
+  the new design also **System**, **Light** or **Dark**, **Hide or show the sidebar**, **Keyboard shortcuts**, **Sign
+  out**, and **Ask about "…"**, which opens Ask with what you typed as the question (it is asked when you press
+  **Ask**); **+**
   for **Upload files**, **New project** and **Request link**; the bell; help; and the menu under your initials:
   **Account**, **Plan & usage**, **Workspace** (owners and admins), the **Admin panel** (staff only), the theme and
   **Sign out**.
@@ -338,6 +341,11 @@ The console in the browser has the computer app's frame.
   (sidebar style, density, 12- or 24-hour times, List or Table, the language your uploads start in, the keys; each
   choice says **Saved · just now**), **Plan & usage**, **Transcription key** (Free plan) and **Privacy & data**
   (export your data, delete your account, Support access).
+- **Settings → Calls & meetings** holds your account's call choices, the same on every device: **After each call**
+  (**Ask me**, **Transcribe every call**, **Save audio only** or **Don't record**), **When to ask**, **Don't keep short
+  calls**, and **Call rules** for an app or a contact. A contact's **Don't record** asks first: from then on the
+  recording stops and is deleted as soon as that person is known. **Show these offers again** brings back every
+  "Always …?" you turned down. Auto-record and each computer's own apps stay in the apps.
 - **Signing in (since v1.6.2):** type your email and press **Continue**, or use **Continue with Google** or
   **Passkey** under "or". A passkey saved in your browser is offered in the email box itself (Safari, Chrome, Edge),
   with no button to press. Creating an account may show Cloudflare's quick check under the
@@ -348,6 +356,13 @@ The console in the browser has the computer app's frame.
   while the pointer or a finger is on it. **Esc** closes the newest. A line about something still true (failed
   uploads, calls waiting, a used-up plan) has no timer and stays closed until it changes or your next visit. In the
   bell, a click opens a notification and marks it read; **×** or a swipe removes it.
+- **Get started** shows above the Library on your first day, as it does in the apps (only for someone with no
+  recording and no signed-in device yet). It asks once **What will you use EchoLedger for?**: **Calls**, **Meetings**
+  or **Interviews** (or **Not now**). Then it lists the steps: **Practice an interview** (if you chose Interviews; it
+  opens **Get the apps**, as practice runs in the computer and phone apps), **Sign in your first device**, **Make a
+  test recording** (**Upload** a file) and **Explore a sample recording**, a short made-up call that shows the summary,
+  action items and transcript you get after each call (it isn't in your library). Each step ticks itself when it is
+  done, and the card goes once every step is. **×** hides it for good.
 - **On a phone** the console has five tabs at the bottom: **Home**, **Library**, **Record**, **Activity** and **More**
   (the whole sidebar). **Record → Record a voice note** opens the phone's own recorder; the note is uploaded when you
   stop.
@@ -576,17 +591,22 @@ account). It is the same prep the computer and phone apps use.
 
   Type or paste into a box and press **Add**, or press **Attach** (or drop a file on the box): PDF, Word, text, Markdown
   or a photo. Any language is fine. Each item shows as a message; the pencil edits a typed one, the bin deletes it.
-  A saved CV shows as **Use my saved CV** under About you. Voice notes are added from the apps.
+  A saved CV shows as **Use my saved CV** under About you. With no CV saved yet, the first CV you attach there asks
+  **Save this CV for next time?**: **Save** keeps it for your next preps (it is not read again), **Not now** leaves it
+  in this prep only. The microphone adds a voice note, in any language: your browser asks once to let the page use
+  it, **Stop** sends the note (it stops by itself at the plan's longest) and **Cancel** drops it. The server turns it
+  into words; the audio isn't kept. Each prep and each month take a number of voice notes (the page says how many).
 - Your plan sets how many files a prep takes; the page shows **2 of 10 files**, and says so when the limit is reached.
 - Check **Your name** (how you introduce yourself) and, on a plan with a choice, pick the **Quality**: **Light**
   (fastest, good for most calls), **Standard** (smarter on "why" and "how" questions) or **Best** (strongest for hard
   technical rounds). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
-- **Here's what I understood** shows the summary, up to three quick questions (answer them, then press **Get ready
-  again**), and for an interview your 60-second intro, the likely questions with what you can say, what the job asks
-  that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Start with this**
-  (the opening), what is done and not done, the likely questions and what to ask. **Edit** puts an answer in your own
-  words (marked **Your words**, kept when you get ready again). **Something wrong? Tell me** fixes the preparation, five
-  times per Get ready.
+- **Here's what I understood** shows the summary, up to three quick questions (type or speak an answer, read it, then
+  press **Get ready again**), and for an interview your 60-second intro, the likely questions with what you can say,
+  what the job asks that you haven't shown yet, your stories and questions to ask them. A client or boss call gets
+  **Your opening** (shown on the card when the call starts), what is done and not done, the likely questions and what
+  to ask. **Edit** puts an answer in your own words (marked **Your words**, kept when you get ready again).
+  **Something wrong? Tell me** fixes the preparation, five times per Get ready; the opening's **Edit** and **Shorter**
+  each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:
@@ -1027,9 +1047,11 @@ everywhere:
 - **Free up space**, **Keep recordings for**, **What to delete** and **Trash** (below).
 
 When storage is nearly full, a banner says so on every screen, with **Free up space** and **Get more storage**
-(**Hide for a day** hides it). You also get a notification and an email. When it is full, the Storage page says what
-happens to new recordings on your plan, for example "When storage is full, new recordings stay on your phone or
-computer for up to 7 days and upload once there's space." Playing, reading, search and export keep working.
+(**Hide for a day** hides it; in the web console × hides it for a day, or only until your next visit once storage is
+95% used or full). You also get a notification and an email. While it is full, the apps and the web console also ask
+once a day in a **Storage full** window, and the Storage page says what happens to new recordings on your plan, for
+example "When storage is full, new recordings stay on your phone or computer for up to 7 days and upload once there's
+space." Playing, reading, search and export keep working.
 
 ### Free up space
 
@@ -1084,7 +1106,9 @@ this workspace's plan."
    billing** in the web console. It lists **Higher plans**, then **Lower plans**.
 2. Choose a plan. **What changes** shows what is different before anything is sent: **Starts**, **Storage**,
    **Transcription minutes**, **Devices**, **Team members**, **Keep recordings for**, and what the new plan does not
-   have.
+   have. Below the plans, **Call Assistant on your plan** shows how many **Get ready** and **Go deeper** you used this
+   month ("3 of 30 used"), with the chosen plan's number under each, and **Call Assistant on Pro** (the chosen plan)
+   says whether it includes **Screen help**, the **Best model** and the **Project folder**.
 3. If the new plan keeps recordings for fewer days, tick **I understand that older recordings will move to Trash.**
    The button stays off until you do.
 4. A higher plan: **Request Pro** (the plan's name), then pay as in section 15a. It starts once approved.

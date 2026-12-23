@@ -622,17 +622,21 @@
         };
 
         /**
-         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit'
-         * or 'text'), text (the announcement's).
+         * An inline banner about something still true. [options]: id, state (what it is about now), remember ('visit',
+         * 'text' or 'day'), text (the announcement's).
          */
         window.elBanner = (options) => {
+            const DAY_MS = 24 * 60 * 60 * 1000;
+            const day = options.remember === 'day';
             const store = () => {
                 try {
-                    return options.remember === 'text' ? window.localStorage : window.sessionStorage;
+                    return options.remember === 'text' || day ? window.localStorage : window.sessionStorage;
                 } catch (e) {
                     return null;
                 }
             };
+            // Closed for a day: kept as the time it was closed, open again once 24 hours have passed.
+            const closed = (value) => (day ? Number(value) > 0 && Date.now() - Number(value) >= 0 && Date.now() - Number(value) < DAY_MS : value === '1');
             const key = core.storageKey(options.id, options.remember === 'text' ? core.hash(options.text) : options.state);
             return {
                 open: true,
@@ -640,7 +644,7 @@
                 unhook: null,
                 init() {
                     try {
-                        this.open = store()?.getItem(key) !== '1';
+                        this.open = !closed(store()?.getItem(key) ?? null);
                     } catch (e) {
                         this.open = true;
                     }
@@ -661,7 +665,7 @@
                 dismiss() {
                     this.open = false;
                     try {
-                        store()?.setItem(key, '1');
+                        store()?.setItem(key, day ? String(Date.now()) : '1');
                     } catch (e) {
                         // Storage off: closed for this page only.
                     }
@@ -1468,7 +1472,7 @@
                 <div wire:snapshot="SNAPSHOT" wire:effects="{&quot;partials&quot;:[],&quot;scripts&quot;:{&quot;SCRIPT&quot;:&quot;            &lt;script&gt;\n                window.filamentErrorNotifications = JSON.parse(&#039;{\\u0022419\\u0022:{\\u0022title\\u0022:null,\\u0022body\\u0022:null,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:true},\\u0022\\u0022:{\\u0022title\\u0022:\\u0022Error while loading page\\u0022,\\u0022body\\u0022:\\u0022There was an error while attempting to load this page. Please try again later.\\u0022,\\u0022isHidden\\u0022:false,\\u0022isDisabled\\u0022:false}}&#039;)            &lt;\/script&gt;\n            &quot;},&quot;url&quot;:{&quot;defaultAction&quot;:{&quot;as&quot;:&quot;action&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionArguments&quot;:{&quot;as&quot;:&quot;actionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionContext&quot;:{&quot;as&quot;:&quot;actionContext&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableAction&quot;:{&quot;as&quot;:&quot;tableAction&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionRecord&quot;:{&quot;as&quot;:&quot;tableActionRecord&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultTableActionArguments&quot;:{&quot;as&quot;:&quot;tableActionArguments&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;defaultActionComponent&quot;:{&quot;as&quot;:&quot;actionComponent&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;paginators.page&quot;:{&quot;as&quot;:&quot;page&quot;,&quot;use&quot;:&quot;push&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}},&quot;listeners&quot;:[&quot;refresh-page&quot;]}" wire:id="WIREID" wire:name="App\Filament\Pages\Shares"
     class="fi-page"
 >
-    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
 
     <div class="fi-page-header-main-ctn">
         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
@@ -2269,7 +2273,7 @@
         </div>
     </template>
 </div>
-<div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
+<script data-browser-timezone>(function(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(!z){return;}fetch("https://echoledger.test/account/timezone",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json","X-CSRF-TOKEN":"CSRF"},body:JSON.stringify({zone:z})}).catch(function(){});}catch(e){}})();</script><div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
     <div x-data="{ open: true, unhook: null, init() { this.unhook = window.elSwipe?.(this.$el, { start() {}, end() {}, leave: () => (this.open = false) }) }, destroy() { this.unhook?.() } }"
         x-show="open" x-on:online.window="open = true; $el.style.transform = ''; $el.style.opacity = ''"
         class="el-notice el-notice-box flex items-center gap-2 rounded-xl bg-gray-950 px-4 py-2 text-sm text-white shadow-lg dark:bg-white dark:text-gray-950" style="margin: 0" role="status" data-notice="offline">

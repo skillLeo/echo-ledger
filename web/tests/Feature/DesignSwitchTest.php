@@ -13,6 +13,10 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 uses(ApiClient::class);
 
+beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
+});
+
 /*
  * The design switch both ways (contract 2.0.0-g, docs/API.md "The design switch"): availability off / opt_in /
  * everyone, the person's own choice, and the order: classic > everyone > v2 with opt-in > the admin's lists > off.

@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToWorkspace;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
  * The last device check an app chose to send (since v1.5, docs/API.md `POST /api/devices/report`): what works on that
- * phone or computer. Never recordings, names or phone numbers.
+ * phone or computer. Never recordings, names or phone numbers. A report not sent again for 90 days goes (`model:prune`).
  *
  * @property string $device_id
  * @property int $user_id
@@ -27,7 +29,9 @@ use Illuminate\Support\Carbon;
  */
 class DeviceReport extends Model
 {
-    use BelongsToWorkspace;
+    use BelongsToWorkspace, MassPrunable;
+
+    public const KEEP_DAYS = 90;
 
     protected $fillable = ['device_id', 'user_id', 'workspace_id', 'platform', 'brand', 'model', 'os_version', 'app_version', 'checks', 'reported_at'];
 
@@ -41,6 +45,12 @@ class DeviceReport extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return Builder<static> */
+    public function prunable(): Builder
+    {
+        return static::query()->withoutGlobalScopes()->where('reported_at', '<', now()->subDays(self::KEEP_DAYS));
     }
 
     /** "3 work · 1 limited · 1 off" for the list. */

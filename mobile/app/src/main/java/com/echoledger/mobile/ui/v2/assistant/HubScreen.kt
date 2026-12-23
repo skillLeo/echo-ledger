@@ -86,7 +86,9 @@ data class HubUi(
     /** The plan has Call Assistant on calls (false: no live minutes, so no On every call); null until it is read. */
     val liveInPlan: Boolean? = null,
     /** The prep a Delete is under way for. */
-    val deleting: String? = null
+    val deleting: String? = null,
+    /** Something records (Check my setup waits: it needs the microphone to itself). */
+    val recording: Boolean = false
 )
 
 /** What the hub's taps do. */
@@ -103,6 +105,9 @@ interface HubActions {
 
     /** Coming up's Delete, once the person said so. */
     fun delete(prep: Prep) {}
+
+    /** Check my setup (V23-27): its page over the tab. */
+    fun checkSetup() {}
 }
 
 /**
@@ -123,7 +128,9 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
             modifier = Modifier.padding(horizontal = margin).padding(bottom = EchoTokens.Space.s12)
         )
         ui.onCall?.let { line -> OnCallCard(line, ui.helping, ui.busy, actions) }
-        if (!ui.howSeen) HowItWorks(onOk = { actions.howSeen(false) }, onPractice = { actions.howSeen(true) })
+        if (!ui.howSeen) {
+            HowItWorks(onOk = { actions.howSeen(false) }, onPractice = { actions.howSeen(true) }, onCheck = actions::checkSetup)
+        }
         Choices(ui.chosen, ui.free, actions::choose)
         MoreTypes(actions::choose)
         ui.problem?.let { Problem(it, Modifier.padding(horizontal = margin, vertical = EchoTokens.Space.s8)) }
@@ -179,6 +186,8 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
         // Not offered on a plan with no Call Assistant minutes on calls (it could never start), but kept while it is on,
         // so it can be turned off.
         ui.everyCall?.takeIf { on -> on || ui.liveInPlan != false }?.let { on -> EveryCallSwitch(on, actions::everyCall) }
+        // Your setup (V23-27): Check my setup, about 20 seconds before a call.
+        YourSetup(ui.recording, actions::checkSetup)
     }
 }
 
@@ -230,9 +239,9 @@ private fun OnCallCard(line: String, helping: Boolean, busy: Boolean, actions: H
     }
 }
 
-/** How it works, on the first visit: three steps, OK, and Try a practice first. */
+/** How it works, on the first visit: three steps, OK, Try a practice first, and Check my setup (V23-27). */
 @Composable
-private fun HowItWorks(onOk: () -> Unit, onPractice: () -> Unit) {
+private fun HowItWorks(onOk: () -> Unit, onPractice: () -> Unit, onCheck: () -> Unit) {
     val c = EchoV2.colors
     EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile).padding(bottom = EchoTokens.Space.s12).testTag(HOW_TAG)) {
         Text(
@@ -257,6 +266,7 @@ private fun HowItWorks(onOk: () -> Unit, onPractice: () -> Unit) {
             EchoButton(stringResource(R.string.ca_ok), onOk, Modifier.weight(1f))
             EchoButton(stringResource(R.string.ca_how_practice), onPractice, Modifier.weight(1f), kind = EchoButtonKind.Secondary)
         }
+        EchoButton(stringResource(R.string.ca_setup_title), onCheck, Modifier.fillMaxWidth(), kind = EchoButtonKind.Quiet)
     }
 }
 

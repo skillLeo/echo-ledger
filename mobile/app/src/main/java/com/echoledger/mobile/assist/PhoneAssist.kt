@@ -394,6 +394,9 @@ class TurnFeeder(
     /** The person speaks, as the levels last said (sent or not). */
     val meOn: Boolean @Synchronized get() = speech.meOn
 
+    /** The other side was voiced at least once in this session (V23-27: the card stops saying it can't hear them). */
+    val otherHeard: Boolean @Synchronized get() = speech.otherVoiced
+
     private fun id(other: Boolean) = (if (other) "o-" else "m-") + numbers.getValue(other)
 
     private fun openTurn(other: Boolean): String {
@@ -679,6 +682,13 @@ class PhoneAssist(
 
     private var batcher: Job? = null
 
+    /** The card's lines for the other side unheard and the connection down (V23-27), looked at each second. */
+    private val watch = CallWatch()
+    private var watcher: Job? = null
+
+    /** When the recording's levels last came (a two-sided call's capture, not paused): the call listens while they come. */
+    @Volatile private var levelsAtMs: Long? = null
+
     private val relay: LiveTransport = when (grant) {
         is RelayGrant -> RelayClient(
             grant = grant,
@@ -689,7 +699,8 @@ class PhoneAssist(
             clock = clock,
             elapsed = elapsed,
             onEvent = ::onRelay,
-            onEnded = ::finish
+            onEnded = ::finish,
+            onConnection = { down -> synchronized(lock) { watch.connection(if (down) elapsed() else null) } }
         )
 
         is HttpGrant -> HttpLiveClient(
@@ -724,7 +735,15 @@ class PhoneAssist(
             emit(AssistMessage.MeetingChosen(type))
         }
         if (!autoSuggestions) emit(AssistMessage.AutoPaused)
+        // Your notes, held on the phone for the card while the connection is down (V23-27).
+        if (!practice) prep?.notes?.let { emit(AssistMessage.Notes(it)) }
         relay.start()
+        watcher = scope.launch {
+            while (isActive) {
+                delay(CallWatch.LOOK_MS)
+                look()
+            }
+        }
         if (http) return
         batcher = scope.launch {
             while (isActive) {
@@ -760,7 +779,21 @@ class PhoneAssist(
      */
     fun levels(me: Float, other: Float, headphones: Boolean) {
         if (ended || other.isNaN() || !autoSuggestions) return
+        levelsAtMs = elapsed()
         turns.look(me, other, headphones)
+    }
+
+    /**
+     * One second's look for the card (V23-27): the other side unheard while a two-sided call records (its levels keep
+     * coming; a paused recording, a mono one and a practice send none), and the connection down a while.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal fun look() {
+        if (ended) return
+        val now = elapsed()
+        val listening = !practice && levelsAtMs?.let { now - it <= LEVELS_FRESH_MS } == true
+        val changed = synchronized(lock) { watch.look(now, listening, turns.otherHeard) }
+        changed.forEach(::emit)
     }
 
     /** Practice: the next question. */
@@ -1062,6 +1095,7 @@ class PhoneAssist(
         if (ended) return
         ended = true
         batcher?.cancel()
+        watcher?.cancel()
         synchronized(lock) { screenTimer?.cancel() }
         emit(AssistMessage.Ended)
         whenFinished?.invoke()
@@ -1097,6 +1131,9 @@ class PhoneAssist(
 
         /** Screen suggestions remembered to tell their ends and errors from the card's. */
         private const val SCREEN_IDS = 20
+
+        /** The recording's levels came this recently: the call still listens (they come about every 20 ms). */
+        const val LEVELS_FRESH_MS = 1_500L
 
         /** Screen help can't look on this connection (HTTP mode): the core's own code, as the desktop's. */
         const val HTTP_UNAVAILABLE = "screen_http_unavailable"

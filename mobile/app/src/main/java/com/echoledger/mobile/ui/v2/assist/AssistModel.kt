@@ -262,6 +262,18 @@ sealed interface AssistMessage {
 
     /** The core's own: no answer to the screen request in time ([com.echoledger.mobile.assist.ScreenHelp.ANSWER_WAIT_MS]). */
     data object ScreenGaveUp : AssistMessage
+
+    /**
+     * The core's own (V23-27): a two-sided call has recorded a while with nothing from the other side ([on]), or they are
+     * heard now: the card says "I can't hear the other person yet" with Fix it meanwhile.
+     */
+    data class OtherSilent(val on: Boolean) : AssistMessage
+
+    /** The core's own (V23-27): the relay's connection has been down a while ([on]), or is back. */
+    data class Offline(val on: Boolean) : AssistMessage
+
+    /** The core's own (V23-27): Your notes, from the prep's Get ready, for the card while the connection is down. */
+    data class Notes(val notes: com.echoledger.mobile.assist.CallNotes) : AssistMessage
 }
 
 enum class SuggestionStatus { Streaming, Done, Cancelled, Superseded, Failed, Skipped }
@@ -370,7 +382,18 @@ data class CardState(
     /** An answer has been on the card: a one-click start's question about the kind of call is over for good. */
     val typeAsked: Boolean = false,
     /** Screen help's answers of this call (V23-28), apart from the card's own ([ScreenAnswers]). */
-    val screen: ScreenState = ScreenState()
+    val screen: ScreenState = ScreenState(),
+    /**
+     * Screen help's answer is the newest (D3: one row of chips): from a new screen answer until the card shows an answer
+     * of its own, by the order the messages came.
+     */
+    val screenNewest: Boolean = false,
+    /** V23-27: the call has recorded a while with nothing from the other side ("I can't hear the other person yet"). */
+    val otherSilent: Boolean = false,
+    /** V23-27: the relay's connection has been down a while (the card says it reconnects, with Your notes). */
+    val offline: Boolean = false,
+    /** V23-27: Your notes from the prep, shown while the connection is down; null without a prep, or one with none. */
+    val notes: com.echoledger.mobile.assist.CallNotes? = null
 ) {
     val shown: Suggestion? get() = suggestions.firstOrNull { it.id == shownId }
 
@@ -507,6 +530,22 @@ object AssistCard {
         // Screen help's answers beside the card's, never in its place (V23-28).
         val screen = ScreenAnswers.reduce(it.screen, m)
         if (screen === it.screen) it else it.copy(screen = screen)
+    }.let { next -> newest(state, next) }
+
+    /**
+     * Which answer came last, the card's or screen help's (pure): a screen answer not seen before makes screen help's the
+     * newest, a new answer on the card the card's; a new session starts with the card's. An earlier screen answer coming
+     * back as the latest (a newer one's first words dropped) changes nothing.
+     */
+    private fun newest(before: CardState, next: CardState): CardState {
+        val was = if (next.sessionId != before.sessionId) false else before.screenNewest
+        val screenId = next.screen.latest?.suggestionId
+        val now = when {
+            screenId != null && before.screen.answers.none { a -> a.suggestionId == screenId } -> true
+            next.shownId != null && next.shownId != before.shownId -> false
+            else -> was
+        }
+        return if (now == next.screenNewest) next else next.copy(screenNewest = now)
     }
 
     private fun step(state: CardState, m: AssistMessage): CardState = when (m) {
@@ -621,7 +660,7 @@ object AssistCard {
 
         is AssistMessage.Budget -> state.copy(secondsLeft = m.secondsLeft, secondsTotal = m.secondsTotal)
 
-        AssistMessage.Ended -> state.copy(ended = true)
+        AssistMessage.Ended -> state.copy(ended = true, otherSilent = false, offline = false)
 
         AssistMessage.AutoPaused -> state.copy(autoPaused = true)
 
@@ -651,6 +690,12 @@ object AssistCard {
         is AssistMessage.MeetingChosen -> state.copy(meetingType = m.type)
 
         AssistMessage.ShowWaiting -> state.showWaiting()
+
+        is AssistMessage.OtherSilent -> state.copy(otherSilent = m.on && !state.ended)
+
+        is AssistMessage.Offline -> state.copy(offline = m.on && !state.ended)
+
+        is AssistMessage.Notes -> state.copy(notes = m.notes)
 
         // Screen help's own ([ScreenAnswers]): the card's answer and its chips are never touched.
         is AssistMessage.ScreenAsked, is AssistMessage.ScreenStart, is AssistMessage.SayDelta, is AssistMessage.ScreenAnswered,

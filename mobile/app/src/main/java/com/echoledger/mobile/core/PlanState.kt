@@ -145,10 +145,14 @@ data class PlanState(
         )
 
         /**
-         * A plan tag's text (since v1.7): the plan's name in sentence case, "Pro" or "Business", with no mark and no
-         * capitals, the same neutral tag on every app (docs/DESIGN_SYSTEM.md "Settings").
+         * A plan tag's text (since v1.7): the plan's name as the server wrote it ("Pro", "Pro Plus"), as the desktop and
+         * the web show it, with no mark (docs/DESIGN_SYSTEM.md "Settings"). Only a key ("business") or a badge's
+         * capitals ("BUSINESS") is put in sentence case.
          */
-        fun badgeText(name: String): String = planName(name)
+        fun badgeText(name: String): String {
+            val t = name.trim()
+            return if (t == t.lowercase() || t == t.uppercase()) planName(t) else t
+        }
 
         /**
          * A plan's name where only its key or name is known, in sentence case as the desktop and the web say it:

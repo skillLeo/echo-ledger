@@ -38,6 +38,7 @@ require_once dirname(__DIR__).'/Api/Support/screen_helpers.php';
  */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Fx::fakeRecordingsDisk();
     app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
     $this->owner = Fx::user();

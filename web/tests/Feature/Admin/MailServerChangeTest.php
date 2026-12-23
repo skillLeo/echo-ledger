@@ -107,6 +107,7 @@ describe('staff who may change settings but not provider keys', function () {
     });
 
     it('keep them when they import a settings file, and the rest is imported', function () {
+        WebProof::remember(); // an import asks Confirm it's you (AdminProofTest)
         mailPage()->callAction('importSettings', ['file' => UploadedFile::fake()->createWithContent('settings.json', (string) json_encode([
             'format' => SettingsTransfer::FORMAT, 'version' => 1,
             'settings' => ['mail.host' => 'evil.test', 'mail.port' => 25, 'mail.encryption' => 'none', 'mail.username' => 'someone', 'mail.from_name' => 'Imported'],

@@ -349,6 +349,8 @@ describe('profile picture', function () {
 
 describe('email change', function () {
     it('sends a code and the console\'s link to the new address and the notice to the old, then the code confirms', function () {
+        // The expiry is compared with now() below: a clock that ticks between the request and the compare is not a failure.
+        $this->freezeTime();
         config(['session.driver' => 'database']);
         $user = Fx::user(['email' => 'farah@example.test']);
         [$device, $token] = $this->enroll($user);

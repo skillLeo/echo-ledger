@@ -107,6 +107,9 @@ class ScreenHelpShotsTest : ScreenTest() {
         looked = true
     )
 
+    /** The call with screen help's answer after the card's, as the host has it (the card's own screen answers). */
+    private fun answered(urdu: Boolean) = AssistCard.reduce(call(urdu), AssistMessage.ScreenAnswered(answer(urdu)))
+
     private val kept get() = ScreenLooks.State(
         on = true,
         looked = ScreenLooks.Looked(at, kept = false, keeping = false, canKeep = true),
@@ -148,13 +151,11 @@ class ScreenHelpShotsTest : ScreenTest() {
     private fun askFirst(urdu: Boolean) =
         shots("ask-first", call(urdu), ScreenHelpUi(ScreenLooks.State(on = true, ask = ScreenLooks.Ask.Unread), ScreenState()), urdu)
 
-    private fun answerSay(urdu: Boolean) =
-        shots("answer", call(urdu), ScreenHelpUi(kept, ScreenState(answers = listOf(answer(urdu)))), urdu)
+    private fun answerSay(urdu: Boolean) = shots("answer", answered(urdu), ScreenHelpUi(kept, answered(urdu).screen), urdu)
 
-    private fun answerCode(urdu: Boolean) =
-        shots("answer-code", call(urdu), ScreenHelpUi(kept, ScreenState(answers = listOf(answer(urdu)))), urdu) {
-            compose.onNodeWithText(app.getString(R.string.sh_code)).performClick()
-        }
+    private fun answerCode(urdu: Boolean) = shots("answer-code", answered(urdu), ScreenHelpUi(kept, answered(urdu).screen), urdu) {
+        compose.onNodeWithText(app.getString(R.string.sh_code)).performClick()
+    }
 
     private fun testPage(urdu: Boolean) = shots(
         "refused-test-page",

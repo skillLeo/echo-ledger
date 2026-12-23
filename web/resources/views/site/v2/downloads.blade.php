@@ -32,8 +32,14 @@
         @if ($latest->isEmpty())
             <p class="s-text">{{ __('No builds are published yet.') }}</p>
         @else
+            @php
+                // A Mac with an Apple chip is the Mac people have now: its build has the card, and the Intel build is a
+                // small line under it, so nobody takes it by mistake (on an Apple chip it runs through Rosetta, which
+                // macOS 28 drops). Without an Apple chip build, the Intel build keeps a card of its own.
+                $intel = $latest->has(\App\Models\AppRelease::MAC_ARM) ? $latest->get(\App\Models\AppRelease::MAC_INTEL) : null;
+            @endphp
             <ul class="s-builds">
-                @foreach ($latest as $platform => $release)
+                @foreach ($intel ? $latest->except(\App\Models\AppRelease::MAC_INTEL) : $latest as $platform => $release)
                     <li class="s-build">
                         <div class="s-build-main">
                             <h3 class="s-build-name">{{ \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform]) }}</h3>
@@ -44,6 +50,12 @@
                             <p class="s-meta">SHA-256 <span class="s-code s-hash">{{ $release->sha256 }}</span></p>
                         </div>
                         <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a>
+                        @if ($intel && $platform === \App\Models\AppRelease::MAC_ARM)
+                            <div class="s-build-alt" data-intel-build>
+                                <p class="s-meta">{{ __('Older Intel Mac?') }} <a href="{{ route('downloads.file', ['name' => $intel->file_name]) }}" download>{{ __('Download the Intel version') }}</a></p>
+                                <p class="s-meta"><bdi>{{ __('Version :version', ['version' => $intel->version]) }}</bdi> · <bdi>{{ $size($intel->bytes) }}</bdi> · SHA-256 <span class="s-code s-hash">{{ $intel->sha256 }}</span></p>
+                            </div>
+                        @endif
                     </li>
                 @endforeach
             </ul>

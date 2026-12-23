@@ -5,7 +5,7 @@
 //! person's phone to their running session, read-only, on the same address.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -38,6 +38,13 @@ const AUTH_WAIT: Duration = Duration::from_secs(5);
 /// Once a connection stops reading, what is still queued for it (its close frame first of all) gets this long to go
 /// out. Then the socket is dropped, so a peer that stopped reading can't hold it open.
 const FLUSH_GRACE: Duration = Duration::from_secs(2);
+/// Every ping carries the count of message bytes sent before it, and one goes out after each `ACK_EVERY` bytes as well
+/// as on the ping timer. A peer that reads answers with the same count (every WebSocket client echoes a ping's payload
+/// once it reads it), so the writer knows how much it has read. While more than `MAX_UNREAD` bytes are unanswered the
+/// writer takes nothing more from the queue: a peer that stopped reading then fills it and is let go as too slow,
+/// however much the system's socket buffers take in (a Linux server's grow to megabytes, more than a whole answer).
+const ACK_EVERY: u64 = 64 * 1024;
+const MAX_UNREAD: u64 = 256 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -257,23 +264,74 @@ async fn run_socket(socket: WebSocket, state: AppState, claims: Option<Claims>, 
             let _ = out_tx.try_send(outbound);
         }
     }
-    let mut writer = tokio::spawn(write_loop(sink, out_rx, ping_every));
-    read_loop(stream, in_tx, out_tx, &config.limits, idle).await;
+    let read = Arc::new(Read::default());
+    let mut writer = tokio::spawn(write_loop(sink, out_rx, ping_every, Arc::clone(&read)));
+    read_loop(stream, in_tx, out_tx, &config.limits, idle, &read).await;
     if tokio::time::timeout(FLUSH_GRACE, &mut writer).await.is_err() {
         writer.abort();
     }
 }
 
-async fn write_loop(mut sink: SplitSink<WebSocket, Message>, mut out: mpsc::Receiver<Outbound>, ping_every: Duration) {
+/// How many of a connection's message bytes its peer has shown it read (from its pongs), shared by its reader, which
+/// sees the pongs, and its writer, which waits on them ([`MAX_UNREAD`]).
+#[derive(Debug, Default)]
+struct Read {
+    bytes: AtomicU64,
+    more: tokio::sync::Notify,
+}
+
+/// The writer's count of message bytes sent, and of those the last ping asked about (pure).
+#[derive(Debug, Default)]
+struct Unread {
+    sent: u64,
+    asked: u64,
+}
+
+impl Unread {
+    /// `bytes` more went out; the count to ping with when another [`ACK_EVERY`] bytes have.
+    fn sent(&mut self, bytes: usize) -> Option<u64> {
+        self.sent = self.sent.saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
+        (self.sent - self.asked >= ACK_EVERY).then(|| {
+            self.asked = self.sent;
+            self.sent
+        })
+    }
+
+    /// Whether to wait for the peer before sending more, it having shown it read `read` bytes.
+    fn waits(&self, read: u64) -> bool {
+        self.sent.saturating_sub(read) > MAX_UNREAD
+    }
+}
+
+/// A ping that asks whether the peer has read `count` bytes.
+fn ping_with(count: u64) -> Message {
+    Message::Ping(axum::body::Bytes::copy_from_slice(&count.to_be_bytes()))
+}
+
+/// The count a pong answers (pure): the 8 bytes of a [`ping_with`]; none for any other pong.
+fn pong_count(payload: &[u8]) -> Option<u64> {
+    <[u8; 8]>::try_from(payload).ok().map(u64::from_be_bytes)
+}
+
+async fn write_loop(mut sink: SplitSink<WebSocket, Message>, mut out: mpsc::Receiver<Outbound>, ping_every: Duration, read: Arc<Read>) {
     let mut ping = tokio::time::interval_at(Instant::now() + ping_every, ping_every);
     let mut seq = 0u64;
+    let mut unread = Unread::default();
     loop {
+        // Too much unanswered: the queue waits (and fills, for a peer that stopped reading) until the peer catches up.
+        let waits = unread.waits(read.bytes.load(Ordering::Acquire));
         tokio::select! {
-            next = out.recv() => match next {
+            next = out.recv(), if !waits => match next {
                 Some(Outbound::Message(message)) => {
                     seq += 1;
                     let Ok(text) = serde_json::to_string(&ServerEnvelope { seq, message: &message }) else { continue };
+                    let ask = unread.sent(text.len());
                     if sink.send(Message::Text(text.into())).await.is_err() {
+                        break;
+                    }
+                    if let Some(count) = ask
+                        && sink.send(ping_with(count)).await.is_err()
+                    {
                         break;
                     }
                 }
@@ -283,8 +341,9 @@ async fn write_loop(mut sink: SplitSink<WebSocket, Message>, mut out: mpsc::Rece
                 }
                 None => break,
             },
+            () = read.more.notified(), if waits => {}
             _ = ping.tick() => {
-                if sink.send(Message::Ping(Default::default())).await.is_err() {
+                if sink.send(ping_with(unread.sent)).await.is_err() {
                     break;
                 }
             }
@@ -325,6 +384,7 @@ async fn read_loop(
     out: mpsc::Sender<Outbound>,
     limits: &Limits,
     idle: Duration,
+    peer_read: &Read,
 ) {
     let mut bucket = Bucket::new(limits);
     let mut last_limit_notice: Option<Instant> = None;
@@ -365,7 +425,14 @@ async fn read_loop(
         let text = match frame {
             Message::Text(text) => Some(text),
             Message::Binary(_) => None,
-            Message::Ping(_) | Message::Pong(_) => continue,
+            Message::Pong(payload) => {
+                if let Some(count) = pong_count(&payload) {
+                    peer_read.bytes.fetch_max(count, Ordering::AcqRel);
+                    peer_read.more.notify_one();
+                }
+                continue;
+            }
+            Message::Ping(_) => continue,
             Message::Close(_) => break,
         };
         if !bucket.take(received_at) {
@@ -436,4 +503,36 @@ pub async fn serve(
     }
     sweeper.abort();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_writer_asks_after_each_64_kib_and_waits_past_256_kib_unanswered() {
+        let mut unread = Unread::default();
+        // Words of 200 bytes: a ping after 64 KiB of them, with the count so far.
+        let asks: Vec<u64> = (0..2000).filter_map(|_| unread.sent(200)).collect();
+        assert_eq!(asks.len(), 2000 * 200 / 65_536);
+        assert!(asks.windows(2).all(|pair| pair[1] - pair[0] >= ACK_EVERY && pair[1] - pair[0] < ACK_EVERY + 200));
+        assert_eq!(unread.sent, 400_000);
+        // Nothing answered: 400 kB out, more than 256 KiB unread, so the writer waits; answered up to the last ask, it
+        // goes on.
+        assert!(unread.waits(0));
+        assert!(!unread.waits(*asks.last().unwrap()));
+        assert!(!unread.waits(400_000 - MAX_UNREAD), "exactly the limit unread still sends");
+        assert!(unread.waits(400_000 - MAX_UNREAD - 1));
+        // A count from a peer ahead of the writer (it can't be, but a client can send any pong) never wraps.
+        assert!(!unread.waits(u64::MAX));
+    }
+
+    #[test]
+    fn a_pong_answers_only_the_count_its_ping_carried() {
+        let Message::Ping(payload) = ping_with(1_234_567) else { panic!("a ping") };
+        assert_eq!(pong_count(&payload), Some(1_234_567));
+        assert_eq!(pong_count(&[]), None, "a pong to no count");
+        assert_eq!(pong_count(b"hello"), None);
+        assert_eq!(pong_count(&[0; 9]), None);
+    }
 }

@@ -16,6 +16,7 @@ use App\Services\Accounts\Invitations;
 use App\Services\Accounts\InviteLinks;
 use App\Services\AuditLog;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\EmailAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -67,7 +68,7 @@ final class WorkspaceInvitesController extends Controller
         } catch (InvalidArgumentException $e) {
             throw new ApiError(422, 'validation_failed', $e->getMessage(), ['errors' => ['email' => [$e->getMessage()]]]);
         }
-        $invitation = WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', mb_strtolower(trim((string) $data['email'])))
+        $invitation = WorkspaceInvitation::query()->where('workspace_id', $workspace->id)->where('email', EmailAddress::normalize((string) $data['email']))
             ->whereNull('accepted_at')->latest('id')->firstOrFail();
 
         return response()->json(['invitation' => [

@@ -40,6 +40,7 @@ use App\Http\Controllers\Api\MissedRecordingController;
 use App\Http\Controllers\Api\OrganiseController;
 use App\Http\Controllers\Api\PackController;
 use App\Http\Controllers\Api\PlanChangeController;
+use App\Http\Controllers\Api\ProjectMembersController;
 use App\Http\Controllers\Api\PromoCodeController;
 use App\Http\Controllers\Api\RecordingController;
 use App\Http\Controllers\Api\RequestLinkController;
@@ -371,6 +372,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('clients/{id}/workspace', [ClientWorkspaceController::class, 'show'])->name('api.clients.workspace');
             Route::get('clients/{id}/bundle', [ClientWorkspaceController::class, 'bundle'])->name('api.clients.bundle');
             Route::get('clients/{id}/rules', [FilingRuleController::class, 'index'])->name('api.clients.rules');
+            // Since 2.0.0-bp: who can open the project, its folders' sends and links included (ProjectMembers).
+            Route::get('clients/{id}/members', ProjectMembersController::class)->name('api.clients.members');
             Route::get('sessions/{id}/notes', [ClientWorkspaceController::class, 'notes'])->whereUlid('id')->name('api.sessions.notes');
             // Screen moments (v1.5): a recording's screens in time order, and a project's Screens tab.
             Route::get('sessions/{id}/screens', [ScreenController::class, 'index'])->whereUlid('id')->name('api.sessions.screens');

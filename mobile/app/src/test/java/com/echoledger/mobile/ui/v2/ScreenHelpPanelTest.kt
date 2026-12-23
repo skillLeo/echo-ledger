@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -243,7 +244,9 @@ class ScreenHelpPanelTest : ScreenTest() {
     fun `its chips ask again about the kept request, also a question alone, and go when it is no longer kept`() {
         val answer = ScreenAnswer("sh1", say = "It's the cache.", looked = false)
         var looks by mutableStateOf(kept)
-        show { V2AssistCardV2(live, {}, {}, {}, {}, {}, screenHelp = ScreenHelpUi(looks, answered(answer), actions = actions)) }
+        // As the host passes it: the card's own screen answers.
+        val state = AssistCard.reduce(live, AssistMessage.ScreenAnswered(answer.copy(atMs = 1_000)))
+        show { V2AssistCardV2(state, {}, {}, {}, {}, {}, screenHelp = ScreenHelpUi(looks, state.screen, actions = actions)) }
         compose.onNodeWithContentDescription("Change this answer").assertExists()
         // One row of chips (D3): the answer's three, Explain in Urdu in its ⋯; the card's own three wait.
         compose.onAllNodesWithText("Shorter").assertCountEquals(1)
@@ -251,6 +254,9 @@ class ScreenHelpPanelTest : ScreenTest() {
         listOf("Shorter", "More detail").forEach {
             compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).performClick()
         }
+        // The answer's ⋯ has its own name: the card's ⋯ is the screen's one More.
+        compose.onAllNodesWithContentDescription("More").assertCountEquals(1)
+        compose.onNodeWithTag(SCREEN_HELP_MORE_TAG).assertContentDescriptionEquals("More for this answer")
         compose.onNodeWithTag(SCREEN_HELP_MORE_TAG).performClick()
         compose.onNodeWithText("Explain in Urdu").performClick()
         compose.onNode(hasText("Go deeper") and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).performClick()
@@ -271,8 +277,8 @@ class ScreenHelpPanelTest : ScreenTest() {
     @Test
     fun `the card's next answer brings its own chips back, and the screen answer's go`() {
         val answer = ScreenAnswer("sh1", say = "It's the cache.", looked = false)
-        var state by mutableStateOf(live)
-        show { V2AssistCardV2(state, {}, {}, {}, {}, {}, screenHelp = ScreenHelpUi(kept, answered(answer), actions = actions)) }
+        var state by mutableStateOf(AssistCard.reduce(live, AssistMessage.ScreenAnswered(answer.copy(atMs = 1_000))))
+        show { V2AssistCardV2(state, {}, {}, {}, {}, {}, screenHelp = ScreenHelpUi(kept, state.screen, actions = actions)) }
         compose.onNode(hasText("Shorter") and hasAnyAncestor(hasTestTag(SCREEN_HELP_ANSWER_TAG))).assertExists()
         state = AssistCard.reduce(
             listOf(
@@ -303,8 +309,10 @@ class ScreenHelpPanelTest : ScreenTest() {
     @Test
     fun `while a chip's answer comes the answer stays, its chips grey, and a line says a better one is coming`() {
         val answer = ScreenAnswer("sh1", say = "It's the cache.")
-        val screen = answered(answer).copy(asked = ScreenAsk(looked = true, atMs = 2_000, rewriteOf = "sh1", again = true))
-        card(live, ui(kept, screen))
+        // As the host passes it: the card's own screen answers, the newest after the card's.
+        val state = AssistCard.reduce(live, AssistMessage.ScreenAnswered(answer.copy(atMs = 1_000)))
+        val screen = state.screen.copy(asked = ScreenAsk(looked = true, atMs = 2_000, rewriteOf = "sh1", again = true))
+        card(state, ui(kept, screen))
         compose.onNodeWithText("It's the cache.").assertExists()
         compose.onAllNodesWithTag(SCREEN_HELP_QUICK_TAG).assertCountEquals(0)
         compose.onNodeWithText("Working on a better answer…").assertExists()
