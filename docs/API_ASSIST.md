@@ -709,7 +709,8 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 ### Internal (relay → server)
 Signed with HMAC-SHA256 over `timestamp + "\n" + method + "\n" + path + "\n" + body` in `X-Assist-Signature`, with
 `X-Assist-Timestamp` (±60 s); the secret is generated in Admin → API Credentials (`assist_relay`) and given to the relay
-at deploy time. Never reachable with a device token.
+at deploy time. Never reachable with a device token. A request with a query string is refused (401): the signature
+does not cover it.
 - `GET /api/internal/assist/providers` → models, mode → model map, prices, provider keys (memory only on the relay),
   and since 1.10.0 `routes`, which the relay takes in place of its own: `answer`, `deeper_standard` and `deeper_best`,
   each `{"model", "fallback", "options", "max_output_tokens", "first_token_timeout_ms", "stream", "thinking_tokens"}`
