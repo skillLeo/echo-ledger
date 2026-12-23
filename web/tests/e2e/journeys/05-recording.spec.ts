@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test';
 import { checkScreen, expect, openTimed, test } from '../support/fixtures';
+
+/** The recording's day and time under its title: the demo recordings are dated from the day the suite seeds them. */
+const WHEN = '.v2-rec-meta > .v2-meta-item:not(:has(.v2-mono))';
 import { say, words } from '../support/words';
 
 async function openRecording(page: Page, title: string): Promise<void> {
@@ -13,7 +16,7 @@ test('the recording page shows the transcript with speakers, and the player play
     await openRecording(page, 'Retainer check-in');
     await expect(page.locator('h1').first()).toContainText('Retainer check-in');
     await expect(page.locator('.fi-main')).toContainText('Hi Farah, thanks for making time today.');
-    await checkScreen(page, testInfo, 'recording-1-transcript', { fullPage: false });
+    await checkScreen(page, testInfo, 'recording-1-transcript', { fullPage: false, mask: [WHEN] });
 
     // The player starts and its clock moves.
     const play = page.locator('.el-dock button').first();
@@ -30,7 +33,7 @@ test('Summary, Ask, Moments and Details tabs open', async ({ page, language }, t
     await openRecording(page, 'Retainer check-in');
     for (const tab of ['Summary', 'Ask', 'Moments', 'Details']) {
         await page.locator('.fi-main button, .fi-main [role=tab]').filter({ hasText: words(language, tab) }).first().click();
-        await checkScreen(page, testInfo, `recording-2-${tab.toLowerCase()}`, { fullPage: false });
+        await checkScreen(page, testInfo, `recording-2-${tab.toLowerCase()}`, { fullPage: false, mask: [WHEN] });
     }
 });
 

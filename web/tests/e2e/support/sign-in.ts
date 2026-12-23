@@ -64,7 +64,7 @@ export async function freshCode(page: Page, secret: string): Promise<string> {
  * for every project) type their codes one after another, each waiting for the app's answer: otherwise a newer code
  * typed first turns an older one away.
  */
-async function oneAtATime(secret: string, typing: () => Promise<void>): Promise<void> {
+export async function oneAtATime(secret: string, typing: () => Promise<void>): Promise<void> {
     fs.mkdirSync(usedCodesDir, { recursive: true });
     const lock = path.join(usedCodesDir, `${createHash('sha256').update(secret).digest('hex').slice(0, 16)}.lock`);
     for (;;) {

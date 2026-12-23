@@ -7,7 +7,7 @@ test.use({ who: 'visitor' });
 /*
  * The sign-up page counts every step from one network address. Each test signs up from its own (support/fixtures.ts);
  * a step that still meets the limit waits for the next minute and tries again (support/sign-in.ts), as a customer
- * would. One customer's own tries meeting the limit is bug BW-36 (known-bugs.spec.ts).
+ * would. One customer's own tries no longer meet it (BW-36, fixed; its test stays in known-bugs.spec.ts).
  */
 
 /** The pictures show one fixed address: each run's new one wraps differently and moves the lines under it. */
@@ -54,12 +54,9 @@ test('a new customer signs up with an emailed code and lands on Get the apps', a
     // The console (Filament's .fi-main; the sign-up page has .fi-simple-main).
     await step(page, page.locator('.fi-main').first(), submit);
     await expect(page).toHaveURL(/\/app\/get-the-apps/, { timeout: 30_000 });
-    // The console should then be in the language of the sign-up: open bug BW-15 (known-bugs.spec.ts) for Urdu. Its
-    // picture waits for that fix, so it is taken in English only.
-    if (language === 'en') {
-        await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-        await checkScreen(page, testInfo, 'sign-up-4-get-the-apps', { mask: ['[data-storage-meter]'] });
-    }
+    // The console then speaks the language of the sign-up (BW-15, fixed; its own test stays in known-bugs.spec.ts).
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    await checkScreen(page, testInfo, 'sign-up-4-get-the-apps', { mask: ['[data-storage-meter]'] });
 });
 
 test('sign-up refuses a wrong code and says how many tries are left', async ({ page, language }, testInfo) => {

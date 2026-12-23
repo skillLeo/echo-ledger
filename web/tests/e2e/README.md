@@ -91,6 +91,11 @@ for only five codes an hour, so the sign-in journey on a kept database (`E2E_KEE
 hour; a fresh run starts over. After `E2E_KEEP_DATA=1` runs, run `php tests/e2e/support/seed.php <projects>` from
 `web/` to put the guard and buyer accounts back to where they start.
 
+The admin account is one for all projects and has authenticator sign-in. The server takes each code once and never an
+older one, so projects type the admin's codes one at a time (`oneAtATime` in `support/sign-in.ts`, a lock folder under
+`.state/`). That covers signing in and the code staff now give before changing a customer's plan (the plans journey's
+approval).
+
 ## Open bugs
 
 A test for a bug that is still open is marked `test.fail()` with the bug id. When the fix merges, that test reports

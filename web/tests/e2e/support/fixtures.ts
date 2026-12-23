@@ -98,7 +98,7 @@ const IGNORED = [/challenges\.cloudflare\.com/, /\/favicon\.ico$/];
  * a few tries a minute, and every test reaches the local server from 127.0.0.1: tests running side by side used up each
  * other's tries. The suite's server believes X-Forwarded-For from 127.0.0.1 (TRUSTED_PROXIES in playwright.config.ts),
  * so each such test sends an address of its own, as each customer has one, made from its name so that it is the same on
- * every run. A test still meets the limit by its own tries (BW-36).
+ * every run. A test with more tries of its own than the limit still meets it.
  */
 function visitorAddress(testInfo: TestInfo): string {
     const hash = createHash('sha256').update(`${testInfo.project.name} ${testInfo.titlePath.join(' ')}`).digest();

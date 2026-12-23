@@ -18,7 +18,6 @@ test('BW-01: Urdu console names untitled calls in Urdu', async ({ page, language
 });
 
 test('BW-03: Get the apps sends no one to a page that does not open', async ({ page }) => {
-    test.fail(true, 'BW-03 open');
     await page.goto('/app/get-the-apps');
     await settle(page);
     const text = await page.locator('.fi-main').innerText();
@@ -30,7 +29,6 @@ test('BW-03: Get the apps sends no one to a page that does not open', async ({ p
 
 test('BW-05: the recording-consent notice reads in Urdu', async ({ page, language }) => {
     test.skip(language !== 'ur', 'Urdu only');
-    test.fail(true, 'BW-05 open');
     await page.goto('/app/welcome');
     await settle(page);
     await expect(page.locator('.fi-main')).not.toContainText('Before you record');
@@ -83,7 +81,6 @@ test('BW-09: buttons carry their visible words in their names (Devices)', async 
 });
 
 test('BW-11: the connector confirm page does not offer "Sign in" to a signed-in person', async ({ page, request }) => {
-    test.fail(true, 'BW-11 open');
     const client = await (await request.post('/oauth/register', { data: { client_name: 'E2E check', redirect_uris: ['http://localhost:8799/callback'] } })).json();
     await page.goto(`/oauth/authorize?${new URLSearchParams({ client_id: client.client_id, response_type: 'code', redirect_uri: 'http://localhost:8799/callback', scope: 'mcp:use', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' })}`);
     await expect(page.locator('input[name=proof]')).toBeVisible();
@@ -106,6 +103,23 @@ test.describe('upgrade', () => {
         await page.locator('.fi-modal-window:visible .fi-modal-footer-actions button:not([x-on\\:click="close()"])').first().click().catch(() => {});
         expect(!promises || shows).toBe(true);
     });
+
+    // With no bank details saved, Pay shows the server's own "how to pay" sentence: it should be in the console's language.
+    test('BW-48: the Pay page says how to pay in Urdu', async ({ page, language }) => {
+        test.skip(language !== 'ur', 'Urdu only');
+        test.fail(true, 'BW-48 open');
+        await page.goto('/app/settings/plan/upgrade');
+        await settle(page);
+        await page.locator(`button[wire\\:click="choose('business')"]`).click();
+        await page.locator('.fi-main button[type=submit], .fi-main button[wire\\:click="submit"]').filter({ hasText: /Business/ }).first().click();
+        await expect(page).toHaveURL(/\/pay$/);
+        const text = await page.locator('.fi-main').innerText();
+        // Leave no open request behind for the plans journey.
+        await page.goto(page.url().replace(/\/pay$/, ''));
+        await page.locator(`button[wire\\:click="mountAction('cancelRequest')"]`).click().catch(() => {});
+        await page.locator('.fi-modal-window:visible .fi-modal-footer-actions button:not([x-on\\:click="close()"])').first().click().catch(() => {});
+        expect(text).not.toContain('We will email you how to pay');
+    });
 });
 
 test.describe('sign-up', () => {
@@ -113,7 +127,6 @@ test.describe('sign-up', () => {
 
     test('BW-15: signing up in Urdu opens the console in Urdu', async ({ page, language }, testInfo) => {
         test.skip(language !== 'ur', 'about the Urdu sign-up');
-        test.fail(true, 'BW-15 open');
         test.setTimeout(300_000);
         const email = `urdu.${testInfo.project.name}.${Date.now()}@e2e.test`;
         await page.goto('/sign-up?lang=ur');
@@ -145,7 +158,6 @@ test.describe('sign-up tries', () => {
     // address at the moment add to the count, so this runs in one project only (it is about the server, not the screen).
     test('BW-36: two mistyped codes and a forgotten tick still end in a new account', async ({ page }, testInfo) => {
         test.skip(testInfo.project.name !== 'desktop-light-en', 'one project is enough');
-        test.fail(true, 'BW-36 open');
         const email = `tries.${Date.now()}@e2e.test`;
         const submit = () => page.locator('form button[type=submit]').first().click();
         await page.goto('/sign-up?lang=en');
@@ -177,7 +189,6 @@ test.describe('sign-up tries', () => {
 
 test('BW-16: connecting an AI app speaks the customer\'s language', async ({ page, request, language }) => {
     test.skip(language !== 'ur', 'about Urdu customers');
-    test.fail(true, 'BW-16 open');
     const client = await (await request.post('/oauth/register', { data: { client_name: 'E2E check', redirect_uris: ['http://localhost:8799/callback'] } })).json();
     await page.goto(`/oauth/authorize?${new URLSearchParams({ client_id: client.client_id, response_type: 'code', redirect_uri: 'http://localhost:8799/callback', scope: 'mcp:use', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' })}`);
     await expect(page.locator('html')).toHaveAttribute('lang', 'ur');
@@ -188,7 +199,6 @@ test.describe('Home on Free', () => {
     test.use({ who: 'free' });
 
     test('BW-17: Home\'s "This month" shows the plan\'s minutes and no server cost', async ({ page, language }) => {
-        test.fail(true, 'BW-17 open');
         await page.goto('/app');
         await settle(page);
         const card = page.locator('.fi-wi-stats-overview-stat').filter({ hasText: say(language, 'This month') });

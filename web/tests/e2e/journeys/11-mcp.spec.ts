@@ -48,16 +48,14 @@ test('connects an AI app over OAuth (PKCE), uses the MCP server, then disconnect
         // Connecting asks to confirm it is you: the password (accounts made with an email code get a code instead).
         const proof = page.locator('input[name=proof]');
         await expect(proof).toBeVisible();
-        await checkScreen(page, testInfo, 'mcp-1-confirm', { language: 'en', mask: [':text("E2E Assistant")'] }); // Urdu: BW-16
+        await checkScreen(page, testInfo, 'mcp-1-confirm', { mask: [':text("E2E Assistant")'] });
         await proof.fill(people.pro.password);
-        // English or the customer's language: the page is English for Urdu customers while BW-16 is open.
-        const go = new RegExp(`${words('en', 'Continue').source}|${words(language, 'Continue').source}`);
-        await page.locator('form button[type=submit]').filter({ hasText: go }).first().click();
+        await page.locator('form button[type=submit]').filter({ hasText: words(language, 'Continue') }).first().click();
 
         // Then the consent page: approve.
         const approve = page.locator('form[action$="/oauth/authorize"]:not(:has(input[name=_method])) button[type=submit]').first();
         if (await appears(approve, 8_000)) {
-            await checkScreen(page, testInfo, 'mcp-2-consent', { language: 'en', mask: [':text("E2E Assistant")'] }); // Urdu: BW-16
+            await checkScreen(page, testInfo, 'mcp-2-consent', { mask: [':text("E2E Assistant")'] });
             await approve.click();
         }
         await expect.poll(app.received, { timeout: 15_000 }).toContain('code=');

@@ -126,6 +126,8 @@ async function addPasskey(page: Page, person: { email: string; password: string 
             hide: ['.fi-no-notification'],
         });
     }
+    // Off the page first: an answer still on its way from Settings would set the session cookie again.
+    await page.goto('about:blank');
     await page.context().clearCookies();
 }
 
@@ -136,7 +138,7 @@ test('signs in with a passkey added in Settings', async ({ page, people, languag
     await addPasskey(page, people.free, testInfo, true);
     // The sign-in page asks for a passkey on its own as soon as it opens (offered in the email box's autofill); the
     // Passkey button asks again. Tap it once the page's own request is back, as a person reading the page would
-    // (tapping sooner can fail: BW-26, its own test below). Either way the console opens without a password.
+    // (tapping sooner could fail: BW-26, fixed, its own test below). Either way the console opens without a password.
     const quiet = quietRequest(page);
     await page.goto(`/app/login?lang=${language}`);
     await quiet;
@@ -148,7 +150,6 @@ test('signs in with a passkey added in Settings', async ({ page, people, languag
 });
 
 test('BW-26: tapping Passkey while the page\'s own passkey request is on its way still signs in', async ({ page, people, problems, language }, testInfo) => {
-    test.fail(true, 'BW-26 open');
     await addPasskey(page, people.free, testInfo);
     // The order a slow network or a busy server can give: the page's own request reaches the server after the
     // button's, and the button's answer after both.

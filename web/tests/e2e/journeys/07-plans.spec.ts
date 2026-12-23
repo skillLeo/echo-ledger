@@ -1,6 +1,6 @@
 import { accounts, statePath } from '../support/accounts';
 import { appears, checkScreen, expect, openTimed, settle, test } from '../support/fixtures';
-import { signInWithPassword } from '../support/sign-in';
+import { freshCode, oneAtATime, signInWithPassword } from '../support/sign-in';
 import { say } from '../support/words';
 
 /** A 1x1 PNG standing in for a bank receipt screenshot. */
@@ -8,7 +8,8 @@ const RECEIPT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 
 // Its own account (people.buyer), signed in here: it ends the journey on Pro.
 test.use({ who: 'visitor' });
-test.describe.configure({ mode: 'serial', timeout: 300_000 });
+// Up to a few minutes more when other projects' staff are typing the admin's codes (oneAtATime).
+test.describe.configure({ mode: 'serial', timeout: 420_000 });
 
 test('Free → Pro: request, pay, send the receipt; staff approve; the plan is Pro', async ({ page, browser, people, language }, testInfo) => {
     await signInWithPassword(page, people.buyer);
@@ -22,7 +23,10 @@ test('Free → Pro: request, pay, send the receipt; staff approve; the plan is P
     await expect(page).toHaveURL(/\/app\/settings\/plan\/requests\/[0-9a-z]{26}\/pay/);
     const reference = (await page.locator('.fi-main').innerText()).match(/EL-[A-Z0-9]{6}/)?.[0];
     expect(reference, 'a payment reference').toBeTruthy();
-    await checkScreen(page, testInfo, 'plans-3-pay', { mask: ['.fi-main code, [data-reference]'] });
+    // The reference is new on each run: its box and the line under it that repeats it.
+    await checkScreen(page, testInfo, 'plans-3-pay', {
+        mask: ['.fi-main code, [data-reference]', '.el-copy-value', '.el-set-section:has(.el-copy-value) .el-set-foot'],
+    });
 
     await page.locator('.fi-main a[href$="/receipt"]').first().click();
     await page.locator('input[type=file]').first().setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: RECEIPT });
@@ -41,10 +45,23 @@ test('Free → Pro: request, pay, send the receipt; staff approve; the plan is P
     await row.locator('button[wire\\:click*="approve"]').click();
     const modal = admin.locator('.fi-modal-window:visible');
     await expect(modal).toBeVisible();
-    const proof = modal.locator('input[type=password]');
-    if (await appears(proof, 3_000)) await proof.fill(people.admin.password);
-    await modal.locator('button[type=submit], button.fi-color-primary, button.fi-color-success').last().click();
-    await expect(row).toHaveCount(0, { timeout: 15_000 });
+    const approve = modal.locator('button[type=submit], button.fi-color-primary, button.fi-color-success').last();
+    // Staff confirm it's them before a plan changes: the admin, with two-step on, by a code from the authenticator app
+    // (one test at a time: the app takes each code once, each newer than the last), unless this browser just did.
+    const code = modal.locator('input[autocomplete="one-time-code"]');
+    const secret = people.admin.totp;
+    if (secret && (await appears(code, 3_000))) {
+        await oneAtATime(secret, async () => {
+            await code.fill(await freshCode(admin, secret));
+            await approve.click();
+            await expect(row).toHaveCount(0, { timeout: 15_000 });
+        });
+    } else {
+        const password = modal.locator('input[type=password]');
+        if (await appears(password, 1_000)) await password.fill(people.admin.password);
+        await approve.click();
+        await expect(row).toHaveCount(0, { timeout: 15_000 });
+    }
     await staff.close();
 
     await page.goto('/app/settings/plan');
