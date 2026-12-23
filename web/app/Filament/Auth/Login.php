@@ -16,6 +16,7 @@ use App\Services\Accounts\SignInGuard;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\Accounts\TwoFactorCodes;
+use App\Support\IpNetwork;
 use App\Support\RecordingConsent;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Actions\Action;
@@ -60,8 +61,14 @@ class Login extends BaseLogin
 
     public const STEP_PROFILE = 'profile';
 
-    /** The tries of everyone on one network address, together, at one sign-in step in a minute (rateLimit). */
-    public const PER_ADDRESS_PER_MINUTE = 60;
+    /** The tries of everyone on one network together, at one sign-in step, in a minute, on both pages (rateLimit). */
+    public const PER_NETWORK_PER_MINUTE = 30;
+
+    /** Addresses looked up (Continue) by everyone on one network together in an hour, on both pages. */
+    public const LOOKUPS_PER_NETWORK_HOUR = 200;
+
+    /** Wrong passwords from everyone on one network together in 15 minutes, on both pages. */
+    public const WRONG_PASSWORDS_PER_NETWORK = 20;
 
     #[Locked]
     public string $step = self::STEP_EMAIL;
@@ -410,10 +417,12 @@ class Login extends BaseLogin
     }
 
     /**
-     * Each step's tries are counted per network address and email, so people behind one address (an office,
-     * a carrier's shared address) do not use up each other's; and everyone on one address together has a much looser
-     * cap per step (PER_ADDRESS_PER_MINUTE). Filament's own password step (`authenticate`) comes through here too.
-     * A wrong password still counts for the account itself (SignInGuard), whatever the address.
+     * Each step's tries are counted per network and email, so people behind one address (an office, a carrier's
+     * shared address) do not use up each other's. Everyone on one network together has a looser cap per step
+     * (PER_NETWORK_PER_MINUTE), at most LOOKUPS_PER_NETWORK_HOUR addresses looked up an hour, and at most
+     * WRONG_PASSWORDS_PER_NETWORK wrong passwords in 15 minutes, whichever accounts they were for. The sign-in and
+     * sign-up pages share the counts, and an IPv6 address counts by its /64 (IpNetwork). Filament's own password step
+     * (`authenticate`) comes through here too; a wrong password also counts for the account itself (SignInGuard).
      *
      * @param  int  $maxAttempts
      * @param  int  $decaySeconds
@@ -425,15 +434,41 @@ class Login extends BaseLogin
         $method ??= debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, limit: 2)[1]['function'];
         $component ??= static::class;
         $ip = (string) request()->ip();
-        $own = 'sign-in-steps:'.hash('sha256', $component.'|'.$method.'|'.$ip.'|'.$this->limitedEmail());
-        $everyone = 'sign-in-steps:'.hash('sha256', $component.'|'.$method.'|'.$ip);
-        foreach ([$own => (int) $maxAttempts, $everyone => self::PER_ADDRESS_PER_MINUTE] as $key => $max) {
+        // [key, most tries, seconds a try counts; 0: only looked at here, counted elsewhere]
+        $limits = [
+            [self::networkKey($method.'|'.$this->limitedEmail()), (int) $maxAttempts, (int) $decaySeconds],
+            [self::networkKey($method), self::PER_NETWORK_PER_MINUTE, 60],
+        ];
+        if ($method === 'continue') {
+            $limits[] = [self::networkKey('lookups'), self::LOOKUPS_PER_NETWORK_HOUR, 3600];
+        }
+        if ($method === 'authenticate') {
+            $limits[] = [self::networkKey('wrong-passwords'), self::WRONG_PASSWORDS_PER_NETWORK, 0];
+        }
+        foreach ($limits as [$key, $max]) {
             if (RateLimiter::tooManyAttempts($key, $max)) {
                 throw new TooManyRequestsException($component, $method, $ip, RateLimiter::availableIn($key));
             }
         }
-        RateLimiter::hit($own, (int) $decaySeconds);
-        RateLimiter::hit($everyone, (int) $decaySeconds);
+        foreach ($limits as [$key, , $decay]) {
+            if ($decay > 0) {
+                RateLimiter::hit($key, $decay);
+            }
+        }
+    }
+
+    /** A wrong email and password counts for the network too (WRONG_PASSWORDS_PER_NETWORK). */
+    protected function throwFailureValidationException(): never
+    {
+        RateLimiter::hit(self::networkKey('wrong-passwords'), 15 * 60);
+
+        parent::throwFailureValidationException();
+    }
+
+    /** A sign-in count of [$what] for the network the request comes from, the same on both pages. */
+    public static function networkKey(string $what, ?string $ip = null): string
+    {
+        return 'sign-in-steps:'.hash('sha256', $what.'|'.IpNetwork::of($ip ?? (string) request()->ip()));
     }
 
     /** The email the step's tries count for: the confirmed one, else the one typed (none yet: ''). */
