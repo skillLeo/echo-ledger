@@ -1142,6 +1142,11 @@ pub fn run() {
     // Its menu bar menu opens over another app's full-screen window (`spaces`).
     #[cfg(target_os = "macos")]
     spaces::mac::install();
+    // Windows: logging out, restarting and shutting down keep a running recording first (`app_life::win`), as on a Mac.
+    #[cfg(windows)]
+    if !app_life::win::answer_session_end(app.handle()) {
+        eprintln!("[echoledger] logging out of Windows would not keep a running recording first");
+    }
 
     app.run(|handle, event| {
         // macOS hands an echoledger://open or echoledger://signed-in link to the running app as an opened URL (Info.plist
