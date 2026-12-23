@@ -275,6 +275,17 @@ final class SettingsRepository
         return $this->timezoneFor($user instanceof User ? $user : null);
     }
 
+    /**
+     * The zone of the person this request is for, signed in to the console, an app or an AI app (the route's guard), else
+     * the site's: the zone exports and PDFs print their times in, named.
+     */
+    public function requestTimezone(): string
+    {
+        $user = auth()->user();
+
+        return $this->timezoneFor($user instanceof User ? $user : null);
+    }
+
     /** Whether [$zone] is an IANA zone name PHP knows (DateTimeZone::listIdentifiers()), the only names a person may keep. */
     public static function isTimezone(string $zone): bool
     {

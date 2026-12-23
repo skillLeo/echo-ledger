@@ -146,7 +146,7 @@ final class AiExportBuilder
             'title' => $session->outsideTitle(),
             'hours' => $hours,
             'facts' => array_filter([
-                'Date' => $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->format('j M Y, H:i T'),
+                'Date' => $session->started_at->copy()->setTimezone($this->settings->requestTimezone())->format('j M Y, H:i T'),
                 'Length' => $session->duration_ms ? AiTimeline::clock($session->duration_ms, $hours) : '',
                 'Speakers' => implode(', ', $speakers),
                 'Language' => (string) $transcript->language,

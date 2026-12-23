@@ -395,6 +395,6 @@ final class ConnectorLibrary
 
     private function date(Carbon $at): string
     {
-        return $at->copy()->setTimezone($this->settings->displayTimezone())->format('j M Y, H:i T');
+        return $at->copy()->setTimezone($this->settings->requestTimezone())->format('j M Y, H:i T');
     }
 }
