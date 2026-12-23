@@ -403,6 +403,12 @@ function afterCallState(): AfterCallState {
 }
 
 let accountLanguage = params.get("applang") === "ur" ? "ur" : "en";
+// The core's line when their voice moves to the call app's device ("controls-follow"): words.rs's catalogue line, the
+// device's name between FSI and PDI in Urdu. "&device=long": a name too long for the row.
+const FOLLOWED_DEVICE = params.get("device") === "long" ? "Echo Cancelling Speakerphone (Jabra Speak 750)" : "Headset (Jabra Evolve2)";
+const FOLLOWED_LINE = accountLanguage === "ur"
+  ? (urCatalogue as Record<string, string>)["Now using :device for their voice"].replace(":device", `\u2068${FOLLOWED_DEVICE}\u2069`)
+  : `Now using ${FOLLOWED_DEVICE} for their voice`;
 // `&keep=1` (STO-A): the server's own answer, docs/api-samples/settings_retention_locked.json (kept true by the server's
 // ApiSamplesTest; retentionShots.mjs lets the screens server read it): 14 days chosen, 7, 14 and 30 open, 60 and 90 in
 // Pro, Never delete in Business. Read only then, so the other screens never ask for a file outside this folder.
@@ -719,7 +725,10 @@ const commands: Record<string, (args: Args) => unknown> = {
       // "controls-nosound": only silence from the computer's sound in the call's first 10 s while the call plays sound.
       : screen === "controls-nosound" ? [{ kind: "system_audio", sentence: "Can't hear your computer's sound. Allow System Audio Recording for EchoLedger, and check that the call's sound plays on this Mac.", otherSide: "no_sound" }]
       : screen === "controls-permission" ? [NO_SYSTEM_AUDIO] : screen === "controls-nothing" ? [{ kind: "microphone", sentence: NOTHING_TO_RECORD }, { kind: "system_audio", sentence: NOTHING_TO_RECORD }] : [],
-    deviceNote: screen === "controls-device" ? { text: "Microphone changed to AirPods Pro. Still recording.", warning: false } : null,
+    deviceNote: screen === "controls-device" ? { text: "Microphone changed to AirPods Pro. Still recording.", warning: false }
+      // "controls-follow" (Windows 10): their voice now comes from the headset the call app plays on, the core's 3 s line in
+      // the app's language ("&applang=ur": Urdu, the device's name isolated as the core's words.rs does).
+      : screen === "controls-follow" ? { text: FOLLOWED_LINE, warning: false, followed: true, name: FOLLOWED_DEVICE } : null,
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
     // "controls-reminder" (PR-H07): "Let them know you're recording" by the pill as a call starts recording.

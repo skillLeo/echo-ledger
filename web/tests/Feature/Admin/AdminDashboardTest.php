@@ -8,12 +8,16 @@ use App\Filament\Support\Tokens;
 use App\Filament\Widgets\SessionsChart;
 use App\Filament\Widgets\SourceStatsOverview;
 use App\Models\CaptureSession;
+use App\Models\Plan;
+use App\Models\Workspace;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\PlanLimits;
 use Filament\Facades\Filament;
 use Filament\Widgets\AccountWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Carbon;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 uses(AdminTestHelpers::class);
 
@@ -221,44 +225,50 @@ it('buckets the chart by the console time zone rather than UTC', function () {
         ->and($phone['data'][13])->toBe(1);
 });
 
-// --- This month's usage (A5.2) ----------------------------------------------------------------------------------
+// --- This month's minutes (A5.2; since BW-17 the plan's, never a cost) ----------------------------------------------
 
-/** @return array<string, mixed> */
-function adminUsageBlock(array $overrides = []): array
-{
-    return array_merge(['month' => '2026-10', 'time_zone' => 'UTC', 'minutes' => 812.5, 'cost_usd' => 6.42, 'limit_minutes' => null,
-        'limit_usd' => null, 'warn_at_percent' => 80, 'warn' => false, 'limit_reached' => false], $overrides);
-}
-
-it('shows this month\'s billable minutes and cost on the dashboard', function () {
-    $this->signInAsAdmin();
+it('shows this month\'s minutes against the plan on the dashboard, and never what they cost', function () {
+    $admin = $this->signInAsAdmin();
+    $limit = app(PlanLimits::class)->limit((int) $admin->current_workspace_id, 'monthly_minutes', $admin->id);
 
     $stat = adminStatsByLabel()['This month'];
 
-    expect($stat->getValue())->toBe("0.0 min ·\u{00A0}\$0.00")
-        ->and($stat->getDescription())->toBe('No monthly limit')
+    expect($stat->getValue())->toBe('0 min')
+        ->and($stat->getDescription())->toBe($limit === null ? 'No monthly limit' : 'of '.number_format((float) $limit, 0).' min')
         ->and($stat->getColor())->toBe('gray');
-    $this->panelComponent(SourceStatsOverview::class)->assertSee('This month');
+    $this->panelComponent(SourceStatsOverview::class)->assertSee('This month')->assertDontSee('$0.00');
 });
 
-it('describes the limit and colours the month by the warning and limit flags', function (array $usage, string $value, string $description, string $colour) {
-    $stat = SourceStatsOverview::monthStat(adminUsageBlock($usage));
+it('tells a Free customer the plan\'s 120 minutes, not "No monthly limit"', function () {
+    $free = Plan::query()->where('key', 'free')->firstOrFail();
+    $free->forceFill(['monthly_minutes' => 120])->save();
+    $person = Fx::user();
+    Workspace::query()->whereKey($person->current_workspace_id)->update(['plan_id' => $free->id]);
+    $this->actingAs($person, 'web');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+
+    $stat = adminStatsByLabel()['This month'];
+
+    expect($stat->getValue())->toBe('0 min')->and($stat->getDescription())->toBe('of 120 min');
+});
+
+it('describes the plan\'s minutes and turns red once they are used up', function (float $used, ?int $limit, bool $reached, string $value, string $description, string $colour) {
+    $stat = SourceStatsOverview::monthStat($used, $limit, $reached);
 
     expect($stat->getValue())->toBe($value)
         ->and($stat->getDescription())->toBe($description)
         ->and($stat->getColor())->toBe($colour);
 })->with([
-    'no limit' => [[], "812.5 min ·\u{00A0}\$6.42", 'No monthly limit', 'gray'],
-    'minutes limit' => [['limit_minutes' => 3000], "812.5 min ·\u{00A0}\$6.42", 'of 3,000 min', 'gray'],
-    'dollar limit, warning' => [['limit_usd' => 7.5, 'warn' => true], "812.5 min ·\u{00A0}\$6.42", 'of $7.50', 'warning'],
-    'both limits, reached' => [['limit_minutes' => 800, 'limit_usd' => 6, 'warn' => true, 'limit_reached' => true], "812.5 min ·\u{00A0}\$6.42", "of 800 min ·\u{00A0}\$6.00", 'danger'],
+    'a plan with no limit' => [812.5, null, false, '813 min', 'No monthly limit', 'gray'],
+    'a plan\'s minutes' => [100.0, 120, false, '100 min', 'of 120 min', 'gray'],
+    'used up' => [3000.0, 3000, true, '3,000 min', 'of 3,000 min', 'danger'],
 ]);
 
-// W-204: "0.0 min · $0.00" wrapped after its "·" in a narrow card (Urdu, 720 px), leaving the dot alone at the end of
-// the first line. The dot is tied to the amount after it, so a break can only come before it.
-it('keeps This month\'s "·" with the amount after it, so a narrow card never ends a line on the dot', function () {
-    $usage = ['minutes' => 0, 'cost_usd' => 0, 'limit_minutes' => 3000, 'limit_usd' => 25];
-    $value = (string) SourceStatsOverview::monthStat($usage)->getValue();
-    expect($value)->toContain("·\u{00A0}\$0.00")->not->toContain(' · $')
-        ->and((string) SourceStatsOverview::monthStat($usage)->getDescription())->toContain("·\u{00A0}\$25.00");
+// W-204: "0.0 min · $0.00" wrapped after its "·" in a narrow card (Urdu, 720 px). Since BW-17 the card shows minutes
+// only, so there is no "·" left to strand and no amount in dollars.
+it('keeps This month free of a "·" and of dollars, so a narrow card never ends a line on the dot', function () {
+    $stat = SourceStatsOverview::monthStat(0.0, 3000, false);
+
+    expect((string) $stat->getValue())->not->toContain('·')->not->toContain('$')
+        ->and((string) $stat->getDescription())->not->toContain('·')->not->toContain('$');
 });

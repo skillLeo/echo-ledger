@@ -62,6 +62,23 @@ describe("the places' panels", () => {
     expect(screen.queryByRole("button", { name: "Recording" })).toBeNull();
   });
 
+  it("a search's matches each say where they are under their name (BA-05), as the row's description: two Microphones told apart, the name the setting's own", () => {
+    render(<SettingsPanel current={null} onOpen={() => undefined} available={everything} />);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "micro" } });
+    const rows = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("button");
+    for (const row of rows) {
+      const line = row.querySelector(".el-nav-item__line")?.getAttribute("data-line");
+      expect(line, row.getAttribute("aria-label") ?? "").toBeTruthy();
+      expect(row).toHaveAccessibleDescription(line!);
+    }
+    const mics = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("button", { name: "Microphone" });
+    expect(mics.map((row) => row.querySelector(".el-nav-item__line")?.getAttribute("data-line"))).toEqual([
+      "Recording › Microphone & audio",
+      "Recording › Microphone & audio › Permissions",
+    ]);
+    expect(screen.getByRole("button", { name: "Microphone & audio" })).toHaveAccessibleDescription("Recording");
+  });
+
   it("Settings' panel has Setup & health when its page is on, with the dot when something needs setting up (DES-07); the home's Show groups asks for the panel", () => {
     const { unmount } = render(<SettingsPanel current={null} onOpen={() => undefined} available={everything} />);
     expect(screen.queryByRole("button", { name: /^Setup & health/ })).toBeNull();

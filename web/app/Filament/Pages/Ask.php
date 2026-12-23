@@ -72,6 +72,12 @@ class Ask extends Page
         if ($this->project === '' || ! $this->projects()->contains('id', $this->project)) {
             $this->project = (string) ($this->projects()->first()->id ?? '');
         }
+        // The palette's Ask about "…" (PARITY 98) opens here with the question filled in, as on the computer; it is asked
+        // only when the person presses Ask. Not kept in the address as it changes.
+        $q = request()->query('q');
+        if (is_string($q)) {
+            $this->question = mb_substr(trim($q), 0, 500);
+        }
     }
 
     /** @return Collection<int, Client> the person's projects in this workspace, by name */

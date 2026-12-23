@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Enums\WorkspaceRole;
+use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\SttRefusalBanner;
 use App\Models\User;
 use App\Models\Workspace;
@@ -81,15 +83,28 @@ class Dashboard extends FilamentDashboard
         return $problems;
     }
 
-    /** @return list<array{name: string, plan: string, members: int, devices: int, minutes: float}> */
-    private function overview(): array
+    /**
+     * Every workspace with its owner (most are called Personal, so the owner tells them apart): their name, else their
+     * address, the address, and their page under Customers; null while a workspace has no owner.
+     *
+     * @return list<array{name: string, plan: string, members: int, devices: int, minutes: float, owner: string|null, email: string|null, url: string|null}>
+     */
+    protected function overview(): array
     {
         $limits = app(PlanLimits::class);
 
-        return Workspace::query()->with('plan')->withCount('members')->orderBy('name')->limit(200)->get()
-            ->map(fn (Workspace $w): array => [
-                'name' => $w->name, 'plan' => $w->plan->name, 'members' => (int) $w->getAttribute('members_count'),
-                'devices' => $limits->devicesUsed($w->id), 'minutes' => $limits->minutesUsed($w->id),
-            ])->values()->all();
+        return Workspace::query()->with(['plan', 'members' => fn ($q) => $q->wherePivot('role', WorkspaceRole::Owner->value)])
+            ->withCount('members')->orderBy('name')->limit(200)->get()
+            ->map(function (Workspace $w) use ($limits): array {
+                $owner = $w->members->first();
+
+                return [
+                    'name' => $w->name, 'plan' => $w->plan->name, 'members' => (int) $w->getAttribute('members_count'),
+                    'devices' => $limits->devicesUsed($w->id), 'minutes' => $limits->minutesUsed($w->id),
+                    'owner' => $owner instanceof User ? (filled($owner->name) ? $owner->name : $owner->email) : null,
+                    'email' => $owner instanceof User ? $owner->email : null,
+                    'url' => $owner instanceof User ? CustomerResource::getUrl('view', ['record' => $owner], panel: 'admin') : null,
+                ];
+            })->values()->all();
     }
 }

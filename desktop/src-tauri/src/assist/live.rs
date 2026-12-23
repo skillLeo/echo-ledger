@@ -2416,13 +2416,13 @@ pub fn practice_voice(app: &AppHandle, on: bool) {
         return;
     }
     let mine = VOICE_HOLDS.fetch_add(1, Ordering::SeqCst) + 1;
-    state.stream.hold_practice(crate::stt::shared::PracticeHold::Voice, on);
+    state.stream.hold_practice(app, crate::stt::shared::PracticeHold::Voice, on);
     if on {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(PRACTICE_VOICE_MAX).await;
             if voice_cap_releases(VOICE_HOLDS.load(Ordering::SeqCst), mine) {
-                app.state::<crate::AppState>().stream.hold_practice(crate::stt::shared::PracticeHold::Voice, false);
+                app.state::<crate::AppState>().stream.hold_practice(&app, crate::stt::shared::PracticeHold::Voice, false);
             }
         });
     }
@@ -2478,7 +2478,7 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
         .ok_or_else(|| AppError::msg(crate::words::named(NOT_RUNNING)))?;
     // A practice's card muted or paused: its microphone is held back meanwhile (nothing said then is heard).
     if let Some(quiet) = practice_quiet {
-        state.stream.hold_practice(crate::stt::shared::PracticeHold::Quiet, quiet);
+        state.stream.hold_practice(app, crate::stt::shared::PracticeHold::Quiet, quiet);
     }
     if change.hint_level.is_some() || change.thinking.is_some() {
         state.update_settings(|s| {
@@ -2507,7 +2507,7 @@ pub fn set(app: &AppHandle, change: CardSettings) -> AppResult<Snapshot> {
             });
             // A practice's microphone hears again once its mute is over (unless it was paused meanwhile).
             if let Some(Some(quiet)) = practice_quiet {
-                state.stream.hold_practice(crate::stt::shared::PracticeHold::Quiet, quiet);
+                state.stream.hold_practice(&app, crate::stt::shared::PracticeHold::Quiet, quiet);
             }
         });
     }

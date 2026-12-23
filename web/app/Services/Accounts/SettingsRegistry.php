@@ -50,7 +50,7 @@ final class SettingsRegistry
 
     /** Shortcut queries: a query equal to a key lists these ids first (the available ones). */
     public const PINS = [
-        'pro' => ['plan.upgrade'], 'ultra' => ['plan.upgrade'], 'premium' => ['plan.upgrade'], 'price' => ['plan.upgrade'], 'upgrade' => ['plan.upgrade'],
+        'pro' => ['plan.upgrade'], 'business' => ['plan.upgrade'], 'premium' => ['plan.upgrade'], 'price' => ['plan.upgrade'], 'upgrade' => ['plan.upgrade'],
         'package' => ['plan'], 'plan' => ['plan'],
         'payment' => ['plan.payment_details'],
         '2fa' => ['security.two_step'], 'otp' => ['security.two_step'],
@@ -154,6 +154,7 @@ final class SettingsRegistry
             $e('profile', 'Profile', 'profile', 'page', ['section' => 'Account', 'keywords' => ['name', 'email', 'account', 'me'], 'ru' => ['naam', 'mera account'], 'ur' => ['پروفائل', 'نام']]),
             $e('profile.name', 'Name', 'profile', 'action', ['keywords' => ['change name'], 'ru' => ['naam'], 'ur' => ['نام']]),
             $e('profile.email', 'Email', 'profile', 'action', ['keywords' => ['change email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
+            $e('profile.timezone', 'Time zone', 'profile', 'choice', ['keywords' => ['timezone', 'zone', 'time', 'clock'], 'ru' => ['waqt'], 'ur' => ['ٹائم زون', 'وقت']]),
             // BE-06 (contract 2.0.0-r §6): the apps' profile in the console. The month's use (PR-H02) is under Plan & billing.
             $e('profile.photo', 'Photo', 'profile', 'action', ['keywords' => ['picture', 'avatar', 'profile picture', 'photo'], 'ru' => ['tasveer', 'photo'], 'ur' => ['تصویر']]),
             $e('profile.color', 'Colour', 'profile', 'choice', ['requires' => ['v2' => true], 'keywords' => ['color', 'colour', 'initials', 'avatar colour'],
@@ -164,9 +165,9 @@ final class SettingsRegistry
 
             $e('plan', 'Plan & usage', 'plan', 'page', ['section' => 'Account', 'keywords' => ['plan', 'package', 'subscription', 'billing', 'usage', 'limits', 'minutes'],
                 'ru' => ['package', 'pakage', 'plan', 'qeemat', 'keemat'], 'ur' => ['پلان', 'پیکج']]),
-            $e('plan.current', 'Current plan', 'plan', 'info', ['keywords' => ['free', 'pro', 'ultra', 'my plan'], 'ru' => ['mera plan']]),
+            $e('plan.current', 'Current plan', 'plan', 'info', ['keywords' => ['free', 'pro', 'business', 'my plan'], 'ru' => ['mera plan']]),
             $e('plan.upgrade', 'Upgrade', 'plan', 'action', ['requires' => ['can_upgrade' => true],
-                'keywords' => ['upgrade', 'buy', 'premium', 'pro', 'ultra', 'price', 'pricing', 'subscribe'], 'ru' => ['khareedo', 'upgrade'], 'ur' => ['اپ گریڈ', 'خریدیں']]),
+                'keywords' => ['upgrade', 'buy', 'premium', 'pro', 'business', 'price', 'pricing', 'subscribe'], 'ru' => ['khareedo', 'upgrade'], 'ur' => ['اپ گریڈ', 'خریدیں']]),
             $e('plan.change', 'Change plan', 'plan', 'action', ['requires' => ['can_change_plan' => true],
                 'keywords' => ['downgrade', 'lower plan', 'cheaper plan', 'smaller plan', 'switch plan', 'move to free'], 'ru' => ['plan badlo', 'downgrade', 'sasta plan'], 'ur' => ['پلان تبدیل', 'چھوٹا پلان']]),
             // PR-H02: the month's minutes, the one meter for them (Profile has none).
