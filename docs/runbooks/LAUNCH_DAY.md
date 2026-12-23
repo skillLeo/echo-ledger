@@ -40,7 +40,7 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 | **Pre-checks** | The tag's relay tests pass. The current release is noted for the way back: `readlink /opt/assist-relay/current`, its pack, and a dated copy of `/etc/assist-relay/relay.env` (DEPLOY.md §12, "Before the restart"). |
 | **Run** | services/assist-relay/DEPLOY.md §4 (build and install into `releases/<commit>`), switch `current`, restart in the chosen hour. |
 | **Check** | DEPLOY.md §12 "Health checks after the restart", items 1 to 4 (`listening` with the expected pack, `providers_fetched`, no `startup_failed`, a practice session shows `attached`). Then the post-deploy check: both `/healthz` lines and the relay certificate say `ok`. |
-| **Stop and roll back if** | Any of those fails: DEPLOY.md §12 "Rolling the relay back" (switch `current` to the noted commit, restart, the same checks with the old pack). Never go back past 1.9.0-s while the web server is live. |
+| **Stop and roll back if** | Any of those fails: DEPLOY.md §12 "Rolling the relay back" (switch `current` to the noted commit, restart, the same checks with the old pack). Never go back past 1.9.0-s while the web server is live. Step by step: docs/runbooks/ROLLBACK.md. |
 
 ## Step 2: the web server
 
@@ -50,7 +50,7 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 | **Run** | web/DEPLOY.md "Updating" on the shared hosting: `artisan down`, upload the code (`.env`, `public/.htaccess` and `storage/` stay), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`. |
 | **Owner** | Any new key the release needs goes into Admin › API Credentials (never in a chat or a file). |
 | **Check** | Preflight "Ready". One token mint: a test account starts one session, the answer is `201` with `relay.url` and `relay.token`, and the relay's journal shows `attached`. Then the post-deploy check: every line `ok` except, before step 3, possibly the manifest line. |
-| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. |
+| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. Step by step, from the deploy's backup folder: docs/runbooks/ROLLBACK.md. |
 
 ### The migrations, rehearsed (23 Dec 2026)
 
