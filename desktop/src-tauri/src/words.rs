@@ -440,7 +440,7 @@ mod tests {
         ]
         .into_iter()
         .chain(crate::native_menu::HIDE_FROM_SHARES.iter().flat_map(|(_, _, win, mac)| [*win, *mac]))
-        .chain(crate::taskbar::JUMP_TASKS.iter().map(|(_, title, _)| *title));
+        .chain(crate::taskbar::JUMP_WORDS);
         for line in named {
             assert!(known.iter().any(|k| k == line), "{line:?} is not in src/i18n/coreWords.json");
         }

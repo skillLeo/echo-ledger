@@ -172,6 +172,13 @@ pub fn status(app: &AppHandle) -> AppStatus {
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
     // The Dock icon's number follows the calls waiting (FIX-11).
     crate::dock::follow_with(app, pending_decisions_here);
+    // The taskbar's Jump List follows the moment as the Dock's menu does (Stop recording, Stop voice note, Stop hiding).
+    crate::taskbar::tasks_follow(app, crate::taskbar::JumpMoment {
+        recording: recording.is_some(),
+        mic_note,
+        can_record: state.viewer_refusal().is_none(),
+        hiding: matches!(switches.main_share, Some(crate::tray::MainShare::Hidden(_))),
+    });
     // With the main window closed, the menu bar's own commands follow the status too (Pause or Resume Recording…).
     #[cfg(target_os = "macos")]
     crate::app_menu::core_follow(app);
