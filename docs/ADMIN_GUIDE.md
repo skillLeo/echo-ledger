@@ -392,6 +392,15 @@ Server settings (`.env`):
   back to the default speaker the next time it reads its settings, and the people and workspaces on your lists keep
   the fix, for testing. An older server that doesn't send it leaves the fix on. It isn't a Call Assistant flag:
   "Switch back to classic" leaves it as it is.
+- **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
+  - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
+    `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
+    card), `v21_panel_flyout` (the panel opens over the page under 1200 px), `v21_zoom` (zoom in Settings ›
+    Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
+    language); and `call_rules` (After each call, and the rules per contact and app);
+  - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
+    `ca_privacy_v2`, and `v21_win_titlebar` (the desktop's own title row on Windows);
+  - `aud_win10_follow` stays on, as it starts.
 
 ### Student offer (since 2.2)
 A person adds a university email in **Settings › Plan & billing › Student offer**; we email a link there (it works 24
