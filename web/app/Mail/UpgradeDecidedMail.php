@@ -20,9 +20,9 @@ final class UpgradeDecidedMail extends AccountMail
     protected function subjectLine(): string
     {
         return match (true) {
-            $this->approved && $this->startsOn !== null => "You move to {$this->plan} on {$this->startsOn}",
-            $this->approved => "You are on {$this->plan} now",
-            default => "About your request for {$this->plan}",
+            $this->approved && $this->startsOn !== null => __('You move to :plan on :from', ['plan' => $this->plan, 'from' => $this->startsOn]),
+            $this->approved => __('You are on :plan now', ['plan' => $this->plan]),
+            default => __('About your request for :plan', ['plan' => $this->plan]),
         };
     }
 
