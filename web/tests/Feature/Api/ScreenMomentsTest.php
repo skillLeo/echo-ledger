@@ -78,8 +78,28 @@ describe('sending a screen', function () {
             ->and($response->json('data'))->toMatchArray(['index' => 1, 'at_ms' => 872000, 'width' => 1920, 'height' => 1080, 'trigger' => 'change', 'ocr_text' => null, 'description' => null]);
         parse_str((string) parse_url((string) $response->json('data.image_url'), PHP_URL_QUERY), $query);
         expect($query)->toHaveKeys(['expires', 'signature'])
+            // A desktop app keeps 30-minute links until it asks for fresh ones on every expiry (MediaLinks).
             ->and((int) $query['expires'])->toBeGreaterThanOrEqual(now()->addMinutes(30)->getTimestamp() - 2)->toBeLessThanOrEqual(now()->addMinutes(30)->getTimestamp())
             ->and(Storage::disk('recordings')->allFiles('screens'))->toHaveCount(2);
+    });
+
+    it('signs a phone\'s picture links for 10 minutes and a desktop\'s for 30, until the desktop setting comes down', function () {
+        $this->freezeTime();
+        sendScreen($this, $this->session->id, screenPicture())->assertCreated();
+        $expires = function (string $token): int {
+            $this->flushHeaders();
+            $this->app['auth']->forgetGuards();
+            parse_str((string) parse_url((string) $this->asToken($token)->getJson("/api/sessions/{$this->session->id}/screens")->assertOk()->json('data.0.thumb_url'), PHP_URL_QUERY), $query);
+
+            return (int) $query['expires'];
+        };
+        [, $phone] = $this->enroll($this->device->user, platform: 'android');
+
+        expect($expires($phone))->toBe(now()->addMinutes(10)->getTimestamp())
+            ->and($expires($this->token))->toBe(now()->addMinutes(30)->getTimestamp());
+
+        config(['echoledger.desktop_media_link_minutes' => 10]);
+        expect($expires($this->token))->toBe(now()->addMinutes(10)->getTimestamp());
     });
 
     it('answers 200 with the screen already kept when the same picture comes again', function () {

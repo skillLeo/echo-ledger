@@ -39,7 +39,7 @@ describe('the signed URL', function () {
 
         expect($parts['path'])->toBe("/api/recordings/{$this->flow['recording']}/audio")
             ->and($query)->toHaveKeys(['expires', 'signature'])
-            ->and((int) $query['expires'])->toBe(now()->addMinutes(30)->getTimestamp());
+            ->and((int) $query['expires'])->toBe(now()->addMinutes(10)->getTimestamp());
     });
 
     it('streams the decrypted recording without any bearer token', function () {
@@ -49,15 +49,37 @@ describe('the signed URL', function () {
         expect($response->streamedContent())->toBe($this->bytes);
     });
 
-    it('works for the whole thirty minutes and not after', function () {
+    it('works for the whole ten minutes and not after', function () {
         $this->freezeTime();
         $url = $this->asToken($this->token)->getJson("/api/sessions/{$this->flow['session']}")->json('playback_url');
 
-        $this->travel(29)->minutes();
+        $this->travel(9)->minutes();
         $this->get($url)->assertOk();
 
         $this->travel(2)->minutes();
         $this->get($url)->assertForbidden();
+    });
+
+    it('lasts 30 minutes for a desktop app, which asks for a fresh link once per open, until that setting comes down', function () {
+        $this->freezeTime();
+        [$desktop, $token] = $this->enroll($this->device->user, platform: 'macos');
+        $session = $this->makeReadySession($desktop, Fixtures::audio(2048));
+        $url = $this->asToken($token)->getJson("/api/sessions/{$session->id}")->assertOk()->json('playback_url');
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        expect((int) $query['expires'])->toBe(now()->addMinutes(30)->getTimestamp());
+
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+        $this->travel(29)->minutes();
+        $this->get($url)->assertOk();
+        $this->travel(2)->minutes();
+        $this->get($url)->assertForbidden();
+
+        config(['echoledger.desktop_media_link_minutes' => 10]);
+        $this->freezeTime();
+        $short = $this->asToken($token)->getJson("/api/sessions/{$session->id}")->assertOk()->json('playback_url');
+        parse_str((string) parse_url($short, PHP_URL_QUERY), $again);
+        expect((int) $again['expires'])->toBe(now()->addMinutes(10)->getTimestamp());
     });
 
     it('honours a changed validity period', function () {

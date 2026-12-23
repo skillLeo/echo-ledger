@@ -51,7 +51,7 @@ class ApiClientTest {
         assertEquals("eld_secret_token", response.token)
         assertEquals("dev_1", response.device.id)
         assertEquals("phone", response.device.sourceDevice)
-        assertEquals(1, response.config.pins.size)
+        assertEquals(1, response.config.pins?.size)
 
         val recorded = server.takeRequest()
         assertEquals("POST", recorded.method)

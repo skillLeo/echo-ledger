@@ -4,6 +4,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.data.ProjectMembersResponse
 import com.echoledger.mobile.data.SentItemDto
 import com.echoledger.mobile.data.ShareLinkDto
 import java.time.Instant
@@ -130,8 +131,11 @@ object ProjectList {
 /** A teammate a project was sent to: the send, and the project it was sent with ([from]; null: this one). */
 data class SentMember(val item: SentItemDto, val from: ClientDto?)
 
-/** What a project's Members are read from (UX-09): its share links (null: a server without them) and its sends. */
-data class ProjectMembers(val links: List<ShareLinkDto>?, val sent: List<SentMember>)
+/**
+ * What a project's Members are read from (UX-09): its share links (null: a server without them) and its sends, or
+ * (since 2.0.0-bp) the server's [rows], which count the projects it sits in as the web does, with its open links.
+ */
+data class ProjectMembers(val links: List<ShareLinkDto>?, val sent: List<SentMember>, val rows: List<MemberRow>? = null)
 
 /** Why a person can open a project. */
 sealed interface MemberWay {
@@ -143,6 +147,9 @@ sealed interface MemberWay {
 
     /** A share link made for them. */
     data object Link : MemberWay
+
+    /** A share link of the project it sits in ([name]) made for them. */
+    data class LinkOf(val name: String) : MemberWay
 }
 
 /** A person who can open a project: their name (else their email), their email when the name is shown, and why. */
@@ -169,6 +176,24 @@ object Members {
         open(links).filter { it.audience == "people" }.forEach { link -> link.people.orEmpty().forEach { add(it, null, MemberWay.Link) } }
         return people.map { (key, p) -> MemberRow(key, p.who, p.email?.takeIf { it != p.who }, p.ways.toList()) }
     }
+
+    /** The server's list (since 2.0.0-bp): one row a person with every way they have, and the open links. */
+    fun fromServer(members: ProjectMembersResponse): ProjectMembers = ProjectMembers(
+        members.links,
+        emptyList(),
+        members.people.map { p ->
+            val name = p.name?.takeIf { it.isNotBlank() }
+            val email = p.email?.takeIf { it.isNotBlank() }
+            val ways = p.ways.map { way ->
+                val of = way.project?.name
+                when {
+                    way.via == "sent" -> of?.let { MemberWay.SentWith(it) } ?: MemberWay.Sent
+                    else -> of?.let { MemberWay.LinkOf(it) } ?: MemberWay.Link
+                }
+            }.distinct()
+            MemberRow((email ?: name.orEmpty()).lowercase(), name ?: email.orEmpty(), email?.takeIf { name != null }, ways)
+        }
+    )
 
     /** The links that still open it. */
     fun open(links: List<ShareLinkDto>): List<ShareLinkDto> = links.filter { it.active }
