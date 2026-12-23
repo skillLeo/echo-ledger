@@ -682,8 +682,8 @@ it('gives the filter button an accessible name that includes the number it shows
     CaptureSession::factory()->create(['user_id' => $admin->id]);
 
     $html = $this->panelComponent(ListCaptureSessions::class)->html();
-    expect($html)->toContain('aria-label="Filters (0 active)"');
+    expect($html)->toContain('aria-label="Filters, 0 active"');
 
     $filtered = $this->panelComponent(ListCaptureSessions::class)->filterTable('status', 'failed')->html();
-    expect($filtered)->toContain('aria-label="Filters (1 active)"');
+    expect($filtered)->toContain('aria-label="Filters, 1 active"');
 });

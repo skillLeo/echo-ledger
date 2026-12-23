@@ -982,7 +982,7 @@
 </svg>                    <span class="el-sb-label">Settings</span>
                 </a>
                 <button type="button" class="el-sb-item el-sb-collapse" x-on:click="toggle()" x-bind:aria-expanded="rail() ? 'false' : 'true'"
-                    x-bind:aria-label="rail() ? 'Expand the sidebar' : 'Collapse the sidebar'" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
+                    x-bind:aria-label="rail() ? 'Expand the sidebar' : null" x-bind:title="rail() ? 'Expand the sidebar ([)' : null">
                     <svg class="el-sb-icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
   <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125Z"/>
 </svg>                    <span class="el-sb-label">Collapse sidebar</span>
@@ -2119,7 +2119,8 @@
                 const to = i + 1 < this.d.segments.length ? this.d.segments[i + 1].start_ms : Infinity;
                 return (this.d.screens || []).filter(s => s.at_ms >= from && s.at_ms < to);
             },
-            screenLabel(s) { return 'Screen ' + s.index + ' · ' + this.clock(s.at_ms); },
+            screenLabel(s) { return 'Screen :n'.replace(':n', s.index) + ' · ' + this.clock(s.at_ms); },
+            openScreenLabel(s) { return 'Open Screen :n at :clock'.replace(':n', s.index).replace(':clock', this.clock(s.at_ms)); },
             shotLine(s) { return '[Screen ' + s.index + ' at ' + this.clock(s.at_ms) + (s.description ? ': ' + s.description : '') + ']'; },
             openShot(k) { this.shot = k; this.$nextTick(() => this.$refs.shotClose && this.$refs.shotClose.focus()); },
             moveShot(step) { const n = (this.d.screens || []).length; if (this.shot !== null) this.shot = Math.min(n - 1, Math.max(0, this.shot + step)); },
@@ -2327,7 +2328,7 @@
 
         <div class="el-chips" x-show="d.markers.length || d.pauses.length" aria-label="Bookmarks and pauses">
             <template x-for="(m, i) in d.markers" :key="'mc' + i">
-                <button type="button" class="el-chip" x-on:click="seekTo(m.at_ms)" :aria-label="'Play from the bookmark at ' + clock(m.at_ms)">
+                <button type="button" class="el-chip" x-on:click="seekTo(m.at_ms)" :aria-label="'Play from the bookmark at :time'.replace(':time', clock(m.at_ms))">
                     <span class="el-time" x-text="clock(m.at_ms)"></span><span x-text="m.tag || 'Bookmark'"></span><span class="el-note" x-show="m.note" x-text="m.note"></span>
                 </button>
             </template>
@@ -2343,7 +2344,7 @@
         </div>
         <div class="el-gallery" x-show="panel === 'screens'" x-cloak aria-label="Screens of this recording">
             <template x-for="(s, k) in (d.screens || [])" :key="'g' + s.id">
-                <button type="button" class="el-screen" x-on:click="openShot(k)" :aria-label="'Open ' + screenLabel(s)">
+                <button type="button" class="el-screen" x-on:click="openShot(k)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">
                     <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                 </button>
@@ -2352,7 +2353,7 @@
         <div class="el-empty" x-show="panel === 'transcript' && !d.segments.length">No transcript yet.</div>
         <div class="el-list" x-ref="list" x-show="panel === 'transcript' && d.segments.length" :lang="view === 'original' ? d.language_code : (view === 'urdu' ? 'ur' : null)" aria-label="Transcript. Choose a line to play from there.">
             <template x-for="s in screensAt(-1)" :key="'sb' + s.id">
-                <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="'Open ' + screenLabel(s)">
+                <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                     <img :src="s.thumb" alt="" loading="lazy">
                     <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                 </button>
@@ -2388,12 +2389,12 @@
                                     <p class="el-check" dir="auto"><span class="el-check-who" x-text="d.segments[i].check.label + ' heard:'"></span> <span x-text="d.segments[i].check.text"></span></p>
                                 </template>
                                 <template x-if="editing">
-                                    <textarea class="el-edit" rows="2" :aria-label="'Line at ' + clock(d.segments[i].start_ms)" :disabled="saving === i"
+                                    <textarea class="el-edit" rows="2" :aria-label="'Line at :time'.replace(':time', clock(d.segments[i].start_ms))" :disabled="saving === i"
                                         x-init="$el.value = d.segments[i].text" x-on:blur="save(i, $el.value)"
                                         x-on:keydown.ctrl.enter.prevent="$el.blur()" x-on:keydown.meta.enter.prevent="$el.blur()"></textarea>
                                 </template>
                                 <template x-for="s in screensAt(i)" :key="'sc' + s.id">
-                                    <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="'Open ' + screenLabel(s)">
+                                    <button type="button" class="el-screen" x-on:click="openShot(s.index - 1)" :aria-label="openScreenLabel(s)">
                                         <img :src="s.thumb" alt="" loading="lazy">
                                         <span class="el-screen-cap"><strong x-text="screenLabel(s)"></strong><span x-show="s.description" x-text="s.description"></span></span>
                                     </button>
@@ -2406,7 +2407,7 @@
         </div>
 
         
-        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="Screen" x-on:click.self="shot = null">
+        <div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="Screen" x-trap.noscroll="shot !== null" x-on:click.self="shot = null">
             <template x-if="shot !== null && d.screens[shot]">
                 <figure class="el-shot-box">
                     <img :src="d.screens[shot].image" :alt="screenLabel(d.screens[shot]) + (d.screens[shot].description ? ': ' + d.screens[shot].description : '')">
@@ -3482,10 +3483,10 @@
 
             
 
-            <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;padding:1rem;font-size:.8rem;opacity:.75">
-    <a href="https://echoledger.test/terms" style="text-decoration:underline">Terms</a>
-    <a href="https://echoledger.test/privacy" style="text-decoration:underline">Privacy</a>
-</div>
+            <footer class="el-legal-links">
+    <a href="https://echoledger.test/terms">Terms</a>
+    <a href="https://echoledger.test/privacy">Privacy</a>
+</footer>
 
         </div>
 
@@ -3605,7 +3606,7 @@
         <div x-data="{ open: false }" x-on:el-help.window="open = true" x-on:keydown.escape.window="if (open) { open = false; $event.stopPropagation() }">
     <template x-if="open">
         <div class="el-help-backdrop" x-on:click.self="open = false">
-            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-init="$nextTick(() => $el.querySelector('button')?.focus())">
+            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">
                 <header class="el-help-head">
                     <h2 id="el-help-title">Help &amp; shortcuts</h2>
                     <button type="button" class="el-icon-btn" x-on:click="open = false" aria-label="Close"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">

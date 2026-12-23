@@ -129,10 +129,7 @@ final class SettingsRegistry
             $e('profile', 'Profile', 'profile', 'page', ['section' => 'Account', 'keywords' => ['name', 'email', 'account', 'me'], 'ru' => ['naam', 'mera account'], 'ur' => ['پروفائل', 'نام']]),
             $e('profile.name', 'Name', 'profile', 'action', ['keywords' => ['change name'], 'ru' => ['naam'], 'ur' => ['نام']]),
             $e('profile.email', 'Email', 'profile', 'action', ['keywords' => ['change email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
-            // BE-06 (contract 2.0.0-r §6): the apps' profile in the console.
-            // PR-H02: the month's minutes and Call Assistant time left.
-            $e('profile.meter', 'This month', 'profile', 'info', ['requires' => ['v2' => true], 'keywords' => ['minutes left', 'free minutes', 'usage', 'live assist', 'limit', 'meter'],
-                'ru' => ['minute', 'kitne minute'], 'ur' => ['منٹ', 'باقی منٹ']]),
+            // BE-06 (contract 2.0.0-r §6): the apps' profile in the console. The month's use (PR-H02) is under Plan & billing.
             $e('profile.photo', 'Photo', 'profile', 'action', ['keywords' => ['picture', 'avatar', 'profile picture', 'photo'], 'ru' => ['tasveer', 'photo'], 'ur' => ['تصویر']]),
             $e('profile.color', 'Colour', 'profile', 'choice', ['requires' => ['v2' => true], 'keywords' => ['color', 'colour', 'initials', 'avatar colour'],
                 'ru' => ['rang'], 'ur' => ['رنگ']]),
@@ -147,11 +144,16 @@ final class SettingsRegistry
                 'keywords' => ['upgrade', 'buy', 'premium', 'pro', 'ultra', 'price', 'pricing', 'subscribe'], 'ru' => ['khareedo', 'upgrade'], 'ur' => ['اپ گریڈ', 'خریدیں']]),
             $e('plan.change', 'Change plan', 'plan', 'action', ['requires' => ['can_change_plan' => true],
                 'keywords' => ['downgrade', 'lower plan', 'cheaper plan', 'smaller plan', 'switch plan', 'move to free'], 'ru' => ['plan badlo', 'downgrade', 'sasta plan'], 'ur' => ['پلان تبدیل', 'چھوٹا پلان']]),
-            $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'limit', 'usage', 'quota'], 'ru' => ['minute', 'had'], 'ur' => ['منٹ']]),
+            // PR-H02: the month's minutes, the one meter for them (Profile has none).
+            $e('plan.usage.minutes', 'Transcription minutes', 'plan', 'info', ['keywords' => ['minutes left', 'free minutes', 'this month', 'limit', 'usage', 'quota', 'meter'],
+                'ru' => ['minute', 'had', 'kitne minute'], 'ur' => ['منٹ', 'باقی منٹ']]),
             // PR-C02: Call Assistant's minutes left this month, for a person who has Call Assistant; its name as the
             // ca_names flag says for the person (both names find it).
             $e('plan.usage.live_assist', AssistName::key('Call Assistant'), 'plan', 'info', ['requires' => ['live_assist' => true],
                 'keywords' => ['call assistant minutes', 'live assist minutes', 'assist time', 'practice time', 'coach', 'interview'], 'ru' => ['call assistant', 'live assist', 'practice'], 'ur' => ['کال اسسٹنٹ', 'لائیو اسسٹ', 'مشق']]),
+            // CA-A10: Screen help's looks left this month, while its flag is on for the person.
+            $e('plan.usage.screen_help', 'Screen help', 'plan', 'info', ['requires' => ['ca_screen_help' => true],
+                'keywords' => ['screen help', 'looks left', 'screen looks', 'pictures of a window'], 'ru' => ['screen'], 'ur' => ['اسکرین مدد']]),
             $e('plan.usage.storage', 'Storage', 'plan', 'info', ['keywords' => ['storage limit', 'gb'], 'ru' => ['jagah']]),
             $e('plan.usage.devices', 'Devices', 'plan', 'info', ['keywords' => ['device limit']]),
             $e('plan.usage.members', 'Team members', 'plan', 'info', ['keywords' => ['seats', 'people'], 'ru' => ['log'], 'requires' => ['seats' => true]]),

@@ -182,7 +182,7 @@ it('says lengths in the console\'s language, names the column Device, and shows 
 
     $en = (string) $this->get(AssistSessions::getUrl())->assertOk()->getContent();
     expect($en)->toContain('25 min 7 s')->not->toContain('25 min 07 s')->toContain('Device')->not->toMatch('/>\s*On\s*</')->toContain('data-active-filters="0"')
-        ->toContain('Filters (0 active)')->not->toContain('v2-page-tabs')
+        ->toContain('Filters, 0 active')->not->toContain('v2-page-tabs')
         ->and((string) $this->get(AssistPreps::getUrl())->getContent())->not->toContain('v2-page-tabs')
         ->and(AssistRecords::markdown([...(array) $session->fresh()->report, 'seconds' => 1507], 'UTC'))->toContain('25 min 7 s')
         // A part that is 0 is left out, and none is padded.

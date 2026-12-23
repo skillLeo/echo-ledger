@@ -53,24 +53,30 @@ fun EchoTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     /** A secret (a key, a password): shown as dots, with the password keyboard. */
-    secret: Boolean = false
+    secret: Boolean = false,
+    /** Drawn as refused (the danger border) while the caller draws its line, e.g. under a row with a button beside it. */
+    invalid: Boolean = false
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val refused = error != null || invalid
     val borderColor = when {
-        error != null -> c.danger
+        refused -> c.danger
         focused -> c.accentFocus
         else -> c.borderStrong
     }
-    val borderWidth = if (focused || error != null) EchoTokens.Focus.width else EchoTokens.Border.hairline
+    val borderWidth = if (focused || refused) EchoTokens.Focus.width else EchoTokens.Border.hairline
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = singleLine,
-        textStyle = type.body.copy(color = if (enabled) c.textPrimary else c.textDisabled),
+        // The face follows what is typed: a Latin name or address on an Urdu screen in the Latin face, as everywhere
+        // else (Nastaliq's own Latin letters are serif). Empty, the screen's own, so nothing moves before the first key.
+        textStyle = (if (value.isEmpty()) type.body else type.content(value, type.body))
+            .copy(color = if (enabled) c.textPrimary else c.textDisabled),
         cursorBrush = SolidColor(c.accent),
         keyboardOptions = if (secret) keyboardOptions.copy(keyboardType = KeyboardType.Password) else keyboardOptions,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,

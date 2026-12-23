@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\StaffRole;
 use App\Models\User;
@@ -88,9 +89,11 @@ class Staff extends Page implements HasTable
                     ->schema([
                         TextInput::make('email')->label('Their email')->email()->required()->maxLength(255),
                         Select::make('staff_role_id')->label('Role')->required()->options(fn (): array => StaffRole::query()->orderBy('id')->pluck('name', 'id')->all()),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (array $data): void {
-                        $user = User::query()->where('email', mb_strtolower(trim((string) $data['email'])))->first();
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
+                        $user = User::byEmail((string) $data['email']);
                         $role = StaffRole::query()->find((int) $data['staff_role_id']);
                         if (! $user instanceof User || ! $role instanceof StaffRole) {
                             Notification::make()->title('No account has that email')->danger()->send();
@@ -123,8 +126,9 @@ class Staff extends Page implements HasTable
                 Action::make('changeRole')->label('Change role')->icon(Heroicon::OutlinedArrowsRightLeft)->color('gray')
                     ->visible(fn (User $record): bool => ! $record->is_super_admin)
                     ->fillForm(fn (User $record): array => ['staff_role_id' => $record->staff_role_id])
-                    ->schema([Select::make('staff_role_id')->label('Role')->required()->options(fn (): array => StaffRole::query()->orderBy('id')->pluck('name', 'id')->all())])
-                    ->action(function (User $record, array $data): void {
+                    ->schema([Select::make('staff_role_id')->label('Role')->required()->options(fn (): array => StaffRole::query()->orderBy('id')->pluck('name', 'id')->all()), ConfirmItsYou::field()])
+                    ->action(function (User $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $role = StaffRole::query()->findOrFail((int) $data['staff_role_id']);
                         if (! self::mayGive($role) || $record->id === auth()->id()) {
                             Notification::make()->title('You can give only a role whose permissions you have yourself, and not to yourself')->danger()->send();
@@ -139,7 +143,9 @@ class Staff extends Page implements HasTable
                     ->visible(fn (User $record): bool => ! $record->is_super_admin && $record->id !== auth()->id())
                     ->requiresConfirmation()
                     ->modalDescription('They keep their own account and recordings; the admin panel closes for them at once.')
-                    ->action(function (User $record): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (User $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $record->forceFill(['staff_role_id' => null])->save();
                         app(AuditLog::class)->record('staff_role_changed', (int) auth()->id(), $record, Str::limit($record->email, 120, '').' is no longer staff');
                         Notification::make()->title('Removed from staff')->success()->send();
@@ -148,11 +154,28 @@ class Staff extends Page implements HasTable
             ->paginated(false);
     }
 
+    /** "Confirm it's you" for a box of the matrix (ConfirmItsYou): after the proof, the box changes as clicked. */
+    public function confirmItsYouAction(): Action
+    {
+        return Action::make('confirmItsYou')->modalHeading('Confirm it\'s you')->modalDescription(fn (): string => ConfirmItsYou::line())
+            ->modalSubmitActionLabel('Continue')->modalWidth('md')
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema, array $arguments): void {
+                ConfirmItsYou::confirm($data, $schema);
+                $this->togglePermission((int) ($arguments['role'] ?? 0), (string) ($arguments['permission'] ?? ''));
+            });
+    }
+
     /** One box of the matrix: [$permission] on or off for [$role]. */
     public function togglePermission(int $role, string $permission): void
     {
         abort_unless(StaffAccess::can('staff.manage'), 403);
         abort_unless(isset(StaffAccess::PERMISSIONS[$permission]), 404);
+        if (! ConfirmItsYou::done()) {
+            $this->mountAction('confirmItsYou', ['role' => $role, 'permission' => $permission]);
+
+            return;
+        }
         $record = StaffRole::query()->findOrFail($role);
         $permissions = $record->permissions;
         $on = ! in_array($permission, $permissions, true);

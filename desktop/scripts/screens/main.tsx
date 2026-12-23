@@ -135,8 +135,9 @@ let inPersonRecording = false;
 const LISTED = inPersonNow ? [{ ...CALLED[0], id: "r12", title: "Standup in the office", source_app: "other", source_app_label: "Other", client: null,
   source_device: "desktop", source_device_label: "Desktop", duration_ms: 1_260_000, pinned: false, screen_count: 0 }, ...CALLED] : CALLED;
 // v1.6: "-free" is an account on the Free plan (badges, Plan & usage, the own Groq key); "sign-in…" a computer signed out.
-// v1.7: or `&plan=free|pro|ultra`, with `&request=<stage>` (an upgrade request at that stage), `&near=1` (Pro near its
-// minutes), `&round=1` (two receipts added and not sent yet) and `&deleting=1` (the account is being deleted).
+// v1.7: or `&plan=free|pro|business` (`ultra`, the older word for the top plan, still works), with `&request=<stage>`
+// (an upgrade request at that stage), `&near=1` (Pro near its minutes), `&round=1` (two receipts added and not sent yet)
+// and `&deleting=1` (the account is being deleted).
 const planParam = params.get("plan");
 
 // v1.8.1 Screen-share privacy: "settings-share" (Windows 11), "settings-share-mac" (Zoom installed, the per-app lines),
@@ -225,7 +226,7 @@ function privacyStatus() {
   };
 }
 const free = planParam === "free" || screen.endsWith("-free");
-const ultra = planParam === "ultra" || screen.endsWith("-ultra");
+const business = planParam === "business" || planParam === "ultra" || screen.endsWith("-ultra");
 const pro = planParam === "pro";
 const requestStage = params.get("request") as Parameters<typeof makeUpgradeRequest>[0] | null;
 const near = params.get("near") === "1";
@@ -247,10 +248,10 @@ function receiptPicture(): string {
 
 /** The entitlements of the plan asked for, with its request. */
 function entitlementsHere() {
-  if (!free && !ultra && !pro) return null;
-  const e = sampleEntitlements(free ? "free" : pro ? "pro" : "ultra");
+  if (!free && !business && !pro) return null;
+  const e = sampleEntitlements(free ? "free" : pro ? "pro" : "business");
   if (near && e.limits.monthly_minutes) e.limits.monthly_minutes = { ...e.limits.monthly_minutes, used: 552 };
-  // `&unlimited=1`: minutes without a monthly limit (the Ultra account in the owner's screenshots).
+  // `&unlimited=1`: minutes without a monthly limit (the Business account in the owner's screenshots).
   if (params.get("unlimited") === "1") e.limits.monthly_minutes = { limit: null, used: 651, resets_at: "2026-12-01" };
   // `&meter=1`: the free meter (Free's 120 minutes and 15 of live Live Assist; Pro's 600 and 5 hours), part used.
   if (params.get("meter") === "1") {
@@ -265,7 +266,7 @@ function entitlementsHere() {
   if (requestStage) {
     // A decided request shows for a few days after its decision (requestShown): decided this morning, so it always does.
     const decided = requestStage === "approved" || requestStage === "declined" ? { decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() } : {};
-    const r = makeUpgradeRequest(requestStage, { plan: pro ? "ultra" : "pro", amount_due: pro ? "Rs 12,499" : "Rs 2,999", amount_due_pkr: pro ? 12499 : 2999, ...decided });
+    const r = makeUpgradeRequest(requestStage, { plan: pro ? "business" : "pro", amount_due: pro ? "Rs 12,499" : "Rs 2,999", amount_due_pkr: pro ? 12499 : 2999, ...decided });
     if (params.get("round") === "1" && r.payment) {
       r.payment.proofs = [
         ...r.payment.proofs,
@@ -276,10 +277,10 @@ function entitlementsHere() {
     e.upgrade_request = r;
   }
   if (planDown) {
-    // Contract 2.0.0-ap ("&plandown=1"): Ultra paid until PLAN_END, Pro and Free below it, the recordings over Pro's
-    // storage; "&plannext=1": a move to Pro waiting to start when Ultra ends.
+    // Contract 2.0.0-ap ("&plandown=1"): Business paid until PLAN_END, Pro and Free below it, the recordings over Pro's
+    // storage; "&plannext=1": a move to Pro waiting to start when Business ends.
     e.plan = { ...e.plan!, expires_at: PLAN_END, ...(params.get("plannext") === "1" ? { next: { key: "pro", name: "Pro", starts_at: PLAN_END, until: null } } : {}) };
-    // The move waiting, as its request says it (approved this morning, starting when Ultra ends).
+    // The move waiting, as its request says it (approved this morning, starting when Business ends).
     if (params.get("plannext") === "1") {
       e.upgrade_request = makeUpgradeRequest("approved", { plan: "pro", approved_plan: "pro", change: "lower", starts_at: PLAN_END,
         decided_at: new Date(new Date().setHours(9, 0, 0, 0)).toISOString() });
@@ -288,7 +289,7 @@ function entitlementsHere() {
     const DESCRIPTION_UR: Record<string, string> = {
       pro: "آپ کے لیے ٹرانسکرپٹس، رومن اردو اور انگریزی انداز، دوہری جانچ، اسکرین کے لمحات اور اے آئی اسسٹنٹ سے پوچھنا۔",
     };
-    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "ultra" ? "current" : "lower",
+    e.plans = e.plans.map((p) => ({ ...p, change: p.key === "business" ? "current" : "lower",
       description: accountLanguage === "ur" && DESCRIPTION_UR[p.key] ? DESCRIPTION_UR[p.key] : p.description }));
     e.limits.storage_bytes = { limit: 107374182400, used: 32212254720 };
     e.limits.monthly_minutes = { limit: 3000, used: 820, resets_at: "2026-12-01" };
@@ -299,14 +300,14 @@ function entitlementsHere() {
 /** Contract 2.0.0-ap: "&plandown=1" lists the lower plans; "&planmember=1" is someone who may not change the plan. */
 const planDown = params.get("plandown") === "1";
 const PLAN_END = new Date(new Date().getFullYear(), new Date().getMonth() + 2, 1, 12).toISOString();
-/** What moving from Ultra to `plan` would do, as GET /api/v1/plan-change says it. */
+/** What moving from Business to `plan` would do, as GET /api/v1/plan-change says it. */
 function planChangePreview(plan: string) {
   const GiB = 1024 ** 3;
   const free = plan === "free";
   const e = entitlementsHere();
   const card = e?.plans.find((p) => p.key === plan) ?? null;
   return {
-    plan: card, change: "lower", current: { key: "ultra", name: "Ultra", expires_at: PLAN_END },
+    plan: card, change: "lower", current: { key: "business", name: "Business", expires_at: PLAN_END },
     allowed: params.get("planmember") !== "1", payment: !free, needs_confirm: true, starts_at: PLAN_END, waiting: null,
     storage: { used_bytes: 30 * GiB, total_bytes: (free ? 1 : 20) * GiB, over: true, over_bytes: (free ? 29 : 10) * GiB, addons_lost: free },
     monthly_minutes: { used: 820, limit: free ? 0 : 600, over: !free },
@@ -314,7 +315,7 @@ function planChangePreview(plan: string) {
     seats: { used: 2, limit: 1, over: true },
     retention_days: { now: 365, new: 30, shorter: true, scope: "all", recordings: 5, bytes: 1017118720, warn_days: 3, trash_days: 7,
       message: accountLanguage === "ur"
-        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، 970 MB۔"
+        ? "30 دن سے پرانی ریکارڈنگز ردی میں چلی جائیں گی (ہم 3 دن پہلے بتا دیں گے)۔ آج یہ 5 ریکارڈنگز ہیں، \u2068970 MB\u2069۔"
         : "Recordings older than 30 days will move to Trash (we tell you 3 days before). Today that is 5 recordings, 970 MB." },
     features_lost: free ? ["platform_transcription", "views", "double_check", "team", "live_translate", "ai_notes"] : ["team", "premium_engines", "live_translate", "ai_notes"],
   };
@@ -838,21 +839,25 @@ const storageScene = params.get("storage");
 if (storageScene) {
   const GiB = 1024 ** 3;
   const MiB = 1024 ** 2;
-  const used = { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
-  const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
   const unlimitedHere = storageScene === "unlimited";
+  // With the plans below Business (`&plandown=1`), the storage is the Business plan's as its entitlements say it: 30 GB
+  // of its 100 GB, more than Pro's 20 (the move's "what changes" over Pro's storage first).
+  const onBusiness = planDown && !unlimitedHere;
+  const used = onBusiness ? 30 : { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
+  const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
   const addonsHere = params.get("addons") === "1";
   const day = (months: number) => { const d = new Date(); d.setMonth(d.getMonth() + months, 1); return d.toISOString(); };
   const running = { id: 1, name: "+1 GB", bytes: GiB, period: "month", starts_at: day(0), ends_at: day(1) };
   const upcoming = { id: 2, name: "+5 GB", bytes: 5 * GiB, period: "month", starts_at: day(1), ends_at: day(2) };
-  // The plan's 2 GB, and the running add-on's 1 GB on top.
-  const total = 2 + (addonsHere ? 1 : 0);
+  // The plan's 2 GB (Business's 100), and the running add-on's 1 GB on top.
+  const total = (onBusiness ? 100 : 2) + (addonsHere ? 1 : 0);
   const space = {
     used_bytes: Math.round(used * GiB), total_bytes: unlimitedHere ? null : total * GiB, free_bytes: unlimitedHere ? null : Math.max(0, Math.round((total - used) * GiB)),
     percent: unlimitedHere ? null : Math.round((used / total) * 100), level, hours_left: unlimitedHere ? null : Math.max(0, ((total - used) * 1024) / 14),
     bytes_per_hour: 14 * MiB,
     breakdown: { audio: Math.round(used * 0.78 * GiB), screens: Math.round(used * 0.12 * GiB), files: Math.round(used * 0.06 * GiB), trash: Math.round(used * 0.04 * GiB) },
-    plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
+    plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null }
+      : onBusiness ? { key: "business", name: "Business", storage_bytes: 100 * GiB } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
     bonus_bytes: 0, addon_bytes: addonsHere ? GiB : 0, addons_allowed: addonsHere, addons: addonsHere ? [running] : [], full_device_days: Number(params.get("storagedays") ?? 7), levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
   };
   const held = storageScene === "full" ? { count: 2, bytes: 140 * MiB } : { count: 0, bytes: 0 };
@@ -1024,16 +1029,23 @@ if (params.get("assistant") === "1") {
     return urdu ? "قیمت 1,20,000 روپے بتائی تھی۔" : "I said 120,000 rupees for phase two.";
   };
   const tiers = free ? ["light"] : pro ? ["light", "standard"] : ["light", "standard", "best"];
+  // The Call Assistant's counts a month as Admin › Plans has them by default (CA-A10, docs/API_ASSIST.md "Tiers and
+  // counts per person"): Get ready 3 / 30 / 100, Go deeper 0 (Free's upgrade line) / 30 / 100 and screen help's looks
+  // 5 / 60 / 200 on Free / Pro / Business; never more used than the limit.
+  const counts = (key: string) => key === "free" ? { get_ready: 3, go_deeper: 0, screen_looks: 5 } : key === "pro" ? { get_ready: 30, go_deeper: 30, screen_looks: 60 }
+    : { get_ready: 100, go_deeper: 100, screen_looks: 200 };
   commands.entitlements_get = () => {
     const e = entitlementsHere();
     if (!e) return e;
-    e.limits.get_ready = { limit: free ? 3 : pro ? 30 : 100, used: free ? 1 : 4 };
-    e.limits.go_deeper = { limit: free ? 10 : null, used: 12 };
+    const own = counts(free ? "free" : pro ? "pro" : "business");
+    e.limits.get_ready = { limit: own.get_ready, used: free ? 1 : 4 };
+    e.limits.go_deeper = { limit: own.go_deeper, used: free ? 0 : 12 };
+    e.limits.screen_looks = { limit: own.screen_looks, used: free ? 1 : 4 };
     e.call_assistant = { tiers, features: free ? [] : pro ? ["screen_help"] : ["screen_help", "project_folder"], trial: null };
     e.prep_limits = { files: free ? 3 : 10, files_per_box: 5, voice_notes: free ? 3 : 10, voice_seconds: 180, file_mb: 20, photo_mb: 10, tiers, default_tier: "light" };
-    // Each plan's card carries its own Call Assistant tiers and features, for the plan being looked at.
+    // Each plan's card carries its own Call Assistant counts, tiers and features, for the plan being looked at.
     e.plans = e.plans.map((p) => ({
-      ...p, limits: { ...p.limits, get_ready: p.key === "free" ? 3 : p.key === "pro" ? 30 : 100 },
+      ...p, limits: { ...p.limits, ...counts(p.key) },
       call_assistant: p.key === "free" ? { tiers: ["light"], features: [] } : p.key === "pro" ? { tiers: ["light", "standard"], features: ["screen_help"] } : { tiers: ["light", "standard", "best"], features: ["screen_help", "project_folder"] },
     }));
     return e;

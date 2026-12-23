@@ -209,4 +209,15 @@ describe('settings', function () {
         expect(app(SettingsRepository::class)->get(ScreenDescriptions::SETTING))->toBeFalse();
         $this->panelComponent(Settings::class)->set('data.settings_search', 'screenshots')->assertSet('activeTab', 'recording');
     });
+
+    it('sets how many screens a workspace has described a month, empty for no limit (the default)', function () {
+        $page = $this->panelComponent(Settings::class)->set('activeTab', 'recording')->assertSet('data.screens_describe_monthly', null)
+            ->assertSee('Screens described per workspace (a month)');
+
+        $page->set('data.screens_describe_monthly', 0)->call('save')->assertHasFormErrors(['screens_describe_monthly']);
+        $page->set('data.screens_describe_monthly', 500)->call('save')->assertHasNoFormErrors();
+        expect(app(ScreenDescriptions::class)->monthlyLimit())->toBe(500);
+        $this->panelComponent(Settings::class)->set('data.screens_describe_monthly', null)->call('save')->assertHasNoFormErrors();
+        expect(app(ScreenDescriptions::class)->monthlyLimit())->toBeNull();
+    });
 });

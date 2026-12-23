@@ -59,6 +59,10 @@
         "$type": "color",
         "$value": "#18181B"
       },
+      "875": {
+        "$type": "color",
+        "$value": "#141416"
+      },
       "900": {
         "$type": "color",
         "$value": "#111113"

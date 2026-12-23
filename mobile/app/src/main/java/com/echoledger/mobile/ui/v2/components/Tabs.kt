@@ -24,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -326,14 +328,19 @@ fun EchoBottomBar(
                     ) {
                         Icon(d.icon, null, Modifier.size(EchoTokens.Icon.lg), tint = if (selected) c.accentText else c.textSecondary)
                     }
-                    // A small gap at each side, so a long word (Nastaliq at large text) never touches the next tab's.
-                    Text(
+                    // A small gap at each side, so a long word (Nastaliq at large text) never touches the next tab's. A
+                    // label too wide for its tab gets a little smaller ("Assistant" at 200 %) before it would be cut.
+                    BasicText(
                         d.label,
                         modifier = Modifier.padding(horizontal = EchoTokens.Space.s2),
-                        style = labelStyle,
-                        color = if (selected) c.textPrimary else c.textSecondary,
+                        style = labelStyle.copy(color = if (selected) c.textPrimary else c.textSecondary),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(
+                            minFontSize = labelStyle.fontSize * LABEL_SHRINK_MIN,
+                            maxFontSize = labelStyle.fontSize,
+                            stepSize = EchoTokens.Type.shrinkStep
+                        )
                     )
                 }
             }
@@ -389,7 +396,7 @@ private fun TopBarRow(
     // A title can be someone's words (a project's or a recording's name): it takes their face and direction.
     val words: @Composable (Modifier, Int) -> Unit = { m, lines ->
         Text(
-            title,
+            EchoV2.type.latinRuns(title),
             style = EchoV2.type.content(title, if (large) EchoV2.type.titleL else EchoV2.type.titleM),
             color = c.textPrimary,
             textAlign = startAlign(),
@@ -430,15 +437,36 @@ private fun TopBarRow(
             actions()
         }
     } else {
-        // At 150 % text and more the title never shares its line with the actions ("Activ…" beside "Mark all as
-        // read"): it takes the whole width, up to two lines, and the actions go on a line of their own under it.
-        Column(padded.padding(bottom = EchoTokens.Space.s4)) {
-            Row(Modifier.defaultMinSize(minHeight = EchoTokens.Space.s64), verticalAlignment = Alignment.CenterVertically) {
-                back()
-                titleText(Modifier.weight(1f), 2)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                actions()
+        // At 150 % text and more the title keeps its line with the actions only while it fits there whole (the avatar,
+        // the bell beside "Assistant"); else it takes the whole width, up to two lines, and the actions go on a line of
+        // their own under it ("Activ…" beside "Mark all as read" never).
+        Layout(
+            content = {
+                Row(Modifier.defaultMinSize(minHeight = EchoTokens.Space.s64), verticalAlignment = Alignment.CenterVertically) {
+                    back()
+                    titleText(Modifier.weight(1f, fill = false), 2)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) { actions() }
+            },
+            modifier = padded.padding(bottom = EchoTokens.Space.s4)
+        ) { measurables, constraints ->
+            val width = constraints.maxWidth
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val end = measurables[1].measure(loose)
+            val beside = end.width == 0 || measurables[0].maxIntrinsicWidth(Constraints.Infinity) + end.width <= width
+            if (beside) {
+                val words = measurables[0].measure(loose.copy(maxWidth = (width - end.width).coerceAtLeast(0)))
+                val height = maxOf(words.height, end.height)
+                layout(width, height) {
+                    words.placeRelative(0, (height - words.height) / 2)
+                    end.placeRelative(width - end.width, (height - end.height) / 2)
+                }
+            } else {
+                val words = measurables[0].measure(loose)
+                layout(width, words.height + end.height) {
+                    words.placeRelative(0, 0)
+                    end.placeRelative(width - end.width, words.height)
+                }
             }
         }
     }
@@ -446,3 +474,6 @@ private fun TopBarRow(
 
 /** The most the bottom bar's labels grow with the text size. */
 private const val LABEL_SCALE_MAX = 1.3f
+
+/** How small a bottom bar label may get to fit its tab whole (of its size), in steps of [EchoTokens.Type.shrinkStep]. */
+private const val LABEL_SHRINK_MIN = 0.7f

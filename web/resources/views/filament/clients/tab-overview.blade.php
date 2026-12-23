@@ -23,7 +23,7 @@
                     @if ($credentialsUrl)
                         <p class="el-caption">{!! __('Add your Anthropic key in :link to use project notes and Ask.', ['link' => '<a class="el-link" href="'.e($credentialsUrl).'">'.e(__('API Credentials')).'</a>']) !!}</p>
                     @else
-                        <p class="el-caption">{{ __('Project notes and Ask are not set up on this server yet.') }}</p>
+                        <p class="el-caption">{{ __('Project notes and Ask are not available yet.') }}</p>
                     @endif
                 @endunless
             </div>

@@ -93,6 +93,11 @@ Each window with a toggle says one line at its foot (Settings beside its row), f
 | A Remote Desktop session | "Visible in Remote Desktop" | warning |
 | It should be private and its flag did not hold | "Couldn't keep this window private. It may show in screen shares." | red |
 
+On the phone the same two lines say it, and the frame differs from the computer's dashes: a Private window keeps the
+quiet hairline border of any card, and a Visible one's hairline takes the warning colour. From Android 15, until a
+whole-screen share and the phone's own recorder are measured there (docs/MANUAL_QA.md, M1 and M2), the line says only
+"Private · Change" in a muted colour, and Change opens Privacy & data, which says what isn't checked yet.
+
 There is no blanket caution by system version: macOS 15 and later is "Private" like any other system until the Share
 Check on that Mac measures otherwise (Reach `NotChecked` / `MeasuredVisible`, from `check::last_check_passed`). The
 tests: `share::the_line_never_claims_more_than_the_system_keeps`.

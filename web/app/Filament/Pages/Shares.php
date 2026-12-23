@@ -112,9 +112,10 @@ class Shares extends Page implements HasTable
                 TextColumn::make('last_viewed_at')->label(__('Last opened'))->since()->placeholder(__('Never'))->tap($wide),
                 TextColumn::make('created_at')->label(__('Made'))->since()->sortable()->tap($wide),
             ])
-            // The filter button's badge shows once a filter is on, not as a 0 (see the theme).
+            // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name carries the number.
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
-                ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()]))
+                ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
+                ->label(fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])))
             ->filters([
                 SelectFilter::make('state')->label(__('Status'))->options(['active' => __('Active'), 'ended' => __('Revoked or expired')])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
@@ -126,6 +127,8 @@ class Shares extends Page implements HasTable
             ->recordActions(V2Tables::actions($actions))
             ->emptyStateIcon(Heroicon::OutlinedLink)
             ->emptyStateHeading(__('No share links yet'))
-            ->emptyStateDescription(__('Use Share on a recording or a project to make a view-only link.'));
+            ->emptyStateDescription(__('Use Share on a recording or a project to make a view-only link.'))
+            // One main button: links and sends are made from the Library.
+            ->emptyStateActions([Action::make('library')->label(__('Go to your Library'))->icon(Heroicon::OutlinedRectangleStack)->url(CaptureSessionResource::getUrl('index'))]);
     }
 }

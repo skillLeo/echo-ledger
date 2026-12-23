@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.PlanFormat
@@ -48,6 +47,8 @@ import com.echoledger.mobile.data.UpgradeRequestDto
 import com.echoledger.mobile.ui.FlowStart
 import com.echoledger.mobile.ui.FlowStep
 import com.echoledger.mobile.ui.RequestCopy
+import com.echoledger.mobile.ui.approvedNameOf
+import com.echoledger.mobile.ui.design.Dialog
 import com.echoledger.mobile.ui.highlights
 import com.echoledger.mobile.ui.manualPayments
 import com.echoledger.mobile.ui.nameOf
@@ -123,12 +124,23 @@ private const val CANCELLED_BY_YOU = "Cancelled by you"
 /** A request card's words by stage (classic's RequestCopy.card, in the screen's language). */
 data class RequestWords(val title: String, val tag: String, val tone: EchoStatusKind, val body: String)
 
-fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: Boolean, locale: Locale = Locale.ENGLISH): RequestWords {
+/**
+ * [planName]: the plan asked for, by the server's name; [approvedName]: the plan it was approved for, when staff approved
+ * another one.
+ */
+fun requestWords(
+    res: Resources,
+    r: UpgradeRequestDto,
+    planName: String,
+    is24: Boolean,
+    locale: Locale = Locale.ENGLISH,
+    approvedName: String = planName
+): RequestWords {
     // A plan change with a start (contract 2.0.0-ap): waiting to start, or cancelled before it did.
     val startsOn = r.startsAt?.takeIf { r.change != null }?.let { com.echoledger.mobile.ui.v2.plan.planChangeLongDay(it, locale) }
     if (startsOn != null && r.stage == "approved" && (PlanFormat.daysUntil(r.startsAt) ?: 0) > 0) {
         return RequestWords(
-            res.getString(R.string.v2_chp_you_move_to, planName, startsOn),
+            res.getString(R.string.v2_chp_you_move_to, approvedName, startsOn),
             res.getString(R.string.v2_pl_rq_approved),
             EchoStatusKind.Success,
             res.getString(R.string.v2_chp_done_body)
@@ -192,9 +204,8 @@ fun requestWords(res: Resources, r: UpgradeRequestDto, planName: String, is24: B
         )
 
         else -> {
-            val approved = PlanState.planName(r.approvedPlan ?: r.plan).let { if (it == "Pro" && planName != "Pro") planName else it }
             RequestWords(
-                res.getString(R.string.v2_pl_rq_on, approved),
+                res.getString(R.string.v2_pl_rq_on, approvedName),
                 res.getString(R.string.v2_pl_rq_approved),
                 EchoStatusKind.Success,
                 join(
@@ -405,12 +416,14 @@ private fun CurrentPlan(
 private fun RequestCard(plan: PlanState, r: UpgradeRequestDto, onStep: (FlowStep?) -> Unit, onCancel: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val c = EchoV2.colors
+    val asked = plan.nameOf(r.plan)
     val words = requestWords(
         context.resources,
         r,
-        plan.nameOf(r.plan),
+        asked,
         android.text.format.DateFormat.is24HourFormat(context),
-        com.echoledger.mobile.ui.v2.theme.screenLocale()
+        com.echoledger.mobile.ui.v2.theme.screenLocale(),
+        plan.approvedNameOf(r, asked)
     )
     val openLabel = stringResource(R.string.v2_pl_open_request)
     EchoCard(

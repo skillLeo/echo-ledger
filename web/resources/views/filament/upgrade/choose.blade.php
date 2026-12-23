@@ -101,7 +101,7 @@
                     default => __('Request :plan', ['plan' => $selected?->name ?? '']),
                 } }}
             </button>
-            @if (! $free && ! $noPayment)
+            @if (! $free && ! $noPayment && app(\App\Services\Entitlements\PaymentDetails::class)->hasAccounts())
                 <p class="el-copy-label" style="flex-basis:100%">{!! htmlspecialchars(__("You'll see our bank details on the next screen."), ENT_NOQUOTES) !!}</p>
             @endif
             @if ($this->error)

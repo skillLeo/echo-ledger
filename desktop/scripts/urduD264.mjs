@@ -56,7 +56,7 @@ const wanted = (scene) => !scenes || scenes.some((s) => scene === s || (s.endsWi
  * and the fixture's device's name.
  */
 const KEPT = ["EchoLedger", "WhatsApp Business", "WhatsApp Web", "WhatsApp", "Google Meet", "Google", "Meet", "Zoom", "Microsoft Teams", "Teams", "Groq",
-  "macOS", "Windows", "Free", "Pro", "Ultra", "MB", "GB", "KB", "EN", "UR",
+  "macOS", "Windows", "Free", "Pro", "Business", "MB", "GB", "KB", "EN", "UR",
   "PDF", "Word", "Markdown", "OPUS", "OGG", "MP3", "M4A", "AAC", "WAV", "MP4", "WEBM", "TXT", "DOCX", "Work laptop"];
 /**
  * The fixture's own words (scripts/screens/data.ts), as urduD261.mjs reads them: its people, projects, recordings'
@@ -201,11 +201,11 @@ try {
         await toLive(page);
         const badge = page.locator("section.content.page-live .plan-badge").first();
         await badge.waitFor();
-        const say = await shot(page, "live-badge", "section.content.page-live", "Ultra");
+        const say = await shot(page, "live-badge", "section.content.page-live", "Business");
         const tag = await badge.evaluate((b) => ({ text: b.textContent.trim(), name: b.getAttribute("aria-label") ?? "", title: b.getAttribute("title") ?? "" }));
         const plain = (s) => s.replace(/[⁦-⁩]/g, "");
         console.log(`  tag: “${tag.text}”, named “${plain(tag.name)}”, tooltip “${plain(tag.title)}”`);
-        if (tag.text !== "Ultra") say?.(`the tag says “${tag.text}”, not the plan's name`);
+        if (tag.text !== "Business") say?.(`the tag says “${tag.text}”, not the plan's name`);
         for (const [what, value] of [["accessible name", tag.name], ["tooltip", tag.title]]) {
           if (urdu && (latinLeft(value) || !/[؀-ۿ]/.test(value))) say?.(`the tag's ${what} “${plain(value)}” isn't Urdu`);
           if (!urdu && /[؀-ۿ]/.test(value)) say?.(`the tag's ${what} “${plain(value)}” isn't English`);

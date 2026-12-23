@@ -800,7 +800,11 @@ label.el-set-row:hover {
     flex: 1 1 auto;
 }
 
+/* A thin bar under a meter's row (4 px, the accent; amber near the limit, red at it). The fill starts on the reading
+   side, right in Urdu. */
 .el-meter-bar {
+    position: relative;
+    display: block;
     height: 4px;
     margin-top: 8px;
     overflow: hidden;
@@ -809,9 +813,11 @@ label.el-set-row:hover {
 }
 
 .el-meter-fill {
-    height: 100%;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
     border-radius: inherit;
-    background-color: var(--text-muted);
+    background-color: var(--accent);
 }
 
 .el-meter.is-warning .el-meter-fill {
@@ -1663,66 +1669,6 @@ html[lang='ur'] .el-set-part .el-plan-name {
 [data-plan-change] .el-set-value {
     flex: none;
     max-width: none;
-}
-
-/* PR-H02: the month's meter on Settings › Profile. One line of words, a thin bar under it (4 px, the accent; amber
-   from 90 %), and a quiet line with the day it starts again. Upgrade sits at the end on Free. */
-.el-meter-row {
-    flex-wrap: wrap;
-    align-items: flex-start;
-}
-
-.el-meter-lines {
-    display: flex;
-    flex: 1 1 220px;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-}
-
-.el-meter-line {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.el-meter-words {
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-}
-
-.el-meter-bar {
-    position: relative;
-    display: block;
-    height: 4px;
-    overflow: hidden;
-    border-radius: var(--radius-full);
-    background-color: var(--border);
-}
-
-.el-meter-fill {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
-    border-radius: inherit;
-    background-color: var(--accent);
-}
-
-.el-meter-bar.is-high .el-meter-fill {
-    background-color: var(--warning);
-}
-
-.el-meter-reset {
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--text-muted);
-}
-
-.el-meter-row > .el-btn {
-    align-self: center;
-    margin-inline-start: auto;
 }
 
 /* PR-H09: the Send feedback window. */

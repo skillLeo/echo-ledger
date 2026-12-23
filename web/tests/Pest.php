@@ -11,6 +11,7 @@ use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -83,6 +84,15 @@ function withoutWorkspace(User $user): User
 function paidStreamingStarts(): void
 {
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 200);
+}
+
+/**
+ * The most live sessions one person may have open with no usage report yet (since launch, 2.3: 6 by default), for the
+ * tests of other limits that ask for many tokens and report none (tests/Feature/Usage/SttGrantsTest.php covers it).
+ */
+function manyOpenGrants(): void
+{
+    app(SettingsRepository::class)->set(SttGrants::SETTING, SttGrants::MAX_OPEN);
 }
 
 /**

@@ -47,7 +47,7 @@ fun EchoStatus(label: String, kind: EchoStatusKind, modifier: Modifier = Modifie
     ) {
         Box(Modifier.size(EchoTokens.Component.statusDotSize).background(ink, CircleShape))
         // Given less room than it needs, the word ends in "…".
-        Text(label, style = EchoV2.type.captionStrong, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(EchoV2.type.latinRuns(label), style = EchoV2.type.captionStrong, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

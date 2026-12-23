@@ -19,6 +19,7 @@ use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingRequest;
@@ -38,8 +39,8 @@ use Throwable;
 
 /**
  * POST /api/stt/token — mints short-lived provider streaming credentials. Never returns provider API keys.
- * Checks run in the documented order: validation → session → client → captions off → monthly limit → new sessions this
- * minute → provider.
+ * Checks run in the documented order: validation → session → client → captions off → monthly limit → live sessions
+ * open → new sessions this minute → provider.
  *
  * Since 2.0.0-ax use case `practice` with the person's practice session hears a practice's answers: dictation's engine
  * and one channel, checked against the server's monthly limit and the Practice budget instead of the person's own
@@ -56,6 +57,11 @@ use Throwable;
  * minute, within Soniox's own starts a minute per device, person, workspace and site (FallbackStarts). Otherwise, and
  * for every older app, the start waits its turn (429 streaming_busy with Retry-After and `retry_after_ms`), never an
  * error the app shows.
+ *
+ * Since launch (2.3): a paid engine's grant is kept (App\Services\Usage\SttGrants). Its session lasts at most what the
+ * person has left, plus 5 minutes (AssemblyAI ends it there); a person whose apps hold too many grants with no usage
+ * report yet waits (429 live_sessions_open with Retry-After); a grant whose report never comes is charged at its full
+ * length once it ran out.
  */
 final class SttTokenController extends Controller
 {
@@ -71,7 +77,7 @@ final class SttTokenController extends Controller
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks): JsonResponse
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks, SttGrants $sttGrants): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -133,6 +139,15 @@ final class SttTokenController extends Controller
         $provider = $useCase === SttUseCase::LiveCaptions ? $router->live($language)->provider : $settings->providerFor($useCase);
         $driver = $stt->driver($provider);
 
+        // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet, and its
+        // session lasts at most what is left (SttGrants).
+        $kind = $practice !== null ? SttGrants::KIND_PRACTICE : ($useCase === SttUseCase::LiveCaptions ? SttGrants::KIND_CAPTIONS : SttGrants::KIND_DICTATION);
+        $longest = null;
+        if (UsageLedger::isBillable($provider)) {
+            $sttGrants->assertRoom($device, $kind);
+            $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
+        }
+
         // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) end a line
         // after at least 128 ms of silence, so fewer questions are split in two; on AssemblyAI they also hear the prep's
         // names and terms, merged with the project's and the server's own. Only AssemblyAI: its open stream takes them
@@ -154,6 +169,7 @@ final class SttTokenController extends Controller
             language: $language,
             keyterms: $keyterms,
             assist: $assist !== null,
+            maxSessionSeconds: $longest,
         );
         $asked = ($data['fallback'] ?? null) === SonioxFallback::HINT;
         $admitted = null;
@@ -181,7 +197,7 @@ final class SttTokenController extends Controller
             }
             // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
             $grant = $fallbacks->grant($device, new StreamingRequest($streaming->useCase, $streaming->channels, $streaming->sampleRate,
-                $streaming->language, $plain, $streaming->assist), $busyFor, $asked);
+                $streaming->language, $plain, $streaming->assist, $streaming->maxSessionSeconds), $busyFor, $asked);
             if (is_int($grant)) {
                 throw self::busy($grant);
             }
@@ -204,6 +220,11 @@ final class SttTokenController extends Controller
 
         // What this device reports with POST /api/usage counts from here on; a practice's reports, under this grant.
         $grants->note($device, count($channels));
+        if ($longest !== null && $grant->grants !== []) {
+            $lengths = SttGrants::lengthsOf($grant, $longest);
+            $sttGrants->note($device, $kind, $practice !== null ? PracticeSpeech::USE_CASE : $useCase->value, $grant->provider, count($channels),
+                $lengths['session_seconds'], $lengths['redeem_seconds'] + $lengths['session_seconds']);
+        }
         if ($practice !== null) {
             $practices->grant($device, $practice, $grant);
         }

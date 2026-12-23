@@ -120,7 +120,8 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                 'protocol' => SonioxFallback::PROTOCOL,
                 'ws_url' => SonioxFallback::WS_URL,
                 'redeem_by' => $expires->toAtomString(),
-                'max_session_seconds' => null,
+                // What the person has left (SttGrants): Soniox cannot end a stream there itself, so the app is asked to.
+                'max_session_seconds' => $request->maxSessionSeconds,
                 'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
                 'init_messages' => [$config],
             ];

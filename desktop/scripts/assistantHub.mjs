@@ -231,7 +231,7 @@ try {
           await page.close();
         }
         if (wanted("plan-rows")) {
-          page = await open(size, theme, lang, "screen=settings&plan=ultra&plandown=1");
+          page = await open(size, theme, lang, "screen=settings&plan=business&plandown=1");
           await page.locator("[data-v2=settings]").first().waitFor();
           await page.waitForTimeout(1000);
           await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: "plan" })));

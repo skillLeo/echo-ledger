@@ -80,8 +80,9 @@ RELAY_PROVIDERS=mock
 
 `mock` is on purpose: the relay answers with canned text until step 4 proves the real models work.
 
-Create the service file `/etc/systemd/system/assist-relay.service` with the text in DEPLOY.md section 5, word for
-word, then `sudo systemctl daemon-reload`. Don't start it yet: it needs the secret.
+Install the service file `deploy/relay/assist-relay.service` from the repository as
+`/etc/systemd/system/assist-relay.service`, unchanged (DEPLOY.md section 5), then `sudo systemctl daemon-reload`. Don't
+start it yet: it needs the secret.
 
 ## 2. The secret from Admin
 

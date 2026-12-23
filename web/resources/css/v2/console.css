@@ -86,6 +86,12 @@ html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-
     line-height: var(--el-text-urdu-body-line);
 }
 
+/* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
+   the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
+html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 html[lang='ur'] .fi-body :is(.fi-section-header-heading, .text-lg, .text-xl) {
     line-height: calc(var(--el-text-urdu-body-line) * 1.3);
 }
@@ -558,19 +564,28 @@ body.el-resizing {
     }
 }
 
-/* Settings › Appearance › Sidebar style: Soft grey (the frame's own), Light, or Dark (the light theme's sidebar drawn
-   in its text colour; under the dark theme every sidebar is dark already). */
-.v2-sb[data-style='light'] {
+/* Settings › Appearance › Sidebar style, different in either theme: Soft grey is the frame's own grey; the style of the
+   theme's own side is a step further (white in the light theme, the darkest grey in the dark one); the other style is
+   drawn the other way round, in the theme's text colour (a dark sidebar in the light theme, a light one in the dark). */
+:root[data-theme='light'] .v2-sb[data-style='light'] {
     background-color: var(--el-role-bg-surface);
 }
 
-.v2-sb[data-style='light'] .v2-sb-item:hover,
-.v2-sb[data-style='light'] .v2-sb-subitem:hover,
-.v2-sb[data-style='light'] .v2-sb-item.is-on {
+:root[data-theme='dark'] .v2-sb[data-style='dark'] {
+    background-color: var(--el-role-bg-canvas);
+}
+
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-item:hover,
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-item.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-item:hover,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-item.is-on {
     background-color: var(--el-role-bg-subtle);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] {
+:root[data-theme='light'] .v2-sb[data-style='dark'],
+:root[data-theme='dark'] .v2-sb[data-style='light'] {
     background-color: var(--el-role-text-primary);
     border-inline-end-color: var(--el-role-text-primary);
     color: var(--el-role-bg-surface);
@@ -579,23 +594,32 @@ body.el-resizing {
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-logo,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem,
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subcount {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subcount,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-logo,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subcount {
     color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item:hover,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem:hover,
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item.is-on {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item:hover,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item.is-on {
     border-color: transparent;
     background-color: var(--el-role-text-secondary);
     color: var(--el-role-bg-surface);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem.is-on {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem.is-on {
     color: var(--el-role-accent-soft);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-foot {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-foot,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-foot {
     border-top-color: var(--el-role-text-secondary);
 }
 
@@ -1094,8 +1118,8 @@ button.v2-row:hover {
 }
 
 .v2-btn-secondary {
-    border-color: var(--el-role-border-strong);
-    background-color: var(--el-role-bg-surface);
+    border-color: var(--el-role-border-default);
+    background-color: transparent;
     color: var(--el-role-text-primary);
 }
 
@@ -1862,27 +1886,70 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
     padding: 0;
 }
 
+/* Secondary buttons (RD-0): a hairline in the buttons' line colour and no fill, the same on every kind of button the
+   console draws (Filament's grey and outlined buttons, the v2 buttons, the transcript player's); a hover fills them
+   with the subtle surface. The one teal primary per place and the red destructive ones keep their own look. */
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined),
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color),
+.fi-body .fi-btn.fi-outlined.fi-color-gray,
+.fi-body .fi-btn.fi-outlined:not(.fi-color) {
+    /* Filament draws their edge as a 1 px ring: it takes the line colour, and the outlined kind loses its drop shadow. */
+    --tw-ring-color: var(--el-role-border-default);
+    --tw-shadow: 0 0 transparent;
+    background-color: transparent;
+    color: var(--el-role-text-primary);
+}
+
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined):not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color):not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn.fi-outlined.fi-color-gray:not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn.fi-outlined:not(.fi-color):not(.fi-disabled):not([disabled]):hover {
+    background-color: var(--el-role-bg-subtle);
+}
+
+/* The theme draws the plain and grey kinds as filled pills without that ring, so without their fill they take the line
+   as an outline, where the ring of the outlined kind sits: no change of size, and the focus outline takes its place. */
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined),
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color) {
+    outline: var(--el-border-hairline) solid var(--el-role-border-default);
+    outline-offset: 0;
+}
+
+/* The recording's action chips (Project, Language, Labels, Pin, Keep) are buttons too: the same line, until one is
+   on. */
+.fi-body .el-chip:not(.el-on):not([aria-pressed='true']) {
+    border-color: var(--el-role-border-default);
+}
+
+/* The hairline takes the place of Filament's focus ring, so the keyboard focus is drawn as an outline (RD-0). */
+.fi-body .fi-btn.fi-color-gray:focus-visible,
+.fi-body .fi-btn:not(.fi-color):focus-visible,
+html .fi-body .el-player .el-btn:not(.el-btn-text):focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-offset);
+}
+
 .fi-ac-btn-action.fi-outlined.fi-color-danger,
 .fi-btn.fi-outlined.fi-color-danger {
     border-color: var(--el-role-danger-default);
     color: var(--el-role-danger-default);
 }
 
-/* The transcript player keeps its own names; they point at the roles here (the speaker colours: you in the accent,
-   the other side in the primary text, as the apps). */
+/* The transcript player keeps its own names; they point at the roles here (the speakers in their own colours, as in
+   the values, and the apps). */
 html .fi-body .el-player,
 html.dark .fi-body .el-player {
     --el-border: var(--el-role-border-default);
     --el-bg: var(--el-role-bg-surface);
     --el-text: var(--el-role-text-primary);
     --el-muted: var(--el-role-text-secondary);
-    --el-me: var(--el-role-accent-text);
-    --el-client: var(--el-role-text-primary);
+    --el-me: var(--me);
+    --el-client: var(--client);
     --el-hover: var(--el-role-bg-subtle);
     --el-active: var(--el-role-accent-soft);
     --el-bar: var(--el-role-accent-default);
     --el-focus: var(--el-role-accent-focus);
-    --el-btn-border: var(--el-role-border-strong);
+    --el-btn-border: var(--el-role-border-default);
     --el-btn-bg: var(--el-role-bg-subtle);
     --el-btn-hover: var(--el-role-border-default);
     --el-word: var(--el-role-warning-soft);
@@ -1891,6 +1958,11 @@ html.dark .fi-body .el-player {
     --el-hit: var(--el-role-warning-soft);
     --el-sugg: var(--el-role-accent-text);
     --el-danger: var(--el-role-danger-default);
+}
+
+/* Its text buttons (Copy for AI) used your colour: they keep the accent. */
+html .fi-body .el-player .el-btn-text {
+    color: var(--el-role-accent-text);
 }
 
 html .fi-body .el-player .el-play,
@@ -1905,9 +1977,33 @@ html .fi-body .el-player .el-chip {
     border-radius: var(--el-radius-sm);
 }
 
+/* The player's buttons are secondary buttons too: the hairline instead of a fill (text buttons stay bare; the find
+   box and the switches keep their track). */
+html .fi-body .el-player .el-btn:not(.el-btn-text) {
+    border: var(--el-border-hairline) solid var(--el-btn-border);
+    background: transparent;
+}
+
+html .fi-body .el-player .el-btn:not(.el-btn-text):hover,
+html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
+    background: var(--el-role-bg-subtle);
+}
+
 .fi-body .el-player .el-block-1 .el-avatar,
 .fi-body .el-player .el-block-2 .el-avatar {
     background-color: var(--el-role-bg-subtle);
+}
+
+/* A Show as view that is not made yet looks like the others (it is made when chosen): faded, it was under 4.5 to 1. */
+.fi-body .el-player .el-views button[data-unmade] {
+    opacity: 1;
+}
+
+/* The "verify" tag on call notes: the warning pair from the tokens (5.2 to 1 light, 9 to 1 dark). */
+.fi-body .el-verify {
+    border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-warning-default) 35%, transparent);
+    background-color: var(--el-role-warning-soft);
+    color: var(--el-role-warning-default);
 }
 
 /* counts on the bell, on tabs and on a table's Filter button: the accent with its own text colour (readable in dark,
@@ -2112,6 +2208,15 @@ html .fi-body .el-player .el-chip {
     .v2-moment-thumb {
         width: 100%;
     }
+}
+
+/* Help & shortcuts and the transcript's and a project's screen viewers: the dialogs' scrim, over the panels and the
+   player (one layer above the overlays, where the classic sheet put them). */
+.fi-body .el-help-backdrop,
+.fi-body .el-player .el-shot,
+.fi-body .el-screens-tab .el-shot {
+    z-index: calc(var(--el-layer-overlay) + 10);
+    background-color: var(--el-role-scrim-default);
 }
 
 /* the screen opened large: a floating layer over a scrim */
@@ -4139,23 +4244,35 @@ button.v2-row-tile:focus-visible,
     flex: none;
 }
 
-/* Settings › Appearance › Sidebar style for the rail and its panels: Soft grey (their own), Light, or Dark (the light
-   theme's frame drawn in its text colour; under the dark theme it is dark already). */
-.v2-frame[data-style='light'],
-.v2-frame[data-style='light'] .v2-rail,
-.v2-frame[data-style='light'] .v2-panels {
+/* Settings › Appearance › Sidebar style for the rail and its panels, as for the sidebar: Soft grey (their own grey),
+   the theme's own side a step further (white in light, the darkest grey in dark), the other drawn the other way round. */
+:root[data-theme='light'] .v2-frame[data-style='light'],
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-rail,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-panels {
     background-color: var(--el-role-bg-surface);
 }
 
-.v2-frame[data-style='light'] .v2-rail-item:hover,
-.v2-frame[data-style='light'] .v2-sb-subitem:hover,
-.v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on {
+:root[data-theme='dark'] .v2-frame[data-style='dark'],
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-rail,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-panels {
+    background-color: var(--el-role-bg-canvas);
+}
+
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-rail-item:hover,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-rail-item:hover,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on {
     background-color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-frame[data-style='dark'],
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panels {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panels,
+:root[data-theme='dark'] .v2-frame[data-style='light'],
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panels {
     border-inline-end-color: var(--el-role-text-primary);
     background-color: var(--el-role-text-primary);
     color: var(--el-role-bg-surface);
@@ -4166,19 +4283,53 @@ button.v2-row-tile:focus-visible,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-title,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-group-title,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subitem,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subcount {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subcount,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-rec,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-title,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-group-title,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subitem,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subcount {
     color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item:hover,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item.is-on,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subitem:hover,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item:hover,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on {
     background-color: var(--el-role-text-secondary);
     color: var(--el-role-bg-surface);
 }
 
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-foot {
+/* The quieter words of a sidebar drawn the other way round (the rail's labels, the folds' titles, an empty fold's line):
+   between the sidebar's words and its background, at least 4.5 to 1 on it. */
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-label,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-fold > summary,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-empty,
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-fold > summary,
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-empty,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-fold > summary,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-empty,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-fold > summary,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-empty {
+    color: color-mix(in srgb, var(--el-role-bg-subtle) 75%, var(--el-role-text-primary));
+}
+
+/* On the item that is open or pointed at, the label takes the item's own colour. */
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item:hover .v2-rail-label,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item.is-on .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item:hover .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item.is-on .v2-rail-label {
+    color: inherit;
+}
+
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-foot,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-foot {
     border-block-start-color: var(--el-role-text-secondary);
 }
 

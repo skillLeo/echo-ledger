@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SwipeToDismissBox
@@ -54,6 +53,7 @@ import com.echoledger.mobile.core.Organise
 import com.echoledger.mobile.core.SmartView
 import com.echoledger.mobile.core.SourceDevice
 import com.echoledger.mobile.data.ClientDto
+import com.echoledger.mobile.ui.design.DropdownMenu
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind

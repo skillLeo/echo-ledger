@@ -14,6 +14,7 @@ return [
     'find-your-way-in-the-web-console-since-v16' => 'ویب کنسول میں راستہ کیسے ڈھونڈیں',
     'record-automatically' => 'خودبخود ریکارڈ کریں',
     'live-captions' => 'لائیو کیپشنز',
+    'screen-share-privacy-on-the-phone' => 'فون پر اسکرین شیئر میں پرائیویسی',
     'after-a-call' => 'کال کے بعد',
     'call-assistant-get-ready-on-the-web-and-leave-with-a-follow-up' => 'کال اسسٹنٹ: ویب پر تیاری کریں، اور کال کے بعد فالو اپ لے کر جائیں',
     'call-assistant-on-the-computer-check-your-setup-and-help-during-the-call' => 'کمپیوٹر پر کال اسسٹنٹ: اپنا سیٹ اپ جانچیں، اور کال کے دوران مدد',

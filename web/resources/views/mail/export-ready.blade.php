@@ -7,5 +7,5 @@ Your @brand data is in one ZIP file ({{ $size }}): every recording's audio, its 
 Download my data
 </x-mail::button>
 
-The link works until {{ $expires }}; after that the file is deleted. Keep the ZIP somewhere safe: it holds your recordings unencrypted.
+The button opens Privacy & data, which asks you to sign in and confirm it's you before the download. The export is there until {{ $expires }}; after that the file is deleted. Keep the ZIP somewhere safe: it holds your recordings unencrypted.
 </x-mail::message>

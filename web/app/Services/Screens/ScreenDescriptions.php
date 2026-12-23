@@ -9,6 +9,9 @@ use App\Models\Screen;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
+use App\Services\Usage\UnusableAnswer;
+use App\Services\Usage\UsagePeriod;
 use App\Support\UrduText;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -28,6 +31,9 @@ final class ScreenDescriptions
 
     public const PROVIDER = 'anthropic';
 
+    /** Screens described per workspace a month (Admin › Settings › Screen moments); empty: no limit, the default. */
+    public const MONTHLY_SETTING = 'screens.describe_monthly';
+
     public function __construct(
         private readonly SettingsRepository $settings,
         private readonly CredentialVault $vault,
@@ -35,11 +41,12 @@ final class ScreenDescriptions
         private readonly ScreenDescriber $describer,
     ) {}
 
+    /** On, with a key, and since launch (2.3) not while the month's AI spend is at its stop (AiPause). */
     public function enabled(): bool
     {
         $key = $this->vault->get('anthropic', 'api_key');
 
-        return (bool) $this->settings->get(self::SETTING, true) && is_string($key) && $key !== '';
+        return (bool) $this->settings->get(self::SETTING, true) && is_string($key) && $key !== '' && ! AiPause::on();
     }
 
     /**
@@ -58,12 +65,20 @@ final class ScreenDescriptions
 
             return true;
         }
+        if ($this->monthUsedUp((int) $session->workspace_id)) {
+            return false; // the screen keeps the text the computer read on it, until next month
+        }
         try {
             $bytes = $this->store->picture($screen);
             if ($bytes === null) {
                 return false;
             }
             $answer = $this->describer->describe($bytes, $screen->mime);
+        } catch (UnusableAnswer $e) {
+            Log::warning('Screen description failed', ['screen' => $screen->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+            $this->bill($session, $screen, $e->usage); // paid for, so it counts like a used one
+
+            return false;
         } catch (Throwable $e) {
             Log::warning('Screen description failed', ['screen' => $screen->id, 'error' => mb_substr($e->getMessage(), 0, 200)]);
 
@@ -82,6 +97,27 @@ final class ScreenDescriptions
         $this->bill($session, $screen, $answer);
 
         return true;
+    }
+
+    /** screens.describe_monthly: how many screens one workspace may have described a month, null for no limit. */
+    public function monthlyLimit(): ?int
+    {
+        $value = $this->settings->get(self::MONTHLY_SETTING);
+
+        return is_numeric($value) && (int) $value > 0 ? (int) $value : null;
+    }
+
+    /** Whether [$workspaceId] had its monthlyLimit() of screens described this month (UsagePeriod). */
+    private function monthUsedUp(int $workspaceId): bool
+    {
+        $limit = $this->monthlyLimit();
+        if ($limit === null) {
+            return false;
+        }
+        $month = UsagePeriod::current($this->settings);
+
+        return UsageLedgerEntry::query()->withoutGlobalScopes()->where('workspace_id', $workspaceId)->where('use_case', self::USE_CASE)
+            ->where('occurred_at', '>=', $month['start'])->where('occurred_at', '<', $month['end'])->count() >= $limit;
     }
 
     /** The text search reads: the screen's text and description, folded like transcripts. */

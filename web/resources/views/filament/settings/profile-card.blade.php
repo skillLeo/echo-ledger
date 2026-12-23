@@ -19,16 +19,19 @@
     $minutes = $limits->limit($context->workspaceId(), 'monthly_minutes', $user->id);
     $expires = $workspace?->plan_expires_at;
     $isTop = $context->higherPlans() === [];
+    // In the console's language. The minutes are This month's first row beside the card on a wide screen, so there the
+    // card leaves them out (the new design; classic as it was).
+    $minutesLine = $minutes !== null && $minutes > 0 && ! $isTop;
     $line = match (true) {
-        $minutes !== null && $minutes > 0 && ! $isTop => number_format((int) round($limits->minutesUsed($context->workspaceId()))).' of '.number_format((int) $minutes).' min this month',
-        $plan->key !== 'free' && $expires !== null => 'Paid until '.Formats::shortDate($expires, year: true),
+        $minutesLine => __(':used of :limit min this month', ['used' => number_format((int) round($limits->minutesUsed($context->workspaceId()))), 'limit' => number_format((int) $minutes)]),
+        $plan->key !== 'free' && $expires !== null => __('Paid until :date', ['date' => UpgradeFlow::day($expires, year: true)]),
         default => null,
     };
     $member = $context->flag('member');
     $owner = $member && $workspace !== null ? \App\Models\User::query()->find(\App\Services\Entitlements\Entitlements::ownerOf($workspace->id)) : null;
     $teamLine = match (true) {
-        $owner !== null => "{$workspace->name} is on {$plan->name}. Managed by {$owner->name}.",
-        $context->flag('team_member') && $workspace !== null => $workspace->name.($context->role() ? ', '.$context->role()->label() : ''),
+        $owner !== null => __(':workspace is on :plan. Managed by :owner.', ['workspace' => $workspace->name, 'plan' => $plan->name, 'owner' => $owner->name]),
+        $context->flag('team_member') && $workspace !== null => $context->role() ? __(':workspace, :role', ['workspace' => $workspace->name, 'role' => __($context->role()->label())]) : $workspace->name,
         default => null,
     };
     $button = match (true) {
@@ -63,7 +66,7 @@
             <span class="el-pcard-email">{{ $user->email }}</span>
             <span class="el-pcard-meta">
                 <span class="el-tag" data-plan-chip>{{ $plan->name }}</span>
-                @if ($line)<span>{{ $line }}</span>@endif
+                @if ($line)<span{!! $v2 && $minutesLine ? ' class="el-set-only-narrow"' : '' !!}>{{ $line }}</span>@endif
             </span>
             @if ($teamLine)<span class="el-pcard-meta" style="margin-top:2px">{{ $teamLine }}</span>@endif
         </span>

@@ -104,7 +104,7 @@ class MissedRecordings extends Page implements HasTable
             // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name says the number.
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
                 ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
-                ->label(fn (): string => 'Filters ('.$table->getActiveFiltersCount().' active)'))
+                ->label(fn (): string => 'Filters, '.$table->getActiveFiltersCount().' active'))
             ->filters([
                 SelectFilter::make('reason')->label('Reason')->options(self::REASONS),
                 SelectFilter::make('platform')->label('System')

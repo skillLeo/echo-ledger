@@ -672,8 +672,8 @@ class CaptionPanel(
 /**
  * The caption bubble's content: its title row (drag, language, the Private or Visible switch, close), the screenshots
  * line when [noScreenshots], then the notice or a hint, then the lines, at most [maxHeight] tall, following the newest
- * line until the person scrolls back, and at the bottom the line that says who can see it ([share], CA-A4: green with a
- * dashed border while Private, the warning colour with a solid one while Visible). Without [share] (a picture of the
+ * line until the person scrolls back, and at the bottom the line that says who can see it ([share], CA-A4: green with the
+ * quiet hairline border while Private, the warning colour with a tinted one while Visible). Without [share] (a picture of the
  * bubble alone) the title row has no switch and the border is the plain one.
  */
 @Composable

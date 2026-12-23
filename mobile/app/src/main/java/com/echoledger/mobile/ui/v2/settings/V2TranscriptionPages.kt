@@ -46,9 +46,9 @@ private fun Line(words: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** What a main language choice means, in the screen's language. */
+/** What a main language choice means, in the screen's language (also Settings' Transcription & language row). */
 @Composable
-private fun languageWords(code: String?): String = when (code) {
+internal fun languageWords(code: String?): String = when (code) {
     null -> stringResource(R.string.v2_tr_lang_auto)
     "en" -> stringResource(R.string.v2_tr_lang_en)
     "ur" -> stringResource(R.string.v2_tr_lang_ur)

@@ -165,6 +165,7 @@ class WhatsNewTest : ScreenTest() {
         val all = WhatsNew.items(afterCallNotice = true, library = true, assist = true).map { it.words }
         assertEquals(
             listOf(
+                R.string.v2_wn_call_assistant,
                 R.string.v2_wn_after_call,
                 R.string.v2_wn_header,
                 R.string.v2_wn_record,

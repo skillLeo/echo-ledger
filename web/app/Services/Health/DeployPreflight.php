@@ -25,6 +25,7 @@ use App\Jobs\ShortNoteCheckJob;
 use App\Jobs\TranscribeFinalJob;
 use App\Jobs\UpdateLiveFactsJob;
 use App\Jobs\UpdateLiveSummaryJob;
+use App\Services\Accounts\Turnstile;
 use App\Services\Assist\PrepVoice;
 use App\Services\Assist\PromptPack;
 use App\Services\CredentialVault;
@@ -108,6 +109,7 @@ final class DeployPreflight
         private readonly AudioPrep $audio,
         private readonly CredentialVault $vault,
         private readonly StreamingStarts $starts,
+        private readonly Turnstile $turnstile,
     ) {}
 
     /**
@@ -124,6 +126,8 @@ final class DeployPreflight
             $this->guard('Soniox key (the captions fallback)', fn (): array => $this->soniox(), 'the database'),
             $this->guard('AssemblyAI new live sessions per minute', fn (): array => $this->assemblyAiStarts(), 'the database'),
             $this->guard('Database migrations', fn (): array => $this->migrations(), 'the database'),
+            $this->guard('Anti-bot check (Turnstile)', fn (): array => $this->antiBot(), 'the database'),
+            $this->guard('Session cookie (Secure)', fn (): array => $this->secureCookie()),
             ...$this->retryWindows(),
             $this->guard('Scheduler', fn (): array => $this->scheduler(), 'the cache'),
             ...$this->workers(),
@@ -287,6 +291,45 @@ final class DeployPreflight
 
         return self::result($name, $pending === [], $pending === [] ? 'none pending.'
             : count($pending).' pending (the first: '.$pending[0].'): run php artisan migrate --force.');
+    }
+
+    /**
+     * Production runs the web sign-up's anti-bot check (Cloudflare Turnstile: its keys saved and its switch on), else a
+     * script signs up, and starts free trials, at will (the pre-launch audit). Elsewhere it is only said.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function antiBot(): array
+    {
+        $name = 'Anti-bot check (Turnstile)';
+        if ($this->turnstile->active()) {
+            return self::result($name, true, 'on.');
+        }
+        if (! app()->isProduction()) {
+            return self::result($name, true, 'off (production needs it on).');
+        }
+
+        return self::result($name, false, $this->turnstile->configured()
+            ? 'switched off: switch it on in Admin › Sign-up.'
+            : 'not set: save its site key and secret in Admin › API Credentials › Turnstile.');
+    }
+
+    /**
+     * Production sends the session cookie over HTTPS only (SESSION_SECURE_COOKIE, on there unless .env says otherwise),
+     * so a sign-in never travels in the clear.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function secureCookie(): array
+    {
+        $name = 'Session cookie (Secure)';
+        if ((bool) config('session.secure')) {
+            return self::result($name, true, 'sent over HTTPS only.');
+        }
+
+        return app()->isProduction()
+            ? self::result($name, false, 'off: set SESSION_SECURE_COOKIE=true in .env, then php artisan config:cache.')
+            : self::result($name, true, 'off (production needs it on).');
     }
 
     /**

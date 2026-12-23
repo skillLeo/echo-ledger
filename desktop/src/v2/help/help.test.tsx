@@ -132,6 +132,9 @@ describe("Help v2", () => {
     expect(callsOf("help_guides")).toEqual([{ q: null }]);
     const list = screen.getByRole("list", { name: "Guides" });
     expect(within(list).getByRole("button", { name: "After a call" })).toHaveAccessibleDescription("What happens to a recording when the call ends.");
+    // The list's titles and lines are the guide's English too.
+    expect(within(list).getByText("After a call").closest("[lang]")).toHaveAttribute("lang", "en");
+    expect(within(list).getByText("What happens to a recording when the call ends.").closest("[lang]")).toHaveAttribute("lang", "en");
     await typeQuery("record");
     expect(callsOf("help_guides").at(-1)).toEqual({ q: "record" });
     const matching = within(screen.getByRole("list", { name: "Matching guides" }));
@@ -147,6 +150,11 @@ describe("Help v2", () => {
     expect(screen.getAllByRole("heading", { name: "After a call" })).toHaveLength(1);
     expect(screen.getByText(/asks what to keep\. It waits a few seconds\./)).toBeInTheDocument();
     expect(screen.getByRole("table")).toHaveTextContent("TranscribeWrites the words");
+    // The guide is the server's English in every language (docs/API.md: its text stays English): said so, for a screen
+    // reader's voice and the page's type, and the app's own words round it stay the window's.
+    expect(title).toHaveAttribute("lang", "en");
+    expect(screen.getByRole("table").closest("[lang]")).toHaveAttribute("lang", "en");
+    expect(screen.getByRole("button", { name: "All guides" }).closest("[lang]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "All guides" }));
     await act(flushAsync);
     expect(screen.getByRole("list", { name: "Guides" })).toBeInTheDocument();

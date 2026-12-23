@@ -2,8 +2,8 @@ package com.echoledger.mobile.ui.v2.shell
 
 /**
  * The interface flags of `GET /api/config` (contract 2.0.0-a, docs/API.md "Interface flags"): [flags] is `ui_flags`,
- * [classic] is `ui_classic`. A flag missing from the answer (an older server) is off and a flag the app doesn't know is
- * ignored. The person's own [design] choice (DesignChoice: "Try the new design", "Switch back to classic") comes first:
+ * [classic] is `ui_classic`. A flag missing from the answer (an older server) is off, except card v2 ([cardV2]), and a
+ * flag the app doesn't know is ignored. The person's own [design] choice (DesignChoice: "Try the new design", "Switch back to classic") comes first:
  * the new design turns every phone `ui_v2.*` screen on, classic turns them all off (`live_assist` is unaffected).
  */
 data class UiFlags(
@@ -52,6 +52,12 @@ data class UiFlags(
 
         /** Call Assistant's card v2 (CA-A2, V23-10): Natural first, three chips and Help me now, everything else in ⋯. */
         const val CARD_V2 = "ca_card_v2"
+
+        /**
+         * Card v2 is the card for everyone from launch: the classic card is only the fallback while the server says
+         * `ca_card_v2` is off (`false`). Before the flags come (and from a server that doesn't send it) it is card v2.
+         */
+        fun cardV2(flags: Map<String, Boolean>): Boolean = flags[CARD_V2] != false
 
         /** Screen help on card v2 (CA-C1, V23-28): Look at screen with Android's own consent each time, off by default. */
         const val SCREEN_HELP = "ca_screen_help"

@@ -131,6 +131,38 @@ describe("one layout for every recording", () => {
     expect(dots(screen.getByRole("menu")), "the person's choice").toEqual([["true", true, true], ["false", false, true]]);
   });
 
+  it("the chosen choice is bold in the menu's own accent with its ◉, readable in both themes: never the window's accent on the always-dark menu", () => {
+    // The window's accent in the light theme is dark teal: 2.3:1 on the menu's dark grey. The menu's accent is the same
+    // in both themes (docs/v2/pill.md: role.hud).
+    const style = document.createElement("style");
+    style.textContent = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/v2.css"), "utf8");
+    document.head.appendChild(style);
+    const words = (item: HTMLElement) => [getComputedStyle(item).color, getComputedStyle(item).fontWeight];
+    try {
+      render(<RecordingPill model={{ ...CALL, choice: "transcribe", defaultChoice: "audio", shareHide: "hour1" }} actions={actions()} />);
+      open();
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      const menu = screen.getByRole("menu");
+      const [chosen, other] = ["Transcribe this call", "Save audio only"].map((name) => within(menu).getByRole("menuitemradio", { name }));
+      expect(chosen).toHaveAttribute("aria-checked", "true");
+      expect(words(chosen), "the chosen one").toEqual(["var(--el-role-hud-accent)", "var(--el-text-body-strong-weight)"]);
+      expect(getComputedStyle(other).color, "the other one").toBe("var(--el-role-hud-text)");
+      expect(getComputedStyle(chosen.querySelector(".el-pill-menu__mark")!).color, "its ◉").toBe("var(--el-role-hud-accent)");
+      // A ticked switch keeps the menu's own words: only its tick says it is on.
+      const ticked = within(menu).getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
+      expect(ticked).toHaveAttribute("aria-checked", "true");
+      expect(getComputedStyle(ticked).color).toBe("var(--el-role-hud-text)");
+      // Hide from screen shares' times are a choice too: the one in force the same way.
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Hide from screen shares" }));
+      const times = screen.getByRole("menu", { name: "Hide from screen shares" });
+      const hour = within(times).getByRole("menuitemradio", { name: "For 1 hour" });
+      expect(hour).toHaveAttribute("aria-checked", "true");
+      expect(words(hour), "the time in force").toEqual(["var(--el-role-hud-accent)", "var(--el-text-body-strong-weight)"]);
+    } finally {
+      style.remove();
+    }
+  });
+
   it("a problem is one calm line in place of the name, and Retry sits beside it while the pill is closed too", () => {
     const a = { ...actions(), onRetry: vi.fn() };
     render(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't pause", retry: true } }} actions={a} />);

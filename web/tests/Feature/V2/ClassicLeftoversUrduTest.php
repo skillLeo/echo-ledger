@@ -109,7 +109,7 @@ const LEFTOVER_ENGLISH = [
         // W-213: the classic Library's day headings, places, menus, filters, rows and upload panel.
         'Sunday, Nov 15', 'Saturday, Nov 14', '="Date: Today"', '="Date: Yesterday"', 'This week', 'Voice notes', 'Shared with me',
         'All recordings', 'All folders', 'Group by', 'Sort by', 'App / Type', 'Recently opened', 'Name A–Z', '="Library view"',
-        'Source device', 'Source app', 'Bookmark tag', 'Has bookmarks', 'Until', '="Filters (0 active)"',
+        'Source device', 'Source app', 'Bookmark tag', 'Has bookmarks', 'Until', '="Filters, 0 active"',
         'Add label', 'Remove label', 'Stop keeping', 'Keep forever', 'Pin to the top', 'Send to WhatsApp…', 'No audio', '="Uploaded: done',
         'Failed uploads (1)', 'See why', '="Dismiss"', '="With the selected recordings"', '="recordings"', 'Library - EchoLedger',
         'Drop sound or video files here, or', 'choose files', 'each file becomes its own recording, titled from its name', 'Clear the list',

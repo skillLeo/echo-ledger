@@ -131,8 +131,9 @@ class WorkspaceSettings extends Page implements HasTable
     {
         return $table
             ->query(fn (): Builder => User::query()->whereIn('id', fn ($q) => $q->select('user_id')->from('workspace_user')->where('workspace_id', CurrentWorkspace::id())))
+            // Headed People and nothing more: that each person's recordings are theirs alone, and what each role may do,
+            // is said once, in What each role may do below.
             ->heading(__('People'))
-            ->description(__("Each person's recordings and projects are theirs alone, owners and admins included, until they share them. Owners and admins invite and remove people and revoke devices; viewers open what is shared with them and record nothing."))
             ->columns([
                 // DES-08: in the new console each person's avatar is beside their name.
                 ConsoleV2::any()

@@ -106,6 +106,24 @@ class LiveAssistUiTest {
         assertEquals(listOf(LiveEntry.VoiceNote, LiveEntry.LiveAssist), opened)
     }
 
+    /** While a call is recorded the same button is help on that call, as the hub and the notification say it. */
+    @Test
+    fun inACallTheButtonIsGetHelpOnThisCall() {
+        com.echoledger.mobile.assist.AssistHub.reset()
+        try {
+            val opened = mutableListOf<LiveEntry>()
+            show { V2LiveTab(liveAssist = true, liveTranslate = true, onOpen = { opened += it }) }
+            compose.onNodeWithText("Start Call Assistant").assertExists()
+            com.echoledger.mobile.assist.AssistHub.recordingSession("rec-1")
+            compose.waitForIdle()
+            compose.onNodeWithText("Start Call Assistant").assertDoesNotExist()
+            compose.onNodeWithText("Get help on this call").performClick()
+            assertEquals(listOf(LiveEntry.LiveAssist), opened)
+        } finally {
+            com.echoledger.mobile.assist.AssistHub.reset()
+        }
+    }
+
     @Test
     fun theFixtureStreamFillsTheCardAndTheButtonsAsk() {
         val adapter = FixtureAssistAdapter(meetingType = MeetingType.ExistingClient, stepMs = 10)

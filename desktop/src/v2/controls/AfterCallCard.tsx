@@ -56,7 +56,8 @@ export function AfterCallCard({ item, hint = false, held = [], screens = 0, busy
         <AppLogo app={item.sourceApp} />
         <button type="button" className="el-aftercall__name" onClick={actions.onOpen} title={t("Rename or choose a project")}
           aria-label={screens > 0 ? t(":name, :meta, :screens. Rename or choose a project", { name, meta, screens: tc(":count screen|:count screens", screens) }) : t(":name, :meta. Rename or choose a project", { name, meta })}>
-          <span className="el-aftercall__title" dir="auto">{name}</span>
+          {/* The name and the line under it as words apart (a space the column doesn't draw): its name holds them in order. */}
+          <span className="el-aftercall__title" dir="auto">{name}</span>{" "}
           <span className="el-caption el-secondary" dir="auto">{meta}{screens > 0 ? ` · ${tc(":count screen|:count screens", screens)}` : ""}</span>
         </button>
         <Button variant="quiet" size="sm" icon={Icons.CloseIcon} className="el-aftercall__close" aria-label={CALL_WORDS.save_audio_only} title={CALL_WORDS.save_audio_only}

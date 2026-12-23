@@ -90,6 +90,9 @@ object StorageRules {
         return plain(BigDecimal(b).divide(BigDecimal(GB), 1, RoundingMode.HALF_UP)) + " GB"
     }
 
+    /** [size] for a line on screen: the number and its unit stay together when the line wraps ("1.4 GB", never "1.4" then "GB"). */
+    fun sizeOnScreen(bytes: Long): String = size(bytes).replace(' ', '\u00A0')
+
     private fun plain(n: BigDecimal): String = n.stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }.toPlainString()
 
     /**

@@ -118,6 +118,7 @@ import com.echoledger.mobile.ui.isDarkTheme
 import com.echoledger.mobile.ui.lockAvailability
 import com.echoledger.mobile.ui.promptUnlock
 import com.echoledger.mobile.ui.reconnectUnlockPrompt
+import com.echoledger.mobile.ui.refuseObscuredTouches
 import com.echoledger.mobile.ui.v2.shell.ClassicScreens
 import com.echoledger.mobile.ui.v2.shell.Design
 import com.echoledger.mobile.ui.v2.shell.DesignChoice
@@ -138,6 +139,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.refuseObscuredTouches()
         enableEdgeToEdge()
         if (savedInstanceState == null) openRequest.value = intent?.getStringExtra(EXTRA_OPEN) ?: intent?.let(::linkRequest)
         if (savedInstanceState == null) signedIn(intent)

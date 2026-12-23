@@ -104,7 +104,7 @@
         @if ($devices->isEmpty())
             <p style="font-size:.85rem;opacity:.7">No devices.</p>
         @else
-            <div style="overflow-x:auto">
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Devices">
                 <table style="width:100%;font-size:.85rem;border-collapse:collapse">
                     <thead><tr><th style="{{ $head }}">Device</th><th style="{{ $head }}">Status</th><th style="{{ $head }}">App</th><th style="{{ $head }}">Last seen</th><th style="{{ $head }}"></th></tr></thead>
                     <tbody>
