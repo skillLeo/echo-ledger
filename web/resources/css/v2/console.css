@@ -1027,8 +1027,8 @@ button.v2-row:hover {
     }
 }
 
-/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices and More types.
-   The choice chosen last has the accent ring. */
+/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices, More types,
+   Coming up and Past sessions. The choice chosen last has the accent ring. */
 .v2-hub {
     display: flex;
     flex-direction: column;
@@ -1116,6 +1116,23 @@ button.v2-hub-choice:hover {
 
 .v2-hub-more .v2-link {
     font-size: var(--el-text-body-size);
+}
+
+.v2-hub-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-8);
+}
+
+.v2-hub-row {
+    display: flex;
+    align-items: center;
+    padding-inline-end: var(--el-space-8);
+}
+
+.v2-hub-row > .v2-row {
+    flex: 1;
+    min-width: 0;
 }
 
 @media (max-width: 720px) {
@@ -1433,6 +1450,14 @@ button.v2-hub-choice:hover {
     white-space: pre-line;
 }
 
+/* Copy answer and Clear the answer, right under it (the apps' Ask) */
+.v2-answer-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4);
+}
+
 /* PR-H08: rate or report an answer, quiet under it */
 .v2-answer-foot {
     display: flex;
@@ -1460,11 +1485,13 @@ button.v2-hub-choice:hover {
 }
 
 .v2-rate-btn:focus-visible,
+.v2-answer-copy:focus-visible,
 .v2-answer-report:focus-visible {
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
     outline-offset: var(--el-focus-width);
 }
 
+.v2-answer-copy,
 .v2-answer-report,
 .v2-answer-reported {
     display: inline-flex;
@@ -1477,11 +1504,13 @@ button.v2-hub-choice:hover {
     font-size: var(--el-text-caption-size);
 }
 
+.v2-answer-copy:hover,
 .v2-answer-report:hover {
     background-color: var(--el-role-bg-subtle);
     color: var(--el-role-text-primary);
 }
 
+.v2-answer-copy .v2-icon,
 .v2-answer-report .v2-icon,
 .v2-answer-reported .v2-icon {
     width: var(--el-icon-sm);

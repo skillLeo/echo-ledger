@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
@@ -91,6 +92,20 @@ it('goes with its device', function () {
     $device->delete();
 
     expect(DeviceReport::query()->withoutGlobalScopes()->count())->toBe(0);
+});
+
+it('goes when its device has not sent one again for 90 days', function () {
+    $old = Fx::device();
+    $recent = Fx::device();
+    $this->api(Fx::token($old))->postJson('/api/devices/report', reportBody())->assertCreated();
+    $this->travel(60)->days();
+    $this->api(Fx::token($recent))->postJson('/api/devices/report', reportBody())->assertCreated();
+    $this->travel(31)->days();
+
+    expect(Artisan::call('model:prune', ['--model' => [DeviceReport::class]]))->toBe(0);
+
+    $left = DeviceReport::query()->withoutGlobalScopes()->pluck('device_id')->all();
+    expect($left)->toBe([$recent->id]);
 });
 
 describe('System → Device reports', function () {

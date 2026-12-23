@@ -1,7 +1,7 @@
 {{--
     Call Assistant's part of the Assistant page, as the apps' Hub.tsx: its line; how it works on the first visit (closed,
-    it stays closed in this browser); three equal choices, the last one chosen marked, each opening its Get ready; and
-    More types. Practice is in the apps, said on its choice.
+    it stays closed in this browser); three equal choices, the last one chosen marked, each opening its Get ready; More
+    types; Coming up (Continue, and Delete asked first) and Past sessions. Practice is in the apps, said on its choice.
 --}}
 <div class="v2-hub" data-assist-hub x-data="{ how: localStorage.getItem('el-assist-how-seen') !== '1', chosen: localStorage.getItem('el-assist-kind') }">
     <p class="v2-help" dir="auto">{{ $hub['line'] }}</p>
@@ -47,4 +47,38 @@
             @endforeach
         </p>
     @endif
+
+    @foreach ([['Coming up', $hub['coming'], 'clock', true], ['Past sessions', $hub['past'], 'headset', false]] as [$title, $rows, $icon, $coming])
+        @if ($rows !== [])
+            <section class="v2-hub-list" aria-labelledby="hub-{{ $coming ? 'coming' : 'past' }}" data-hub-{{ $coming ? 'coming' : 'past' }}>
+                <h3 class="v2-group-title" id="hub-{{ $coming ? 'coming' : 'past' }}">{{ __($title) }}</h3>
+                <ul class="v2-list">
+                    @foreach ($rows as $row)
+                        <li class="v2-hub-row" wire:key="hub-{{ $row['id'] }}">
+                            <a href="{{ $row['url'] }}" class="v2-row">
+                                <span class="v2-row-tile"><x-el.v2.icon :name="$icon" /></span>
+                                <span class="v2-row-main">
+                                    <span class="v2-row-title" dir="auto">{{ $row['title'] }}</span>
+                                    @if ($row['meta'] !== '')
+                                        <span class="v2-row-meta" dir="auto">{{ $row['meta'] }}</span>
+                                    @endif
+                                </span>
+                                @if ($coming)
+                                    <span class="v2-row-value">{{ $row['ready'] ? __('Ready') : __('Continue') }}</span>
+                                @else
+                                    <x-el.v2.icon name="chevron-end" class="v2-row-end" />
+                                @endif
+                            </a>
+                            @if ($coming && $hub['can'])
+                                <button type="button" class="v2-icon-btn" wire:click="mountAction('deletePrep', @js(['id' => $row['id']]))"
+                                    aria-label="{{ __('Delete :name', ['name' => $row['title']]) }}" title="{{ __('Delete') }}" data-delete-prep="{{ $row['id'] }}">
+                                    <x-el.v2.icon name="trash" />
+                                </button>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+    @endforeach
 </div>

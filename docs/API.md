@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-bk (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-bl (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-bl (proposed 2026-12-23, accepted when merged; built on 2.0.0-bk): the sign-in limits count a network, as the sign-ups a day do: an IPv4 address as it is, an IPv6 address by its /64. `POST /api/auth/password`, `auth/start`, `auth/code`, `auth/code/verify` and `auth/sign-up` keep their numbers per network, and the codes an hour (20) count a network too. New, shared with the console's sign-in and sign-up pages: at most 200 addresses looked up an hour per network (`auth/start` and `auth/code`, whose answer also says whether an account exists: `429 rate_limited` with `Retry-After`) and at most 20 wrong passwords in 15 minutes per network, whichever accounts they were for (`auth/password`: `429 too_many_attempts` with `Retry-After`, as after 5 failures for one email). No new fields or codes.
 2.0.0-bk (proposed 2026-12-23, accepted when merged; built on 2.0.0-bj): Export my data from the apps asks who it is. `POST /api/account/export` takes the proof that `DELETE /api/account` and the account's security changes take (`password`, `otp` or `email_code`, as in "Account and security from the apps"; with two-step on, `otp`): while the new flag `export_proof` is on for the person, an export without one answers `422 proof_required` with `accepts`, and a wrong one `422 wrong_password`, `invalid_otp` or `invalid_code`; wrong proofs count as failed sign-ins (`429 too_many_attempts` after 5 in 15 minutes). While it is off (the default, until the apps that send the proof are out) an export without a proof starts as before, but a proof that is sent is checked either way, so a wrong one never starts an export. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `export_proof` (off, or everyone; the admin's lists; no `opt_in`); the apps need not read it. **Clients:** ask "Confirm it's you" before starting an export and send the proof with it; on `422 proof_required`, or `invalid_otp` with `accepts`, ask for what `accepts` names. Additions only while the flag is off.
 2.0.0-bh (proposed 2026-12-23, accepted when merged; built on 2.0.0-bg): the server's monthly limit counts the final transcripts on their way. Like the plan's minutes since 2.0.0-bf, the limit in Settings › Monthly limit (minutes and US$) now counts the final transcripts started and not finished yet, on the whole server, at their estimate (the primary recording's length rounded up to the minute, times the channels its engine bills, at its price): a final transcript that would pass it with those started before it fails with `error_code` `budget_exceeded`; `stt/token` answers `403 budget_exceeded` once what is used and on its way reaches it; a grant's `max_session_seconds` counts what is left after them. A person's own key and an engine on the device count nothing. `usage` in `GET /api/config` still sums only what the ledger counted. No new fields or codes.
 2.0.0-bg (proposed 2026-12-23, accepted when merged; built on 2.0.0-bf; docs/API_ASSIST.md 1.10.10): one answer for one question. `POST /api/clients/{id}/ask`, `POST /api/sessions/{id}/ask`, `POST /api/ask` and `POST /api/assist/sessions/{id}/ask` take an optional `Idempotency-Key` header: the same key and question from the same person about the same thing within 60 seconds gets the first answer again, not a second request (nothing billed twice). Without the header the same question (case and spacing aside, the same `language`) within 10 seconds does the same. While the first is still being answered, the second is `409 ask_in_progress` ("This question is still being answered. Its answer comes in a moment."). A request that failed is not kept: asking again asks again. The console's Ask shares the answers of the API's. Additions only. **Clients:** send one `Idempotency-Key` (a fresh UUID) per question the person sends, the same one on a network retry; on `409 ask_in_progress` wait a moment and send it again with the same key.
@@ -338,7 +339,8 @@ workspace, exactly like a paired device's; everything above about tokens, abilit
 Pairing codes keep working for older apps, and every signed-in person (not only an admin) can make one for their own
 account in the console (Profile → Devices → "Sign in a device", the QR of `POST /api/devices/register`).
 
-- `POST /api/auth/password` — public, throttled (5/min/IP and 5 per 15 min per email): `{"email", "password",
+- `POST /api/auth/password` — public, throttled (5/min per network and 5 per 15 min per email; since 2.0.0-bl a network is
+  an IPv4 address, or an IPv6 address's /64, and has at most 20 wrong passwords in 15 minutes with the console's): `{"email", "password",
   "otp": "123456" | null, "name", "platform", "app_version", "os_version"}` → `201` exactly like
   `POST /api/devices/register` (`device`, `token`, `token_expires_at`, `config`). An account with two-factor sign-in
   needs `otp` (a TOTP code or a recovery code): without it `401 otp_required`, wrong `422 invalid_otp`. Wrong email
@@ -433,17 +435,19 @@ suggested fixes and screen descriptions are never switched off by a plan.
 One flow in every app and on the web: the email first, then what fits it. The apps no longer ask for a server address:
 they use the production server and keep "Use a different server" under Advanced.
 
-- `POST /api/auth/start` — public, throttled (10/min/IP, 5/min per email): `{"email"}` → `200 {"account": "existing"
+- `POST /api/auth/start` — public, throttled (10/min per network, 5/min per email, and since 2.0.0-bl 200 an hour per
+  network with the console's sign-in; `429 rate_limited`): `{"email"}` → `200 {"account": "existing"
   | "new", "methods": ["password", "code", "google"], "sign_up": true}`. `methods` for an existing account lists what
   it can use (`password` only if it has one, `google` only when the server offers Google); for a new email `["code",
   "google"]` when sign-up is open. A new email while sign-up is closed: `403 sign_up_closed` ("Ask the owner for an
   invitation"); an address on the disposable-email list or outside the allowed domains: `422 email_not_allowed`.
   Saying whether an account exists is deliberate (the person must know whether they are signing up); the limits make
   probing many addresses slow.
-- `POST /api/auth/code` — public, throttled: `{"email", "purpose": "sign_in" | "sign_up", "turnstile": "…" | null}` →
+- `POST /api/auth/code` — public, throttled (since 2.0.0-bl also one of the network's 200 lookups an hour, as `auth/start`;
+  `429 rate_limited`): `{"email", "purpose": "sign_in" | "sign_up", "turnstile": "…" | null}` →
   `202 {"resend_after": 60, "expires_in": 600}` and a 6-digit code by email (valid 10 minutes; a new code replaces the
   old one). Again before 60 s: `429 resend_too_soon` with `Retry-After`; at most 5 codes an hour per email and 20 per
-  IP (`429 too_many_attempts`); sign-ups per network a day (Admin → Sign-up, default 5; an IPv4 address, or an IPv6
+  network (`429 too_many_attempts`; by network since 2.0.0-bl); sign-ups per network a day (Admin → Sign-up, default 5; an IPv4 address, or an IPv6
   address's /64; Google sign-ups count too): `429 sign_up_limit`. `turnstile`
   is required on the web sign-up page when Turnstile is set (`422 turnstile_failed`); the apps send none. While
   Turnstile is on, a sign-up whose code was sent without a passing `turnstile` answer starts without the free trial

@@ -122,15 +122,17 @@ it('refuses an export link that is not signed or has expired', function () {
     $this->get(URL::temporarySignedRoute('account.export.download', now()->subMinute(), ['export' => $id]))->assertForbidden();
 });
 
-it('slows the console sign-in down after ten tries in a minute from one address', function () {
+it('slows the console sign-in down after ten tries in a minute from one person on one address', function () {
+    // Others on the same address keep their own tries (SignInLimitsTest).
+    $this->freezeTime();
     app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
     $page = Livewire::test(Register::class);
     foreach (range(1, 10) as $i) {
-        $page->fillForm(['email' => "person{$i}@example.test"])->call('authenticate');
+        $page->fillForm(['email' => 'person@example.test'])->call('authenticate');
         $page->call('startOver');
     }
-    $page->fillForm(['email' => 'person11@example.test'])->call('authenticate')->assertNotified();
+    EmailCode::query()->delete();
+    $page->fillForm(['email' => 'person@example.test'])->call('authenticate')->assertNotified('Too many tries. Try again in 60 seconds.');
 
-    expect(EmailCode::query()->where('email', 'person11@example.test')->exists())->toBeFalse()
-        ->and(EmailCode::query()->count())->toBe(10);
+    expect(EmailCode::query()->where('email', 'person@example.test')->exists())->toBeFalse();
 });

@@ -2721,6 +2721,8 @@
     "Rate this answer": "اس جواب کو ریٹ کریں",
     "Good answer": "اچھا جواب",
     "Bad answer": "اچھا جواب نہیں",
+    "Copy answer": "جواب کاپی کریں",
+    "Clear the answer": "جواب ہٹائیں",
     "Report this answer": "اس جواب کی شکایت کریں",
     "Reported. Thanks for telling us.": "شکایت بھیج دی۔ بتانے کا شکریہ۔",
     "Tell us what went wrong. The answer is sent with your report, and we keep it for 90 days to review it.": "بتائیں کیا غلط ہوا۔ جواب آپ کی شکایت کے ساتھ جاتا ہے، اور ہم اسے دیکھنے کے لیے 90 دن رکھتے ہیں۔",
@@ -2935,6 +2937,11 @@
     "A first talk with someone who may hire you.": "کسی ایسے شخص سے پہلی بات جو آپ کو کام دے سکتا ہے۔",
     "Any other call you want help with.": "کوئی بھی اور کال جس میں آپ مدد چاہتے ہیں۔",
     "More types:": "مزید اقسام:",
+    "Coming up": "آنے والے",
+    "Past sessions": "پچھلے سیشن",
+    "Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.": "اس کے نوٹس، فائلیں اور وائس نوٹس حذف ہو جاتے ہیں۔ آپ کی پروجیکٹ فائلیں اور محفوظ CV رہتی ہیں۔ اس سے شروع ہونے والے سیشنز کی رپورٹس رہتی ہیں۔",
+    "Delete :name": ":name حذف کریں",
+    "Saved :date": ":date کو محفوظ کیا گیا",
     "How Live Assist works": "لائیو اسسٹ کیسے کام کرتا ہے",
     "Call Assistant, :value": "کال اسسٹنٹ، :value",
     "Call Assistant in calls, :value": "کالز میں کال اسسٹنٹ، :value",
@@ -3157,5 +3164,6 @@
     "While {brand} records, the phone always shows a recording notification and the computer a red indicator.": "جب {brand} ریکارڈ کر رہا ہو تو فون پر ہمیشہ ریکارڈنگ کی اطلاع اور کمپیوٹر پر سرخ نشان نظر آتا ہے۔",
     "You are responsible for having the right to record. The Terms of Service and the Privacy Policy say more.": "ریکارڈ کرنے کا حق رکھنا آپ کی ذمہ داری ہے۔ سروس کی شرائط اور پرائیویسی پالیسی میں مزید تفصیل ہے۔",
     "I understand and will get consent where required": "مجھے سمجھ آ گئی، جہاں ضروری ہو وہاں اجازت لی جائے گی",
-    "I understand": "مجھے سمجھ آ گئی"
+    "I understand": "مجھے سمجھ آ گئی",
+    "Too many tries. Try again in :seconds seconds.": "بہت زیادہ کوششیں۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔"
 }
