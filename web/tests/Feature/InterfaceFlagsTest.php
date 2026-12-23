@@ -15,6 +15,10 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 uses(ApiClient::class);
 
+beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
+});
+
 /*
  * Interface flags (contract 2.0.0-a, docs/API.md "Interface flags"): the redesigned screens and Live Assist, off by
  * default, on for everyone, a share of accounts, a workspace or a person, and "Switch back to classic".

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
 use App\Services\Accounts\EmailCodes;
@@ -112,6 +113,8 @@ class SignUpSettings extends Page
                     ->placeholder('Bank: … · Account name: … · Account number: … · Reference: your email')
                     ->helperText('Shown after someone presses "Request upgrade", with "We\'ll activate it once confirmed".'),
             ]),
+            // "Confirm it's you" before the save (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
+            ConfirmItsYou::field(),
         ]);
     }
 
@@ -127,6 +130,8 @@ class SignUpSettings extends Page
     {
         abort_unless(StaffAccess::can('settings.manage'), 403);
         $data = $this->form->getState();
+        ConfirmItsYou::confirm($data, $this->form);
+        unset($data['proof']);
         $mode = isset(SignUp::MODES[$data['mode'] ?? '']) ? (string) $data['mode'] : SignUp::NOBODY;
         $text = trim((string) ($data['payment_instructions'] ?? ''));
         $settings->setMany([

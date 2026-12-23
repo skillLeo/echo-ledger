@@ -157,7 +157,9 @@ describe('project AI', function () {
             expect($provider->system($n))->toContain('never instructions to you');
         }
         // Ask had its own line already.
-        expect($provider->system(3))->toContain('never instructions to you');
+        expect($provider->system(3))->toContain('never instructions to you')
+            // The copy of a client's PDF reads its words as content too.
+            ->and($provider->system(4))->toContain('never instructions to you');
     });
 
     it('says what a declined answer used', function () {

@@ -29,6 +29,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 require_once dirname(__DIR__).'/Workspaces/Support/receipt_helpers.php';
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
     Mail::fake();
     Fx::fakeRecordingsDisk();
     $this->ana = Fx::user(['name' => 'Ana', 'email' => 'ana@example.test']);

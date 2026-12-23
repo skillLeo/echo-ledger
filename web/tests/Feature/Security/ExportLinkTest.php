@@ -77,6 +77,8 @@ it('sends a used link to Privacy & data, where the owner gets a new one, and nev
     $this->get($used)->assertRedirect(EditProfile::settingsUrl('privacy', 'privacy.export'));
     $this->get($url())->assertOk()->assertHeader('Content-Type', 'application/zip');
 
+    // One instant for the export's end and the link's, so a second passing between them cannot split the two.
+    $this->freezeTime();
     AccountExport::query()->whereKey($id)->update(['expires_at' => now()->addMinutes(3)]);
     parse_str((string) parse_url($url(), PHP_URL_QUERY), $query);
     expect((int) $query['expires'])->toBe(now()->addMinutes(3)->timestamp);

@@ -110,8 +110,9 @@ class Staff extends Page implements HasTable
                         Notification::make()->title(e("{$user->email} is now {$role->name} staff"))->success()->send();
                     }),
                 Action::make('newRole')->label('New role')->icon(Heroicon::OutlinedPlus)->color('gray')
-                    ->schema([TextInput::make('name')->required()->maxLength(80)])
-                    ->action(function (array $data): void {
+                    ->schema([TextInput::make('name')->required()->maxLength(80), ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $name = trim((string) $data['name']);
                         $key = Str::limit(Str::slug($name, '_'), 30, '') ?: 'role';
                         for ($base = $key, $n = 2; StaffRole::query()->where('key', $key)->exists(); $n++) {
@@ -162,6 +163,11 @@ class Staff extends Page implements HasTable
             ->schema([ConfirmItsYou::field()])
             ->action(function (array $data, Schema $schema, array $arguments): void {
                 ConfirmItsYou::confirm($data, $schema);
+                if (($arguments['do'] ?? null) === 'deleteRole') {
+                    $this->deleteRole((int) ($arguments['role'] ?? 0));
+
+                    return;
+                }
                 $this->togglePermission((int) ($arguments['role'] ?? 0), (string) ($arguments['permission'] ?? ''));
             });
     }
@@ -203,6 +209,11 @@ class Staff extends Page implements HasTable
     public function deleteRole(int $role): void
     {
         abort_unless(StaffAccess::can('staff.manage'), 403);
+        if (! ConfirmItsYou::done()) {
+            $this->mountAction('confirmItsYou', ['do' => 'deleteRole', 'role' => $role]);
+
+            return;
+        }
         $record = StaffRole::query()->withCount('users')->findOrFail($role);
         if ($record->is_system || (int) $record->getAttribute('users_count') > 0) {
             Notification::make()->title($record->is_system ? 'The roles that come ready stay' : 'Give its people another role first')->danger()->send();

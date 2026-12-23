@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Services\Accuracy\AccuracyLab as Lab;
 use App\Services\Staff\StaffAccess;
@@ -11,6 +12,7 @@ use App\Services\Workspaces\CurrentWorkspace;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use UnitEnum;
 
@@ -51,7 +53,9 @@ class AccuracyLab extends Page
                 ->requiresConfirmation()
                 ->modalDescription('For each category, the engine with the lowest word error rate on the original transcript (the Roman Urdu view breaks ties) becomes the first engine of its list in Settings → Engine per language: Urdu, English, Auto for mixed calls, and Arabic. The other engines keep their order behind it. Engines not scored yet never win, and the list the other languages share is left as it is.')
                 ->visible(fn (): bool => app(Lab::class)->report((int) CurrentWorkspace::id())['languages'] !== [])
-                ->action(function (): void {
+                ->schema([ConfirmItsYou::field()])
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
                     $changed = app(Lab::class)->useWinners((int) CurrentWorkspace::id());
                     Notification::make()->title($changed === [] ? 'Nothing to change yet.' : 'First engine now: '.implode(', ', array_map(
                         fn (array $c): string => $c['language'].' → '.$c['provider'], $changed)))

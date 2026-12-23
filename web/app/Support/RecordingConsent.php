@@ -22,4 +22,15 @@ final class RecordingConsent
     {
         return Brand::fill(self::APPS);
     }
+
+    /**
+     * The notice's two lines in the console's language (lang/ur.json), for its welcome page and the profile: nobody
+     * agrees to words they cannot read. The legal pages keep TEXT and apps() in English, like the rest of their text.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function translated(): array
+    {
+        return [__(self::TEXT), Brand::fill(__(self::APPS))];
+    }
 }
