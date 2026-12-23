@@ -253,7 +253,8 @@ pub fn review_base(state: &crate::after_call::AfterCallState) -> (f64, f64) {
 fn base_now(label: &str) -> Option<(f64, f64)> {
     use std::sync::atomic::Ordering::SeqCst;
     match label {
-        PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
+        // Built under RD-1's flag, as wide as the open pill ([`floating::pill_frame`]).
+        PILL => Some(floating::pill_frame(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst)))),
         REVIEW => Some((review_floor().0, review_height())),
         DICTATION => Some(DICTATION_SIZE),
         MIC_PROMPT => Some(MIC_PROMPT_SIZE),
@@ -653,6 +654,10 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     // RD-1: the captions and the card small by default while the flag is on as they are built (`floating`).
     let compact = floating::latch(app, label);
+    // RD-1: the pill's window as wide as the open pill while the flag is on as it is built ([`floating::pill_frame`]).
+    if label == PILL {
+        floating::latch_pill(app);
+    }
     // Where the person left the captions or the card, at the size they gave it (`place`); small by default, where they
     // were left on the display instead ([`floating::open`]).
     let kept = match label {
@@ -709,6 +714,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     // In order around the pill (PILL-06): the window just built, and the rest around it.
     restack_later(app);
+    // RD-1: the window sizes' keys while the captions or the card small by default show.
+    floating::follow_keys(app, label);
     Ok(())
 }
 
@@ -735,7 +742,7 @@ fn place_dictation<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
 /// where it would open (its saved position or top-centre), above it when there is no room below.
 pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
-    let logical = scaled_size(PILL_SIZE, text_scale());
+    let logical = scaled_size(floating::pill_frame(PILL_SIZE), text_scale());
     let logical = (logical.0 as u32, logical.1 as u32);
     // A pill window built but not placed yet (the windows are built at once on threads of their own, as at a start)
     // stands where the system built it: the card goes beside where it will open ([`pill_beside`]). Whether it was placed

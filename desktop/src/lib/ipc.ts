@@ -2,8 +2,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on. */
-export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen" | "help_now";
+/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on; `small_window`, `medium_window` and `large_window` (RD-1) are held only while the captions or the card small by default are on the screen. */
+export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen" | "help_now" | "small_window" | "medium_window" | "large_window";
 /** "Hide EchoLedger from screen sharing" (since v1.8.1). */
 export type ShareHiding = "all" | "floating" | "off";
 /** Windows before 10 version 2004: a black box where EchoLedger is, or the window as it is. */

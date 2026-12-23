@@ -32,6 +32,11 @@ pub enum Action {
     LookAtScreen,
     /// The Call Assistant's Help me now: registered only while a session runs (never in [`Action::ALL`]).
     HelpNow,
+    /// The captions or the card small by default (RD-1) at S, M or L: registered only while one of them is on the
+    /// screen (never in [`Action::ALL`]; `overlay::floating`).
+    SmallWindow,
+    MediumWindow,
+    LargeWindow,
 }
 
 impl Action {
@@ -51,9 +56,21 @@ impl Action {
     /// with screen help on (`register_live_only`), never with the always-held ones.
     pub const DURING_CALLS: [Action; 2] = [Action::HelpNow, Action::LookAtScreen];
 
+    /// The window sizes' keys (RD-1): chosen in Settings like the others, held only while the captions or the card small
+    /// by default are on the screen (`overlay::floating::follow_keys`), never with the always-held ones.
+    pub const WINDOW_SIZES: [Action; 3] = [Action::SmallWindow, Action::MediumWindow, Action::LargeWindow];
+
+    /// Every action Settings keeps keys for: the always-held ones, the call's and the window sizes'.
+    pub fn chosen_in_settings() -> impl Iterator<Item = Action> {
+        Action::ALL.into_iter().chain(Action::DURING_CALLS).chain(Action::WINDOW_SIZES)
+    }
+
     /// Held only while its feature runs, never by [`register_all`].
     pub fn live_only(self) -> bool {
-        matches!(self, Action::TranslateLock | Action::TranslateHide | Action::LookAtScreen | Action::HelpNow)
+        matches!(
+            self,
+            Action::TranslateLock | Action::TranslateHide | Action::LookAtScreen | Action::HelpNow | Action::SmallWindow | Action::MediumWindow | Action::LargeWindow
+        )
     }
 
     /// Defaults (Cmd on macOS). Copying uses Alt+Shift: Ctrl+Shift+C opens DevTools in every browser (B19). Record now
@@ -80,6 +97,9 @@ impl Action {
             Action::TranslateHide => "Hide Live Translate",
             Action::LookAtScreen => "Look at screen",
             Action::HelpNow => "Help me now",
+            Action::SmallWindow => "Small window",
+            Action::MediumWindow => "Medium window",
+            Action::LargeWindow => "Large window",
         }
     }
 
@@ -98,6 +118,9 @@ impl Action {
             Action::TranslateHide => Some("CommandOrControl+Shift+H"),
             Action::LookAtScreen => Some(LOOK_KEYS),
             Action::HelpNow => Some(HELP_KEYS),
+            Action::SmallWindow => Some("CommandOrControl+Alt+Shift+1"),
+            Action::MediumWindow => Some("CommandOrControl+Alt+Shift+2"),
+            Action::LargeWindow => Some("CommandOrControl+Alt+Shift+3"),
         }
     }
 }
@@ -238,12 +261,21 @@ fn same_keys(a: &str, b: &str) -> bool {
 }
 
 pub fn default_map() -> HashMap<Action, String> {
-    Action::ALL.iter().chain(&Action::DURING_CALLS).filter_map(|a| a.default_accelerator().map(|s| (*a, s.to_string()))).collect()
+    Action::chosen_in_settings().filter_map(|a| a.default_accelerator().map(|s| (a, s.to_string()))).collect()
 }
 
 /// Shortcuts added after the first version: a settings file from before one gets its default (a cleared one is kept
 /// as an empty accelerator, so it stays cleared).
-pub const ADDED_LATER: [Action; 5] = [Action::RecordNow, Action::HideAll, Action::CaptureScreen, Action::HelpNow, Action::LookAtScreen];
+pub const ADDED_LATER: [Action; 8] = [
+    Action::RecordNow,
+    Action::HideAll,
+    Action::CaptureScreen,
+    Action::HelpNow,
+    Action::LookAtScreen,
+    Action::SmallWindow,
+    Action::MediumWindow,
+    Action::LargeWindow,
+];
 
 /// Why keys chosen in Settings for `action` are refused (pure): another EchoLedger action of the person's has the same
 /// keys (the always-held ones and the call's alike). None for keys that are free, or none at all (cleared).
@@ -294,7 +326,7 @@ pub fn label(accelerator: &str, macos: bool) -> String {
 pub fn duplicates(map: &HashMap<Action, String>) -> Vec<Action> {
     let mut seen: HashMap<Shortcut, Action> = HashMap::new();
     let mut dupes = Vec::new();
-    for action in Action::ALL.into_iter().chain(Action::DURING_CALLS) {
+    for action in Action::chosen_in_settings() {
         if let Some(Ok(shortcut)) = map.get(&action).map(|s| parse(s))
             && seen.insert(shortcut, action).is_some()
         {

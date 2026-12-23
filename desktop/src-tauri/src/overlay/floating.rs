@@ -14,8 +14,14 @@
 //! watches the pointer: `floating:pointer` says when it comes over the body or the tab and when it leaves, the tab's
 //! rect coming from the page (`floating_tab_rect`). Clicks pass through everything but the page's hit regions, as in
 //! every floating window. Places are in each display's own CSS px ([`compact::local_work`]).
+//!
+//! While one of them is on the screen, "Small window", "Medium window" and "Large window" (Ctrl/⌘ + Alt + Shift + 1, 2,
+//! 3 by default) size the one the pointer was last over, else the captions, else the card ([`key_target`]); the keys
+//! are let go when neither shows. The pill built under the flag has a window wide enough for the open pill
+//! ([`pill_frame`]), so hover never resizes it.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -23,6 +29,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use super::compact::{self, FloatKind, FloatSize, Rect, TAB_GAP};
 use super::geometry::{RectPx, WorkArea};
+use super::{ASSIST, OVERLAY};
+use crate::shortcuts::Action;
 
 /// The interface flag (contract 2.0.0-bm), off unless the admin turns it on.
 pub const FLAG: &str = "ui_compact_floating";
@@ -76,6 +84,14 @@ fn with<T>(kind: FloatKind, f: impl FnOnce(&mut Life) -> T) -> T {
 /// Whether each window's text is Urdu, the captions' first.
 fn languages() -> (bool, bool) {
     (with(FloatKind::Captions, |l| l.urdu), with(FloatKind::Assist, |l| l.urdu))
+}
+
+/// The label of each window that comes in sizes.
+fn label_of(kind: FloatKind) -> &'static str {
+    match kind {
+        FloatKind::Captions => OVERLAY,
+        FloatKind::Assist => ASSIST,
+    }
 }
 
 /// Whether the window `label` was built small by default (the captions and the card only).
@@ -252,6 +268,9 @@ pub fn tab_region(label: &str) -> Option<RectPx> {
 pub fn pointer<R: Runtime>(app: &AppHandle<R>, label: &str, inside: bool) {
     let Some(kind) = FloatKind::of_window(label).filter(|_| on(label)) else { return };
     if with(kind, |l| std::mem::replace(&mut l.inside, inside) != inside) {
+        if inside {
+            *LAST_OVER.lock().unwrap_or_else(|p| p.into_inner()) = Some(kind);
+        }
         let _ = app.emit_to(label, POINTER_EVENT, PointerNews { inside });
     }
 }
@@ -310,6 +329,128 @@ pub fn let_go<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     with(kind, |l| l.size = size);
     tell_size(app, label, SizeNews { size, urdu });
     true
+}
+
+// ---- The pill (N2) -------------------------------------------------------------------------------------------------
+
+/// The pill was built while the flag was on.
+static PILL_ON: AtomicBool = AtomicBool::new(false);
+
+/// The pill is being built: whether its window is the one for the small windows' look, as the cached flags say now; it
+/// keeps that until it closes.
+pub fn latch_pill<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let flag = app.try_state::<crate::AppState>().is_some_and(|state| crate::ui_flags::cached(&state).is_on(FLAG));
+    PILL_ON.store(flag, Ordering::SeqCst);
+    flag
+}
+
+/// The pill's window at 100 % text for `base` (its old size for the state it is in): built under the flag, as wide as
+/// the open pill and its shadow ([`compact::pill_window`]), so its buttons opening never resize it; its height as before
+/// (the menu and the warning row add theirs).
+pub fn pill_frame(base: (f64, f64)) -> (f64, f64) {
+    pill_frame_for(PILL_ON.load(Ordering::SeqCst), base)
+}
+
+/// [`pill_frame`] (pure).
+pub fn pill_frame_for(on: bool, base: (f64, f64)) -> (f64, f64) {
+    if on { (compact::pill_window().width, base.1) } else { base }
+}
+
+// ---- The window sizes' keys (N5) -----------------------------------------------------------------------------------
+
+/// The window the pointer was last over while the keys are held; none before it came over either.
+static LAST_OVER: Mutex<Option<FloatKind>> = Mutex::new(None);
+
+/// Whether the keys are held. Locked while they are held or let go, so one change runs at a time.
+static KEYS_HELD: Mutex<bool> = Mutex::new(false);
+
+/// The size a key gives (pure).
+pub fn key_size(action: Action) -> Option<FloatSize> {
+    match action {
+        Action::SmallWindow => Some(FloatSize::S),
+        Action::MediumWindow => Some(FloatSize::M),
+        Action::LargeWindow => Some(FloatSize::L),
+        _ => None,
+    }
+}
+
+/// The window a key sizes (pure): the one of the two the pointer was last over while it shows, else the captions when
+/// they show, else the card when it shows; none when neither shows.
+pub fn key_target(last: Option<FloatKind>, captions: bool, assist: bool) -> Option<FloatKind> {
+    let shows = |kind: FloatKind| if kind == FloatKind::Captions { captions } else { assist };
+    last.filter(|kind| shows(*kind))
+        .or_else(|| [FloatKind::Captions, FloatKind::Assist].into_iter().find(|kind| shows(*kind)))
+}
+
+/// The window `kind` is small by default and on the screen.
+fn shows<R: Runtime>(app: &AppHandle<R>, kind: FloatKind) -> bool {
+    on(label_of(kind)) && crate::lifecycle::on_screen(app, label_of(kind))
+}
+
+/// A size key was pressed: the window it is for ([`key_target`]) takes that size, as from its tab.
+pub fn size_key(app: &AppHandle, action: Action) {
+    let Some(size) = key_size(action) else { return };
+    let last = *LAST_OVER.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(kind) = key_target(last, shows(app, FloatKind::Captions), shows(app, FloatKind::Assist)) else { return };
+    let Some(window) = app.get_webview_window(label_of(kind)) else { return };
+    if let Err(e) = set_size(&window, size, with(kind, |l| l.urdu)) {
+        eprintln!("[echoledger] {} not sized by its key: {e}", label_of(kind));
+    }
+}
+
+/// The captions or the card was built, shown or hidden: the size keys are held while either of them small by default
+/// is on the screen, and let go once neither is. On a blocking thread (holding a key waits for the main thread); each
+/// change reads the windows then, so the last one wins whatever order they run in.
+pub fn follow_keys<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    if FloatKind::of_window(label).is_none() {
+        return;
+    }
+    let Some(app) = (app as &dyn std::any::Any).downcast_ref::<AppHandle>().cloned() else { return };
+    tauri::async_runtime::spawn_blocking(move || follow_keys_now(&app, false));
+}
+
+/// Settings changed the size keys (one of them, or all back to their defaults): held again with the new ones while a
+/// window small by default shows.
+pub fn keys_changed(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || follow_keys_now(&app, true));
+}
+
+/// What to do with the keys (pure): `Some(true)` hold them, `Some(false)` let them go, none leave them. `again`: their
+/// keys changed in Settings, so held ones are held again.
+pub fn keys_news(wanted: bool, held: bool, again: bool) -> Option<bool> {
+    match (wanted, held) {
+        (true, false) => Some(true),
+        (true, true) if again => Some(true),
+        (false, true) => Some(false),
+        _ => None,
+    }
+}
+
+fn follow_keys_now(app: &AppHandle, again: bool) {
+    let mut held = KEYS_HELD.lock().unwrap_or_else(|p| p.into_inner());
+    let wanted = shows(app, FloatKind::Captions) || shows(app, FloatKind::Assist);
+    match keys_news(wanted, *held, again) {
+        Some(true) => {
+            if !*held {
+                // A new stretch on the screen: no window was pointed at yet.
+                *LAST_OVER.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            }
+            for action in Action::WINDOW_SIZES {
+                if let crate::shortcuts::Held::Taken = crate::shortcuts::register_live_only(app, action) {
+                    eprintln!("[echoledger] the keys of \"{}\" are taken", action.title());
+                }
+            }
+            *held = true;
+        }
+        Some(false) => {
+            for action in Action::WINDOW_SIZES {
+                crate::shortcuts::unregister_live_only(app, action);
+            }
+            *held = false;
+        }
+        None => {}
+    }
 }
 
 /// Whether the system asks for less motion: a Mac's Reduce Motion, or Windows' "Animation effects" turned off.
