@@ -134,10 +134,21 @@ final class AccountController extends Controller
         return response()->json(['deletes_at' => $deletesAt->toAtomString()], 202);
     }
 
-    /** POST /api/account/export — `library:read`: one ZIP of everything the account owns, made in the background. */
-    public function export(Request $request, AccountExports $exports): JsonResponse
+    /**
+     * POST /api/account/export — `library:read` {…proof}: one ZIP of everything the account owns, made in the background.
+     * Since 2.0.0-bk (SW-24) the proof DELETE /api/account takes (`password`, `otp` or `email_code`, AccountProof) while
+     * `export_proof` is on for the person; one that is sent is checked either way, so a wrong one never starts it.
+     */
+    public function export(Request $request, AccountExports $exports, AccountProof $proof, InterfaceFlags $flags): JsonResponse
     {
-        return response()->json($exports->start($this->owner($request))->toApi(), 202);
+        $user = $this->owner($request);
+        $sent = $request->only(['password', 'otp', 'email_code']);
+        $given = array_filter($sent, fn (mixed $value): bool => is_string($value) && $value !== '') !== [];
+        if ($given || $flags->active(InterfaceFlags::EXPORT_PROOF, $user, (int) $this->device($request)->workspace_id)) {
+            $proof->check($user, $sent);
+        }
+
+        return response()->json($exports->start($user)->toApi(), 202);
     }
 
     /** GET /api/account/export/{id} — `library:read`. */

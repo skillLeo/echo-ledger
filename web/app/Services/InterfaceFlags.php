@@ -85,6 +85,13 @@ final class InterfaceFlags
     public const AUD_WIN10_FOLLOW = 'aud_win10_follow';
 
     /**
+     * Since 2.0.0-bk (SW-24): Export my data from the apps asks for a proof (POST /api/account/export), as deleting the
+     * account does. Off (the admin's lists) or everyone, like V21: on for everyone once the apps that send the proof are
+     * out, so today's apps can still export. A proof that is sent is checked either way. The apps need not read it.
+     */
+    public const EXPORT_PROOF = 'export_proof';
+
+    /**
      * Since 2.0.0-be: the flags on for everyone while they have no row, until the admin saves them otherwise. Every
      * other flag starts off.
      */
@@ -143,6 +150,8 @@ final class InterfaceFlags
         'ca_phone_view' => 'Call Assistant: Show on my phone (the phone follows the running session, read-only)',
         // Since 2.0.0-be (in Urdu too, lang/ur.json).
         'aud_win10_follow' => 'Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)',
+        // Since 2.0.0-bk.
+        'export_proof' => 'Apps: Export my data asks for the password or a code first (on after the app release that sends it)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
@@ -152,7 +161,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW];
+            self::AUD_WIN10_FOLLOW, self::EXPORT_PROOF];
     }
 
     /** What [$flag] is while it has no row (since 2.0.0-be): everyone for ON_BY_DEFAULT, else off. */
