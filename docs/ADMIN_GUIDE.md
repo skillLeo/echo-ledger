@@ -218,6 +218,14 @@ with a recording turns on **Support access** in their profile for 1 hour, 1 day 
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
 or when they press **Stop now**.
 
+### Time zones
+
+Each person reads times in their own time zone. The console takes it from their browser on their first visit (only
+while they have none), and they can change it in **Settings → Profile → Time zone**. Their tables, recording pages,
+date filters, emails and exports use it; exports name the zone. Admin panel → Settings → **Time zone** is the site's:
+people who have no zone of their own see it, and plan months, usage limits and staff statistics count in it.
+Timestamps stay stored in UTC.
+
 ## 4. Plans (super admin)
 
 **Admin panel → Plans.** Prices are only shown until billing comes (backlog): the apps show **Price a month** with its
@@ -944,8 +952,8 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
-| Anti-bot check (Turnstile) | In production: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
-| Session cookie (Secure) | In production: the session cookie goes over HTTPS only. That is the default there; `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, so set it to `true`, then `php artisan config:cache`. |
+| Anti-bot check (Turnstile) | In production and on any public address, whatever `APP_ENV` says: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
+| Session cookie (Secure) | In production and on any public address, whatever `APP_ENV` says: the session cookie goes over HTTPS only. That is the default in production; elsewhere, or when `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, set it to `true`, then `php artisan config:cache`. |
 | Debug mode (APP_DEBUG) | Off in production and on any public address, whatever `APP_ENV` says: `APP_DEBUG=false` in `web/.env`, then `php artisan config:cache`. Its error pages would show code and settings to anyone. |
 | Environment (APP_ENV) | `production`, spelled exactly so: "Production", "prod" or "production " leave Laravel's production behaviour off. `local`, `dev` or `testing` only on a machine of your own (localhost, a `.test` name); `staging` is fine on an address of its own, where the checks above and below still count it as production. |
 | Sessions in the database | In production and on any public address: `SESSION_DRIVER=database` in `web/.env` and the `sessions` table (`php artisan migrate --force`). Only there can "Sign out everywhere", a password change or a staff sign-out end a browser's session. |

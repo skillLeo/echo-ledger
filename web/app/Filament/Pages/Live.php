@@ -191,7 +191,7 @@ class Live extends Page
      */
     private function prepRow(AssistPrep $prep): array
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
         $kind = __(AssistRecords::MEETING_TYPES[$prep->meeting_type] ?? 'Other meeting');
         $title = trim((string) $prep->title);
         $parts = array_values(array_filter([trim((string) $prep->counterpart),

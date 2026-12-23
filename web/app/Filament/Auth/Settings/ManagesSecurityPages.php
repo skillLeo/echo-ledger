@@ -126,7 +126,10 @@ trait ManagesSecurityPages
      */
     public function setUpAppAuthenticationAction(): Action
     {
-        return SetUpAppAuthenticationAction::make($this->appAuthentication())->after(fn () => SettingsContext::forget())
+        return SetUpAppAuthenticationAction::make($this->appAuthentication())->after(function (): void {
+            SettingsContext::forget();
+            $this->tellAccountHolder(SecurityChangeMail::TWO_FACTOR_ON);
+        })
             ->disabled(fn (): bool => ! WebProof::fresh())
             // Filament's set-up asks for the current password too, which an account made with Google or a code does
             // not have: the proof just given stands in for it. The field stays (Filament looks it up for its rate
@@ -155,12 +158,16 @@ trait ManagesSecurityPages
 
     public function regenerateAppAuthenticationRecoveryCodesAction(): Action
     {
-        return RegenerateAppAuthenticationRecoveryCodesAction::make($this->appAuthentication());
+        return RegenerateAppAuthenticationRecoveryCodesAction::make($this->appAuthentication())
+            ->after(fn () => $this->tellAccountHolder(SecurityChangeMail::RECOVERY_CODES));
     }
 
     public function disableAppAuthenticationAction(): Action
     {
-        return DisableAppAuthenticationAction::make($this->appAuthentication())->after(fn () => SettingsContext::forget());
+        return DisableAppAuthenticationAction::make($this->appAuthentication())->after(function (): void {
+            SettingsContext::forget();
+            $this->tellAccountHolder(SecurityChangeMail::TWO_FACTOR_OFF);
+        });
     }
 
     /** Google sign-in › Unlink, with the proof the account can give (QA-H03). */

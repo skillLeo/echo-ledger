@@ -9,6 +9,7 @@ use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\GetTheApps;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureNotSuspended;
+use App\Http\Middleware\VisitorLanguage;
 use App\Mail\SecurityChangeMail;
 use App\Models\User;
 use App\Services\Accounts\EmailCodes;
@@ -147,7 +148,7 @@ final class GoogleController extends Controller
         try {
             $codes->assertMaySignUp($profile['email']);
             $user = $codes->withSignUpPlace($request->ip(), fn (): User => $signUp->create(['name' => $profile['name'], 'email' => $profile['email'],
-                'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip()));
+                'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip(), language: VisitorLanguage::of($request)));
         } catch (ApiError $e) {
             return $this->message(...self::refusal($e));
         }

@@ -8,6 +8,8 @@ import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../..
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
+import { canRun, runAction } from "../actions/registry";
+import { listenToWindowsMenuKeys } from "../actions/windowsKeys";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -58,6 +60,41 @@ describe("transcript tools", () => {
     expect(screen.queryByRole("search", { name: "Find in this transcript" })).toBeNull();
     // The page stays: Esc in Find never closes the recording.
     expect(screen.getByRole("heading", { level: 1, name: "Kick-off" })).toBeInTheDocument();
+  });
+
+  it("Find next and previous: the menu bar's (⌘G, ⇧⌘G; F3, Shift+F3 on Windows) step while Find has matches", async () => {
+    await open();
+    expect(canRun("edit.findNext")).toBe(false);
+    fireEvent.keyDown(document.body, { key: "f", metaKey: true });
+    const find = screen.getByRole("searchbox", { name: "Find in this transcript" });
+    const bar = () => screen.getByRole("search", { name: "Find in this transcript" });
+    // Nothing to step through yet.
+    expect(canRun("edit.findNext")).toBe(false);
+    fireEvent.change(find, { target: { value: "sam" } });
+    expect(bar()).toHaveTextContent("1 of 2");
+    // A Mac's menu bar pick.
+    act(() => void runAction("edit.findNext", { platform: "macos" }));
+    expect(bar()).toHaveTextContent("2 of 2");
+    act(() => void runAction("edit.findPrevious", { platform: "macos" }));
+    expect(bar()).toHaveTextContent("1 of 2");
+    // Windows' keys, from the field or anywhere on the page.
+    const stop = listenToWindowsMenuKeys(() => "windows", {});
+    try {
+      fireEvent.keyDown(find, { key: "F3", code: "F3" });
+      expect(bar()).toHaveTextContent("2 of 2");
+      fireEvent.keyDown(document.body, { key: "F3", code: "F3", shiftKey: true });
+      expect(bar()).toHaveTextContent("1 of 2");
+      fireEvent.change(find, { target: { value: "zebra" } });
+      expect(canRun("edit.findNext")).toBe(false);
+      expect(fireEvent.keyDown(find, { key: "F3", code: "F3" })).toBe(true);
+      fireEvent.change(find, { target: { value: "sam" } });
+      fireEvent.keyDown(find, { key: "Escape" });
+      fireEvent.keyDown(find, { key: "Escape" });
+      // Closed: the commands go with it.
+      expect(canRun("edit.findNext") || canRun("edit.findPrevious")).toBe(false);
+    } finally {
+      stop();
+    }
   });
 
   it("Edit text: a line is edited in place and saved on Ctrl/Cmd+Enter; Esc puts it back; Done editing", async () => {

@@ -262,7 +262,7 @@ final class CaptureSessionsTable
      */
     public static function tableColumns(): array
     {
-        $zone = fn (): string => app(SettingsRepository::class)->displayTimezone();
+        $zone = fn (): string => app(SettingsRepository::class)->consoleTimezone();
 
         return [
             TextColumn::make('title')->label(__('Title'))->weight('medium')
@@ -1111,7 +1111,7 @@ final class CaptureSessionsTable
      */
     public static function filterByDisplayDay(Builder $query, mixed $from, mixed $until): Builder
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $column = $query->qualifyColumn('started_at');
 
         if (is_string($from) && $from !== '') {

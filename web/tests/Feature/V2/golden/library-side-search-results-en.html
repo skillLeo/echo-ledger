@@ -244,6 +244,43 @@
             }
         });
 
+        // [ for the palette's "Hide or show the sidebar" (the new shell only): true when there was one to fold.
+        window.elToggleSidebar = () => {
+            const frame = document.querySelector('.v2-frame-inner');
+            const data = frame && window.Alpine ? window.Alpine.$data(frame) : null;
+            if (data && typeof data.togglePanel === 'function') {
+                data.togglePanel();
+                return true;
+            }
+            const store = window.Alpine && window.Alpine.store('sidebar');
+            if (! store || store.isMobile) return false;
+            if (store.isOpen) store.close(); else store.open();
+            return true;
+        };
+
+        // The palette's commands that run on the page (CommandPalette::pageCommands, PARITY 98): a `#el-run=` link in
+        // the palette, by click or Enter. The palette closes first, then the command runs where the person is.
+        document.addEventListener('click', (e) => {
+            const link = e.target instanceof Element ? e.target.closest('.fi-global-search-ctn a[href^="#el-run="]') : null;
+            if (! link) return;
+            e.preventDefault();
+            const run = link.getAttribute('href').slice('#el-run='.length);
+            const palette = link.closest('.fi-global-search-ctn [x-data]');
+            const search = palette && window.Alpine ? window.Alpine.$data(palette) : null;
+            if (search && typeof search.dismiss === 'function') search.dismiss();
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            if (['theme-system', 'theme-light', 'theme-dark'].includes(run)) {
+                window.dispatchEvent(new CustomEvent('theme-changed', { detail: run.slice('theme-'.length) }));
+            } else if (run === 'sidebar') {
+                window.elToggleSidebar();
+            } else if (run === 'shortcuts') {
+                window.dispatchEvent(new CustomEvent('el-help'));
+            } else if (run === 'sign-out') {
+                const form = document.querySelector('form[action=' + JSON.stringify('https:\/\/echoledger.test\/app\/logout') + ']');
+                if (form) form.requestSubmit();
+            }
+        }, true);
+
         // The Library's keys (P4.4): J and K move through the list, Enter opens (the drawer on a wide screen), X selects,
         // Esc closes the drawer or clears the selection. With the drawer open, J and K show the next one in it.
         const library = () => {
@@ -6084,7 +6121,7 @@ Request link</span>
         </div>
     </template>
 </div>
-<div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
+<script data-browser-timezone>(function(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(!z){return;}fetch("https://echoledger.test/account/timezone",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json","X-CSRF-TOKEN":"CSRF"},body:JSON.stringify({zone:z})}).catch(function(){});}catch(e){}})();</script><div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
     <div x-data="{ open: true, unhook: null, init() { this.unhook = window.elSwipe?.(this.$el, { start() {}, end() {}, leave: () => (this.open = false) }) }, destroy() { this.unhook?.() } }"
         x-show="open" x-on:online.window="open = true; $el.style.transform = ''; $el.style.opacity = ''"
         class="el-notice el-notice-box flex items-center gap-2 rounded-xl bg-gray-950 px-4 py-2 text-sm text-white shadow-lg dark:bg-white dark:text-gray-950" style="margin: 0" role="status" data-notice="offline">

@@ -12,10 +12,11 @@ import { listen } from "@tauri-apps/api/event";
 import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
 import { api, type CallChoice, type HideFor, type PillAnchor, type PinnedWindow, type ScreenHoldReason, type ShareWindows, type WindowShareView } from "../../lib/ipc";
 import { ShareLine, ShareToggle } from "../../components/ShareVisibility";
+import { CutName } from "../../components/CutName";
 
 /** How long the line stays under the pill after its lock is pressed (CA-A4: the pill is too small for one). */
 export const SHARE_LINE_MS = 2000;
-import { sourceLabel } from "../../lib/controls";
+import { aroundName, sourceLabel } from "../../lib/controls";
 import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
 import { assistantName } from "../../lib/assistantName";
 import { t, tc, useLanguage } from "../../i18n";
@@ -47,6 +48,10 @@ export type PillModel = {
   problem?: { text: string; retry: boolean; detail?: string; click?: boolean; kind?: "no_sound" | "mic" } | null;
   /** A word from the core in place of the name for a moment ("Voice note saved"). */
   notice?: string | null;
+  /** Their voice moved to the device the call app plays on (Windows 10): the core's line in the window's language and the
+   * device's name as it says it, under the pill for its 3 s while nothing else is there. Never a warning; nothing to
+   * press. Too long for the row, the name is cut, never the sentence. */
+  news?: { text: string; name?: string | null } | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
   call?: boolean;
   /** Chosen on the menu during this call. */
@@ -751,8 +756,35 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </div>
       ) : shareSaid && model.share && !model.warning ? (
         <ShareLine view={model.share} className="el-pill-share" />
+      ) : model.news && !model.warning && !belowText ? (
+        // One quiet row inside the closed window (it never grows for a line that lasts seconds), passed through by the
+        // pointer: the window behind it stays where a click lands.
+        <div className="el-pill-news" dir={urduText(model.news.text) ? "rtl" : undefined} lang={urduText(model.news.text) ? "ur" : undefined}
+          data-material role="status" data-testid="pill-news">
+          <Icons.WaveIcon aria-hidden="true" />
+          <NewsLine text={model.news.text} name={model.news.name} />
+        </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The follow's line under the pill: the sentence in its own direction (Urdu right to left, its row too), the device's
+ * name isolated in it and cut with an ellipsis when the row is too short (CutName), so the words round it stay whole.
+ * A line without the name in it is shown whole, cut at its end.
+ */
+function NewsLine({ text, name }: { text: string; name?: string | null }) {
+  const urdu = urduText(text);
+  const parts = aroundName(text, name);
+  if (!parts) return <span className="el-pill-news__text" dir="auto" lang={urdu ? "ur" : undefined}>{text}</span>;
+  const [before, device, after] = parts;
+  return (
+    <span className="el-pill-news__text el-pill-news__text--named" dir={urdu ? "rtl" : "ltr"} lang={urdu ? "ur" : undefined}>
+      {before && <span className="el-pill-news__words">{before}</span>}
+      <CutName name={device} className="el-pill-news__name" hidden="el-visually-hidden" />
+      {after && <span className="el-pill-news__words">{after}</span>}
+    </span>
   );
 }
 

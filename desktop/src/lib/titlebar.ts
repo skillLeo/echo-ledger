@@ -104,25 +104,47 @@ export function applyWinTitlebar(on: boolean, root: HTMLElement = document.docum
 }
 
 /**
- * Keeps it as the core says (Windows' main window): its answer now, then every change. Returns the function that stops
- * listening.
+ * Keeps it as the core says (Windows' main window): its answer now, then every change. In full screen (F11) the row
+ * steps aside, as Windows' own title bar does, and comes back after: the window is asked at once and on every resize,
+ * the newest answer counting. Returns the function that stops listening.
  */
 export function watchWinTitlebar(
   ask: () => Promise<boolean>,
   listen: (follow: (on: boolean) => void) => Promise<() => void>,
   root: HTMLElement = document.documentElement,
   win: Window = window,
+  isFullscreen: () => Promise<boolean> = async () => false,
 ): () => void {
   let stopped = false;
   let unlisten: (() => void) | null = null;
+  // The core's word (the start script's until it answers) and the window's.
+  let own = winTitlebarOn(root);
+  let full = false;
+  const apply = () => {
+    if (!stopped) applyWinTitlebar(own && !full, root, win);
+  };
   const follow = (on: boolean) => {
-    if (!stopped) applyWinTitlebar(on === true, root, win);
+    if (stopped) return;
+    own = on === true;
+    apply();
+  };
+  let asked = 0;
+  const askFull = () => {
+    const mine = ++asked;
+    isFullscreen().then((on) => {
+      if (mine !== asked || stopped) return;
+      full = on === true;
+      apply();
+    }, () => undefined);
   };
   void listen(follow).then((off) => (stopped ? off() : (unlisten = off)), () => undefined);
   ask().then(follow, () => undefined);
+  askFull();
+  win.addEventListener("resize", askFull);
   return () => {
     stopped = true;
     unlisten?.();
+    win.removeEventListener("resize", askFull);
   };
 }
 
