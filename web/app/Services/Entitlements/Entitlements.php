@@ -67,6 +67,9 @@ final class Entitlements
     /** Whether this reader serves one request (forRequest()): only then are the overrides kept between calls. */
     private bool $forRequest = false;
 
+    /** @var list<Plan>|null offered(), kept while this reader serves one request */
+    private ?array $offered = null;
+
     /**
      * Marks this reader as the one a request shares (AppServiceProvider): it keeps each person's overrides it read
      * until forget(), which every change of them calls. Anywhere else each call reads them afresh.
@@ -127,6 +130,7 @@ final class Entitlements
         $this->paid = [];
         $this->workspaces = [];
         $this->overrides = [];
+        $this->offered = null;
     }
 
     /** @return array{features: array<string, bool>, limits: array<string, int|float|null>} the person's own overrides */
@@ -235,7 +239,12 @@ final class Entitlements
      */
     public function offered(): array
     {
-        return Plan::query()->where('on_offer', true)->whereNull('archived_at')->orderBy('sort_order')->orderBy('price_usd')->orderBy('id')->get()->all();
+        if ($this->forRequest && $this->offered !== null) {
+            return $this->offered;
+        }
+        $offered = Plan::query()->where('on_offer', true)->whereNull('archived_at')->orderBy('sort_order')->orderBy('price_usd')->orderBy('id')->get()->all();
+
+        return $this->forRequest ? $this->offered = $offered : $offered;
     }
 
     /** The cheapest plan on offer that grants [$feature]. */
