@@ -1304,6 +1304,10 @@ pub fn set_shortcut(app: AppHandle, action: Action, accelerator: String) -> AppR
     if Action::DURING_CALLS.contains(&action) {
         crate::assist::screen_help::keys_changed(&app);
     }
+    // The window sizes' keys: held again with the new ones while the captions or the card small by default show.
+    if Action::WINDOW_SIZES.contains(&action) {
+        crate::overlay::floating::keys_changed(&app);
+    }
     Ok(settings)
 }
 
@@ -1314,6 +1318,7 @@ pub fn reset_shortcuts(app: AppHandle) -> AppResult<Settings> {
     *state.shortcut_errors.lock().unwrap() = shortcuts::register_all(&app, &settings.shortcuts);
     let _ = app.emit("settings:changed", &settings);
     crate::assist::screen_help::keys_changed(&app);
+    crate::overlay::floating::keys_changed(&app);
     Ok(settings)
 }
 

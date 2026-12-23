@@ -237,3 +237,82 @@ fn the_places_are_kept_in_settings_and_an_older_file_has_none() {
     assert_eq!(read.floating_places.captions, vec![FloatSpot { display: [0, 25, 1440, 875], body: r(40.0, 500.0, 520.0, 120.0), size: Some(M) }]);
     assert!(read.floating_places.assist.is_empty());
 }
+
+#[test]
+fn the_pill_built_under_the_flag_is_as_wide_as_the_open_pill_and_keeps_its_heights() {
+    use crate::overlay::{PILL_OPEN_SIZE, PILL_SIZE, PILL_WARNING_SIZE};
+    let wide = compact::pill_window();
+    assert_eq!((wide.width, wide.height), (288.0, 84.0));
+    assert_eq!(pill_frame_for(true, PILL_SIZE), (288.0, PILL_SIZE.1));
+    assert_eq!(pill_frame_for(true, PILL_OPEN_SIZE), (288.0, PILL_OPEN_SIZE.1), "the menu keeps today's extra height");
+    assert_eq!(pill_frame_for(true, PILL_WARNING_SIZE), (288.0, PILL_WARNING_SIZE.1));
+    for base in [PILL_SIZE, PILL_OPEN_SIZE, PILL_WARNING_SIZE] {
+        assert_eq!(pill_frame_for(false, base), base, "flag off: as before");
+    }
+    let overlay = code("src/overlay/mod.rs");
+    let create = body(&overlay, "pub fn create_overlay<");
+    assert!(create.find("floating::latch_pill(app);").unwrap() < create.find("let size = match (label, kept) {").unwrap(), "{create}");
+    assert!(body(&overlay, "fn base_now(").contains("PILL => Some(floating::pill_frame(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst)))),"));
+    assert!(body(&overlay, "pub fn place_beside_pill<").contains("let logical = scaled_size(floating::pill_frame(PILL_SIZE), text_scale());"));
+}
+
+#[test]
+fn a_size_key_sizes_the_window_last_pointed_at_else_the_captions_else_the_card() {
+    assert_eq!(key_size(Action::SmallWindow), Some(S));
+    assert_eq!(key_size(Action::MediumWindow), Some(M));
+    assert_eq!(key_size(Action::LargeWindow), Some(L));
+    assert_eq!(key_size(Action::HelpNow), None);
+    assert_eq!(key_target(Some(Assist), true, true), Some(Assist), "the one the pointer was last over");
+    assert_eq!(key_target(Some(Captions), true, true), Some(Captions));
+    assert_eq!(key_target(None, true, true), Some(Captions), "neither pointed at: the captions");
+    assert_eq!(key_target(None, false, true), Some(Assist), "no captions: the card");
+    assert_eq!(key_target(Some(Assist), true, false), Some(Captions), "the card pointed at has gone: the captions");
+    assert_eq!(key_target(Some(Captions), false, false), None, "neither shows: nothing");
+}
+
+#[test]
+fn the_keys_are_held_while_one_shows_held_again_when_settings_change_them_and_let_go_after() {
+    assert_eq!(keys_news(true, false, false), Some(true));
+    assert_eq!(keys_news(true, true, false), None, "already held");
+    assert_eq!(keys_news(true, true, true), Some(true), "new keys from Settings");
+    assert_eq!(keys_news(false, true, false), Some(false));
+    assert_eq!(keys_news(false, true, true), Some(false));
+    assert_eq!(keys_news(false, false, true), None, "nothing shows: nothing held");
+    // Followed as either window is built, shown or hidden, and as Settings change their keys.
+    let overlay = code("src/overlay/mod.rs");
+    assert!(body(&overlay, "pub fn create_overlay<").contains("floating::follow_keys(app, label);"));
+    let lifecycle = code("src/lifecycle.rs");
+    assert!(body(&lifecycle, "pub fn show(app: &AppHandle,").contains("overlay::floating::follow_keys(app, label);"));
+    assert!(body(&lifecycle, "pub fn hide(app: &AppHandle,").contains("overlay::floating::follow_keys(app, label);"));
+    let commands = code("src/commands.rs");
+    assert!(body(&commands, "pub fn set_shortcut(").contains("if Action::WINDOW_SIZES.contains(&action) {\n        crate::overlay::floating::keys_changed(&app);"));
+    assert!(body(&commands, "pub fn reset_shortcuts(").contains("crate::overlay::floating::keys_changed(&app);"));
+    let actions = code("src/actions.rs");
+    assert!(actions.contains("(Action::SmallWindow | Action::MediumWindow | Action::LargeWindow, true) => {"));
+    assert!(actions.contains("crate::overlay::floating::size_key(&app, action)"));
+    // The window the pointer comes over is the one a key sizes.
+    let floating = code("src/overlay/floating.rs");
+    assert!(body(&floating, "pub fn pointer<").contains("*LAST_OVER.lock().unwrap_or_else(|p| p.into_inner()) = Some(kind);"));
+}
+
+#[test]
+fn the_size_keys_are_chosen_in_settings_held_only_with_a_window_and_clash_with_nothing() {
+    use crate::shortcuts::{ADDED_LATER, default_map, duplicates};
+    assert_eq!(Action::WINDOW_SIZES, [Action::SmallWindow, Action::MediumWindow, Action::LargeWindow]);
+    let keys: Vec<_> = Action::WINDOW_SIZES.iter().map(|a| (a.title(), a.default_accelerator())).collect();
+    assert_eq!(
+        keys,
+        [
+            ("Small window", Some("CommandOrControl+Alt+Shift+1")),
+            ("Medium window", Some("CommandOrControl+Alt+Shift+2")),
+            ("Large window", Some("CommandOrControl+Alt+Shift+3"))
+        ]
+    );
+    let map = default_map();
+    for action in Action::WINDOW_SIZES {
+        assert!(action.live_only() && !Action::ALL.contains(&action) && !Action::DURING_CALLS.contains(&action), "{action:?}");
+        assert!(map.contains_key(&action) && ADDED_LATER.contains(&action), "{action:?}");
+    }
+    assert!(duplicates(&map).is_empty(), "{:?}", duplicates(&map));
+    assert_eq!(serde_json::to_value(Action::SmallWindow).unwrap(), serde_json::json!("small_window"));
+}

@@ -89,6 +89,11 @@ async fn shortcut_action(app: AppHandle, action: Action, pressed: bool) {
             Ok(())
         }
         (Action::HelpNow, true) => crate::assist::live::send(&app, "help_now"),
+        (Action::SmallWindow | Action::MediumWindow | Action::LargeWindow, true) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::overlay::floating::size_key(&app, action));
+            Ok(())
+        }
         (Action::LookAtScreen, true) => {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::hotkey_pressed(&app));
