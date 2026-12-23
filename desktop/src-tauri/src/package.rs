@@ -130,8 +130,10 @@ mod win {
     }
 
     /// Runs `f` on a thread of its own in the multithreaded apartment and waits for it: the Windows Runtime calls below
-    /// block on their answers, which must never happen on the main thread's single-threaded one.
+    /// block on their answers, which must never happen on the main thread's single-threaded one. The apartment is kept
+    /// for the whole run ([`keep_mta`]): what Windows hands back there (the StartupTask) is used after the thread ended.
     pub fn on_mta<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+        keep_mta();
         std::thread::Builder::new()
             .name("el-package".into())
             .spawn(move || {
@@ -144,6 +146,18 @@ mod win {
             .map_err(|e| e.to_string())?
             .join()
             .map_err(|_| "The start at login check stopped.".to_string())?
+    }
+
+    /// Keeps the multithreaded apartment for the rest of the run, once, even with no thread in it. Without it the
+    /// apartment ended with [`on_mta`]'s thread, taking the StartupTask Windows had handed back there with it, and the
+    /// next call on the task ended the process (an access violation at `State`, CI run 51427179928).
+    fn keep_mta() {
+        static KEPT: std::sync::Once = std::sync::Once::new();
+        KEPT.call_once(|| {
+            // SAFETY: no arguments; the usage it takes is never given back, so the apartment lasts as long as the process.
+            let kept = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+            super::trace(&format!("multithreaded apartment kept: {}", if kept.is_ok() { "yes" } else { "no" }));
+        });
     }
 
     fn task() -> Result<StartupTask, String> {
@@ -166,9 +180,9 @@ mod win {
     /// How long Windows may take to answer turning the StartupTask on.
     pub const ENABLE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
-    /// The StartupTask on or off; Windows' answer. The task is found on a thread of the multithreaded apartment; turning
-    /// it on is asked on the UI thread, as Windows wants (asked anywhere else, it ended the process), and never waited
-    /// for there: its answer comes to whichever thread asked (the setting's command runs on the UI thread itself).
+    /// The StartupTask on or off; Windows' answer. The task is found on a thread of the multithreaded apartment (kept,
+    /// [`keep_mta`]); turning it on is asked on the UI thread, as Microsoft's sample does, and never waited for there: its
+    /// answer comes to whichever thread asked (the setting's command runs on the UI thread itself).
     pub fn set_startup_task<R: tauri::Runtime>(app: &tauri::AppHandle<R>, on: bool) -> Result<bool, String> {
         let task = on_mta(task)?;
         super::trace("State");
@@ -235,8 +249,16 @@ mod tests {
         let package = code("src/package.rs");
         let set = body(&package, "pub fn set_start_at_login<");
         assert!(set.contains("LoginStart::RunValue => {") && set.contains("app.autolaunch()"));
-        // Turning the StartupTask on is asked on the UI thread only, never waited for there (asked elsewhere it ended
-        // the process in CI's package check), and the check asks it from the UI thread as the setting's command does.
+        // The task is found on a thread of the multithreaded apartment and used after that thread ended: the apartment is
+        // kept for the whole run first, once, and never let go (without it the next call on the task, `State`, ended the
+        // process in CI's package check, run 51427179928).
+        let on_mta = body(&package, "pub fn on_mta<");
+        assert!(on_mta.find("keep_mta();").expect("kept first") < on_mta.find("std::thread::Builder::new()").unwrap(), "{on_mta}");
+        let kept = body(&package, "fn keep_mta(");
+        assert!(kept.contains("static KEPT: std::sync::Once") && kept.contains("CoIncrementMTAUsage()"), "{kept}");
+        assert!(!package.contains(&["CoDecrement", "MTAUsage"].concat()), "never let go");
+        // Turning the StartupTask on is asked on the UI thread only, as Microsoft's sample does, never waited for there,
+        // and the check asks it from the UI thread as the setting's command does.
         let enable = body(&package, "pub fn set_startup_task<");
         let main = enable.find("app.run_on_main_thread(move || {").expect("asked on the UI thread");
         assert!(main < enable.find("task.RequestEnableAsync()").unwrap(), "{enable}");
