@@ -616,7 +616,9 @@ starts, never to one already running.
   asked form) is paid for all the same, so Usage counts it against the same limits: views, screen descriptions and
   project AI. Each project AI request asks for no more than its purpose needs, with room for the model's thinking,
   which counts in the same limit: Ask 5,500 output tokens, suggested fixes 6,000, notes, a brief and a PDF's text
-  16,000. An Ask answer cut at its limit is not shown: the person is asked for a narrower question.
+  16,000. An Ask answer cut at its limit is not shown: the person is asked for a narrower question. Like the views,
+  each one is counted in Usage at its worst case before it is sent, and set right after, so requests made at the same
+  moment cannot together go past a workspace's AI credits; one that was lost on its way counts at its worst case.
 - Plan minutes count the transcripts still being made: when several recordings are uploaded at once near the limit,
   the ones that would pass it stop with "The monthly transcription limit was reached." (Retry once there is room)
   instead of all going through.
