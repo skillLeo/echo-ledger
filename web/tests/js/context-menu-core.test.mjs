@@ -145,6 +145,7 @@ const objects = {
         activity: ['place.open', 'activity.markRead', 'activity.retry'],
         trashItem: ['trash.restore', 'recording.deleteNow'],
         trash: ['trash.empty'],
+        place: ['place.open', 'view.markAllRead', 'view.transcribeAll'],
     },
     colours: [{ value: 'red', label: 'Red' }, { value: 'blue', label: 'Blue' }],
     say: { 'Delete view…': 'ویو حذف کریں…' },
@@ -166,6 +167,12 @@ test('a label: Show recordings | Rename… · Colour › (its own ticked) | Dele
     assert.deepEqual(shown(made), ['Show recordings', '| Rename…', 'Colour', '| Delete label…']);
     const colour = made.items.find((i) => i.action === 'label.colour');
     assert.deepEqual(colour.items.map((c) => [c.choice, c.checked]), [['red', false], ['blue', true]]);
+});
+
+test('a Library place: Open | Unread\'s Mark all as read, Audio only\'s Transcribe all…, as LibraryNav.tsx', () => {
+    assert.deepEqual(shown(core.objectMenu(objects, 'place', { id: 'unread', not: ['view.transcribeAll'] })), ['Open', '| Mark all as read']);
+    assert.deepEqual(shown(core.objectMenu(objects, 'place', { id: 'audio_only', not: ['view.markAllRead'] })), ['Open', '| Transcribe all…']);
+    assert.deepEqual(shown(core.objectMenu(objects, 'place', { id: 'important', not: ['view.markAllRead', 'view.transcribeAll'] })), ['Open']);
 });
 
 test('a project: Open · Pin (Unpin while pinned) | Rename… | Delete project…; what the web lacks is left out', () => {
