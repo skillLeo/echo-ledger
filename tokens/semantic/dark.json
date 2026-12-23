@@ -31,6 +31,11 @@
       "strong": {
         "$type": "color",
         "$value": "{color.ink.500}"
+      },
+      "control": {
+        "$type": "color",
+        "$value": "{color.ink.700}",
+        "$description": "The line around inputs and secondary buttons, which have no fill. Dark: the row line; light: the strong line, as the default one is too faint for a button."
       }
     },
     "text": {
