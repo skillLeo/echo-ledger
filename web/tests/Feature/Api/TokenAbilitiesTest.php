@@ -120,6 +120,8 @@ function abilityRoutes(): array
         'archive project' => ['POST', "/api/clients/{$id}/archive", 'sessions:write'],
         'unarchive project' => ['POST', "/api/clients/{$id}/unarchive", 'sessions:write'],
         'list filing rules' => ['GET', "/api/clients/{$id}/rules", 'library:read'],
+        // Since 2.0.0-bp: who can open a project.
+        'project members' => ['GET', "/api/clients/{$id}/members", 'library:read'],
         'add filing rule' => ['POST', "/api/clients/{$id}/rules", 'sessions:write'],
         'delete filing rule' => ['DELETE', "/api/clients/{$id}/rules/{$id}", 'sessions:write'],
         'client workspace' => ['GET', "/api/clients/{$id}/workspace", 'library:read'],

@@ -314,6 +314,7 @@ function isoApiCases(array $b): array
         'api.clients.archive' => ['POST', "/api/clients/{$b['client']->id}/archive", [], 404],
         'api.clients.unarchive' => ['POST', "/api/clients/{$b['client']->id}/unarchive", [], 404],
         'api.clients.rules' => ['GET', "/api/clients/{$b['client']->id}/rules", [], 404],
+        'api.clients.members' => ['GET', "/api/clients/{$b['client']->id}/members", [], 404],
         'api.clients.rules.store' => ['POST', "/api/clients/{$b['client']->id}/rules", ['kind' => 'title', 'value' => 'hijack'], 404],
         'api.clients.rules.destroy' => ['DELETE', "/api/clients/{$b['client']->id}/rules/1", [], 404],
         'api.clients.workspace' => ['GET', "/api/clients/{$b['client']->id}/workspace", [], 404],
