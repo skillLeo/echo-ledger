@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Connector;
 
+use App\Models\User;
 use App\Services\Accounts\WebProof;
+use App\Services\Connector\ConnectorCalls;
 use App\Services\Connector\ConsentPage;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\Request;
 use Laravel\Passport\Http\Controllers\ApproveAuthorizationController;
 use Psr\Http\Message\ResponseInterface;
@@ -26,6 +29,11 @@ final class ApproveController extends ApproveAuthorizationController
             return redirect()->to($back);
         }
         abort_unless(WebProof::fresh(), 403, 'Confirm it is you first, then press Allow again.');
+        // A page opened before the workspace's owner turned AI apps off (ConsentPage) gets no code either.
+        $user = $request->user();
+        $workspaces = app(Workspaces::class);
+        $workspace = $user instanceof User ? $workspaces->current($user) : null;
+        abort_if($user instanceof User && $workspace !== null && ! $workspaces->allowsAiApps($user, $workspace), 403, ConnectorCalls::AI_APPS_OFF);
 
         return parent::approve($request, $psrResponse);
     }

@@ -86,6 +86,13 @@ html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-
     line-height: var(--el-text-urdu-body-line);
 }
 
+/* The file picker (FilePond) lays a file's row out left to right: each of its lines takes its direction from its own
+   first letter, so an Urdu status or size ("179 بائٹس") reads right to left and a file name left to right. */
+html[dir='rtl'] .fi-body .filepond--root :is(.filepond--file-status-main, .filepond--file-status-sub, .filepond--file-info-main,
+    .filepond--file-info-sub) {
+    unicode-bidi: plaintext;
+}
+
 /* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
    the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
 html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row) {

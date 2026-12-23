@@ -1,8 +1,9 @@
 // The pill's material (PILL-07, docs/v2/pill.md). Each element marked `data-material` (the pill, its open menu, a notice
-// row) is a shape the core puts the Mac's HUD material under. A shape draws the see-through veil only once the core has
-// put the material under it where it is now (`data-material-on`, set from the core's answer); a new shape, or one that
-// moved or changed size, draws the solid dark surface until then. With Reduce transparency, on Windows or when the call
-// fails, every shape stays solid, so the pill is never see-through.
+// row) is a shape the core puts the Mac's HUD material under (on Windows 11, the system's blur). A shape draws the
+// see-through veil only once the core has put the material under it where it is now (`data-material-on`, set from the
+// core's answer); a new shape, or one that moved or changed size, draws the solid dark surface until then. With Reduce
+// transparency (Transparency effects off), on Windows 10 or when the call fails, every shape stays solid, so the pill is
+// never see-through.
 import { useEffect } from "react";
 import type { Material, MaterialShape } from "../../lib/ipc";
 

@@ -7,7 +7,8 @@
         "expires_at": null,
         "trial_minutes_left": 0,
         "trial": null,
-        "next": null
+        "next": null,
+        "trial_offer": null
     },
     "features": {
         "record": {

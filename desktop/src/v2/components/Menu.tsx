@@ -425,7 +425,7 @@ function keyNames(shortcut: string): string {
  * A button that opens a list of actions (a project's menu, a recording's ⋮). The list is a menu: arrow keys, Home and
  * End move, Enter picks, Esc closes and gives focus back to the button; a press outside closes it.
  */
-export function Menu({ label, items: given, button, chip, header, align, up, beside }: {
+export function Menu({ label, items: given, button, chip, header, align, up, beside, openSeq, returnTo }: {
   label: string;
   /** The items, or a function that makes them when the menu opens (a row's ⋮ in a long list). */
   items: readonly MenuItem[] | (() => readonly MenuItem[]);
@@ -441,6 +441,10 @@ export function Menu({ label, items: given, button, chip, header, align, up, bes
   up?: boolean;
   /** A rail's menu: beside the rail when it fits whole neither under nor over its button (placeMenu). */
   beside?: boolean;
+  /** Opens the menu on its first item each time it changes (Windows' menu on Alt or F10: shell/AppMenu.tsx). */
+  openSeq?: number;
+  /** Where focus goes back when the menu closes without a pick (the field it was opened from), else its button. */
+  returnTo?: () => HTMLElement | null | undefined;
 }) {
   const id = useId();
   // The items are made when the menu opens and kept while it is open.
@@ -463,8 +467,15 @@ export function Menu({ label, items: given, button, chip, header, align, up, bes
   // Esc, and Tab too: the list floats elsewhere in the page, so focus goes back to the button (Tab then moves on from it).
   const close = () => {
     setOpen(false);
-    opener.current?.focus();
+    (returnTo?.() ?? opener.current)?.focus();
   };
+  const seen = useRef(openSeq);
+  useEffect(() => {
+    if (openSeq === seen.current) return;
+    seen.current = openSeq;
+    setOpen({ at: 0, items: make() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new number opens it
+  }, [openSeq]);
   // A pick closes the menu and gives focus back to its button before the action (a dialog then returns it there).
   const pick = (item: MenuItem) => {
     close();
