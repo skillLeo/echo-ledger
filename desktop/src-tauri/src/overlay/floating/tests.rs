@@ -217,6 +217,10 @@ fn the_page_reaches_it_through_three_commands_and_gets_the_material() {
     assert!(body(&lifecycle, "pub fn hide(app: &AppHandle,").contains("if overlay::floating::on(label) {\n            overlay::hud::clear_window(app, label);"));
     let clear = body(&hud, "pub fn clear_window(");
     assert!(clear.find("mac::forget(&label);").unwrap() < clear.find("emit_to(label.as_str(), CHANGED, ())").unwrap(), "{clear}");
+    // On Windows 11 too (the pill's backdrop, PILL-07): the shapes go as they hide, and Transparency effects reaches them.
+    assert!(clear.find("win::clear(&label);").unwrap() < clear.find("emit_to(label.as_str(), CHANGED, ())").unwrap(), "{clear}");
+    let win = &hud[hud.find("mod win {").unwrap()..];
+    assert!(win.contains("for label in [PILL, OVERLAY, ASSIST] {\n                    if super::takes_material(label) {"), "Transparency effects reaches them too");
 }
 
 #[test]
