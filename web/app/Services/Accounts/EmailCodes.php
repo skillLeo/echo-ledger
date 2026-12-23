@@ -9,10 +9,13 @@ use App\Mail\EmailCodeMail;
 use App\Models\EmailCode;
 use App\Models\User;
 use App\Services\SettingsRepository;
+use App\Support\IpNetwork;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Sign-up and sign-in with an email code (since v1.6, P1, docs/API.md): one flow for the apps and the console. The
@@ -95,7 +98,9 @@ final class EmailCodes
     /**
      * POST /api/auth/code: a new code by email (it replaces the last one). The server decides the purpose from the
      * address: an account signs in, a new address signs up (and passes the sign-up checks). Turnstile is checked when the
-     * web sign-up sends its answer, or when [$requireTurnstile] (the console's sign-up page) and it is set.
+     * web sign-up sends its answer, or when [$requireTurnstile] (the console's sign-up page) and it is set. Since the
+     * pre-launch audit the code remembers a check that passed (`human_checked_at`): while the check is on, only such a
+     * sign-up gets the free trial (Trials::startFor), so a script that sends no answer makes an account on Free.
      *
      * @return array{resend_after: int, expires_in: int}
      */
@@ -104,10 +109,15 @@ final class EmailCodes
         $email = self::normalize($email);
         $user = User::byEmail($email);
         $exists = $user instanceof User;
+        $human = false;
         if (! $exists) {
             $this->assertMaySignUp($email);
-            if (($requireTurnstile || filled($turnstileToken)) && ! $this->turnstile->verify($turnstileToken, $ip)) {
-                throw new ApiError(422, 'turnstile_failed', 'The check that you are not a robot did not pass. Try it again.');
+            if ($requireTurnstile || filled($turnstileToken)) {
+                if (! $this->turnstile->verify($turnstileToken, $ip)) {
+                    throw new ApiError(422, 'turnstile_failed', 'The check that you are not a robot did not pass. Try it again.');
+                }
+                // Asked of Cloudflare only while the check is on; off, verify() lets everything through.
+                $human = $this->turnstile->active();
             }
             $this->assertSignUpQuota($ip);
         }
@@ -115,7 +125,7 @@ final class EmailCodes
         // An account's code goes to its own stored address, never to the address as typed.
         $to = $user instanceof User ? $user->email : $email;
 
-        return DB::transaction(function () use ($email, $exists, $ip, $to): array {
+        return DB::transaction(function () use ($email, $exists, $ip, $human, $to): array {
             $last = EmailCode::query()->where('email', $email)->latest('id')->lockForUpdate()->first();
             if ($last instanceof EmailCode && $last->created_at->gt(now()->subSeconds(self::RESEND_SECONDS))) {
                 $wait = max(1, self::RESEND_SECONDS - (int) $last->created_at->diffInSeconds(now()));
@@ -141,6 +151,7 @@ final class EmailCodes
                 'code_hash' => self::hash($email, $code),
                 'expires_at' => now()->addMinutes(self::CODE_MINUTES),
                 'ip' => $ip,
+                'human_checked_at' => $human ? now() : null,
             ]);
             // Sent at once (the sync connection), not on the next queue run: a code that waits a minute (production's queue
             // runs from the scheduler) makes people tap Send again.
@@ -209,13 +220,19 @@ final class EmailCodes
      */
     public function redeemSignUpToken(string $token): string
     {
+        return $this->redeemSignUp($token)->email;
+    }
+
+    /** As redeemSignUpToken(), the code's row: its address, and whether its sign-up passed the anti-bot check. */
+    public function redeemSignUp(string $token): EmailCode
+    {
         $row = EmailCode::query()->where('sign_up_token_hash', hash('sha256', $token))->lockForUpdate()->first();
         if (! $row instanceof EmailCode || $row->sign_up_token_expires_at === null || $row->sign_up_token_expires_at->isPast()) {
             throw new ApiError(422, 'invalid_code', 'This sign-up has expired. Start again with your email.');
         }
         $row->forceFill(['sign_up_token_hash' => null])->save();
 
-        return $row->email;
+        return $row;
     }
 
     /** Sign-ups a day per IP address (Settings → Sign-up, default 5). */
@@ -226,7 +243,7 @@ final class EmailCodes
         return is_numeric($value) ? max(1, min(1000, (int) $value)) : self::DEFAULT_SIGN_UPS_PER_IP_DAY;
     }
 
-    /** `429 sign_up_limit` once [$ip] made today's sign-ups. */
+    /** `429 sign_up_limit` once [$ip]'s network made today's sign-ups (asked before a code is sent; nothing is counted). */
     public function assertSignUpQuota(?string $ip): void
     {
         if ($ip === null) {
@@ -234,23 +251,51 @@ final class EmailCodes
         }
         $key = self::quotaKey($ip);
         if (RateLimiter::tooManyAttempts($key, $this->signUpsPerIpDay())) {
-            $wait = max(1, RateLimiter::availableIn($key));
-
-            throw new ApiError(429, 'sign_up_limit', 'Too many new accounts from this network today. Try again tomorrow.', [], ['Retry-After' => (string) $wait]);
+            throw self::signUpLimit($key);
         }
     }
 
-    /** One more account made from [$ip] today. */
-    public function countSignUp(?string $ip): void
+    /**
+     * Makes an account with [$make] holding one of today's new accounts from [$ip]'s network: the place is taken first,
+     * in one atomic count (`429 sign_up_limit`, and nothing made, when none is left), and given back when [$make]
+     * throws, so two sign-ups at the same moment cannot both take the last one. Every sign-up uses it (the email code
+     * in the console and the apps, Google). No [$ip]: nothing is counted.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $make
+     * @return T
+     */
+    public function withSignUpPlace(?string $ip, Closure $make): mixed
     {
-        if ($ip !== null) {
-            RateLimiter::hit(self::quotaKey($ip), 86400);
+        if ($ip === null) {
+            return $make();
+        }
+        $key = self::quotaKey($ip);
+        if (RateLimiter::hit($key, 86400) > $this->signUpsPerIpDay()) {
+            RateLimiter::decrement($key, 86400);
+
+            throw self::signUpLimit($key);
+        }
+        try {
+            return $make();
+        } catch (Throwable $e) {
+            RateLimiter::decrement($key, 86400);
+
+            throw $e;
         }
     }
 
+    private static function signUpLimit(string $key): ApiError
+    {
+        return new ApiError(429, 'sign_up_limit', 'Too many new accounts from this network today. Try again tomorrow.', [],
+            ['Retry-After' => (string) max(1, RateLimiter::availableIn($key))]);
+    }
+
+    /** Counted per network (IpNetwork: an IPv6 address by its /64), so new addresses inside one get no more accounts. */
     private static function quotaKey(string $ip): string
     {
-        return 'sign-ups-per-ip:'.hash('sha256', $ip);
+        return 'sign-ups-per-ip:'.hash('sha256', IpNetwork::of($ip));
     }
 
     /** A keyed hash: a copy of the table alone does not give the codes back. */

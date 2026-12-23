@@ -6,10 +6,12 @@ namespace App\Http\Controllers\Auth;
 
 use App\Exceptions\ApiError;
 use App\Filament\Auth\EditProfile;
+use App\Filament\Auth\Login;
 use App\Filament\Pages\GetTheApps;
 use App\Http\Controllers\Controller;
 use App\Mail\SecurityChangeMail;
 use App\Models\User;
+use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\Accounts\InviteLinks;
 use App\Services\Accounts\JoinSession;
@@ -113,14 +115,19 @@ final class GoogleController extends Controller
 
         $linked = User::query()->where('google_id', $profile['id'])->first();
         if ($linked instanceof User) {
-            return $linked->hasTwoFactor() ? $this->pending($request, $linked, $profile, link: false) : $this->signIn($request, $linked);
+            return match (true) {
+                // Since the pre-launch audit, as the password sign-in: before any code is asked for.
+                $linked->isSuspended() => $this->suspended(),
+                $linked->hasTwoFactor() => $this->pending($request, $linked, $profile, link: false),
+                default => $this->signIn($request, $linked),
+            };
         }
         if (! $profile['verified'] || $profile['email'] === '') {
             return $this->message('That Google address is not verified', 'Google has not confirmed this address, so it cannot sign in here. Sign in with your password instead.');
         }
         $existing = User::byEmail($profile['email']);
         if ($existing instanceof User) {
-            return $this->pending($request, $existing, $profile, link: true);
+            return $existing->isSuspended() ? $this->suspended() : $this->pending($request, $existing, $profile, link: true);
         }
         if (User::lookAlikeTaken($profile['email'])) {
             return $this->message('This address cannot be used', 'This email address cannot be used to sign up. Use your usual email address.');
@@ -133,15 +140,16 @@ final class GoogleController extends Controller
         if (! $signUp->allows($profile['email'])) {
             return $this->message('No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.');
         }
+        // Since the follow-up review, every other gate of the email sign-up, with its words: the allowed domains, no
+        // throwaway or reserved address, and one of the network's new accounts for today (taken first, given back
+        // when none is made).
+        $codes = app(EmailCodes::class);
         try {
-            $user = $signUp->create(['name' => $profile['name'], 'email' => $profile['email'], 'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google');
+            $codes->assertMaySignUp($profile['email']);
+            $user = $codes->withSignUpPlace($request->ip(), fn (): User => $signUp->create(['name' => $profile['name'], 'email' => $profile['email'],
+                'password' => Str::password(40), 'google_id' => $profile['id']], emailVerified: true, via: 'google', ip: $request->ip()));
         } catch (ApiError $e) {
-            // By invitation, a link that closed or a team that filled meanwhile: no account, and why.
-            return $this->message(match ($e->apiCode()) {
-                'link_closed' => 'This invite link is no longer open',
-                'invitation_closed' => 'This invitation is no longer valid',
-                default => 'This team is full',
-            }, $e->getMessage());
+            return $this->message(...self::refusal($e));
         }
         if ($link !== null) {
             // Then the apps, as after the email code's sign-up (they joined already).
@@ -295,6 +303,10 @@ final class GoogleController extends Controller
 
     private function signIn(Request $request, User $user): Response
     {
+        // Also when it was suspended while its password or code step was open.
+        if ($user->isSuspended()) {
+            return $this->suspended();
+        }
         if (! $user->canAccessPanel(Filament::getPanel('app'))) {
             return $this->message('This account cannot open the console', 'It belongs to no workspace. Ask a workspace owner to add you.');
         }
@@ -304,6 +316,30 @@ final class GoogleController extends Controller
         $this->audit->record('google_login', $user->id, $user);
 
         return redirect()->intended(Filament::getPanel('app')->getUrl() ?? '/app');
+    }
+
+    /**
+     * Why Google made no account: the email sign-up's words for its gates; by invitation, a link that closed or a team
+     * that filled meanwhile.
+     *
+     * @return array{0: string, 1: string} the title and the message
+     */
+    private static function refusal(ApiError $e): array
+    {
+        return match ($e->apiCode()) {
+            'sign_up_limit' => [__('Too many new accounts today'), __($e->getMessage())],
+            'email_not_allowed' => [__('This address cannot sign up here'), __($e->getMessage())],
+            'sign_up_closed' => ['No account uses this address', 'Sign-up on this server is closed or by invitation. Ask the person who runs it to add you.'],
+            'link_closed' => ['This invite link is no longer open', $e->getMessage()],
+            'invitation_closed' => ['This invitation is no longer valid', $e->getMessage()],
+            default => ['This team is full', $e->getMessage()],
+        };
+    }
+
+    /** What the password sign-in says to a suspended account (Login::SUSPENDED); nobody is signed in. */
+    private function suspended(): Response
+    {
+        return $this->message(__('This account is suspended'), __(Login::SUSPENDED));
     }
 
     private function message(string $title, string $message): Response

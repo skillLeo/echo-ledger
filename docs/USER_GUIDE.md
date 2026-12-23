@@ -237,7 +237,8 @@ confirmed, and you get an email and a notification.
 **Free Pro trial (since 2.2).** A new account gets Pro free for 7 days, with no payment details: transcription
 without a key, Call Assistant and everything else in Pro. **Account → Plan & billing** says how many days are left. When
 it ends you are on Free again, with every recording kept; there is nothing to cancel. To stay on Pro, press
-**Upgrade to Pro** there. The trial is once per person.
+**Upgrade to Pro** there. The trial is once per person. It starts when you sign up on the website or with Google; on
+some servers an account made in the apps with an email code starts on Free.
 
 **Student price (since 2.2).** Students get 30% off Pro. In **Account → Plan & billing → Student offer** press
 **Add**, type your university email (ending in .edu, .edu.pk, .ac.uk and similar) and press **Send link**. Open the

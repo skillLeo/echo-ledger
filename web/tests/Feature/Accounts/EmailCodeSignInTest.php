@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Exceptions\ApiError;
 use App\Mail\EmailCodeMail;
 use App\Mail\LoginAlertMail;
 use App\Models\AuditEvent;
@@ -11,11 +12,15 @@ use App\Models\EmailCode;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\DeviceSignIn;
+use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\EmailGate;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -173,6 +178,63 @@ describe('POST /api/auth/code', function () {
         $this->postJson('/api/auth/code', ['email' => 'farah@example.test'])->assertStatus(202);
         $this->travel(25)->hours();
         $this->postJson('/api/auth/code', ['email' => 'three@example.test'])->assertStatus(202);
+    });
+
+    it('gives the last new account of the day from one network to only one of two sign-ups at the same moment', function () {
+        app(SettingsRepository::class)->set('signup.per_ip_day', 1);
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.60']);
+        [$first, $second] = [signUpTokenFor($this, 'first@example.test'), signUpTokenFor($this, 'second@example.test')];
+        $signUp = fn (string $token, string $name): array => app(DeviceSignIn::class)->signUp(['sign_up_token' => $token, 'name' => $name, 'platform' => 'android'], '198.51.100.60', null);
+        $made = [];
+        // The second account is made while the first one is being made, after the first passed the day's count.
+        DB::listen(function (QueryExecuted $query) use (&$made, $signUp, $second): void {
+            if (! array_key_exists('second', $made) && str_contains($query->sql, 'insert into "users"')) {
+                $made['second'] = null;
+                try {
+                    $signUp($second, 'Second');
+                    $made['second'] = 'made';
+                } catch (ApiError $e) {
+                    $made['second'] = $e->apiCode();
+                }
+            }
+        });
+        $signUp($first, 'First');
+        $made['first'] = 'made';
+
+        expect($made)->toBe(['second' => 'sign_up_limit', 'first' => 'made'])
+            ->and(User::query()->where('email', 'second@example.test')->exists())->toBeFalse();
+    });
+
+    it('gives the place back when the account is not made after all', function () {
+        app(SettingsRepository::class)->set('signup.per_ip_day', 1);
+        $codes = app(EmailCodes::class);
+
+        expect(fn () => $codes->withSignUpPlace('198.51.100.61', fn () => throw new ApiError(403, 'team_full', 'This team is full.')))
+            ->toThrow(ApiError::class, 'This team is full.')
+            ->and($codes->withSignUpPlace('198.51.100.61', fn (): string => 'made'))->toBe('made')
+            ->and(fn () => $codes->withSignUpPlace('198.51.100.61', fn (): string => 'made'))->toThrow(ApiError::class, 'Too many new accounts from this network today.');
+    });
+
+    it('counts the sign-ups of an IPv6 network by its /64, and an IPv4-mapped address as its IPv4', function () {
+        app(SettingsRepository::class)->set('signup.per_ip_day', 2);
+        // Each sign-up from a new address of the same /64, as a host that rotates its addresses does.
+        foreach (['2001:db8:7:1::10' => 'one@example.test', '2001:db8:7:1:aaaa::20' => 'two@example.test'] as $ip => $email) {
+            $this->withServerVariables(['REMOTE_ADDR' => $ip]);
+            $token = signUpTokenFor($this, $email);
+            $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'A', 'accept_terms' => true, 'platform' => 'android'])->assertCreated();
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:1:ffff:eeee:dddd:30']);
+        $this->postJson('/api/auth/code', ['email' => 'three@example.test'])->assertStatus(429)->assertJsonPath('code', 'sign_up_limit');
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:7:2::10']);
+        $this->postJson('/api/auth/code', ['email' => 'three@example.test'])->assertStatus(202);
+
+        foreach (['203.0.113.50' => 'four@example.test', '::ffff:203.0.113.50' => 'five@example.test'] as $ip => $email) {
+            $this->withServerVariables(['REMOTE_ADDR' => $ip]);
+            $token = signUpTokenFor($this, $email);
+            $this->postJson('/api/auth/sign-up', ['sign_up_token' => $token, 'name' => 'A', 'accept_terms' => true, 'platform' => 'android'])->assertCreated();
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50']);
+        $this->postJson('/api/auth/code', ['email' => 'six@example.test'])->assertStatus(429)->assertJsonPath('code', 'sign_up_limit');
     });
 
     it('checks the Turnstile answer when one is sent and Turnstile is set; the apps send none', function () {

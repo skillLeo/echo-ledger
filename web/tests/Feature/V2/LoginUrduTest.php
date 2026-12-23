@@ -295,7 +295,7 @@ it('says every email-code answer in English word for word as the API does, and i
     Http::fake(['challenges.cloudflare.com/*' => Http::response(['success' => false])]);
     $errors[] = $catch(fn () => $codes->send('someone.new@example.test', 'bad-answer', '10.0.0.10', requireTurnstile: true));
     foreach (range(1, $codes->signUpsPerIpDay()) as $ignored) {
-        $codes->countSignUp('10.0.0.11');
+        $codes->withSignUpPlace('10.0.0.11', fn (): bool => true);
     }
     $errors[] = $catch(fn () => $codes->assertSignUpQuota('10.0.0.11'));
     $errors[] = $catch(fn () => $codes->redeemSignUpToken('not-a-token'));

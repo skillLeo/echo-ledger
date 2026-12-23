@@ -120,13 +120,16 @@ can **Sign out everywhere**. A new device or a console sign-in from a new browse
 
 **Admin panel → Sign-up** (since v1.6 the one page for these; Settings → Privacy & security links there).
 Everyone signs up the same way: their email, a 6-digit code by email,
-their name and the Terms (no password needed; they can set one later with **Forgot password?**).
+their name and the Terms (no password needed; they can set one later with **Forgot password?**). A sign-up with Google
+passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
+network) and counts towards them (since 2.2).
 
 - **Who can sign up:** On (anyone), Off (only people you add), or Invite only (an address with an invitation waiting;
   the code proves it is theirs).
 - **Allowed email domains:** empty for any address, or only these domains. Throwaway addresses (the list in
   `web/resources/data/disposable-email-domains.txt`, one domain a line) are always refused.
-- **New accounts a day from one network:** default 5.
+- **New accounts a day from one network:** default 5. A network is an IPv4 address, or an IPv6 address's /64 (a home
+  or a server may take a new IPv6 address inside its /64 for every request; since 2.2).
 - **Free Pro trial for 7 days** (since 2.2): on by default. Every new account's own workspace gets Pro for 7 days
   at sign-up, with no payment details. Once per person: an email address (its `+` part and a Gmail address's dots
   don't count) or Google account that had a trial gets none again, even after deleting the account (only a keyed
@@ -136,6 +139,10 @@ their name and the Terms (no password needed; they can set one later with **Forg
   nothing is deleted then (the plan's own keeping applies, with its warning 3 days before), and the hourly run (`echoledger:end-trials`) tells the
   person in the bell and by email. A plan bought during the trial wins over it. Switching it off here stops new
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
+  While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
+  came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
+- **Free trials a day from one network** (since 2.2): default 3, counted as above. Once that many trials started from one network,
+  its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
   academic zones (`.edu`, `.edu.pk`, `.ac.uk`, `.ac.jp` and about 40 more, `site.student_offer.academic_suffixes` in
   `config/echoledger.php`). Add a university whose addresses end otherwise (for example `university.example`); its
@@ -143,7 +150,9 @@ their name and the Terms (no password needed; they can set one later with **Forg
 - **Anti-bot check (Cloudflare Turnstile)**, Cloudflare's free check against robots, protects the web sign-up once its
   site key and secret are saved in **Admin panel → API Credentials → Turnstile** (dash.cloudflare.com → Turnstile → Add
   widget for the console's domain). Without them it is skipped and its switch on the Sign-up page is greyed out and
-  says why; with them the switch turns it off and on (on by default). The apps do not show it; the limits per address and network protect them.
+  says why; with them the switch turns it off and on (on by default). The apps do not show it; the limits per address and network
+  protect them, and while it is on their email-code sign-ups get no free trial. In production the deploy check
+  (`php artisan echoledger:preflight`, section 7e) fails until it is on.
 - Codes: 10 minutes, 5 tries, a new one after 60 seconds, at most 5 an hour per address and 20 an hour per network.
 - **Tell me when one person records more than … hours a day** (default 6): an email and a notification to you, at
   most once a day per person. Only the lengths are counted.
@@ -658,8 +667,8 @@ complain:
 
 ### System pages (since v1.6)
 
-- **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts a day from one network,
-  the anti-bot check's switch (it works once its keys are under API Credentials → Turnstile), the plan new accounts get, and the
+- **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts and free trials a day
+  from one network, the anti-bot check's switch (it works once its keys are under API Credentials → Turnstile), the plan new accounts get, and the
   payment instructions shown after **Request upgrade**.
 - **App versions:** the lowest version of the phone, Windows and Mac apps (empty: any). An older app shows "Please
   update" with a link to the downloads page; tick **Refuse older apps** to stop it working until it is updated. The
@@ -902,6 +911,8 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
+| Anti-bot check (Turnstile) | In production: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
+| Session cookie (Secure) | In production: the session cookie goes over HTTPS only. That is the default there; `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, so set it to `true`, then `php artisan config:cache`. |
 | Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
 | Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |

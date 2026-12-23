@@ -260,20 +260,21 @@ class Login extends BaseLogin
         $codes = app(EmailCodes::class);
         $ip = request()->ip();
         try {
-            $codes->assertSignUpQuota($ip);
-            $user = DB::transaction(function () use ($codes, $state): User {
-                $email = $codes->redeemSignUpToken((string) $this->signUpToken);
+            // One of the network's new accounts for today, taken first and given back when none is made.
+            $user = $codes->withSignUpPlace($ip, fn (): User => DB::transaction(function () use ($codes, $state, $ip): User {
+                $code = $codes->redeemSignUp((string) $this->signUpToken);
+                $email = $code->email;
                 if (User::query()->where('email', $email)->exists()) {
                     throw new ApiError(422, 'invalid_code', 'An account with this email exists already. Sign in instead.', ['account' => 'existing']);
                 }
                 $codes->assertMaySignUp($email);
                 $user = app(SignUp::class)->create(['name' => (string) $state['name'], 'email' => $email, 'password' => Str::password(40)],
-                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true);
+                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip);
                 // The profile step showed the recording-consent words with the Terms.
                 $user->forceFill(['consent_seen_at' => now()])->save();
 
                 return $user;
-            });
+            }));
         } catch (ApiError $e) {
             $this->signUpToken = null;
             $this->step = self::STEP_EMAIL;
@@ -281,7 +282,6 @@ class Login extends BaseLogin
 
             return null;
         }
-        $codes->countSignUp($ip);
         Filament::auth()->login($user);
         session()->regenerate();
         $this->redirect(GetTheApps::getUrl(panel: 'app'));

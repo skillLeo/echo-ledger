@@ -176,3 +176,36 @@ it('throttles the Google routes per address (429)', function () {
 
     $this->get('/auth/google/redirect')->assertStatus(429)->assertHeader('Retry-After');
 });
+
+/*
+ * Since the follow-up review: a Google sign-up passes every gate the email sign-up does, with its words: sign-up open to
+ * the address (above), the allowed domains, no throwaway or reserved address, and the new accounts a day from one
+ * network; one it makes counts towards them.
+ */
+it('makes no account from Google for an address the email sign-up refuses', function (array $settings, string $email) {
+    app(SettingsRepository::class)->setMany(['signup.mode' => SignUp::ANYONE, ...$settings]);
+    fakeGoogle(email: $email);
+
+    $this->get('/auth/google/callback')->assertStatus(422)->assertSee('This email address cannot be used to sign up. Use your usual email address.');
+    $this->assertGuest('web');
+    expect(User::query()->where('email', $email)->exists())->toBeFalse();
+})->with([
+    'outside the allowed domains' => [['signup.allowed_domains' => ['company.example']], 'person@example.test'],
+    'a throwaway address' => [[], 'person@mailinator.com'],
+]);
+
+it('makes no account from Google once the network made today\'s accounts, and counts the ones it makes', function () {
+    app(SettingsRepository::class)->setMany(['signup.mode' => SignUp::ANYONE, 'signup.per_ip_day' => 1]);
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.40']);
+    fakeGoogle('google-sub-first', 'first@example.test');
+    $this->get('/auth/google/callback')->assertRedirect();
+    auth('web')->logout();
+
+    fakeGoogle('google-sub-second', 'second@example.test');
+    $this->get('/auth/google/callback')->assertStatus(422)->assertSee('Too many new accounts from this network today. Try again tomorrow.');
+    $this->assertGuest('web');
+    expect(User::query()->where('email', 'second@example.test')->exists())->toBeFalse()
+        ->and(User::query()->where('email', 'first@example.test')->exists())->toBeTrue();
+    // The Google one counted for the email sign-up as well.
+    $this->postJson('/api/auth/code', ['email' => 'third@example.test'])->assertStatus(429)->assertJsonPath('code', 'sign_up_limit');
+});
