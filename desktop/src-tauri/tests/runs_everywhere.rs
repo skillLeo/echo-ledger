@@ -275,6 +275,9 @@ fn a_build_that_cannot_be_read_is_treated_like_the_backend_treats_it() {
 fn the_backend_and_the_sentence_use_the_same_gate() {
     let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/audio/platform/windows.rs")).unwrap();
     assert!(source.contains("let process_loopback = os_build().is_some_and(supports_process_loopback);"));
+    // Only a debug build can be asked to take the Windows 10 way on a newer build (to try it there and in CI).
+    assert!(source.contains("let process_loopback = process_loopback && !forced_windows_10();"));
+    assert!(source.contains("cfg!(debug_assertions) && std::env::var(WINDOWS_10_SOUND_ENV)"), "never a release build");
     assert!(source.contains("if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback }"));
     assert!(source.contains("enumerator.get_default_device(&Direction::Render)"), "the fallback is the default output's loopback");
 }

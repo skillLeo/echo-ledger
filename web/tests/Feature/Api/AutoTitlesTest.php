@@ -168,9 +168,22 @@ it('finds an address with an international ending, marks in its name, or invisib
     'word joiners in an email address' => "ali\u{2060}@evil\u{2060}.com",
     'an invisible character inside the ending' => "evil.c\u{200B}om/pay",
     'an invisible character in an IP address' => "10.0.0\u{200B}.1/pay",
+    'an ideographic dot' => 'evil。com/pay',
+    'full-width dots' => 'pay．evil．com',
+    'a half-width ideographic dot after www' => 'www｡evil.com',
+    'an email address with an ideographic dot' => 'ali@evil。com',
+    'an IP address with full-width dots' => '10．0．0．1/pay',
 ]);
+
+it('makes the dot look-alikes unlinkable too', function () {
+    expect(WebAddresses::unlinked('Pay at evil。com now'))->toBe('Pay at evil․com now')
+        ->and(WebAddresses::unlinked('pay．evil．com'))->toBe('pay․evil․com');
+});
 
 it('still leaves words that only look a little like an address (SW-34)', function () {
     expect(WebAddresses::unlinked('e.g. v1.2, 3.5 lakh, i.e. Node.js'))->toBe('e.g. v1.2, 3.5 lakh, i.e. Node.js')
-        ->and(WebAddresses::unlinked('میٹنگ کا خلاصہ، کل۔'))->toBe('میٹنگ کا خلاصہ، کل۔');
+        ->and(WebAddresses::unlinked('میٹنگ کا خلاصہ، کل۔'))->toBe('میٹنگ کا خلاصہ، کل۔')
+        // A full stop in Chinese or Japanese prose is no dot of an address.
+        ->and(WebAddresses::unlinked('会議は明日です。次の議題'))->toBe('会議は明日です。次の議題')
+        ->and(WebAddresses::in('会議は明日です。次の議題'))->toBeFalse();
 });

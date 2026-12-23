@@ -144,3 +144,20 @@ export function missingShort(missing: MissingPermission[] | undefined, mode?: Re
   if (kinds.includes("system_audio")) return "No system audio: recording your voice only";
   return null;
 }
+
+/**
+ * A line from the core that names a device, split round the name (pure): the words before it, the name, the words
+ * after it, so a row too short for the line cuts the name and keeps the sentence. In Urdu the core isolates the name
+ * (U+2068 … U+2069): those marks go, as the name's own element isolates it. Null without a name, or when the line
+ * doesn't hold the name exactly once (a catalogue that says it another way): the row shows the line whole, as before.
+ */
+export function aroundName(text: string, name: string | null | undefined): [string, string, string] | null {
+  if (!name) return null;
+  for (const said of [`\u2068${name}\u2069`, name]) {
+    const at = text.indexOf(said);
+    if (at < 0) continue;
+    if (text.indexOf(said, at + 1) >= 0) return null;
+    return [text.slice(0, at), name, text.slice(at + said.length)];
+  }
+  return null;
+}

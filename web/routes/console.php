@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\AiFeedback;
 use App\Models\Device;
+use App\Models\DeviceReport;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -106,6 +107,9 @@ Schedule::command('assist:prune-preps')->dailyAt('03:30')->timezone('Asia/Karach
 // PR-H08: ratings and reports of AI answers go 90 days after they were sent (the Privacy Policy says so). The general
 // line above prunes them too; this line names the model so they still go if that line is ever limited to other models.
 Schedule::command('model:prune', ['--model' => [AiFeedback::class]])->dailyAt('04:15')->withoutOverlapping(30);
+// The apps' device reports go when a device has not sent one again for 90 days (DeviceReport::KEEP_DAYS). Named for
+// the same reason as the line above.
+Schedule::command('model:prune', ['--model' => [DeviceReport::class]])->dailyAt('04:30')->withoutOverlapping(30);
 // Since 2.1 (RTX-01): the transcript an Improve replaced is kept 30 days as a version, then removed.
 Schedule::command('transcripts:prune-versions')->daily()->withoutOverlapping(30);
 // Since v1.6: a plan given until a date ends then; the workspace goes back to the default plan.

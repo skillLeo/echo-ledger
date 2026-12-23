@@ -100,7 +100,7 @@ class DeviceResource extends Resource
                 TextColumn::make('capture_sessions_count')->label(__('Recordings'))->badge()->color('gray'),
                 TextColumn::make('last_seen_at')->label(__('Last seen'))->since()->placeholder(__('never')),
                 TextColumn::make('created_at')->label(__('Signed in'))->date()
-                    ->when($v2, fn (TextColumn $column): TextColumn => V2Tables::date($column, app(SettingsRepository::class)->displayTimezone(), withTime: false))
+                    ->when($v2, fn (TextColumn $column): TextColumn => V2Tables::date($column, app(SettingsRepository::class)->consoleTimezone(), withTime: false))
                     ->tap($wide),
             ])
             ->filters([

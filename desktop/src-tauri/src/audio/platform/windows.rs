@@ -1,13 +1,13 @@
 //! Windows capture via the `wasapi` crate (docs/research/desktop-audio-native.md §2).
-//! System audio: process loopback EXCLUDING our own process tree (build ≥ 20348), else endpoint loopback of the
-//! default render device. Mic: the chosen microphone (`inputDevice`) while connected, else the default
-//! communications capture device. Both request 16 kHz mono f32 with
+//! System audio: process loopback EXCLUDING our own process tree (build ≥ 20348), else endpoint loopback of one render
+//! device: the one the call app plays on, else the default one (`sound_route`, Windows 10). Mic: the chosen microphone
+//! (`inputDevice`) while connected, else the default communications capture device. Both request 16 kHz mono f32 with
 //! AUTOCONVERTPCM, event-driven shared mode, and timestamps from GetBuffer's QPC position (100 ns units).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Sender, SyncSender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,8 @@ use wasapi::{AudioClient, DeviceEnumerator, Direction, Role, SampleType, StreamM
 
 use super::{CaptureBackend, Streams, supports_process_loopback};
 use crate::audio::devices::{DeviceLog, DeviceNotice, Reopener, fall_back_to_endpoint, packet_limit};
+pub(crate) use crate::audio::sound_route::descends_from;
+use crate::audio::sound_route::{self, Defaults, DeviceKind, Following, Listen, Looker, PlayDevice, Session, SoundRoutes, Step};
 use crate::audio::types::{AudioChunk, BackendKind, CaptureError, Channel, TARGET_RATE};
 
 /// Windows build number via RtlGetVersion (GetVersionEx lies to unmanifested apps).
@@ -27,6 +29,16 @@ pub fn os_build() -> Option<u32> {
 
 /// The running recording's process loopback failed and it records through endpoint loopback (all system sound) now.
 static FELL_BACK: AtomicBool = AtomicBool::new(false);
+
+/// Debug builds only: `1` records their voice as Windows 10 does (one device, the call app's) on any build, to try the
+/// follow on Windows 11 and in CI, whose Server 2022 has process loopback ([`forced_windows_10`]).
+pub const WINDOWS_10_SOUND_ENV: &str = "ECHOLEDGER_DEBUG_WINDOWS_10_SOUND";
+
+/// Whether a debug build was asked to record their voice the Windows 10 way ([`WINDOWS_10_SOUND_ENV`]); a release build
+/// never is.
+pub fn forced_windows_10() -> bool {
+    cfg!(debug_assertions) && std::env::var(WINDOWS_10_SOUND_ENV).is_ok_and(|v| v == "1")
+}
 
 pub fn fell_back() -> bool {
     FELL_BACK.load(Ordering::SeqCst)
@@ -43,6 +55,8 @@ impl WindowsBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
         let stop = Arc::new(AtomicBool::new(false));
         let process_loopback = os_build().is_some_and(supports_process_loopback);
+        // A debug build asked to record their voice the Windows 10 way does so on any build (never a release build).
+        let process_loopback = process_loopback && !forced_windows_10();
         let kind = if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback };
         let mut threads = Vec::new();
         let log = DeviceLog::default();
@@ -95,10 +109,17 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
     }
     let mut use_process_loopback = process_loopback;
     let mut reopener = Reopener::new(channel);
+    // Windows 10 records their voice from one device: the one the call app plays on (`sound_route`), looked at on a
+    // thread of its own so the stream never waits for a look. Without that thread, the default device as before.
+    let mut following = (channel == Channel::System && !process_loopback).then(start_following).flatten();
     while !stop.load(Ordering::SeqCst) {
-        let result = run_stream(channel, use_process_loopback, stop, tx, &mut |news: StreamNews| {
+        if let Some(following) = following.as_mut() {
+            following.prepare(sound_route::call_app(), sound_route::allowed(), Instant::now());
+        }
+        let result = run_stream(channel, use_process_loopback, following.as_mut(), stop, tx, &mut |news: StreamNews| {
             let notice = match news {
-                StreamNews::Opened { id, name } => reopener.opened_on(Instant::now(), id, name),
+                StreamNews::Opened { id, name, followed: Some(kind) } => reopener.followed_to(Instant::now(), id, name, kind),
+                StreamNews::Opened { id, name, followed: None } => reopener.opened_on(Instant::now(), id, name),
                 StreamNews::Delivering => reopener.delivering(),
             };
             if let Some(notice) = notice {
@@ -107,8 +128,13 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
         });
         match result {
             Ok(()) => break, // stopped normally
+            // Moved to the device the call app plays on: opened there at once, no failure and no wait.
+            Err(err) if err == FOLLOWING_THE_CALL => continue,
             Err(err) => {
                 eprintln!("[echoledger] {channel:?} capture error: {err}; reopening");
+                if let Some(following) = following.as_mut() {
+                    following.failed(Instant::now());
+                }
                 if err == NO_AUDIO
                     && let Some(notice) = reopener.stalled(Instant::now())
                 {
@@ -131,8 +157,9 @@ fn capture_loop(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx:
 
 /// What a stream tells `capture_loop` while it runs.
 enum StreamNews {
-    /// It runs, on this device when it has one of its own.
-    Opened { id: Option<String>, name: Option<String> },
+    /// It runs, on this device when it has one of its own; `followed` (with what the device is, for the log) when a look
+    /// moved it there from a running stream (Windows 10).
+    Opened { id: Option<String>, name: Option<String>, followed: Option<DeviceKind> },
     /// Its first packet arrived.
     Delivering,
 }
@@ -140,13 +167,18 @@ enum StreamNews {
 /// The error of a microphone stream that stayed open and delivered nothing.
 const NO_AUDIO: &str = "no audio from the microphone";
 
+/// How a Windows 10 stream of their voice ends to open again at once on the device the call app plays on: no failure.
+const FOLLOWING_THE_CALL: &str = "the call plays on another device";
+
 /// One stream until `stop` (`Ok`) or until its device goes or should change (`Err`). `news` is told once it runs and when
-/// its first packet arrives.
-fn run_stream(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
+/// its first packet arrives. `following` (Windows 10's their voice) says which device it opens on, and its looks may
+/// move it.
+fn run_stream(channel: Channel, process_loopback: bool, mut following: Option<&mut Following<WasapiRoutes>>, stop: &AtomicBool, tx: &Sender<AudioChunk>, news: &mut dyn FnMut(StreamNews)) -> Result<(), String> {
     let format = WaveFormat::new(32, 32, &SampleType::Float, TARGET_RATE as usize, 1, None);
     let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 };
     let enumerator = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let mut follow_default = true;
+    let mut followed: Option<DeviceKind> = None;
 
     let (mut client, device_id, device_name): (AudioClient, Option<String>, Option<String>) = match channel {
         Channel::System if process_loopback => {
@@ -154,9 +186,21 @@ fn run_stream(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx: &
             (AudioClient::new_application_loopback_client(std::process::id(), false).map_err(|e| e.to_string())?, None, None)
         }
         Channel::System => {
-            let device = enumerator.get_default_device(&Direction::Render).map_err(|e| e.to_string())?;
-            let id = device.get_id().ok();
-            let name = device.get_friendlyname().ok();
+            // Windows 10: the device the call app plays on (`sound_route`); else the default one, followed when it
+            // changes, as always.
+            let call_device = following.as_deref().and_then(Following::call_device).map(str::to_string);
+            let device = match &call_device {
+                Some(id) => enumerator.get_device(id).map_err(|e| e.to_string())?,
+                None => enumerator.get_default_device(&Direction::Render).map_err(|e| e.to_string())?,
+            };
+            follow_default = call_device.is_none();
+            let id = device.get_id().ok().or(call_device);
+            let mut name = device.get_friendlyname().ok();
+            // Moved here by a look: the line says its name as people know it, the log what it is.
+            if following.as_deref().is_some_and(Following::moving) {
+                name = name.map(|n| sound_route::friendly(&n));
+                followed = Some(DeviceKind { form_factor: form_factor(&device), bus: sound_route::bus_of(instance_id(&device).as_deref()) });
+            }
             (device.get_iaudioclient().map_err(|e| e.to_string())?, id, name)
         }
         Channel::Mic => {
@@ -180,7 +224,10 @@ fn run_stream(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx: &
     let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
     let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
     client.start_stream().map_err(|e| e.to_string())?;
-    news(StreamNews::Opened { id: device_id.clone(), name: device_name });
+    news(StreamNews::Opened { id: device_id.clone(), name: device_name, followed });
+    if let (Some(following), Some(id)) = (following.as_deref_mut(), device_id.as_ref()) {
+        following.opened(id.clone());
+    }
 
     let mut queue: VecDeque<u8> = VecDeque::new();
     let mut last_device_check = Instant::now();
@@ -188,6 +235,13 @@ fn run_stream(channel: Channel, process_loopback: bool, stop: &AtomicBool, tx: &
     let mut delivered = false;
     let result = (|| -> Result<(), String> {
         while !stop.load(Ordering::SeqCst) {
+            // Windows 10's their voice: each look as it comes (taken on their own thread, so this never waits for one).
+            match following.as_deref_mut().and_then(|following| following.poll(Instant::now())) {
+                Some(Step::Move(_)) => return Err(FOLLOWING_THE_CALL.into()),
+                // The same device by another answer: only whether a change of the default moves it changes.
+                Some(Step::Keep(listen)) => follow_default = listen == Listen::Default,
+                None => {}
+            }
             // Follow device changes (headset unplug / Bluetooth switch, a chosen microphone going or coming back) for
             // endpoint streams.
             if let Some(id) = device_id.as_ref()
@@ -363,6 +417,163 @@ pub fn active_playback_processes() -> Vec<(u32, String)> {
     active_session_pids(Direction::Render).into_iter().map(|pid| (pid, process_identity(pid).0)).filter(|(_, image)| !image.is_empty()).collect()
 }
 
+/// What WASAPI says about where sound plays ([`sound_route::SoundRoutes`]): the active render endpoints
+/// (`IMMDeviceEnumerator::EnumAudioEndpoints`) by their friendly names, the sessions on each (`IAudioSessionManager2`,
+/// `IAudioSessionControl2::GetProcessId` and `GetState`, an active session's `IAudioMeterInformation` peak), the two
+/// default render endpoints, and the process tree. Nothing when the system can't be asked (no audio service).
+pub struct WasapiRoutes {
+    enumerator: Option<DeviceEnumerator>,
+}
+
+impl WasapiRoutes {
+    pub fn new() -> Self {
+        let _ = initialize_mta();
+        Self { enumerator: DeviceEnumerator::new().ok() }
+    }
+
+    /// Wakes the follow's looks (`wake`) when a device comes, goes, changes state or becomes the default
+    /// (`IMMNotificationClient`, until the registration is dropped); none when the system can't tell. The log says what
+    /// happened to a speaker or headset, never which one. The callbacks run on a system thread and only send.
+    fn watch(&self, wake: &SyncSender<()>) -> Option<wasapi::DeviceEventRegistration> {
+        let enumerator = self.enumerator.as_ref()?;
+        let mut callbacks = wasapi::DeviceEventCallbacks::new();
+        let woken = wake.clone();
+        callbacks.set_device_state_callback(move |id, state| {
+            if plays_sound(&id) {
+                eprintln!("[echoledger] a sound device's state is {state} now; looking where the call plays");
+            }
+            let _ = woken.try_send(());
+        });
+        let woken = wake.clone();
+        callbacks.set_device_added_callback(move |id| {
+            if plays_sound(&id) {
+                eprintln!("[echoledger] a sound device was added; looking where the call plays");
+            }
+            let _ = woken.try_send(());
+        });
+        let woken = wake.clone();
+        callbacks.set_device_removed_callback(move |id| {
+            if plays_sound(&id) {
+                eprintln!("[echoledger] a sound device was removed; looking where the call plays");
+            }
+            let _ = woken.try_send(());
+        });
+        let woken = wake.clone();
+        callbacks.set_default_device_callback(move |direction, role, _| {
+            if direction == Direction::Render {
+                eprintln!("[echoledger] the default sound device ({role:?}) changed; looking where the call plays");
+                let _ = woken.try_send(());
+            }
+        });
+        enumerator.register_notification_callback(callbacks).ok()
+    }
+}
+
+impl Default for WasapiRoutes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Whether an endpoint id is a render endpoint's (`{0.0.0.00000000}.{…}`; a capture endpoint's is `{0.0.1.…}`).
+fn plays_sound(id: &str) -> bool {
+    id.starts_with("{0.0.0.")
+}
+
+impl SoundRoutes for WasapiRoutes {
+    fn devices(&mut self) -> Vec<PlayDevice> {
+        let Some(enumerator) = self.enumerator.as_ref() else { return Vec::new() };
+        let Ok(collection) = enumerator.get_device_collection(&Direction::Render) else { return Vec::new() };
+        let own = std::process::id();
+        (&collection)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter_map(|device| {
+                let id = device.get_id().ok()?;
+                let name = sound_route::friendly(&device.get_friendlyname().unwrap_or_default());
+                Some(PlayDevice { id, name, sessions: sessions_on(&device, own) })
+            })
+            .collect()
+    }
+
+    fn defaults(&mut self) -> Defaults {
+        let Some(enumerator) = self.enumerator.as_ref() else { return Defaults::default() };
+        let id = |role: &Role| enumerator.get_default_device_for_role(&Direction::Render, role).ok().and_then(|d| d.get_id().ok());
+        Defaults { communications: id(&Role::Communications), console: id(&Role::Console) }
+    }
+
+    fn parents(&mut self) -> HashMap<u32, u32> {
+        parent_map()
+    }
+
+    fn created(&mut self, pid: u32) -> Option<u64> {
+        process_started(pid)
+    }
+}
+
+/// When a process started (`GetProcessTimes`: 100 ns since 1601), none when it can't be opened (it ended, or it is
+/// protected).
+fn process_started(pid: u32) -> Option<u64> {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let (mut created, mut exited, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    let read = unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) }.is_ok();
+    let _ = unsafe { CloseHandle(handle) };
+    read.then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+}
+
+/// The sessions on one render endpoint: each one's process, whether it is active, and an active one's peak (0 to 1).
+/// EchoLedger's own and the system sounds' (pid 0) are left out.
+fn sessions_on(device: &wasapi::Device, own: u32) -> Vec<Session> {
+    let Ok(manager) = device.get_iaudiosessionmanager() else { return Vec::new() };
+    let Ok(sessions) = manager.get_audiosessionenumerator() else { return Vec::new() };
+    (0..sessions.get_count().unwrap_or(0))
+        .filter_map(|i| sessions.get_session(i).ok())
+        .filter_map(|control| {
+            let pid = control.get_process_id().ok().filter(|pid| *pid != 0 && *pid != own)?;
+            let active = matches!(control.get_state(), Ok(wasapi::SessionState::Active));
+            let peak = if active { control.get_audiometerinformation().and_then(|meter| meter.get_peak_value()).unwrap_or(0.0) } else { 0.0 };
+            Some(Session { pid, active, peak })
+        })
+        .collect()
+}
+
+/// Notices that come together (a headset: added, its state, three default roles) make one look once they settle.
+const SETTLE: Duration = Duration::from_millis(300);
+
+/// Windows 10's follow for one recording's system channel ([`sound_route::Following`]): WASAPI for the look each stream
+/// opens with, and a thread of its own (`el-audio-follow`) that looks where the call plays every 2 s and soon after a
+/// device comes, goes or becomes the default. None when the system won't start that thread: their voice is then recorded
+/// from the default device, as before, and the capture thread goes on.
+fn start_following() -> Option<Following<WasapiRoutes>> {
+    Following::start(WasapiRoutes::new(), |looker| std::thread::Builder::new().name("el-audio-follow".into()).spawn(move || look_loop(looker)))
+}
+
+/// The follow's looks: one every [`sound_route::LOOK_EVERY`] and one soon after the system says a device changed, each
+/// handed to the capture thread (`give`), until `stop`.
+fn look_loop(looker: Looker) {
+    let Looker { stop, wake, woken, give } = looker;
+    let _ = initialize_mta();
+    let mut routes = WasapiRoutes::new();
+    let _watching = routes.watch(&wake);
+    let mut next = Instant::now() + sound_route::LOOK_EVERY;
+    while !stop.load(Ordering::SeqCst) {
+        if woken.recv_timeout(next.saturating_duration_since(Instant::now())).is_ok() {
+            let settled = Instant::now() + SETTLE;
+            while !stop.load(Ordering::SeqCst) && woken.recv_timeout(settled.saturating_duration_since(Instant::now())).is_ok() {}
+        }
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let look = sound_route::look(&mut routes, sound_route::call_app(), sound_route::allowed());
+        // Full only while the capture thread opens a stream, which takes a look of its own then.
+        let _ = give.try_send(look);
+        next = Instant::now() + sound_route::LOOK_EVERY;
+    }
+}
+
 /// One app's sound for Live Translate (v1.3): process loopback that INCLUDES `pid` and its child processes (a
 /// browser with all its tabs), 16 kHz mono f32 (WASAPI converts), handed to `on_samples` until `stop` is set. Needs
 /// Windows build 20348 or later; no injection into the app, only the audio engine's own copy of its sound.
@@ -455,22 +666,6 @@ pub fn resolve_root_with(pid: u32, parents: &HashMap<u32, u32>, identity: impl F
         Some((at, image)) => top_same_name(at, &image, parents, &identity),
         None => top_same_name(pid, &own.0, parents, &identity),
     }
-}
-
-/// Is `pid` the process `ancestor` or one of its descendants within 8 levels (EchoLedger's own WebView2
-/// processes; windows of a browser tree)?
-pub(crate) fn descends_from(pid: u32, ancestor: u32, parents: &HashMap<u32, u32>) -> bool {
-    let mut current = pid;
-    for _ in 0..=MAX_ANCESTORS {
-        if current == ancestor {
-            return true;
-        }
-        match parents.get(&current) {
-            Some(&parent) if parent != 0 && parent != current => current = parent,
-            _ => return false,
-        }
-    }
-    false
 }
 
 /// The application trees that hold a microphone, each with whether it also plays audio and, for the roots
@@ -741,6 +936,68 @@ fn read_address_bars(root: u32) -> Vec<String> {
     out
 }
 
+/// Whether screen help's picked browser window `hwnd` shows a test or exam site in its address bar (PARITY 42, the Mac's
+/// tab check): read at the person's press only, from that window alone, once, on a worker of its own (COM's
+/// multithreaded apartment) with UI Automation's own timeouts and [`ADDRESS_BAR_DEADLINE`]. No private window's bar is
+/// read ([`crate::assist::screen_help::address_may_be_read`]: its title, or a Chromium window's accessible name, read
+/// first; a name that can't be read counts as private), nor any window of an app that isn't a browser. The address is
+/// looked at on the worker and dropped there: only the yes or no leaves it, and it is never logged, kept or sent. False
+/// when it can't tell (no bar, too slow, refused): the title and the picture's text decide then. NOT VERIFIED ON
+/// HARDWARE: docs/MANUAL_QA.md lists the check.
+pub fn window_on_test_site(hwnd: isize, title: &str, image: &str) -> bool {
+    // A window that may never be read starts no worker (its accessible name is read on the worker, for Chromium).
+    if !crate::detect::classify::is_browser_image(image) || crate::detect::names::private_window(&[title.to_string()]) {
+        return false;
+    }
+    let (title, image) = (title.to_string(), image.to_string());
+    let (send, answer) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().name("el-test-site".into()).spawn(move || {
+        let _ = send.send(read_test_site(hwnd, &title, &image));
+    });
+    if started.is_err() {
+        return false;
+    }
+    answer.recv_timeout(ADDRESS_BAR_DEADLINE).unwrap_or(false)
+}
+
+fn read_test_site(hwnd: isize, title: &str, image: &str) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomation2, TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_EditControlTypeId, UIA_ToolBarControlTypeId,
+        UIA_ValueValuePropertyId,
+    };
+    use windows::core::{BSTR, Interface};
+
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
+        return false;
+    }
+    let read = || -> bool {
+        let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }) else { return false };
+        if let Ok(timed) = automation.cast::<IUIAutomation2>() {
+            let _ = unsafe { timed.SetConnectionTimeout(300) };
+            let _ = unsafe { timed.SetTransactionTimeout(300) };
+        }
+        let Ok(window) = (unsafe { automation.ElementFromHandle(HWND(hwnd as *mut core::ffi::c_void)) }) else { return false };
+        // Private or not first: a window that says so, or whose name can't be read, has no bar read.
+        let name = unsafe { window.CurrentName() }.ok().map(|name| name.to_string());
+        if !crate::assist::screen_help::address_may_be_read(image, title, name.as_deref()) {
+            return false;
+        }
+        let condition = |id: i32| unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id)) };
+        let (Ok(toolbar), Ok(edit)) = (condition(UIA_ToolBarControlTypeId.0), condition(UIA_EditControlTypeId.0)) else { return false };
+        // The toolbar first (it comes before the page), then its edit field: the page's own fields are never searched.
+        let Ok(bar) = (unsafe { window.FindFirst(TreeScope_Descendants, &toolbar) }) else { return false };
+        let Ok(field) = (unsafe { bar.FindFirst(TreeScope_Descendants, &edit) }) else { return false };
+        let Ok(value) = (unsafe { field.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }) else { return false };
+        BSTR::try_from(&value).is_ok_and(|address| crate::assist::screen_help::address_on_test_site(&address.to_string()))
+    };
+    let on_test = read();
+    unsafe { CoUninitialize() };
+    on_test
+}
+
 /// Walks up to 8 parents of `pid` and returns the first recognised call app. `identity` maps a pid to
 /// (image file name, package family name); injectable so the walk is testable without live processes.
 pub fn ancestor_app_with(
@@ -860,4 +1117,42 @@ pub(crate) fn process_identity(pid: u32) -> (String, Option<String>) {
     let _ = unsafe { CloseHandle(handle) };
     let file = image.rsplit(['\\', '/']).next().unwrap_or("").to_string();
     (file, pfn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Their voice the Windows 10 way, forced on a build that has process loopback: CI's Server 2022, which has no sound
+    /// devices either. It starts, looks where the call plays (a call app that plays nowhere: this test), falls back to
+    /// the default device, says the side is lost when there is none, and stops. desktop-windows.yml runs it with
+    /// `ECHOLEDGER_DEBUG_WINDOWS_10_SOUND=1`.
+    #[test]
+    #[ignore = "needs ECHOLEDGER_DEBUG_WINDOWS_10_SOUND=1 (desktop-windows.yml)"]
+    fn windows_10_sound_runs_without_sound_devices_and_falls_back() {
+        assert!(forced_windows_10(), "run with {WINDOWS_10_SOUND_ENV}=1");
+        // The reading itself answers on any computer: no session of this process anywhere, so the default device.
+        let mut routes = WasapiRoutes::new();
+        let devices = routes.devices();
+        let look = sound_route::look(&mut routes, Some(std::process::id()), true);
+        assert_eq!(sound_route::choose(&look, &HashMap::new(), None, &|_| false), Listen::Default);
+        eprintln!("{} sound device(s) to play on", devices.len());
+
+        sound_route::set_call_app(Some(std::process::id()));
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut backend = WindowsBackend::start(Streams { mic: false, system: true }, tx).expect("starts");
+        assert_eq!(backend.kind(), BackendKind::EndpointLoopback, "the Windows 10 way");
+        // Two looks, and the time a missing device takes to be said.
+        std::thread::sleep(Duration::from_secs(5));
+        let notices = backend.take_notices();
+        let stopping = Instant::now();
+        backend.stop();
+        sound_route::set_call_app(None);
+        // A wait between tries (at most 3 s) ends before the thread does; the follow's thread wakes at once.
+        assert!(stopping.elapsed() < crate::audio::devices::LONGEST_RETRY + Duration::from_millis(1_500), "{:?}", stopping.elapsed());
+        if devices.is_empty() {
+            assert!(notices.contains(&DeviceNotice::Lost { channel: Channel::System }), "no device: said, the recording goes on ({notices:?})");
+        }
+        assert!(!notices.iter().any(|n| matches!(n, DeviceNotice::Followed { .. })), "nothing to follow: {notices:?}");
+    }
 }

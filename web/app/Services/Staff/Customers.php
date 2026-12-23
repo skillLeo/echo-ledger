@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Staff;
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Auth\EditProfile;
+use App\Mail\SecurityChangeMail;
 use App\Models\AdminNote;
 use App\Models\CaptureSession;
 use App\Models\Device;
@@ -25,6 +27,7 @@ use App\Services\Usage\UsageBreakdown;
 use App\Services\Usage\UsagePeriod;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 /**
@@ -240,6 +243,8 @@ final class Customers
         }
         $user->forceFill(['app_authentication_secret' => null, 'app_authentication_recovery_codes' => null])->save();
         $this->audit->record('mfa_reset_by_staff', $staff->id, $user, 'Two-step sign-in reset for '.Str::limit($user->email, 120, ''));
+        // The account holder hears of it, so a reset asked for by someone else is never silent.
+        Mail::to($user->email)->queue(new SecurityChangeMail(SecurityChangeMail::TWO_FACTOR_OFF, '', EditProfile::settingsUrl('security'), bySupport: true));
 
         return true;
     }
