@@ -196,3 +196,27 @@ it('says it all in Urdu, with the apps\' own words', function () {
         expect($web[$key] ?? null)->toBe($desktop[$key] ?? 'missing', $key);
     }
 });
+
+it('saves nothing once call rules are off for the person, as the apps\' API, and Add rule follows what is typed', function () {
+    callsOn($this->person);
+    $page = callsPage();
+    // Add rule is off while the name box is empty in the browser itself, never from the last round trip, so Enter right
+    // after typing a name adds it (the name goes with the submit).
+    $html = (string) $page->html();
+    expect($html)->toContain('x-bind:disabled="! String($wire.callRuleName ?? \'\').trim()" data-call-rule-add')
+        ->and((bool) preg_match('/<button[^>]*\sdisabled[\s>=][^>]*data-call-rule-add/', $html))->toBeFalse();
+    $page->set('callRuleName', 'Omar Sheikh')->call('addContactCallRule')->assertReturned(true);
+    $rules = fn (): int => CallRule::query()->where('user_id', $this->person->id)->count();
+    expect($rules())->toBe(1);
+
+    app(InterfaceFlags::class)->set(InterfaceFlags::CALL_RULES, false, 0, [], [], 'off');
+    SettingsContext::forget();
+    $page->call('setCallChoice', 'always_audio')->assertReturned(false)
+        ->call('setShortCalls', false)->assertReturned(false)
+        ->call('removeCallRule', (string) CallRule::query()->where('user_id', $this->person->id)->value('id'))->assertReturned(false)
+        ->set('callRuleName', 'Bilal')->call('addContactCallRule')->assertReturned(false)
+        ->call('showCallOffersAgain')->assertReturned(false);
+    expect(callsSettings($this->person)['after_call'])->not->toBe('always_audio')
+        ->and(callsSettings($this->person)['short_calls'])->not->toBe('keep')
+        ->and($rules())->toBe(1);
+});

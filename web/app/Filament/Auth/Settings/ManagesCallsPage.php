@@ -203,6 +203,10 @@ trait ManagesCallsPage
     /** Runs one change of the account's call rules; a refusal (500 rules, a field) is said in a notice. */
     private function changeCalls(callable $change): bool
     {
+        // As the apps' API (EnsureCallRules): nothing is saved while call rules are off for the person.
+        if (! (SettingsContext::current()?->flag('call_rules') ?? false)) {
+            return false;
+        }
         try {
             $change(app(CallRules::class));
         } catch (ApiError $e) {
