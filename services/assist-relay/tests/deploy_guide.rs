@@ -37,3 +37,22 @@ fn the_guide_points_at_the_one_unit_file_and_nginx_keeps_its_version_to_itself()
     let nginx = section(&guide, "## 6. nginx and TLS");
     assert!(nginx.lines().any(|line| line.trim_start().starts_with("server_tokens off;")), "nginx names its version");
 }
+
+/// `cargo deny check` runs every check, licences included: deny.toml allows only permissive licences, so a crate under a
+/// copyleft one fails it until someone looks at it.
+#[test]
+fn cargo_deny_checks_licences_and_allows_no_copyleft_one() {
+    let relay = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let deny = read(relay.join("deny.toml"));
+    let allow = &deny[deny.find("allow = [").expect("an allow list")..];
+    let allow = &allow[..allow.find(']').unwrap()];
+    for licence in ["MIT", "Apache-2.0", "ISC"] {
+        assert!(allow.contains(&format!("\"{licence}\"")), "{licence}");
+    }
+    for copyleft in ["GPL", "LGPL", "AGPL", "MPL", "EUPL", "CDDL"] {
+        assert!(!allow.contains(copyleft), "{copyleft} allowed");
+    }
+    assert!(deny.contains("unknown-registry = \"deny\"") && deny.contains("unknown-git = \"deny\""));
+    let hardening = read(relay.join("../../deploy/relay/HARDENING.md"));
+    assert!(hardening.lines().any(|line| line.trim() == "cargo deny check"), "HARDENING.md runs every check");
+}

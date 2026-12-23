@@ -34,7 +34,7 @@ Run these in `services/assist-relay`. Each must be clean:
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo audit
-cargo deny check advisories bans sources
+cargo deny check
 ```
 
 - **No CI for the relay yet.** The GitHub workflows build the desktop apps and the website only, so these four steps
@@ -42,8 +42,9 @@ cargo deny check advisories bans sources
   notes.
 - **`cargo audit` (23 Dec): clean.** The 4 advisories of 22 Dec (`serde_json` 1.0.154 and `url` 2.5.8) are gone: the
   lock has `serde_json` 1.0.157 and `url` 2.5.9.
-- **`cargo deny`:** the relay has no `deny.toml`. Without one, the licence check fails on every crate, which is why
-  the command above leaves out `licenses`. Add a `deny.toml` that lists the allowed licences.
+- **`cargo deny` (23 Dec): clean.** `services/assist-relay/deny.toml` allows the licences the relay's crates use today,
+  all permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and the like), so a crate under any other licence fails
+  the check until someone looks at it. Crates in two versions are warnings, not failures.
 
 ## 3. The systemd unit
 
