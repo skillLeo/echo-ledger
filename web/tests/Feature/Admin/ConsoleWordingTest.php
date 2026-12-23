@@ -172,12 +172,12 @@ describe('the word for a folder', function () {
             // Call Assistant on the website (V23-04, D1): help in calls with the clients a person meets.
             'resources/views/site/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],
             'resources/views/site/v2/home.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.'],
-            'resources/views/site/interview-coach.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.', 'You decide where you use it. Follow each company\'s rules. Many people use Practice first, then use the Assistant in their client calls and meetings.',
+            'resources/views/site/interview-coach.blade.php' => ['Call Assistant: help in interviews and client calls', 'Prepare for an interview or a client call, practise out loud, and get short suggestions on your screen while you talk.', 'Use it only where it\'s allowed: follow each company\'s rules. Many people use Practice to get ready, then use the Assistant in their client calls and meetings.',
                 // The card's picture at the top of the page (launch, 2.3), described for screen readers.
                 'The Call Assistant card on a client call: the question just asked, and a short answer to put in your own words.'],
             // Call Assistant's line on the Assistant page, the apps' Hub word for word: the clients a person meets.
             'app/Filament/Pages/Live.php' => ['Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share.'],
-            'resources/views/site/partials/home-faq.blade.php' => ['You decide where you use it. Follow each company\'s rules. Many people use Practice first, then use the Assistant in their client calls and meetings.'],
+            'resources/views/site/partials/home-faq.blade.php' => ['Use it only where it\'s allowed: follow each company\'s rules. Many people use Practice to get ready, then use the Assistant in their client calls and meetings.'],
             'resources/views/site/partials/pricing.blade.php' => ['Help in interviews and client calls. It follows the call with you and suggests what to say, live during a call or in a practice interview.'],
         ]);
 
