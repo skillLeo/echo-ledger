@@ -54,7 +54,7 @@
         <p>{{ __("Like a presenter's notes, the live help is for you.") }} {{ \App\Support\AssistName::site('In the Mac and Windows apps, the Call Assistant card and captions stay out of the screen you share; each window has its own switch in Settings.') }}</p>
 
         <h2>{{ __('Recording and consent') }}</h2>
-        <p>{{ __('You choose what :name records, on your own phone and computer.', ['name' => \App\Support\Brand::name()]) }} {{ \App\Support\RecordingConsent::TEXT }} {{ __('The simplest way is to say so at the start of the call.') }}</p>
+        <p>{{ __('You choose what :name records, on your own phone and computer.', ['name' => \App\Support\Brand::name()]) }} {{ __(\App\Support\RecordingConsent::TEXT) }} {{ __('The simplest way is to say so at the start of the call.') }}</p>
 
         <h2>{{ __('Where your data is kept') }}</h2>
         <p>{{ filled($host)

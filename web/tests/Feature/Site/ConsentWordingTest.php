@@ -17,6 +17,11 @@ it('says on the security page that you choose what is recorded and tell the peop
         ->toContain(htmlspecialchars(RecordingConsent::TEXT, ENT_QUOTES))
         ->toContain('The simplest way is to say so at the start of the call.')
         ->not->toContain('Only you can see it');
+
+    // In Urdu, every sentence of it is Urdu.
+    $ur = (string) $this->get(route('site.security').'?lang=ur')->assertOk()->getContent();
+    expect($ur)->toContain('ریکارڈنگ اور رضامندی')->toContain(__(RecordingConsent::TEXT, [], 'ur'))
+        ->toContain('سب سے آسان طریقہ یہ ہے کہ کال کے شروع میں بتا دیں۔')->not->toContain(RecordingConsent::TEXT);
 });
 
 it('keeps the words payment providers refuse off the public pages', function () {
