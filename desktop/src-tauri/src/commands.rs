@@ -4501,7 +4501,7 @@ pub fn permission_notice_dismiss(app: AppHandle) {
 
 /// The system settings page for a permission: `microphone`, `system_audio` (macOS screen and system audio
 /// recording), `screen` (screen moments: macOS Screen Recording, Windows 11 borderless capture) or `automation`
-/// (macOS); the Mac check's `sound` and `software_update`.
+/// (macOS); the Mac and Windows checks' `sound` and `software_update`.
 pub fn privacy_settings_url(kind: &str, macos: bool) -> Option<&'static str> {
     match (kind, macos) {
         ("microphone", false) => Some("ms-settings:privacy-microphone"),
@@ -4516,7 +4516,9 @@ pub fn privacy_settings_url(kind: &str, macos: bool) -> Option<&'static str> {
         ("screen", false) => Some("ms-settings:privacy-graphicscapturewithoutborder"),
         ("automation", true) => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"),
         ("sound", true) => Some("x-apple.systempreferences:com.apple.Sound-Settings.extension"),
+        ("sound", false) => Some("ms-settings:sound"),
         ("software_update", true) => Some("x-apple.systempreferences:com.apple.Software-Update-Settings.extension"),
+        ("software_update", false) => Some("ms-settings:windowsupdate"),
         _ => None,
     }
 }
@@ -4556,20 +4558,26 @@ pub async fn ready_fix(app: AppHandle, action: crate::readiness::FixAction) -> A
     ready_check(app).await
 }
 
-/// Help & diagnostics → Run Mac check (Phase 1B): every check, one at a time, each step told as `mac_check:progress`.
-/// Never during a recording or a dictation, and it stops if one starts meanwhile, the running test and its tone at once.
+/// Help & diagnostics → Run Mac check (Phase 1B), and on Windows the Windows check (`win_check.rs`): every check, one at
+/// a time, each step told as `mac_check:progress`. Never during a recording or a dictation, and it stops if one starts
+/// meanwhile, the running test and its tone at once.
 #[tauri::command]
 pub async fn mac_check_run(app: AppHandle) -> AppResult<crate::mac_check::CheckReport> {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = app;
         Err(AppError::msg("The Mac check runs on a Mac."))
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let state = app.state::<AppState>();
         let busy = state.capture_test.load(std::sync::atomic::Ordering::SeqCst);
-        if let Some(refusal) = crate::mac_check::refusal(state.capture.is_recording(), crate::dictation::is_active(&app), busy) {
+        let (recording, dictating) = (state.capture.is_recording(), crate::dictation::is_active(&app));
+        #[cfg(target_os = "macos")]
+        let refused = crate::mac_check::refusal(recording, dictating, busy);
+        #[cfg(windows)]
+        let refused = crate::win_check::refusal(recording, dictating, busy);
+        if let Some(refusal) = refused {
             return Err(AppError::msg(refusal));
         }
         if state.capture_test.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -4577,27 +4585,38 @@ pub async fn mac_check_run(app: AppHandle) -> AppResult<crate::mac_check::CheckR
         }
         let runner = app.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
-            let probe = crate::mac_check::native::NativeProbe { app: runner.clone() };
             let emitter = runner.clone();
             let watcher = runner.clone();
-            crate::mac_check::run_all(
-                &probe,
-                |progress| {
-                    let _ = emitter.emit("mac_check:progress", progress);
-                },
-                move || crate::mac_check::interrupted(watcher.state::<AppState>().capture.is_recording(), crate::dictation::is_active(&watcher)).map(str::to_string),
-            )
+            let on_step = move |progress: crate::mac_check::CheckProgress| {
+                let _ = emitter.emit("mac_check:progress", progress);
+            };
+            let stop = move || crate::mac_check::interrupted(watcher.state::<AppState>().capture.is_recording(), crate::dictation::is_active(&watcher)).map(str::to_string);
+            // The maker and model are read here too, off the async runtime: the firmware and registry calls block.
+            #[cfg(target_os = "macos")]
+            {
+                (crate::mac_check::run_all(&crate::mac_check::native::NativeProbe { app: runner.clone() }, on_step, stop), ("Apple".to_string(), crate::mac_check::native::model()))
+            }
+            #[cfg(windows)]
+            {
+                (crate::win_check::run_all(&crate::win_check::native::NativeProbe { app: runner.clone() }, on_step, stop), crate::win_check::native::brand_and_model())
+            }
         })
         .await;
         state.capture_test.store(false, std::sync::atomic::Ordering::SeqCst);
-        let (items, stopped) = result.map_err(|e| AppError::msg(e.to_string()))?;
+        let ((items, stopped), (brand, model)) = result.map_err(|e| AppError::msg(e.to_string()))?;
+        #[cfg(target_os = "macos")]
+        let (platform, os_version) = ("macos", os_version());
+        #[cfg(windows)]
+        let (platform, os_version) = ("windows", crate::audio::platform::windows::os_build().map(crate::win_check::windows_named).unwrap_or_default());
         let report = crate::mac_check::CheckReport {
+            platform,
             items,
             stopped,
             finished_at: chrono::Utc::now(),
             app_version: app.package_info().version.to_string(),
-            os_version: os_version(),
-            model: crate::mac_check::native::model(),
+            os_version,
+            model,
+            brand,
             sent_at: None,
         };
         *state.mac_check.lock().unwrap_or_else(|p| p.into_inner()) = Some(report.clone());
@@ -4642,7 +4661,7 @@ pub async fn mac_check_send(app: AppHandle) -> AppResult<String> {
     let report = state.mac_check.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let report = report.ok_or_else(|| AppError::msg("Run the check first."))?;
     let api = state.api()?;
-    let reported_at = api.device_report(&crate::net::models::DeviceReport::of_mac_check(&report)).await?;
+    let reported_at = api.device_report(&crate::net::models::DeviceReport::of_check(&report)).await?;
     // Remembered across restarts: the support form says this report goes with a message.
     if let Err(e) = crate::device_report::remember(&state.data_dir, &reported_at, state.owner()) {
         eprintln!("[echoledger] remembering the device report: {e}");
