@@ -26,6 +26,7 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -196,21 +197,35 @@ final class PlanLimits
     }
 
     /**
-     * What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one). The length is
-     * the one the device declared, kept within what the file can hold: at least what its size plays at the highest
-     * bitrate its type allows (shortestMs), at most a day, as a session's length.
+     * What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one): its
+     * recordingMs() in whole minutes, once a channel the engine is sent.
      */
     public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
     {
-        $primary = $session->relationLoaded('recordings')
-            ? $session->recordings->first(fn ($r) => $r->role === RecordingRole::Primary)
-            : $session->recordings()->where('role', RecordingRole::Primary->value)->first();
-        $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
-        if ($primary instanceof Recording) {
-            $ms = max($ms, self::shortestMs($primary));
-        }
+        $primary = self::files($session)->first(fn (Recording $r): bool => $r->role === RecordingRole::Primary);
 
-        return (int) ceil(min(self::LONGEST_RECORDING_MS, max(0, $ms)) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+        return (int) ceil(self::recordingMs($session) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+    }
+
+    /**
+     * How long [$session]'s audio counts: the longest of the files an engine may be sent (the playback file and the
+     * channel files), each the length the device declared kept at least what its size plays (shortestMs); without
+     * files the session's declared length; never more than a day. The check before a transcript (estimatedMinutes) and
+     * the usage of an engine that reports no length (UsageLedger::recordFinal) both count this, so they agree.
+     */
+    public static function recordingMs(CaptureSession $session): int
+    {
+        $declared = (int) ($session->duration_ms ?? 0);
+        $files = self::files($session);
+        $ms = $files->isEmpty() ? $declared : (int) $files->max(fn (Recording $r): int => max((int) ($r->duration_ms ?? $declared), self::shortestMs($r)));
+
+        return min(self::LONGEST_RECORDING_MS, max(0, $ms));
+    }
+
+    /** @return Collection<int, Recording> [$session]'s recordings, the loaded ones when they are. */
+    private static function files(CaptureSession $session): Collection
+    {
+        return $session->relationLoaded('recordings') ? $session->recordings : $session->recordings()->get();
     }
 
     /**

@@ -186,6 +186,21 @@ describe('the server\'s monthly limit (since 2.0.0-bh)', function () {
         expect($row?->duration_ms)->toBe(600_000)->and($row?->billable)->toBeTrue();
     });
 
+    it('counts the longest file an engine is sent and at most a day, before and after the transcript', function () {
+        // The playback file declares a minute; a channel file of 75 MB plays at least 10.
+        $split = inFlightRecording($this, 1, TranscriptStatus::Processing);
+        $split->forceFill(['provider' => SttProviderKey::ElevenLabs->value])->save();
+        $split->captureSession->recordings()->firstOrFail()->replicate()->fill(['role' => 'channel_1', 'duration_ms' => 60_000, 'declared_size_bytes' => 125_000 * 600])->save();
+        // Declared as ten days, with no length from the engine.
+        $endless = inFlightRecording($this, 0, TranscriptStatus::Processing);
+        $endless->forceFill(['provider' => SttProviderKey::ElevenLabs->value])->save();
+        $endless->captureSession->recordings()->update(['duration_ms' => 10 * 86_400_000]);
+
+        expect(app(PlanLimits::class)->inFlight(null)['minutes'])->toBe(10 + 1440)
+            ->and(app(UsageLedger::class)->recordFinal($split->fresh(), new NormalizedTranscript('Hello.', [], 'en'))?->duration_ms)->toBe(600_000)
+            ->and(app(UsageLedger::class)->recordFinal($endless->fresh(), new NormalizedTranscript('Hello.', [], 'en'))?->duration_ms)->toBe(86_400_000);
+    });
+
     it('counts nothing on its way for a person\'s own key or an engine on the device', function () {
         Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
         inFlightRecording($this, 25)->forceFill(['meta' => ['own_key' => true]])->save();
