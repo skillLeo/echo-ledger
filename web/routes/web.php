@@ -35,6 +35,7 @@ use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
 use App\Http\Middleware\NoReferrerOnInvites;
 use App\Http\Middleware\VisitorLanguage;
+use App\Services\Passkeys;
 use Filament\Http\Middleware\AuthenticateSession;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -105,6 +106,10 @@ Route::get('/app/settings/security/passkeys', fn () => redirect(EditProfile::set
 
 // Android App Links (v1.5): the phone app opens this server's /s/, /p/ and /r/ links itself when it is installed.
 Route::get('/.well-known/assetlinks.json', AppLinksController::class)->name('app-links');
+// WebAuthn related origins: the names whose pages may use this server's passkeys, asked of the relying party's host
+// when a page on another name signs in with one (Passkeys::origins()).
+Route::get('/.well-known/webauthn', fn () => response()->json(['origins' => Passkeys::origins()], 200,
+    ['Cache-Control' => 'public, max-age=3600'], JSON_UNESCAPED_SLASHES))->name('passkey-origins');
 
 // Decrypted playback for the admin transcript player (HTTP Range supported).
 Route::get('/admin-media/recordings/{recording}', AdminMediaController::class)

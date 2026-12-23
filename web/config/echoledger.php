@@ -28,6 +28,11 @@ return [
     */
     'other_urls' => array_values(array_filter(array_map('trim', explode(',', (string) env('ECHOLEDGER_OTHER_URLS', ''))))),
 
+    // The host passkeys belong to (their relying party id). Empty = the host of APP_URL. Every passkey made so far
+    // works only under the id it was made for, so this stays on the older name when APP_URL changes; pages on the
+    // other names use it through /.well-known/webauthn (App\Services\Passkeys).
+    'passkey_rp_id' => env('ECHOLEDGER_PASSKEY_RP_ID'),
+
     // Defaults; the admin overrides these on the Settings page (settings table).
     'retention_days' => (int) env('ECHOLEDGER_RETENTION_DAYS', 30),
 
