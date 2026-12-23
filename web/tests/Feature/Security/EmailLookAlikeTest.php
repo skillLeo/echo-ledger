@@ -15,6 +15,7 @@ use App\Models\Workspace;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
@@ -146,6 +147,7 @@ it('never gives staff rights to a look-alike account of the address the admin ty
     $this->owner->delete();
     $squatter = Fx::user(['email' => $squatted]);
     $this->actingAs(Fx::superAdmin(), 'web');
+    WebProof::remember(); // staff changes ask Confirm it's you (Admin/AdminProofTest)
     Filament::setCurrentPanel('admin');
 
     Livewire::test(Staff::class)->callTableAction('addStaff', null, ['email' => 'alissa@example.test', 'staff_role_id' => StaffRole::query()->where('key', 'support')->value('id')]);

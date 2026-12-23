@@ -26,7 +26,7 @@
     <!-- Once, when the account's switch was turned on for someone whose live words were shown. -->
     <string name="share_now_on">Private during calls is now on: the recording pill, captions and Call Assistant card are left out of screen shares in calls. You can turn it off here.</string>
     <!-- Android 14 and older, where nothing reports a screen share. -->
-    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switches decide: the recording pill, captions and Call Assistant card are left out of screen shares and recordings while they\'re private, and screenshots are blocked while one is open.</string>
+    <string name="share_switch_decides">This phone can\'t tell when you share your screen, so the switches decide: the recording pill, captions, Call Assistant card and Live Translate are left out of screen shares and recordings while they\'re private, and screenshots are blocked while one is open.</string>
     <string name="share_set_for_account">Set for your account</string>
     <!-- A window's line while the account's switch made it Private (lower case after the dot). -->
     <string name="share_private_for_account">Private · set for your account</string>

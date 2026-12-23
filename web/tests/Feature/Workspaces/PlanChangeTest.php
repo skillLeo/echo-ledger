@@ -52,6 +52,7 @@ uses(ApiClient::class);
 const PLAN_CHANGE_GB = 1024 ** 3;
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     $this->person = Fx::user(['name' => 'Nida', 'email' => 'nida@example.test']);
     $this->workspace = Workspace::query()->findOrFail($this->person->current_workspace_id);

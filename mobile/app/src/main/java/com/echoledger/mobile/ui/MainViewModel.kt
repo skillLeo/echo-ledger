@@ -1600,9 +1600,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.screens(sessionId) }.getOrNull().orEmpty()
     }
 
-    /** A screen's picture from its signed link; null when it could not be loaded. */
-    suspend fun screenImage(url: String): androidx.compose.ui.graphics.ImageBitmap? = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.screenImage(url) }.getOrNull()?.let(ScreenImages::decode)
+    /**
+     * A screen's picture from its signed link; null when it could not be loaded. A link that ran out (403) is asked for
+     * again once with [fresh], and the picture loaded from the new one.
+     */
+    suspend fun screenImage(url: String, fresh: (suspend () -> String?)? = null): androidx.compose.ui.graphics.ImageBitmap? {
+        val api = withContext(Dispatchers.IO) { graph.api() } ?: return null
+        val first = runCatching { api.screenImage(url) }
+        // The new link is asked for on the caller's thread: the page keeps its screens in Compose state.
+        val ranOut = fresh != null && (first.exceptionOrNull() as? ApiException)?.status == 403
+        val bytes = if (ranOut) fresh?.invoke()?.let { runCatching { api.screenImage(it) }.getOrNull() } else first.getOrNull()
+        return bytes?.let { withContext(Dispatchers.IO) { ScreenImages.decode(it) } }
     }
 
     /** The meeting pack (since v1.5): transcript with its screens, as a PDF or a ZIP in the private cache. */

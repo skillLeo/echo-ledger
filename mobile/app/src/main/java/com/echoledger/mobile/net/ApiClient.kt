@@ -749,7 +749,8 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     /** A screen's picture from its signed link (no token: the link carries its own signature). */
     suspend fun screenImage(url: String): ByteArray = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw java.io.IOException("The screen could not be loaded (${resp.code}).")
+            // Its status kept: a 403 is a signed link that ran out, which the caller can ask for again.
+            if (!resp.isSuccessful) throw ApiException(resp.code, "The screen could not be loaded (${resp.code}).")
             resp.body.bytes()
         }
     }

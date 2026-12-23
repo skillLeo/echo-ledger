@@ -67,6 +67,8 @@
     <string name="sh_cut">The code may be cut off: ask again for the rest</string>
     <string name="sh_urdu">Explain in Urdu</string>
     <string name="sh_again_group">Change this answer</string>
+    <!-- The answer's ⋯, apart from the card's own More on the same screen. -->
+    <string name="sh_answer_more">More for this answer</string>
     <string name="sh_working">Working on a better answer…</string>
     <string name="sh_after_title">Screen help answers from this call (%1$d)</string>
     <string name="sh_copy_all">Copy all</string>

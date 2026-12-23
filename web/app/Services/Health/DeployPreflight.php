@@ -31,6 +31,7 @@ use App\Services\Assist\PromptPack;
 use App\Services\CredentialVault;
 use App\Services\Documents\PdfTool;
 use App\Services\Usage\StreamingStarts;
+use App\Services\WebSessions;
 use App\Stt\Audio\AudioPrep;
 use Closure;
 use Composer\InstalledVersions;
@@ -128,6 +129,9 @@ final class DeployPreflight
             $this->guard('Database migrations', fn (): array => $this->migrations(), 'the database'),
             $this->guard('Anti-bot check (Turnstile)', fn (): array => $this->antiBot(), 'the database'),
             $this->guard('Session cookie (Secure)', fn (): array => $this->secureCookie()),
+            $this->guard('Debug mode (APP_DEBUG)', fn (): array => $this->debugMode()),
+            $this->guard('Environment (APP_ENV)', fn (): array => $this->environment()),
+            $this->guard('Sessions in the database', fn (): array => $this->sessionDriver(), 'the database'),
             ...$this->retryWindows(),
             $this->guard('Scheduler', fn (): array => $this->scheduler(), 'the cache'),
             ...$this->workers(),
@@ -330,6 +334,94 @@ final class DeployPreflight
         return app()->isProduction()
             ? self::result($name, false, 'off: set SESSION_SECURE_COOKIE=true in .env, then php artisan config:cache.')
             : self::result($name, true, 'off (production needs it on).');
+    }
+
+    /**
+     * SW-10: debug mode off in production and on any public address, where its error pages would show code, settings
+     * and keys to anyone.
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function debugMode(): array
+    {
+        $name = 'Debug mode (APP_DEBUG)';
+        if (! (bool) config('app.debug')) {
+            return self::result($name, true, 'off.');
+        }
+
+        return self::checkedAsProduction()
+            ? self::result($name, false, 'on: error pages show code and settings. Set APP_DEBUG=false in .env, then php artisan config:cache.')
+            : self::result($name, true, 'on (production needs it off).');
+    }
+
+    /**
+     * SW-10: a development environment (local, dev, testing) never on a public address, and production spelled as
+     * Laravel knows it: "Production", "prod" or "production " leave its production behaviour off. A server that is
+     * not production on a name of its own (staging) goes; the checks that matter there treat its public address as
+     * production all the same (checkedAsProduction).
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function environment(): array
+    {
+        $name = 'Environment (APP_ENV)';
+        $env = (string) app()->environment();
+        $fix = 'set APP_ENV=production in .env, then php artisan config:cache.';
+        if ($env !== 'production' && in_array(mb_strtolower(trim($env)), ['production', 'prod', 'live'], true)) {
+            return self::result($name, false, '"'.$env.'" is not "production": '.$fix);
+        }
+        if (! in_array($env, ['local', 'dev', 'development', 'testing'], true)) {
+            return self::result($name, true, $env.'.');
+        }
+        $host = self::appHost();
+
+        return self::privateHost($host)
+            ? self::result($name, true, $env.' (on '.($host === '' ? 'no address' : $host).').')
+            : self::result($name, false, $env.' on '.$host.': '.$fix);
+    }
+
+    /**
+     * SW-10: production's checks apply in production and on any public address, whatever APP_ENV is called: a typo or
+     * a second name must not turn them off there. Only a machine of one's own (localhost, a .test name) is spared.
+     */
+    private static function checkedAsProduction(): bool
+    {
+        return app()->isProduction() || ! self::privateHost(self::appHost());
+    }
+
+    /** The host APP_URL names, in lower case; '' when it names none. */
+    private static function appHost(): string
+    {
+        return mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
+    }
+
+    /** Whether [$host] is a machine of one's own rather than a public address. */
+    private static function privateHost(string $host): bool
+    {
+        return $host === '' || in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)
+            || preg_match('/\.(test|local|localhost|internal|example)$/', $host) === 1;
+    }
+
+    /**
+     * SW-29: browsers' sessions kept in the database table, the only place "Sign out everywhere", a password change and
+     * a staff sign-out can end them (WebSessions). With files or Redis those browsers would stay signed in. Checked as in
+     * production on any public address too (SW-10).
+     *
+     * @return array{check: string, ok: bool, line: string}
+     */
+    private function sessionDriver(): array
+    {
+        $name = 'Sessions in the database';
+        if (WebSessions::available()) {
+            return self::result($name, true, 'yes: signing out everywhere ends every browser.');
+        }
+        $driver = (string) config('session.driver');
+        $why = $driver === 'database' ? 'the sessions table is missing: run php artisan migrate.'
+            : $driver.': set SESSION_DRIVER=database in .env, then php artisan config:cache; signing out everywhere cannot end browsers otherwise.';
+
+        return self::checkedAsProduction()
+            ? self::result($name, false, $why)
+            : self::result($name, true, $driver.' (production needs the database).');
     }
 
     /**

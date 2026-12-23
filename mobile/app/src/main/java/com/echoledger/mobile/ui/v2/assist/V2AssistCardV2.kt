@@ -253,10 +253,7 @@ private fun CardV2Body(
     )
     // One row of chips on the card (D3): while screen help's answer is the newest (after the card's own answer) and
     // offers its chips, the card's three go, Help me now stays; the card's next answer brings them back.
-    val screenAnswer = calls.screenHelp?.screen?.latest?.suggestionId
-    var screenNewest by remember(state.sessionId) { mutableStateOf(false) }
-    LaunchedEffect(s?.id) { if (s != null) screenNewest = false }
-    LaunchedEffect(screenAnswer) { if (screenAnswer != null) screenNewest = true }
+    val screenNewest = state.screenNewest
     val screenChips = screenNewest && calls.screenHelp?.answerChips() == true
     val send = { kind: SendKind ->
         if (kind.rewrite) pendingAt = state.replies
@@ -299,8 +296,8 @@ private fun CardV2Body(
             var room by remember(state.sessionId) { mutableIntStateOf(0) }
             val roomDp = with(LocalDensity.current) { room.toDp() }
             // The least the answer keeps when the card is short of room: what is above the answer (the question) and
-            // its first two lines clear of the fade at the foot, so they are read without scrolling; measured where it
-            // is laid out (Nastaliq's lines are taller than its type's line height says).
+            // its first [lines] lines (two, else one) clear of the fade at the foot, so they are read without scrolling;
+            // measured where it is laid out (Nastaliq's lines are taller than its type's line height says).
             var saidTop by remember(state.sessionId) { mutableIntStateOf(0) }
             var saidTwo by remember(state.sessionId) { mutableIntStateOf(0) }
             val said = s != null && s.text.isNotBlank()
@@ -310,7 +307,11 @@ private fun CardV2Body(
             // on a small phone the body then scrolls as one, and neither is ever cut. Measured unbounded, as it would
             // be laid out with room.
             var chooser by remember(state.sessionId) { mutableIntStateOf(0) }
-            CardBody({ (if (asking) chooser else 0) + (if (said) saidTop + maxOf(saidTwo, twoLines) else twoLines) + clear }, answer = {
+            val least = { lines: Int ->
+                val two = if (said) maxOf(saidTwo, twoLines) else twoLines
+                (if (asking) chooser else 0) + (if (said) saidTop else 0) + two * lines / 2 + clear
+            }
+            CardBody(least, answer = {
                 Column(
                     Modifier
                         .onSizeChanged { if (asking) room = it.height }
@@ -322,7 +323,12 @@ private fun CardV2Body(
                                 .wrapContentHeight(Alignment.Top, unbounded = true)
                                 .onSizeChanged { chooser = it.height }
                         ) {
-                            TypeChooser(state.meetingType, calls.onMeetingType, onCopyConsent, screenOn = calls.screenHelp?.looks?.on == true)
+                            TypeChooser(
+                                state.meetingType,
+                                calls.onMeetingType,
+                                onCopyConsent,
+                                screenOn = calls.screenHelp?.looks?.on == true
+                            )
                         }
                     }
                     val large = com.echoledger.mobile.ui.v2.theme.largeText()
@@ -589,13 +595,14 @@ private fun CardV2Body(
 }
 
 /**
- * The card under its header: [answer], then [rest] (the chips, the plan's line and what comes under them). Where the
- * card's height is bounded (its window), [rest] keeps its whole height and the answer takes the room it leaves (scrolling
- * in it), at least [least] pixels (read as it is laid out); when even that doesn't fit (Urdu at the largest text on a
- * small phone) the body scrolls as one, its edges faded: the plan's line and its buttons are never cut off.
+ * The card under its header: [answer], then [rest] (the chips, Help me now, the plan's line and what comes under them).
+ * Where the card's height is bounded (its window), [rest] keeps its whole height and the answer takes the room it leaves
+ * (scrolling in it), at least [least] of two lines, or of one where two would push [rest] past the card's foot (Urdu at
+ * the largest text on a small phone): the foot then never cuts through Help me now's words. When even one line doesn't
+ * fit, the body scrolls as one, its edges faded: the plan's line and its buttons are never cut off.
  */
 @Composable
-private fun CardBody(least: () -> Int, answer: @Composable () -> Unit, rest: @Composable () -> Unit) {
+private fun CardBody(least: (lines: Int) -> Int, answer: @Composable () -> Unit, rest: @Composable () -> Unit) {
     BoxWithConstraints {
         val bounded = constraints.hasBoundedHeight
         val viewport = constraints.maxHeight
@@ -608,7 +615,12 @@ private fun CardBody(least: () -> Int, answer: @Composable () -> Unit, rest: @Co
             modifier = if (bounded) Modifier.scrollFade(scroll).verticalScroll(scroll) else Modifier
         ) { measurables, c ->
             val under = measurables[1].measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-            val room = if (bounded) (viewport - under.height).coerceAtLeast(least()) else Constraints.Infinity
+            val left = viewport - under.height
+            val room = when {
+                !bounded -> Constraints.Infinity
+                left >= least(1) -> left
+                else -> least(2)
+            }
             val above = measurables[0].measure(c.copy(minHeight = 0, maxHeight = room))
             layout(c.constrainWidth(maxOf(above.width, under.width)), above.height + under.height) {
                 above.placeRelative(0, 0)

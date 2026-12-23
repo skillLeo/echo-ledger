@@ -86,6 +86,12 @@ html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-
     line-height: var(--el-text-urdu-body-line);
 }
 
+/* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
+   the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
+html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 html[lang='ur'] .fi-body :is(.fi-section-header-heading, .text-lg, .text-xl) {
     line-height: calc(var(--el-text-urdu-body-line) * 1.3);
 }
@@ -1018,6 +1024,103 @@ button.v2-row:hover {
         column-gap: var(--el-space-8);
         padding-inline-start: calc(var(--el-component-avatar-size) + var(--el-space-12));
         text-align: start;
+    }
+}
+
+/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices and More types.
+   The choice chosen last has the accent ring. */
+.v2-hub {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-12);
+    margin-block-end: var(--el-space-8);
+}
+
+.v2-hub-how {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+}
+
+.v2-hub-how-title {
+    margin: 0;
+    font-size: var(--el-text-title-s-size);
+    font-weight: var(--el-text-title-s-weight);
+    line-height: var(--el-text-title-s-line);
+}
+
+.v2-hub-how-steps {
+    margin: 0;
+    padding-inline-start: var(--el-space-20);
+    color: var(--el-role-text-secondary);
+    list-style: decimal;
+}
+
+.v2-hub-choices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--el-space-12);
+}
+
+.v2-hub-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+    padding: var(--el-space-16);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-component-card-radius);
+    background-color: var(--el-role-bg-surface);
+    color: var(--el-role-text-primary);
+    text-align: start;
+    transition: background-color var(--el-motion-fast) var(--el-motion-ease-out), border-color var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+button.v2-hub-choice {
+    cursor: pointer;
+}
+
+button.v2-hub-choice:hover {
+    background-color: var(--el-role-bg-subtle);
+}
+
+.v2-hub-choice[aria-current="true"] {
+    border-color: var(--el-role-accent-default);
+    background-color: var(--el-role-accent-soft);
+}
+
+.v2-hub-choice-name {
+    font-size: var(--el-text-body-strong-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: var(--el-text-body-strong-line);
+}
+
+.v2-hub-choice-line {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-hub-choice.is-off .v2-hub-choice-name {
+    color: var(--el-role-text-secondary);
+}
+
+.v2-hub-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--el-space-12);
+    margin: 0;
+}
+
+.v2-hub-more .v2-link {
+    font-size: var(--el-text-body-size);
+}
+
+@media (max-width: 720px) {
+    .v2-hub-choices {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -2168,6 +2271,24 @@ html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--el-space-16);
+}
+
+/* A moment's Delete screen (it asks first): at the end of its footer, in the danger colour. */
+.v2-moment-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-4);
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--el-role-danger-default);
+    font: inherit;
+    cursor: pointer;
+}
+
+.v2-moment-delete:hover {
+    text-decoration: underline;
 }
 
 .v2-moment-foot .v2-link {
@@ -3725,6 +3846,23 @@ button.v2-row-tile:focus-visible,
     display: flex;
     justify-content: center;
     width: 100%;
+}
+
+/* The compact rail (Settings › Appearance › Compact rail, the apps' setting): icons only, each place 40 px tall, and the
+   rail as wide as ever. Every name stays for assistive tools (hidden the way .v2-sr is) and in its tooltip. */
+.v2-frame[data-compact-rail] .v2-rail-item {
+    justify-content: center;
+    min-height: var(--el-space-40);
+    padding-block: 0;
+}
+
+.v2-frame[data-compact-rail] .v2-rail-label {
+    position: absolute;
+    width: var(--el-border-hairline);
+    height: var(--el-border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* W-230: Filament moves its sidebar with `translate`, and at rest (0) that still makes the sidebar the box a menu with

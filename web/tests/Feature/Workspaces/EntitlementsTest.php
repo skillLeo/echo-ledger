@@ -37,6 +37,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 uses(ApiClient::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     Fx::fakeRecordingsDisk();
     // The tests make their own plans on offer; the default plans stay out of the comparison.

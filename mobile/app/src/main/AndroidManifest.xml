@@ -71,10 +71,12 @@
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="37">
 
+        <!-- No task affinity: another app's screen can never be placed in EchoLedger's task (task hijacking). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

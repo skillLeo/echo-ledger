@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Rules\CertificatePin;
 use App\Services\Accounts\GoogleSignIn;
@@ -114,7 +115,9 @@ class ApiCredentials extends Page
                         ->icon(Heroicon::OutlinedSparkles)
                         ->requiresConfirmation()
                         ->modalDescription('Creates a new random secret. Webhooks already in flight will fail verification.')
-                        ->action(function () use ($provider, $key, $vault): void {
+                        ->schema([ConfirmItsYou::field()])
+                        ->action(function (array $data, Schema $schema) use ($provider, $key, $vault): void {
+                            ConfirmItsYou::confirm($data, $schema);
                             if ("{$provider}.{$key}" === RelaySecret::PROVIDER.'.'.RelaySecret::CURRENT) {
                                 // The relay needs the value: shown once, in a modal with a copy box (never in a stored
                                 // notification). The old one works 15 more minutes.
@@ -170,7 +173,8 @@ class ApiCredentials extends Page
             $sections[] = $section;
         }
 
-        return $schema->statePath('data')->components($sections);
+        // "Confirm it's you" before keys change (ConfirmItsYou): shown until this browser gave the proof in 10 minutes.
+        return $schema->statePath('data')->components([...$sections, ConfirmItsYou::field()]);
     }
 
     /**
@@ -218,6 +222,8 @@ class ApiCredentials extends Page
     public function save(CredentialVault $vault): void
     {
         $state = $this->form->getState();
+        ConfirmItsYou::confirm($state, $this->form);
+        unset($state['proof']);
         app(SettingsRepository::class)->set('relay.pins', array_values(array_unique(array_filter((array) ($state['relay_pins'] ?? []), CertificatePin::isValid(...)))));
         unset($state['relay_pins']);
 

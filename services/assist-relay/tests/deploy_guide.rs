@@ -27,6 +27,32 @@ fn the_guide_points_at_the_one_unit_file_and_nginx_keeps_its_version_to_itself()
     let release = read(relay.join("RELEASE.md"));
     assert!(release.contains("deploy/relay/assist-relay.service"), "RELEASE.md installs the unit file");
 
+    // The unit's own header and the hardening notes speak of it as the only copy, never as "the unit in DEPLOY.md".
+    assert!(unit.lines().take(5).any(|line| line.contains("It is the only copy of the unit")), "the unit's header");
+    let hardening = read(relay.join("../../deploy/relay/HARDENING.md"));
+    let installing = section(&hardening, "## 3. The systemd unit");
+    assert!(installing.contains("it is the only copy of the unit"), "HARDENING.md section 3");
+    assert!(!hardening.contains("unit from DEPLOY.md") && !hardening.contains("DEPLOY.md already has"), "HARDENING.md points at a second unit");
+
     let nginx = section(&guide, "## 6. nginx and TLS");
     assert!(nginx.lines().any(|line| line.trim_start().starts_with("server_tokens off;")), "nginx names its version");
+}
+
+/// `cargo deny check` runs every check, licences included: deny.toml allows only permissive licences, so a crate under a
+/// copyleft one fails it until someone looks at it.
+#[test]
+fn cargo_deny_checks_licences_and_allows_no_copyleft_one() {
+    let relay = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let deny = read(relay.join("deny.toml"));
+    let allow = &deny[deny.find("allow = [").expect("an allow list")..];
+    let allow = &allow[..allow.find(']').unwrap()];
+    for licence in ["MIT", "Apache-2.0", "ISC"] {
+        assert!(allow.contains(&format!("\"{licence}\"")), "{licence}");
+    }
+    for copyleft in ["GPL", "LGPL", "AGPL", "MPL", "EUPL", "CDDL"] {
+        assert!(!allow.contains(copyleft), "{copyleft} allowed");
+    }
+    assert!(deny.contains("unknown-registry = \"deny\"") && deny.contains("unknown-git = \"deny\""));
+    let hardening = read(relay.join("../../deploy/relay/HARDENING.md"));
+    assert!(hardening.lines().any(|line| line.trim() == "cargo deny check"), "HARDENING.md runs every check");
 }

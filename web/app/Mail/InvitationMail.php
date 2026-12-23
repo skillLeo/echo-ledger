@@ -5,22 +5,31 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Support\Brand;
+use App\Support\WebAddresses;
 
 /**
  * Someone was added to a workspace, invited to make an account and join it, or (since v1.5) an account invited to join
  * by a signed link (`join`). A new account's one-time password is never in the email: the person who added them shares
- * it, or the invitation link lets them choose their own.
+ * it, or the invitation link lets them choose their own. The workspace's and the inviter's names are typed by someone
+ * else and the email can reach any address, so any web address in them comes out unlinkable (SW-34).
  */
 final class InvitationMail extends AccountMail
 {
+    public readonly string $workspace;
+
+    public readonly string $inviter;
+
     public function __construct(
-        public readonly string $workspace,
-        public readonly string $inviter,
+        string $workspace,
+        string $inviter,
         public readonly string $url,
         public readonly bool $signUp,
         public readonly ?string $expires = null,
         public readonly bool $join = false,
-    ) {}
+    ) {
+        $this->workspace = WebAddresses::unlinked($workspace);
+        $this->inviter = WebAddresses::unlinked($inviter);
+    }
 
     protected function subjectLine(): string
     {

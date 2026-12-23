@@ -43,6 +43,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 uses(ApiClient::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);
     Plan::query()->where('key', 'pro')->update(['on_offer' => true, 'price_pkr' => 2999]);

@@ -13,7 +13,9 @@ use App\Models\Client;
 use App\Services\Screens\ScreenDescriptions;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 uses(AdminTestHelpers::class);
@@ -26,6 +28,7 @@ require_once __DIR__.'/../Api/Support/screen_helpers.php';
  */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // spend limits ask Confirm it's you (Security/AdminSpendProofTest)
     Filament::setCurrentPanel('app');
     Http::preventStrayRequests();
     $this->admin = $this->signInAsAdmin();
@@ -167,6 +170,32 @@ describe('the console meeting pack', function () {
         $this->get('/admin-export/sessions/'.$this->session->id.'/pack/pdf')->assertNotFound();
         $this->session->finalTranscript()->update(['status' => 'processing']);
         $this->get(route('admin.sessions.pack', ['session' => $this->session->id, 'format' => 'html']))->assertNotFound();
+    });
+});
+
+describe('download limits (SW-21)', function () {
+    it('answers 429 to the 11th meeting pack in a minute, per person', function () {
+        $pack = fn () => $this->get(route('admin.sessions.pack', ['session' => $this->session->id, 'format' => 'html']));
+        foreach (range(1, 10) as $n) {
+            $pack()->assertOk();
+        }
+        $pack()->assertStatus(429);
+
+        $this->travel(61)->seconds();
+        $pack()->assertOk();
+    });
+
+    it('limits the console\'s audio, screen pictures and transcript exports per person too', function () {
+        $limits = collect(['admin.recordings.stream' => 'throttle:console-media', 'admin.screens.media' => 'throttle:console-media',
+            'admin.transcripts.export' => 'throttle:console-export', 'admin.sessions.pack' => 'throttle:console-pack']);
+        foreach ($limits as $route => $throttle) {
+            expect(app('router')->getRoutes()->getByName($route)?->gatherMiddleware())->toContain($throttle);
+        }
+        $request = Request::create('/');
+        $request->setUserResolver(fn () => $this->admin);
+        expect(RateLimiter::limiter('console-media')($request)->maxAttempts)->toBe(600)
+            ->and(RateLimiter::limiter('console-export')($request)->maxAttempts)->toBe(30)
+            ->and(RateLimiter::limiter('console-pack')($request)->maxAttempts)->toBe(10);
     });
 });
 

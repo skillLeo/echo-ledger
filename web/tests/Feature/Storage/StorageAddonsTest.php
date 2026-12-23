@@ -52,6 +52,7 @@ require_once dirname(__DIR__).'/Workspaces/Support/receipt_helpers.php';
 const ADDON_GB = 1024 ** 3;
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     Fx::fakeRecordingsDisk();
     $this->person = Fx::user(['name' => 'Nida', 'email' => 'nida@example.test']);

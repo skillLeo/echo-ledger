@@ -20,6 +20,10 @@ use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 
+beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
+});
+
 /*
  * Live captions on Universal-3.6 Pro followed speech by 30 to 60 s: the grant set no turn settings, so the server's
  * slower preset decided when a line ended. The grant now asks for the fastest preset (mode=min_latency) and its turn
@@ -246,7 +250,8 @@ describe('the streaming model', function () {
         expect(captionWsQuery(captionLatencyGrant(['language' => 'en'])['grants'][0]['ws_url'])['speech_model'])->toBe('universal-3-6-pro');
 
         $admin = User::factory()->create(['is_super_admin' => true]);
-        $this->actingAs($admin);
+        // The console's guard again: the grant above made the device's token guard the default one.
+        $this->actingAs($admin, 'web');
         Filament::setCurrentPanel('admin');
         Livewire::test(Settings::class)->assertSet('data.assemblyai_streaming_model', 'universal-3-6-pro')->call('save')->assertHasNoErrors();
 

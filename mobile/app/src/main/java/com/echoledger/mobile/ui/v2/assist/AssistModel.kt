@@ -383,6 +383,11 @@ data class CardState(
     val typeAsked: Boolean = false,
     /** Screen help's answers of this call (V23-28), apart from the card's own ([ScreenAnswers]). */
     val screen: ScreenState = ScreenState(),
+    /**
+     * Screen help's answer is the newest (D3: one row of chips): from a new screen answer until the card shows an answer
+     * of its own, by the order the messages came.
+     */
+    val screenNewest: Boolean = false,
     /** V23-27: the call has recorded a while with nothing from the other side ("I can't hear the other person yet"). */
     val otherSilent: Boolean = false,
     /** V23-27: the relay's connection has been down a while (the card says it reconnects, with Your notes). */
@@ -525,6 +530,22 @@ object AssistCard {
         // Screen help's answers beside the card's, never in its place (V23-28).
         val screen = ScreenAnswers.reduce(it.screen, m)
         if (screen === it.screen) it else it.copy(screen = screen)
+    }.let { next -> newest(state, next) }
+
+    /**
+     * Which answer came last, the card's or screen help's (pure): a screen answer not seen before makes screen help's the
+     * newest, a new answer on the card the card's; a new session starts with the card's. An earlier screen answer coming
+     * back as the latest (a newer one's first words dropped) changes nothing.
+     */
+    private fun newest(before: CardState, next: CardState): CardState {
+        val was = if (next.sessionId != before.sessionId) false else before.screenNewest
+        val screenId = next.screen.latest?.suggestionId
+        val now = when {
+            screenId != null && before.screen.answers.none { a -> a.suggestionId == screenId } -> true
+            next.shownId != null && next.shownId != before.shownId -> false
+            else -> was
+        }
+        return if (now == next.screenNewest) next else next.copy(screenNewest = now)
     }
 
     private fun step(state: CardState, m: AssistMessage): CardState = when (m) {

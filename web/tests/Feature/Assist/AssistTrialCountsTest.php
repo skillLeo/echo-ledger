@@ -25,6 +25,10 @@ require_once __DIR__.'/Support/assist_helpers.php';
 
 uses(ApiClient::class);
 
+beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
+});
+
 /*
  * V23-15: the 7-day Pro trial has its own Call Assistant counts (Get ready 5, Go deeper 5, screen looks 10), in place of
  * Pro's while it runs, and Admin › Plans › Trial changes them. Its tiers, features, minutes and budgets are Pro's.

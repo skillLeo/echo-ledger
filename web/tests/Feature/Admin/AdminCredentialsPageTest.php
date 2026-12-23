@@ -14,6 +14,7 @@ use Tests\Feature\Admin\Support\AdminTestHelpers;
 uses(AdminTestHelpers::class);
 
 beforeEach(function () {
+    $this->provesOnSignIn = true;
     Filament::setCurrentPanel('app');
 });
 

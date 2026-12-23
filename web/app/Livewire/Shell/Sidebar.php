@@ -7,6 +7,7 @@ namespace App\Livewire\Shell;
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\DropsRecordings;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
@@ -26,6 +27,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Livewire\Sidebar as FilamentSidebar;
+use Filament\Schemas\Schema;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\View\View as IlluminateView;
@@ -334,10 +336,14 @@ class Sidebar extends FilamentSidebar
     public function emptyTrashAction(): Action
     {
         return Action::make('emptyTrash')->label(__('Empty trash'))->color('danger')->requiresConfirmation()
-            ->modalHeading(__('Empty trash?'))->modalDescription(__('Empty the trash? Its recordings can\'t be brought back.'))
+            // SW-24: erasing for good asks "Confirm it's you" first (ConfirmItsYou).
+            ->modalHeading(__('Empty trash?'))->modalDescription(fn (): string => ConfirmItsYou::withLine(__('Empty the trash? Its recordings can\'t be brought back.')))
             ->modalSubmitActionLabel(__('Empty trash'))
             ->visible(fn (): bool => ! ConsoleAccess::readOnly())
-            ->action(function (): void {
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema): void {
+                ConfirmItsYou::confirm($data, $schema);
                 $retention = app(RetentionPolicy::class);
                 $bin = $retention->bin((int) CurrentWorkspace::id());
                 foreach ($bin as $session) {

@@ -21,6 +21,7 @@ use App\Models\ConnectedApp;
 use App\Models\Device;
 use App\Models\User;
 use App\Services\Accounts\AccountExports;
+use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\Avatars;
 use App\Services\Accounts\EmailChange;
@@ -41,12 +42,14 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ViewField;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 /**
  * Settings › Profile, Devices and Privacy & data.
@@ -74,7 +77,36 @@ trait ManagesAccountPages
             }
         }
 
-        return $schema->inlineLabel()->components([$name, $email, $this->getCurrentPasswordFormComponent()]);
+        return $schema->inlineLabel()->components([$name, $email, $this->getCurrentPasswordFormComponent(),
+            ConfirmItsYou::field()->visible(fn (Get $get): bool => $this->emailChangeNeedsCode($get('email')))->dehydrated(false)]);
+    }
+
+    /**
+     * SW-24: with two-step on, a new email also needs a code from the authenticator app (as the apps ask, AccountProof),
+     * unless this browser gave a proof in the last 10 minutes: the password alone does not move the account.
+     */
+    private function emailChangeNeedsCode(mixed $email): bool
+    {
+        $user = $this->account();
+
+        return is_string($email) && Str::lower(trim($email)) !== Str::lower($user->email)
+            && (AccountProof::accepts($user)[0] ?? null) === 'otp' && ! ConfirmItsYou::done();
+    }
+
+    /**
+     * After the form's rules passed: the authenticator code a new email needs (emailChangeNeedsCode), checked on the
+     * server, so a request without it changes nothing.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(#[SensitiveParameter] array $data): array
+    {
+        if ($this->emailChangeNeedsCode($data['email'] ?? null)) {
+            ConfirmItsYou::confirm(['proof' => $this->data['proof'] ?? ''], $this->form);
+        }
+
+        return parent::mutateFormDataBeforeSave($data);
     }
 
     /** @return list<Component> */
@@ -425,11 +457,11 @@ trait ManagesAccountPages
     /** Privacy & data › Recording consent: the notice, and "I understand" once. */
     public function consentAction(): Action
     {
-        return Action::make('consent')->label('Recording consent')
-            ->modalHeading('Recording consent')->modalWidth('md')
-            ->schema([Text::make(RecordingConsent::TEXT), Text::make(RecordingConsent::apps())])
-            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label('I understand') : false)
-            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? 'Cancel' : 'Close')
+        return Action::make('consent')->label(__('Recording consent'))
+            ->modalHeading(__('Recording consent'))->modalWidth('md')
+            ->schema(array_map(fn (string $line): Text => Text::make($line), RecordingConsent::translated()))
+            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label(__('I understand')) : false)
+            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? __('Cancel') : __('Close'))
             ->action(function (): void {
                 $user = $this->account();
                 if ($user->consent_seen_at === null) {
