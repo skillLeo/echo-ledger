@@ -75,6 +75,72 @@ class DictationCapacityTest : AppTest() {
         assertEquals("let go while it waited: nothing to say", DictationTokens.Outcome.Abandoned, gone)
     }
 
+    /** The dictation's usage reports (queued or sent) as their streamed milliseconds. */
+    private fun dictationReports(): List<Long> =
+        com.echoledger.mobile.net.UsageQueue.of(app).all().filter { it.useCase == "dictation" }.map { it.streamedMs } +
+            server.requestsTo("POST", "/api/usage").map { kotlinx.serialization.json.Json.parseToJsonElement(it.bodyText()) }
+                .filter { it.toString().contains("\"use_case\":\"dictation\"") }
+                .map { it.toString().substringAfter("\"streamed_ms\":").takeWhile(Char::isDigit).toLong() }
+
+    private fun tone() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        ShadowAudioRecord.setSource(
+            object : ShadowAudioRecord.AudioRecordSource {
+                override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                    for (i in 0 until sizeInShorts) audioData[offsetInShorts + i] = ((i % 40) * 300).toShort()
+                    Thread.sleep(sizeInShorts * 1000L / 16_000)
+                    return sizeInShorts
+                }
+            }
+        )
+    }
+
+    @Test
+    fun `a dictation whose stream never opened reports 0 ms, so the server closes its token's grant at nothing`() {
+        tone()
+        // The provider never takes the stream.
+        provider.enqueue(MockResponse.Builder().code(404).build())
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x"))
+        )
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val session = DictationSession(app, scope, {}, plan = { SttCapacity.Plan(firstWaitsMs = listOf(50L, 100L, 150L, 200L)) })
+
+        session.start()
+        pumpUntil("the stream to be tried") { provider.requestCount >= 1 && session.ui.value.phase == DictationPhase.Listening }
+        session.finish()
+
+        pumpUntil("its report") { dictationReports().isNotEmpty() }
+        assertEquals(listOf(0L), dictationReports())
+    }
+
+    @Test
+    fun `a dictation let go while its token came reports 0 ms for that token and opens nothing`() {
+        tone()
+        provider.start()
+        val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        val gate = server.hold()
+        server.on("POST", "/api/stt/token") { _ ->
+            gate.await()
+            FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x"))
+        }
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val session = DictationSession(app, scope, {}, plan = { SttCapacity.Plan(firstWaitsMs = listOf(50L, 100L, 150L, 200L)) })
+
+        session.start()
+        pumpUntil("the token to be asked for") { server.requestsTo("POST", "/api/stt/token").isNotEmpty() }
+        session.finish()
+        gate.open()
+
+        pumpUntil("its report") { dictationReports().isNotEmpty() }
+        assertEquals(listOf(0L), dictationReports())
+        assertEquals("no stream was made", 0, provider.requestCount)
+    }
+
     /** A provider's stream that refuses as AssemblyAI does when its minute is full (an Error, then close 1008). */
     private fun busyAssemblyAi() = MockResponse.Builder().webSocketUpgrade(
         object : WebSocketListener() {

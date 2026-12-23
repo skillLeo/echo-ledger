@@ -11,6 +11,7 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Settings;
+use App\Filament\Concerns\ImprovesTranscript;
 use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
@@ -99,6 +100,7 @@ use RuntimeException;
 
 class ViewCaptureSession extends ViewRecord
 {
+    use ImprovesTranscript;
     use SendsToWhatsApp;
     use StopsSharing;
 
@@ -173,7 +175,7 @@ class ViewCaptureSession extends ViewRecord
         if (ConsoleV2::library()) {
             return new HtmlString(view('filament.v2.recording-meta', ['row' => V2RecordingRow::for($session), 'session' => $session])->render());
         }
-        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone());
 
         return new HtmlString(view('filament.recording.subheading', [
             'row' => RecordingRow::for($session),
@@ -271,7 +273,7 @@ class ViewCaptureSession extends ViewRecord
         $final = $session->finalTranscript()->first();
         $retryAt = $final !== null ? EngineWait::fields($final)['retry_at'] : null;
         if ($final !== null && $retryAt !== null) {
-            $zone = app(SettingsRepository::class)->displayTimezone();
+            $zone = app(SettingsRepository::class)->consoleTimezone();
             $at = Carbon::parse($retryAt)->setTimezone($zone);
 
             return __('Waiting to transcribe — retrying at :time. This page updates by itself.', [
@@ -721,7 +723,9 @@ class ViewCaptureSession extends ViewRecord
                         SharingActions::send(fn (): CaptureSession => $this->session()),
                         SharingActions::sentTo(fn (): CaptureSession => $this->session()),
                         $this->retryAction(),
-                        $this->retranscribeAsAction(),
+                        // RTX-01: the apps' Improve (More › Re-transcribe…), through the same TranscriptImprover as their API.
+                        $this->improveAction(),
+                        $this->versionsAction(),
                         $this->secondEngineAction(),
                         $this->compareAction(),
                         $this->compareEnginesAction(),

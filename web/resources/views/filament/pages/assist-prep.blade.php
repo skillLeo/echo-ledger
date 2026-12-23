@@ -1,7 +1,9 @@
 {{--
     One prep's Get ready page (V23-30, App\Filament\Pages\LiveAssist\AssistPrepPage): the two boxes of its kind of call
-    as columns of messages, the name and the tier, Get ready, then "Here's what I understood" to read and fix. While a
-    file is read or Get ready works it looks again every 2 s.
+    as columns of messages, the name and the tier, Get ready, then "Here's what I understood" to read and fix. While
+    ca_prep_v2 is on, as the desktop: the opening's Edit and Shorter, "Save this CV for next time?" after the first CV
+    file, and the microphone (a voice note for a box, a quick question's spoken answer: assist-prep-voice-script). While
+    a file is read or Get ready works it looks again every 2 s.
 --}}
 @php
     use App\Filament\Pages\LiveAssist\AssistPrepPage;
@@ -41,9 +43,19 @@
         return implode(' · ', $parts);
     };
     $r = $result ?? [];
+    // The microphone's words for elPrepVoice (assist-prep-voice-script), in the console's language.
+    $voiceWords = fn (bool $answer): array => [
+        'timer' => $answer ? __('Recording your answer, :time', ['time' => ':time']) : __('Recording a voice note, :time', ['time' => ':time']),
+        'cannot' => __('This browser can’t record. Type or attach instead.'),
+        'blocked' => __('Allow the microphone for this site in your browser, then try again.'),
+        'noMic' => __('Check your microphone and the audio device, then try again.'),
+    ];
     $list = fn (string $key): array => array_values(array_filter((array) ($r[$key] ?? []), fn ($v) => is_string($v) && trim($v) !== ''));
 @endphp
 <x-filament-panels::page class="el-prep-page">
+    @if ($voice)
+        @include('filament.pages.assist-prep-voice-script')
+    @endif
     <div class="el-prep" @if ($state === 'building' || $reading) wire:poll.2s @endif>
         <p class="el-muted el-prep-lead">{{ __('Tell the assistant what you know, in any language. Type, paste or attach, then press Get ready.') }}</p>
 
@@ -118,7 +130,10 @@
                             maxlength="{{ $limits['item_chars'] }}" placeholder="{{ $box['hint'] }}"
                             x-data x-on:input="$el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 320) + 'px'"
                             x-on:keydown.meta.enter.prevent="$el.form.requestSubmit()" x-on:keydown.ctrl.enter.prevent="$el.form.requestSubmit()"></textarea>
-                        <div class="el-prep-composer-row">
+                        @if ($voice)
+                            <div class="el-prep-voice" x-data="elPrepVoice(@js(['target' => 'voiceNotes.'.$section, 'max' => $voice['seconds'], 'words' => $voiceWords(false)]))">
+                        @endif
+                        <div class="el-prep-composer-row" @if ($voice) x-show="! recording" @endif>
                             @if ($full)
                                 <span class="el-caption">{{ __('No more files: :n of :n', ['n' => $limits['files']]) }}</span>
                             @else
@@ -129,9 +144,31 @@
                                 </label>
                                 <span class="el-caption" wire:loading wire:target="uploads.{{ $section }}" role="status">{{ __('Uploading…') }}</span>
                             @endif
+                            @if ($voice)
+                                {{-- A voice note: recorded only on this click, heard by the server as the apps' are. --}}
+                                <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="state !== 'idle' || $store.elVoice.on"
+                                    @disabled($voice['full']) aria-label="{{ __('Voice note') }}"
+                                    title="{{ $voice['full'] ? AssistPrepPage::problem('limit_reached', ['limit' => 'voice_notes', 'value' => $voice['limit']]) : __('Voice note') }}">
+                                    @svg('heroicon-o-microphone', ['aria-hidden' => 'true'])
+                                </button>
+                            @endif
                             <button type="submit" class="el-pill el-pill-sm el-prep-add" wire:loading.attr="disabled" wire:target="send">{{ __('Add') }}</button>
                         </div>
+                        @if ($voice)
+                                @include('filament.pages.assist-prep-recording', ['answer' => false])
+                            </div>
+                        @endif
                     </form>
+                    @if ($section === 'cv' && $offeredCv)
+                        {{-- After the first CV file attached here, while no CV is saved (the desktop's offer). --}}
+                        <div class="el-prep-offer" role="group" aria-label="{{ __('Save this CV for next time?') }}" wire:key="cv-offer-{{ $offeredCv->id }}">
+                            <span dir="auto">{{ __('Save this CV for next time?') }} <bdi class="el-muted">{{ $offeredCv->name }}</bdi></span>
+                            <span class="el-prep-offer-actions">
+                                <button type="button" class="el-pill el-pill-sm el-pill-primary" wire:click="saveCv" wire:loading.attr="disabled" wire:target="saveCv">{{ __('Save') }}</button>
+                                <button type="button" class="el-text-btn" wire:click="notNowCv">{{ __('Not now') }}</button>
+                            </span>
+                        </div>
+                    @endif
                 @elseif ($box['items']->isEmpty())
                     <p class="el-muted" style="margin: 0">{{ __('Nothing here yet.') }}</p>
                 @endif
@@ -178,7 +215,7 @@
                         @elseif (! $hasWords)
                             {{ __('Add something first: type, paste or attach.') }}
                         @else
-                            {{ __(':used of :limit files · PDF, Word, text or a photo, up to :size each', ['used' => $files, 'limit' => $limits['files'], 'size' => $limits['file_mb'].' MB']) }}
+                            {{ __(':used of :limit files · PDF, Word, text or a photo, up to :size each', ['used' => $files, 'limit' => $limits['files'], 'size' => $limits['file_mb'].' MB']) }}@if ($voice) · {{ trans_choice(':used of :count voice note|:used of :count voice notes', $voice['limit'], ['used' => $voice['used'], 'count' => $voice['limit']]) }}@endif
                         @endif
                     </p>
                 </div>
@@ -206,12 +243,27 @@
                     <div class="el-prep-part">
                         <h3 class="el-section-header">{{ __('A few quick questions') }}</h3>
                         @foreach ($quick as $i => $q)
+                            @php($speak = $voice && $voice['spoken'])
                             <form class="el-prep-quick" wire:submit="answerQuick({{ $i }})" wire:key="quick-{{ $i }}">
                                 <label for="quick-{{ $i }}" dir="auto">{{ $q['question'] }}</label>
-                                <div class="el-prep-composer-row">
+                                @if ($speak)
+                                    <div class="el-prep-voice" x-data="elPrepVoice(@js(['target' => 'spoken.'.$i, 'max' => $voice['seconds'], 'words' => $voiceWords(true)]))">
+                                @endif
+                                <div class="el-prep-composer-row" @if ($speak) x-show="! recording" @endif>
                                     <input id="quick-{{ $i }}" type="text" class="el-field-input" dir="auto" wire:model="quick.{{ $i }}" maxlength="1000">
+                                    @if ($speak)
+                                        {{-- A spoken answer: only its words come back, into the field, to read first. --}}
+                                        <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="state !== 'idle' || $store.elVoice.on"
+                                            aria-label="{{ __('Answer by speaking: :question', ['question' => $q['question']]) }}" title="{{ __('Answer by speaking: :question', ['question' => $q['question']]) }}">
+                                            @svg('heroicon-o-microphone', ['aria-hidden' => 'true'])
+                                        </button>
+                                    @endif
                                     <button type="submit" class="el-pill el-pill-sm">{{ __('Add') }}</button>
                                 </div>
+                                @if ($speak)
+                                        @include('filament.pages.assist-prep-recording', ['answer' => true])
+                                    </div>
+                                @endif
                             </form>
                         @endforeach
                     </div>
@@ -225,7 +277,39 @@
                         </div>
                     @endif
                 @else
-                    @if (filled($r['opening'] ?? null))
+                    @if (filled($r['opening'] ?? null) && $prepV2)
+                        {{-- The opening as the desktop shows it: Edit and Shorter, each one of the prep's corrections. --}}
+                        @php($fixOpening = $canChange && $state !== 'stale')
+                        <div class="el-prep-part el-prep-opening">
+                            <h3 class="el-section-header">{{ __('Your opening') }}</h3>
+                            <p class="el-caption">{{ __('Shown on the card when the call starts.') }}</p>
+                            @if ($editingOpening && $fixOpening)
+                                <form class="el-prep-opening-edit" wire:submit="saveOpening">
+                                    <label class="el-sr" for="opening-draft">{{ __('Your opening') }}</label>
+                                    <textarea id="opening-draft" class="el-field-input el-prep-field" rows="4" dir="auto" wire:model="openingDraft" maxlength="1900" x-data x-init="$el.focus()"></textarea>
+                                    <div class="el-prep-opening-tools">
+                                        <button type="button" class="el-text-btn" wire:click="cancelOpening">{{ __('Cancel') }}</button>
+                                        <button type="submit" class="el-pill el-pill-sm el-pill-primary" wire:loading.attr="disabled" wire:target="saveOpening"
+                                            x-data x-bind:disabled="! ($wire.openingDraft || '').trim()">{{ __('Save') }}</button>
+                                    </div>
+                                </form>
+                            @else
+                                <blockquote class="el-prep-quote" dir="auto">{{ $r['opening'] }}</blockquote>
+                                @if ($fixOpening)
+                                    <div class="el-prep-opening-tools">
+                                        <button type="button" class="el-text-btn" wire:click="editOpening" @disabled($correctionsLeft === 0)>
+                                            @svg('heroicon-o-pencil', ['aria-hidden' => 'true', 'style' => 'width:16px;height:16px'])
+                                            <span>{{ __('Edit') }}</span>
+                                        </button>
+                                        <button type="button" class="el-text-btn" wire:click="shorterOpening" wire:loading.attr="disabled" wire:target="shorterOpening" @disabled($correctionsLeft === 0)>{{ __('Shorter') }}</button>
+                                    </div>
+                                @endif
+                            @endif
+                            @if ($fixOpening)
+                                <p class="el-caption">{{ $correctionsLeft === 0 ? __('Press Get ready again.') : trans_choice('Uses 1 correction. :count left.|Uses 1 correction. :count left.', $correctionsLeft, ['count' => $correctionsLeft]) }}</p>
+                            @endif
+                        </div>
+                    @elseif (filled($r['opening'] ?? null))
                         <div class="el-prep-part">
                             <h3 class="el-section-header">{{ __('Start with this') }}</h3>
                             <blockquote class="el-prep-quote" dir="auto">{{ $r['opening'] }}</blockquote>
@@ -365,6 +449,25 @@
         .el-prep-q { margin: 0; font-weight: 600; }
         .el-prep-a { margin: 2px 0 0; color: var(--text-muted); line-height: 22px; white-space: pre-line; }
         .el-prep-qa-foot { display: flex; align-items: center; gap: var(--space-2); margin-top: 2px; }
+        .el-prep-opening-edit { display: flex; flex-direction: column; gap: var(--space-2); }
+        .el-prep-opening-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
+        .el-prep-opening-tools .el-text-btn { display: inline-flex; align-items: center; gap: 4px; }
+        .el-prep-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3);
+            padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .el-prep-offer-actions { display: flex; align-items: center; gap: var(--space-3); }
+        .el-prep-voice { display: flex; flex-direction: column; gap: var(--space-1); }
+        .el-prep-mic > svg { width: 20px; height: 20px; }
+        .el-prep-recording { display: flex; align-items: center; gap: var(--space-3); min-height: 36px; }
+        .el-prep-rec-state { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); font-size: 14px; }
+        .el-prep-rec-dot { width: 10px; height: 10px; border-radius: 50%; background-color: var(--danger); animation: el-prep-rec 1.2s ease-in-out infinite; }
+        @keyframes el-prep-rec { 50% { opacity: .35; } }
+        @media (prefers-reduced-motion: reduce) { .el-prep-rec-dot { animation: none; } }
+        .el-prep-level { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+        .el-prep-level > span { width: 3px; height: 4px; border-radius: 1px; background-color: var(--border); }
+        .el-prep-level > span:nth-child(2) { height: 6px; } .el-prep-level > span:nth-child(3) { height: 9px; }
+        .el-prep-level > span:nth-child(4) { height: 11px; } .el-prep-level > span:nth-child(5) { height: 14px; }
+        .el-prep-level > span[data-on] { background-color: var(--accent); }
+        .el-prep-voice-error { margin: 0; color: var(--danger); }
         .el-prep-story { margin: 0; line-height: 22px; }
         .el-prep-quick { display: flex; flex-direction: column; gap: var(--space-1); }
         .el-prep-quick > label { font-size: 14px; }

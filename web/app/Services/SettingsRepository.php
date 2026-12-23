@@ -6,7 +6,9 @@ namespace App\Services;
 
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Models\Device;
 use App\Models\Setting;
+use App\Models\User;
 use App\Rules\CertificatePin;
 use App\Stt\Drivers\GeminiDriver;
 use App\Stt\GroqPacer;
@@ -58,6 +60,9 @@ final class SettingsRepository
         // Since 1.9.0-q: how Live Assist's live messages travel (App\Services\Assist\AssistTransport): automatic,
         // shared (HTTP mode on this server) or relay (always the relay).
         'assist.connection' => 'relay',   // the owner: the live relay runs only on the VPS (shared hosting: emergency only)
+        // Since launch: when the relay asks the answer's backup model too, in ms (App\Services\Assist\HedgeTiming). Null:
+        // worked out each hour from the answers' first words; 0: never.
+        'assist.hedge_after_ms' => null,
         // Since 1.9.0-g: the relay host's public-key pins (primary and backup), sent while live_assist is on.
         'relay.pins' => [],
         // A fingerprint of the relay secret once the relay signed with it (App\Services\Assist\RelaySecret::signing).
@@ -250,12 +255,52 @@ final class SettingsRepository
         return (is_string($value) ? SttProviderKey::tryFrom($value) : null) ?? SttProviderKey::AssemblyAi;
     }
 
-    /** The IANA time zone the admin console displays times in; falls back to UTC for anything unrecognised. */
+    /** The site's IANA time zone (Settings): month limits and other shared periods count in it; UTC for anything unrecognised. */
     public function displayTimezone(): string
     {
         $zone = $this->get('display.timezone', 'UTC');
 
-        return is_string($zone) && in_array($zone, timezone_identifiers_list(), true) ? $zone : 'UTC';
+        return is_string($zone) && self::isTimezone($zone) ? $zone : 'UTC';
+    }
+
+    /** The zone [$user] reads times in: their own (their browser's, or chosen in Settings › Profile), else the site's. */
+    public function timezoneFor(?User $user): string
+    {
+        $zone = $user?->timezone;
+
+        return is_string($zone) && self::isTimezone($zone) ? $zone : $this->displayTimezone();
+    }
+
+    /** The zone the console shows times in: the signed-in person's (timezoneFor), else the site's. */
+    public function consoleTimezone(): string
+    {
+        $user = auth('web')->user();
+
+        return $this->timezoneFor($user instanceof User ? $user : null);
+    }
+
+    /**
+     * The zone of the person this request is for, signed in to the console, an app (its device's person) or an AI app
+     * (the route's guard), else the site's: the zone exports and PDFs print their times in, named.
+     */
+    public function requestTimezone(): string
+    {
+        $asker = auth()->user();
+
+        return $this->timezoneFor(match (true) {
+            $asker instanceof User => $asker,
+            $asker instanceof Device => $asker->user,
+            default => null,
+        });
+    }
+
+    /** Whether [$zone] is an IANA zone name PHP knows (DateTimeZone::listIdentifiers()), the only names a person may keep. */
+    public static function isTimezone(string $zone): bool
+    {
+        static $zones = null;
+        $zones ??= array_flip(\DateTimeZone::listIdentifiers());
+
+        return isset($zones[$zone]);
     }
 
     public function captionChannels(): string

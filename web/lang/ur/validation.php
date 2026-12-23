@@ -82,6 +82,9 @@ return [
     ],
     'not_in' => 'منتخب :attribute درست نہیں۔',
     'numeric' => ':attribute عدد ہونا چاہیے۔',
+    'password' => [
+        'uncompromised' => 'یہ :attribute کسی ڈیٹا لیک میں سامنے آ چکا ہے۔ کوئی دوسرا چنیں۔',
+    ],
     'present' => ':attribute موجود ہونا چاہیے۔',
     'regex' => ':attribute کی شکل درست نہیں۔',
     'required' => ':attribute لازمی ہے۔',

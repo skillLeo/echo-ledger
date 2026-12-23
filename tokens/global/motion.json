@@ -2,7 +2,7 @@
   "motion": {
     "fast": {
       "$type": "duration",
-      "$value": "100ms"
+      "$value": "150ms"
     },
     "base": {
       "$type": "duration",

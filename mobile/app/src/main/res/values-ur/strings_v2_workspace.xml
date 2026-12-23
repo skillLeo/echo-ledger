@@ -161,6 +161,8 @@
     <string name="v2_ws_mem_link">شیئر لنک کے ذریعے</string>
     <string name="v2_ws_mem_sent">انہیں بھیجا گیا · جب تک آپ شیئر کرنا بند نہ کریں، کھول سکتے ہیں</string>
     <string name="v2_ws_mem_sent_with">%1$s کے ساتھ بھیجا گیا · جب تک آپ شیئر کرنا بند نہ کریں، کھول سکتے ہیں</string>
+    <string name="v2_ws_mem_link_of">%1$s کے شیئر لنک کے ذریعے</string>
+    <string name="v2_ws_mem_a_link_of">%1$s کا لنک</string>
     <string name="v2_ws_mem_ways_sep">"؛ "</string>
     <string name="v2_ws_mem_shared_note">صرف آپ اور یہ لوگ %1$s کھول سکتے ہیں۔ کون کھول سکے، یہ شیئر کریں سے بدلیں۔</string>
     <string name="v2_ws_mem_private_note">صرف آپ %1$s کھول سکتے ہیں: پروجیکٹ تب تک نجی رہتا ہے جب تک آپ اسے شیئر نہ کریں، ٹیم میں بھی۔</string>

@@ -23,6 +23,7 @@ import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryResponse
 import com.echoledger.mobile.data.LiveTranslateToken
 import com.echoledger.mobile.data.OpenSessionRequest
+import com.echoledger.mobile.data.ProjectMembersResponse
 import com.echoledger.mobile.data.RecordingUpload
 import com.echoledger.mobile.data.RegisterResponse
 import com.echoledger.mobile.data.RequestLinkDto
@@ -321,8 +322,9 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("account").delete(body).build(), com.echoledger.mobile.data.AccountDeletionDto.serializer())?.deletesAt
     }
 
-    suspend fun startExport(): com.echoledger.mobile.data.AccountExportDto = call(
-        request("account/export").post("{}".toRequestBody(jsonType)).build(),
+    /** `POST /api/account/export {…proof}`: Export my data asks who it is first, as deleting the account does (2.0.0-bq). */
+    suspend fun startExport(proof: com.echoledger.mobile.data.Proof): com.echoledger.mobile.data.AccountExportDto = call(
+        request("account/export").post(jsonBody { proof.into(this) }).build(),
         com.echoledger.mobile.data.AccountExportDto.serializer()
     )!!
 
@@ -1217,6 +1219,13 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         val path = if (clientId != null) "clients/$clientId/shares" else "sessions/$sessionId/shares"
         return call(request(path).post(body).build(), ShareLinkDto.serializer())!!
     }
+
+    /**
+     * `GET /api/clients/{id}/members` (since 2.0.0-bp): who can open one of your projects, the sends and open links of
+     * the projects it sits in counted; `404 not_found` on an older server.
+     */
+    suspend fun projectMembers(clientId: String): ProjectMembersResponse =
+        call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
     /** `GET /api/shares?client_id=`: a project's links. */
     suspend fun projectShares(clientId: String): ShareListResponse =

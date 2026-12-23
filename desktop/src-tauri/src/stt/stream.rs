@@ -218,10 +218,52 @@ pub async fn run_session_into(
     let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, &stop).await? else { return Ok(()) };
     let connected = std::time::Instant::now();
     let mut provider_seconds: Option<u64> = None;
+    // The provider bills open time: the grant's limit counts from here, and ends the socket as a stop does.
+    let (stop, limit_hit) = stop_at_limit(stop, session_limit(protocol, grant.max_session_seconds));
     let result = stream_socket(ws, &grant, protocol, pcm, stop, &on_event, options, &mut provider_seconds).await;
     usage.open_ms = (connected.elapsed().as_millis() as u64).max(1);
     usage.provider_session_s = provider_seconds;
+    // At its limit the run has dropped (its user asks for a new token, as after AssemblyAI's own end there).
+    if limit_hit.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(SESSION_LIMIT_ERROR.to_string());
+    }
     result
+}
+
+/// How long a socket may stay open (pure): its grant's `max_session_seconds`, for an engine that can't end a stream at a
+/// length itself (Soniox, ElevenLabs); none for AssemblyAI, which ends its own there, or a grant that names none.
+pub fn session_limit(protocol: Protocol, max_session_seconds: Option<u64>) -> Option<Duration> {
+    max_session_seconds.filter(|s| *s > 0 && protocol != Protocol::AssemblyAiV3).map(Duration::from_secs)
+}
+
+/// How a run its grant's limit ended ends (a dropped connection to `one_stream::classify`: a new token follows).
+pub const SESSION_LIMIT_ERROR: &str = "The stream reached its grant's time limit.";
+
+/// The stop a socket follows (its caller's), also set once `limit` has passed: it then ends as a stop does (its last
+/// words asked for and kept), and the flag says the limit ended it. No limit: the caller's stop as it is.
+pub fn stop_at_limit(mut outer: watch::Receiver<bool>, limit: Option<Duration>) -> (watch::Receiver<bool>, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    let hit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let Some(limit) = limit else { return (outer, hit) };
+    let (tx, rx) = watch::channel(*outer.borrow());
+    let flag = hit.clone();
+    tokio::spawn(async move {
+        let stopped = async {
+            // The caller's stop, or its sender gone (read as a stop, as the socket reads it).
+            while outer.changed().await.is_ok() {
+                if *outer.borrow() {
+                    break;
+                }
+            }
+        };
+        tokio::select! {
+            _ = stopped => {}
+            _ = tokio::time::sleep(limit) => flag.store(true, std::sync::atomic::Ordering::SeqCst),
+            // The socket ended first: nothing more to tell it.
+            _ = tx.closed() => return,
+        }
+        let _ = tx.send(true);
+    });
+    (rx, hit)
 }
 
 type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;

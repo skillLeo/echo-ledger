@@ -26,6 +26,7 @@ use App\Models\WebhookEvent;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\KnownBrowsers;
+use App\Services\Accounts\LeakedPasswordCheck;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPrepAi;
@@ -67,6 +68,7 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\EmailAddress;
+use App\Support\IpNetwork;
 use App\Support\Translation\IsolatingTranslator;
 use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
@@ -80,9 +82,11 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Mail\MailManager;
@@ -96,6 +100,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
@@ -105,11 +110,15 @@ use Illuminate\Validation\Rules\Password;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 use League\Flysystem\Filesystem;
+use Livewire\Livewire;
 use RuntimeException;
 use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
+    /** Seconds the leaked-password check waits for Have I Been Pwned before it lets the password through. */
+    public const PASSWORD_LEAK_TIMEOUT = 3;
+
     public function register(): void
     {
         // Since v1.9 (L0) the product's name has one place (config/echoledger.php `brand`): what reads `app.name` (Laravel
@@ -123,6 +132,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(FilamentNotification::class, Notice::class);
         // Since 2.0.0-l: "Block" in the notice of an email change also ends a change asked for in an app (EmailChange).
         $this->app->bind(BlockEmailChangeVerificationRequest::class, BlockEmailChangeRequest::class);
+        // The leaked-password check (Password::defaults() below) waits at most PASSWORD_LEAK_TIMEOUT seconds, then lets the
+        // password through: a slow or missing answer never stops someone setting one. Laravel's own waits 30 seconds and
+        // reports the failure with a trace; LeakedPasswordCheck logs one line without it.
+        $this->app->extend(UncompromisedVerifier::class, fn (): LeakedPasswordCheck => new LeakedPasswordCheck($this->app->make(HttpFactory::class), self::PASSWORD_LEAK_TIMEOUT));
         // Since the security review of 2.0.0-l: a change confirmed by the console's link tells the old address too.
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
         // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
@@ -302,13 +315,14 @@ class AppServiceProvider extends ServiceProvider
                     ->label(static fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])));
         });
 
-        // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).
-        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->displayTimezone());
+        // Times are stored in UTC and shown in the signed-in person's zone, else the site's (read lazily: no query at boot).
+        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->consoleTimezone());
 
-        // Console passwords: 12 characters with letters and numbers (sign-up, profile and reset all validate with
-        // Password::default(); `echoledger:make-admin` keeps its 12-character minimum). No "uncompromised" check:
-        // it would send part of each password's hash to a third party.
-        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers());
+        // Console passwords: 12 characters with letters and numbers, and not one known from a data leak (Settings, the
+        // reset page and the apps' PUT /api/account/password all validate with Password::default();
+        // `echoledger:make-admin` keeps its 12-character minimum). The leak check sends only the first 5 characters of
+        // the password's SHA-1 hash to Have I Been Pwned (k-anonymity) and compares the rest here.
+        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers()->uncompromised());
 
         // Short, stable morph names: tokens and Livewire payloads never carry PHP class names.
         Relation::enforceMorphMap([
@@ -384,26 +398,30 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perHour(30)->by('send:'.($device instanceof Device ? $device->user_id : $request->ip()));
         });
         RateLimiter::for('share', fn (Request $request) => Limit::perMinute(120)->by('share:'.$request->ip()));
-        RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.$request->ip().'|'.(string) $request->route('token')));
+        // A share link's password: 10 tries a minute per network (an IPv6 address by its /64; the link's 30 wrong ones an
+        // hour from every address together: PublicShareController). The link's token is kept hashed in the counter's name.
+        RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.IpNetwork::of((string) $request->ip()).'|'.hash('sha256', (string) $request->route('token'))));
         // Request links (v1.5): no account, so every upload call is counted per address (chunks of a few MB each).
         RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip()));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,
         // as it does after 5 failures for one email; the browser sign-in's code exchange and its approval page.
-        RateLimiter::for('auth-password', fn (Request $request) => Limit::perMinute(5)->by('auth-pw:'.$request->ip())
+        // The sign-in limits count a network: an IPv4 address as it is, an IPv6 address by its /64 (IpNetwork).
+        $network = fn (Request $request): string => IpNetwork::of((string) $request->ip());
+        RateLimiter::for('auth-password', fn (Request $request) => Limit::perMinute(5)->by('auth-pw:'.$network($request))
             ->response(fn (Request $request, array $headers) => response()->json(['message' => 'Too many sign-in attempts. Try again later.', 'code' => 'too_many_attempts'], 429, $headers)));
         RateLimiter::for('auth-token', fn (Request $request) => Limit::perMinute(10)->by('auth-token:'.$request->ip()));
         // Since v1.6: the email-code sign-in. Asking about an address: 10 a minute per IP address and 5 per address, so
         // probing many addresses is slow; the codes have their own limits per address and IP address (EmailCodes).
         $email = fn (Request $request): string => hash('sha256', EmailAddress::normalize((string) $request->input('email')));
         RateLimiter::for('auth-start', fn (Request $request) => [
-            Limit::perMinute(10)->by('auth-start:'.$request->ip()),
+            Limit::perMinute(10)->by('auth-start:'.$network($request)),
             Limit::perMinute(5)->by('auth-start-email:'.$email($request)),
         ]);
-        RateLimiter::for('auth-code', fn (Request $request) => Limit::perMinute(10)->by('auth-code:'.$request->ip()));
+        RateLimiter::for('auth-code', fn (Request $request) => Limit::perMinute(10)->by('auth-code:'.$network($request)));
         RateLimiter::for('auth-code-verify', fn (Request $request) => [
-            Limit::perMinute(10)->by('auth-verify:'.$request->ip()),
+            Limit::perMinute(10)->by('auth-verify:'.$network($request)),
             Limit::perMinute(10)->by('auth-verify-email:'.$email($request)),
         ]);
         // Since v1.6: a person's own transcription key, checked with Groq each time: 10 an hour per person.
@@ -437,10 +455,16 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perDay(60)->by('upgrade-payment:day:'.$who),
             ];
         });
-        RateLimiter::for('auth-sign-up', fn (Request $request) => Limit::perMinute(10)->by('auth-sign-up:'.$request->ip()));
+        RateLimiter::for('auth-sign-up', fn (Request $request) => Limit::perMinute(10)->by('auth-sign-up:'.$network($request)));
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
+        // Every console and admin action is a POST to Livewire's update route: counted per person when signed in, per
+        // network for guests (the sign-in pages), so a script cannot run actions at will (echoledger.livewire_*).
+        RateLimiter::for('livewire', fn (Request $request) => ($id = $request->user()?->getAuthIdentifier()) !== null
+            ? Limit::perMinute((int) config('echoledger.livewire_updates_per_minute', 600))->by('livewire:user:'.$id)
+            : Limit::perMinute((int) config('echoledger.livewire_guest_updates_per_minute', 300))->by('livewire:network:'.IpNetwork::of((string) $request->ip())));
+        Livewire::setUpdateRoute(fn (array $handle, string $path) => Route::post($path, $handle)->middleware(['web', 'throttle:livewire']));
         // Since 2.0.0-l (docs/API.md "Account and security from the apps"): per person, whichever of their devices asks.
         $person = fn (Request $request): string => ($u = $request->user()) instanceof Device ? 'u'.$u->user_id : (string) ($u?->getAuthIdentifier() ?? $request->ip());
         foreach (['account-name' => 10, 'account-avatar' => 10, 'account-email' => 3, 'account-email-code' => 5, 'account-password' => 5,

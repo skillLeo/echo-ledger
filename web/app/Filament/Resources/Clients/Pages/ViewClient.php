@@ -10,6 +10,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Concerns\DropsRecordings;
+use App\Filament\Concerns\RatesAnswers;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
@@ -19,6 +20,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\ProjectMembers;
 use App\Filament\Support\RecordingRow;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -55,6 +57,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -67,7 +70,7 @@ use Livewire\WithFileUploads;
  */
 class ViewClient extends ViewRecord
 {
-    use DropsRecordings, StopsSharing, WithFileUploads;
+    use DropsRecordings, RatesAnswers, StopsSharing, WithFileUploads;
 
     protected static string $resource = ClientResource::class;
 
@@ -121,7 +124,12 @@ class ViewClient extends ViewRecord
 
     public string $askLanguage = 'en';
 
-    /** @var array{answer: string, citations: list<array<string, mixed>>}|null */
+    /**
+     * The answer, set only by ask() on the server: locked, so a report always carries the answer that was given.
+     *
+     * @var array{answer: string, citations: list<array<string, mixed>>}|null
+     */
+    #[Locked]
     public ?array $answer = null;
 
     public ?string $askError = null;
@@ -129,7 +137,7 @@ class ViewClient extends ViewRecord
     public function mount(int|string $record): void
     {
         parent::mount($record);
-        if (! array_key_exists($this->tab, self::TABS)) {
+        if (! array_key_exists($this->tab, $this->tabs())) {
             $this->tab = 'overview';
         }
     }
@@ -143,7 +151,7 @@ class ViewClient extends ViewRecord
     {
         $count = $this->client()->captureSessions()->count();
         $last = $this->client()->captureSessions()->max('started_at');
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
 
         return match (true) {
             $count === 0 => __('No recordings yet'),
@@ -190,9 +198,19 @@ class ViewClient extends ViewRecord
 
     public function setTab(string $tab): void
     {
-        if (array_key_exists($tab, self::TABS)) {
+        if (array_key_exists($tab, $this->tabs())) {
             $this->tab = $tab;
         }
+    }
+
+    /**
+     * The tabs: the new look adds Members (UX-09, the apps' MembersTab) to the person's own project.
+     *
+     * @return array<string, string>
+     */
+    private function tabs(): array
+    {
+        return self::TABS + (ConsoleV2::library() && $this->client()->user_id === auth()->id() ? ['members' => 'Members'] : []);
     }
 
     // ---- Overview ----------------------------------------------------------------------------------------------
@@ -308,7 +326,7 @@ class ViewClient extends ViewRecord
             'client_id' => $client->id,
             'kind' => $this->memoryKind,
             'text' => trim($this->memoryText),
-            'happened_on' => now(app(SettingsRepository::class)->displayTimezone())->toDateString(),
+            'happened_on' => now(app(SettingsRepository::class)->consoleTimezone())->toDateString(),
             'pinned' => false,
             'source_type' => 'user',
         ]);
@@ -394,6 +412,7 @@ class ViewClient extends ViewRecord
             'askLanguage' => ['required', 'in:en,roman_urdu'],
         ], [], self::fieldNames(['question' => 'question']));
         $this->askError = null;
+        $this->forgetFeedback();
         try {
             $client = $this->client();
             $this->answer = AskOnce::answer(['project', $client->user_id, $client->workspace_id, $client->id, $this->askLanguage], $this->question, null,
@@ -463,11 +482,11 @@ class ViewClient extends ViewRecord
     {
         $client = $this->client();
         $service = app(ClientWorkspace::class);
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $data = [
             'client' => $client,
             'tab' => $this->tab,
-            'tabs' => self::TABS,
+            'tabs' => $this->tabs(),
             // Since v1.6 (P4.4): the tabs with their counts, as in the desktop app.
             'tabCounts' => [
                 'recordings' => $client->captureSessions()->count(),
@@ -496,8 +515,11 @@ class ViewClient extends ViewRecord
             'rules' => ['rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
             'files' => ['files' => ClientFile::query()->where('client_id', $client->id)->latest()->get()],
+            'members' => ['members' => ProjectMembers::of($client, self::person())],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
-            'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null],
+            // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.
+            'ask' => ['configured' => $service->configured(), 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,
+                'answerTools' => ConsoleV2::any()],
             default => [
                 'configured' => $service->configured(),
                 'credentialsUrl' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,

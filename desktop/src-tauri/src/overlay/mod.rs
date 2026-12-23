@@ -8,6 +8,7 @@
 //! The one exception: the Call Assistant card takes the keyboard while its Ask field is in use, and only then
 //! ([`keyboard`]).
 
+pub mod compact;
 pub mod drag;
 pub mod follow;
 pub mod geometry;
@@ -1129,30 +1130,35 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     let Some((hub, area, scale)) = hub_now(app) else { return };
     let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
     let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
-    // Where the person put a window it stays: the stack goes around it, as around the after-call card.
     let placed_by_person = |label: &str| place::saved(&settings, label).is_some();
     // A window being dragged or resized is left alone until it is let go (its drop or resize keeps its place and puts
-    // the stack in order then). The windows placed by their own rule ([`OWN_PLACE`]) are kept clear of too.
-    let others: Vec<stack::Frame> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]
+    // the stack in order then). The windows placed by their own rule ([`OWN_PLACE`]) are kept clear of, and so is one
+    // the person placed, as around the after-call card, while its place covers neither the pill nor a window kept
+    // before it ([`stack::keeps_place`]); one that would gives way and joins the stack (BA-06), its place still saved.
+    let fixed: Vec<(&str, stack::Frame)> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]
         .iter()
         .filter(|l| !drag::holds(l))
         .filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))
         .filter(|l| lifecycle::on_screen(app, l))
-        .filter_map(|l| app.get_webview_window(l))
-        .filter_map(|w| frame_of(&w))
-        .map(|(at, size)| stack::Frame::new(at, size))
+        .filter_map(|l| app.get_webview_window(l).and_then(|w| frame_of(&w)).map(|(at, size)| (*l, stack::Frame::new(at, size))))
         .collect();
+    let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (OWN_PLACE.contains(l), *frame)).collect::<Vec<_>>());
+    let gives_way: Vec<&str> = fixed.iter().zip(&keeps).filter(|(_, keeps)| !**keeps).map(|((l, _), _)| *l).collect();
+    let others: Vec<stack::Frame> = fixed.iter().zip(&keeps).filter(|(_, keeps)| **keeps).map(|((_, frame), _)| *frame).collect();
     let windows: Vec<Attached<R>> = ATTACHED
         .iter()
         .filter(|l| !drag::holds(l))
-        .filter(|l| !placed_by_person(l))
+        .filter(|l| !placed_by_person(l) || gives_way.contains(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
         .filter_map(|(label, window)| {
             let (at, size) = frame_of(&window)?;
             // On a display with another scale than the pill's (Windows), the size it will have once it is there.
             let size = size_at(size, frame_scale(&window), scale);
-            let offset = offset_setting(&settings, label).map(|o| ((f64::from(o.x) * unit).round() as i32, (f64::from(o.y) * unit).round() as i32));
+            // One giving way goes where the stack has room, not back over what it covered.
+            let offset = offset_setting(&settings, label)
+                .filter(|_| !gives_way.contains(&label))
+                .map(|o| ((f64::from(o.x) * unit).round() as i32, (f64::from(o.y) * unit).round() as i32));
             Some((label, window, at, stack::Item { size, offset }))
         })
         .collect();
@@ -1836,9 +1842,14 @@ mod tests {
         assert!(!include_str!("../commands.rs").contains("pub fn overlay_snap("), "a dropped caption box is never snapped to a corner");
         assert!(!include_str!("../assist/live.rs").contains("fn rest_later("));
         let restack = body("fn restack<");
-        assert!(restack.contains(".filter(|l| !placed_by_person(l))") && restack.contains(".filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))"), "{restack}");
+        assert!(restack.contains(".filter(|l| !placed_by_person(l) || gives_way.contains(l))") && restack.contains(".filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))"), "{restack}");
         // The windows placed by their own rule are among those it reads (the after-call card and the Record? prompt).
-        assert!(restack.contains("let others: Vec<stack::Frame> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        assert!(restack.contains("let fixed: Vec<(&str, stack::Frame)> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        // BA-06: a place the person saved that covers the pill or a window kept before it gives way (stack.rs tests it),
+        // into the stack without its offset; only the others are kept clear of.
+        assert!(restack.contains("let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (OWN_PLACE.contains(l), *frame)).collect::<Vec<_>>());"), "{restack}");
+        assert!(restack.contains(".filter(|_| !gives_way.contains(&label))"), "{restack}");
+        assert!(restack.contains("fixed.iter().zip(&keeps).filter(|(_, keeps)| **keeps).map(|((_, frame), _)| *frame).collect();"), "{restack}");
         assert_eq!(OWN_PLACE, [REVIEW, MIC_PROMPT]);
         // The prompt moved and grown for the system's text size: the stack keeps clear of it where it went.
         assert!(body("pub fn fit_to_text_size<").contains("place_prompt(&window);\n            // Moved and grown (a text size changed): the windows attached to the pill keep clear of it.\n            restack_later(app);"));

@@ -4,7 +4,7 @@
 // today's smart folders as Source and Project choices (the Inbox is Project › No project, an app is its Source, Imported
 // the server's word). Shell's places list stays for the new shell without the new Library (ui_v2.library off).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
 import MainApp from "../../views/main/MainApp";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -46,6 +46,9 @@ const settle = async () => {
   await act(flushAsync);
   await act(flushAsync);
 };
+// The whole app renders slower under a full test run's load than alone: wait as railBadge.test.tsx does for MainApp.
+const LOADED = { timeout: 15_000 };
+const libraryViews = () => screen.findByRole("list", { name: "Library views" }, LOADED);
 
 describe("the Library's places", () => {
   beforeEach(() => {
@@ -120,10 +123,12 @@ describe("the Library's places", () => {
   it("DT-LIB-115: in the app, the sidebar's LIBRARY views have their counts (Needs you with the calls and uploads waiting here) and open the Library there", async () => {
     inTheApp();
     await settle();
-    const list = await screen.findByRole("list", { name: "Library views" });
+    await libraryViews();
     // Needs you: the failed one, the two calls waiting and the upload that failed here. Then Shared ▸, which folds.
-    expect(within(list).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(
-      ["All recordings, 4", "Needs you, 4", "Unread, 1", "Important, 0", "Audio only, 1", "Shared"]);
+    // The counts come in after the list: asked again until they are there.
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Library views" })).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent))
+      .toEqual(["All recordings, 4", "Needs you, 4", "Unread, 1", "Important, 0", "Audio only, 1", "Shared"]), LOADED);
+    const list = screen.getByRole("list", { name: "Library views" });
     // Not transcribed is Audio only since v2.1 (docs/PLAN_V2_1_POLISH.md section 1): one view, never the old name.
     expect(list).not.toHaveTextContent(/not transcribed|untranscribed/i);
     // No Library places list any more: these are the LIBRARY section's.
@@ -133,8 +138,8 @@ describe("the Library's places", () => {
     expect(screen.getAllByRole("button", { expanded: true }).find((b) => b.classList.contains("el-list-section__button"))).toHaveAccessibleName("Pinned · 1");
     fireEvent.click(within(list).getByRole("button", { name: "Audio only, 1" }));
     await settle();
-    expect(within(list).getByRole("button", { name: "Audio only, 1" })).toHaveAttribute("aria-current", "page");
-    expect(rows()).toEqual(["file"]);
+    await waitFor(() => expect(rows()).toEqual(["file"]), LOADED);
+    expect(within(screen.getByRole("list", { name: "Library views" })).getByRole("button", { name: "Audio only, 1" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Audio only/);
   });
 
@@ -144,8 +149,8 @@ describe("the Library's places", () => {
     respond("shares_of", { data: [] });
     respond("request_links", { data: [] });
     await settle();
-    const list = await screen.findByRole("list", { name: "Library views" });
-    const shared = within(list).getByRole("button", { name: "Shared" });
+    const list = await libraryViews();
+    const shared = await within(list).findByRole("button", { name: "Shared" }, LOADED);
     expect(shared).not.toHaveAttribute("aria-expanded");
     expect(shared.querySelector(".el-nav-item__fold")).toBeNull();
     expect(screen.queryByRole("list", { name: "Shared" })).toBeNull();

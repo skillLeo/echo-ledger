@@ -321,7 +321,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // No project or list of the last person stays, nor comes back from a read still on its way.
         withContext(Dispatchers.Main.immediate) { newAccount() }
         graph.settings.saveToken(response.token)
-        val finalPins = response.config.pins.ifEmpty { pins }
+        // The server's list wins over the QR's: the QR may be older than the server's last change (an emptied list).
+        val finalPins = com.echoledger.mobile.net.Pins.fromServer(pins, response.config.pins)
         graph.settings.update {
             it.copy(
                 serverUrl = serverUrl,
@@ -715,10 +716,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun deleteAccount(password: String?, otp: String?): String? =
         workspaceCall("The account could not be deleted.") { it.deleteAccount(password, otp) }
 
-    suspend fun startExport(): com.echoledger.mobile.data.AccountExportDto? = workspaceCall("The export could not be started.") {
-        it.startExport()
-    }
-
     suspend fun exportStatus(id: String): com.echoledger.mobile.data.AccountExportDto? =
         workspaceCall("The export could not be checked.") { it.exportStatus(id) }
 
@@ -805,10 +802,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 // The server's contract version decides the v1 or v1.1 flows (open sessions, usage reports).
                 try {
+                    // Which sign-in the config is read for: a read that lands after another sign-in leaves its pins alone.
+                    val readFor = graph.settings.current().let { it.serverUrl to it.signIns }
                     graph.api()?.config()?.let { config ->
                         graph.settings.update {
                             it.copy(
                                 serverApiVersion = config.apiVersion,
+                                // The server's pins follow on every read: a new set rotates them, an empty list ends
+                                // pinning (the API client is built again for the new pins, EchoLedgerApp.api).
+                                pins = if ((it.serverUrl to it.signIns) == readFor) {
+                                    com.echoledger.mobile.net.Pins.fromServer(it.pins, config.pins)
+                                } else {
+                                    it.pins
+                                },
                                 markerTags = config.markers?.tags.orEmpty(),
                                 unsureStyle = config.unsure?.style ?: "brackets",
                                 unsureThreshold = config.unsure?.threshold ?: 0.5,
@@ -1431,9 +1437,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A project's Members (UX-09): its share links (null: a server without a project's links) and the teammates it was
-     * sent to, and those the projects it sits in ([within]) were sent to, as a send holds its folders. A server without
-     * Sent answers 404: nobody. Null when they couldn't be read.
+     * A project's Members (UX-09): the server's list (since 2.0.0-bp), which counts the sends and open links of the
+     * projects it sits in as the web does. An older server answers 404 `not_found`: then its share links (null: a server
+     * without a project's links) and the teammates it was sent to, and those the projects it sits in ([within]) were
+     * sent to, as a send holds its folders. A server without Sent answers 404: nobody. Null when they couldn't be read.
      */
     suspend fun projectMembers(clientId: String, within: List<ClientDto>): com.echoledger.mobile.ui.v2.workspace.ProjectMembers? =
         withContext(Dispatchers.IO) {
@@ -1444,6 +1451,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: ApiException) {
                     if (e.status == 404) missing else throw e
                 }
+                val members = try {
+                    api.projectMembers(clientId)
+                } catch (e: ApiException) {
+                    // A project that is gone is not an older server.
+                    if (e.status != 404 || e.code == "client_not_found") throw e
+                    null
+                }
+                if (members != null) return@runCatching com.echoledger.mobile.ui.v2.workspace.Members.fromServer(members)
                 // The links and every Sent read (this project's, then each one it sits in) at once, kept in that order.
                 kotlinx.coroutines.coroutineScope {
                     val links = async { orIfMissing(null) { api.projectShares(clientId).data } }

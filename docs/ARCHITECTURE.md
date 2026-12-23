@@ -57,7 +57,7 @@ soft-delete rows act as sync tombstones.
 | `devices` | Paired desktop and phone installs: platform, versions, `last_seen_at`, `workspace_id`. The Sanctum tokenable. | Revoking a device deletes its tokens. |
 | `device_pairing_codes` | One-time codes, stored as SHA-256 hashes, with the workspace they join. | Valid 10 minutes, single use. |
 | `passkeys` | WebAuthn credentials for console sign-in. | Unique `credential_id`. |
-| `audit_events` | Who did what: sign-ins, deletes, exports, share links, credential changes. Never stores secrets. | Kept 365 days. |
+| `audit_events` | Who did what: sign-ins, deletes, exports, share links, credential changes. Never stores secrets. | Kept 365 days; an erased account's entries stay without the person (no account, device, IP, browser or details). |
 | `notifications` | The activity centre (Laravel database notifications). | Written synchronously. |
 
 **Recordings and transcripts**

@@ -68,6 +68,9 @@ final class DeviceSignIn
         $keep = (bool) ($data['keep'] ?? false);
         $email = EmailCodes::normalize($data['email']);
         $this->guard->assertNotLocked($email);
+        // A place among the network's wrong passwords, shared with the console (SignInNetwork), while the password is
+        // checked; it stays only when the password was wrong.
+        $place = SignInNetwork::takeWrongPassword($ip);
 
         $user = User::byEmail($email);
         $hash = $user instanceof User ? $user->password : self::dummyHash();
@@ -76,6 +79,9 @@ final class DeviceSignIn
             $this->failed($email, $user);
 
             throw new ApiError(422, 'invalid_credentials', 'Wrong email or password.');
+        }
+        if ($place !== null) {
+            SignInNetwork::giveBack($place, SignInNetwork::WRONG_PASSWORD_SECONDS);
         }
         // The account's own state first (security review of 2.0.0-l): never "being deleted" for one that may not sign in.
         $this->assertNotBlocked($user);
@@ -246,7 +252,7 @@ final class DeviceSignIn
 
             throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
         }
-        $date = $user->deletes_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+        $date = $user->deletes_at?->copy()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y');
 
         throw new ApiError(403, 'deletion_scheduled', "This account is being deleted on {$date}. Sign in on the console and choose Keep my account.",
             ['deletes_at' => $user->deletes_at?->toAtomString()]);

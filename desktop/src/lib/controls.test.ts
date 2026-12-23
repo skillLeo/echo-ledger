@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   afterCallTitle,
+  aroundName,
   alwaysIgnoreLabel,
   askSeconds,
   askSubject,
@@ -185,5 +186,22 @@ describe("missingShort", () => {
     expect(missingShort([{ kind: "microphone", sentence: "" }], "call")).toMatch(/recording the other side/);
     expect(missingShort([{ kind: "microphone", sentence: "" }], "mic_note")).toMatch(/Nothing is being recorded/);
     expect(missingShort([{ kind: "system_audio", sentence: "" }], "voice_note")).toMatch(/Nothing is being recorded/);
+  });
+});
+
+describe("a line that names a device (the follow's news)", () => {
+  it("splits round the name so the name is cut, never the sentence; the core's isolates go with it", () => {
+    const name = "Headset (Jabra Evolve2)";
+    expect(aroundName(`Now using ${name} for their voice`, name)).toEqual(["Now using ", name, " for their voice"]);
+    expect(aroundName(`ان کی آواز اب \u2068${name}\u2069 سے`, name)).toEqual(["ان کی آواز اب ", name, " سے"]);
+    expect(aroundName(`${name} now`, name)).toEqual(["", name, " now"]);
+  });
+
+  it("is the line whole without a name, without it in the line, or with it there twice", () => {
+    expect(aroundName("Sound output changed. Still recording.", null)).toBeNull();
+    expect(aroundName("Sound output changed. Still recording.", undefined)).toBeNull();
+    expect(aroundName("Now using Speakers for their voice", "")).toBeNull();
+    expect(aroundName("Now using Speakers for their voice", "Headset")).toBeNull();
+    expect(aroundName("Now using voice for their voice", "voice")).toBeNull();
   });
 });

@@ -191,6 +191,18 @@ pub const STILL_RUNNING: (&str, &str) = (
     "It stays in the notification area so calls are still recorded. To quit, right-click its icon and choose Quit.",
 );
 
+/// The first ✕'s words when EchoLedger's icon is hidden ("Show EchoLedger in the notification area" off, nothing
+/// recording): no icon to right-click, so how to open it and quit it without one.
+pub const STILL_RUNNING_NO_ICON: (&str, &str) = (
+    "EchoLedger is still running",
+    "It keeps running in the background so calls are still recorded. To open it, start EchoLedger again. To quit, press Ctrl+K in EchoLedger and choose Quit EchoLedger.",
+);
+
+/// What the first ✕ says (pure): its icon named only when the icon shows.
+pub fn still_running(icon_shown: bool) -> (&'static str, &'static str) {
+    if icon_shown { STILL_RUNNING } else { STILL_RUNNING_NO_ICON }
+}
+
 /// The one-time tip after install (Windows 11 hides new tray icons).
 pub const TRAY_TIP: (&str, &str) = (
     "Keep EchoLedger's icon in view",
@@ -211,7 +223,7 @@ pub fn main_close_requested(app: &AppHandle) -> bool {
         }
         OnClose::Keep { first_time } => {
             if first_time {
-                let (title, body) = STILL_RUNNING;
+                let (title, body) = still_running(crate::tray::icon_shown(settings.menu_bar_icon, state.capture.is_recording()));
                 crate::notifications::send(app, crate::notifications::Category::Other, &crate::words::tr(title), &crate::words::tr(body));
                 let _ = state.update_settings(|s| s.close_tip_shown = true);
             }
@@ -220,10 +232,11 @@ pub fn main_close_requested(app: &AppHandle) -> bool {
     }
 }
 
-/// Once after install (Windows): the tray tip.
+/// Once after install (Windows): the tray tip, kept for later while the icon is hidden (it names the icon).
 pub fn tray_tip_once(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    if state.settings().tray_tip_shown {
+    let settings = state.settings();
+    if settings.tray_tip_shown || !settings.menu_bar_icon {
         return;
     }
     let (title, body) = TRAY_TIP;
@@ -850,6 +863,15 @@ mod tests {
         assert_eq!(on_close(false, true), OnClose::Keep { first_time: false });
         assert_eq!(on_close(true, false), OnClose::Quit);
         assert!(STILL_RUNNING.1.contains("To quit, right-click its icon and choose Quit."));
+        // With "Show EchoLedger in the notification area" off (and nothing recording) there is no icon to name.
+        assert_eq!(still_running(true), STILL_RUNNING);
+        assert_eq!(still_running(false), STILL_RUNNING_NO_ICON);
+        assert!(!STILL_RUNNING_NO_ICON.1.contains("icon"), "no hidden icon named");
+        assert!(STILL_RUNNING_NO_ICON.1.contains("start EchoLedger again") && STILL_RUNNING_NO_ICON.1.contains("Ctrl+K"));
+        let close = include_str!("taskbar.rs");
+        let close = &close[close.find("pub fn main_close_requested(").unwrap()..];
+        assert!(close.contains("still_running(crate::tray::icon_shown(settings.menu_bar_icon, state.capture.is_recording()))"));
+        assert!(close.contains("if settings.tray_tip_shown || !settings.menu_bar_icon {"), "the install tip waits while the icon is hidden");
         assert!(TRAY_TIP.1.contains("drag EchoLedger's icon from ^ onto the taskbar"));
         // Quit asks first while recording, as the tray's Quit does.
         let app_life = include_str!("app_life.rs");

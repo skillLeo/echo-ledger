@@ -187,7 +187,7 @@ time,
 }
 
 .fi-logo {
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.3px;
     color: var(--text);
 }
@@ -334,7 +334,7 @@ time,
 
 .fi-input,
 .fi-select-input {
-    font-size: 15px;
+    font-size: 14px;
 }
 
 .fi-fo-field-label-content,
@@ -448,8 +448,8 @@ time,
 }
 
 .fi-section-header-heading {
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 600;
     color: var(--text);
 }
@@ -616,7 +616,7 @@ thead .fi-ta-selection-cell {
 
 .fi-ta-empty-state-heading,
 .fi-empty-state-heading {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 600;
     color: var(--text);
 }
@@ -1162,7 +1162,7 @@ thead .fi-ta-selection-cell {
     width: 52px;
     height: 52px;
     border-radius: var(--radius-full);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     /* The project's own colour, darker on light and lighter on dark: at least 4.5 to 1 on its tint for any colour the
        picker allows, from white to black (WCAG 1.4.3). */
@@ -1289,8 +1289,8 @@ thead .fi-ta-selection-cell {
 }
 
 .el-card-title {
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 600;
     color: var(--text);
 }
@@ -1500,6 +1500,14 @@ thead .fi-ta-selection-cell {
     background-color: var(--danger-soft);
 }
 
+/* A text button that can't be used now looks it, as a disabled pill does: dimmed, no hand, no highlight. */
+.el-text-btn:disabled,
+.el-text-btn:disabled:hover {
+    opacity: 0.6;
+    cursor: default;
+    background-color: transparent;
+}
+
 .el-text-btn svg {
     width: 16px;
     height: 16px;
@@ -1540,8 +1548,8 @@ thead .fi-ta-selection-cell {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-field);
     background-color: var(--surface);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -1639,16 +1647,16 @@ textarea.el-field-input {
 }
 
 .el-empty-title {
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 600;
     color: var(--text);
 }
 
 .el-empty-text {
     max-width: 28rem;
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text-muted);
 }
 
@@ -1788,8 +1796,8 @@ textarea.el-field-input {
 
 .el-waiting-title {
     grid-area: title;
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 500;
     color: var(--text);
 }
@@ -1951,7 +1959,7 @@ html[lang='ur'] .el-waiting-hint {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
 }
 
@@ -1963,8 +1971,8 @@ html[lang='ur'] .el-waiting-hint {
 
 .el-turn-text {
     grid-column: 2;
-    font-size: 17px;
-    line-height: 28px;
+    font-size: 15px;
+    line-height: 24px;
     color: var(--text);
     overflow-wrap: anywhere;
     unicode-bidi: plaintext;
@@ -2071,7 +2079,7 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 .el-batch-title {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--text);
 }
@@ -2121,7 +2129,7 @@ html[lang='ur'] .el-waiting-hint {
 .el-file-name {
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--text);
 }
@@ -2353,8 +2361,8 @@ html[lang='ur'] .el-waiting-hint {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -2425,7 +2433,7 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 .el-download-heading {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     color: var(--text);
 }
@@ -2483,7 +2491,7 @@ html[lang='ur'] .el-waiting-hint {
     gap: var(--space-2);
     min-height: 44px;
     padding: 0 var(--space-3);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--text-muted);
     white-space: nowrap;
@@ -2551,8 +2559,8 @@ html[lang='ur'] .el-waiting-hint {
 
 .el-brief dd {
     margin-top: var(--space-1);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -2587,8 +2595,8 @@ html[lang='ur'] .el-waiting-hint {
 .el-memory-text {
     flex: 1;
     min-width: 0;
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -2772,7 +2780,7 @@ html[lang='ur'] .el-waiting-hint {
     padding: 0 4px;
     border-radius: var(--radius-full);
     background-color: var(--danger-strong);
-    font-size: 10px;
+    font-size: 11px;
     line-height: 16px;
     font-weight: 600;
     color: #fff;
@@ -3924,7 +3932,7 @@ body.el-resizing {
     border-radius: var(--radius-sm);
     background-color: var(--accent-soft);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--accent-text);
 }
 
@@ -4027,7 +4035,8 @@ body.el-resizing {
 }
 
 .el-help-head h2 {
-    font-size: 18px;
+    font-size: 20px;
+    line-height: 28px;
     font-weight: 600;
 }
 
@@ -4513,7 +4522,7 @@ html[data-density='compact'] .el-library .fi-ta-cell {
 }
 
 .el-pref-label {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--text);
 }
@@ -4776,7 +4785,7 @@ html[data-density='compact'] .el-library .fi-ta-cell {
     margin: 0 0 1rem;
     padding: 0.6rem 0.9rem;
     border-radius: 0.6rem;
-    font-size: 0.9rem;
+    font-size: 14px;
 }
 
 .el-notice-box > .el-notice-text {
