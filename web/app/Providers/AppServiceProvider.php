@@ -290,7 +290,7 @@ class AppServiceProvider extends ServiceProvider
                 app(AccountSessions::class)->signOutEverywhere($event->user);
                 // Since the security review of 2.0.0-l: the reset after "Put my address back" ends its lock (at 24 hours).
                 EmailChange::resetCompleted($event->user);
-                Mail::to($event->user->email)->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '',
+                Mail::to($event->user->email)->locale($event->user->preferredLocale())->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '',
                     EditProfile::settingsUrl('security'), removedPasskeys: $removed, googleUnlinked: $googleUnlinked));
             }
         });

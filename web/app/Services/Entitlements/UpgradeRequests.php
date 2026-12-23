@@ -631,7 +631,7 @@ final class UpgradeRequests
         $from = (string) $waiting->starts_at?->copy()->setTimezone($zone)->format('M j, Y');
         $until = $waiting->approved_until?->copy()->setTimezone($zone)->format('M j, Y');
         $this->audit->record('plan_change_moved', $staff->id, $waiting, "Move to {$name} now on {$waiting->starts_at?->toDateString()}");
-        Mail::to($waiting->user->email)->queue(new PlanChangeMovedMail($name, $current->name, $from, $until, self::accountUrl()));
+        Mail::to($waiting->user->email)->locale($waiting->user->preferredLocale())->queue(new PlanChangeMovedMail($name, $current->name, $from, $until, self::accountUrl()));
         app(ActivityFeed::class)->post($waiting->user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $name, 'date' => $from]),
             ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
     }
@@ -657,7 +657,7 @@ final class UpgradeRequests
     {
         $user = $request->user;
         $current = app(Entitlements::class)->plan($request->workspace_id)->name;
-        Mail::to($user->email)->queue(new PlanChangeCancelledMail($planName, $current, $reply, $byTeam, self::accountUrl()));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new PlanChangeCancelledMail($planName, $current, $reply, $byTeam, self::accountUrl()));
         app(ActivityFeed::class)->post($user, 'upgrade_declined', ActivityFeed::line('Your move to :plan is cancelled', ['plan' => $planName]),
             $reply ?? ActivityFeed::line('You stay on :plan. Nothing is deleted.', ['plan' => $current]), null, 'heroicon-o-x-circle');
     }
@@ -684,13 +684,13 @@ final class UpgradeRequests
         if ($approved && self::waitsToStart($request)) {
             // Since 2.0.0-ap: a lower plan that starts when the paid one ends.
             $from = $request->starts_at?->copy()->setTimezone($zone)->format('M j, Y');
-            Mail::to($user->email)->queue(new UpgradeDecidedMail(true, $planName, $when, $reply, url('/app'), $from));
+            Mail::to($user->email)->locale($user->preferredLocale())->queue(new UpgradeDecidedMail(true, $planName, $when, $reply, url('/app'), $from));
             app(ActivityFeed::class)->post($user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $planName, 'date' => (string) $from]),
                 $reply ?? ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
 
             return;
         }
-        Mail::to($user->email)->queue(new UpgradeDecidedMail($approved, $planName, $when, $reply, url('/app')));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new UpgradeDecidedMail($approved, $planName, $when, $reply, url('/app')));
         $approved
             // Lines in the reader's language (W-218); staff's reply as they wrote it.
             ? app(ActivityFeed::class)->post($user, 'upgrade_approved', ActivityFeed::line('You are on :plan now', ['plan' => $planName]),

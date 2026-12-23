@@ -155,7 +155,7 @@ final class AccountExporter
         $export->forceFill(['status' => 'ready', 'path' => $relative, 'bytes' => $bytes, 'error' => null, 'completed_at' => now(), 'expires_at' => now()->addHours(AccountExport::HOURS)])->save();
         $expires = $export->expires_at?->copy()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y \a\t g:i A T') ?? '';
         // The email opens Privacy & data, which asks for the sign-in and "Confirm it's you" before the download (SW-03).
-        Mail::to($user->email)->queue(new ExportReadyMail(EditProfile::settingsUrl('privacy', 'privacy.export'), $expires, Formats::size($bytes)));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new ExportReadyMail(EditProfile::settingsUrl('privacy', 'privacy.export'), $expires, Formats::size($bytes)));
         $this->audit->record('account_exported', $user->id, null, 'Data exported: '.count($manifest['recordings']).' recordings, '.count($manifest['projects']).' projects');
     }
 

@@ -36,6 +36,6 @@ final class LoginAlerts
     {
         $when = now()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y \a\t g:i A T');
         $devices = EditProfile::settingsUrl('devices');
-        Mail::to($user->email)->queue(new LoginAlertMail($what, $when, $ip, $country, $devices));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new LoginAlertMail($what, $when, $ip, $country, $devices));
     }
 }

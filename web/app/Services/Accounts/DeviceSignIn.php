@@ -348,7 +348,7 @@ final class DeviceSignIn
             return $this->pairing->createDevice($workspaceId, $user->id, $attributes, $ip, $country, $via);
         });
         if ($kept) {
-            Mail::to($user->email)->queue(new DeletionCancelledMail);
+            Mail::to($user->email)->locale($user->preferredLocale())->queue(new DeletionCancelledMail);
         }
         $this->alerts->deviceSignedIn($device);
         // Signed in again after "Put my address back": its lock ends at its 24 hours (EmailChange).
