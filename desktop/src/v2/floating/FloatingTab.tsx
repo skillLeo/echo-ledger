@@ -75,7 +75,9 @@ const OWN_DOUBLE_CLICK = "button, a, input, textarea, select, [role='button'], [
  */
 export function FloatingBody({ children, size, onSize, private: hidden = false, dimmed = false, solid = false, className = "" }: FloatingBodyProps) {
   const doubleClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.target instanceof Element && e.target.closest(OWN_DOUBLE_CLICK)) return;
+    // Only what is inside the body counts: the window around it may be a hit region itself.
+    const own = e.target instanceof Element ? e.target.closest(OWN_DOUBLE_CLICK) : null;
+    if (own && own !== e.currentTarget && e.currentTarget.contains(own)) return;
     if (!(window.getSelection()?.isCollapsed ?? true)) return;
     onSize(toggledSize(size));
   };

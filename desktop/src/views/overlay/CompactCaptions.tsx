@@ -8,6 +8,7 @@ import { api, type ResizeEdge, type WindowShareView } from "../../lib/ipc";
 import { dragsFromHeader } from "../../lib/floatingDrag";
 import { timestamp } from "../../lib/format";
 import { CORNERS, ResizeHandles } from "../../components/ResizeHandles";
+import { ShareLine } from "../../components/ShareVisibility";
 import { FloatingBody, FloatingTab } from "../../v2/floating/FloatingTab";
 import { coreFloating, useTabRect } from "../../v2/floating/coreBridge";
 import { useFloatingFrame } from "../../v2/floating/useFloatingFrame";
@@ -76,6 +77,10 @@ export function CompactCaptions({ captions, notes, stream, retry, onRetry, whoSa
     if (dragsFromHeader(e.target, e.button)) onDrag();
   };
   const drawn = history ? captions : captions.slice(-NEWEST[size]);
+  // The dashed edge only when the core says the window is out of screen shares; meant to be private but not (yet)
+  // confirmed, or failed, the window says so in words at its top, as the full window's line does.
+  const confirmedPrivate = share?.line === "private";
+  const unconfirmed = !!share && !share.shown && !confirmedPrivate;
   return (
     <div className="el-fwin el-fcap" data-size={size ?? "custom"} data-urdu={urdu} data-shown={shown} {...frame.focusProps}>
       <div className="el-fwin__tab" ref={tabRef}>
@@ -83,9 +88,10 @@ export function CompactCaptions({ captions, notes, stream, retry, onRetry, whoSa
           keys={keys} platform={platform} onGrab={grab} />
       </div>
       <div className="el-fwin__body" data-hit={shown || undefined} onPointerDown={history ? undefined : grab}>
-        <FloatingBody size={size} onSize={frame.setSize} private={!!share && !share.shown} dimmed={frame.dimmed}>
+        <FloatingBody size={size} onSize={frame.setSize} private={confirmedPrivate} dimmed={frame.dimmed}>
           <div className="el-fcap__lines" ref={bodyRef} onScroll={onScroll} data-testid="compact-captions" aria-live="off">
             <div className="el-fcap__stack">
+            {unconfirmed && share && <ShareLine view={share} className="el-fcap__share" hideChange />}
             {notes.map((note) => <p key={note} className="el-fcap__note" dir="auto">{note}</p>)}
             {drawn.length === 0 && !stream && <p className="el-fcap__line el-fcap__line--waiting">{t("Listening…")}</p>}
             {drawn.map((c) => {

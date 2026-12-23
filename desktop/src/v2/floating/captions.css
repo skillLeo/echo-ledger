@@ -7,6 +7,12 @@
   position: relative;
   height: 100%;
 }
+/* Auto-hide (the captions' quiet time): gone until the next words, its clicks going through. */
+.el-fcap-root--idle .el-fwin {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--el-motion-slow) var(--el-motion-ease-out);
+}
 .el-fwin {
   position: absolute;
   inset: 0;
@@ -119,6 +125,7 @@
   line-height: var(--el-text-caption-line);
   color: var(--el-role-text-secondary);
 }
+.el-fcap__share { margin: 0 0 var(--el-space-4); flex: none; }
 .el-fcap__retry {
   margin-inline-start: var(--el-space-8);
   padding: 0;

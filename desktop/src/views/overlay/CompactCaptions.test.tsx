@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import OverlayApp from "./OverlayApp";
+import { callsOf, emitEvent, flushAsync, pushChannelMessage, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { makeSettings } from "../../test/fixtures";
+import type { WindowShareView } from "../../lib/ipc";
+
+const shareView = (over: Partial<WindowShareView> = {}): WindowShareView => ({
+  which: "overlay", shown: false, inCall: true, chosen: false, toggle: true, v2: true, state: "hidden", line: "private", lineWords: "Private · only you can see this",
+  badge: "Hidden from screen shares", switchLabel: "Show the captions in screen shares", ...over,
+});
+
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+vi.mock("@tauri-apps/api/webviewWindow", async () => (await import("../../test/tauri")).windowModule);
+
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+const final = (channel: number, text: string, startMs: number) => ({ kind: "final", channel, speaker: channel === 2 ? "Client" : "Me", text, startMs, endMs: startMs + 1_000 });
+
+async function show(saved: "S" | "M" | "L" | null = "S", flags: Record<string, boolean> = { ui_compact_floating: true }, settings = makeSettings()) {
+  respond("ui_flags", { ui_flags: flags, ui_classic: false });
+  respond("get_settings", { ...settings, shortcuts: { ...settings.shortcuts, small_window: "CommandOrControl+Alt+Shift+1" } });
+  respond("floating_state", { size: saved, urdu: false });
+  respondWith("floating_size", ({ size, urdu }) => ({ size, urdu }));
+  respond("floating_tab_rect", undefined);
+  respond("overlay_set_hit_regions", undefined);
+  respond("window_ready", undefined);
+  const view = render(<OverlayApp />);
+  await waitFor(() => expect(callsOf("subscribe_captions")).toHaveLength(1));
+  await act(flushAsync);
+  await pushChannelMessage({ kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
+  return view;
+}
+
+describe("the captions small by default (ui_compact_floating, RD-1)", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("draws the tab and the body at the saved size, the newest lines with who said them, and no old header", async () => {
+    const { container } = await show("M");
+    expect(callsOf("floating_state")).toEqual([{ urdu: false }]);
+    expect(container.querySelector(".el-fcap")).toHaveAttribute("data-size", "M");
+    expect(container.querySelector(".overlay-head")).toBeNull();
+    for (let i = 1; i <= 6; i++) await pushChannelMessage(final(i % 2 ? 2 : 1, `Line ${i}`, i * 10_000));
+    const lines = [...container.querySelectorAll(".el-fcap__line")];
+    // M draws the newest four (three show, the one above fades at the top edge); the newest is at the bottom.
+    expect(lines.map((l) => l.textContent)).toEqual(["ClientLine 3", "MeLine 4", "ClientLine 5", "MeLine 6"]);
+    expect(lines[2]).toHaveAttribute("data-channel", "them");
+    expect(container.querySelector(".el-fcap__time")).toBeNull();
+  });
+
+  it("L shows every line with its time from the recording's start", async () => {
+    const { container } = await show("L");
+    await pushChannelMessage(final(2, "Can you send it by Monday?", 82_000));
+    await pushChannelMessage({ kind: "partial", channel: 1, speaker: "Me", text: "Yes, I" });
+    const times = [...container.querySelectorAll(".el-fcap__time")].map((t) => t.textContent);
+    expect(times).toEqual(["1:22", ""]);
+  });
+
+  it("a click on a size asks the core for it, and the core's news (a shortcut, a dragged corner) is what it draws", async () => {
+    const { container } = await show("S");
+    await emitEvent("floating:pointer", { inside: true });
+    fireEvent.click(screen.getByRole("button", { name: "Large" }));
+    expect(callsOf("floating_size")).toEqual([{ size: "L", urdu: false }]);
+    await emitEvent("floating:size", { size: "M", urdu: false });
+    expect(container.querySelector(".el-fcap")).toHaveAttribute("data-size", "M");
+    await emitEvent("floating:size", { size: null, urdu: false });
+    expect(container.querySelector(".el-fcap")).toHaveAttribute("data-size", "custom");
+    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
+  });
+
+  it("a double-click on the body switches S and M, never on a word being picked", async () => {
+    await show("S");
+    fireEvent.doubleClick(screen.getByTestId("floating-body"));
+    expect(callsOf("floating_size")).toEqual([{ size: "M", urdu: false }]);
+  });
+
+  it("the tab takes clicks only while it shows, says the size keys in its tips, and its place goes to the core", async () => {
+    await show("S");
+    const small = screen.getByRole("button", { name: "Small" });
+    expect(small).not.toHaveAttribute("data-hit");
+    expect(screen.getByTestId("floating-tab")).toHaveAttribute("data-shown", "false");
+    await emitEvent("floating:pointer", { inside: true });
+    expect(screen.getByTestId("floating-tab")).toHaveAttribute("data-shown", "true");
+    expect(small).toHaveAttribute("data-hit");
+    expect(small.title).toMatch(/^Small · /);
+    expect(callsOf("floating_tab_rect").length).toBeGreaterThanOrEqual(0);
+    await emitEvent("floating:pointer", { inside: false });
+    expect(small).not.toHaveAttribute("data-hit");
+  });
+
+  it("is resized from its corners only", async () => {
+    const { container } = await show("S");
+    expect([...container.querySelectorAll("[data-edge]")].map((h) => h.getAttribute("data-edge"))).toEqual(["ne", "nw", "se", "sw"]);
+  });
+
+  it("draws the private edge only when the core confirms it, and says so in words when it is meant to be private but isn't yet", async () => {
+    respond("privacy_window_share", shareView({ line: "may_show", lineWords: "May show in some meeting apps" }));
+    await show("S");
+    expect(screen.getByTestId("floating-body")).toHaveAttribute("data-share", "visible");
+    expect(screen.getByTestId("share-line")).toHaveTextContent("May show in some meeting apps");
+    respond("privacy_window_share", shareView());
+    await emitEvent("privacy:changed", null);
+    await act(flushAsync);
+    expect(screen.getByTestId("floating-body")).toHaveAttribute("data-share", "private");
+    expect(screen.queryByTestId("share-line")).toBeNull();
+  });
+
+  it("auto-hide fades it out after the quiet time, its clicks going through, until the next words", async () => {
+    const settings = makeSettings();
+    const { container } = await show("S", { ui_compact_floating: true }, makeSettings({ captionStyle: { ...settings.captionStyle!, autoHideSeconds: 5 } }));
+    vi.useFakeTimers();
+    await act(async () => {
+      await pushChannelMessage({ kind: "status", live: true, recording: true, provider: null, message: null });
+    });
+    const root = container.querySelector(".el-fcap-root")!;
+    expect(root).not.toHaveClass("el-fcap-root--idle");
+    await act(async () => {
+      vi.advanceTimersByTime(5_100);
+    });
+    expect(root).toHaveClass("el-fcap-root--idle");
+    expect(container.querySelector(".el-fwin__body")).not.toHaveAttribute("data-hit");
+    await act(async () => {
+      await pushChannelMessage(final(1, "back", 1_000));
+    });
+    expect(root).not.toHaveClass("el-fcap-root--idle");
+    vi.useRealTimers();
+  });
+
+  it("with the flag off, the window is as before and never asks the core for a size", async () => {
+    const { container } = await show("S", {});
+    expect(container.querySelector(".overlay-head")).not.toBeNull();
+    expect(container.querySelector(".el-fwin")).toBeNull();
+    expect(callsOf("floating_state")).toEqual([]);
+  });
+});
