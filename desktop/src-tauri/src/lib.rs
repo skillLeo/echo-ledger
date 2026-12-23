@@ -820,6 +820,7 @@ pub fn run() {
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
+            commands::app_quit,
             commands::ui_flags,
             commands::trash_keep_hours,
             commands::after_call_notice_answer,

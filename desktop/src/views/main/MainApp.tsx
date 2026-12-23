@@ -41,6 +41,7 @@ import { registerAction, setAssistantNames } from "../../v2/actions/registry";
 import { listenToWindowsMenuKeys, windowCommands } from "../../v2/actions/windowsKeys";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
+import { AppMenu } from "../../v2/shell/AppMenu";
 import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
@@ -1610,6 +1611,8 @@ export default function MainApp() {
               layoutFor: liveViews ?? lastViews,
               // The status items: Restart to update, then the zoom's chip while it isn't 100% (UX-07).
               titleEnd: <><RestartToUpdate appStatus={status} notify={notify} />{zoomOn && <ZoomChip />}<MainShareToggle /></>,
+              // Windows has no menu bar: one menu with every command at the title row's start (PARITY 46).
+              titleStart: status.platform === "windows" ? <AppMenu /> : undefined,
               placeRequest,
               onPlace: openNavPlace,
               libraryCount: libraryCounts?.needs || undefined,

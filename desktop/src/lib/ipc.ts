@@ -2983,6 +2983,8 @@ export const api = {
   permissionRequest: (kind: PermissionKind) => invoke<PermissionsStatus>("permission_request", { kind }),
   /** "Quit & reopen": Screen Recording allowed while EchoLedger ran works once it opens again (refused while recording). */
   quitAndReopen: () => invoke<void>("quit_and_reopen"),
+  /** Windows' menu's Quit (PARITY 46): the tray's Quit, asked first while recording, the recording kept. */
+  appQuit: () => invoke<void>("app_quit"),
   /** The interface flags from the last config read, no request (contract 2.0.0-a); desktop/src/v2/flags.ts reads them. */
   uiFlags: () => invoke<UiFlagsAnswer>("ui_flags"),
   /** How many hours a deleted recording can be restored (contract 2.0.0-b; the server's `trash.keep_hours`). */
