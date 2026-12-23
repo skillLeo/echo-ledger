@@ -34,6 +34,8 @@ data class PlanState(
     val next: com.echoledger.mobile.data.PlanNextDto? = null,
     /** Since 2.2 (`plan.trial`): the free Pro trial's days left while it runs, else null. */
     val trialDaysLeft: Int? = null,
+    /** Since 2.0.0-bt (`plan.trial_offer`): the free trial this account may still start, else null. */
+    val trialOffer: TrialOffer? = null,
     /** Since 1.9.0-v (V23-15): Call Assistant's tiers and features on this plan; null before the server said. */
     val callAssistant: com.echoledger.mobile.data.CallAssistantDto? = null
 ) {
@@ -45,6 +47,10 @@ data class PlanState(
 
     /** Whether the plan includes [feature]; a server older than v1.6 says nothing, so everything is on. */
     fun allows(feature: String): Boolean = features[feature]?.enabled ?: true
+
+    /** The free trial on offer (2.0.0-bt): how many days and which plan, by name. */
+    @Serializable
+    data class TrialOffer(val days: Int, val plan: String)
 
     /** The badge of the cheapest plan with [feature] (its name and [PLAN_MARK]), or null when this plan has it. */
     fun lockFor(feature: String): Lock? {
@@ -164,6 +170,20 @@ data class PlanState(
             return t.lowercase().replaceFirstChar { it.titlecase() }
         }
 
+        /**
+         * The free trial this account may still start (2.0.0-bt): its days and the plan's name from the plans on offer;
+         * none while a trial runs, after one, or from an older server.
+         */
+        fun trialOfferOf(e: com.echoledger.mobile.data.EntitlementsDto): TrialOffer? {
+            val offer = e.plan.trialOffer ?: return null
+            if (e.plan.trial != null || offer.days <= 0 || offer.plan.isBlank()) return null
+            val name = e.plans.firstOrNull { it.key == offer.plan }?.name?.takeIf { it.isNotBlank() } ?: planName(offer.plan)
+            return TrialOffer(offer.days, name)
+        }
+
+        /** The console's trial page on this phone's server, where the trial starts; null before sign-in. */
+        fun trialPage(serverUrl: String?): String? = serverUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { "$it/app/trial" }
+
         /** The v1.6 entitlements on top of what the config said (an older server's answer keeps [base]). */
         fun withEntitlements(base: PlanState, e: com.echoledger.mobile.data.EntitlementsDto): PlanState {
             fun on(feature: String, default: Boolean) = e.features[feature]?.enabled ?: default
@@ -174,6 +194,7 @@ data class PlanState(
                 color = e.plan.color,
                 expiresAt = e.plan.expiresAt,
                 trialDaysLeft = e.plan.trial?.daysLeft?.coerceAtLeast(0),
+                trialOffer = trialOfferOf(e),
                 liveTranslate = on("live_translate", base.liveTranslate),
                 aiNotes = on("ai_notes", base.aiNotes),
                 monthlyMinutes = e.limits["monthly_minutes"]?.limit ?: base.monthlyMinutes,

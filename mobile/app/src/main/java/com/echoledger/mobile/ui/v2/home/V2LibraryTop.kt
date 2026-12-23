@@ -122,6 +122,10 @@ fun V2LibraryTop(
     trialDays: Int? = null,
     /** Plan & usage, from the trial's line. */
     onPlans: () -> Unit = {},
+    /** The free trial this account may still start (2.0.0-bt), or null; shown only while no trial runs. */
+    trialOffer: com.echoledger.mobile.core.PlanState.TrialOffer? = null,
+    /** Opens the website's trial page in the browser. */
+    onStartTrial: () -> Unit = {},
     /** The account's switch was turned on once for this person (V23-12): its notice, until put away. */
     privateCallsNotice: Boolean = false
 ) {
@@ -148,6 +152,7 @@ fun V2LibraryTop(
             )
         }
         trialDays?.let { TrialLine(it, onPlans) }
+        if (trialDays == null) trialOffer?.let { TrialOfferLine(it, onStartTrial) }
         if (checklist.isNotEmpty() && !setupHidden) SetupCard(checklist, actions, firstDay) { sampleOpen = true }
         banner?.let { b ->
             val key = "needs:$b"
@@ -185,6 +190,21 @@ private fun TrialLine(days: Int, onPlans: () -> Unit) {
             Text(words, style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
             EchoButton(stringResource(R.string.v2_fd_see_plans), onPlans, kind = EchoButtonKind.Quiet)
         }
+    }
+}
+
+/** The free trial on offer (2.0.0-bt): what it gives, and the button that opens the website's trial page. */
+@Composable
+private fun TrialOfferLine(offer: com.echoledger.mobile.core.PlanState.TrialOffer, onStart: () -> Unit) {
+    val c = EchoV2.colors
+    val res = LocalContext.current.resources
+    val words = res.getQuantityString(R.plurals.v2_fd_trial_offer, offer.days, offer.plan, offer.days)
+    EchoCard(Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s8)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            Icon(EchoIcons.Plan, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
+            Text(EchoV2.type.latinRuns(words), style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
+        }
+        EchoButton(stringResource(R.string.v2_fd_trial_start), onStart, modifier = Modifier.fillMaxWidth(), kind = EchoButtonKind.Primary)
     }
 }
 
