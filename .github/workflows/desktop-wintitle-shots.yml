@@ -1,21 +1,26 @@
 # Pictures of the Windows app's own title row (UX-20, the `v21_win_titlebar` flag, off for everyone) on GitHub's
 # Windows runners, before the flag is turned on. Nothing is built: the installer of the newest successful Desktop
-# (Windows) run on v1.1 is installed silently as the smoke test there installs it, signed in against a stand-in server
-# on the runner (desktop/scripts/wintitle-stand-in.mjs, the real server's answers from docs/api-samples) whose config
-# turns the row on, and desktop/scripts/wintitle-shots.ps1 takes pictures of the app's main window only (never the
-# screen): light, dark, maximized and restored with the page's own button, snapped with Win+Left, the pointer on
-# Maximize (Snap Layouts on Windows 11), and at 150 % and 200 % display scaling. They are kept as the artifact
-# wintitle-shots-<runner> for 14 days, with a summary of each picture.
+# (Windows) run on v1.1, or on the branch named when it is started, is installed silently as the smoke test there
+# installs it, signed in against a stand-in server on the runner (desktop/scripts/wintitle-stand-in.mjs, the real
+# server's answers from docs/api-samples) whose config turns the row on, and desktop/scripts/wintitle-shots.ps1 takes
+# pictures of the app's main window only (never the screen): light, dark, maximized and restored with the page's own
+# button, snapped with Win+Left, the pointer on Maximize (Snap Layouts on Windows 11), and at 150 % and 200 % display
+# scaling. They are kept as the artifact wintitle-shots-<runner> for 14 days, with a summary of each picture.
 #
-# Runs by hand, or on a push to the branch shots/wintitle (a run by hand needs this file on the default branch). Server
-# 2022 and 2025 must pass; Windows 11 on Arm (the only runner with Snap Layouts) may fail without failing the run: on
-# that image another process's window may cover the app's (see desktop-windows.yml's Share Check).
+# Runs only by hand, never on a push (heavy Windows runs start by hand), and only once this file is on the default
+# branch: gh workflow run desktop-wintitle-shots.yml --ref v1.1 [-f installer_branch=<branch>] pictures that branch's
+# build, so a fix to the row is pictured before it merges. Server 2022 and 2025 must pass; Windows 11 on Arm (the only
+# runner with Snap Layouts) may fail without failing the run: on that image another process's window may cover the
+# app's (see desktop-windows.yml's Share Check).
 name: Desktop (Windows title row pictures)
 
 on:
-  push:
-    branches: ['shots/wintitle']
   workflow_dispatch:
+    inputs:
+      installer_branch:
+        description: The branch whose newest successful Desktop (Windows) build is installed
+        required: false
+        default: v1.1
 
 permissions:
   contents: read
@@ -28,26 +33,28 @@ concurrency:
 
 jobs:
   installer:
-    name: The newest Windows build of v1.1
+    name: The newest Windows build of ${{ inputs.installer_branch || 'v1.1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       run-id: ${{ steps.find.outputs.run-id }}
     steps:
-      - name: Find the newest successful Desktop (Windows) run on v1.1
+      - name: Find the newest successful Desktop (Windows) run on the installer branch
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # Read from the environment, never written into the script: a branch name is not trusted text.
+          FROM: ${{ inputs.installer_branch || 'v1.1' }}
         run: |
-          run_id=$(gh run list --workflow desktop-windows.yml --branch v1.1 --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          run_id=$(gh run list --workflow desktop-windows.yml --branch "$FROM" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -z "$run_id" ]; then
-            echo "::error::No successful Desktop (Windows) run on v1.1"
+            echo "::error::No successful Desktop (Windows) run on $FROM"
             exit 1
           fi
           sha=$(gh run view "$run_id" --json headSha --jq .headSha)
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-          echo "The installer of Desktop (Windows) run $run_id (v1.1 at ${sha:0:9})." >> "$GITHUB_STEP_SUMMARY"
+          echo "The installer of Desktop (Windows) run $run_id ($FROM at ${sha:0:9})." >> "$GITHUB_STEP_SUMMARY"
 
   shots:
     name: Title row pictures, ${{ matrix.label }}
