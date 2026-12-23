@@ -289,7 +289,8 @@ fn this_platform() -> &'static str {
 /// token is another account's than the last one here, what that account left in the queue is kept for it (`owner`).
 async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate::net::models::RegisterResponse, pins: Vec<String>) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
-    let final_pins = if registered.config.pins.is_empty() { pins } else { registered.config.pins.clone() };
+    // The server's list wins over the pairing code's, which may be older; one with no readable pin keeps the code's.
+    let final_pins = crate::net::pinning::follow_server(&pins, &registered.config.pins);
     // Whose token this is; an account that could not be read now is asked for again by the upload worker.
     let account = ApiClient::new(api.base_url(), &final_pins, Some(registered.token.clone()))?.account().await;
     state.owner_checked.store(account.is_ok(), std::sync::atomic::Ordering::SeqCst);
@@ -319,7 +320,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
     forget_whatsapp_shares(app);
     forget_avatars(app);
-    state.apply_config(registered.config);
+    state.apply_config(registered.config, &state.read_for());
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
     Ok(status(app))
@@ -585,9 +586,10 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
 #[tauri::command]
 pub async fn account_get(app: AppHandle) -> AppResult<Option<crate::net::models::AccountDto>> {
     let state = app.state::<AppState>();
+    let read_for = state.read_for();
     let api = state.api()?;
     if let Ok(config) = api.config().await {
-        state.apply_config(config);
+        state.apply_config(config, &read_for);
         crate::actions::emit_status(&app);
     }
     api.account().await
@@ -3983,10 +3985,11 @@ fn took_ui_answer(app: &AppHandle, answer: crate::net::models::UiAnswer) -> crat
     let reader = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = reader.state::<AppState>();
+        let read_for = state.read_for();
         if let Ok(api) = state.api()
             && let Ok(config) = api.config().await
         {
-            state.apply_config(config);
+            state.apply_config(config, &read_for);
             crate::actions::emit_status(&reader);
         }
     });
