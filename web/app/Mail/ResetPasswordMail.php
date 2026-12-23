@@ -13,7 +13,7 @@ final class ResetPasswordMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return 'Reset your '.Brand::name().' password';
+        return __('Reset your :app password', ['app' => Brand::name()]);
     }
 
     protected function template(): string
