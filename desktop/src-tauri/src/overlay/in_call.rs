@@ -105,14 +105,17 @@ pub fn shown_after<T>(mut held: Vec<T>) -> Vec<T> {
     held
 }
 
-/// A notification during a call with the flag on: `show` runs once the call is over, if it is among the newest
-/// [`SHOWN_AFTER`] then. False when there is no such call (it shows now).
+/// A notification during a call with the flag on: `show` runs once the call is over (or after [`HELD_AT_MOST`]), if it
+/// is among the newest [`SHOWN_AFTER`] then. False when there is no such call (it shows now). `show` must not wait for
+/// the call again (`notifications::show_now`), or the call would hold it past [`HELD_AT_MOST`].
 pub fn holds(app: &AppHandle, show: impl FnOnce() + Send + 'static) -> bool {
     if !on(app) {
         return false;
     }
     let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
     held.0.push(Box::new(show));
+    // Only the newest ever show: the older ones are let go now (they stay in Activity).
+    held.0 = shown_after(std::mem::take(&mut held.0));
     if !std::mem::replace(&mut held.1, true) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {

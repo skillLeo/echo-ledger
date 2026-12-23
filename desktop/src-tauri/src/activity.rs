@@ -322,10 +322,13 @@ pub fn category_of(items: &[ActivityItem]) -> crate::notifications::Category {
     if kinds.all(|k| k == first) { first } else { Category::Other }
 }
 
+/// What a notification says while EchoLedger is locked.
+pub const LOCKED_TEXT: (&str, &str) = ("EchoLedger", "New activity. Unlock EchoLedger to see it.");
+
 /// What the OS notification says. While the app is locked it says nothing about the recording.
 pub fn notification_text(items: &[ActivityItem], locked: bool) -> Vec<(String, String)> {
     if locked {
-        return vec![("EchoLedger".into(), "New activity. Unlock EchoLedger to see it.".into())];
+        return vec![(LOCKED_TEXT.0.into(), LOCKED_TEXT.1.into())];
     }
     if items.len() > MAX_SINGLE {
         return vec![("EchoLedger".into(), format!("{} new notifications", items.len()))];

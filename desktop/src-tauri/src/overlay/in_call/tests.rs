@@ -55,13 +55,34 @@ fn the_pop_ups_and_the_notifications_go_through_here() {
     // Each window let go makes room for the next, and a show no longer wanted stops waiting.
     let lifecycle = code("src/lifecycle.rs");
     assert!(body(&lifecycle, "pub fn hide(app: &AppHandle,").contains("overlay::in_call::hidden(app, label, reason);"));
-    // A notification waits for the call's end after a whole-screen share's hold, before the system is asked.
+    // A notification waits for the call's end before the system is asked; once let go it never waits for the call
+    // again, only for a whole-screen share.
     let notifications = code("src/notifications.rs");
     let show = body(&notifications, "pub fn show(");
-    let (share, call, system) = (
-        show.find("crate::privacy::notifications_held(app)").unwrap(),
-        show.find("if crate::overlay::in_call::holds(app, move || {").unwrap(),
-        show.find("app.notification().builder()").unwrap(),
-    );
-    assert!(share < call && call < system, "{show}");
+    let call = show.find("if waits_for_call(category) && crate::overlay::in_call::on(app) {").unwrap();
+    assert!(call < show.find("show_now(app, settings, category, title, body)").unwrap(), "{show}");
+    assert!(show.contains("crate::overlay::in_call::holds(app, move || held.release())"), "{show}");
+    let now = body(&notifications, "fn show_now(");
+    assert!(!now.contains("in_call"), "{now}");
+    assert!(now.find("crate::privacy::notifications_held(app)").unwrap() < now.find("app.notification().builder()").unwrap(), "{now}");
+    assert!(body(&notifications, "    fn release(self) {").contains("show_now(&self.app,"));
+    let in_call = code("src/overlay/in_call.rs");
+    let holds = body(&in_call, "pub fn holds(");
+    assert!(holds.contains("held.0 = shown_after(std::mem::take(&mut held.0));"), "only the newest are kept while held: {holds}");
+}
+
+#[test]
+fn call_capture_and_account_notices_never_wait_and_a_held_one_follows_the_account_and_the_lock() {
+    use crate::notifications::{Category, Release, released, waits_for_call};
+    for category in Category::ALL {
+        assert_eq!(waits_for_call(category), !matches!(category, Category::CallCapture | Category::Account), "{category:?}");
+    }
+    let one = crate::owner::Owner { server: "https://a.test".into(), email: Some("a@a.test".into()) };
+    let other = crate::owner::Owner { email: Some("b@a.test".into()), ..one.clone() };
+    assert_eq!(released(Some(&one), Some(&one), false), Release::AsItWas);
+    assert_eq!(released(Some(&one), Some(&one), true), Release::Locked, "locked meanwhile: the lock's words");
+    assert_eq!(released(Some(&one), None, false), Release::Drop, "signed out meanwhile");
+    assert_eq!(released(Some(&one), Some(&other), false), Release::Drop, "another account signed in meanwhile");
+    assert_eq!(released(None, None, false), Release::AsItWas, "not signed in either time (the Test button)");
+    assert_eq!(crate::activity::LOCKED_TEXT.1, "New activity. Unlock EchoLedger to see it.");
 }

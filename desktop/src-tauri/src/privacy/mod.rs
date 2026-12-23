@@ -2060,9 +2060,10 @@ mod tests {
         assert!(holds_notifications(true, true));
         assert!(!holds_notifications(false, true), "without ca_privacy_v2, as before");
         assert!(!holds_notifications(true, false), "no whole-screen share holds EchoLedger off");
-        // They wait and show afterwards, never dropped: the notifications' and the after-call card's.
+        // They wait and show afterwards (the notifications' unless their account signed out meanwhile) and the
+        // after-call card's.
         let notify = include_str!("../notifications.rs");
-        assert!(notify.contains("crate::privacy::after_share(app, move || {"));
+        assert!(notify.contains("crate::privacy::after_share(app, move || held.release());"));
         assert!(include_str!("../after_call_card.rs").contains("crate::privacy::after_share(&self.app, then);"));
         let wait = body_of(include_str!("mod.rs"), "pub fn after_share<");
         assert!(wait.contains("while notifications_held(&app) && started.elapsed() < HELD_AT_MOST"));
