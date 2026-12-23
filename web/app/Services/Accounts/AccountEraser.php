@@ -12,6 +12,7 @@ use App\Models\AssistSession;
 use App\Models\AssistSuggestion;
 use App\Models\AssistTurn;
 use App\Models\AssistUsage;
+use App\Models\AuditEvent;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
@@ -38,6 +39,7 @@ use App\Services\Storage\RecordingFiles;
 use App\Services\WebSessions;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -152,13 +154,16 @@ final class AccountEraser
         }
         $this->eraseAssistPreps($user);
 
-        Device::query()->withoutGlobalScopes()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->get()
-            ->each(fn (Device $device) => $device->delete());
+        $devices = Device::query()->withoutGlobalScopes()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->get();
+        // The audit log forgets them before they go, so a run that stops after this still finds them when it runs again.
+        $this->forgetDevicesInAudit($devices->modelKeys());
+        $devices->each(fn (Device $device) => $device->delete());
 
         foreach ($user->workspaces()->whereNotIn('workspaces.id', $solo)->get() as $team) {
             $this->workspaces->removeMember($team, $user);
         }
         // Only empty rows are left in them now (members, plans' usage rows, settings of the workspace).
+        $this->forgetWorkspacesInAudit($solo);
         Workspace::query()->whereIn('id', $solo)->get()->each(fn (Workspace $workspace) => $workspace->delete());
 
         if (WebSessions::available()) {
@@ -167,11 +172,80 @@ final class AccountEraser
         $user->notifications()->delete();
         // The connector's tables have no foreign key to the account: every token and code of the person ends here.
         app(ConnectedApps::class)->disconnectAll($user);
+        $this->anonymiseAuditTrail($user);
         $id = $user->id;
         $user->delete();
         $this->audit->record('account_erased', null, null, "Account #{$id} erased after its 7 days", ['recordings' => $recordings, 'projects' => $projects, 'workspaces' => count($solo)]);
 
         return ['recordings' => $recordings, 'projects' => $projects, 'workspaces' => count($solo)];
+    }
+
+    /**
+     * The audit log keeps what happened and when, not who: the person's own entries lose the account, device, address,
+     * browser, subject and details, so the foreign key no longer takes them with the account; and any entry that names
+     * them (their account as its subject, or their whole address in its summary or details) shows the event's name in
+     * place of its summary, without details. Safe to run again.
+     */
+    private function anonymiseAuditTrail(User $user): void
+    {
+        $own = AuditEvent::query()->where('user_id', $user->id)->pluck('id');
+        // LIKE finds candidates on every database ("_" in an address matches any character); namesAddress() keeps
+        // those that name the whole address, so erasing n@example.test leaves john@example.test's entries alone.
+        $named = AuditEvent::query()
+            ->where(fn ($q) => $q->where('subject_type', 'user')->where('subject_id', (string) $user->id))
+            ->orWhere('summary', 'like', '%'.$user->email.'%')
+            ->orWhere('meta', 'like', '%'.$user->email.'%')
+            ->get(['id', 'subject_type', 'subject_id', 'summary', 'meta'])
+            ->filter(fn (AuditEvent $e): bool => $e->subject_type === 'user' && $e->subject_id === (string) $user->id
+                || self::namesAddress($e->summary, $user->email)
+                || self::namesAddress((string) json_encode($e->meta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $user->email))
+            ->pluck('id');
+
+        $this->showEventNames($own->merge($named)->unique());
+        foreach ($named->chunk(500) as $ids) {
+            AuditEvent::query()->whereIn('id', $ids)->where('subject_type', 'user')->where('subject_id', (string) $user->id)->update(['subject_id' => null]);
+        }
+        foreach ($own->chunk(500) as $ids) {
+            AuditEvent::query()->whereIn('id', $ids)->update(['user_id' => null, 'device_id' => null, 'subject_id' => null, 'ip' => null, 'user_agent' => null]);
+        }
+    }
+
+    /**
+     * Entries made from the person's devices lose the device, address and browser, whoever's entries they are.
+     *
+     * @param  array<int, mixed>  $devices
+     */
+    private function forgetDevicesInAudit(array $devices): void
+    {
+        foreach (array_chunk(array_map('strval', $devices), 500) as $chunk) {
+            AuditEvent::query()->whereIn('device_id', $chunk)->update(['device_id' => null, 'ip' => null, 'user_agent' => null]);
+        }
+    }
+
+    /**
+     * Entries about the workspaces only the person used show the event's name, without details.
+     *
+     * @param  list<int>  $solo
+     */
+    private function forgetWorkspacesInAudit(array $solo): void
+    {
+        $this->showEventNames(AuditEvent::query()->where('subject_type', 'workspace')->whereIn('subject_id', array_map('strval', $solo))->pluck('id'));
+    }
+
+    /** @param  SupportCollection<int, mixed>  $ids */
+    private function showEventNames(SupportCollection $ids): void
+    {
+        foreach ($ids->chunk(500) as $chunk) {
+            foreach (AuditEvent::query()->whereIn('id', $chunk)->distinct()->pluck('event') as $event) {
+                AuditEvent::query()->whereIn('id', $chunk)->where('event', $event)->update(['summary' => AuditLog::label((string) $event), 'meta' => null]);
+            }
+        }
+    }
+
+    /** Whether [$text] names [$email] as a whole address: "n@example.test" is not in "john@example.test" or "n@example.testing". */
+    private static function namesAddress(string $text, string $email): bool
+    {
+        return preg_match('/(?<![A-Za-z0-9.!#$%&\'*+\/=?^_`{|}~-])'.preg_quote($email, '/').'(?![A-Za-z0-9-]|\.[A-Za-z0-9])/iu', $text) === 1;
     }
 
     /**

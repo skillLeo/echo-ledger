@@ -2935,6 +2935,11 @@
     "A first talk with someone who may hire you.": "کسی ایسے شخص سے پہلی بات جو آپ کو کام دے سکتا ہے۔",
     "Any other call you want help with.": "کوئی بھی اور کال جس میں آپ مدد چاہتے ہیں۔",
     "More types:": "مزید اقسام:",
+    "Coming up": "آنے والے",
+    "Past sessions": "پچھلے سیشن",
+    "Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.": "اس کے نوٹس، فائلیں اور وائس نوٹس حذف ہو جاتے ہیں۔ آپ کی پروجیکٹ فائلیں اور محفوظ CV رہتی ہیں۔ اس سے شروع ہونے والے سیشنز کی رپورٹس رہتی ہیں۔",
+    "Delete :name": ":name حذف کریں",
+    "Saved :date": ":date کو محفوظ کیا گیا",
     "How Live Assist works": "لائیو اسسٹ کیسے کام کرتا ہے",
     "Call Assistant, :value": "کال اسسٹنٹ، :value",
     "Call Assistant in calls, :value": "کالز میں کال اسسٹنٹ، :value",
@@ -3127,6 +3132,7 @@
     ":came of :total question came up|:came of :total questions came up": ":total میں سے :came سوال پوچھا گیا|:total میں سے :came سوال پوچھے گئے",
     "Record, organise, search and share. Transcription on {brand}: 120 minutes a month.": "ریکارڈ کریں، منظم کریں، تلاش کریں اور شیئر کریں۔ {brand} پر ٹرانسکرپشن: ہر مہینے 120 منٹ۔",
     "Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)": "ڈیسک ٹاپ، Windows 10: ان کی آواز اسی اسپیکر یا ہیڈفون سے ریکارڈ ہوتی ہے جس پر کال ایپ کی آواز آتی ہے (شروع سے آن)",
+    "Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L": "ڈیسک ٹاپ: کال کے دوران کی ونڈوز (کیپشنز اور کال اسسٹنٹ کارڈ) شروع سے چھوٹی، سائز S، M اور L میں",
     "We can't find that page": "یہ صفحہ نہیں مل رہا",
     "The link may be old, or the page has moved. Check the address, or start again from here.": "ہو سکتا ہے لنک پرانا ہو یا صفحہ کہیں اور چلا گیا ہو۔ پتا دوبارہ دیکھیں، یا یہاں سے نئے سرے سے شروع کریں۔",
     "Go to your Library": "اپنی لائبریری پر جائیں",
@@ -3157,5 +3163,6 @@
     "While {brand} records, the phone always shows a recording notification and the computer a red indicator.": "جب {brand} ریکارڈ کر رہا ہو تو فون پر ہمیشہ ریکارڈنگ کی اطلاع اور کمپیوٹر پر سرخ نشان نظر آتا ہے۔",
     "You are responsible for having the right to record. The Terms of Service and the Privacy Policy say more.": "ریکارڈ کرنے کا حق رکھنا آپ کی ذمہ داری ہے۔ سروس کی شرائط اور پرائیویسی پالیسی میں مزید تفصیل ہے۔",
     "I understand and will get consent where required": "مجھے سمجھ آ گئی، جہاں ضروری ہو وہاں اجازت لی جائے گی",
-    "I understand": "مجھے سمجھ آ گئی"
+    "I understand": "مجھے سمجھ آ گئی",
+    "Too many tries. Try again in :seconds seconds.": "بہت زیادہ کوششیں۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔"
 }

@@ -392,6 +392,11 @@ Server settings (`.env`):
   back to the default speaker the next time it reads its settings, and the people and workspaces on your lists keep
   the fix, for testing. An older server that doesn't send it leaves the fix on. It isn't a Call Assistant flag:
   "Switch back to classic" leaves it as it is.
+- **Small windows in calls** (since 2.3): **Interface flags › Desktop: the windows shown in calls (captions and the
+  Call Assistant card) small by default, in sizes S, M and L** (`ui_compact_floating`) is off until you turn it on.
+  With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
+  keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
+  it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
@@ -991,7 +996,8 @@ reads, and sees only what that person can open in the apps.
 **Admin panel → Device reports** (super admin) lists what people chose to send from **Send to my admin** on the phone's Device
 check or the Mac's Run Mac check: the maker, model, system version, app version and each check's result. Nothing is sent
 unless the person taps it. Use it to see what works on your team's phones. The list of checks a teammate should run is in
-[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check".
+[MANUAL_QA.md](MANUAL_QA.md), "Teammate phone check". A report goes 90 days after its device last sent one, and at once
+with its device.
 
 ## 9b. Screen-share checks (since v1.8.1)
 
