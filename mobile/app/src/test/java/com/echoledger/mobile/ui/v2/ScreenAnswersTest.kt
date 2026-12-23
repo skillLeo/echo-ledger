@@ -189,7 +189,10 @@ class ScreenAnswersTest {
         assertFalse("asked, nothing said yet", words.screenNewest)
         val first = AssistCard.reduce(words, AssistMessage.SayDelta("h1", "Screen words.", reset = false))
         assertTrue("its first words", first.screenNewest)
-        val whole = AssistCard.reduce(listOf(AssistMessage.ScreenAnswered(answer("h1", "Screen answer.")), AssistMessage.SuggestionEnd("h1", EndStatus.Done)), first)
+        val whole = AssistCard.reduce(
+            listOf(AssistMessage.ScreenAnswered(answer("h1", "Screen answer.")), AssistMessage.SuggestionEnd("h1", EndStatus.Done)),
+            first
+        )
         assertTrue(whole.screenNewest)
         // The card's next answer: its own chips come back.
         val next = AssistCard.reduce(cardAnswer("g2", "t2"), whole)
@@ -204,7 +207,8 @@ class ScreenAnswersTest {
         assertEquals("h1", gone.screen.latest!!.suggestionId)
         assertTrue("still the screen's, as it was when h2 started", gone.screenNewest)
         // A new session starts with the card's.
-        val again = AssistCard.reduce(AssistCard.reduce(next, AssistMessage.ScreenAnswered(answer("h3", "Third."))), ready.copy(sessionId = "s2"))
+        val third = AssistCard.reduce(next, AssistMessage.ScreenAnswered(answer("h3", "Third.")))
+        val again = AssistCard.reduce(third, ready.copy(sessionId = "s2"))
         assertFalse(again.screenNewest)
     }
 

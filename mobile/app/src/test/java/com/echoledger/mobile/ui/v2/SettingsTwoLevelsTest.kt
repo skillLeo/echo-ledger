@@ -75,7 +75,10 @@ class SettingsTwoLevelsTest : ScreenTest() {
 
     private fun list() = compose.onNode(hasScrollToIndexAction())
 
-    /** What each root row says with the settings as they come: where the goal stands, else what is inside. */
+    /**
+     * What each root row says with the settings as they come: where the goal stands, else what is inside (Account too, while
+     * no plan is named yet: never a guessed plan).
+     */
     private fun firstLine(goal: SettingsGoal): String = when (goal) {
         SettingsGoal.Recording -> "Auto-record off"
         SettingsGoal.Transcription -> en.getString(R.string.v2_tr_lang_auto)
@@ -83,7 +86,6 @@ class SettingsTwoLevelsTest : ScreenTest() {
         SettingsGoal.Privacy -> "App lock off"
         SettingsGoal.Notifications -> "On"
         SettingsGoal.Appearance -> "System theme · English"
-        // No plan named yet: what is inside, never a guessed plan.
         SettingsGoal.Account -> en.getString(goal.description)
         SettingsGoal.About -> "EchoLedger " + com.echoledger.mobile.BuildConfig.VERSION_NAME
         else -> en.getString(goal.description)

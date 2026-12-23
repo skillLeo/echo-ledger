@@ -151,13 +151,11 @@ class ScreenHelpShotsTest : ScreenTest() {
     private fun askFirst(urdu: Boolean) =
         shots("ask-first", call(urdu), ScreenHelpUi(ScreenLooks.State(on = true, ask = ScreenLooks.Ask.Unread), ScreenState()), urdu)
 
-    private fun answerSay(urdu: Boolean) =
-        shots("answer", answered(urdu), ScreenHelpUi(kept, answered(urdu).screen), urdu)
+    private fun answerSay(urdu: Boolean) = shots("answer", answered(urdu), ScreenHelpUi(kept, answered(urdu).screen), urdu)
 
-    private fun answerCode(urdu: Boolean) =
-        shots("answer-code", answered(urdu), ScreenHelpUi(kept, answered(urdu).screen), urdu) {
-            compose.onNodeWithText(app.getString(R.string.sh_code)).performClick()
-        }
+    private fun answerCode(urdu: Boolean) = shots("answer-code", answered(urdu), ScreenHelpUi(kept, answered(urdu).screen), urdu) {
+        compose.onNodeWithText(app.getString(R.string.sh_code)).performClick()
+    }
 
     private fun testPage(urdu: Boolean) = shots(
         "refused-test-page",

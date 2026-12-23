@@ -65,7 +65,10 @@ class TranslateBoxChangeTest {
             val text = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(wm).views
                 .filterIsInstance<TranslateTextView>().single()
             val height = text.preferredHeight()
-            text.measure(View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            text.measure(
+                View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            )
             text.layout(0, 0, WIDTH, height)
             val x = text.changeXs().let { it[it.size / 2].toFloat() }
             val y = height - 2f

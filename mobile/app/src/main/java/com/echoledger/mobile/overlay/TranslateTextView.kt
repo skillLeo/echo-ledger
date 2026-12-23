@@ -210,7 +210,8 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
         } else {
             ""
         }
-        originalLineX = originalX(this.width.toFloat(), small.measureText(originalLine, 0, originalLine.length), padH(), subtitles, TranslateLanguages.rtl(originalLanguage))
+        val originalWidth = small.measureText(originalLine, 0, originalLine.length)
+        originalLineX = originalX(this.width.toFloat(), originalWidth, padH(), subtitles, TranslateLanguages.rtl(originalLanguage))
         shareHidden?.let { hidden ->
             // The app's own words, in its own direction; on the light panel the light theme's darker green and red.
             val colour = when {
@@ -260,7 +261,10 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
             } else {
                 words
             }
-            if (statusChange.isEmpty()) statusX = originalX(this.width.toFloat(), status.measureText(statusLine, 0, statusLine.length), padH(), subtitles, rtlApp())
+            if (statusChange.isEmpty()) {
+                val statusWidth = status.measureText(statusLine, 0, statusLine.length)
+                statusX = originalX(this.width.toFloat(), statusWidth, padH(), subtitles, rtlApp())
+            }
             if (statusChange.isNotEmpty()) {
                 statusPieces[0] = words
                 statusPieces[2] = statusChange

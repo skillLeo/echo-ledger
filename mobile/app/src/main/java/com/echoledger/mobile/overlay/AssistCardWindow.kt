@@ -290,7 +290,8 @@ internal object AssistCardWindow {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = wm.currentWindowMetrics
             if (!metrics.bounds.isEmpty) {
-                val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val types = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                val bars = metrics.windowInsets.getInsetsIgnoringVisibility(types)
                 return maxHeightDp(metrics.bounds.height(), bars.top, bars.bottom, density)
             }
         }
