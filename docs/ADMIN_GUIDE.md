@@ -429,9 +429,9 @@ time: only opening the link claims it, so whoever opens theirs first gets it, an
 use. Asking for a link holds nothing. The percent, the plan and
 the months are `site.student_offer` in `config/echoledger.php`.
 
-**Card payments (Paddle), when they come:** `App\Services\Entitlements\StudentOffer::checkout($user, $plan)` gives
-the percent and the Paddle discount id (`PADDLE_STUDENT_DISCOUNT_ID` in `.env`; make a 30% discount in Paddle for it).
-Pass that discount to Paddle's checkout, and check `percentFor()` again when Paddle's webhook arrives.
+**Card payments and the student offer:** card checkout (Freemius, see Card payments below) sells only the full price.
+A request priced with the student offer or a promo code shows no card button and is paid by bank transfer or JazzCash
+at its lower amount, as before. `PADDLE_STUDENT_DISCOUNT_ID` is not used.
 
 ### Promo codes (since v1.6.2)
 **Admin panel → Promo codes** (staff who can see plans; making and changing them needs the Plans permission). Customers
