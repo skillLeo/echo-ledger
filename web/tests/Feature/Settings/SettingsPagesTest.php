@@ -164,6 +164,17 @@ it('finds settings in the command palette too, with where they are', function ()
     expect(collect($upgrade->getCategories()['Commands'] ?? [])->map(fn ($r) => strip_tags((string) $r->title))->implode('|'))->toContain('Upgrade plan');
 });
 
+it('answers to the plans\' names, Pro and Business, never the old name Ultra', function () {
+    $this->actingAs(settingsPerson('free'), 'web');
+    $commands = fn (string $query): string => collect(app(CommandPalette::class)->getResults($query)->getCategories()['Commands'] ?? [])->map(fn ($r) => strip_tags((string) $r->title))->implode('|');
+    $words = collect(SettingsRegistry::entries())->flatMap(fn (array $entry): array => $entry['keywords'] ?? [])->all();
+
+    expect($commands('business'))->toContain('Upgrade plan')
+        ->and($commands('ultra'))->not->toContain('Upgrade plan')
+        ->and(SettingsRegistry::PINS)->toHaveKey('business')->not->toHaveKey('ultra')
+        ->and($words)->toContain('business')->not->toContain('ultra');
+});
+
 it('saves a preference at once and resets a page to its defaults', function () {
     $user = settingsPerson('free');
     $this->actingAs($user, 'web');

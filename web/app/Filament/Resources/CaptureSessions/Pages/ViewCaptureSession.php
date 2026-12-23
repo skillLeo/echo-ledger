@@ -11,6 +11,7 @@ use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Settings;
+use App\Filament\Concerns\ImprovesTranscript;
 use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
@@ -99,6 +100,7 @@ use RuntimeException;
 
 class ViewCaptureSession extends ViewRecord
 {
+    use ImprovesTranscript;
     use SendsToWhatsApp;
     use StopsSharing;
 
@@ -721,7 +723,9 @@ class ViewCaptureSession extends ViewRecord
                         SharingActions::send(fn (): CaptureSession => $this->session()),
                         SharingActions::sentTo(fn (): CaptureSession => $this->session()),
                         $this->retryAction(),
-                        $this->retranscribeAsAction(),
+                        // RTX-01: the apps' Improve (More › Re-transcribe…), through the same TranscriptImprover as their API.
+                        $this->improveAction(),
+                        $this->versionsAction(),
                         $this->secondEngineAction(),
                         $this->compareAction(),
                         $this->compareEnginesAction(),

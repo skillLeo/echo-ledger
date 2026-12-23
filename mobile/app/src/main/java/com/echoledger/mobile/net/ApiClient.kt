@@ -321,8 +321,9 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("account").delete(body).build(), com.echoledger.mobile.data.AccountDeletionDto.serializer())?.deletesAt
     }
 
-    suspend fun startExport(): com.echoledger.mobile.data.AccountExportDto = call(
-        request("account/export").post("{}".toRequestBody(jsonType)).build(),
+    /** `POST /api/account/export {…proof}`: Export my data asks who it is first, as deleting the account does (2.0.0-bk). */
+    suspend fun startExport(proof: com.echoledger.mobile.data.Proof): com.echoledger.mobile.data.AccountExportDto = call(
+        request("account/export").post(jsonBody { proof.into(this) }).build(),
         com.echoledger.mobile.data.AccountExportDto.serializer()
     )!!
 
