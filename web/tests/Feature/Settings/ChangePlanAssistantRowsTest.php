@@ -10,15 +10,16 @@ use App\Models\AssistUsage;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Assist\AssistPlans;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
- * Change plan's Call Assistant rows (the apps' Change plan sheet, behind ca_tiers): Get ready and Go deeper as the plan
- * in use counts them this month; another plan's own counts a month, then its Screen help, Best model and Project
- * folder, under its name.
+ * Change plan's Call Assistant rows (the apps' Change plan sheet, behind ca_tiers): Get ready, Go deeper and Screen
+ * help's looks as the plan in use counts them this month; another plan's own counts a month, then its Best model and
+ * Project folder, under its name.
  */
 
 beforeEach(function () {
@@ -63,8 +64,8 @@ it('counts the plan in use and names the chosen plan\'s own, looking down from B
     }
 
     expect(changePlanRows($this->person, 'pro'))->toBe([
-        'Call Assistant on your plan' => ['Get ready' => '0 of 100 used', 'Go deeper' => '3.5 of 100 used'],
-        'Call Assistant on Pro' => ['Get ready' => '30 a month', 'Go deeper' => '30 a month', 'Screen help' => 'Included', 'Best model' => 'Not included', 'Project folder' => 'Not included'],
+        'Call Assistant on your plan' => ['Get ready' => '0 of 100 used', 'Go deeper' => '3.5 of 100 used', 'Screen help' => '0 of 200 used'],
+        'Call Assistant on Pro' => ['Get ready' => '30 a month', 'Go deeper' => '30 a month', 'Screen help' => '60 a month', 'Best model' => 'Not included', 'Project folder' => 'Not included'],
     ])->and(changePlanRows($this->person, 'free')['Call Assistant on Free']['Go deeper'])->toBe('Not included');
 
     // The page: the nearest plan below chosen, each row where the apps have it.
@@ -77,15 +78,37 @@ it('counts the plan in use and names the chosen plan\'s own, looking down from B
 it('says what a higher plan adds, and that Free has no Go deeper', function () {
     changePlanOn($this->person, 'pro');
     expect(changePlanRows($this->person, 'business'))->toBe([
-        'Call Assistant on your plan' => ['Get ready' => '0 of 30 used', 'Go deeper' => '0 of 30 used'],
-        'Call Assistant on Business' => ['Get ready' => '100 a month', 'Go deeper' => '100 a month', 'Screen help' => 'Included', 'Best model' => 'Included', 'Project folder' => 'Included'],
+        'Call Assistant on your plan' => ['Get ready' => '0 of 30 used', 'Go deeper' => '0 of 30 used', 'Screen help' => '0 of 60 used'],
+        'Call Assistant on Business' => ['Get ready' => '100 a month', 'Go deeper' => '100 a month', 'Screen help' => '200 a month', 'Best model' => 'Included', 'Project folder' => 'Included'],
     ]);
 
     changePlanOn($this->person, Plan::FREE);
-    expect(changePlanRows($this->person, 'pro')['Call Assistant on your plan'])->toBe(['Get ready' => '0 of 3 used', 'Go deeper' => 'Not in your plan'])
+    expect(changePlanRows($this->person, 'pro')['Call Assistant on your plan'])->toBe(['Get ready' => '0 of 3 used', 'Go deeper' => 'Not in your plan', 'Screen help' => '0 of 5 used'])
         // With no plan chosen, the plan in use's own, under one heading.
         ->and(changePlanRows($this->person, null))->toBe(['Call Assistant on your plan' => ['Get ready' => '0 of 3 used', 'Go deeper' => 'Not in your plan',
-            'Screen help' => 'Included', 'Best model' => 'Not included', 'Project folder' => 'Not included']]);
+            'Screen help' => '0 of 5 used', 'Best model' => 'Not included', 'Project folder' => 'Not included']]);
+});
+
+it('counts Screen help\'s looks on every plan: Free\'s used, and how many a higher plan has a month', function () {
+    changePlanOn($this->person, Plan::FREE);
+    $session = AssistSession::query()->create(['workspace_id' => $this->person->current_workspace_id, 'user_id' => $this->person->id,
+        'mode' => 'fast', 'practice' => false, 'platform' => 'desktop', 'status' => 'ended', 'started_at' => now()->subHour(), 'ended_at' => now()->subMinutes(50), 'seconds_used' => 600]);
+    foreach (range(1, 2) as $n) {
+        AssistUsage::query()->create(['assist_session_id' => $session->id, 'workspace_id' => $session->workspace_id, 'user_id' => $this->person->id,
+            'suggestion_id' => 'look-'.$n, 'provider' => 'anthropic', 'model' => 'claude-sonnet-5-5', 'mode' => 'fast', 'kind' => 'suggestion',
+            'trigger' => AssistPlans::SCREEN_LOOK, 'outcome' => 'done', 'cost_usd' => 0.01, 'occurred_at' => now()->subMinutes(55)]);
+    }
+
+    expect(changePlanRows($this->person, 'pro'))->toMatchArray([
+        'Call Assistant on your plan' => ['Get ready' => '0 of 3 used', 'Go deeper' => 'Not in your plan', 'Screen help' => '2 of 5 used'],
+    ])->and(changePlanRows($this->person, 'pro')['Call Assistant on Pro']['Screen help'])->toBe('60 a month')
+        ->and(changePlanRows($this->person, 'business')['Call Assistant on Business']['Screen help'])->toBe('200 a month')
+        // The plan in use chosen: its own count, and the month's amount under it.
+        ->and(changePlanRows($this->person, Plan::FREE)['Call Assistant on your plan']['Screen help'])->toBe('2 of 5 used · On Free: 5 a month');
+
+    Livewire::test(ChoosePlan::class)->assertSet('plan', 'pro')
+        ->assertSeeInOrder(['data-plan-assistant="yours"', 'data-row="assistant-screen_help"', '2 of 5 used', 'data-plan-assistant="chosen"', 'data-row="assistant-screen_help"', '60 a month'], false)
+        ->assertDontSee('>Included<', false);
 });
 
 it('shows none while ca_tiers is off for the person, and Screen help and Project folder only while their flags are on for everyone', function () {
@@ -111,7 +134,7 @@ it('says so in Urdu', function () {
     $rows = array_combine(array_map($plain, array_keys($rows)), array_map(fn (array $group): array => array_map($plain, $group), $rows));
 
     expect($rows)->toBe([
-        'آپ کے پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '100 میں سے 0 استعمال ہو چکے', 'گہرائی میں' => '100 میں سے 0 استعمال ہو چکے'],
-        'Pro پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '30 ماہانہ', 'گہرائی میں' => '30 ماہانہ', 'اسکرین مدد' => 'شامل', 'بہترین ماڈل' => 'شامل نہیں', 'پروجیکٹ فولڈر' => 'شامل نہیں'],
+        'آپ کے پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '100 میں سے 0 استعمال ہو چکے', 'گہرائی میں' => '100 میں سے 0 استعمال ہو چکے', 'اسکرین مدد' => '200 میں سے 0 استعمال ہو چکے'],
+        'Pro پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '30 ماہانہ', 'گہرائی میں' => '30 ماہانہ', 'اسکرین مدد' => '60 ماہانہ', 'بہترین ماڈل' => 'شامل نہیں', 'پروجیکٹ فولڈر' => 'شامل نہیں'],
     ]);
 });
