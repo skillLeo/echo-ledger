@@ -6,17 +6,15 @@ namespace App\Filament\Widgets;
 
 use App\Enums\SessionStatus;
 use App\Enums\SourceDevice;
-use App\Filament\Support\ConsoleV2;
 use App\Models\CaptureSession;
-use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Services\Workspaces\PlanLimits;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Icons\Heroicon;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\HtmlString;
 
 /** Counts by source device (icon + label), transcribed minutes in the last 30 days and this month's usage. */
 class SourceStatsOverview extends StatsOverviewWidget
@@ -60,45 +58,23 @@ class SourceStatsOverview extends StatsOverviewWidget
             ->icon(Heroicon::OutlinedClock)
             ->color('primary');
 
-        $stats[] = self::monthStat(app(UsageSummary::class)->toArray((int) CurrentWorkspace::id()));
+        $workspace = (int) CurrentWorkspace::id();
+        $limits = app(PlanLimits::class);
+        $stats[] = self::monthStat($limits->minutesUsed($workspace), $limits->limit($workspace, 'monthly_minutes', CurrentWorkspace::userId()),
+            $limits->minutesReached($workspace, CurrentWorkspace::userId()));
 
         return $stats;
     }
 
     /**
-     * Billable usage this calendar month against the monthly limit (A5.2): warning colour from the warn threshold,
-     * danger once the limit is reached.
-     *
-     * @param  array<string, mixed>  $usage  the documented `usage` block (docs/API.md)
+     * This month's minutes against the plan's (as Plan & billing and the apps count them), danger once they are used
+     * up; no limit only on a plan without one. Never what the minutes cost the server: Admin › Usage shows that.
      */
-    public static function monthStat(array $usage): Stat
+    public static function monthStat(float $used, int|float|null $limit, bool $reached): Stat
     {
-        $minutes = (float) ($usage['minutes'] ?? 0);
-        $cost = (float) ($usage['cost_usd'] ?? 0);
-        $limits = [];
-        if (is_numeric($usage['limit_minutes'] ?? null)) {
-            $limits[] = __(':n min', ['n' => number_format((float) $usage['limit_minutes'], 0)]);
-        }
-        if (is_numeric($usage['limit_usd'] ?? null)) {
-            $limits[] = '$'.number_format((float) $usage['limit_usd'], 2);
-        }
-
-        // W-204: each "·" is tied to what follows it (a no-break space), so a narrow card breaks before the dot, never
-        // after it.
-        $dot = " ·\u{00A0}";
-        $value = __(':n min', ['n' => number_format($minutes, 1)]).$dot.'$'.number_format($cost, 2);
-        // Since v2.0, right to left: the amount keeps its sign before it (one isolated run).
-        if (ConsoleV2::rtl()) {
-            $value = new HtmlString(e(__(':n min', ['n' => number_format($minutes, 1)])).$dot.'<bdi>'.e('$'.number_format($cost, 2)).'</bdi>');
-        }
-
-        return Stat::make(__('This month'), $value)
-            ->description($limits === [] ? __('No monthly limit') : __('of :limits', ['limits' => implode($dot, $limits)]))
+        return Stat::make(__('This month'), __(':n min', ['n' => number_format($used, 0)]))
+            ->description($limit === null ? __('No monthly limit') : __('of :limits', ['limits' => __(':n min', ['n' => number_format((float) $limit, 0)])]))
             ->icon(Heroicon::OutlinedBanknotes)
-            ->color(match (true) {
-                (bool) ($usage['limit_reached'] ?? false) => 'danger',
-                (bool) ($usage['warn'] ?? false) => 'warning',
-                default => 'gray',
-            });
+            ->color($reached ? 'danger' : 'gray');
     }
 }

@@ -64,23 +64,38 @@ pub fn token_error(use_case: &str, e: AppError) -> AppError {
 }
 
 /// The usage report of one run (pure): `streamed_ms` is the longest socket (provider seconds × 1000 when known,
-/// else the measured open time), `channels` the sockets that were opened. `None` when no socket opened.
+/// else the measured open time), `channels` the sockets that were opened. A run none of whose sockets opened (the
+/// connect failed, or it ended first) reports 0 ms on its channels, so the server closes its grant at nothing instead
+/// of counting it at its full length (API 2.0.0-bf). `None` with no grant: no provider, or no socket asked for.
 pub fn usage_report(use_case: &str, provider: &str, session_id: Option<String>, sockets: &[SessionUsage], ended_at: &str) -> Option<UsageReport> {
-    let opened: Vec<&SessionUsage> = sockets.iter().filter(|s| s.opened()).collect();
-    if opened.is_empty() || provider.is_empty() {
+    if sockets.is_empty() || provider.is_empty() {
         return None;
     }
+    let opened: Vec<&SessionUsage> = sockets.iter().filter(|s| s.opened()).collect();
     const MAX_STREAMED_MS: u64 = 86_400_000; // docs/API.md: 0-86 400 000 per channel
     let streamed_ms = opened.iter().map(|s| s.streamed_ms()).max().unwrap_or(0).min(MAX_STREAMED_MS);
+    let channels = if opened.is_empty() { sockets.len() } else { opened.len() };
     Some(UsageReport {
         report_id: uuid::Uuid::new_v4().to_string(),
         use_case: use_case.to_string(),
         provider: provider.to_string(),
         session_id,
         streamed_ms,
-        channels: opened.len().clamp(1, 2) as u8,
+        channels: channels.clamp(1, 2) as u8,
         ended_at: ended_at.to_string(),
     })
+}
+
+/// Queues the 0 ms report of a grant no socket will use (a run that ended while its token came), so the server closes
+/// it at nothing.
+fn unopened(app: &AppHandle, use_case: &str, session_id: Option<String>, granted: &Granted) {
+    let sockets = vec![SessionUsage::default(); granted.grants.len()];
+    let provider = granted.provider.clone().unwrap_or_default();
+    if let Some(report) = usage_report(use_case, &provider, session_id, &sockets, &chrono::Utc::now().to_rfc3339())
+        && let Err(e) = crate::actions::queue_usage_report(app, report)
+    {
+        eprintln!("[echoledger] usage report not queued: {e}");
+    }
 }
 
 /// Sockets of one run and what they reported so far.
@@ -275,6 +290,8 @@ impl LiveCaptions {
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         // Checked under the lock the stream's Terminate also takes: a run ended meanwhile never registers.
         if !stream.is_current(hooks.generation) {
+            drop(live);
+            unopened(app, &token_use_case, token_session.clone(), &granted);
             return Err(AppError::msg(shared::STALE_RUN));
         }
         if let Some(old) = live.take() {
@@ -747,6 +764,31 @@ mod tests {
             let guard = on_caption[..at].rfind("if shows {").unwrap_or_else(|| panic!("{call} only when it shows"));
             assert!(guard > shows && !on_caption[guard..at].contains("\n    }\n"), "{call} inside that guard");
         }
+    }
+
+    #[test]
+    fn a_run_whose_sockets_never_opened_reports_nothing_used_so_the_server_closes_its_grant() {
+        let at = "2026-12-23T04:00:00Z";
+        let never = [SessionUsage::default(); 2];
+        let report = usage_report("live_captions", "assemblyai", Some("s1".into()), &never, at).expect("a report of 0 ms");
+        assert_eq!((report.streamed_ms, report.channels), (0, 2));
+        assert_eq!((report.use_case.as_str(), report.provider.as_str(), report.session_id.as_deref()), ("live_captions", "assemblyai", Some("s1")));
+        // A socket that opened: its own time, as before (the one that never did adds nothing).
+        let one = [SessionUsage { open_ms: 4_000, provider_session_s: None }, SessionUsage::default()];
+        let report = usage_report("dictation", "soniox", None, &one, at).unwrap();
+        assert_eq!((report.streamed_ms, report.channels), (4_000, 1));
+        // No grant: nothing to close.
+        assert!(usage_report("live_captions", "", None, &never, at).is_none());
+        assert!(usage_report("live_captions", "assemblyai", None, &[], at).is_none());
+    }
+
+    #[test]
+    fn a_run_that_ends_while_its_token_comes_reports_its_grant_too() {
+        let src = include_str!("mod.rs");
+        let start = &src[src.find("pub async fn start_shared(").unwrap()..];
+        let stale = &start[..start.find("return Err(AppError::msg(shared::STALE_RUN));").expect("the stale run's return")];
+        let check = stale.rfind("if !stream.is_current(hooks.generation) {").expect("the check");
+        assert!(stale[check..].contains("unopened(app, &token_use_case, token_session.clone(), &granted)"), "its 0 ms report is queued before it returns");
     }
 
     #[tokio::test]

@@ -298,8 +298,9 @@ final class DeployPreflight
     }
 
     /**
-     * Production runs the web sign-up's anti-bot check (Cloudflare Turnstile: its keys saved and its switch on), else a
-     * script signs up, and starts free trials, at will (the pre-launch audit). Elsewhere it is only said.
+     * Production, and any public address whatever APP_ENV says, runs the web sign-up's anti-bot check (Cloudflare
+     * Turnstile: its keys saved and its switch on), else a script signs up, and starts free trials, at will (the
+     * pre-launch audit). On a private address it is only said.
      *
      * @return array{check: string, ok: bool, line: string}
      */
@@ -309,7 +310,7 @@ final class DeployPreflight
         if ($this->turnstile->active()) {
             return self::result($name, true, 'on.');
         }
-        if (! app()->isProduction()) {
+        if (! self::checkedAsProduction()) {
             return self::result($name, true, 'off (production needs it on).');
         }
 
@@ -319,8 +320,8 @@ final class DeployPreflight
     }
 
     /**
-     * Production sends the session cookie over HTTPS only (SESSION_SECURE_COOKIE, on there unless .env says otherwise),
-     * so a sign-in never travels in the clear.
+     * Production, and any public address whatever APP_ENV says, sends the session cookie over HTTPS only
+     * (SESSION_SECURE_COOKIE, on in production unless .env says otherwise), so a sign-in never travels in the clear.
      *
      * @return array{check: string, ok: bool, line: string}
      */
@@ -331,7 +332,7 @@ final class DeployPreflight
             return self::result($name, true, 'sent over HTTPS only.');
         }
 
-        return app()->isProduction()
+        return self::checkedAsProduction()
             ? self::result($name, false, 'off: set SESSION_SECURE_COOKIE=true in .env, then php artisan config:cache.')
             : self::result($name, true, 'off (production needs it on).');
     }

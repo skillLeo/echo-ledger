@@ -122,7 +122,8 @@ data class RelayPolicy(
  *   one asks again after the usual pauses;
  * - on `4401` gets a new token and reconnects; on `1006` (no close frame: a slow reader dropped) or `1012` reconnects and
  *   resumes; on `4409` or `4403` stops; gives up when nothing connected for the 120 s resume grace.
- * Every relay message the card needs goes to [onEvent]; the end comes once, to [onEnded].
+ * Every relay message the card needs goes to [onEvent]; the end comes once, to [onEnded]. [onConnection] hears when the
+ * connection goes down for a reconnect (true) and when a `ready` brings it back (false), once each way.
  */
 class RelayClient(
     grant: RelayGrant,
@@ -135,7 +136,9 @@ class RelayClient(
     private val onEvent: (RelayEvent) -> Unit,
     private val onEnded: (RelayEnd) -> Unit,
     /** The base HTTP client (tests: their own certificates); TCP_NODELAY and the pins are added to it. */
-    private val http: OkHttpClient? = null
+    private val http: OkHttpClient? = null,
+    /** Down for a reconnect (true), or back with a `ready` (false): the card offers Your notes meanwhile (V23-27). */
+    private val onConnection: (down: Boolean) -> Unit = {}
 ) : LiveTransport {
     @Volatile private var grant = grant
     private val outbox = AssistOutbox()
@@ -149,6 +152,9 @@ class RelayClient(
     @Volatile private var rate = AssistOutbox.DEFAULT_RATE
 
     @Volatile private var stopped = false
+
+    /** [onConnection] last heard the connection down (said once until a `ready` brings it back). */
+    private var saidDown = false
     private var seq = 0
     private var job: Job? = null
     private var refreshJob: Job? = null
@@ -213,11 +219,12 @@ class RelayClient(
                 attempt = 0
                 downSince = null
             }
-            when (after) {
-                is RelayPolicy.After.End -> return end(after.why)
-                RelayPolicy.After.RefreshThenReconnect -> refresh()?.let { grant = it.copy(pins = it.pins.ifEmpty { grant.pins }) }
-                RelayPolicy.After.Reconnect -> Unit
+            if (after is RelayPolicy.After.End) return end(after.why)
+            if (!saidDown) {
+                saidDown = true
+                onConnection(true)
             }
+            if (after == RelayPolicy.After.RefreshThenReconnect) refresh()?.let { grant = it.copy(pins = it.pins.ifEmpty { grant.pins }) }
             val since = downSince ?: clock().also { downSince = it }
             if (clock() - since >= policy.resumeGraceMs) return end(RelayEnd.Lost)
             attempt++
@@ -259,6 +266,10 @@ class RelayClient(
                 // A relay that restarted lost the session: the whole context goes again, first.
                 if (!event.resumed && !context.isEmpty) outbox.contextFirst(context.whole())
                 scheduleRefresh(event.expiresAt)
+                if (saidDown) {
+                    saidDown = false
+                    onConnection(false)
+                }
             }
 
             is RelayEvent.TokenRefreshed -> scheduleRefresh(event.expiresAt)

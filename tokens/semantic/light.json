@@ -31,6 +31,11 @@
       "strong": {
         "$type": "color",
         "$value": "{color.stone.300}"
+      },
+      "control": {
+        "$type": "color",
+        "$value": "{color.stone.300}",
+        "$description": "The line around inputs and secondary buttons, which have no fill. Dark: the row line; light: the strong line, as the default one is too faint for a button."
       }
     },
     "text": {
@@ -377,6 +382,11 @@
         "$value": "{color.teal.500}",
         "$description": "Focus ring, a switched-on button's icon, the menu's check and radio marks"
       },
+      "on-accent": {
+        "$type": "color",
+        "$value": "{color.teal.950}",
+        "$description": "Text on the accent in the pill's kind of controls: the chosen S, M or L"
+      },
       "record": {
         "$type": "color",
         "$value": "{color.red.400}",
@@ -386,6 +396,11 @@
         "$type": "color",
         "$value": "{color.amber.400}",
         "$description": "Paused: the dot and the word"
+      },
+      "success": {
+        "$type": "color",
+        "$value": "{color.green.400}",
+        "$description": "A window's lock while it is private"
       },
       "danger": {
         "$type": "color",

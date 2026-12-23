@@ -1,0 +1,14 @@
+/* Record's menu badge, as on the web's rail (.v2-rail-rec-more): a 20 px circle with a ⌄ at the button's bottom end
+   corner, standing 4 px out past it both ways, in the surface colour with a hairline border and the secondary text
+   colour. It only shows that the button opens a menu: it is part of the button (a press or right-click on it opens the
+   same menu) and is hidden from screen readers, which hear aria-haspopup. The same in every state and in both themes;
+   right to left it sits at the bottom left. Its offsets count the button's hairline border, as they start inside it. */
+.el-record__button { position: relative; }
+.el-record__more {
+  position: absolute;
+  inset-block-end: calc((var(--el-space-4) + var(--el-border-hairline)) * -1); inset-inline-end: calc((var(--el-space-4) + var(--el-border-hairline)) * -1);
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  inline-size: var(--el-space-20); block-size: var(--el-space-20);
+  border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface); color: var(--el-role-text-secondary);
+}
