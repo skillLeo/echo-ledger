@@ -18,7 +18,8 @@
 </x-slot:subcopy>
 @endisset
 
-{{-- Footer: the legal pages (since v1.5), named in the email's language; in Urdu the line runs right to left --}}
+{{-- Footer: the legal pages (since v1.5), named in the email's language; in Urdu the line runs right to left. Under it
+     the company that sends the email and where to write (config/echoledger.php `site`, App\Support\Company). --}}
 <x-slot:footer>
 <x-mail::footer>
 @if (\App\Support\Translation\IsolatingTranslator::isRtl(app()->getLocale()))
@@ -26,6 +27,8 @@
 @else
 @brand · [{{ __('Privacy') }}]({{ url('/privacy') }}) · [{{ __('Terms') }}]({{ url('/terms') }})
 @endif
+
+<span dir="ltr" data-mail-company>{{ \App\Support\Company::legalName() }} · [{{ \App\Support\Company::supportEmail() }}](mailto:{{ \App\Support\Company::supportEmail() }})</span>
 </x-mail::footer>
 </x-slot:footer>
 </x-mail::layout>

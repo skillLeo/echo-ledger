@@ -703,7 +703,7 @@ describe('the email', function () {
         // A bad key only: API Credentials is the main button, as on the banner.
         $key = new SttRefusalMail(['bad_key' => 1], ['bad_key'], 0, ' at now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
         $html = html_entity_decode($key->render(), ENT_QUOTES);
-        preg_match('/<a href="([^"]+)" class="button button-error"/', $html, $main);
+        preg_match('/<a href="([^"]+)" class="button button-primary"/', $html, $main);
         expect($main[1] ?? null)->toBe(ApiCredentials::getUrl(panel: 'admin'))
             ->and($html)->toContain('"I\'ve fixed the key"')->toContain('own request to AssemblyAI was refused too')
             ->not->toContain('Reported by');
