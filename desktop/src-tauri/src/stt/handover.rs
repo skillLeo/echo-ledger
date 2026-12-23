@@ -4,9 +4,10 @@
 //! Once every new socket has started, each channel's audio moves to the new run between two chunks ([`relay`]), in a
 //! pause between words when one comes in time and at the latest a few seconds before the end: every chunk goes to
 //! exactly one run. The old run then ends as a stop ends it: the audio it was given is sent, its last turn comes back and
-//! is kept, and its usage report names its own grant. Nothing of it reaches the windows (no status, no reconnect,
-//! nothing counted toward the stream's limits). A next token refused, or sockets that don't start before the old run
-//! ends, leave the old run to end at its limit as before (a dropped stream, reconnected). Each run tries once.
+//! is kept (a turn the switch cut is kept as one with its rest from the new run: [`super::seam`]), and its usage report
+//! names its own grant. Nothing of it reaches the windows (no status, no reconnect, nothing counted toward the stream's
+//! limits). A next token refused, or sockets that don't start before the old run ends, leave the old run to end at its
+//! limit as before (a dropped stream, reconnected). Each run tries once.
 //!
 //! The words of both runs keep the recording's timeline: the new run's are timed from where the old run's audio ended
 //! ([`Timeline`], [`next_base`]). The decisions are pure ([`moves_now`], [`Quiet`]); the relays and the chain of runs carry
@@ -22,6 +23,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{oneshot, watch};
 
 use super::one_stream::{HandoverTiming, SetStarts, handover};
+use super::seam::Seams;
 use super::stream::{OpenClock, voiced};
 use crate::audio::types::Channel;
 
@@ -101,6 +103,8 @@ struct Switch {
     to: UnboundedSender<Vec<u8>>,
     by: Instant,
     timeline: Arc<Timeline>,
+    /// Told the moment of the move, before the old socket is let go.
+    on_move: Box<dyn FnOnce(Instant) + Send>,
     done: oneshot::Sender<Moved>,
 }
 
@@ -137,11 +141,12 @@ impl Around {
 
 impl Relay {
     /// Moves the audio to `to` (the new run's socket, its words timed by `timeline` from the move on) between two chunks:
-    /// in a pause between words, when the old socket has ended, or at the latest at `by`. None when the relay has ended
-    /// (its producers let go: the recording, the dictation or the practice ended).
-    pub async fn switch(&self, to: UnboundedSender<Vec<u8>>, by: Instant, timeline: Arc<Timeline>) -> Option<Moved> {
+    /// in a pause between words, when the old socket has ended, or at the latest at `by`. `on_move` is told the moment
+    /// first, before the old socket is let go (so before anything it says after the move). None when the relay has
+    /// ended (its producers let go: the recording, the dictation or the practice ended).
+    pub async fn switch(&self, to: UnboundedSender<Vec<u8>>, by: Instant, timeline: Arc<Timeline>, on_move: impl FnOnce(Instant) + Send + 'static) -> Option<Moved> {
         let (done, moved) = oneshot::channel();
-        self.control.send(Switch { to, by, timeline, done }).ok()?;
+        self.control.send(Switch { to, by, timeline, on_move: Box::new(on_move), done }).ok()?;
         moved.await.ok()
     }
 }
@@ -231,6 +236,7 @@ impl Forward {
     /// and the new run's words are timed from here.
     fn move_now(&mut self, now: Instant) {
         let Some(switch) = self.pending.take() else { return };
+        (switch.on_move)(now);
         let (base, _) = self.timeline.get();
         switch.timeline.set(next_base(base, self.given), now);
         let around = Arc::new(Around::default());
@@ -251,12 +257,14 @@ impl Forward {
 }
 
 /// The runs of one start (a recording's captions, a dictation, a practice) as they hand over: which one is the stream's
-/// now, and the relays every run's audio goes through.
+/// now, the relays every run's audio goes through, and where each channel's audio moved, so a turn the move cut stays
+/// one turn ([`Seams`]).
 #[derive(Default)]
 pub struct Chain {
     state: Mutex<ChainState>,
     relays: Mutex<Vec<(Channel, Relay)>>,
     serials: AtomicU64,
+    pub seams: Arc<Seams>,
 }
 
 #[derive(Default)]
@@ -541,8 +549,15 @@ pub async fn hand_over(opener: Arc<dyn Opener>, run: Arc<Run>, timing: HandoverT
         let new = next.sockets.iter().find(|s| s.channel == channel)?;
         let to = new.take_input()?;
         let timeline = new.timeline.clone();
+        // At the move, before the old socket is let go: what it says from here may be a turn the move cut, and its
+        // in-progress words are no longer shown. (None moved: the recording ended, and its last words are its own.)
+        let (seams, from, to_run, index) = (run.chain.seams.clone(), run.clone(), next.serial, run.sockets.iter().position(|s| s.channel == channel)?);
+        let on_move = move |at: Instant| {
+            seams.moved(channel, from.serial, to_run, at);
+            from.sockets[index].moved.store(true, Ordering::SeqCst);
+        };
         Some(async move {
-            let moved = relay.switch(to, due.switch_by, timeline).await;
+            let moved = relay.switch(to, due.switch_by, timeline, on_move).await;
             old.moved.store(true, Ordering::SeqCst);
             moved
         })
@@ -674,9 +689,11 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(20)).await;
         let (new_tx, mut new_rx) = unbounded_channel();
         let timeline = Timeline::new(0, start);
+        // Told the moment of the move while the old socket still takes audio (before it is let go).
+        let told = Arc::new(Mutex::new(None));
         let switching = tokio::spawn({
-            let (link, timeline) = (link.clone(), timeline.clone());
-            async move { link.switch(new_tx, Instant::now() + Duration::from_secs(5), timeline).await }
+            let (link, timeline, told) = (link.clone(), timeline.clone(), told.clone());
+            async move { link.switch(new_tx, Instant::now() + Duration::from_secs(5), timeline, move |at| *lock(&told) = Some(at)).await }
         });
         tokio::time::sleep(Duration::from_millis(20)).await;
         // Speech goes on: still the old run's, the pause too; the chunk after a 200 ms pause is the new run's.
@@ -690,6 +707,7 @@ mod tests {
             input.send(chunk(1_000 + n, 320)).unwrap();
         }
         let moved = tokio::time::timeout(Duration::from_secs(2), switching).await.unwrap().unwrap().expect("moved");
+        assert_eq!(*lock(&told), Some(moved.at));
         drop(input);
         tokio::time::sleep(Duration::from_millis(20)).await;
         let old = drained(&mut old_rx);
@@ -714,7 +732,7 @@ mod tests {
         let by = Instant::now() + Duration::from_millis(100);
         let switching = tokio::spawn({
             let link = link.clone();
-            async move { link.switch(new_tx, by, Timeline::new(0, start)).await }
+            async move { link.switch(new_tx, by, Timeline::new(0, start), |_| {}).await }
         });
         for n in 1..=15 {
             input.send(chunk(1_000 + n, 320)).unwrap();
@@ -734,7 +752,7 @@ mod tests {
         let (_input, link) = relay(old_tx, Timeline::new(0, start));
         let (new_tx, _new_rx) = unbounded_channel();
         let asked = Instant::now();
-        let moved = tokio::time::timeout(Duration::from_secs(2), link.switch(new_tx, asked + Duration::from_millis(50), Timeline::new(0, start))).await.unwrap();
+        let moved = tokio::time::timeout(Duration::from_secs(2), link.switch(new_tx, asked + Duration::from_millis(50), Timeline::new(0, start), |_| {})).await.unwrap();
         assert!(moved.is_some_and(|m| m.at >= asked + Duration::from_millis(50)));
         assert!(old_rx.recv().await.is_none(), "the old socket is let go");
 
@@ -743,7 +761,7 @@ mod tests {
         let (_input, link) = relay(old_tx, Timeline::new(0, start));
         drop(old_rx);
         let (new_tx, _new_rx) = unbounded_channel();
-        let moved = tokio::time::timeout(Duration::from_millis(500), link.switch(new_tx, Instant::now() + Duration::from_secs(60), Timeline::new(0, start))).await;
+        let moved = tokio::time::timeout(Duration::from_millis(500), link.switch(new_tx, Instant::now() + Duration::from_secs(60), Timeline::new(0, start), |_| {})).await;
         assert!(moved.is_ok_and(|m| m.is_some()), "at once");
 
         // The producers let go before the switch: none comes.
@@ -752,7 +770,7 @@ mod tests {
         drop(input);
         tokio::time::sleep(Duration::from_millis(20)).await;
         let (new_tx, _new_rx) = unbounded_channel();
-        assert!(link.switch(new_tx, Instant::now(), Timeline::new(0, start)).await.is_none());
+        assert!(link.switch(new_tx, Instant::now(), Timeline::new(0, start), |_| {}).await.is_none());
     }
 
     // ---- Two runs on local stand-ins for AssemblyAI -------------------------------------------------------------------
@@ -768,6 +786,24 @@ mod tests {
     /// An AssemblyAI stand-in: Begin after `begin_after` (never: none), the audio kept, Terminate answered with a last turn
     /// and Termination; with `ends_after`, it ends the session there itself (the engine's limit).
     async fn assemblyai(begin_after: Option<Duration>, ends_after: Option<Duration>) -> (u16, Arc<Mutex<Heard>>) {
+        assemblyai_saying(begin_after, ends_after, Says { after_audio: vec![], last_turn: true }).await
+    }
+
+    /// What a stand-in says besides Begin: each of `after_audio` once it heard that many ms of audio, and with
+    /// `last_turn` a last final when Terminate comes.
+    struct Says {
+        after_audio: Vec<(u64, String)>,
+        last_turn: bool,
+    }
+
+    /// A Turn message of `text`: final (formatted) or in progress, its words from `start` to `end` ms of its socket's audio.
+    fn turn(text: &str, end_of_turn: bool, start: u64, end: u64) -> String {
+        serde_json::json!({"type": "Turn", "transcript": text, "end_of_turn": end_of_turn, "turn_is_formatted": end_of_turn, "words": [{"start": start, "end": end, "text": text}]}).to_string()
+    }
+
+    /// [`assemblyai`], saying what `says` says.
+    async fn assemblyai_saying(begin_after: Option<Duration>, ends_after: Option<Duration>, says: Says) -> (u16, Arc<Mutex<Heard>>) {
+        let Says { mut after_audio, last_turn } = says;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let heard = Arc::new(Mutex::new(Heard::default()));
@@ -792,10 +828,22 @@ mod tests {
                         return;
                     }
                     message = rx.next() => match message {
-                        Some(Ok(Message::Binary(bytes))) => lock(&log).audio.extend_from_slice(&bytes),
+                        Some(Ok(Message::Binary(bytes))) => {
+                            let heard_ms = {
+                                let mut log = lock(&log);
+                                log.audio.extend_from_slice(&bytes);
+                                log.audio.len() as u64 / BYTES_PER_MS
+                            };
+                            while after_audio.first().is_some_and(|(at, _)| heard_ms >= *at) {
+                                let (_, message) = after_audio.remove(0);
+                                let _ = tx.send(Message::text(message)).await;
+                            }
+                        }
                         Some(Ok(Message::Text(text))) if text.as_str().contains("\"Terminate\"") => {
                             lock(&log).terminate_at = Some(Instant::now());
-                            let _ = tx.send(Message::text(r#"{"type":"Turn","transcript":"last words","end_of_turn":true,"turn_is_formatted":true,"words":[{"start":100,"end":400,"text":"last"}]}"#)).await;
+                            if last_turn {
+                                let _ = tx.send(Message::text(r#"{"type":"Turn","transcript":"last words","end_of_turn":true,"turn_is_formatted":true,"words":[{"start":100,"end":400,"text":"last"}]}"#)).await;
+                            }
                             let _ = tx.send(Message::text(r#"{"type":"Termination","audio_duration_seconds":2,"session_duration_seconds":2}"#)).await;
                             let _ = tx.send(Message::Close(None)).await;
                             return;
@@ -822,12 +870,56 @@ mod tests {
     }
 
     /// What the runs told: each socket's Begin as the stream would hear it, each end and whether the stream heard it, the
-    /// finals with their times, and the usage steps.
+    /// finals with their times, and what was kept of their words.
     #[derive(Default)]
     struct Told {
         news: Vec<(u64, StartNews)>,
         ends: Vec<(u64, bool)>,
         finals: Vec<(u64, u64)>,
+        keeper: Keeper,
+    }
+
+    /// What keeps a recording's words, on its pure parts, as `on_caption` and `keep_cut_half` keep them: the transcript,
+    /// and Call Assistant's turns (its card lines and relay messages), heard as the other side's (whose in-progress words
+    /// go to the relay too). The windows' captions as they came.
+    #[derive(Default)]
+    struct Keeper {
+        captions: crate::stt::captions::CaptionBuffer,
+        turns: crate::assist::turns::TurnFeeder,
+        cards: Vec<crate::assist::turns::CardTurn>,
+        relay: Vec<crate::assist::protocol::ClientMessage>,
+        shown: Vec<crate::stt::captions::CaptionEvent>,
+    }
+
+    impl Keeper {
+        fn heard(&mut self, caption: crate::stt::captions::CaptionEvent, treat: crate::stt::seam::Treat) {
+            match treat.kept(&caption) {
+                Some(crate::stt::seam::Said::Partial(text)) => {
+                    let heard = self.turns.hear_partial(Channel::System, &text, Instant::now());
+                    self.cards.extend(heard.card);
+                    self.relay.extend(heard.relay);
+                }
+                Some(crate::stt::seam::Said::Final(words)) => self.keep(words),
+                None => {}
+            }
+            self.shown.push(caption);
+        }
+
+        fn keep(&mut self, words: crate::stt::seam::Words) {
+            let turn = crate::stt::captions::FinalTurn { wall_ms: 0, channel: Channel::System, text: words.text.clone(), start_ms: words.start_ms, end_ms: words.end_ms };
+            self.captions.push_heard("rec", turn, |_| [None, None]);
+            let heard = self.turns.hear_final(Channel::System, &words.text, words.start_ms, words.end_ms);
+            self.cards.extend(heard.card);
+            self.relay.extend(heard.relay);
+        }
+
+        fn finals(&self) -> Vec<(String, String)> {
+            self.cards.iter().filter(|c| c.is_final).map(|c| (c.turn_id.clone(), c.text.clone())).collect()
+        }
+
+        fn turn_finals(&self) -> usize {
+            self.relay.iter().filter(|m| matches!(m, crate::assist::protocol::ClientMessage::TurnFinal(_))).count()
+        }
     }
 
     /// A run of `chain` on the stand-in at `port` (its grant `grant_id`, lasting `limit` s), wired as the app wires one.
@@ -837,22 +929,39 @@ mod tests {
         let usage = Arc::new(Mutex::new(crate::stt::RunUsage::new("live_captions".into(), None, "assemblyai".into(), Some(grant_id.into()), crate::owner::SignIn::default(), 1)));
         let options = SessionOptions::LIVE.with_clock(run.sockets[0].clock.clone());
         let (heard_by, ended_by) = (told.clone(), told.clone());
-        let (hearing, serial) = (run.clone(), run.serial);
+        let (hearing, ending, serial) = (run.clone(), run.clone(), run.serial);
         let task = crate::stt::SocketTask { run: run.clone(), index: 0, grant: grant(port, limit), pcm, stop, options, usage, sink: sink.clone() };
         crate::stt::spawn_socket(
             task,
-            move |event| match event {
-                SttEvent::Started => {
-                    let news = hearing.socket_started();
-                    lock(&heard_by).news.push((serial, news));
+            move |event| {
+                match &event {
+                    SttEvent::Started => {
+                        let news = hearing.socket_started();
+                        lock(&heard_by).news.push((serial, news));
+                    }
+                    SttEvent::Final { start_ms, .. } => {
+                        let (base, _) = hearing.sockets[0].timeline.get();
+                        lock(&heard_by).finals.push((serial, base + start_ms.unwrap_or(0)));
+                    }
+                    _ => {}
                 }
-                SttEvent::Final { start_ms, .. } => {
-                    let (base, _) = hearing.sockets[0].timeline.get();
-                    lock(&heard_by).finals.push((serial, base + start_ms.unwrap_or(0)));
+                // As the app hears a run's words: a moved-on socket's in-progress words go, the rest through the seam.
+                if matches!(event, SttEvent::Partial { .. }) && hearing.sockets[0].moved_on() {
+                    return;
                 }
-                _ => {}
+                let caption = crate::stt::caption_event(Channel::System, hearing.sockets[0].timeline.get(), &event);
+                let said = caption.as_ref().and_then(crate::stt::seam::Said::of);
+                let told = heard_by.clone();
+                hearing.chain.seams.hear(Channel::Mic, serial, said, Instant::now(), move |treat| {
+                    if let Some(caption) = caption {
+                        lock(&told).keeper.heard(caption, treat);
+                    }
+                });
             },
-            move |reported| lock(&ended_by).ends.push((serial, reported.is_some())),
+            move |reported| {
+                ending.chain.seams.ended(Channel::Mic, serial);
+                lock(&ended_by).ends.push((serial, reported.is_some()));
+            },
         );
         run
     }
@@ -912,6 +1021,9 @@ mod tests {
         let sink = UsageSink::new(Duration::from_secs(30), move |step| lock(&kept).push(step));
         let told = Arc::new(Mutex::new(Told::default()));
         let chain = Chain::new();
+        // A recording's chain: a turn the switch cuts is kept as one.
+        let keeping = told.clone();
+        chain.seams.keep_with(Arc::new(move |_: Channel, words: crate::stt::seam::Words| lock(&keeping).keeper.keep(words)));
         let run = open_run(chain.clone(), true, old_port, 2, "G-OLD", &told, &sink);
         let (input, link) = relay(run.sockets[0].take_input().unwrap(), run.sockets[0].timeline.clone());
         chain.set_relays(vec![(Channel::Mic, link)]);
@@ -1003,5 +1115,51 @@ mod tests {
         // Its grant is settled at nothing.
         let reports = finals(&scene.steps);
         assert!(reports.iter().any(|r| r.grant_id.as_deref() == Some("G-NEW") && r.streamed_ms <= 3_000), "{reports:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_turn_the_switch_cuts_reaches_call_assistant_and_the_transcript_as_one_turn_its_partials_carrying_the_half() {
+        // Speech runs through the switch: the old run ends the turn at its audio's end ("last words"), the next run hears
+        // the rest, in progress and then final.
+        let says = Says {
+            after_audio: vec![(300, turn("notice period", false, 0, 300)), (500, turn("notice period and", false, 0, 500)), (600, turn("notice period?", true, 100, 600))],
+            last_turn: false,
+        };
+        let (new_port, _new) = assemblyai_saying(Some(Duration::from_millis(300)), None, says).await;
+        // The audio moves at about 1.7 s; the next run hears a second of it.
+        let scene = scene(Ok(new_port), None, Duration::from_millis(2_800)).await;
+        assert!(matches!(scene.outcome, Outcome::HandedOver(_)), "{:?}", scene.outcome);
+        let told = lock(&scene.told);
+        let keeper = &told.keeper;
+        // The windows showed both halves as they came.
+        let shown: Vec<&str> = keeper.shown.iter().filter_map(|c| if let crate::stt::captions::CaptionEvent::Final { text, .. } = c { Some(text.as_str()) } else { None }).collect();
+        assert_eq!(shown, ["last words", "notice period?"]);
+        // Call Assistant: one final turn, both halves, under the turn its in-progress words had.
+        let finals = keeper.finals();
+        assert_eq!(finals.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>(), ["last words notice period?"]);
+        assert_eq!(keeper.turn_finals(), 1, "one turn_final to the relay");
+        let partials: Vec<&crate::assist::turns::CardTurn> = keeper.cards.iter().filter(|c| !c.is_final).collect();
+        assert!(!partials.is_empty() && partials.iter().all(|c| c.text.starts_with("last words ") && c.turn_id == finals[0].0), "the half's words in front, one turn id");
+        // The transcript: one segment, from the half's start to the rest's end.
+        let segments = keeper.captions.segments();
+        assert_eq!(segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["last words notice period?"]);
+        assert!(segments[0].end_ms > segments[0].start_ms);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_cut_turn_nothing_follows_is_kept_once_when_the_run_stops() {
+        let (new_port, _new) = assemblyai_saying(Some(Duration::from_millis(300)), None, Says { after_audio: vec![], last_turn: false }).await;
+        let scene = scene(Ok(new_port), None, Duration::from_millis(2_300)).await;
+        assert!(matches!(scene.outcome, Outcome::HandedOver(_)), "{:?}", scene.outcome);
+        // The recording stopped (its audio let go): the next run ended with nothing more, and the half is kept by itself.
+        let kept_once = |told: &Told| {
+            assert_eq!(told.keeper.finals().iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>(), ["last words"]);
+            assert_eq!(told.keeper.turn_finals(), 1);
+            assert_eq!(told.keeper.captions.segments().len(), 1);
+        };
+        kept_once(&lock(&scene.told));
+        // Once: no quiet moment keeps it again.
+        tokio::time::sleep(crate::stt::seam::QUIET + Duration::from_millis(300)).await;
+        kept_once(&lock(&scene.told));
     }
 }
