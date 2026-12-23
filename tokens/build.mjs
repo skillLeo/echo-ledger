@@ -84,10 +84,14 @@ function kotlin(light, dark) {
   const group = (name) => light.filter((t) => t.path[0] === name);
   const dims = (name, strip = 1) => props(group(name), (t) => `val ${(/^\d/.test(t.path[strip]) ? 's' : '') + camel(t.path.slice(strip))} = ${px(t.$value)}.dp`);
   const durations = props(light.filter((t) => t.$type === 'duration' && t.path[0] === 'motion'), (t) => `const val ${camel(t.path.slice(1))}Ms = ${ms(t.$value)}`);
-  const type = props(group('text'), (t) => {
+  const styles = props(group('text').filter((t) => t.$type === 'typography'), (t) => {
     const v = t.$value;
     return `val ${camel(t.path.slice(1))} = TextStyle(fontSize = ${px(v.fontSize)}.sp, lineHeight = ${px(v.lineHeight)}.sp, fontWeight = FontWeight(${v.fontWeight}))`;
   });
+  // Text sizes that are not a style (a label's shrink step) follow the styles, each with its description.
+  const steps = group('text').filter((t) => t.$type === 'dimension')
+    .map((t) => `\n\n        /** ${t.$description} */\n        val ${camel(t.path.slice(1))} = ${px(t.$value)}.sp`).join('');
+  const type = styles + steps;
   const comp = props(light.filter((t) => t.path[0] === 'component' && (t.$type === 'dimension' || t.$type === 'duration')), (t) => (t.$type === 'duration' ? `const val ${camel(t.path.slice(1))}Ms = ${ms(t.$value)}` : `val ${camel(t.path.slice(1))} = ${px(t.$value)}.dp`));
   const labels = props(group('label'), (t) => `"${t.path[1]}" to "${t.$value.toUpperCase()}"`).replace(/\n/g, ',\n');
   return `// ${HEADER}

@@ -16,6 +16,11 @@
       "overlay": {
         "$type": "color",
         "$value": "{color.stone.0}"
+      },
+      "panel": {
+        "$type": "color",
+        "$value": "{color.stone.50}",
+        "$description": "Side panels: the sidebar and the player bar"
       }
     },
     "border": {
@@ -66,6 +71,16 @@
       "focus": {
         "$type": "color",
         "$value": "{color.teal.600}"
+      },
+      "tint-selected": {
+        "$type": "color",
+        "$value": "#0F6E6A0D",
+        "$description": "A selected card's wash (the current plan): the accent at 5%"
+      },
+      "tint-playing": {
+        "$type": "color",
+        "$value": "#0F6E6A14",
+        "$description": "The transcript turn now playing: the accent at 8%"
       }
     },
     "record": {
@@ -76,6 +91,11 @@
       "soft": {
         "$type": "color",
         "$value": "{color.red.50}"
+      },
+      "stop": {
+        "$type": "color",
+        "$value": "#FEE4E2",
+        "$description": "The Stop button on the phone's recording strip, under danger.default text"
       }
     },
     "success": {
@@ -106,6 +126,31 @@
       "soft": {
         "$type": "color",
         "$value": "{color.red.50}"
+      }
+    },
+    "state": {
+      "$description": "Overlays for rows and navigation, laid over any surface",
+      "hover": {
+        "$type": "color",
+        "$value": "#1A1A1A08",
+        "$description": "A row under the pointer"
+      },
+      "selected": {
+        "$type": "color",
+        "$value": "#1A1A1A12",
+        "$description": "The selected navigation item"
+      }
+    },
+    "speaker": {
+      "$description": "Who spoke: the speaker's name in captions and transcripts, and the two sides of the level bars",
+      "me": {
+        "$type": "color",
+        "$value": "#2B63C6",
+        "$description": "Blue at hue 218: the phone's #9EB1FF and #3A5BC7 sit in the indigo band the design rules leave out (225-300)"
+      },
+      "them": {
+        "$type": "color",
+        "$value": "#00715D"
       }
     },
     "scrim": {
