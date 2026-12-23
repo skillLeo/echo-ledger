@@ -319,22 +319,28 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         // live sessions' usage stays its own (or waits when that account was never read; a sign-out whose stamping
         // failed is stamped again here); this sign-in's server, pins, device and a fresh id are kept (what the window
         // kept for the last one is not this one's); then the queue is handed over (account.json names this one last).
-        let taken_over = crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref())
-            .and_then(|()| state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name))
-            .and_then(|_| crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming, read));
+        // All of it or none: a step that fails leaves every queue file as it was (`owner::all_or_nothing`).
+        let taken_over = crate::owner::all_or_nothing(&state.data_dir, || {
+            crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref())
+                .and_then(|()| state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name))
+                .and_then(|_| crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming, read))
+        });
         match taken_over {
             Err(e) => {
                 // A settings file that could not be written was changed in memory all the same: as it was again.
                 state.restore_sign_in(&before);
                 Err(e)
             }
-            Ok(someone_else) => {
+            Ok(_) => {
                 // What was asked for in the sign-in before is told from what this one asks: ended as the account it was,
                 // read before the hand-over remembered this one.
                 state.end_sign_in(outgoing.clone());
                 state.owner_checked.store(read, std::sync::atomic::Ordering::SeqCst);
-                if someone_else && let (Some(outgoing), Some(recording)) = (outgoing, state.capture.info()) {
-                    *state.recording_owner.lock().unwrap_or_else(|p| p.into_inner()) = Some((recording.client_ref, outgoing));
+                // The recording still running was made under the account before: it waits for it as the rest of its
+                // queue does (another account's, or one never read); the first account given for it stays.
+                if let Some(recording) = state.capture.info() {
+                    let mut slot = state.recording_owner.lock().unwrap_or_else(|p| p.into_inner());
+                    crate::owner::keep_recording_owner(&mut slot, &recording.client_ref, outgoing.as_ref(), &incoming, read);
                 }
                 // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for
                 // it go (its id went above), before the new token is in place.

@@ -7,8 +7,14 @@
 //! back when it signs in again. A live session's checkpoint (`streaming.json`, API 2.0.0-bx) is stamped as its sign-in
 //! ends ([`sign_in_ends`]), and its report, sent once it ends or at the start after a crash, waits for its account the
 //! same way; one whose account was not known by then never goes under another account.
+//!
+//! A sign-in whose account was never read (an install from before v1.5, or a sign-in the server could not tell) names
+//! only its server. As it ends, everything it queued is stamped with that server alone: an account of it not known, which
+//! never uploads under a later sign-in ([`may_upload`]) and waits until that server says it has no accounts
+//! ([`bring_back`]) or the person adds it to an account. Each change of account is done whole or not at all
+//! ([`all_or_nothing`]).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +23,7 @@ use crate::error::AppResult;
 use crate::net::api::ApiClient;
 use crate::net::models::UsageReport;
 use crate::net::sync::paths;
-use crate::net::uploader::{CallEnd, DiscardQueue, EndQueue, StreamingCheckpoints, UploadQueue, UsageQueue};
+use crate::net::uploader::{CallEnd, DiscardQueue, EndQueue, PurgeSet, StreamingCheckpoints, UploadQueue, UsageQueue};
 use crate::pending::PendingStore;
 use crate::screens::store::ScreenStore;
 use crate::skipped::SkippedStore;
@@ -41,12 +47,26 @@ impl Owner {
     /// Whether what was made under this account may upload while `current` is signed in: the same server, and the
     /// same account when this one's is known. A known account never uploads while the signed-in one is unknown.
     pub fn may_upload_as(&self, current: &Owner) -> bool {
-        self.server.eq_ignore_ascii_case(&current.server)
+        self.same_server(current)
             && match (&self.email, &current.email) {
                 (None, _) => true,
                 (Some(mine), Some(theirs)) => mine == theirs,
                 (Some(_), None) => false,
             }
+    }
+
+    /// Whether the account itself is known (its email), not only its server.
+    pub fn is_known(&self) -> bool {
+        self.email.is_some()
+    }
+
+    /// Its server alone: an account of that server not known.
+    fn server_only(&self) -> Self {
+        Self { server: self.server.clone(), email: None }
+    }
+
+    fn same_server(&self, other: &Owner) -> bool {
+        self.server.eq_ignore_ascii_case(&other.server)
     }
 
     /// The account as the app names it: the email, else the server's address.
@@ -136,9 +156,48 @@ pub fn current(data_dir: &Path, server_url: Option<&str>) -> Option<Owner> {
     Owner::load(data_dir).or_else(|| server_url.filter(|s| !s.trim().is_empty()).map(|s| Owner::new(s, None)))
 }
 
-/// Whether a queued item (its `owner`, none = the current account's) may upload while `current` is signed in.
+/// Whether a queued item (its `owner`, stamped as the sign-in it was made in ended; none = the current account's) may
+/// upload while `current` is signed in: the account it was made under, when that is known. One stamped with its server
+/// alone was made in a sign-in whose account was never read: whose it is can't be told, so it never goes with a later
+/// sign-in, and waits until that server says it has no accounts ([`bring_back`]) or the person adds it to an account.
 pub fn may_upload(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
+    owner.is_none_or(|o| o.is_known() && current.is_some_and(|c| o.may_upload_as(c)))
+}
+
+/// Whether something the sign-in here asked for itself (its `owner` as known then; none = the account here) goes with
+/// `current` by the account alone: the same account, or any account of a server named alone. For what nobody signed in
+/// or out since (a live session's report, `net::uploader::finish_report`; the device report it sent); a queued item of
+/// an earlier sign-in goes by [`may_upload`].
+pub fn goes_with(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
     owner.is_none_or(|o| current.is_some_and(|c| o.may_upload_as(c)))
+}
+
+/// Whether a sign-in as `incoming` leaves the work of `outgoing`, the account here until now, waiting (what it still
+/// records too, the recording running): another account's, or an account not known as its sign-in ends, unless the
+/// server answered that it has no accounts (`read`, `incoming` its server alone).
+pub fn leaves_waiting(outgoing: Option<&Owner>, incoming: &Owner, read: bool) -> bool {
+    outgoing.is_some_and(|o| !o.may_upload_as(incoming) || (!o.is_known() && !releases(incoming, read)))
+}
+
+/// The account the recording still running (`recording`, its client reference) was made under, as a sign-in as
+/// `incoming` replaces `outgoing` (`slot`, `AppState::recording_owner`): the first account given for it stays, whoever
+/// signs in later (the account it was made under signing back in too), so it never takes the stamp of an account that
+/// only came between; else `outgoing`, when the sign-in leaves its work waiting ([`leaves_waiting`]).
+pub fn keep_recording_owner(slot: &mut Option<(String, Owner)>, recording: &str, outgoing: Option<&Owner>, incoming: &Owner, read: bool) {
+    if slot.as_ref().is_some_and(|(r, _)| r == recording) {
+        return;
+    }
+    if leaves_waiting(outgoing, incoming, read)
+        && let Some(outgoing) = outgoing
+    {
+        *slot = Some((recording.to_string(), outgoing.clone()));
+    }
+}
+
+/// Whether a sign-in as `incoming` takes back what waits for an account of its server not known: only once the server
+/// answered (`read`) that it has no accounts (no email).
+fn releases(incoming: &Owner, read: bool) -> bool {
+    read && !incoming.is_known()
 }
 
 /// The account a queued item waits for, when it is not the one signed in now.
@@ -163,16 +222,46 @@ struct HeldWork {
     /// Ends of calls to send (contract 2.0.0-z), one per session.
     #[serde(default)]
     ends: Vec<CallEnd>,
-    /// Usage of a live session whose account was not known when someone else signed in ([`hold_unknown`]): only its
-    /// server is known, so it goes back to a server without accounts only, never to an account of the server.
+    /// Sessions erased from the Trash as well once deleted (a call rule's "Don't record", 2.0.0-w): the mark goes with
+    /// the account's deletions, never left for the next account's drain (`purges.json`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    purges: Vec<String>,
+    /// The work of an account of `owner`'s server not known (a sign-in whose account was never read, [`hold_unknown`]):
+    /// one bucket per server, which goes back to a server without accounts only, never to an account of the server.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unknown: bool,
 }
 
+impl HeldWork {
+    /// Takes in more work, each report, deletion, end and purge mark once (the first end of a session kept, as the
+    /// server keeps it).
+    fn absorb(&mut self, usage: Vec<UsageReport>, discards: Vec<String>, ends: Vec<CallEnd>, purges: Vec<String>) {
+        for report in usage {
+            if !self.usage.iter().any(|r| r.report_id == report.report_id) {
+                self.usage.push(report);
+            }
+        }
+        for id in discards {
+            if !id.is_empty() && !self.discards.contains(&id) {
+                self.discards.push(id);
+            }
+        }
+        for end in ends {
+            hold_one_end(self, end);
+        }
+        for id in purges {
+            if !id.is_empty() && !self.purges.contains(&id) {
+                self.purges.push(id);
+            }
+        }
+    }
+}
+
 impl Held {
-    /// The work set aside for `owner`, made empty when there is none yet.
+    /// The work set aside for `owner`, made empty when there is none yet: its account's, or for an account not known
+    /// (its server alone) the shared bucket of its server.
     fn bucket(&mut self, owner: &Owner) -> &mut HeldWork {
-        self.bucket_of(owner, false)
+        if owner.is_known() { self.bucket_of(owner, false) } else { self.bucket_of(&owner.server_only(), true) }
     }
 
     /// The work set aside for `owner`, or with `unknown` for an account of its server not known ([`hold_unknown`]).
@@ -180,7 +269,7 @@ impl Held {
         let at = match self.accounts.iter().position(|w| w.owner == *owner && w.unknown == unknown) {
             Some(at) => at,
             None => {
-                self.accounts.push(HeldWork { owner: owner.clone(), usage: Vec::new(), discards: Vec::new(), ends: Vec::new(), unknown });
+                self.accounts.push(HeldWork { owner: owner.clone(), usage: Vec::new(), discards: Vec::new(), ends: Vec::new(), purges: Vec::new(), unknown });
                 self.accounts.len() - 1
             }
         };
@@ -191,11 +280,24 @@ impl Held {
     /// server the server itself said has no accounts (`read`: it answered who `incoming` is). An account that could not
     /// be read is not taken for none: that work waits until it is ([`learn`]).
     fn comes_back(work: &HeldWork, incoming: &Owner, read: bool) -> bool {
-        work.owner.may_upload_as(incoming) && !(work.unknown && (incoming.email.is_some() || !read))
+        work.owner.may_upload_as(incoming) && !(work.unknown && !releases(incoming, read))
+    }
+
+    /// Work held under a server alone without the mark of an account not known (a deletion or an end held that way
+    /// before the shared bucket, or a server's set aside as a server without accounts) joins its server's shared bucket:
+    /// it goes back only once that server says it has no accounts, never with an account of it.
+    fn normalise(&mut self) {
+        let (loose, kept): (Vec<HeldWork>, Vec<HeldWork>) = std::mem::take(&mut self.accounts).into_iter().partition(|w| !w.unknown && !w.owner.is_known());
+        self.accounts = kept;
+        for work in loose {
+            self.bucket(&work.owner).absorb(work.usage, work.discards, work.ends, work.purges);
+        }
     }
 
     fn load(data_dir: &Path) -> Self {
-        std::fs::read(paths::held(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut held: Self = std::fs::read(paths::held(data_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        held.normalise();
+        held
     }
 
     fn save(&self, data_dir: &Path) -> AppResult<()> {
@@ -213,6 +315,13 @@ impl Held {
     }
 }
 
+/// The server sessions other accounts' set-aside work names (deletions and purge marks in `held.json`), the caller
+/// holding the queue lock after the account here took back its own ([`bring_back`]): the upload worker never deletes or
+/// erases one of them with this account's token (`net::uploader::with_purges`).
+pub fn held_sessions(data_dir: &Path) -> std::collections::HashSet<String> {
+    Held::load(data_dir).accounts.into_iter().flat_map(|w| w.discards.into_iter().chain(w.purges)).collect()
+}
+
 /// Stamps every item without an owner as `owner`'s; true when one was.
 fn stamp<'a>(owners: impl Iterator<Item = &'a mut Option<Owner>>, owner: &Owner) -> bool {
     let mut changed = false;
@@ -223,126 +332,287 @@ fn stamp<'a>(owners: impl Iterator<Item = &'a mut Option<Owner>>, owner: &Owner)
     changed
 }
 
-/// The sign-in here ends (a sign-out, or any sign-in that replaces it; the caller holds the queue lock, before the account
-/// or the token changes): every live session still streaming whose account was not known (its checkpoint names none, or
-/// only the server) is `outgoing`'s, the account this sign-in was, when its email is known by now; else it is marked as
-/// not known, so its report waits ([`hold_unknown`]) instead of going under whichever account of the server comes next.
-/// With that account never read, the usage reports queued in it wait the same way.
-pub fn sign_in_ends(data_dir: &Path, outgoing: Option<&Owner>) -> AppResult<()> {
-    let known = outgoing.filter(|o| o.email.is_some());
-    if known.is_none()
-        && let Some(server) = outgoing
-    {
-        let usage_path = paths::usage(data_dir);
-        let mut usage = UsageQueue::load(&usage_path);
-        if !usage.items.is_empty() {
-            let mut held = Held::load(data_dir);
-            let work = held.bucket_of(server, true);
-            for report in usage.items.drain(..) {
-                if !work.usage.iter().any(|r| r.report_id == report.report_id) {
-                    work.usage.push(report);
-                }
-            }
-            held.save(data_dir)?;
-            usage.save(&usage_path)?;
-        }
+/// Everything queued here without an owner (uploads, recordings waiting for Keep, skipped calls, screens) is `owner`'s.
+/// Safe to repeat: an owner already stamped stays.
+fn stamp_queues(data_dir: &Path, owner: &Owner) -> AppResult<()> {
+    let uploads_path = paths::uploads(data_dir);
+    let mut uploads = UploadQueue::load(&uploads_path);
+    if stamp(uploads.items.iter_mut().map(|i| &mut i.owner), owner) {
+        uploads.save(&uploads_path)?;
     }
-    let path = paths::streaming(data_dir);
-    let mut streaming = StreamingCheckpoints::load(&path);
-    let mut changed = false;
-    for checkpoint in streaming.items.values_mut().filter(|c| !c.unknown && c.owner.as_ref().is_none_or(|o| o.email.is_none())) {
-        match known {
-            Some(owner) => checkpoint.owner = Some(owner.clone()),
-            None => {
-                checkpoint.unknown = true;
-                checkpoint.owner = checkpoint.owner.take().or_else(|| outgoing.cloned());
-            }
-        }
-        changed = true;
+    let pending_path = paths::pending(data_dir);
+    let mut pending = PendingStore::load(&pending_path);
+    if stamp(pending.items.iter_mut().map(|d| &mut d.owner), owner) {
+        pending.save(&pending_path)?;
     }
-    if changed {
-        streaming.save(&path)?;
+    let skipped_path = paths::skipped(data_dir);
+    let mut skipped = SkippedStore::load(&skipped_path);
+    if stamp(skipped.items.iter_mut().map(|c| &mut c.decision.owner), owner) {
+        skipped.save(&skipped_path)?;
+    }
+    ScreenStore::in_dir(data_dir).stamp(owner)
+}
+
+/// The usage reports, server deletions (with their purge marks) and ends of calls queued here are `owner`'s (an account
+/// not known: its server's shared bucket) and wait in `held.json`, written before the live queues let go of them: a step
+/// that fails or a crash in between leaves them in both, never in neither (the server takes each report, deletion and
+/// end once; the upload worker skips a purge mark held for another account, `held_sessions`).
+fn set_aside(data_dir: &Path, owner: &Owner) -> AppResult<()> {
+    let (usage_path, discards_path, ends_path, purges_path) = (paths::usage(data_dir), paths::discards(data_dir), paths::ends(data_dir), paths::purges(data_dir));
+    let mut usage = UsageQueue::load(&usage_path);
+    let mut discards = DiscardQueue::load(&discards_path);
+    let mut ends = EndQueue::load(&ends_path);
+    let mut purges = PurgeSet::load(&purges_path);
+    if usage.items.is_empty() && discards.items.is_empty() && ends.items.is_empty() && purges.items.is_empty() {
+        return Ok(());
+    }
+    let mut held = Held::load(data_dir);
+    let marked = !purges.items.is_empty();
+    let taken = (std::mem::take(&mut usage.items), std::mem::take(&mut discards.items), std::mem::take(&mut ends.items), std::mem::take(&mut purges.items));
+    held.bucket(owner).absorb(taken.0, taken.1, taken.2, taken.3);
+    held.save(data_dir)?;
+    usage.save(&usage_path)?;
+    discards.save(&discards_path)?;
+    ends.save(&ends_path)?;
+    if marked {
+        purges.save(&purges_path)?;
     }
     Ok(())
 }
 
-/// This computer is now signed in as `incoming` (the caller holds the queue lock). When that is someone else than
-/// `outgoing`, the account here until now, everything without an owner is stamped as `outgoing`'s and its usage
-/// reports, server deletions and ends of calls are set aside. Then `incoming`'s own set-aside work comes back, and `incoming` is
-/// remembered. `read`: the server answered who `incoming` is (an account, or that it has none), so an `incoming` without
-/// an email is a server without accounts, not an account that could not be read. True when the account changed.
-pub fn hand_over(data_dir: &Path, outgoing: Option<&Owner>, incoming: &Owner, read: bool) -> AppResult<bool> {
-    let usage_path = paths::usage(data_dir);
-    let discards_path = paths::discards(data_dir);
-    let ends_path = paths::ends(data_dir);
-    let mut usage = UsageQueue::load(&usage_path);
-    let mut discards = DiscardQueue::load(&discards_path);
-    let mut ends = EndQueue::load(&ends_path);
-    let mut held = Held::load(data_dir);
-    let someone_else = outgoing.filter(|o| !o.may_upload_as(incoming));
-    if let Some(outgoing) = someone_else {
-        let uploads_path = paths::uploads(data_dir);
-        let mut uploads = UploadQueue::load(&uploads_path);
-        if stamp(uploads.items.iter_mut().map(|i| &mut i.owner), outgoing) {
-            uploads.save(&uploads_path)?;
+/// The sign-in here ends (a sign-out, or any sign-in that replaces it; the caller holds the queue lock, before the account
+/// or the token changes): every live session still streaming whose account was not known (its checkpoint names none, or
+/// only the server) is `outgoing`'s, the account this sign-in was, when its email is known by now; else it is marked as
+/// not known, so its report waits ([`hold_unknown`]) instead of going under whichever account of the server comes next.
+/// With that account never read, everything else it queued waits the same way: the uploads, the recordings waiting for
+/// Keep, the skipped calls and the screens are stamped with its server alone ([`may_upload`]), and its usage reports,
+/// server deletions and ends of calls go to its server's shared bucket. Done whole or not at all ([`all_or_nothing`]);
+/// safe to repeat (a sign-out whose stamping failed is stamped again by the next sign-in).
+pub fn sign_in_ends(data_dir: &Path, outgoing: Option<&Owner>) -> AppResult<()> {
+    all_or_nothing(data_dir, || {
+        let known = outgoing.filter(|o| o.is_known());
+        if known.is_none()
+            && let Some(outgoing) = outgoing
+        {
+            let server = outgoing.server_only();
+            stamp_queues(data_dir, &server)?;
+            set_aside(data_dir, &server)?;
         }
-        let pending_path = paths::pending(data_dir);
-        let mut pending = PendingStore::load(&pending_path);
-        if stamp(pending.items.iter_mut().map(|d| &mut d.owner), outgoing) {
-            pending.save(&pending_path)?;
-        }
-        let skipped_path = paths::skipped(data_dir);
-        let mut skipped = SkippedStore::load(&skipped_path);
-        if stamp(skipped.items.iter_mut().map(|c| &mut c.decision.owner), outgoing) {
-            skipped.save(&skipped_path)?;
-        }
-        let screens = ScreenStore::in_dir(data_dir);
-        screens.stamp(outgoing)?;
-        screens.welcome_back(incoming, chrono::Utc::now())?;
-        if !usage.items.is_empty() || !discards.items.is_empty() || !ends.items.is_empty() {
-            let work = held.bucket(outgoing);
-            work.usage.append(&mut usage.items);
-            for id in discards.items.drain(..) {
-                if !work.discards.contains(&id) {
-                    work.discards.push(id);
+        let path = paths::streaming(data_dir);
+        let mut streaming = StreamingCheckpoints::load(&path);
+        let mut changed = false;
+        for checkpoint in streaming.items.values_mut().filter(|c| !c.unknown && c.owner.as_ref().is_none_or(|o| o.email.is_none())) {
+            match known {
+                Some(owner) => checkpoint.owner = Some(owner.clone()),
+                None => {
+                    checkpoint.unknown = true;
+                    checkpoint.owner = checkpoint.owner.take().or_else(|| outgoing.cloned());
                 }
             }
-            for end in ends.items.drain(..) {
-                hold_one_end(work, end);
+            changed = true;
+        }
+        if changed {
+            streaming.save(&path)?;
+        }
+        Ok(())
+    })
+}
+
+/// This computer is now signed in as `incoming` (the caller holds the queue lock). When that is someone else than
+/// `outgoing`, the account here until now, everything without an owner is stamped as `outgoing`'s and its usage
+/// reports, server deletions and ends of calls are set aside. Then `incoming` is remembered, and its own set-aside work
+/// comes back ([`bring_back`]). `read`: the server answered who `incoming` is (an account, or that it has none), so an
+/// `incoming` without an email is a server without accounts, not an account that could not be read. Done whole or not
+/// at all: a step that fails leaves every queue, the account named and the screens as they were ([`all_or_nothing`]).
+/// True when the account changed.
+pub fn hand_over(data_dir: &Path, outgoing: Option<&Owner>, incoming: &Owner, read: bool) -> AppResult<bool> {
+    all_or_nothing(data_dir, || {
+        let someone_else = outgoing.filter(|o| !o.may_upload_as(incoming));
+        if let Some(outgoing) = someone_else {
+            stamp_queues(data_dir, outgoing)?;
+            set_aside(data_dir, outgoing)?;
+        }
+        // The account named from here on, once the work of the one before is set aside.
+        incoming.save(data_dir)?;
+        bring_back(data_dir, incoming, read)?;
+        if someone_else.is_some() {
+            ScreenStore::in_dir(data_dir).welcome_back(incoming, chrono::Utc::now())?;
+        }
+        Ok(someone_else.is_some())
+    })
+}
+
+/// `current`'s own work set aside comes back to be sent: its account's, and once its server said it has no accounts
+/// (`read`, `current` its server alone) what waits for an account of it not known as well, the queued items stamped with
+/// that server too. The live queues are written before `held.json` lets go of it and take each report, deletion and end
+/// once, so this is safe to repeat (after a hand-over a crash cut short) and a step that fails loses nothing. The caller
+/// holds the queue lock.
+pub fn bring_back(data_dir: &Path, current: &Owner, read: bool) -> AppResult<()> {
+    let mut held = Held::load(data_dir);
+    let (mine, others): (Vec<HeldWork>, Vec<HeldWork>) = std::mem::take(&mut held.accounts).into_iter().partition(|w| Held::comes_back(w, current, read));
+    held.accounts = others;
+    if !mine.is_empty() {
+        let (usage_path, discards_path, ends_path, purges_path) = (paths::usage(data_dir), paths::discards(data_dir), paths::ends(data_dir), paths::purges(data_dir));
+        let mut usage = UsageQueue::load(&usage_path);
+        let mut discards = DiscardQueue::load(&discards_path);
+        let mut ends = EndQueue::load(&ends_path);
+        let mut purges = PurgeSet::load(&purges_path);
+        let marked = mine.iter().any(|w| !w.purges.is_empty());
+        for work in mine {
+            work.usage.into_iter().for_each(|r| usage.push(r));
+            work.discards.into_iter().for_each(|id| discards.push(id));
+            work.ends.into_iter().for_each(|end| ends.push(end));
+            work.purges.iter().for_each(|id| purges.add(id));
+        }
+        usage.save(&usage_path)?;
+        discards.save(&discards_path)?;
+        ends.save(&ends_path)?;
+        if marked {
+            purges.save(&purges_path)?;
+        }
+        held.save(data_dir)?;
+    }
+    if releases(current, read) {
+        release_unknown(data_dir, current)?;
+    }
+    Ok(())
+}
+
+/// `server` said it has no accounts: what was queued in a sign-in of it whose account was never read (stamped with that
+/// server alone) is its one account's, the one here now, and waits no longer. Items of another server stay as they are.
+fn release_unknown(data_dir: &Path, server: &Owner) -> AppResult<()> {
+    let release = |owners: &mut dyn Iterator<Item = &mut Option<Owner>>| {
+        let mut changed = false;
+        for slot in owners.filter(|slot| slot.as_ref().is_some_and(|o| !o.is_known() && o.same_server(server))) {
+            *slot = None;
+            changed = true;
+        }
+        changed
+    };
+    let uploads_path = paths::uploads(data_dir);
+    let mut uploads = UploadQueue::load(&uploads_path);
+    if release(&mut uploads.items.iter_mut().map(|i| &mut i.owner)) {
+        uploads.save(&uploads_path)?;
+    }
+    let pending_path = paths::pending(data_dir);
+    let mut pending = PendingStore::load(&pending_path);
+    if release(&mut pending.items.iter_mut().map(|d| &mut d.owner)) {
+        pending.save(&pending_path)?;
+    }
+    let skipped_path = paths::skipped(data_dir);
+    let mut skipped = SkippedStore::load(&skipped_path);
+    if release(&mut skipped.items.iter_mut().map(|c| &mut c.decision.owner)) {
+        skipped.save(&skipped_path)?;
+    }
+    ScreenStore::in_dir(data_dir).release_unknown(&server.server)
+}
+
+/// What a file of the queue was before a change of account.
+enum Was {
+    Missing,
+    Bytes(Vec<u8>),
+    /// Could not be read: left as it is whatever happens.
+    Unreadable,
+}
+
+/// The queue files a change of account rewrites, as they were (their bytes, or that there was none), and the owner of
+/// each recording's screens, taken before it: put back when a step of it fails ([`all_or_nothing`]). The caller holds the
+/// queue lock, which every writer of these files takes; screens get back their owner alone, so a screen the capture
+/// stored meanwhile stays.
+pub struct QueueBefore {
+    files: Vec<(PathBuf, Was)>,
+    screens: Vec<(String, Option<Owner>)>,
+}
+
+impl QueueBefore {
+    pub fn take(data_dir: &Path) -> Self {
+        let queue_files = [
+            paths::uploads(data_dir),
+            paths::pending(data_dir),
+            paths::skipped(data_dir),
+            paths::usage(data_dir),
+            paths::discards(data_dir),
+            paths::ends(data_dir),
+            paths::held(data_dir),
+            paths::account(data_dir),
+            paths::streaming(data_dir),
+            paths::purges(data_dir),
+        ];
+        let files = queue_files
+            .into_iter()
+            .map(|path| {
+                let was = match std::fs::read(&path) {
+                    Ok(bytes) => Was::Bytes(bytes),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Was::Missing,
+                    Err(_) => Was::Unreadable,
+                };
+                (path, was)
+            })
+            .collect();
+        let store = ScreenStore::in_dir(data_dir);
+        let screens = store.recordings().into_iter().filter_map(|r| store.load(&r).map(|m| (r, m.owner))).collect();
+        Self { files, screens }
+    }
+
+    /// Every file that changed since is as it was again, and every screen's owner; what can't be put back is said in the
+    /// log (the file's name only).
+    pub fn put_back(&self, data_dir: &Path) {
+        for (path, was) in &self.files {
+            let put = match was {
+                Was::Unreadable => continue,
+                Was::Missing if !path.exists() => continue,
+                Was::Missing => std::fs::remove_file(path),
+                Was::Bytes(bytes) if std::fs::read(path).ok().as_deref() == Some(bytes.as_slice()) => continue,
+                Was::Bytes(bytes) => {
+                    // Its own temporary name: the one a failed save left in the way stays out of it.
+                    let tmp = path.with_extension("json.before");
+                    std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path))
+                }
+            };
+            if let Err(e) = put {
+                eprintln!("[echoledger] putting back {}: {e}", path.file_name().and_then(|n| n.to_str()).unwrap_or_default());
+            }
+        }
+        let store = ScreenStore::in_dir(data_dir);
+        for (recording, owner) in &self.screens {
+            if store.load(recording).is_some_and(|m| m.owner != *owner)
+                && let Err(e) = store.update(recording, |m| m.owner = owner.clone())
+            {
+                eprintln!("[echoledger] putting back whose screens they are: {e}");
             }
         }
     }
-    let (mine, others): (Vec<HeldWork>, Vec<HeldWork>) = std::mem::take(&mut held.accounts).into_iter().partition(|w| Held::comes_back(w, incoming, read));
-    held.accounts = others;
-    for work in mine {
-        work.usage.into_iter().for_each(|r| usage.push(r));
-        work.discards.into_iter().for_each(|id| discards.push(id));
-        work.ends.into_iter().for_each(|end| ends.push(end));
-    }
-    usage.save(&usage_path)?;
-    discards.save(&discards_path)?;
-    ends.save(&ends_path)?;
-    held.save(data_dir)?;
-    incoming.save(data_dir)?;
-    Ok(someone_else.is_some())
+}
+
+/// Runs `step`, a change of account (the caller holds the queue lock): when it fails, every queue file, the account
+/// named and the owner of each recording's screens are as they were before it ([`QueueBefore`]).
+pub fn all_or_nothing<T>(data_dir: &Path, step: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
+    let before = QueueBefore::take(data_dir);
+    step().inspect_err(|_| before.put_back(data_dir))
 }
 
 /// A server session of `owner`'s to delete while another account is signed in here (one of their recordings was
-/// discarded): it waits with their other work instead of going with this account's token, which may not delete it.
-/// The caller holds the queue lock.
+/// discarded): it waits with their other work instead of going with this account's token, which may not delete it, and
+/// so does its mark to erase it from the Trash (a call rule's "Don't record"). An account not known (its server alone)
+/// waits in its server's shared bucket, for a server without accounts only. The caller holds the queue lock.
 pub fn hold_discard(data_dir: &Path, owner: &Owner, session_id: &str) -> AppResult<()> {
-    let discards_path = paths::discards(data_dir);
+    let (discards_path, purges_path) = (paths::discards(data_dir), paths::purges(data_dir));
     let mut discards = DiscardQueue::load(&discards_path);
+    let mut purges = PurgeSet::load(&purges_path);
+    let purge = purges.contains(session_id);
+    let mut held = Held::load(data_dir);
+    held.bucket(owner).absorb(Vec::new(), vec![session_id.to_string()], Vec::new(), if purge { vec![session_id.to_string()] } else { Vec::new() });
+    // Held first: a step that fails leaves it in both, never in neither.
+    held.save(data_dir)?;
     if discards.items.iter().any(|id| id == session_id) {
         discards.items.retain(|id| id != session_id);
         discards.save(&discards_path)?;
     }
-    let mut held = Held::load(data_dir);
-    let work = held.bucket(owner);
-    if !session_id.is_empty() && !work.discards.iter().any(|id| id == session_id) {
-        work.discards.push(session_id.to_string());
+    if purge {
+        purges.items.retain(|id| id != session_id);
+        purges.save(&purges_path)?;
     }
-    held.save(data_dir)
+    Ok(())
 }
 
 /// A usage report of `owner`'s while another account is signed in here (API 2.0.0-bx: a live session granted to them
@@ -358,36 +628,39 @@ pub fn hold_usage(data_dir: &Path, owner: &Owner, report: UsageReport) -> AppRes
 /// server; it waits for a server without accounts only (the server closes its grant unreported). Once per `report_id`.
 /// The caller holds the queue lock.
 pub fn hold_unknown(data_dir: &Path, server: &Owner, report: UsageReport) -> AppResult<()> {
-    hold_report(data_dir, &Owner { server: server.server.clone(), email: None }, true, report)
+    hold_report(data_dir, &server.server_only(), true, report)
 }
 
 fn hold_report(data_dir: &Path, owner: &Owner, unknown: bool, report: UsageReport) -> AppResult<()> {
     let usage_path = paths::usage(data_dir);
     let mut usage = UsageQueue::load(&usage_path);
-    if usage.items.iter().any(|r| r.report_id == report.report_id) {
-        usage.items.retain(|r| r.report_id != report.report_id);
+    let mut held = Held::load(data_dir);
+    let report_id = report.report_id.clone();
+    let work = if unknown { held.bucket_of(&owner.server_only(), true) } else { held.bucket(owner) };
+    work.absorb(vec![report], Vec::new(), Vec::new(), Vec::new());
+    held.save(data_dir)?;
+    if usage.items.iter().any(|r| r.report_id == report_id) {
+        usage.items.retain(|r| r.report_id != report_id);
         usage.save(&usage_path)?;
     }
-    let mut held = Held::load(data_dir);
-    let work = held.bucket_of(owner, unknown);
-    if !work.usage.iter().any(|r| r.report_id == report.report_id) {
-        work.usage.push(report);
-    }
-    held.save(data_dir)
+    Ok(())
 }
 
 /// The end of a call of `owner`'s while another account is signed in here (contract 2.0.0-z): it waits with their other
-/// work instead of going with this account's token, which may not change their session. The caller holds the queue lock.
+/// work instead of going with this account's token, which may not change their session. An account not known waits in
+/// its server's shared bucket, as a deletion does. The caller holds the queue lock.
 pub fn hold_end(data_dir: &Path, owner: &Owner, end: CallEnd) -> AppResult<()> {
     let ends_path = paths::ends(data_dir);
     let mut ends = EndQueue::load(&ends_path);
-    if ends.items.iter().any(|e| e.session_id == end.session_id) {
-        ends.items.retain(|e| e.session_id != end.session_id);
+    let mut held = Held::load(data_dir);
+    let session_id = end.session_id.clone();
+    held.bucket(owner).absorb(Vec::new(), Vec::new(), vec![end], Vec::new());
+    held.save(data_dir)?;
+    if ends.items.iter().any(|e| e.session_id == session_id) {
+        ends.items.retain(|e| e.session_id != session_id);
         ends.save(&ends_path)?;
     }
-    let mut held = Held::load(data_dir);
-    hold_one_end(held.bucket(owner), end);
-    held.save(data_dir)
+    Ok(())
 }
 
 /// One end per session, the first kept (the server keeps the first).
@@ -937,5 +1210,407 @@ mod tests {
         let kept = PendingStore::load(&paths::pending(dir)).items[0].to_upload();
         assert_eq!(kept.owner.as_ref(), Some(&a), "Keep carries the owner into the upload queue");
         assert_eq!(SkippedStore::load(&paths::skipped(dir)).items[0].decision.owner.as_ref(), Some(&a));
+    }
+
+    fn call_end(session: &str) -> CallEnd {
+        CallEnd { session_id: session.into(), ended_at: "2026-11-25T09:42:10.000Z".into(), duration_ms: 2_530_000 }
+    }
+
+    /// Every file under `dir` with its bytes: what a step that failed must leave as it found it.
+    fn files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        let mut found = std::collections::BTreeMap::new();
+        let mut todo = vec![dir.to_path_buf()];
+        while let Some(at) = todo.pop() {
+            for entry in std::fs::read_dir(&at).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    todo.push(path);
+                } else {
+                    found.insert(path.strip_prefix(dir).unwrap().display().to_string(), std::fs::read(&path).unwrap());
+                }
+            }
+        }
+        found
+    }
+
+    /// What waits in the live queues: the usage reports, the server deletions and the ends of calls.
+    fn live(dir: &Path) -> (Vec<String>, Vec<String>, Vec<String>) {
+        (
+            UsageQueue::load(&paths::usage(dir)).items.into_iter().map(|r| r.report_id).collect(),
+            DiscardQueue::load(&paths::discards(dir)).items,
+            EndQueue::load(&paths::ends(dir)).items.into_iter().map(|e| e.session_id).collect(),
+        )
+    }
+
+    /// What waits in held.json for `owner` (its own bucket, or its server's shared one when `unknown`).
+    fn set_aside_for(dir: &Path, owner: &Owner, unknown: bool) -> (Vec<String>, Vec<String>, Vec<String>) {
+        Held::load(dir)
+            .accounts
+            .into_iter()
+            .find(|w| w.owner == *owner && w.unknown == unknown)
+            .map(|w| (w.usage.into_iter().map(|r| r.report_id).collect(), w.discards, w.ends.into_iter().map(|e| e.session_id).collect()))
+            .unwrap_or_default()
+    }
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A recording of each kind still here: one queued to upload, one waiting for Keep, one skipped call, and the screens
+    /// of one already on the server.
+    fn queue_one_of_each(dir: &Path) {
+        use crate::pending::PendingDecision;
+        use crate::skipped::{SkipReason, SkippedCall};
+        let now = chrono::Utc::now();
+        let decision = |name: &str| {
+            let folder = dir.join(name);
+            PendingDecision::recovered(folder.clone(), folder.join("recording.flac"), folder.join("mic.wav"), folder.join("system.wav"), 3_000, now, now, now)
+        };
+        UploadQueue { items: vec![upload(dir, "r1", None)] }.save(&paths::uploads(dir)).unwrap();
+        PendingStore { items: vec![decision("p1")] }.save(&paths::pending(dir)).unwrap();
+        SkippedStore { items: vec![SkippedCall { decision: decision("k1"), reason: SkipReason::TooShort, skipped_at: now }] }.save(&paths::skipped(dir)).unwrap();
+        let screens = ScreenStore::in_dir(dir);
+        let key = crate::screens::store::ScreenKey::from_bytes(&[7; 32]);
+        screens.add("r9", &key, b"RIFFa", 1000, 640, 360, "change", now).unwrap();
+        screens.link("r9", "01JSESSION").unwrap();
+    }
+
+    /// Whose each queued recording is: the upload, the one waiting for Keep, the skipped call, the screens.
+    fn owners(dir: &Path) -> [Option<Owner>; 4] {
+        [
+            UploadQueue::load(&paths::uploads(dir)).items[0].owner.clone(),
+            PendingStore::load(&paths::pending(dir)).items[0].to_upload().owner,
+            SkippedStore::load(&paths::skipped(dir)).items[0].decision.owner.clone(),
+            ScreenStore::in_dir(dir).load("r9").unwrap().owner,
+        ]
+    }
+
+    fn queue_live(dir: &Path, usage: &[&str], discards: &[&str], ends: &[&str]) {
+        let mut queue = UsageQueue::default();
+        usage.iter().for_each(|id| queue.push(report(id)));
+        queue.save(&paths::usage(dir)).unwrap();
+        let mut queue = DiscardQueue::default();
+        discards.iter().for_each(|id| queue.push(id.to_string()));
+        queue.save(&paths::discards(dir)).unwrap();
+        let mut queue = EndQueue::default();
+        ends.iter().for_each(|id| queue.push(call_end(id)));
+        queue.save(&paths::ends(dir)).unwrap();
+    }
+
+    #[test]
+    fn what_a_sign_in_whose_account_was_never_read_queued_never_goes_with_a_later_sign_in() {
+        // An install from before v1.5, or a sign-in the server could not tell: only the server is known. As it ends,
+        // everything it queued is an account of that server not known, and waits for good: never with the next account,
+        // nor any later one, nor a sign-in whose account could not be read either; only the server's word that it has no
+        // accounts lets it go.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let unknown = Owner::new(SERVER, None);
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let c = Owner::new(SERVER, Some("omar@example.test"));
+        let now = chrono::Utc::now();
+        let screens = ScreenStore::in_dir(dir);
+        unknown.save(dir).unwrap();
+        queue_one_of_each(dir);
+        queue_live(dir, &["u1"], &["D-OPEN"], &["E-OPEN"]);
+        let everything = (strings(&["u1"]), strings(&["D-OPEN"]), strings(&["E-OPEN"]));
+
+        // Sara signs in: the sign-in before ends as it was, its account never read.
+        sign_in_ends(dir, current(dir, Some(SERVER)).as_ref()).unwrap();
+        assert!(!hand_over(dir, Some(&unknown), &b, true).unwrap(), "the same server");
+        assert_eq!(owners(dir), [Some(unknown.clone()), Some(unknown.clone()), Some(unknown.clone()), Some(unknown.clone())], "stamped with its server alone");
+        let queue = UploadQueue::load(&paths::uploads(dir));
+        assert!(queue.sendable(Some(&b)).is_empty(), "never uploaded into Sara's library");
+        assert_eq!((queue.held(Some(&b)), queue.ui_items(Some(&b))[0].held_for.as_deref()), (1, Some("ledger.example.test")));
+        assert!(screens.due(now, Some(&b)).is_empty());
+        assert_eq!(live(dir), Default::default(), "no report, deletion or end goes with Sara's token");
+        assert_eq!(set_aside_for(dir, &unknown, true), everything);
+
+        // Omar after her, then Sara again, then a sign-in whose account could not be read: none of them takes any of it.
+        for (outgoing, incoming, read) in [(&b, &c, true), (&c, &b, true), (&b, &unknown, false)] {
+            sign_in_ends(dir, Some(outgoing)).unwrap();
+            hand_over(dir, Some(outgoing), incoming, read).unwrap();
+            assert!(UploadQueue::load(&paths::uploads(dir)).sendable(Some(incoming)).is_empty(), "{incoming:?}");
+            assert!(screens.due(now, Some(incoming)).is_empty(), "{incoming:?}");
+            assert_eq!(live(dir), Default::default(), "{incoming:?}");
+            assert_eq!(owners(dir), [Some(unknown.clone()), Some(unknown.clone()), Some(unknown.clone()), Some(unknown.clone())]);
+        }
+        assert_eq!(set_aside_for(dir, &unknown, true), everything);
+
+        // The server answers that it has no accounts (`learn`, in the same sign-in): all of it is the one account's it
+        // has, the one here now, and goes.
+        hand_over(dir, Some(&unknown), &unknown, true).unwrap();
+        assert_eq!(owners(dir), [None, None, None, None]);
+        assert_eq!(UploadQueue::load(&paths::uploads(dir)).sendable(Some(&unknown)), ["r1"]);
+        assert_eq!(screens.due(now, Some(&unknown)).len(), 1);
+        assert_eq!(live(dir), everything);
+        assert!(!paths::held(dir).exists(), "nothing left waiting");
+    }
+
+    #[test]
+    fn the_account_read_in_the_same_sign_in_keeps_the_queue_it_made() {
+        // The migration from before v1.5: the upload worker reads the account in the sign-in that made the queue
+        // (`learn`), which stays that account's, nothing stamped or set aside.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let unknown = Owner::new(SERVER, None);
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        unknown.save(dir).unwrap();
+        queue_one_of_each(dir);
+        queue_live(dir, &["u1"], &["D1"], &["E1"]);
+        assert!(!hand_over(dir, current(dir, Some(SERVER)).as_ref(), &a, true).unwrap());
+        assert_eq!(owners(dir), [None, None, None, None]);
+        assert_eq!(UploadQueue::load(&paths::uploads(dir)).sendable(Some(&a)), ["r1"]);
+        assert_eq!(live(dir), (strings(&["u1"]), strings(&["D1"]), strings(&["E1"])));
+        assert!(!paths::held(dir).exists());
+    }
+
+    #[test]
+    fn an_item_stamped_with_its_server_alone_waits_while_what_the_sign_in_here_asked_for_still_goes() {
+        let unknown = Owner::new(SERVER, None);
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let other = Owner::new("https://other.example.test", None);
+        assert!(!may_upload(Some(&unknown), Some(&b)), "never with an account of its server");
+        assert!(!may_upload(Some(&unknown), Some(&unknown)), "nor with a sign-in whose account is not read either");
+        assert!(!may_upload(Some(&unknown), None));
+        assert!(may_upload(None, Some(&unknown)), "the sign-in here's own");
+        assert!(may_upload(Some(&a), Some(&a)) && !may_upload(Some(&a), Some(&b)));
+        // A live session's report of the sign-in here, nobody signed in or out since: its account read meanwhile.
+        assert!(goes_with(Some(&unknown), Some(&b)));
+        assert!(!goes_with(Some(&unknown), Some(&Owner::new("https://other.example.test", Some("sara@example.test")))));
+        assert!(!goes_with(Some(&a), Some(&b)));
+        // The recording still running at a sign-in waits as the rest of the queue of the sign-in before.
+        assert!(leaves_waiting(Some(&a), &b, true));
+        assert!(!leaves_waiting(Some(&a), &a, true));
+        assert!(!leaves_waiting(None, &a, true), "a first sign-in");
+        assert!(leaves_waiting(Some(&unknown), &b, true), "an account never read");
+        assert!(leaves_waiting(Some(&unknown), &unknown, false), "an account that could not be read is not taken for none");
+        assert!(!leaves_waiting(Some(&unknown), &unknown, true), "the server has no accounts");
+        assert!(leaves_waiting(Some(&unknown), &other, true), "another server");
+        // A queue from an older version: an item stamped with its server alone (a switch of server) waits too, failed or
+        // not, and Retry all leaves it as it is.
+        let data = tempfile::tempdir().unwrap();
+        let mut old = upload(data.path(), "old", Some(unknown.clone()));
+        old.state = crate::net::uploader::states::FAILED.into();
+        let mut queue = UploadQueue { items: vec![upload(data.path(), "earlier", Some(unknown.clone())), old, upload(data.path(), "mine", None)] };
+        assert_eq!(queue.sendable(Some(&b)), ["mine"]);
+        assert_eq!(queue.held(Some(&b)), 2);
+        assert_eq!(queue.retry_failed(Some(&b)), 0);
+    }
+
+    #[test]
+    fn a_deletion_or_an_end_of_an_account_not_known_waits_in_its_server_s_bucket_until_the_server_says_it_has_none() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let unknown = Owner::new(SERVER, None);
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let c = Owner::new(SERVER, Some("omar@example.test"));
+        b.save(dir).unwrap();
+        queue_live(dir, &[], &["U-OPEN", "B-OWN"], &["U-END", "B-END"]);
+        hold_discard(dir, &unknown, "U-OPEN").unwrap();
+        hold_end(dir, &unknown, call_end("U-END")).unwrap();
+        hold_discard(dir, &unknown, "U-OPEN").unwrap();
+        assert_eq!(live(dir), (vec![], strings(&["B-OWN"]), strings(&["B-END"])), "not sent with Sara's token");
+        // An older held.json kept a deletion and an end under the server alone, without the mark, and one of another
+        // server: each joins its server's shared bucket, never sent with an account of it.
+        let mut raw: serde_json::Value = serde_json::from_slice(&std::fs::read(paths::held(dir)).unwrap()).unwrap();
+        let older = [
+            serde_json::json!({"owner": {"server": SERVER}, "discards": ["OLD-OPEN", "U-OPEN"], "ends": [call_end("OLD-END")]}),
+            serde_json::json!({"owner": {"server": "https://other.example.test", "email": null}, "discards": ["X-OPEN"]}),
+        ];
+        raw["accounts"].as_array_mut().unwrap().extend(older);
+        std::fs::write(paths::held(dir), serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(set_aside_for(dir, &unknown, true), (vec![], strings(&["U-OPEN", "OLD-OPEN"]), strings(&["U-END", "OLD-END"])), "one bucket, each once");
+        assert_eq!(set_aside_for(dir, &Owner::new("https://other.example.test", None), true), (vec![], strings(&["X-OPEN"]), vec![]));
+        assert!(Held::load(dir).accounts.iter().all(|w| w.unknown), "no bucket of a server alone that an account takes");
+
+        // Omar, Sara again, and a sign-in whose account could not be read: none of them takes them.
+        for (outgoing, incoming, read) in [(&b, &c, true), (&c, &b, true), (&b, &unknown, false)] {
+            hand_over(dir, Some(outgoing), incoming, read).unwrap();
+            let (_, discards, ends) = live(dir);
+            assert!(!discards.iter().chain(&ends).any(|id| id.starts_with("U-") || id.starts_with("OLD-") || id.starts_with("X-")), "{incoming:?}: {discards:?} {ends:?}");
+        }
+        // The server says it has no accounts: they go, each once, with the token of the one account it has; Sara's wait
+        // for Sara, the other server's for its server.
+        hand_over(dir, Some(&unknown), &unknown, true).unwrap();
+        assert_eq!(live(dir), (vec![], strings(&["U-OPEN", "OLD-OPEN"]), strings(&["U-END", "OLD-END"])));
+        assert_eq!(set_aside_for(dir, &b, false), (vec![], strings(&["B-OWN"]), strings(&["B-END"])));
+        assert_eq!(set_aside_for(dir, &Owner::new("https://other.example.test", None), true).1, ["X-OPEN"]);
+    }
+
+    #[test]
+    fn a_hand_over_that_fails_at_any_write_leaves_everything_as_it_was_and_goes_through_whole_once_it_can() {
+        // Each queue file (and a recording's screens) in the way in turn: the hand-over fails with nothing half done, not
+        // a file moved, stamped or named for the next account; once it can be written, the same hand-over goes whole.
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let in_the_way = ["uploads.json", "pending.json", "skipped.json", "screens/r9/screens.json", "held.json", "usage.json", "discards.json", "ends.json", "purges.json", "account.json"];
+        let mut failed = 0;
+        // With Ayesha's own reports, deletions and ends to set aside, and without (the step after account.json fails).
+        for ayesha_s_work in [true, false] {
+            for blocked in in_the_way {
+                let data = tempfile::tempdir().unwrap();
+                let dir = data.path();
+                a.save(dir).unwrap();
+                queue_one_of_each(dir);
+                // Each with a session a call rule's "Don't record" erases from the Trash as well.
+                let marks: &[&str] = if ayesha_s_work { &["D-A", "D-B"] } else { &["D-B"] };
+                PurgeSet { items: strings(marks) }.save(&paths::purges(dir)).unwrap();
+                if ayesha_s_work {
+                    queue_live(dir, &["u-a"], &["D-A"], &["E-A"]);
+                }
+                hold_usage(dir, &b, report("u-b")).unwrap();
+                hold_discard(dir, &b, "D-B").unwrap();
+                hold_end(dir, &b, call_end("E-B")).unwrap();
+                let before = files(dir);
+                let tmp = dir.join(blocked).with_extension("json.tmp");
+                std::fs::create_dir(&tmp).unwrap();
+                let result = hand_over(dir, Some(&a), &b, true);
+                std::fs::remove_dir(&tmp).unwrap();
+                match result {
+                    Err(_) => {
+                        failed += 1;
+                        assert_eq!(files(dir), before, "{blocked}: nothing half done");
+                        assert!(hand_over(dir, Some(&a), &b, true).unwrap(), "{blocked}: goes through once it can");
+                    }
+                    // Only held.json without Ayesha's work: emptied, it is removed, not written.
+                    Ok(_) => assert!(!ayesha_s_work && blocked == "held.json", "{blocked}: every write fails while it is in the way"),
+                }
+                assert_eq!(Owner::load(dir), Some(b.clone()), "{blocked}");
+                assert_eq!(owners(dir), [Some(a.clone()), Some(a.clone()), Some(a.clone()), Some(a.clone())], "{blocked}");
+                assert_eq!(live(dir), (strings(&["u-b"]), strings(&["D-B"]), strings(&["E-B"])), "{blocked}: Sara's back");
+                let ayesha_s = if ayesha_s_work { (strings(&["u-a"]), strings(&["D-A"]), strings(&["E-A"])) } else { Default::default() };
+                assert_eq!(set_aside_for(dir, &a, false), ayesha_s, "{blocked}");
+                assert!(set_aside_for(dir, &b, false) == Default::default(), "{blocked}");
+                assert_eq!(PurgeSet::load(&paths::purges(dir)).items, ["D-B"], "{blocked}: Sara's mark back with her deletion");
+                let ayesha_s_marks = Held::load(dir).accounts.into_iter().find(|w| w.owner == a).map(|w| w.purges).unwrap_or_default();
+                assert_eq!(ayesha_s_marks, if ayesha_s_work { strings(&["D-A"]) } else { vec![] }, "{blocked}");
+            }
+        }
+        assert_eq!(failed, in_the_way.len() * 2 - 1);
+    }
+
+    #[test]
+    fn a_sign_in_that_can_not_be_taken_over_leaves_the_queue_of_the_sign_in_before_as_it_was() {
+        // As adopt_registration does: the sign-in before ends (here, its account never read: everything stamped and set
+        // aside), then the hand-over; when that fails, both are put back and the sign-in before goes on with its queue.
+        use crate::net::uploader::keep_checkpoint;
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let unknown = Owner::new(SERVER, None);
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        unknown.save(dir).unwrap();
+        queue_one_of_each(dir);
+        queue_live(dir, &["u1"], &["D1"], &["E1"]);
+        keep_checkpoint(dir, report("run-1"), None, false, "first-start").unwrap();
+        let before = files(dir);
+        let tmp = paths::account(dir).with_extension("json.tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        let taken_over = all_or_nothing(dir, || sign_in_ends(dir, Some(&unknown)).and_then(|()| hand_over(dir, Some(&unknown), &b, true)));
+        std::fs::remove_dir(&tmp).unwrap();
+        assert!(taken_over.is_err());
+        assert_eq!(files(dir), before, "nothing stamped, set aside or marked");
+        assert_eq!(UploadQueue::load(&paths::uploads(dir)).sendable(current(dir, Some(SERVER)).as_ref()), ["r1"]);
+        // The same step the next time, unhindered: whole.
+        all_or_nothing(dir, || sign_in_ends(dir, Some(&unknown)).and_then(|()| hand_over(dir, Some(&unknown), &b, true))).unwrap();
+        assert_eq!(owners(dir), [Some(unknown.clone()), Some(unknown.clone()), Some(unknown.clone()), Some(unknown.clone())]);
+        assert_eq!(set_aside_for(dir, &unknown, true), (strings(&["u1"]), strings(&["D1"]), strings(&["E1"])));
+    }
+
+    #[test]
+    fn taking_back_the_work_set_aside_is_safe_to_repeat_after_a_crash() {
+        // A crash after account.json named Sara but before held.json let go of her work leaves it in both: the upload
+        // worker takes it back at the start of its next round, each report, deletion and end once.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        b.save(dir).unwrap();
+        hold_usage(dir, &b, report("u-b")).unwrap();
+        hold_discard(dir, &b, "D-B").unwrap();
+        hold_end(dir, &b, call_end("E-B")).unwrap();
+        hold_usage(dir, &a, report("u-a")).unwrap();
+        queue_live(dir, &["u-b"], &["D-B"], &["E-B"]);
+        for _ in 0..2 {
+            bring_back(dir, &b, true).unwrap();
+            assert_eq!(live(dir), (strings(&["u-b"]), strings(&["D-B"]), strings(&["E-B"])));
+            assert_eq!(set_aside_for(dir, &b, false), Default::default());
+            assert_eq!(set_aside_for(dir, &a, false).0, ["u-a"], "Ayesha's waits for her");
+        }
+    }
+
+    #[test]
+    fn a_purge_mark_goes_with_its_account_s_deletion_and_is_never_sent_with_another_account_s_token() {
+        // Security review: a call rule's "Don't record" queues a session to delete and to erase from the Trash
+        // (purges.json, 2.0.0-w); the mark waits with its account's deletions as they do, and the upload worker never
+        // deletes or erases another account's session, even with a mark a crash or an older version left behind.
+        use crate::net::uploader::with_purges;
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let marks = || PurgeSet::load(&paths::purges(dir)).items;
+        let marks_of = |owner: &Owner| Held::load(dir).accounts.into_iter().find(|w| w.owner == *owner).map(|w| w.purges).unwrap_or_default();
+        a.save(dir).unwrap();
+        // Ayesha's rule dropped a call (deletion and mark); a crash kept another one's deletion out of discards.json.
+        queue_live(dir, &[], &["A-RULE"], &[]);
+        PurgeSet { items: strings(&["A-RULE", "A-CRASH"]) }.save(&paths::purges(dir)).unwrap();
+
+        // Sara signs in: both marks wait with Ayesha's deletions, none left for Sara's drain.
+        assert!(hand_over(dir, Some(&a), &b, true).unwrap());
+        assert!(marks().is_empty());
+        assert_eq!(marks_of(&a), ["A-RULE", "A-CRASH"]);
+        assert_eq!(set_aside_for(dir, &a, false).1, ["A-RULE"]);
+        // A mark or a deletion of Ayesha's left in the live files (an older version, a crash): never in Sara's drain.
+        queue_live(dir, &[], &["B-RULE", "A-RULE"], &[]);
+        PurgeSet { items: strings(&["A-CRASH", "B-RULE"]) }.save(&paths::purges(dir)).unwrap();
+        let to_delete = with_purges(DiscardQueue::load(&paths::discards(dir)).items, &PurgeSet::load(&paths::purges(dir)), &held_sessions(dir));
+        assert_eq!(to_delete, ["B-RULE"]);
+
+        // A recording of Ayesha's discarded while Sara is signed in: its mark goes with the deletion it waits with.
+        queue_live(dir, &[], &["B-RULE", "A-LATER"], &[]);
+        PurgeSet { items: strings(&["A-LATER", "B-RULE"]) }.save(&paths::purges(dir)).unwrap();
+        hold_discard(dir, &a, "A-LATER").unwrap();
+        assert_eq!(marks(), ["B-RULE"]);
+        assert_eq!(DiscardQueue::load(&paths::discards(dir)).items, ["B-RULE"]);
+        assert_eq!(marks_of(&a), ["A-RULE", "A-CRASH", "A-LATER"]);
+
+        // Ayesha back: her deletions come back with their marks; Sara's wait with hers.
+        assert!(hand_over(dir, Some(&b), &a, true).unwrap());
+        assert_eq!(DiscardQueue::load(&paths::discards(dir)).items, ["A-RULE", "A-LATER"]);
+        assert_eq!(marks(), ["A-RULE", "A-CRASH", "A-LATER"]);
+        assert_eq!(marks_of(&b), ["B-RULE"]);
+        assert_eq!(with_purges(DiscardQueue::load(&paths::discards(dir)).items, &PurgeSet::load(&paths::purges(dir)), &held_sessions(dir)), ["A-RULE", "A-LATER", "A-CRASH"]);
+    }
+
+    #[test]
+    fn the_recording_still_running_keeps_the_first_account_it_was_given() {
+        // Security review: Ayesha records, Sara signs in, Ayesha signs back in, Sara again: the recording stays Ayesha's,
+        // never stamped as Sara's, who only came between.
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let unknown = Owner::new(SERVER, None);
+        let mut slot = None;
+        keep_recording_owner(&mut slot, "rec-1", Some(&a), &b, true);
+        assert_eq!(slot, Some(("rec-1".to_string(), a.clone())));
+        keep_recording_owner(&mut slot, "rec-1", Some(&b), &a, true);
+        keep_recording_owner(&mut slot, "rec-1", Some(&a), &b, true);
+        assert_eq!(slot, Some(("rec-1".to_string(), a.clone())), "the first account stays");
+        // The same account signing in again leaves nothing to keep; one an earlier recording left is replaced.
+        let mut slot = None;
+        keep_recording_owner(&mut slot, "rec-2", Some(&a), &a, true);
+        assert_eq!(slot, None);
+        let mut slot = Some(("rec-old".to_string(), b.clone()));
+        keep_recording_owner(&mut slot, "rec-2", Some(&a), &b, true);
+        assert_eq!(slot, Some(("rec-2".to_string(), a.clone())));
+        // A sign-in whose account was never read: the recording is an account not known of its server, unless the server
+        // says it has no accounts.
+        let mut slot = None;
+        keep_recording_owner(&mut slot, "rec-3", Some(&unknown), &b, true);
+        assert_eq!(slot, Some(("rec-3".to_string(), unknown.clone())));
+        let mut slot = None;
+        keep_recording_owner(&mut slot, "rec-4", Some(&unknown), &unknown, true);
+        assert_eq!(slot, None);
     }
 }

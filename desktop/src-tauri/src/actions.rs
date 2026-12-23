@@ -3125,7 +3125,12 @@ async fn run_upload_cycle(app: &AppHandle) {
             UsageQueue::load(&paths::usage(&data_dir)).items,
             // With the sessions a call rule's "Don't record" erases from the Trash (2.0.0-w), also one whose deletion a
             // crash kept out of discards.json.
-            crate::net::uploader::with_purges(DiscardQueue::load(&paths::discards(&data_dir)).items, &crate::net::uploader::PurgeSet::load(&paths::purges(&data_dir))),
+            // None of another account's: they wait for its token.
+            crate::net::uploader::with_purges(
+                DiscardQueue::load(&paths::discards(&data_dir)).items,
+                &crate::net::uploader::PurgeSet::load(&paths::purges(&data_dir)),
+                &crate::owner::held_sessions(&data_dir),
+            ),
             EndQueue::load(&paths::ends(&data_dir)).items,
             uploads,
             waiting,

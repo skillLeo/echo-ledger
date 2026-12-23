@@ -2230,6 +2230,45 @@ async fn a_recording_made_under_one_account_is_not_sent_after_another_signs_in()
     assert_eq!(upload(&api(&server), &queue.items[0]).await.unwrap(), SESSION_ID);
 }
 
+#[tokio::test]
+async fn a_recording_of_a_sign_in_whose_account_was_never_read_is_not_sent_after_anyone_signs_in() {
+    use desktop_lib::net::sync::paths;
+    use desktop_lib::owner::{Owner, hand_over, sign_in_ends};
+
+    let data = tempfile::tempdir().unwrap();
+    let recording = data.path().join("recordings").join("r1");
+    std::fs::create_dir_all(&recording).unwrap();
+    let primary = write_file(&recording, "recording.flac", 2_500, 7);
+    let (server, _) = Flow::new(1_000, vec![Slot::fresh("primary", 2_500)]).start();
+    let unknown = Owner::new(&server.base_url(), None);
+    let sara = Owner::new(&server.base_url(), Some("sara@example.test"));
+    // An install from before v1.5 (or a sign-in the server could not tell): only the server is known.
+    unknown.save(data.path()).unwrap();
+    UploadQueue { items: vec![pending(&recording, primary)] }.save(&paths::uploads(data.path())).unwrap();
+
+    // Sara signs in: whose the recording is can't be told, so it never goes into her library.
+    sign_in_ends(data.path(), Some(&unknown)).unwrap();
+    assert!(!hand_over(data.path(), Some(&unknown), &sara, true).unwrap());
+    let queue = UploadQueue::load(&paths::uploads(data.path()));
+    assert!(queue.sendable(Some(&sara)).is_empty());
+    assert_eq!(queue.held(Some(&sara)), 1);
+    for id in queue.sendable(Some(&sara)) {
+        let mut item = queue.items.iter().find(|i| i.id() == id).unwrap().clone();
+        let _ = upload_with(&api(&server), &ServerConfig::default(), &mut item, UploadTiming::default(), &|_: &PendingUpload| {}).await;
+    }
+    // The next sign-in's account can't be read: not taken for a server without accounts either.
+    sign_in_ends(data.path(), Some(&sara)).unwrap();
+    hand_over(data.path(), Some(&sara), &unknown, false).unwrap();
+    assert!(UploadQueue::load(&paths::uploads(data.path())).sendable(Some(&unknown)).is_empty());
+    assert!(server.requests().is_empty(), "nothing was sent");
+
+    // The server answers that it has no accounts: the recording is its one account's, and goes.
+    hand_over(data.path(), Some(&unknown), &unknown, true).unwrap();
+    let queue = UploadQueue::load(&paths::uploads(data.path()));
+    assert_eq!(queue.sendable(Some(&unknown)), ["r1"]);
+    assert_eq!(upload(&api(&server), &queue.items[0]).await.unwrap(), SESSION_ID);
+}
+
 // ---- The server holds the work (v1.6, P2.7) --------------------------------------------------------------------
 
 /// `503 maintenance` with `Retry-After`, as docs/API.md "Updates, announcements and maintenance" sends it.

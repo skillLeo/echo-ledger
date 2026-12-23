@@ -1151,7 +1151,7 @@ fn queue_owned(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner
     if known.is_none() && switched && let Some(server) = owner.or(current) {
         return crate::owner::hold_unknown(data_dir, server, report);
     }
-    match owner.filter(|o| !crate::owner::may_upload(Some(o), current)) {
+    match owner.filter(|o| !crate::owner::goes_with(Some(o), current)) {
         Some(other) => crate::owner::hold_usage(data_dir, other, report),
         None => {
             let path = super::sync::paths::usage(data_dir);
@@ -1368,10 +1368,12 @@ pub async fn drain_discards_erasing(api: &ApiClient, ids: &[String], purge: &Pur
     out
 }
 
-/// The sessions to delete: those queued, then any to erase from the Trash that a crash kept out of the queue.
-pub fn with_purges(mut discards: Vec<String>, purges: &PurgeSet) -> Vec<String> {
+/// The sessions to delete: those queued, then any to erase from the Trash that a crash kept out of the queue. None that
+/// another account's set-aside work names (`held`, `owner::held_sessions`): that account deletes it with its own token.
+pub fn with_purges(mut discards: Vec<String>, purges: &PurgeSet, held: &std::collections::HashSet<String>) -> Vec<String> {
+    discards.retain(|id| !held.contains(id));
     for id in &purges.items {
-        if !discards.contains(id) {
+        if !discards.contains(id) && !held.contains(id) {
             discards.push(id.clone());
         }
     }

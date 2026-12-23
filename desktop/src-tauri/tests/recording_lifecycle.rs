@@ -1342,7 +1342,7 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
     assert!(DiscardQueue::load(&paths::discards(data.path())).items.contains(&"s-2".to_string()));
     // A purge whose discard a crash kept out of the queue is deleted all the same.
     let only_purge = PurgeSet::load(&paths::purges(data.path()));
-    assert_eq!(with_purges(vec!["s-1".into()], &only_purge), ["s-1", "s-late", "s-2"]);
+    assert_eq!(with_purges(vec!["s-1".into()], &only_purge, &Default::default()), ["s-1", "s-late", "s-2"]);
 
     // One neutral notice, the contact's name never in it (a system notification can show in a screen share); never
     // "not recorded", as it was, for a moment.

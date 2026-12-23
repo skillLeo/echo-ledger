@@ -848,3 +848,25 @@ fn check_my_setup_stops_when_the_main_window_is_minimised_or_hidden_and_takes_th
     assert!(body_of(source, "pub fn assist_setup_check_start(").contains("setup_check::next_run()"), "the start call gives the core's number");
     assert!(!source.contains("fn main_hidden("), "no second main_hidden beside privacy::share::main_hidden");
 }
+
+#[test]
+fn a_sign_in_ends_the_one_before_and_hands_over_its_queue_all_or_nothing() {
+    // The stamping as the sign-in before ends, the settings and the hand-over: when one fails, every queue file is as it
+    // was (`owner::all_or_nothing`), so the sign-in before goes on with its own queue.
+    let code = include_str!("../commands.rs");
+    let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
+    let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
+    let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}: {adopt}"));
+    let whole = at("let taken_over = crate::owner::all_or_nothing(&state.data_dir, || {");
+    let closed = whole + adopt[whole..].find("\n        });\n").expect("its end");
+    for step in ["crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref())", "state.note_sign_in(api.base_url()", "crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming, read)"] {
+        let step = at(step);
+        assert!(whole < step && step < closed, "inside: {adopt}");
+    }
+    // The recording still running waits for the account before as the rest of its queue does: another account's, or
+    // one never read.
+    let running = at("if let Some(recording) = state.capture.info() {");
+    let kept = at("crate::owner::keep_recording_owner(&mut slot, &recording.client_ref, outgoing.as_ref(), &incoming, read);");
+    assert!(closed < running && running < kept && kept < at("*state.token.lock().unwrap() = Some(registered.token);"), "{adopt}");
+    assert_eq!(adopt.matches("state.recording_owner").count(), 1, "set in one place, through keep_recording_owner: {adopt}");
+}
