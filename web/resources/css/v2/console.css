@@ -4966,3 +4966,21 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     opacity: 1 !important;
     color: var(--el-role-text-secondary);
 }
+
+/* RTX-01: the one line over the transcript about improving it (the apps' ImproveBanner) */
+.v2-improve {
+    align-items: center;
+}
+
+.v2-improve-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-width: 0;
+}
+
+.v2-improve > .v2-icon {
+    flex-shrink: 0;
+    color: var(--el-role-text-secondary);
+}
