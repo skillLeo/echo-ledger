@@ -25,8 +25,9 @@
 //! what follows a share on both systems: notifications wait for its end (Windows draws them itself, outside any
 //! window's flag), screen moments slow down, screen help leaves the shared screen out, and the privacy page's status
 //! names it. What Windows can't tell:
-//! - which windows float above the others the way a Mac's bars do: a bar is known by its app and title only, so a
-//!   page or chat window titled like a bar counts as a share while it is open;
+//! - which windows float above the others the way a Mac's bars do: a bar is known by its app and title only. A
+//!   browser's page windows are left out by their title's ending ("… - Google Chrome"), so no page passes for one;
+//!   another window of a meeting app titled like a bar counts as a share while it is open;
 //! - a share with no bar window of its own (an app that only draws a border, or shows its controls inside its main
 //!   window): Windows has no public list of the captures running, so such a share is not seen;
 //! - whether a bar means the whole screen or one window, unless its words say so (a browser's do): other bars count
@@ -810,6 +811,13 @@ mod tests {
             let seen = share.look(true, Some(&[win(owner, title)]), &p, None, at(0)).unwrap_or_else(|| panic!("{owner}"));
             assert_eq!((seen.app, seen.mode), (Some(app), Mode::Screen), "{owner}");
         }
+        // A page titled like a bar is a browser's own window ("… - Google Chrome"): never a share, whatever it says.
+        let mut share = WinShare::default();
+        for title in ["meet.google.com is sharing your screen. - Google Chrome", "x is sharing your screen - Microsoft\u{200b} Edge", "Is sharing your screen - Brave"] {
+            let owner = if title.contains("Edge") { "msedge.exe" } else if title.contains("Brave") { "brave.exe" } else { "chrome.exe" };
+            assert_eq!(share.look(true, Some(&[win(owner, title)]), &p, MEETING, at(0)), None, "{title}");
+        }
+        assert!(share.look(true, Some(&[win("chrome.exe", "meet.google.com is sharing your screen.")]), &p, MEETING, at(0)).is_some(), "the bar itself");
         // Turned off (nothing hidden, I share one window, the guided test): nothing seen, nothing kept.
         let mut share = WinShare::default();
         assert!(share.look(true, Some(&bar), &p, MEETING, at(0)).is_some());
