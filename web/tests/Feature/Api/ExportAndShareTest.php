@@ -203,6 +203,21 @@ describe('share links', function () {
         expect(ShareLinkView::query()->where('outcome', 'wrong_password')->count())->toBe(10);
     });
 
+    it('caps one link\'s password tries from every address together, and leaves other links alone', function () {
+        $guessed = parse_url(makeShare($this, ['password' => 'correct horse'])['url'], PHP_URL_PATH);
+        $other = parse_url(makeShare($this, ['password' => 'battery staple'])['url'], PHP_URL_PATH);
+
+        // Spread over many addresses, so the per-address limit never trips.
+        foreach (range(1, 30) as $attempt) {
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$attempt])->post($guessed, ['password' => "guess {$attempt}"])->assertStatus(422);
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->post($guessed, ['password' => 'guess 31'])->assertStatus(429);
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->post($other, ['password' => 'battery staple'])->assertRedirect($other);
+
+        $this->travel(61)->minutes();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->post($guessed, ['password' => 'correct horse'])->assertRedirect($guessed);
+    });
+
     it('stops working when it expires, is revoked, or the recording is deleted', function () {
         $expiring = makeShare($this, ['expires_in' => 3_600]);
         $revoked = makeShare($this);
