@@ -11,6 +11,7 @@ use App\Services\ClientAi\ClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\PaidCall;
 use GuzzleHttp\Exception\NetworkTimeoutException;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Carbon;
@@ -183,4 +184,28 @@ it('counts an Ask lost after it was sent once, at its worst case, for the person
         ->and($row->only(['use_case', 'user_id', 'workspace_id', 'client_id', 'output_tokens']))
         ->toBe(['use_case' => 'client_ask', 'user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'client_id' => $this->project->id,
             'output_tokens' => ClaudeClientAi::MAX_OUTPUT['ask']]);
+});
+
+it('tells the limit notices about a request once, with what it used, not its booking', function () {
+    Queue::fake();
+    bookingAi();
+    clientCall($this, $this->project);
+    $told = [];
+    UsageLedgerEntry::created(function (UsageLedgerEntry $row) use (&$told): void {
+        $told[] = [$row->use_case, $row->output_tokens];
+    });
+
+    $this->postJson("/api/clients/{$this->project->id}/ask", ['question' => 'When do we launch?'])->assertOk();
+
+    expect($told)->toBe([['client_ask', 100]]);
+});
+
+it('never books more than the model reads in one request', function () {
+    Queue::fake();
+    $ai = bookingAi();
+    app(ClientWorkspace::class)->addInstructions($this->project, str_repeat('Every page of the scope. ', 40_000), 'Scope', $this->device->user_id);
+
+    expect(app(ClientWorkspace::class)->refreshBrief($this->project, true)->status)->toBe('ready')
+        ->and($ai->seen[0][0]['use_case'])->toBe('client_brief')
+        ->and($ai->seen[0][0]['input_tokens'])->toBe(PaidCall::MAX_INPUT_TOKENS);
 });

@@ -205,13 +205,16 @@ final class ClientWorkspace
 
     /**
      * The most a request may use: about a token for every two characters of what it sends ([$material]) plus its
-     * instructions, [$pages] of PDF at most 3 000 tokens each (a page's text and its picture), and [$output].
+     * instructions, [$pages] of PDF at most 3 000 tokens each (a page's text and its picture), never more than the
+     * model reads in one request (a longer one is refused unread), and [$output].
      *
      * @return array{input_tokens: int, output_tokens: int, model: string}
      */
     private static function worst(string $material, int $output, int $pages = 0, string $model = ClaudeClientAi::MODEL): array
     {
-        return ['input_tokens' => (int) ceil(mb_strlen($material) / 2) + 3000 * $pages + self::PROMPT_TOKENS, 'output_tokens' => $output, 'model' => $model];
+        $input = (int) min(PaidCall::MAX_INPUT_TOKENS, ceil(mb_strlen($material) / 2) + 3000 * $pages + self::PROMPT_TOKENS);
+
+        return ['input_tokens' => $input, 'output_tokens' => $output, 'model' => $model];
     }
 
     /** About how many pages a PDF has: its page objects, or one for every 100 KB when they are packed out of sight; 1 to 100. */
@@ -229,7 +232,8 @@ final class ClientWorkspace
      */
     private function charge(array $payer, string $purpose, array $usage): UsageLedgerEntry
     {
-        return UsageLedgerEntry::query()->create([
+        // Booked without its notices: the limit notices read the row once it holds what the answer used (settle()).
+        return UsageLedgerEntry::withoutEvents(fn (): UsageLedgerEntry => UsageLedgerEntry::query()->create([
             'user_id' => $payer['user'],
             'workspace_id' => $payer['workspace'],
             'capture_session_id' => $payer['session'],
@@ -244,7 +248,7 @@ final class ClientWorkspace
             'unit_price_usd' => 0,
             'billable' => true,
             'occurred_at' => now(),
-        ] + self::priced($usage));
+        ] + self::priced($usage)));
     }
 
     /**
@@ -256,6 +260,8 @@ final class ClientWorkspace
     {
         $model = is_string($usage['model'] ?? null) && $usage['model'] !== '' ? $usage['model'] : (string) $row->model;
         $row->forceFill(self::priced(['input_tokens' => (int) ($usage['input_tokens'] ?? 0), 'output_tokens' => (int) ($usage['output_tokens'] ?? 0), 'model' => $model]))->save();
+        // Now it is told as every new row is (the limit notices in Activity, the Call Assistant alerts).
+        UsageLedgerEntry::getEventDispatcher()?->dispatch('eloquent.created: '.UsageLedgerEntry::class, $row);
     }
 
     /**
