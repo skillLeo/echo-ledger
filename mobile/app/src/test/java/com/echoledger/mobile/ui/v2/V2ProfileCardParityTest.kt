@@ -42,7 +42,7 @@ class V2ProfileCardParityTest {
     private val offers = listOf(
         PlanOfferDto("free", "Free", pricePkr = 0),
         PlanOfferDto("pro", "Pro", pricePkr = 2_500),
-        PlanOfferDto("ultra", "Ultra", pricePkr = 6_000)
+        PlanOfferDto("business", "Business", pricePkr = 12_499)
     )
 
     private fun plan(key: String, role: String? = "owner", request: UpgradeRequestDto? = null) =
@@ -52,7 +52,7 @@ class V2ProfileCardParityTest {
     fun upgradeIsFilledOnFreeOutlinedOnAPaidPlanAndAbsentOnTheTopOneOrWhileARequestIsOpen() {
         assertEquals(UpgradeLook.Filled, upgradeLook(plan("free"), signedIn = true, manual = true))
         assertEquals(UpgradeLook.Outlined, upgradeLook(plan("pro"), signedIn = true, manual = true))
-        assertNull(upgradeLook(plan("ultra"), signedIn = true, manual = true))
+        assertNull(upgradeLook(plan("business"), signedIn = true, manual = true))
         assertNull(
             upgradeLook(
                 plan("free", request = UpgradeRequestDto(id = "r1", plan = "pro", status = "pending")),
@@ -73,6 +73,15 @@ class V2ProfileCardParityTest {
         assertNull(upgradeLook(plan("free"), signedIn = false, manual = true))
         // The Google Play build sells nothing here.
         assertNull(upgradeLook(plan("free"), signedIn = true, manual = false))
+    }
+
+    @Test
+    fun theCardNamesThePlanAsTheServerNamesIt() {
+        // The server's badge is in capitals ("BUSINESS"); the card says its name, as the desktop and the web do.
+        val business = PlanState(name = "Business", key = "business", badge = "BUSINESS", offers = offers)
+        assertEquals("Business", com.echoledger.mobile.ui.v2.shell.profileOf(null, null, business).plan)
+        assertEquals("Pro", com.echoledger.mobile.ui.v2.shell.profileOf(null, null, PlanState(badge = "PRO")).plan)
+        assertNull(com.echoledger.mobile.ui.v2.shell.profileOf(null, null, PlanState()).plan)
     }
 
     @Test
@@ -133,13 +142,15 @@ class V2ProfileCardParityTest {
     }
 
     @Test
-    fun theStorageLineSaysHowLongAudioIsKept() {
+    fun theCardLeavesStorageToTheStorageRow() {
         compose.setContent {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
                 ProfileCardSlot(ProfileState.Ready(profile.copy(retentionDays = 30)), {}, {})
             }
         }
-        compose.onNodeWithText("Audio kept: 2.1 GB in 31 recordings · cleaned up automatically after 30 days").assertExists()
+        // Settings' Storage row says the space used and how long recordings are kept: the card doesn't say it twice.
+        compose.onAllNodesWithText("GB", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("recordings", substring = true).assertCountEquals(0)
     }
 
     @Test

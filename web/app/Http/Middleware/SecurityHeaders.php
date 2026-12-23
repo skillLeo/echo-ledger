@@ -7,6 +7,8 @@ namespace App\Http\Middleware;
 use App\Services\Accounts\Turnstile;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -17,12 +19,23 @@ use Symfony\Component\HttpFoundation\Response;
  * so scripts need 'unsafe-inline' and 'unsafe-eval' (Livewire's `csp_safe` build cannot run Filament's
  * expressions); avatars are inline SVG data URIs and the player reads audio from this origin. Since v1.6 the sign-in
  * and sign-up pages also allow Cloudflare Turnstile's script and frame, only while Turnstile is set
- * (App\Services\Accounts\Turnstile): it is the one other origin the console ever loads.
+ * (App\Services\Accounts\Turnstile): it is the one other origin the console ever loads. Pages outside the console get a
+ * stricter one (publicCsp(): no inline script without this answer's nonce, no eval).
+ *
+ * Pages also keep their window to themselves (Cross-Origin-Opener-Policy: a page another site opened cannot reach
+ * back into it; windows this site opens, such as a WhatsApp chat, keep working) and turn off the browser features no
+ * page here uses, so a script that got in still could not reach the camera, the microphone, the screen or the
+ * location. The voice note on a phone is the phone's own recorder (a file input), not the page's microphone. Passkeys
+ * and the clipboard keep the browser's default (this site only), and so does payment, for a payment window. One page
+ * may use the microphone, of this site only: a prep's Get ready page (MICROPHONE_ROUTES, matched by its exact route
+ * name), where a voice note or a spoken answer is recorded on a click, as in the apps; every other page keeps it off.
  */
 final class SecurityHeaders
 {
     public const CONSOLE_CSP = "default-src 'self'; "
         ."script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+        // Filament's file upload makes its picture previews in a Web Worker started from a blob: address.
+        ."worker-src 'self' blob:; "
         ."style-src 'self' 'unsafe-inline'; "
         ."img-src 'self' data: blob:; "
         ."font-src 'self' data:; "
@@ -33,8 +46,30 @@ final class SecurityHeaders
         ."form-action 'self'; "
         ."frame-ancestors 'none'";
 
+    public const PERMISSIONS_POLICY = 'camera=(), microphone=(), display-capture=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
+
+    /** PERMISSIONS_POLICY with the microphone for this site only, on the MICROPHONE_ROUTES. */
+    public const MICROPHONE_POLICY = 'camera=(), microphone=(self), display-capture=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), midi=()';
+
+    /** The pages that record in the browser, by their exact route name: Get ready's voice notes and spoken answers. */
+    public const MICROPHONE_ROUTES = ['filament.app.pages.live-assist.prep'];
+
+    /** Whether [$request] is one of the MICROPHONE_ROUTES (read once the request was routed, as the answer goes out). */
+    public static function recordsHere(Request $request): bool
+    {
+        $route = $request->route();
+
+        return $route instanceof Route && in_array($route->getName(), self::MICROPHONE_ROUTES, true);
+    }
+
     public function handle(Request $request, Closure $next): Response
     {
+        // Pages outside the console run no Filament expressions, so their scripts need neither inline code by default nor
+        // eval: a nonce per answer (Vite and the pages' own inline scripts carry it), so an escaping slip stays text.
+        $strict = ! $request->is('api/*') && ! self::isConsole($request);
+        if ($strict) {
+            Vite::useCspNonce();
+        }
         /** @var Response $response */
         $response = $next($request);
         $headers = $response->headers;
@@ -45,10 +80,17 @@ final class SecurityHeaders
             'X-Frame-Options' => 'DENY',
         ];
         if (! $request->is('api/*')) {
-            $defaults['Content-Security-Policy'] = self::wantsTurnstile($request) ? self::turnstileCsp() : self::CONSOLE_CSP;
+            $defaults['Content-Security-Policy'] = match (true) {
+                $strict => self::publicCsp(),
+                self::wantsTurnstile($request) => self::turnstileCsp(),
+                default => self::CONSOLE_CSP,
+            };
+            $defaults['Cross-Origin-Opener-Policy'] = 'same-origin-allow-popups';
+            // The microphone only on the Get ready page itself (a person's own prep that opened): a refusal there keeps it off.
+            $defaults['Permissions-Policy'] = self::recordsHere($request) && $response->isSuccessful() ? self::MICROPHONE_POLICY : self::PERMISSIONS_POLICY;
         }
         if ($request->isSecure()) {
-            $defaults['Strict-Transport-Security'] = 'max-age=31536000';
+            $defaults['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
         }
 
         foreach ($defaults as $name => $value) {
@@ -58,6 +100,21 @@ final class SecurityHeaders
         }
 
         return $response;
+    }
+
+    /**
+     * The policy of the pages outside the console (the website, shared and request links, error pages, the apps' sign-in
+     * approval, the connector's pages): the console's, with scripts from this site or carrying this answer's nonce only.
+     */
+    public static function publicCsp(): string
+    {
+        return str_replace("script-src 'self' 'unsafe-inline' 'unsafe-eval'; ", "script-src 'self' 'nonce-".Vite::cspNonce()."'; ", self::CONSOLE_CSP);
+    }
+
+    /** The console's panels (/app, /admin) and Livewire's requests, whose Filament pages need inline scripts and eval. */
+    private static function isConsole(Request $request): bool
+    {
+        return $request->is('app', 'app/*', 'admin', 'admin/*', 'livewire', 'livewire/*', 'livewire-*', 'filament/*');
     }
 
     public static function turnstileCsp(): string

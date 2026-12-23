@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -329,12 +330,22 @@ private fun TellMe(page: PrepPage, session: PrepSession) {
     }
 }
 
-/** Up to 3 quick questions, answered by typing or speaking; Update my preparation sends them as one fix. */
+/**
+ * Up to 3 quick questions, answered by typing or speaking; Update my prep sends them as one fix. Each question says
+ * its own line under it (why its spoken answer was refused, or that speaking is off now), read with its field.
+ */
 @Composable
 private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, session: PrepSession, host: PrepHost) {
     val scope = rememberCoroutineScope()
     val answers = remember { mutableStateMapOf<String, String>() }
-    LaunchedEffect(page.spoken) { page.spoken.forEach { (k, v) -> if (answers[k].isNullOrBlank()) answers[k] = v } }
+    // A spoken answer's words come into its field after anything typed there (nothing the person wrote is lost), once:
+    // a page drawn again never adds them twice.
+    LaunchedEffect(page.spoken?.n) {
+        val spoken = page.spoken ?: return@LaunchedEffect
+        val typed = answers[spoken.key].orEmpty().trimEnd()
+        answers[spoken.key] = if (typed.isEmpty()) spoken.text else "$typed ${spoken.text}"
+        session.spokenUsed()
+    }
     val recording = page.recording?.quick
     // The microphone only from a server that reads spoken words and keeps nothing (`voice_words`).
     val voice = session.quickVoice()
@@ -343,14 +354,26 @@ private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, 
         Text(stringResource(R.string.ca_quick_line), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
         quick.forEach { q ->
             val key = q.key.ifBlank { q.question }
+            val line = page.quickLines[key]
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
                 EchoTextField(
                     value = answers[key].orEmpty(),
-                    onValueChange = { answers[key] = it },
+                    onValueChange = {
+                        answers[key] = it
+                        session.quickTyped(key)
+                    },
                     // The server's question keeps its own direction inside the label (its question mark at its end).
                     label = isolated(q.question),
                     singleLine = false,
-                    modifier = Modifier.weight(1f)
+                    invalid = line?.error == true,
+                    // Its line is read with the field: a refusal as the field's error, the note as its state.
+                    modifier = Modifier.weight(1f).testTag("$QUICK_FIELD_TAG-$key").semantics {
+                        when {
+                            line == null -> Unit
+                            line.error -> error(line.text)
+                            else -> stateDescription = line.text
+                        }
+                    }
                 )
                 when {
                     // Recording: Cancel and Done under the field instead.
@@ -394,6 +417,7 @@ private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, 
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
+            line?.let { QuickLineUnder(key, it) }
         }
         val given = quick.mapNotNull { q -> answers[q.key.ifBlank { q.question }]?.takeIf { it.isNotBlank() }?.let { q.question to it } }
         EchoButton(
@@ -403,6 +427,28 @@ private fun QuickQuestions(quick: List<PrepResult.MissingInfo>, page: PrepPage, 
             enabled = given.isNotEmpty(),
             loading = page.busy == PrepSession.RESULT && given.isNotEmpty(),
             loadingText = stringResource(R.string.ca_updating)
+        )
+    }
+}
+
+/**
+ * A quick question's own line, under its field and the microphone beside it, never at the foot of the page: a refusal
+ * as the fields' errors look (said at once), the note that speaking is off as a caption (said politely).
+ */
+@Composable
+private fun QuickLineUnder(key: String, line: QuickLine) {
+    val c = EchoV2.colors
+    Row(
+        Modifier.fillMaxWidth().testTag("$QUICK_LINE_TAG-$key").semantics(mergeDescendants = true) {
+            liveRegion = if (line.error) LiveRegionMode.Assertive else LiveRegionMode.Polite
+        },
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+    ) {
+        if (line.error) Icon(EchoIcons.Error, null, Modifier.size(EchoTokens.Icon.md), tint = c.danger)
+        Text(
+            line.text,
+            style = EchoV2.type.content(line.text, EchoV2.type.meta),
+            color = if (line.error) c.danger else c.textSecondary
         )
     }
 }
@@ -531,6 +577,8 @@ const val QUICK_TAG = "assistant-quick"
 const val QUICK_MIC_TAG = "assistant-quick-mic"
 const val QUICK_DONE_TAG = "assistant-quick-done"
 const val QUICK_CANCEL_TAG = "assistant-quick-cancel"
+const val QUICK_FIELD_TAG = "assistant-quick-field"
+const val QUICK_LINE_TAG = "assistant-quick-line"
 const val EDIT_PREP_TAG = "assistant-edit-prep"
 const val GET_READY_AGAIN_TAG = "assistant-get-ready-again"
 const val OPENING_TAG = "assistant-opening"

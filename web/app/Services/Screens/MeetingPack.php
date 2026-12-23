@@ -18,6 +18,7 @@ use App\Services\SettingsRepository;
 use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
+use App\Support\PrintButton;
 use App\Support\UnsureMarkers;
 use Illuminate\Support\Collection;
 use RuntimeException;
@@ -65,7 +66,7 @@ final class MeetingPack
     /** The console's bar above the page (hidden in print): how to keep a PDF, and the Print button. */
     private const PRINT_BAR = '<div class="noprint" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:0 0 24px;padding:10px 14px;border:1px solid #ddd;border-radius:10px;font-size:14px;color:#444">'
         .'<span>To keep a PDF, choose “Save as PDF” as the printer.</span>'
-        .'<button type="button" onclick="window.print()" style="font:inherit;padding:6px 14px;border:0;border-radius:8px;background:#0F6E6A;color:#fff;cursor:pointer">Print or save as PDF</button></div>';
+        .'<button type="button" '.PrintButton::ATTRIBUTE.' style="font:inherit;padding:6px 14px;border:0;border-radius:8px;background:#0F6E6A;color:#fff;cursor:pointer">Print or save as PDF</button></div>';
 
     /**
      * Writes the pack. `409 nothing_to_export` while the recording has no finished final transcript. `$printBar`
@@ -173,13 +174,13 @@ final class MeetingPack
     private static function printBar(CaptureSession $session, ?string $view, int $part, int $parts): string
     {
         if ($parts === 1) {
-            return self::PRINT_BAR;
+            return self::PRINT_BAR.PrintButton::script();
         }
         $link = fn (int $n, string $label): string => '<a href="'.htmlspecialchars(route('admin.sessions.pack', array_filter(['session' => $session->id, 'format' => 'html', 'view' => $view, 'part' => $n])), ENT_QUOTES).'" style="color:#0F6E6A">'.$label.'</a>';
         $nav = '<span style="display:flex;gap:12px;align-items:center">Part '.$part.' of '.$parts
             .($part > 1 ? ' · '.$link($part - 1, '← Part '.($part - 1)) : '').($part < $parts ? ' · '.$link($part + 1, 'Part '.($part + 1).' →') : '').'</span>';
 
-        return str_replace('<span>To keep a PDF', $nav.'<span>To keep a PDF', self::PRINT_BAR);
+        return str_replace('<span>To keep a PDF', $nav.'<span>To keep a PDF', self::PRINT_BAR).PrintButton::script();
     }
 
     /**
@@ -438,7 +439,7 @@ final class MeetingPack
         }
 
         return array_filter([
-            'Date' => $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->format('j M Y, H:i T'),
+            'Date' => $session->started_at->copy()->setTimezone($this->settings->requestTimezone())->format('j M Y, H:i T'),
             'Length' => $session->duration_ms ? TranscriptExporter::clock($session->duration_ms) : '',
             'People' => implode(', ', $people),
             'Project' => $session->client_id !== null ? (string) $session->client?->name : '',

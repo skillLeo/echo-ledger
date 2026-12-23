@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Accounts;
 
 use App\Exceptions\ApiError;
+use App\Models\User;
 use App\Services\AuditLog;
+use App\Support\EmailAddress;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
@@ -85,6 +87,10 @@ final class SignInGuard
 
     private static function key(string $email): string
     {
-        return 'sign-in-failures:'.hash('sha256', Str::lower(trim($email)));
+        // The count is the account's, kept under its stored address, for every spelling the database takes for it.
+        $email = EmailAddress::normalize($email);
+        $stored = User::query()->where('email', $email)->value('email');
+
+        return 'sign-in-failures:'.hash('sha256', Str::lower(is_string($stored) ? $stored : $email));
     }
 }

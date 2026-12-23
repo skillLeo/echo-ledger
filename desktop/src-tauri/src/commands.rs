@@ -1251,7 +1251,7 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
     }
     let _ = app.emit("settings:changed", &updated);
-    // FIX-11: the menu bar icon shown or not, its timer, the Dock's number.
+    // FIX-11: the menu bar (or notification area) icon shown or not, its timer, the Dock's number.
     if patch.menu_bar_icon.is_some() || patch.menu_bar_timer.is_some() || patch.dock_badge.is_some() {
         crate::tray::follow_settings(&app);
     }

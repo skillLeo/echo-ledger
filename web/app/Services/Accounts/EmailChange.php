@@ -16,6 +16,7 @@ use App\Services\SettingsRepository;
 use App\Services\WebSessions;
 use App\Support\Api\AccountRules;
 use App\Support\Api\FieldErrors;
+use App\Support\EmailAddress;
 use Filament\Auth\Notifications\NoticeOfEmailChangeRequest;
 use Filament\Facades\Filament;
 use Filament\Panel;
@@ -104,7 +105,7 @@ final class EmailChange
      */
     public function validated(User $user, mixed $email): string
     {
-        $data = FieldErrors::validate(['email' => is_string($email) ? Str::lower(trim($email)) : $email],
+        $data = FieldErrors::validate(['email' => is_string($email) ? EmailAddress::normalize($email) : $email],
             ['email' => ['required', 'string', 'email', 'max:255']],
             ['email.email' => 'Enter a valid email address.']);
         $email = (string) $data['email'];
@@ -212,7 +213,7 @@ final class EmailChange
         }
         if ($window === null) {
             $window = ['to' => $old, 'changed_at' => now()->getTimestamp(), 'until' => now()->addDays(self::RESTORE_DAYS)->getTimestamp(), 'nonce' => Str::random(40)];
-            $user->forceFill(['email_restore' => $window, 'email_restore_address' => Str::lower(trim($old)),
+            $user->forceFill(['email_restore' => $window, 'email_restore_address' => EmailAddress::normalize($old),
                 'email_restore_until' => Carbon::createFromTimestamp($window['until'])])->saveQuietly();
         }
         $until = Carbon::createFromTimestamp($window['until']);
@@ -254,7 +255,7 @@ final class EmailChange
             self::$hasReservationColumn = true;
         }
 
-        return User::query()->where('email_restore_address', Str::lower(trim($email)))->where('email_restore_until', '>', now())
+        return User::query()->whereIn('email_restore_address', EmailAddress::spellings($email))->where('email_restore_until', '>', now())
             ->when($exceptUserId !== null, fn ($q) => $q->whereKeyNot($exceptUserId))->exists();
     }
 
@@ -297,7 +298,7 @@ final class EmailChange
         }
         if ($until !== null) {
             throw new ApiError(409, 'email_change_locked', 'Your email address was changed or put back recently. It can be changed again after '
-                .$until->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y').'.', ['until' => $until->toAtomString()]);
+                .$until->copy()->setTimezone(app(SettingsRepository::class)->timezoneFor($user))->format('M j, Y').'.', ['until' => $until->toAtomString()]);
         }
     }
 

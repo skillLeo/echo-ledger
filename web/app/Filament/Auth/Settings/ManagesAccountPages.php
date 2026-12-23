@@ -16,12 +16,12 @@ use App\Filament\Support\PlanLock;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\UpgradeFlow;
-use App\Filament\Support\UsageMeter;
 use App\Models\AccountExport;
 use App\Models\ConnectedApp;
 use App\Models\Device;
 use App\Models\User;
 use App\Services\Accounts\AccountExports;
+use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\Avatars;
 use App\Services\Accounts\EmailChange;
@@ -34,7 +34,9 @@ use App\Support\Formats;
 use App\Support\RecordingConsent;
 use chillerlan\QRCode\QRCode;
 use Closure;
+use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -42,12 +44,15 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ViewField;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 /**
  * Settings › Profile, Devices and Privacy & data.
@@ -75,7 +80,77 @@ trait ManagesAccountPages
             }
         }
 
-        return $schema->inlineLabel()->components([$name, $email, $this->getCurrentPasswordFormComponent()]);
+        // The zone this person's times are shown in: their browser's, taken once, or one chosen here. Empty (before one
+        // is kept) reads the site's; once kept, a zone is only changed for another.
+        $zone = Select::make('timezone')->label(__('Time zone'))->options(fn (): array => self::timezoneOptions())
+            ->placeholder(fn (): string => __('Same as the site (:zone)', ['zone' => app(SettingsRepository::class)->displayTimezone()]))
+            ->selectablePlaceholder(fn (): bool => $this->account()->timezone === null)
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if ($value !== null && (! is_string($value) || ! SettingsRepository::isTimezone($value))) {
+                    $fail(__('Choose a time zone from the list.'));
+                }
+            })
+            ->extraFieldWrapperAttributes(['id' => 'setting-profile.timezone', 'tabindex' => '-1', 'data-setting' => 'profile.timezone']);
+
+        return $schema->inlineLabel()->components([$name, $email, $zone, $this->getCurrentPasswordFormComponent(),
+            ConfirmItsYou::field()->visible(fn (Get $get): bool => $this->emailChangeNeedsCode($get('email')))->dehydrated(false)]);
+    }
+
+    /** @return array<string, string> Every IANA zone PHP knows, named with its offset now: "Asia/Karachi (UTC+05:00)". */
+    private static function timezoneOptions(): array
+    {
+        $now = new DateTimeImmutable;
+        $options = [];
+        foreach (DateTimeZone::listIdentifiers() as $zone) {
+            $options[$zone] = str_replace('_', ' ', $zone).' (UTC'.$now->setTimezone(new DateTimeZone($zone))->format('P').')';
+        }
+
+        return $options;
+    }
+
+    /**
+     * The zone is kept apart from what a form may mass-assign (name, email and password only): set on the person, then
+     * saved with the rest.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        if ($record instanceof User && array_key_exists('timezone', $data)) {
+            $zone = $data['timezone'];
+            $record->forceFill(['timezone' => is_string($zone) && SettingsRepository::isTimezone($zone) ? $zone : null]);
+        }
+        unset($data['timezone']);
+
+        return parent::handleRecordUpdate($record, $data);
+    }
+
+    /**
+     * SW-24: with two-step on, a new email also needs a code from the authenticator app (as the apps ask, AccountProof),
+     * unless this browser gave a proof in the last 10 minutes: the password alone does not move the account.
+     */
+    private function emailChangeNeedsCode(mixed $email): bool
+    {
+        $user = $this->account();
+
+        return is_string($email) && Str::lower(trim($email)) !== Str::lower($user->email)
+            && (AccountProof::accepts($user)[0] ?? null) === 'otp' && ! ConfirmItsYou::done();
+    }
+
+    /**
+     * After the form's rules passed: the authenticator code a new email needs (emailChangeNeedsCode), checked on the
+     * server, so a request without it changes nothing.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(#[SensitiveParameter] array $data): array
+    {
+        if ($this->emailChangeNeedsCode($data['email'] ?? null)) {
+            ConfirmItsYou::confirm(['proof' => $this->data['proof'] ?? ''], $this->form);
+        }
+
+        return parent::mutateFormDataBeforeSave($data);
     }
 
     /** @return list<Component> */
@@ -114,8 +189,6 @@ trait ManagesAccountPages
             'v2' => ConsoleV2::any(),
             'appLanguages' => ConsoleV2::shell() ? ConsoleV2::LANGUAGES : null,
             'appLanguage' => Shell::preferences($user)['app_language'],
-            // PR-H02: the month's minutes and Call Assistant time, as the apps show them.
-            'meter' => ConsoleV2::any() ? UsageMeter::for($context) : null,
         ];
     }
 
@@ -146,7 +219,8 @@ trait ManagesAccountPages
         return Action::make('changePhoto')->label(fn (): string => Avatars::of($this->account())['avatar_url'] !== null ? __('Change photo…') : __('Add photo…'))
             ->modalHeading(__('Photo'))->modalDescription(__('JPEG, PNG or WebP, up to 5 MB. It is cut to a square and shown beside your name on every device.'))
             ->modalSubmitActionLabel(__('Save'))->modalWidth('md')->color('gray')
-            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
+            // The three kinds the server keeps, so the file picker offers only those (a phone hands over a JPEG, not HEIC).
+            ->schema([FileUpload::make('photo')->label(__('Picture'))->image()->acceptedFileTypes(Avatars::TYPES)->storeFiles(false)->required()->maxSize(Avatars::MAX_BYTES / 1024)])
             ->action(function (array $data): void {
                 $file = $data['photo'] ?? null;
                 if (! $file instanceof UploadedFile || ! $this->photoChangeAllowed()) {
@@ -161,6 +235,8 @@ trait ManagesAccountPages
                 }
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo changed'))->success()->send();
+                // The page again, so the rail's avatar and the account menu show the new photo too.
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
@@ -201,13 +277,14 @@ trait ManagesAccountPages
                 app(Avatars::class)->remove($this->account());
                 SettingsContext::forget();
                 Notification::make()->title(__('Photo removed'))->success()->send();
+                $this->redirect(static::settingsUrl('profile'));
             });
     }
 
     /** @return array<string, mixed> Devices: every phone, computer and browser, the QR to sign one in, the connected apps */
     public function devicesData(): array
     {
-        $timezone = app(SettingsRepository::class)->displayTimezone();
+        $timezone = app(SettingsRepository::class)->consoleTimezone();
 
         return [
             'devices' => app(AccountSessions::class)->devices($this->account())->map(fn (Device $d): array => [
@@ -424,11 +501,11 @@ trait ManagesAccountPages
     /** Privacy & data › Recording consent: the notice, and "I understand" once. */
     public function consentAction(): Action
     {
-        return Action::make('consent')->label('Recording consent')
-            ->modalHeading('Recording consent')->modalWidth('md')
-            ->schema([Text::make(RecordingConsent::TEXT), Text::make(RecordingConsent::apps())])
-            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label('I understand') : false)
-            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? 'Cancel' : 'Close')
+        return Action::make('consent')->label(__('Recording consent'))
+            ->modalHeading(__('Recording consent'))->modalWidth('md')
+            ->schema(array_map(fn (string $line): Text => Text::make($line), RecordingConsent::translated()))
+            ->modalSubmitAction(fn (Action $action) => $this->account()->consent_seen_at === null ? $action->label(__('I understand')) : false)
+            ->modalCancelActionLabel(fn (): string => $this->account()->consent_seen_at === null ? __('Cancel') : __('Close'))
             ->action(function (): void {
                 $user = $this->account();
                 if ($user->consent_seen_at === null) {
@@ -447,12 +524,13 @@ trait ManagesAccountPages
         $ready = fn (): ?AccountExport => ($export = app(AccountExports::class)->latest($this->account()))?->downloadable() === true ? $export : null;
 
         return Action::make('exportData')->label('Export my data')
-            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : 'Export my data?')
-            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : 'One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you a link, which works for 24 hours.')
+            ->modalHeading(fn (): string => $ready() !== null ? __('Download your export?') : __('Export my data?'))
+            // The email only says it is ready; the download is here, after "Confirm it's you" (SW-03).
+            ->modalDescription(fn (): string => trim(($ready() !== null ? '' : __('One ZIP with your recordings, their transcripts, the screens and your projects\' files and notes. We email you when it is ready, and you download it here for 24 hours.'))
                 .(ConfirmItsYou::done() ? '' : ' '.ConfirmItsYou::line())))
             ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
             ->schema([ConfirmItsYou::field()])
-            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : 'Make the export')
+            ->modalSubmitActionLabel(fn (): string => $ready() !== null ? __('Download') : __('Make the export'))
             ->action(function (array $data, Schema $schema) use ($ready): void {
                 ConfirmItsYou::confirm($data, $schema);
                 $export = $ready();
@@ -462,7 +540,7 @@ trait ManagesAccountPages
                     return;
                 }
                 app(AccountExports::class)->start($this->account());
-                Notification::make()->title('Making your export')->body('The link comes by email.')->success()->send();
+                Notification::make()->title(__('Making your export'))->body(__('We email you when it is ready.'))->success()->send();
             });
     }
 

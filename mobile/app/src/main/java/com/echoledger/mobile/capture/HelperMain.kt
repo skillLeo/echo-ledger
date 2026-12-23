@@ -56,7 +56,9 @@ internal object HelperContext {
 /**
  * ADB command mode entry point:
  * `adb shell "CLASSPATH=$(pm path com.echoledger.mobile | cut -d: -f2) app_process /system/bin com.echoledger.mobile.capture.HelperMain"`
- * Starts the helper as the shell user and hands its binder to the app through [BinderHandoffProvider] (UID-checked).
+ * Starts the helper as the shell user and hands its binder to the app through [BinderHandoffProvider] (UID-checked),
+ * only when the hand-off is this app's, signed with the helper's own certificate ([HelperHandoff]); the helper then
+ * answers that app alone ([HelperCallers]).
  * VERIFY ON DEVICE (ContentResolver attribution from app_process differs across OEM builds).
  */
 object HelperMain {
@@ -74,22 +76,35 @@ object HelperMain {
             far.disarm()
             System.exit(0)
         }
-        val helper = CaptureHelperService(context)
+        val authority = args.firstOrNull() ?: "${com.echoledger.mobile.BuildConfig.APPLICATION_ID}.handoff"
+        // The certificate of the APK the helper runs from: the hand-off's owner must be signed with it.
+        val handoff = HelperHandoff(
+            context.packageManager,
+            authority,
+            ownSigners = HelperHandoff.archiveSigners(context.packageManager, System.getProperty("java.class.path"))
+        )
+        val helper = CaptureHelperService(context, HelperCallers { handoff.appUid })
         val extras = Bundle().apply { putBinder(BinderHandoffProvider.EXTRA_BINDER, helper.asBinder()) }
-        val authority = args.firstOrNull() ?: "com.echoledger.mobile.handoff"
         val uri = Uri.parse("content://$authority")
-        val handOff = {
+        val send = {
             if (!ShellProviderCall.call(authority, BinderHandoffProvider.METHOD_ATTACH, extras)) {
                 context.contentResolver.call(uri, BinderHandoffProvider.METHOD_ATTACH, null, extras)
             }
         }
-        // A refused hand-off is said and tried again below, never a crash that takes the helper with it (since v1.5).
-        runCatching { handOff() }.onFailure { println("hand-off refused: ${it.message}") }
+        var said: String? = null
+        val handOff = {
+            // A refused hand-off is said (once until it changes) and tried again below, never a crash that takes the
+            // helper with it (since v1.5).
+            val why = runCatching { handoff.offer(send) }.getOrElse { "hand-off refused: ${it.message}" }
+            if (why != null && why != said) println("no hand-off: $why")
+            said = why
+        }
+        handOff()
         // Android may stop the app at any time; a restarted app has no binder until it is handed over again.
         thread(name = "el-helper-handoff", isDaemon = true) {
             while (true) {
                 Thread.sleep(HANDOFF_EVERY_MS)
-                runCatching { handOff() }
+                handOff()
             }
         }
         Looper.loop() // keep serving binder calls until destroy()

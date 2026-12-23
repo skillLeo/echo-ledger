@@ -131,6 +131,38 @@ describe("one layout for every recording", () => {
     expect(dots(screen.getByRole("menu")), "the person's choice").toEqual([["true", true, true], ["false", false, true]]);
   });
 
+  it("the chosen choice is bold in the menu's own accent with its ◉, readable in both themes: never the window's accent on the always-dark menu", () => {
+    // The window's accent in the light theme is dark teal: 2.3:1 on the menu's dark grey. The menu's accent is the same
+    // in both themes (docs/v2/pill.md: role.hud).
+    const style = document.createElement("style");
+    style.textContent = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/v2.css"), "utf8");
+    document.head.appendChild(style);
+    const words = (item: HTMLElement) => [getComputedStyle(item).color, getComputedStyle(item).fontWeight];
+    try {
+      render(<RecordingPill model={{ ...CALL, choice: "transcribe", defaultChoice: "audio", shareHide: "hour1" }} actions={actions()} />);
+      open();
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      const menu = screen.getByRole("menu");
+      const [chosen, other] = ["Transcribe this call", "Save audio only"].map((name) => within(menu).getByRole("menuitemradio", { name }));
+      expect(chosen).toHaveAttribute("aria-checked", "true");
+      expect(words(chosen), "the chosen one").toEqual(["var(--el-role-hud-accent)", "var(--el-text-body-strong-weight)"]);
+      expect(getComputedStyle(other).color, "the other one").toBe("var(--el-role-hud-text)");
+      expect(getComputedStyle(chosen.querySelector(".el-pill-menu__mark")!).color, "its ◉").toBe("var(--el-role-hud-accent)");
+      // A ticked switch keeps the menu's own words: only its tick says it is on.
+      const ticked = within(menu).getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
+      expect(ticked).toHaveAttribute("aria-checked", "true");
+      expect(getComputedStyle(ticked).color).toBe("var(--el-role-hud-text)");
+      // Hide from screen shares' times are a choice too: the one in force the same way.
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Hide from screen shares" }));
+      const times = screen.getByRole("menu", { name: "Hide from screen shares" });
+      const hour = within(times).getByRole("menuitemradio", { name: "For 1 hour" });
+      expect(hour).toHaveAttribute("aria-checked", "true");
+      expect(words(hour), "the time in force").toEqual(["var(--el-role-hud-accent)", "var(--el-text-body-strong-weight)"]);
+    } finally {
+      style.remove();
+    }
+  });
+
   it("a problem is one calm line in place of the name, and Retry sits beside it while the pill is closed too", () => {
     const a = { ...actions(), onRetry: vi.fn() };
     render(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't pause", retry: true } }} actions={a} />);
@@ -827,5 +859,77 @@ describe("the Live Assist button on a call's pill", () => {
     } finally {
       resetLanguageForTests();
     }
+  });
+});
+
+describe("their voice following the device the call app plays on (Windows 10)", () => {
+  beforeEach(() => resetTauriMock());
+  const NEWS = { text: "Now using Headset (Jabra Evolve2) for their voice", name: "Headset (Jabra Evolve2)" };
+  const row = () => screen.getByTestId("pill-news");
+  const line = () => row().querySelector(".el-pill-news__text")!;
+
+  it("is one quiet row under the pill: the sentence round the name, nothing to press, nothing in the pointer's way", () => {
+    render(<RecordingPill model={{ ...CALL, news: NEWS }} actions={actions()} />);
+    expect(row()).toHaveAttribute("role", "status");
+    expect(row()).toHaveTextContent(NEWS.text);
+    expect(row().hasAttribute("data-hit"), "the pointer passes through it").toBe(false);
+    expect(within(row()).queryByRole("button")).toBeNull();
+    expect(screen.getByTestId("recording-pill-v2").contains(row()), "under the pill, not in it").toBe(false);
+    expect(document.querySelector(".el-pill__summary"), "the face as it was").toHaveTextContent("1:40Muneeb · WhatsApp");
+    // The name its own isolated piece, the words round it whole: a row too short cuts the name, never the sentence.
+    expect(row().hasAttribute("dir"), "the row in the page's direction").toBe(false);
+    expect(line()).toHaveAttribute("dir", "ltr");
+    expect(line().querySelector("bdi")).toHaveTextContent(NEWS.name);
+    expect([...line().querySelectorAll(".el-pill-news__words")].map((w) => w.textContent)).toEqual(["Now using ", " for their voice"]);
+  });
+
+  it("in Urdu reads right to left, its row too (the icon at its start), the name isolated by its own element in place of the core's marks", () => {
+    const text = "ان کی آواز اب \u2068Headset (Jabra Evolve2)\u2069 سے";
+    render(<RecordingPill model={{ ...CALL, news: { text, name: NEWS.name } }} actions={actions()} />);
+    expect(row()).toHaveAttribute("dir", "rtl");
+    expect(row()).toHaveAttribute("lang", "ur");
+    expect(row().firstElementChild?.tagName.toLowerCase(), "the icon first, at the right").toBe("svg");
+    expect(line()).toHaveAttribute("dir", "rtl");
+    expect(line()).toHaveAttribute("lang", "ur");
+    expect(line().textContent).toBe("ان کی آواز اب Headset (Jabra Evolve2) سے");
+    expect(line().querySelector("bdi")).toHaveTextContent(NEWS.name);
+  });
+
+  it("a line that doesn't hold its name is shown whole, in its own direction", () => {
+    render(<RecordingPill model={{ ...CALL, news: { text: "Now using it for their voice", name: "Headset" } }} actions={actions()} />);
+    expect(line()).toHaveTextContent("Now using it for their voice");
+    expect(line()).toHaveAttribute("dir", "auto");
+    expect(line().querySelector("bdi")).toBeNull();
+  });
+
+  it("gives way to anything else under the pill: a warning, a failed control's row, the start banner, the reminder, More's menu", () => {
+    const a = actions();
+    const warning = { text: "Other side not recorded", sentence: "The other side isn't being recorded.", notRecorded: true };
+    const { rerender } = render(<RecordingPill model={{ ...CALL, news: NEWS, warning }} actions={a} />);
+    expect(screen.getByTestId("missing-permission")).toBeInTheDocument();
+    expect(screen.queryByTestId("pill-news")).toBeNull();
+    rerender(<RecordingPill model={{ ...CALL, assistButton: true, news: NEWS, problem: { text: "Live Assist didn't start", retry: true, click: true } }} actions={a} />);
+    expect(screen.getByTestId("pill-problem")).toBeInTheDocument();
+    expect(screen.queryByTestId("pill-news")).toBeNull();
+    for (const under of [{ banner: true }, { reminder: true }]) {
+      rerender(<RecordingPill model={{ ...CALL, news: NEWS, ...under }} actions={a} />);
+      expect(screen.queryByTestId("pill-news"), JSON.stringify(under)).toBeNull();
+    }
+    rerender(<RecordingPill model={{ ...CALL, news: NEWS }} actions={a} />);
+    expect(row()).toBeInTheDocument();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByTestId("pill-news"), "the menu has the room under the pill").toBeNull();
+  });
+
+  it("its stylesheet: the pill's dark surface, the caption's size (Urdu's in Urdu), the words never cut, the name cut first", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\n\.el-pill, \.el-pill-menu, \.el-pill-warning, \.el-pill-banner, \.el-pill-news \{/);
+    expect(css).toMatch(/\n\.el-pill-news \{[^}]*min-block-size: calc\(var\(--el-space-24\) \+ var\(--el-space-8\)\);[^}]*pointer-events: none;/);
+    expect(css).toMatch(/\n\.el-pill-news__text \{[^}]*font-size: var\(--el-text-caption-size\);/);
+    expect(css).toMatch(/\n\.el-pill-news__text:lang\(ur\) \{[^}]*font-size: var\(--el-text-urdu-caption-size\);/);
+    expect(css).toContain("\n.el-pill-news__words { flex: none; white-space: pre; }");
+    expect(css).toMatch(/\n\.el-pill-news__name \{ flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
   });
 });

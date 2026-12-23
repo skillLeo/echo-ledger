@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.data.AccountExportDto
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.BarIcon
 import com.echoledger.mobile.ui.design.ButtonKind
@@ -57,6 +57,7 @@ fun AccountScreen(vm: MainViewModel, onBack: () -> Unit) {
     var export by remember { mutableStateOf<AccountExportDto?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var proving by remember { mutableStateOf(false) }
     // Since 2.0.0-l: profile, email, password, two-step, passkeys, browsers and devices, on the redesign's pages.
     var signIn by remember { mutableStateOf(false) }
     if (signIn) {
@@ -134,9 +135,7 @@ fun AccountScreen(vm: MainViewModel, onBack: () -> Unit) {
             )
             val e = export
             when {
-                e == null -> EchoButton("Export my data", {
-                    scope.launch { vm.startExport()?.let { export = it } }
-                }, kind = ButtonKind.Secondary)
+                e == null -> EchoButton("Export my data", { proving = true }, kind = ButtonKind.Secondary)
 
                 e.status == "making" -> Text(
                     "Making the export… (you also get an email when it is ready)",
@@ -177,6 +176,26 @@ fun AccountScreen(vm: MainViewModel, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } }
         )
+    }
+    // Since 2.0.0-bq Export my data asks "Confirm it's you" first: the redesign's proof sheet, as on Your data.
+    if (proving) {
+        val settings by vm.settings.collectAsState()
+        val actions = com.echoledger.mobile.ui.v2.account.accountActions()
+        com.echoledger.mobile.ui.v2.theme.EchoV2Theme(
+            darkTheme = isDarkTheme(settings.themeMode),
+            language = com.echoledger.mobile.ui.v2.shell.AppLook.language(
+                com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings),
+                com.echoledger.mobile.ui.v2.theme.systemEchoLanguage()
+            ),
+            phoneFont = settings.phoneFont
+        ) {
+            com.echoledger.mobile.ui.v2.settings.ExportProofSheet(
+                account,
+                startExport = { actions.startExport(it) },
+                onExport = { export = it },
+                onDone = { proving = false }
+            )
+        }
     }
     if (deleting) {
         DeleteAccountDialog(vm, account?.twoFactor == true, account?.google == true, onDone = { deletesAt ->

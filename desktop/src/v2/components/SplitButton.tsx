@@ -66,7 +66,7 @@ export function SplitButton({ label, icon, onClick, mainLabel, menuLabel, items,
       {open && (
         <MenuList label={menuLabel} items={items} id={`${id}-menu`} className="el-menu el-menu--start" initial={open.at}
           anchor={root.current} align="start" listRef={list}
-          onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }} />
+          onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }} onAway={() => setOpen(false)} />
       )}
     </div>
   );

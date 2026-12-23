@@ -10,6 +10,7 @@ use App\Filament\Support\SettingsContext;
 use App\Models\AssistPrep;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
+use App\Services\Accounts\WebProof;
 use App\Services\Assist\AssistRecords;
 use App\Services\InterfaceFlags;
 use App\Services\Workspaces\Workspaces;
@@ -186,20 +187,20 @@ it('shows the Workspace page in Urdu in the new frame, and in English otherwise'
     $ur = workspaceAssistPage($this, $url, 'ur');
     // The role reads in Urdu too (ur.json's Owner, Admin, Member, Viewer).
     expect($ur)->toContain('آپ مالک ہیں')
-        ->toContain('ہر فرد کی ریکارڈنگز اور پروجیکٹس صرف اسی کے ہیں')
+        ->toContain('ہر شخص کی ریکارڈنگز اور پروجیکٹس صرف اسی کے ہیں')
         ->toContain('ورک اسپیس بدلیں')
         ->toContain('دعوت دیں')
         ->toContain('زیرِ التوا دعوتیں')
         ->toContain('دعوت کا کوئی لنک کھلا نہیں۔')
         ->not->toContain('You are an owner')
-        ->not->toContain('Owners and admins invite and remove people and revoke devices')
+        ->not->toContain("Each person's recordings and projects are theirs alone")
         ->not->toContain('Switch workspace')
         ->not->toContain('Pending invitations')
         ->not->toContain('No invite link is open.');
 
     $en = workspaceAssistPage($this, $url, 'en');
     expect($en)->toContain('You are an owner')
-        ->toContain('Owners and admins invite and remove people and revoke devices; viewers open what is shared with them and record nothing.')
+        ->toContain("Each person's recordings and projects are theirs alone, owners and admins included, until they share them.")
         ->toContain('Switch workspace')
         ->toContain('Pending invitations')
         ->toContain('No invite link is open.')
@@ -208,6 +209,7 @@ it('shows the Workspace page in Urdu in the new frame, and in English otherwise'
 
 it('words the Workspace page\'s windows and notices in Urdu, and keeps them in English', function () {
     workspaceAssistAs($this, 'ur');
+    WebProof::remember(); // erasing and handing over ask Confirm it's you (Accounts/ConsoleFreshProofTest)
     Livewire::test(WorkspaceSettings::class)
         ->assertActionExists('transfer', fn (Action $a): bool => $a->getLabel() === 'حوالے کریں' && str_starts_with((string) $a->getModalDescription(), 'جسے آپ چنیں وہ مالک بن جاتا ہے'))
         ->callAction(TestAction::make('changeRole')->table($this->mate), ['role' => 'admin'])
@@ -216,6 +218,7 @@ it('words the Workspace page\'s windows and notices in Urdu, and keeps them in E
         ->assertNotified('ورک اسپیس کا نام بدل گیا');
 
     workspaceAssistAs($this, 'en');
+    WebProof::remember();
     Livewire::test(WorkspaceSettings::class)
         ->assertActionExists('transfer', fn (Action $a): bool => $a->getLabel() === 'Hand over'
             && $a->getModalDescription() === 'The person you pick becomes the owner; you stay as an admin. Only they can hand it back.')

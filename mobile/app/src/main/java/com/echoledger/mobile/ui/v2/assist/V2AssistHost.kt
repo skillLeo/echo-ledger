@@ -37,7 +37,9 @@ fun V2AssistHost(
     /** Screen help (`ca_screen_help`, V23-28) on card v2: its switch in ⋯, its panel, its answers after the call. */
     screenHelp: Boolean = false,
     /** After the call, Close on screen help's answers: the card goes. */
-    onClose: () -> Unit = {}
+    onClose: () -> Unit = {},
+    /** The recording under the card while it runs (card v2's header shows its time and the call's name). */
+    call: () -> CardCall? = { null }
 ) {
     var state by remember(adapter) {
         mutableStateOf(CardState(meetingType = adapter.meetingType, oneClick = adapter.oneClick, cardV2 = cardV2))
@@ -149,7 +151,9 @@ fun V2AssistHost(
                     prefs.getBoolean(CardV2.SCREEN_INTRO, false) -> looks.setOn(true)
                     else -> sheet = true
                 }
-            }
+            },
+            call = call,
+            onFixAudio = { openCaptureSetup(context) }
         )
         return
     }

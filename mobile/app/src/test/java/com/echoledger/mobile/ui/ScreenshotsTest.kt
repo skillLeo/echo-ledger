@@ -566,13 +566,13 @@ open class ScreenshotsTest : ScreenTest() {
         capture("settings-lock")
     }
 
-    /** Settings → Captions: live captions are a floating window over the call. */
+    /** Settings → Captions: live captions float over the call. */
     @Test
     fun settingsCaptions() {
         runBlocking { app.pairLocally(server) }
         shoot { SettingsScreen(vm, onSetup = {}) }
         compose.onNodeWithText("Captions").performScrollTo().performClick()
-        compose.onNodeWithText("A floating window over the call; needs Display over other apps", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Captions float over the call; needs Display over other apps", useUnmergedTree = true).assertExists()
         capture("settings-captions")
     }
 

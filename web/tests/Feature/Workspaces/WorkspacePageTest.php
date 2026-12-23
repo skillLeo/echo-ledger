@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Admin\Pages\Dashboard;
+use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Models\User;
 use App\Models\Workspace;
@@ -31,6 +33,16 @@ it('lets an owner add a new person as a member with a one-time password', functi
         ->and($person->current_workspace_id)->toBe($workspace->id)
         ->and($person->is_super_admin)->toBeFalse()
         ->and($person->workspaces()->count())->toBe(1);
+});
+
+it('says once that each person\'s recordings are theirs alone: in What each role may do, not again over the People table', function () {
+    $this->actingAs(Fx::user(), 'web');
+    $html = html_entity_decode((string) $this->get(WorkspaceSettings::getUrl(panel: 'app'))->assertOk()->getContent(), ENT_QUOTES);
+
+    expect(substr_count($html, "Each person's recordings and projects are theirs alone, owners and admins included, until they share them."))->toBe(1)
+        ->and($html)->toContain('data-workspace-roles')
+        // The roles' table says what each may do; the People table is headed People and nothing more.
+        ->not->toContain('Owners and admins invite and remove people and revoke devices');
 });
 
 it('invites an existing account, changes roles and removes members, but never the owner themselves', function () {
@@ -93,4 +105,27 @@ it('gives the server admin an overview of every workspace without content, on th
     Livewire::test(WorkspaceSettings::class)->assertDontSee('All workspaces');
     $this->get(WorkspaceSettings::getUrl(panel: 'app'))->assertOk()->assertDontSee('All workspaces');
     $this->get('/admin')->assertOk()->assertSee('All workspaces')->assertSee(e($other->currentWorkspace->name))->assertDontSee('Private title');
+});
+
+it('names each workspace\'s owner on the admin overview, with their customer page, so Personal workspaces are told apart', function () {
+    $ayesha = Fx::user(['name' => 'Ayesha Khan']);
+    $bilal = Fx::user(['name' => '']);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    // Not a method the browser can call (protected): read as the page builds it.
+    $overview = new ReflectionMethod(Dashboard::class, 'overview');
+    $rows = collect($overview->invoke(Livewire::test(Dashboard::class)->instance()))->keyBy('email');
+
+    expect($rows[$ayesha->email]['owner'])->toBe('Ayesha Khan')
+        ->and($rows[$ayesha->email]['url'])->toBe(CustomerResource::getUrl('view', ['record' => $ayesha], panel: 'admin'))
+        // No name: the address says whose it is.
+        ->and($rows[$bilal->email]['owner'])->toBe($bilal->email)
+        ->and($rows[$bilal->email]['name'])->toBe($bilal->currentWorkspace->name);
+});
+
+it('keeps the overview\'s owners out of reach of a call from the browser', function () {
+    Fx::user(['name' => 'Ayesha Khan']);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    expect(fn () => Livewire::test(Dashboard::class)->call('overview'))->toThrow(Exception::class);
 });

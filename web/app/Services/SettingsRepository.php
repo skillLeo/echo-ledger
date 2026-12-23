@@ -6,7 +6,9 @@ namespace App\Services;
 
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Models\Device;
 use App\Models\Setting;
+use App\Models\User;
 use App\Rules\CertificatePin;
 use App\Stt\Drivers\GeminiDriver;
 use App\Stt\GroqPacer;
@@ -58,6 +60,9 @@ final class SettingsRepository
         // Since 1.9.0-q: how Live Assist's live messages travel (App\Services\Assist\AssistTransport): automatic,
         // shared (HTTP mode on this server) or relay (always the relay).
         'assist.connection' => 'relay',   // the owner: the live relay runs only on the VPS (shared hosting: emergency only)
+        // Since launch: when the relay asks the answer's backup model too, in ms (App\Services\Assist\HedgeTiming). Null:
+        // worked out each hour from the answers' first words; 0: never.
+        'assist.hedge_after_ms' => null,
         // Since 1.9.0-g: the relay host's public-key pins (primary and backup), sent while live_assist is on.
         'relay.pins' => [],
         // A fingerprint of the relay secret once the relay signed with it (App\Services\Assist\RelaySecret::signing).
@@ -73,6 +78,11 @@ final class SettingsRepository
         'views.default_ur' => 'roman',                   // the view Urdu and mixed calls open in (plan A3)
         'views.default_en' => 'original',                // English calls (the Urdu translation is one tap away)
         'views.default_ar' => 'original',                // Arabic calls
+        // Since launch (2.3), the views' own limits (App\Services\Views\TranscriptViews): a workspace's views budget a
+        // month (US$, null = none), the longest transcript they are made for (characters), the wait after an edit (s).
+        'views.monthly_usd' => 15.0,
+        'views.max_chars' => 120_000,
+        'views.edit_wait_seconds' => 120,
         'unsure.style' => 'brackets',                   // unsure words in copies and exports: [?word] | word(?) | off (plan A4)
         'unsure.threshold' => 0.5,                      // a word scored below this is unsure
         'unsure.note' => true,                          // the "Note: [?word] = …" line on copies and exports
@@ -82,6 +92,7 @@ final class SettingsRepository
         'accuracy.double_check_clients' => true,         // since v1.4: always for recordings filed under a client
         'client_ai.monthly_usd' => 5.0,                  // since v1.4: Claude spend of client workspaces per month
         'screens.describe' => true,                      // since v1.5: Claude Haiku reads each screen moment's text and describes it
+        'screens.describe_monthly' => null,              // since launch (2.3): screens described per workspace a month; null: no limit
         'groq.model' => 'whisper-large-v3',              // not turbo (docs: console.groq.com/docs/model/whisper-large-v3)
         'groq.plan' => GroqPacer::DEFAULT_PLAN,          // since v1.5: free | developer, the limits Groq requests are paced under
         'gemini.model' => GeminiDriver::DEFAULT_MODEL,   // since v1.5 (docs: aistudio.google.com/docs/models, 2026-11-04)
@@ -143,6 +154,14 @@ final class SettingsRepository
         'vocabulary.keyterms' => [],                   // keyterms for every recording, after the client's
         'vocabulary.replacements' => [],               // text replacements for every final transcript
         'budget.warn_percent' => 80,                 // 1-100
+        // Since launch (2.3): the AI features (views, screen descriptions, project AI, Live Assist) stop at this share of
+        // the US$ limit, so the rest of the month is kept for transcription (BudgetGuard::aiStopped). 1-100.
+        'budget.ai_stop_percent' => 90,
+        // Since launch (2.3), live sessions (App\Services\Usage\SttGrants): how many one person may have started whose
+        // usage report has not come (1-50), and whether one whose report never comes is counted at its full length (off
+        // until the apps report a session that never connected, SttGrants::chargesUnreported).
+        'streaming.open_grants' => 6,
+        'streaming.charge_unreported' => false,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
@@ -236,12 +255,52 @@ final class SettingsRepository
         return (is_string($value) ? SttProviderKey::tryFrom($value) : null) ?? SttProviderKey::AssemblyAi;
     }
 
-    /** The IANA time zone the admin console displays times in; falls back to UTC for anything unrecognised. */
+    /** The site's IANA time zone (Settings): month limits and other shared periods count in it; UTC for anything unrecognised. */
     public function displayTimezone(): string
     {
         $zone = $this->get('display.timezone', 'UTC');
 
-        return is_string($zone) && in_array($zone, timezone_identifiers_list(), true) ? $zone : 'UTC';
+        return is_string($zone) && self::isTimezone($zone) ? $zone : 'UTC';
+    }
+
+    /** The zone [$user] reads times in: their own (their browser's, or chosen in Settings › Profile), else the site's. */
+    public function timezoneFor(?User $user): string
+    {
+        $zone = $user?->timezone;
+
+        return is_string($zone) && self::isTimezone($zone) ? $zone : $this->displayTimezone();
+    }
+
+    /** The zone the console shows times in: the signed-in person's (timezoneFor), else the site's. */
+    public function consoleTimezone(): string
+    {
+        $user = auth('web')->user();
+
+        return $this->timezoneFor($user instanceof User ? $user : null);
+    }
+
+    /**
+     * The zone of the person this request is for, signed in to the console, an app (its device's person) or an AI app
+     * (the route's guard), else the site's: the zone exports and PDFs print their times in, named.
+     */
+    public function requestTimezone(): string
+    {
+        $asker = auth()->user();
+
+        return $this->timezoneFor(match (true) {
+            $asker instanceof User => $asker,
+            $asker instanceof Device => $asker->user,
+            default => null,
+        });
+    }
+
+    /** Whether [$zone] is an IANA zone name PHP knows (DateTimeZone::listIdentifiers()), the only names a person may keep. */
+    public static function isTimezone(string $zone): bool
+    {
+        static $zones = null;
+        $zones ??= array_flip(\DateTimeZone::listIdentifiers());
+
+        return isset($zones[$zone]);
     }
 
     public function captionChannels(): string
@@ -327,6 +386,17 @@ final class SettingsRepository
         $value = $this->get('budget.warn_percent', 80);
 
         return is_int($value) && $value >= 1 && $value <= 100 ? $value : 80;
+    }
+
+    /** The share of the monthly US$ limit the AI features stop at (since launch, 2.3): 1-100, 90 when not set. */
+    public function aiStopPercent(): int
+    {
+        $value = $this->get('budget.ai_stop_percent', 90);
+        if (is_float($value) && floor($value) === $value) {
+            $value = (int) $value;
+        }
+
+        return is_int($value) && $value >= 1 && $value <= 100 ? $value : 90;
     }
 
     /**

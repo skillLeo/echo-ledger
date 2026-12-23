@@ -12,7 +12,14 @@ export function sweepAudit({ scope, keys, skip, layers = [] }) {
   const root = document.querySelector(scope) ?? document.body;
   const urdu = document.documentElement.lang === "ur" || document.documentElement.dir === "rtl" || !!root.closest("[dir=rtl]") || root.matches("[dir=rtl]");
   const known = new Set(keys);
-  const people = (el) => !!el.closest(skip.join(","));
+  // Words the page says are in another language (lang="en": the server's English guide, a language's own name) or kept
+  // as written (translate="no": a plan's or an app's name) are the app's choice, never words left out of the translation.
+  const otherLanguage = (el) => {
+    if (el.closest('[translate="no"]')) return true;
+    const lang = el.closest("[lang]")?.getAttribute("lang")?.trim();
+    return !!lang && !/^ur(-|$)/i.test(lang);
+  };
+  const people = (el) => !!el.closest(skip.join(",")) || otherLanguage(el);
   const label = (el) => {
     const t = (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 70);
     return `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 2).join(".")} "${t}"`;
@@ -111,7 +118,8 @@ export function sweepAudit({ scope, keys, skip, layers = [] }) {
  * its ::before and ::after), and marks it. With `{ left: true }`, how the control marked last looks now that focus has
  * left it: a ring is what changes between the two, so a shadow it always has is not one. `holds` marks the parts that
  * hold the control focus went to (the page round it, a group, a part inside it): one of those may change for that
- * control, not for this one. `why` instead when it can't be read: the control left the page, or kept focus.
+ * control, not for this one. `ring`: its own outline as drawn ("none" when none shows). `why` instead when it can't be
+ * read: the control left the page, or kept focus.
  */
 export function focusNow({ left = false } = {}) {
   const MARK = "data-sweep-focus";
@@ -125,6 +133,13 @@ export function focusNow({ left = false } = {}) {
       }
     }
   }
+  // Its own outline as drawn ("none" when none shows): a ring that is there while it has focus and gone once focus left
+  // is its own, whatever holds the control focus went to (a tab's panel holds its first control).
+  const ringOf = (el) => {
+    const st = getComputedStyle(el);
+    const shows = st.outlineStyle !== "none" && parseFloat(st.outlineWidth) > 0 && !/^transparent$|^rgba\(.*,\s*0\)$/.test(st.outlineColor);
+    return shows ? [st.outlineStyle, st.outlineWidth, st.outlineColor, st.outlineOffset].join(" ") : "none";
+  };
   const lookOf = (el, into = null) => {
     const parts = [el];
     for (let p = el.parentElement, n = 0; p && n < 3; p = p.parentElement, n++) parts.push(p);
@@ -145,7 +160,7 @@ export function focusNow({ left = false } = {}) {
     if (!was) return { look: null, why: "it left the page" };
     if (was === now) return { look: null, why: "it kept focus" };
     const into = now && now !== document.body && now !== document.documentElement ? now : null;
-    return { ...lookOf(was, into), why: null };
+    return { ...lookOf(was, into), ring: ringOf(was), why: null };
   }
   const el = document.activeElement;
   if (!el || el === document.body || el === document.documentElement) return null;
@@ -158,6 +173,7 @@ export function focusNow({ left = false } = {}) {
     name: `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 2).join(".")} "${t}"`,
     seen: r.width > 1 && r.height > 1 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && s.visibility !== "hidden",
     look: lookOf(el).look,
+    ring: ringOf(el),
     x: r.left + r.width / 2,
     y: r.top + r.height / 2,
   };
@@ -179,13 +195,15 @@ export async function focusWalk(page, count = 30) {
   let pending = null;
   const judge = async () => {
     if (!pending) return;
-    const { look: before, name } = pending;
+    const { look: before, name, ring } = pending;
     pending = null;
     const after = await page.evaluate(focusNow, { left: true });
     if (after.look === null) {
       found.push(`focus ring not judged: ${name} (${after.why})`);
       return;
     }
+    // Its own outline drawn while it had focus and gone once focus left: its ring.
+    if (ring !== "none" && after.ring === "none") return;
     const changed = after.look.map((part, i) => part !== before[i]);
     if (changed.some((c, i) => c && !after.holds[i])) return;
     // What changed is only in a part that holds the next control: its ring, or this one's, can't be told apart.
@@ -235,6 +253,8 @@ export function layoutAudit({ scope, ignore = [], notCut = [], layers = [] }) {
     }
     return false;
   };
+  /** What of each element is drawn: its box cut to the boxes that clip it (a scrolled list, the page under a bar). */
+  const drawn = new Map();
   const visible = (el) => {
     if (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return false;
     const r = el.getBoundingClientRect();
@@ -249,6 +269,7 @@ export function layoutAudit({ scope, ignore = [], notCut = [], layers = [] }) {
       }
     }
     if ((right - left) * (bottom - top) < r.width * r.height * 0.5) return false;
+    drawn.set(el, { left, top, right, bottom });
     return !(ignore.length && el.closest(ignore.join(",")));
   };
   // A control laid over its neighbour on purpose (a row's ⋯ on the row's end, a split button's menu half): one of the
@@ -280,8 +301,9 @@ export function layoutAudit({ scope, ignore = [], notCut = [], layers = [] }) {
   for (let i = 0; i < controls.length; i++) {
     for (let j = i + 1; j < controls.length; j++) {
       if (controls[i].contains(controls[j]) || controls[j].contains(controls[i]) || floats(controls[i]) || floats(controls[j]) || overlay(controls[i], controls[j])) continue;
-      const a = controls[i].getBoundingClientRect();
-      const b = controls[j].getBoundingClientRect();
+      // What is drawn of each: a row scrolled under its list's edge is cut there, never over what is beyond it.
+      const a = drawn.get(controls[i]);
+      const b = drawn.get(controls[j]);
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
       const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (w > 2 && h > 2) found.push(`controls overlap: ${label(controls[i])} / ${label(controls[j])}`);

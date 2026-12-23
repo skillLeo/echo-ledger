@@ -109,10 +109,13 @@ export function inline(text: string): ReactNode[] {
   return out;
 }
 
-/** A guide's text. Headings start one level under the page's (`top`), so the outline stays in order. */
-export function Markdown({ text, top = 2 }: { text: string; top?: number }) {
+/**
+ * A guide's text. Headings start one level under the page's (`top`), so the outline stays in order. `lang` is the
+ * text's own language when it isn't the window's (the server's guide is English in every language).
+ */
+export function Markdown({ text, top = 2, lang }: { text: string; top?: number; lang?: string }) {
   return (
-    <div className="el-markdown" dir="auto">
+    <div className="el-markdown" dir="auto" lang={lang}>
       {blocks(text).map((b, i) => {
         switch (b.kind) {
           case "heading": {

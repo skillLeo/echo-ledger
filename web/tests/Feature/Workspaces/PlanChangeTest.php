@@ -52,6 +52,7 @@ uses(ApiClient::class);
 const PLAN_CHANGE_GB = 1024 ** 3;
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     $this->person = Fx::user(['name' => 'Nida', 'email' => 'nida@example.test']);
     $this->workspace = Workspace::query()->findOrFail($this->person->current_workspace_id);
@@ -724,6 +725,22 @@ describe('cancelling a change waiting to start', function () {
         expect(UpgradeRequests::waitingFor($this->workspace->id))->toBeNull();
         SettingsContext::forget();
         expect(SettingsContext::current()->flag('can_upgrade'))->toBeFalse()->and(SettingsContext::current()->flag('can_change_plan'))->toBeTrue();
+    });
+
+    it('says when the plan moves while a change waits, never that it stops with nothing to cancel, as the apps do', function () {
+        planChangeWaitingFree($this);
+        planChangeWeb($this->person);
+
+        // Beside Cancel this change, "There is nothing to cancel" would contradict it, and the plan moves, not stops.
+        Livewire::test(EditProfile::class, ['subpage' => 'plan'])->assertSee('Cancel this change')
+            ->assertSee('Your plan moves to Free on '.$this->end->format('j F Y').'.')
+            ->assertDontSee('There is nothing to cancel.')->assertDontSee('Your plan stops on')
+            ->callAction('cancelPlanChange');
+
+        // Called off: the plan stops when it is paid until, with nothing to cancel.
+        SettingsContext::forget();
+        Livewire::test(EditProfile::class, ['subpage' => 'plan'])->assertDontSee('Cancel this change')
+            ->assertSee('Your plan stops on '.$this->end->format('j F Y').'. There is nothing to cancel.');
     });
 
     it('turns Upgrade and Change plan off while a change waits', function () {

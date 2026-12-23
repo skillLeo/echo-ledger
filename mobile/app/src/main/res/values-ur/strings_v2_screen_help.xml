@@ -67,6 +67,7 @@
     <string name="sh_cut">ہو سکتا ہے کوڈ ادھورا ہو: باقی کے لیے دوبارہ پوچھیں</string>
     <string name="sh_urdu">اردو میں سمجھائیں</string>
     <string name="sh_again_group">اس جواب کو بدلیں</string>
+    <string name="sh_answer_more">اس جواب کے لیے مزید</string>
     <string name="sh_working">بہتر جواب تیار ہو رہا ہے…</string>
     <string name="sh_after_title">اس کال میں اسکرین مدد کے جواب (%1$d)</string>
     <string name="sh_copy_all">سب کاپی کریں</string>

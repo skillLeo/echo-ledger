@@ -95,10 +95,10 @@ describe("a locked feature's tag (PlanBadge): the window's language in the new d
     await urdu();
     render(live());
     await act(flushAsync);
-    const tag = screen.getByRole("button", { name: `${iso("لائیو ترجمہ")}، ${iso("Ultra")} میں` });
-    expect(tag).toHaveTextContent(/^Ultra$/);
-    expect(tag).toHaveAttribute("title", `${iso("لائیو ترجمہ")}، ${iso("Ultra")} میں ہے`);
-    expect(wordsOf(tag).filter((w) => latinIn(w, ["Ultra"]))).toEqual([]);
+    const tag = screen.getByRole("button", { name: `${iso("لائیو ترجمہ")}، ${iso("Business")} میں` });
+    expect(tag).toHaveTextContent(/^Business$/);
+    expect(tag).toHaveAttribute("title", `${iso("لائیو ترجمہ")}، ${iso("Business")} میں ہے`);
+    expect(wordsOf(tag).filter((w) => latinIn(w, ["Business"]))).toEqual([]);
   });
 
   it("with no plan named, in Urdu: پیڈ, and the paid plan's sentence; the chip, the mark and a row's tag say it too", async () => {
@@ -159,7 +159,7 @@ describe("a locked feature's tag (PlanBadge): the window's language in the new d
     cleanup();
     resetEntitlementsForTests(sampleEntitlements("free"));
     render(<PlanBadge feature="live_translate" lang="en" />);
-    expect(screen.getByRole("button", { name: "Live Translate, in Ultra" })).toHaveAttribute("title", "Live Translate is in Ultra");
+    expect(screen.getByRole("button", { name: "Live Translate, in Business" })).toHaveAttribute("title", "Live Translate is in Business");
   });
 
   it("English is unchanged: the new design's default and classic's say the same", async () => {
@@ -167,9 +167,9 @@ describe("a locked feature's tag (PlanBadge): the window's language in the new d
     await english();
     render(live());
     await act(flushAsync);
-    const tag = screen.getByRole("button", { name: "Live Translate, in Ultra" });
-    expect(tag).toHaveTextContent(/^Ultra$/);
-    expect(tag).toHaveAttribute("title", "Live Translate is in Ultra");
+    const tag = screen.getByRole("button", { name: "Live Translate, in Business" });
+    expect(tag).toHaveTextContent(/^Business$/);
+    expect(tag).toHaveAttribute("title", "Live Translate is in Business");
     cleanup();
     resetEntitlementsForTests(noPlanNamed());
     render(<><PlanBadge feature="live_translate" /><BadgeMark feature="live_translate" /><TagOf feature="live_translate" /></>);

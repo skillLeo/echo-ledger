@@ -17,6 +17,7 @@ return [
     'find-your-way-in-the-web-console-since-v16' => 'Find your way in the web console (since v1.6)',
     'record-automatically' => 'Record automatically',
     'live-captions' => 'Live captions',
+    'screen-share-privacy-on-the-phone' => 'Screen-share privacy on the phone',
     'after-a-call' => 'After a call',
     'call-assistant-get-ready-on-the-web-and-leave-with-a-follow-up' => 'Call Assistant: get ready on the web, and leave with a follow-up',
     'call-assistant-on-the-computer-check-your-setup-and-help-during-the-call' => 'Call Assistant on the computer: check your setup, and help during the call',

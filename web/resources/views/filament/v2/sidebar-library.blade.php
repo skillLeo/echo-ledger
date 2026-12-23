@@ -17,7 +17,12 @@
         @endif
         <ul class="v2-sb-sub" aria-label="{{ ($inPanel ?? false) ? __('Views') : __('Library') }}">
             @foreach ($nav['places'] as $place)
-                <li>
+                @php
+                    // Its right-click menu (Sidebar::OBJECT_ACTIONS 'place'): Open, and Unread's Mark all as read or Audio only's
+                    // Transcribe all… while it lists something.
+                    $placeNot = trim(($place['key'] === 'unread' && $place['count'] > 0 ? '' : 'view.markAllRead').' '.($place['key'] === 'audio_only' && $place['count'] > 0 ? '' : 'view.transcribeAll'));
+                @endphp
+                <li data-v2-object="place" data-v2-object-id="{{ $place['key'] }}" data-v2-object-not="{{ $placeNot }}">
                     <a href="{{ $place['url'] }}" @class(['v2-sb-subitem', 'is-on' => $place['active']]) @if ($place['active']) aria-current="page" @endif
                         data-place="{{ $place['key'] }}" data-shortcut="{{ $place['shortcut'] }}">
                         <x-el.v2.icon :name="$place['icon']" />

@@ -619,8 +619,9 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
             it moves the window. 8 px in full screen; none on Windows under its system title bar, and with Windows' own
             title row (v21_win_titlebar) 48 px with the app's mark. */}
         <div className="el-rail__top" data-tauri-drag-region="deep" aria-hidden="true">
-          {/* Where the buttons are (and 4 px round them): no drag region, nothing of ours that takes a press. */}
-          <span className="el-rail__lights" data-tauri-drag-region="false" />
+          {/* Where the buttons are (and 4 px round them): no drag region, nothing of ours that takes a press, and no menu
+              over it (data-keep-clear: the system draws the buttons over the page). */}
+          <span className="el-rail__lights" data-tauri-drag-region="false" data-keep-clear />
           {/* Windows' own title row (v21_win_titlebar): the app's mark, where Windows puts a window's icon. */}
           {winRow && <BrandMark size={20} className="el-rail__mark" />}
         </div>
@@ -636,7 +637,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
           {railPlace("settings")}
           {me && account && (
             <div className="el-rail__me">
-              <Menu label={t("Account, :name", { name: me.name })} items={accountItems} align="start" up
+              <Menu label={t("Account, :name", { name: me.name })} items={accountItems} align="start" up beside
                 header={(
                   <div className="el-account-head">
                     <Avatar initials={initials(me.name, me.email)} size="menu" color={me.color} seed={me.email} photo={me.photo} />

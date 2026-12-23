@@ -361,7 +361,7 @@
    "menuitem|more › rename",
    "menuitem|more › send to a teammate",
    "menuitem|more › sent to",
-   "menuitem|more › re-transcribe as…",
+   "menuitem|more › re-transcribe…",
    "button|delete"
   ]
  },
@@ -811,8 +811,8 @@
   "page": "assist-settings",
   "scope": "main",
   "keys": [
-   "select|hints*",
-   "select|language help*",
+   "select|hints",
+   "select|language help",
    "button|save"
   ]
  },
@@ -926,7 +926,7 @@
   "page": "settings-security",
   "scope": "main",
   "keys": [
-   "button|password",
+   "button|password change",
    "button|two-step sign-in off",
    "a|sign-in activity",
    "button|sign out everywhere"

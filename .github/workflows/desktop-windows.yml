@@ -2,10 +2,11 @@
 # Windows Graphics Capture, Windows Hello, the installer) is compiled and tested even when the work happens on a Mac.
 # On main, v1.1 and v* tags the installer is signed when the code-signing certificate's secrets exist, and the updater's
 # package and .sig are made when the updater key's secret exists (docs/SIGNING.md); any other branch, or a build
-# without those secrets, is unsigned. The built app then runs its smoke
-# test (--smoke-test, src-tauri/src/smoke.rs) on every Windows runner GitHub offers: Server 2022 (build 20348, the
-# Windows 10 family; GitHub has no Windows 10 client runner), Server 2025, and Windows 11 on Arm (the x64 app under
-# Windows' own emulation).
+# without those secrets, is unsigned. The installer a person downloads is then installed silently, its app runs the
+# smoke test (--smoke-test, src-tauri/src/smoke.rs) where it is installed, and it is uninstalled again, on every
+# Windows runner GitHub offers: Server 2022 (build 20348, the Windows 10 family; GitHub has no Windows 10 client
+# runner), Server 2025, and Windows 11 on Arm (the x64 app under Windows' own emulation). On a v* tag the installer is
+# attached to that tag's GitHub Release.
 name: Desktop (Windows)
 
 on:
@@ -33,8 +34,52 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/v1.1' && github.ref != 'refs/heads/main' }}
 
 jobs:
+  # GitHub compares a new branch's first push with main, which is far behind v1.1, so every workflow used to start
+  # whatever the branch changed. This job compares the push with the commit where the branch left v1.1 instead,
+  # against this file's own paths above (read from the file, so the two lists never differ). The jobs below run only
+  # when that diff touches them, and always on main, v1.1, v* tags and runs by hand.
+  changes:
+    name: What changed since v1.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Compare with where the branch left v1.1
+        id: diff
+        env:
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v') }}
+          WORKFLOW_FILE: .github/workflows/desktop-windows.yml
+        run: |
+          if [ "$ALWAYS" = true ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          paths=()
+          while IFS= read -r path; do
+            paths+=(":(glob)$path")
+          done < <(sed -n "/^    paths:\$/,/^  [a-z_]*:\$/s/^      - '\(.*\)'\$/\1/p" "$WORKFLOW_FILE")
+          if [ "${#paths[@]}" -eq 0 ]; then
+            echo "::error::No paths read from $WORKFLOW_FILE"
+            exit 1
+          fi
+          # No merge-base (or any git error) runs everything.
+          if base=$(git merge-base HEAD origin/v1.1) && git diff --quiet "$base" HEAD -- "${paths[@]}"; then
+            echo "Nothing this workflow checks changed since the branch left v1.1 at $base."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Windows x64
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     env:
       # Secrets cannot be read in a step's `if`: only whether they are set is passed on.
@@ -101,6 +146,14 @@ jobs:
           cargo test --lib --no-fail-fast
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           Remove-Item Env:ECHOLEDGER_TEST_CA_FLAGS_ON
+          # Their voice recorded the Windows 10 way (one device: the one the call app plays on), forced by a debug build's
+          # switch on this runner, which has process loopback and no sound devices: it runs, falls back and stops. The
+          # test must have run, not only passed.
+          $env:ECHOLEDGER_DEBUG_WINDOWS_10_SOUND = "1"
+          $win10 = cargo test --lib --no-fail-fast -- --ignored --exact audio::platform::windows::tests::windows_10_sound_runs_without_sound_devices_and_falls_back | Out-String
+          Write-Output $win10
+          if ($LASTEXITCODE -ne 0 -or $win10 -notmatch "1 passed") { $failed = $true }
+          Remove-Item Env:ECHOLEDGER_DEBUG_WINDOWS_10_SOUND
           cargo clippy --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { $failed = $true }
           if ($failed) { exit 1 }
@@ -184,16 +237,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # The app itself, for the smoke test on the other runners.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: EchoLedger-windows-x64-app
-          path: desktop/src-tauri/target/release/echoledger-desktop.exe
-          if-no-files-found: error
-          retention-days: 3
-
       # The app's PDB, to read a stall report's minidump with symbols: 90 days for a release tag's build, 7 otherwise.
-      # Never in the installer, and never attached to a release (this workflow cannot write to the repository).
+      # Never in the installer, and never attached to a release (the release job attaches the installer only).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: EchoLedger-windows-x64-pdb
@@ -225,15 +270,38 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: EchoLedger-windows-x64-app
-          path: app
+          name: EchoLedger-windows-x64
+          path: installer
+
+      # The shipped package, not the bare exe: the installer runs silently for this user (/S, as tauri.windows.conf.json
+      # installs, no restart of the app: Tauri's installer starts it only with /R), and the app is tested where it is
+      # installed, beside its uninstall.exe, which also turns on what only an installed app does (taskbar.rs
+      # installed_release). Its folder comes from the uninstall entry the installer writes.
+      - name: Install it as a person would
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+          if (-not $installer) { throw 'No installer in the artifact.' }
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
+          $null = $process.Handle # keeps the exit code readable after it ended
+          if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'The installer was still running after 300 s.' }
+          if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
+          $entry = Get-ItemProperty -ErrorAction SilentlyContinue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger'
+          $dir = if ($entry.InstallLocation) { $entry.InstallLocation.Trim('"') } else { Join-Path $env:LOCALAPPDATA 'EchoLedger' }
+          if (-not (Test-Path (Join-Path $dir 'uninstall.exe'))) { throw "No uninstall.exe in $dir." }
+          $exe = Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -like '*.exe' -and $_.Name -ne 'uninstall.exe' } | Select-Object -First 1
+          if (-not $exe) { throw "No installed app in $dir." }
+          if (Get-Process -Name $exe.BaseName -ErrorAction SilentlyContinue) { throw 'The silent install started the app.' }
+          "Installed $($installer.Name): $($exe.FullName)"
+          "INSTALLED_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          "INSTALLED_DIR=$dir" >> $env:GITHUB_ENV
 
       # A stall of the async runtime (exit 8) writes every thread's stack here (src-tauri/src/stall.rs), kept below.
       - name: Run the smoke test
         shell: pwsh
         env:
           ECHOLEDGER_STALL_DIR: ${{ runner.temp }}/stall
-        run: ./desktop/scripts/smoke-windows.ps1 -Exe (Resolve-Path app/echoledger-desktop.exe).Path
+        run: ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE
 
       # Only this check may fail on the Windows 11 Arm runner without failing the run: on that image another process's
       # window (Windows.UI.Core.CoreWindow, the runner image's own; see the check's diagnostic output) covers the test
@@ -242,14 +310,29 @@ jobs:
       - name: Share Check (a protected magenta window and a green control, captured with WGC and DXGI)
         shell: pwsh
         continue-on-error: ${{ matrix.allow_failure }}
-        run: ./desktop/scripts/share-check-windows.ps1 -Exe (Resolve-Path app/echoledger-desktop.exe).Path
+        run: ./desktop/scripts/share-check-windows.ps1 -Exe $env:INSTALLED_EXE
 
       - name: Run it again as a person would on their own PC, without the runner's folder
         shell: pwsh
         run: |
-          $exe = (Resolve-Path app/echoledger-desktop.exe).Path
           Remove-Item Env:RUNNER_TEMP
-          ./desktop/scripts/smoke-windows.ps1 -Exe $exe
+          ./desktop/scripts/smoke-windows.ps1 -Exe $env:INSTALLED_EXE
+
+      # The uninstaller copies itself away and returns at once, so its work is waited for: the app is gone from its
+      # folder and the uninstall entry from the registry.
+      - name: Uninstall it, and the app is gone
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath (Join-Path $env:INSTALLED_DIR 'uninstall.exe') -ArgumentList '/S' -PassThru
+          $null = $process.Handle
+          if (-not $process.WaitForExit(120000)) { throw 'The uninstaller was still running after 120 s.' }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger'
+          $deadline = (Get-Date).AddSeconds(120)
+          while ((Test-Path $env:INSTALLED_EXE) -or (Test-Path $key)) {
+            if ((Get-Date) -gt $deadline) { throw "Still installed 120 s after the uninstaller: $env:INSTALLED_EXE" }
+            Start-Sleep -Seconds 2
+          }
+          'Uninstalled: the app and its uninstall entry are gone.'
 
       - name: Keep the stall report's thread stacks
         if: failure()
@@ -258,3 +341,36 @@ jobs:
           name: stall-${{ matrix.label }}
           path: ${{ runner.temp }}/stall
           if-no-files-found: ignore
+
+  # A v* tag's GitHub Release gets the Windows installer (the release is made when the tag has none yet; the Mac
+  # workflow attaches its .dmg files to the same one). The installer only: never its PDB. Nothing else in this workflow
+  # can write to the repository.
+  release:
+    name: Attach the installer to the release
+    needs: [build, smoke]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64
+          path: downloaded
+
+      - name: Attach to the release of this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in *-*) prerelease=--prerelease ;; *) prerelease= ;; esac
+          # The Mac workflow may make it at the same moment: a create that loses that race finds it made.
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "EchoLedger $TAG" --notes "Desktop builds of $TAG." $prerelease || gh release view "$TAG" > /dev/null
+          if [ -z "$(find downloaded -name '*-setup.exe')" ]; then
+            echo "::error::No installer in the artifact"
+            exit 1
+          fi
+          find downloaded -name '*-setup.exe' -print0 | xargs -0 gh release upload "$TAG" --clobber
+          echo "Attached to $TAG:" >> "$GITHUB_STEP_SUMMARY"
+          find downloaded -name '*-setup.exe' -exec basename {} \; >> "$GITHUB_STEP_SUMMARY"

@@ -37,27 +37,91 @@ final class MailSettings
     private ?string $applied = null;
 
     /**
-     * The SMTP mailer configuration for these values, or null without a host.
+     * The SMTP mailer configuration for these values, or null without a host. The stored password goes only to the
+     * saved server: with other values (a test email) it is left out, see forServer().
      *
      * @param  array<string, mixed>  $settings  the `mail.*` settings
      * @return array<string, mixed>|null
      */
     public static function mailerConfig(array $settings, ?string $password): ?array
     {
-        $host = trim((string) ($settings['mail.host'] ?? ''));
+        return self::config($settings, self::forServer($settings, $password));
+    }
+
+    /**
+     * The password to send to the server of [$settings]. The stored one goes only with the saved host, port, user and
+     * encryption: staff who may change settings but not credentials must not send it to a server of their own, or in
+     * plain text. A password typed on the page is the typist's own, so it goes where they say.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    private static function forServer(array $settings, ?string $password): ?string
+    {
+        $stored = $password === null || $password === '' ? null : self::storedPassword();
+        if ($stored === null || ! hash_equals($stored, (string) $password)) {
+            return $password;
+        }
+
+        return self::server($settings) === self::server((new SettingsRepository)->all()) ? $password : null;
+    }
+
+    /**
+     * The server [$settings] send through, as compared when the stored password may go with it and when the page
+     * changes it.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return array{0: string, 1: int, 2: string, 3: string} host, port, user and encryption
+     */
+    public static function server(array $settings): array
+    {
+        return [
+            strtolower(trim((string) ($settings['mail.host'] ?? ''))),
+            (int) ($settings['mail.port'] ?? 0) ?: 587,
+            trim((string) ($settings['mail.username'] ?? '')),
+            isset(self::ENCRYPTIONS[$settings['mail.encryption'] ?? '']) ? (string) $settings['mail.encryption'] : 'tls',
+        ];
+    }
+
+    /**
+     * Whether [$host] is on this machine or a private network, the only place an SMTP server without encryption (plain
+     * AUTH, the password in clear) is allowed: localhost, a private or loopback IPv4 address, a name with no dot (the
+     * local network's own), or a name under .local, .internal, .lan or .home.arpa. A number with no dot (134744072,
+     * 0x08080808) is an address to the resolver, not a name, so it is never private here.
+     */
+    public static function isPrivateHost(string $host): bool
+    {
+        $host = strtolower(trim($host));
+        if (preg_match('/^(0x[0-9a-f]*|[0-9]+)$/', $host) === 1) {
+            return false;
+        }
+        if ($host === '' || $host === 'localhost' || str_ends_with($host, '.localhost') || ! str_contains($host, '.')) {
+            return $host !== '';
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        }
+
+        return (bool) preg_match('/\.(local|internal|lan|home\.arpa)$/', $host);
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     * @return array<string, mixed>|null
+     */
+    private static function config(array $settings, ?string $password): ?array
+    {
+        [$host, $port, $username, $encryption] = self::server($settings);
         if ($host === '') {
             return null;
         }
-        $encryption = isset(self::ENCRYPTIONS[$settings['mail.encryption'] ?? '']) ? $settings['mail.encryption'] : 'tls';
-        $username = trim((string) ($settings['mail.username'] ?? ''));
 
         return [
             'transport' => 'smtp',
             // smtps = TLS from the first byte; smtp = STARTTLS, required for "tls" and never tried for "none".
             'scheme' => $encryption === 'ssl' ? 'smtps' : 'smtp',
             'url' => null,
-            'host' => $host,
-            'port' => (int) ($settings['mail.port'] ?? 0) ?: 587,
+            'host' => trim((string) $settings['mail.host']),
+            'port' => $port,
             'username' => $username !== '' ? $username : null,
             'password' => $username !== '' ? $password : null,
             'require_tls' => $encryption === 'tls',
@@ -116,7 +180,8 @@ final class MailSettings
         $this->original ??= ['default' => config('mail.default'), 'smtp' => config('mail.mailers.smtp'), 'from' => config('mail.from')];
         // Read afresh: the scoped repository of a long-running worker can be older than the last save.
         $settings = (new SettingsRepository)->all();
-        $smtp = self::mailerConfig($settings, filled($settings['mail.host'] ?? null) ? $this->password() : null);
+        // The saved server with the stored password.
+        $smtp = self::config($settings, filled($settings['mail.host'] ?? null) ? self::storedPassword() : null);
         $config = $smtp === null ? $this->original : [
             'default' => 'smtp',
             'smtp' => [...(array) $this->original['smtp'], ...$smtp],
@@ -134,7 +199,7 @@ final class MailSettings
         }
     }
 
-    private function password(): ?string
+    private static function storedPassword(): ?string
     {
         try {
             return (new CredentialVault)->get(...self::VAULT);

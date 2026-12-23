@@ -228,8 +228,9 @@ final class TranscriptEditor
             $transcript->revisions()->create(['source' => $source, 'segments' => $segments, 'text' => $text, 'author' => $author]);
             $this->prune($transcript);
         });
-        // The edit made the views stale: Roman Urdu (or the language's default view) is made again (plan A3).
-        app(TranscriptViews::class)->autoMake($transcript->refresh());
+        // The edit made the views stale: Roman Urdu (or the language's default view) is made again (plan A3), since launch
+        // (2.3) once the edits stop for a while, so a run of edits makes them once.
+        app(TranscriptViews::class)->autoMake($transcript->refresh(), afterEdit: true);
 
         return $transcript->refresh();
     }
@@ -260,6 +261,29 @@ final class TranscriptEditor
     }
 
     /** Trimmed, line breaks and runs of spaces collapsed, at most [MAX_SEGMENT_CHARS] characters. */
+    /**
+     * The words an edit of a line brought in that the vocabulary may want, as the apps offer them after an edit (player.ts
+     * newTerms): new ones of 2 letters or more that start with a capital or hold a digit, at most 3.
+     *
+     * @return list<string>
+     */
+    public static function newTerms(string $before, string $after): array
+    {
+        $clean = static fn (string $word): string => (string) preg_replace('/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/u', '', $word);
+        $old = array_map(fn (string $word): string => mb_strtolower($clean($word)), preg_split('/\s+/u', $before) ?: []);
+        $terms = [];
+        foreach (array_map($clean, preg_split('/\s+/u', $after) ?: []) as $word) {
+            if (mb_strlen($word) < 2 || in_array(mb_strtolower($word), $old, true) || in_array($word, $terms, true)) {
+                continue;
+            }
+            if (preg_match('/^\p{Lu}/u', $word) === 1 || preg_match('/\d/u', $word) === 1) {
+                $terms[] = $word;
+            }
+        }
+
+        return array_slice($terms, 0, 3);
+    }
+
     public static function cleanText(string $text): string
     {
         $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');

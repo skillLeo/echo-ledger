@@ -11,6 +11,7 @@ use App\Models\RequestUpload;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Throwable;
 
@@ -18,7 +19,8 @@ use Throwable;
  * Removes plaintext audio that a crashed request or worker left behind: decrypted and assembly copies in the temp
  * directory, half-written chunk files, and the upload parts of recordings that are gone or failed. Since v1.5 it also
  * ends uploads through request links that nobody finished, with what they left behind.
- * Runs as the last step of `stt:reconcile`.
+ * Runs as the last step of `stt:reconcile` and on its own every 10 minutes (`files:sweep-temp`, SW-14); one sweep at a
+ * time (a lock), so the two never remove the same files at once.
  */
 final class TempFileSweeper
 {
@@ -34,11 +36,13 @@ final class TempFileSweeper
         $cutoffAt = now()->subMinutes(max(1, $olderThanMinutes));
         $cutoff = $cutoffAt->getTimestamp();
 
-        return $this->step(fn (): int => $this->sweepTempDirectory($cutoff))
+        $removed = Cache::lock('temp-files:sweep', 15 * 60)->get(fn (): int => $this->step(fn (): int => $this->sweepTempDirectory($cutoff))
             + $this->step(fn (): int => $this->sweepParts($cutoff, now()->subHours(self::ORPHANED_PARTS_HOURS)->getTimestamp()))
             + $this->step(fn (): int => $this->sweepRequestUploads($cutoffAt))
             + $this->step(fn (): int => $this->sweepLivewireUploads($cutoff))
-            + $this->step(fn (): int => app(RecordingFiles::class)->retryErasures());
+            + $this->step(fn (): int => app(RecordingFiles::class)->retryErasures()));
+
+        return is_int($removed) ? $removed : 0;
     }
 
     /**

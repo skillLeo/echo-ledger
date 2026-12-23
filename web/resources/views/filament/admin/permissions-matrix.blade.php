@@ -4,18 +4,18 @@
     $head = 'padding:.5rem .75rem;text-align:center;font-weight:600;white-space:nowrap';
 @endphp
 <x-filament::section heading="Permissions" description="Tick what each role may do. It applies at once to everyone with the role." data-permissions-matrix>
-    <div style="overflow-x:auto">
+    <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Permissions">
         <table style="width:100%;font-size:.85rem;border-collapse:collapse">
             <thead>
                 <tr>
-                    <th style="padding:.5rem .75rem;text-align:left;opacity:.7;font-weight:500">May</th>
+                    <th style="padding:.5rem .75rem;text-align:left;font-weight:500">May</th>
                     <th style="{{ $head }}">Super admin</th>
                     @foreach ($roles as $role)
                         <th style="{{ $head }}">
                             {{ $role->name }}
-                            <div style="font-weight:400;opacity:.7;font-size:.75rem">{{ $role->users_count === 1 ? '1 person' : $role->users_count.' people' }}</div>
+                            <div style="font-weight:400;font-size:.75rem">{{ $role->users_count === 1 ? '1 person' : $role->users_count.' people' }}</div>
                             @unless ($role->is_system)
-                                <button type="button" style="font-size:.75rem;text-decoration:underline;opacity:.8" wire:click="deleteRole({{ $role->id }})" wire:confirm="Delete the role {{ $role->name }}?">Delete</button>
+                                <button type="button" style="font-size:.75rem;text-decoration:underline" wire:click="deleteRole({{ $role->id }})" wire:confirm="Delete the role {{ $role->name }}?">Delete</button>
                             @endunless
                         </th>
                     @endforeach

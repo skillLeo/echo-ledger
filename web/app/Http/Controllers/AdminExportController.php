@@ -12,6 +12,7 @@ use App\Services\AuditLog;
 use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\PrintButton;
 use Illuminate\Http\Response;
 
 /** Console exports (session + workspace-member middleware on the route); `html` opens inline for printing to PDF. */
@@ -45,8 +46,8 @@ final class AdminExportController extends Controller
     {
         $bar = '<div class="noprint" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:0 0 24px;padding:10px 14px;border:1px solid #ddd;border-radius:10px;font-size:14px;color:#444">'
             .'<span>To keep a PDF, choose “Save as PDF” as the printer.</span>'
-            .'<button type="button" onclick="window.print()" style="font:inherit;padding:6px 14px;border:0;border-radius:8px;background:#7c3aed;color:#fff;cursor:pointer">Print or save as PDF</button>'
-            .'</div><script>window.addEventListener("load",function(){(document.fonts?document.fonts.ready:Promise.resolve()).then(function(){window.print();});});</script>';
+            .'<button type="button" '.PrintButton::ATTRIBUTE.' style="font:inherit;padding:6px 14px;border:0;border-radius:8px;background:#7c3aed;color:#fff;cursor:pointer">Print or save as PDF</button>'
+            .'</div>'.PrintButton::script(onLoad: true);
         $at = strpos($html, '<body>');
 
         return $at === false ? $html : substr_replace($html, '<body>'.$bar, $at, strlen('<body>'));

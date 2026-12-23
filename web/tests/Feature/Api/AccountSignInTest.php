@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\DeviceSignIn;
 use App\Services\Accounts\SignUp;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Hashing\HashManager;
@@ -47,11 +48,15 @@ function browserQuery(string $challenge, array $overrides = []): array
     return array_merge(['code_challenge' => $challenge, 'code_challenge_method' => 'S256', 'state' => 'st-'.bin2hex(random_bytes(6)), 'redirect_uri' => 'echoledger://signed-in', 'name' => 'Work laptop', 'platform' => 'windows'], $overrides);
 }
 
-/** Approves a browser sign-in as [$user] and returns [code, state]. */
+/**
+ * Approves a browser sign-in as [$user] and returns [code, state], from a browser that confirmed it's them in the last
+ * 10 minutes (tests/Feature/Accounts/AppSignInProofTest.php: without that, "Sign in" asks for the proof first).
+ */
 function approveBrowserSignIn(object $test, User $user, string $challenge): array
 {
     $query = browserQuery($challenge);
-    $location = (string) $test->actingAs($user, 'web')->post('/device/sign-in', $query)->headers->get('Location');
+    $proof = [WebProof::SESSION => ['user' => $user->id, 'at' => now()->getTimestamp()]];
+    $location = (string) $test->actingAs($user, 'web')->withSession($proof)->post('/device/sign-in', $query)->headers->get('Location');
     expect($location)->toStartWith('echoledger://signed-in?');
     parse_str((string) parse_url($location, PHP_URL_QUERY), $answer);
     expect($answer['state'])->toBe($query['state']);

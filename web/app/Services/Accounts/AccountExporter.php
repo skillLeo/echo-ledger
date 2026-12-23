@@ -6,6 +6,7 @@ namespace App\Services\Accounts;
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Auth\EditProfile;
 use App\Http\Controllers\Api\Assist\AssistPrepController;
 use App\Http\Controllers\Api\Assist\AssistSessionController;
 use App\Mail\ExportReadyMail;
@@ -152,8 +153,9 @@ final class AccountExporter
         }
 
         $export->forceFill(['status' => 'ready', 'path' => $relative, 'bytes' => $bytes, 'error' => null, 'completed_at' => now(), 'expires_at' => now()->addHours(AccountExport::HOURS)])->save();
-        $expires = $export->expires_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y \a\t g:i A T') ?? '';
-        Mail::to($user->email)->queue(new ExportReadyMail((string) $export->downloadUrl(), $expires, Formats::size($bytes)));
+        $expires = $export->expires_at?->copy()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y \a\t g:i A T') ?? '';
+        // The email opens Privacy & data, which asks for the sign-in and "Confirm it's you" before the download (SW-03).
+        Mail::to($user->email)->queue(new ExportReadyMail(EditProfile::settingsUrl('privacy', 'privacy.export'), $expires, Formats::size($bytes)));
         $this->audit->record('account_exported', $user->id, null, 'Data exported: '.count($manifest['recordings']).' recordings, '.count($manifest['projects']).' projects');
     }
 
@@ -162,10 +164,10 @@ final class AccountExporter
     {
         $entries = [];
         CaptureSession::query()->withoutGlobalScopes()->whereNull('deleted_at')->where('user_id', $user->id)->with('client')
-            ->chunkById(50, function (Collection $sessions) use (&$entries, $work): void {
+            ->chunkById(50, function (Collection $sessions) use (&$entries, $work, $user): void {
                 foreach ($sessions as $session) {
                     /** @var CaptureSession $session */
-                    $entries[] = $this->recording($session, $work);
+                    $entries[] = $this->recording($session, $work, $user);
                 }
             });
 
@@ -173,7 +175,7 @@ final class AccountExporter
     }
 
     /** @return array<string, mixed> */
-    private function recording(CaptureSession $session, string $work): array
+    private function recording(CaptureSession $session, string $work, User $user): array
     {
         $folder = $this->uniqueName('recordings/'.$session->started_at->format('Y-m-d').' '.self::safe($session->displayTitle(), 60));
         $files = [];
@@ -211,7 +213,7 @@ final class AccountExporter
             foreach ($views as $view) {
                 foreach (['txt', 'json'] as $format) {
                     $name = "{$folder}/{$base}".($view === null ? '' : "-{$view}").".{$format}";
-                    $this->addText($name, $this->exporter->export($transcript, $format, ['view' => $view])['body']);
+                    $this->addText($name, $this->exporter->export($transcript, $format, ['view' => $view, 'zone' => $this->settings->timezoneFor($user)])['body']);
                     $files[] = $name;
                 }
             }
@@ -383,7 +385,7 @@ final class AccountExporter
                     $this->addText("{$folder}/session.json", $json($data));
                     $files = ["{$folder}/session.json"];
                     if (is_array($session->report)) {
-                        $this->addText("{$folder}/report.md", AssistRecords::markdown(['session_id' => $session->id, ...$session->report], $this->settings->displayTimezone(), $user));
+                        $this->addText("{$folder}/report.md", AssistRecords::markdown(['session_id' => $session->id, ...$session->report], $this->settings->timezoneFor($user), $user));
                         $files[] = "{$folder}/report.md";
                     }
                     $sessions[] = ['id' => $session->id, 'folder' => $folder, 'files' => $files];

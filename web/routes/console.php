@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Models\AiFeedback;
+use App\Models\Device;
+use App\Models\DeviceReport;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -52,6 +54,10 @@ Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('assist:relay-check')->everyFiveMinutes()->withoutOverlapping(5);
 
 Schedule::command('stt:reconcile')->everyFiveMinutes()->withoutOverlapping(10);
+// Since launch (SW-14): the temp-file sweep on its own line too, so a failing reconcile step never skips it.
+Schedule::command('files:sweep-temp')->everyTenMinutes()->withoutOverlapping(10);
+// Since launch (2.3): a live session whose usage report never came counts at its full length once it ran out (SttGrants).
+Schedule::command('stt:charge-unreported')->everyFiveMinutes()->withoutOverlapping(10);
 // Since ADM-01: AssemblyAI refused live sessions for no credit or a bad key: the super admins are emailed, at most once a day.
 Schedule::command('stt:refusal-alert')->everyFifteenMinutes()->withoutOverlapping(10);
 
@@ -62,6 +68,10 @@ Schedule::command('echoledger:health --report --web')->everyFiveMinutes()->witho
 
 // Since QA-H10: the scheduler's heartbeat for /healthz, and the outside dead-man's switch when HEALTHCHECK_PING_URL is set.
 Schedule::command('echoledger:heartbeat')->everyMinute();
+
+// Since QA-H10: the deploy preflight every hour, run as the workers run; a check that still fails a minute later goes to
+// the error alerts (at once when what fails changes, else once a day) and so does "passes again" (Preflight --report).
+Schedule::command('echoledger:preflight --report')->hourlyAt(45)->withoutOverlapping(10)->runInBackground();
 
 // Since QA-H01: the nightly backup, the database and (to an off-site target) the recordings (docs/ADMIN_GUIDE.md "Backups").
 Schedule::command('echoledger:backup')->dailyAt('02:00')->timezone('Asia/Karachi')->withoutOverlapping(720)->runInBackground();
@@ -97,6 +107,9 @@ Schedule::command('assist:prune-preps')->dailyAt('03:30')->timezone('Asia/Karach
 // PR-H08: ratings and reports of AI answers go 90 days after they were sent (the Privacy Policy says so). The general
 // line above prunes them too; this line names the model so they still go if that line is ever limited to other models.
 Schedule::command('model:prune', ['--model' => [AiFeedback::class]])->dailyAt('04:15')->withoutOverlapping(30);
+// The apps' device reports go when a device has not sent one again for 90 days (DeviceReport::KEEP_DAYS). Named for
+// the same reason as the line above.
+Schedule::command('model:prune', ['--model' => [DeviceReport::class]])->dailyAt('04:30')->withoutOverlapping(30);
 // Since 2.1 (RTX-01): the transcript an Improve replaced is kept 30 days as a version, then removed.
 Schedule::command('transcripts:prune-versions')->daily()->withoutOverlapping(30);
 // Since v1.6: a plan given until a date ends then; the workspace goes back to the default plan.
@@ -107,6 +120,8 @@ Schedule::command('echoledger:end-trials')->hourlyAt(10)->withoutOverlapping(30)
 Schedule::command('echoledger:prune-payment-proofs')->daily()->withoutOverlapping(30);
 
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+// And the tokens of devices 90 days without a call (Expired): refused since then, removed here.
+Schedule::call(static fn (): int => Device::pruneExpiredTokens())->daily()->name('prune-expired-device-tokens')->withoutOverlapping(30);
 
 // Since v1.5, the connector: Passport's used and expired tokens and codes, and apps that registered but never connected.
 Schedule::command('passport:purge --hours=168')->daily();

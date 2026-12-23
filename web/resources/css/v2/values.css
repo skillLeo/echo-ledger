@@ -36,8 +36,10 @@ html.dark:root {
     --success: var(--el-role-success-default);
     --warning: var(--el-role-warning-default);
     --warning-fill: var(--el-role-warning-default);
-    --me: var(--el-role-accent-text);
-    --client: var(--el-role-text-primary);
+    /* the speakers' roles, and until they are in tokens.css the colours the console had: you in the accent, the other
+       side in the text colour */
+    --me: var(--el-role-speaker-me, var(--el-role-accent-text));
+    --client: var(--el-role-speaker-them, var(--el-role-text-primary));
     --shadow-float: var(--el-shadow-1);
 
     /* three radii (4, 8, 12) and the pill */

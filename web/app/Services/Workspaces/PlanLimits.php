@@ -4,21 +4,29 @@ declare(strict_types=1);
 
 namespace App\Services\Workspaces;
 
+use App\Enums\RecordingRole;
 use App\Enums\SttProviderKey;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\Recording;
+use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
+use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Models\WorkspaceInvitation;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Entitlements\Entitlements;
+use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
+use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -47,6 +55,9 @@ final class PlanLimits
 
     /** Codes v1.5 apps know for a limit, and the limit each stands for; v1.6 apps get `limit_reached` instead. */
     public const LEGACY_CODES = ['budget_exceeded', 'storage_limit_reached', 'device_limit_reached'];
+
+    /** The longest a recording counts on its way (a day, as a session's `duration_ms`). */
+    private const LONGEST_RECORDING_MS = 86_400_000;
 
     public function __construct(private readonly SettingsRepository $settings, private readonly Entitlements $entitlements) {}
 
@@ -110,11 +121,126 @@ final class PlanLimits
         return (float) app(ClientWorkspace::class)->budget($workspaceId)['spent_usd'];
     }
 
+    /**
+     * Whether the month's minutes are used; since launch (2.3) the minutes of the transcripts on their way count too
+     * (minutesInFlight), so many uploads or streams started near the limit cannot all pass.
+     */
     public function minutesReached(int $workspaceId, ?int $userId = null): bool
     {
         $limit = $this->limit($workspaceId, 'monthly_minutes', $userId);
 
-        return $limit !== null && $this->minutesUsed($workspaceId) >= $limit;
+        return $limit !== null && $this->minutesUsed($workspaceId) + $this->minutesInFlight($workspaceId) >= $limit;
+    }
+
+    /**
+     * The month's minutes left (since launch, 2.3): the limit less the minutes used and those on their way, or null with
+     * no limit. With [$before], only the transcripts started before it count as on their way (minutesInFlight).
+     */
+    public function minutesLeft(int $workspaceId, ?int $userId = null, ?Transcript $before = null): ?float
+    {
+        $limit = $this->limit($workspaceId, 'monthly_minutes', $userId);
+
+        return $limit === null ? null : (float) $limit - $this->minutesUsed($workspaceId) - $this->minutesInFlight($workspaceId, null, $before);
+    }
+
+    /**
+     * The estimated plan minutes of the workspace's (or one person's) final transcripts started and not finished yet:
+     * the ledger counts a transcript only when it completes. Each counts its length rounded up to the minute, times the
+     * channels its engine bills; nothing for the person's own key or an engine on the device. Since launch (2.3) here
+     * (it was Transcribe later's), and with [$before] only those started before that transcript, never it: of two
+     * started at once the first runs, and the second counts the first.
+     */
+    public function minutesInFlight(int $workspaceId, ?int $userId = null, ?Transcript $before = null): int
+    {
+        return $this->inFlight($workspaceId, $userId, $before)['minutes'];
+    }
+
+    /**
+     * The final transcripts on their way (minutesInFlight) in estimated minutes and US$ (each at its engine's price for
+     * its use case), for one workspace or person, or with [$workspaceId] null for the whole server: the server's monthly
+     * limit counts them too (since 2.0.0-bh, BudgetGuard). An engine on the device costs nothing and is not read.
+     *
+     * @return array{minutes: int, cost_usd: float}
+     */
+    public function inFlight(?int $workspaceId, ?int $userId = null, ?Transcript $before = null): array
+    {
+        $running = [TranscriptStatus::Pending->value, TranscriptStatus::Submitted->value, TranscriptStatus::Processing->value, TranscriptStatus::AwaitingDevice->value];
+        $total = ['minutes' => 0, 'cost_usd' => 0.0];
+        Transcript::query()->where('kind', TranscriptKind::Final->value)->whereIn('status', $running)
+            ->whereNotIn('provider', [SttProviderKey::WhisperCppLocal->value, SttProviderKey::ParakeetLocal->value])
+            ->when($workspaceId !== null, fn ($q) => $q->whereIn('capture_session_id', CaptureSession::acrossPeople()->where('workspace_id', $workspaceId)
+                ->when($userId !== null, fn ($q) => $q->where('user_id', $userId))->select('id')))
+            ->when($before !== null, fn ($q) => $q->whereKeyNot($before->id)->where(fn ($w) => $w->where('created_at', '<', $before->created_at)
+                ->orWhere(fn ($same) => $same->where('created_at', $before->created_at)->where('id', '<', $before->id))))
+            ->with(['captureSession' => fn ($q) => $q->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class]), 'captureSession.recordings'])
+            // Every one of them, a page at a time: a total cut short would let more through.
+            ->chunkById(500, function ($page) use (&$total): void {
+                foreach ($page as $t) {
+                    $provider = $t->providerKey();
+                    $session = $t->getRelation('captureSession');
+                    if ($provider === null || ! $session instanceof CaptureSession || ! UsageLedger::isBillable($provider) || (bool) (($t->meta ?? [])['own_key'] ?? false)) {
+                        continue;
+                    }
+                    $minutes = self::estimatedMinutes($session, $provider);
+                    $total['minutes'] += $minutes;
+                    $total['cost_usd'] += $this->estimatedCost($session, $provider, $minutes);
+                }
+            });
+
+        return $total;
+    }
+
+    /** What [$minutes] of a final transcript of [$session] on [$provider] will cost (US$ per audio hour per channel). */
+    public function estimatedCost(CaptureSession $session, SttProviderKey $provider, int $minutes): float
+    {
+        return $minutes / 60 * $this->settings->priceFor($provider, FinalTranscriptCoordinator::useCaseFor($session));
+    }
+
+    /**
+     * What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one): its
+     * recordingMs() in whole minutes, once a channel the engine is sent.
+     */
+    public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
+    {
+        $primary = self::files($session)->first(fn (Recording $r): bool => $r->role === RecordingRole::Primary);
+
+        return (int) ceil(self::recordingMs($session) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+    }
+
+    /**
+     * How long [$session]'s audio counts: the longest of the files an engine may be sent (the playback file and the
+     * channel files), each the length the device declared kept at least what its size plays (shortestMs); without
+     * files the session's declared length; never more than a day. The check before a transcript (estimatedMinutes) and
+     * the usage of an engine that reports no length (UsageLedger::recordFinal) both count this, so they agree.
+     */
+    public static function recordingMs(CaptureSession $session): int
+    {
+        $declared = (int) ($session->duration_ms ?? 0);
+        $files = self::files($session);
+        $ms = $files->isEmpty() ? $declared : (int) $files->max(fn (Recording $r): int => max((int) ($r->duration_ms ?? $declared), self::shortestMs($r)));
+
+        return min(self::LONGEST_RECORDING_MS, max(0, $ms));
+    }
+
+    /** @return Collection<int, Recording> [$session]'s recordings, the loaded ones when they are. */
+    private static function files(CaptureSession $session): Collection
+    {
+        return $session->relationLoaded('recordings') ? $session->recordings : $session->recordings()->get();
+    }
+
+    /**
+     * The fewest milliseconds [$recording]'s file can play: its size at the highest bitrate of its type. Uncompressed
+     * and lossless files at their sample rate (the highest accepted when unknown), channels and 32 bits a sample; any
+     * other type at 1 Mbps, above what its codecs use for voice. Also the least a final transcript of an engine that
+     * reports no length is counted at (UsageLedger::recordFinal).
+     */
+    public static function shortestMs(Recording $recording): int
+    {
+        $bytes = max((int) $recording->declared_size_bytes, (int) $recording->stored_size_bytes);
+        $lossless = in_array($recording->mime, ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/flac', 'audio/x-flac'], true);
+        $bytesPerSecond = $lossless ? max(8000, (int) ($recording->sample_rate ?: 192000)) * max(1, (int) $recording->channels) * 4 : 125_000;
+
+        return intdiv(max(0, $bytes) * 1000, $bytesPerSecond);
     }
 
     /** `403 budget_exceeded`: the code devices already handle for the monthly limit, so older builds behave. */

@@ -19,8 +19,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.account.AccountActions
+import com.echoledger.mobile.account.AccountProblem
+import com.echoledger.mobile.account.AccountResult
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.data.AccountExportDto
+import com.echoledger.mobile.data.Proof
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
@@ -45,7 +48,8 @@ import org.robolectric.Shadows.shadowOf
 
 /**
  * Your data and Devices on the v2 components against classic's Account and Devices pages (docs/v2/audit/parity.csv
- * PH-SET-083 to 088): the same controls; Export my data (made on the server, Download the export, Try again); Sign out
+ * PH-SET-083 to 088): the same controls; Export my data (asks "Confirm it's you" first, made on the server, Download the
+ * export, Try again); Sign out
  * everywhere (asks); Delete my account (the password, or the authenticator code, or the web page; the date while
  * pending); every signed-in device with when it was seen, Rename, Sign out (asks); the recent activity; in Urdu too.
  */
@@ -58,15 +62,24 @@ class AccountDataParityTest : ScreenTest() {
     /** What each export call answers in turn; null is a check that failed (offline, the server busy). */
     private var exports = mutableListOf<AccountExportDto?>()
     private val calls = mutableListOf<String>()
+
+    /** The proof each Export my data sent; through the server itself when [exportViaServer]. */
+    private val proofs = mutableListOf<Proof>()
+    private var exportViaServer = false
     private val client by lazy { ApiClient(server.baseUrl, emptyList(), token = "7|eld_test") }
 
     private fun sample(name: String) = File("../../docs/api-samples/$name.json").readText()
 
     private val data = DataActions(
         account = { account },
-        startExport = {
+        startExport = { proof ->
             calls += "export"
-            exports.removeFirstOrNull()
+            proofs += proof
+            if (exportViaServer) {
+                AccountActions { client }.startExport(proof)
+            } else {
+                exports.removeFirstOrNull()?.let { AccountResult.Done(it) } ?: AccountResult.Failed(AccountProblem.Offline)
+            }
         },
         exportStatus = { id ->
             calls += "status $id"
@@ -115,6 +128,23 @@ class AccountDataParityTest : ScreenTest() {
 
     private fun shown(words: String) = compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
 
+    private fun word(id: Int) = V2Testing.resources(language).getString(id)
+
+    /** Export my data, then "Confirm it's you" with [password] and the sheet's own Export my data. */
+    private fun export(password: String = "hunter22") {
+        press(exportWord)
+        confirmExport(password)
+    }
+
+    private fun confirmExport(password: String) {
+        pumpUntil("confirm it's you") { shown(word(com.echoledger.mobile.R.string.v2_acct_proof_password_body)) }
+        compose.onAllNodes(hasSetTextAction() and hasText(word(com.echoledger.mobile.R.string.v2_acct_proof_password), substring = true))
+            .onFirst().performTextInput(password)
+        compose.waitForIdle()
+        compose.onAllNodes(hasText(exportWord) and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
     private fun serve() {
         runBlocking { app.pairLocally(server) }
         server.on("GET", "/api/account", FakeServer.json(200, sample("account")))
@@ -159,14 +189,16 @@ class AccountDataParityTest : ScreenTest() {
 
     @Test
     fun theExportIsMadeLookedAtAgainEvenAfterAFailedCheckAndDownloaded() {
-        // Making, then a check that fails, then ready: the failed check is tried again 5 s later.
+        // Making, then a check that fails, then ready: the failed check is tried again 5 s later. Download asks again
+        // for a new link (one works for minutes and once) and opens that one.
         exports = mutableListOf(
             AccountExportDto("e1", "making"),
             null,
-            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1")
+            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1?once=1"),
+            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1?once=2")
         )
         showBoth()
-        press("Export my data")
+        export()
         pumpUntil("making") { shown("Making the export") }
         // Looked at again after five seconds (that check fails), and again: ready.
         compose.mainClock.advanceTimeBy(6_000)
@@ -176,16 +208,35 @@ class AccountDataParityTest : ScreenTest() {
         pumpUntil("ready") { shown("Download the export") }
         assertEquals(listOf("export", "status e1", "status e1"), calls)
         press("Download the export")
+        pumpUntil("asked for a new link") { calls.size == 4 }
+        assertEquals(listOf("export", "status e1", "status e1", "status e1"), calls)
         val open = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, open.action)
-        assertEquals("https://echoledger.test/export/e1", open.dataString)
+        assertEquals("https://echoledger.test/export/e1?once=2", open.dataString)
+    }
+
+    @Test
+    fun downloadOnAnExportThatIsGoneOpensNothingAndOffersExportMyDataAgain() {
+        exports = mutableListOf(
+            AccountExportDto("e1", "ready", url = "https://echoledger.test/export/e1?once=1"),
+            AccountExportDto("e1", "ready", url = null)
+        )
+        showBoth()
+        export()
+        pumpUntil("ready") { shown("Download the export") }
+        val exportButton = { compose.onAllNodes(hasText("Export my data") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("no Export my data while ready", !exportButton())
+        press("Download the export")
+        pumpUntil("export again") { exportButton() }
+        assertEquals(listOf("export", "status e1"), calls)
+        assertEquals(null, shadowOf(app).nextStartedActivity)
     }
 
     /** Three checks fail in a row: the page says so with Try again, which asks again (here: ready). */
     private fun threeFailedChecksThenTryAgain(said: String, tryAgain: String, ready: String) {
         exports = mutableListOf(AccountExportDto("e1", "making"), null, null, null, AccountExportDto("e1", "ready", url = "https://x/e1"))
         showBoth()
-        press(exportWord)
+        export()
         repeat(2) {
             compose.mainClock.advanceTimeBy(6_000)
             compose.waitForIdle()
@@ -226,10 +277,78 @@ class AccountDataParityTest : ScreenTest() {
     fun aFailedExportOffersTryAgain() {
         exports = mutableListOf(AccountExportDto("e2", "failed"))
         showBoth()
-        press("Export my data")
+        export()
         pumpUntil("failed") { shown("The export could not be made.") }
         press("Try again")
         pumpUntil("again") { shown("Export my data") }
+    }
+
+    @Test
+    fun exportMyDataAsksConfirmItsYouFirstAndSendsThePassword() {
+        exports = mutableListOf(AccountExportDto("e1", "making"))
+        showBoth()
+        press("Export my data")
+        pumpUntil("the sheet") { shown("Confirm it's you") }
+        assertTrue(shown("Enter your password to continue."))
+        assertTrue("nothing asked of the server before the proof", calls.isEmpty())
+        confirmExport("hunter22")
+        pumpUntil("making") { shown("Making the export") }
+        assertEquals(listOf("export"), calls)
+        assertEquals("hunter22", proofs.single().password)
+        assertTrue("the sheet closes", !shown("Confirm it's you"))
+    }
+
+    @Test
+    fun aWrongPasswordForTheExportIsSaidInTheSheetWhichStaysOpen() {
+        exportViaServer = true
+        server.on("POST", "/api/account/export", FakeServer.json(422, """{"message":"x","code":"wrong_password"}"""))
+        showBoth()
+        export("nope")
+        pumpUntil("said") { shown("That password isn't right.") }
+        assertTrue("the sheet stays", shown("Confirm it's you"))
+        assertTrue("no export", !shown("Making the export"))
+        val sent = server.requestsTo("POST", "/api/account/export").single().bodyText()
+        assertTrue(sent, sent.contains("\"password\":\"nope\""))
+    }
+
+    @Test
+    fun withTwoStepTheExportAsksForThePasswordAndTheCode() {
+        exportViaServer = true
+        account = account.copy(twoFactor = true)
+        server.on("POST", "/api/account/export", FakeServer.json(202, """{"id":"e1","status":"making"}"""))
+        showBoth()
+        press("Export my data")
+        pumpUntil("both") { shown("Enter your password and the code from your authenticator app.") }
+        compose.onAllNodes(hasSetTextAction() and hasText("Password", substring = true)).onFirst().performTextInput("hunter22")
+        compose.onAllNodes(hasSetTextAction() and hasText(word(com.echoledger.mobile.R.string.v2_acct_proof_code), substring = true))
+            .onFirst().performTextInput("123 456")
+        compose.waitForIdle()
+        compose.onAllNodes(hasText("Export my data") and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        pumpUntil("making") { shown("Making the export") }
+        val sent = server.requestsTo("POST", "/api/account/export").single().bodyText()
+        assertTrue(sent, sent.contains("\"password\":\"hunter22\"") && sent.contains("\"otp\":\"123456\""))
+    }
+
+    @Test
+    fun anAccountWithoutAPasswordConfirmsTheExportWithAnEmailedCode() {
+        account = account.copy(hasPassword = false, google = true)
+        showBoth()
+        press("Export my data")
+        pumpUntil("the emailed code") { shown("We email a 6-digit code to") }
+        assertTrue(shown(word(com.echoledger.mobile.R.string.v2_acct_proof_send)))
+        assertTrue("no password asked", !shown("Enter your password to continue."))
+    }
+
+    @Test
+    fun confirmItsYouForTheExportIsInUrdu() {
+        language = EchoLanguage.Urdu
+        exportWord = "میرا ڈیٹا ایکسپورٹ کریں"
+        exports = mutableListOf(AccountExportDto("e1", "making"))
+        showBoth()
+        press(exportWord)
+        pumpUntil("in Urdu") { shown("تصدیق کریں کہ یہ آپ ہیں") }
+        confirmExport("hunter22")
+        pumpUntil("asked") { calls == listOf("export") }
     }
 
     @Test

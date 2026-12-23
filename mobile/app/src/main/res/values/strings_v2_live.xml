@@ -14,6 +14,9 @@
     <string name="v2_live_pill_discard">Discard</string>
     <string name="v2_live_pill_undo">Undo %1$d</string>
     <string name="v2_live_pill_hide">Hide controls</string>
+    <!-- Stop and delete in the recording pill's menu asks first (the recording notification has no delete). -->
+    <string name="v2_pill_delete_ask">Stop recording and delete it?</string>
+    <string name="v2_pill_delete_keep">Keep recording</string>
     <string name="v2_live_card_saved">Saved</string>
     <string name="v2_live_card_save">Save audio</string>
     <string name="v2_live_card_transcribe">Transcribe</string>

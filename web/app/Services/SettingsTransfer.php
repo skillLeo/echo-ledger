@@ -45,9 +45,13 @@ final class SettingsTransfer
         'claude.model',
         'views.short_model',
         'screens.describe',
+        'screens.describe_monthly',
         'views.default_ur',
         'views.default_en',
         'views.default_ar',
+        'views.monthly_usd',
+        'views.max_chars',
+        'views.edit_wait_seconds',
         'unsure.style',
         'unsure.threshold',
         'unsure.note',
@@ -88,6 +92,9 @@ final class SettingsTransfer
         'budget.monthly_minutes',
         'budget.monthly_usd',
         'budget.warn_percent',
+        'budget.ai_stop_percent',
+        'streaming.open_grants',
+        'streaming.charge_unreported',
         'budget.prices',
         'live_translate.game_target',
         'live_translate.game_spoken',
@@ -97,6 +104,7 @@ final class SettingsTransfer
         'live_translate.watch_speed',
         'assist.connection',
         'relay.url',
+        'assist.hedge_after_ms',
     ];
 
     public function __construct(private readonly SettingsRepository $settings) {}

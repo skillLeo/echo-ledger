@@ -32,8 +32,6 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -65,10 +63,12 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.MemoryItemDto
 import com.echoledger.mobile.data.ProjectScreenDto
 import com.echoledger.mobile.data.WorkspaceDto
+import com.echoledger.mobile.ui.design.AlertDialog
 import com.echoledger.mobile.ui.design.Avatar
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.BarIcon
 import com.echoledger.mobile.ui.design.ButtonKind
+import com.echoledger.mobile.ui.design.DropdownMenu
 import com.echoledger.mobile.ui.design.EchoButton
 import com.echoledger.mobile.ui.design.EchoEmptyState
 import com.echoledger.mobile.ui.design.EchoTopBar
@@ -214,7 +214,7 @@ fun ClientWorkspaceScreen(
                 if (onMenu != null) {
                     Box {
                         BarIcon(Icons.Rounded.MoreVert, "Project menu", { menuOpen = true }, tint = Brand.Text)
-                        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             PROJECT_MENU.forEach { (key, label) ->
                                 androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = {
                                     menuOpen = false

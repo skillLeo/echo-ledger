@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\User;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiPause;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -157,6 +158,14 @@ final class RelayToken
         $line = $this->plans->lightAtCents($session->workspace_id, $session->user_id, $session->practice);
         if ($line !== null) {
             $claims['budget']['light_at_cents'] = $line;
+        }
+        // Since launch (2.3): while the month's AI spend is at its stop (AiPause) a refreshed token grants nothing to
+        // spend: the relay starts no new answer and takes no picture, the call goes on with its captions, as when the
+        // person's own budget is spent. An answer on its way finishes.
+        if (AiPause::on()) {
+            $claims['budget']['cents_left'] = 0;
+            unset($claims['budget']['light_at_cents']);
+            $claims['screen_looks_left'] = 0;
         }
 
         return $claims;

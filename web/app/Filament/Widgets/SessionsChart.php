@@ -43,7 +43,7 @@ class SessionsChart extends ChartWidget
     protected function getData(): array
     {
         // Days are cut in the console's time zone, the zone the Sessions list shows times in.
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $start = now($zone)->subDays(13)->startOfDay();
         $rows = CaptureSession::query()
             ->where('workspace_id', CurrentWorkspace::id())

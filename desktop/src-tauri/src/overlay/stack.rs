@@ -4,7 +4,8 @@
 //! None ever covers the pill, another one of them, the after-call card (placed beside the pill by its own rule,
 //! `after_call_card::card_spot`) or the Record? prompt (at the top right of the main display, `overlay::prompt_spot`).
 //! A window the person dragged keeps its place relative to the pill (`offset`) as long as that place is free;
-//! otherwise it goes where the stack has room. With no room under or over the pill (a small display, a tall window), a
+//! otherwise it goes where the stack has room. One the person placed and sized (a saved place) stays where they left
+//! it while that place covers neither the pill nor a window kept before it ([`keeps_place`]); else it gives way too. With no room under or over the pill (a small display, a tall window), a
 //! window goes beside the pill: on the side reading ends first (right, or left in a right-to-left language), then the
 //! other. Pure and tested here; overlay/mod.rs (`restack`) reads the windows and puts them.
 //!
@@ -87,6 +88,24 @@ pub fn closed_pill(window: Frame, closed: u32, up: bool) -> Frame {
 /// Where a window the person moved is, relative to the pill (pure): the offset kept for it.
 pub fn offset_of(pill: Frame, at: (i32, i32)) -> (i32, i32) {
     (at.0 - pill.x, at.1 - pill.y)
+}
+
+/// Which of the windows placed by their own rule or by the person keep where they are now (pure), in order. A window
+/// placed by its own rule (`own`: the after-call card, the Record? prompt) always does; one the person placed does
+/// unless it covers the pill or a window kept before it. One that would gives way and joins the stack for now; the
+/// place the person gave it stays saved for the next time it opens (BA-06: a card saved over where the pill now is).
+pub fn keeps_place(pill: Frame, windows: &[(bool, Frame)]) -> Vec<bool> {
+    let mut kept = vec![pill];
+    windows
+        .iter()
+        .map(|&(own, frame)| {
+            let keeps = own || !kept.iter().any(|k| frame.overlaps(k));
+            if keeps {
+                kept.push(frame);
+            }
+            keeps
+        })
+        .collect()
 }
 
 /// Places each of `items`, nearest the pill first (pure). `others` are windows already placed by their own rule (the
@@ -422,6 +441,30 @@ mod tests {
         let placed = stack(AREA, top, &[], &onto, GAP, false);
         in_order(AREA, top, &[], &placed, &onto);
         assert_eq!(placed[0].at.0, 300, "its own side-to-side place");
+    }
+
+    #[test]
+    fn a_saved_place_that_covers_the_pill_or_a_window_kept_before_it_gives_way() {
+        // BA-06, as a 1147×745 Mac had it: the card saved at 579,37 480×538, the pill at 787,85, the captions at
+        // 663,178 484×180. The card covered the pill and the captions.
+        let area = WorkArea { x: 0, y: 26, w: 1147, h: 719 };
+        let top = hub((787, 85), PillSide::Centre, false);
+        let captions = Frame::new((663, 178), (484, 180));
+        let card = Frame::new((579, 37), (480, 538));
+        assert_eq!(keeps_place(top.pill, &[(false, captions), (false, card)]), [true, false], "the card gives way");
+        // It goes where the stack has room, clear of the pill and the captions, wholly on the display.
+        let items = [Item { size: (card.w, card.h), offset: None }];
+        let placed = stack(area, top, &[captions], &items, GAP, false);
+        in_order(area, top, &[captions], &placed, &items);
+        // The after-call card and the Record? prompt are placed by their own rule and always keep theirs; a placed window
+        // over one of them gives way, and the first placed of two that cover each other keeps its place.
+        let prompt = Frame::new((700, 300), (300, 120));
+        assert_eq!(keeps_place(top.pill, &[(true, prompt), (false, Frame::new((650, 320), (200, 60)))]), [true, false]);
+        assert_eq!(keeps_place(top.pill, &[(true, Frame::new((800, 90), (320, 72)))]), [true], "own place, even by the pill");
+        let apart = Frame::new((40, 400), (300, 100));
+        assert_eq!(keeps_place(top.pill, &[(false, captions), (false, apart), (false, Frame::new((100, 450), (200, 60)))]), [true, true, false]);
+        // Where nothing is covered every placed window stays where the person left it.
+        assert_eq!(keeps_place(top.pill, &[(false, captions), (false, apart)]), [true, true]);
     }
 
     #[test]

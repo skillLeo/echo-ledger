@@ -179,7 +179,7 @@ export function PrepScreen({ prep = null, projects, onBack, onStarted, lang, pra
   });
   const tooLong = (["goals", "done", "not_done", "to_discuss", "instructions"] as const).find((k) => draft[k].length > MAX);
   const modes: { value: AssistMode; label: string }[] = [
-    { value: "fast", label: t("Fast") }, { value: "balanced", label: t("Balanced") }, { value: "deep", label: t("Deep (Ultra)") }, { value: "max", label: t("Max (Ultra)") },
+    { value: "fast", label: t("Fast") }, { value: "balanced", label: t("Balanced") }, { value: "deep", label: t("Deep (Business)") }, { value: "max", label: t("Max (Business)") },
   ];
   const hints: { value: HintLevel; label: string }[] = [{ value: "keywords", label: t("Keywords") }, { value: "outline", label: t("Outline") }, { value: "full", label: t("Full answer") },
     { value: "natural", label: t("Humanize answers") }];

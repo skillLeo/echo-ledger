@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -109,7 +110,8 @@ class V2AppearanceTest : ScreenTest() {
     /** v2.1 UX-16: each group's title as text only (its one line under it is gone); Account has this month's minutes. */
     @Test
     fun everyGroupHasItsTitleAndAccountHasThisMonthsMinutes() {
-        // UX-11, two levels: the root has one row per group, its title with its one line under it (as on the computer);
+        // UX-11, two levels: the root has one row per group, its title with its one line under it (where it stands, as
+        // WhatsApp's rows say it, or what is inside: SettingsTwoLevelsTest has each);
         // this month's minutes are on Account & plan's page, a plain bar (review round 2: the page is where they are).
         vm.updateSettings { it.copy(plan = PlanState(usedMinutes = 120, monthlyMinutes = 300)) }
         pumpUntil("the minutes") { vm.settings.value.plan.usedMinutes == 120L }
@@ -123,9 +125,12 @@ class V2AppearanceTest : ScreenTest() {
         val res = V2Testing.resources(EchoLanguage.English)
         val list = compose.onNode(hasScrollToIndexAction())
         for ((goal, _) in SettingsTree.goals) {
-            val row = hasText(res.getString(goal.title)) and hasText(res.getString(goal.description)) and hasClickAction()
+            val row = hasText(res.getString(goal.title)) and hasClickAction()
             list.performScrollToNode(row)
-            assertEquals(res.getString(goal.title), 1, compose.onAllNodes(row).fetchSemanticsNodes().size)
+            val rows = compose.onAllNodes(row).fetchSemanticsNodes()
+            assertEquals(res.getString(goal.title), 1, rows.size)
+            val words = rows.single().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty()
+            assertTrue("${res.getString(goal.title)}: $words", words.size >= 2)
         }
         assertTrue(compose.onAllNodesWithText("120 of 300 minutes used").fetchSemanticsNodes().isEmpty())
         val account = res.getString(SettingsGoal.Account.title)

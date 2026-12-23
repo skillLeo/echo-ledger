@@ -22,6 +22,10 @@ uses(ApiClient::class);
 
 require_once __DIR__.'/../Assist/Support/assist_helpers.php';
 
+beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (AdminProofTest)
+});
+
 /*
  * The owner's decisions of 2026-11-17, editable by an admin: Trash keeps a deleted recording 7 days since STO-A (48 hours before; Admin › Settings
  * › Storage, 1 to 720, the apps' `trash.keep_hours`), and Live Assist's allowances per plan (Admin › Plans): Free
@@ -58,7 +62,8 @@ describe('Trash', function () {
         $old->forceFill(['deleted_at' => now()->subHours(30)])->saveQuietly();
         expect($old->fresh()->restorable())->toBeFalse();
 
-        $this->actingAs($admin);
+        // The console's guard again: the API call above made the device's token guard the default one.
+        $this->actingAs($admin, 'web');
         Filament::setCurrentPanel('app');
         foreach ([1, 720] as $edge) {
             Livewire::test(Settings::class)->fillForm(['trash_keep_hours' => $edge])->call('save')->assertHasNoFormErrors();

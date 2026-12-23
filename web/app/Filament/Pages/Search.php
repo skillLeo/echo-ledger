@@ -137,7 +137,7 @@ class Search extends Page
             'query' => $query,
             'page' => $this->page,
             'urlFor' => fn (CaptureSession $s, ?int $ms = null): string => CaptureSessionResource::getUrl('view', ['record' => $s]).($ms !== null ? '?t='.$ms : ''),
-            'tz' => app(SettingsRepository::class)->displayTimezone(),
+            'tz' => app(SettingsRepository::class)->consoleTimezone(),
         ];
     }
 

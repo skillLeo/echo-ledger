@@ -73,7 +73,7 @@ class RequestLinksPage extends Page implements HasTable
 
         return [
             Action::make('create')->label($t('New request link'))->icon(Heroicon::OutlinedPlus)
-                ->modalDescription($t('Anyone with the link can send you files on a page of this server, without an account.'))
+                ->modalDescription($t('Anyone with the link can send you files from their browser, without an account.'))
                 ->schema([
                     // Left empty, the server names it RequestLinks::DEFAULT_TITLE: only the placeholder is in the console's language.
                     TextInput::make('title')->label($t('What you ask for'))->placeholder($t(RequestLinks::DEFAULT_TITLE))->maxLength(200),
@@ -85,6 +85,14 @@ class RequestLinksPage extends Page implements HasTable
                     TextInput::make('max_files')->label($t('Files at most'))->numeric()->integer()->default(20)->minValue(1)->maxValue(RequestLinks::MAX_FILES)->required(),
                     TextInput::make('max_mb')->label($t('Each file at most (MB)'))->numeric()->integer()->default(100)->minValue(1)->maxValue(RequestLinks::maxMegabytes())->required(),
                 ])
+                // A project's menu › Request files… opens this with that project chosen (one of the person's own).
+                ->mountUsing(function (Schema $schema, array $arguments): void {
+                    $schema->fill();
+                    $project = $arguments['project'] ?? null;
+                    if (is_string($project) && array_key_exists($project, SharingActions::folderOptions())) {
+                        $schema->fillPartially(['client_id' => $project], ['client_id']);
+                    }
+                })
                 ->modalSubmitActionLabel($t('Make the link'))
                 ->action(function (array $data) use ($t): void {
                     $user = auth()->user();
@@ -102,7 +110,7 @@ class RequestLinksPage extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
         // W-201: the table fits the page at 1024 px in both designs. The title wraps, Open until has its time on a second
         // line, Made is a wide-only column, and Revoke is in the row's ⋮ menu. The new frame dates by its one date rule,
         // in the console's language (only the new frame has another); classic keeps "Nov 17, 2026".

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Tests\Feature\Api\Support\Fixtures;
 
 function resourceFrom(string $bytes)
 {
@@ -79,7 +80,7 @@ it('reports missing chunks from markComplete, then assembles inline once everyth
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_key');
     Http::fake(['*' => Http::response(['id' => 'job_x', 'status' => 'queued', 'upload_url' => 'https://cdn.assemblyai.com/u'], 200)]);
     $uploads = app(ChunkedUploadService::class);
-    $bytes = random_bytes(2500); // above the "no audio" guard, below the sync-assemble cap
+    $bytes = Fixtures::audio(2500); // above the "no audio" guard, below the sync-assemble cap
     $recording = makeRecording(1000, $bytes);
     $slices = [substr($bytes, 0, 1000), substr($bytes, 1000, 1000), substr($bytes, 2000, 500)];
 
@@ -97,7 +98,7 @@ it('reports missing chunks from markComplete, then assembles inline once everyth
 
 it('assembles, encrypts and decrypts back to the original bytes', function () {
     $uploads = app(ChunkedUploadService::class);
-    $bytes = random_bytes(250);
+    $bytes = Fixtures::audio(250);
     $recording = makeRecording(100, $bytes);
     $slices = [substr($bytes, 0, 100), substr($bytes, 100, 100), substr($bytes, 200, 50)];
     foreach ([0, 1, 2] as $index) {

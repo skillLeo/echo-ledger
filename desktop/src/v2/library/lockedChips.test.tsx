@@ -60,7 +60,7 @@ describe("locked features", () => {
   });
 
   it("a plan with everything shows no chip", async () => {
-    resetEntitlementsForTests(sampleEntitlements("ultra"));
+    resetEntitlementsForTests(sampleEntitlements("business"));
     await open();
     expect(screen.getByTestId("locked-chips").querySelectorAll(".locked-chip")).toHaveLength(0);
   });

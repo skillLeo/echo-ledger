@@ -495,6 +495,7 @@ describe('who can sign up, in plain words (since v1.5, Phase 1C)', function () {
 });
 
 describe('handing over and leaving', function () {
+    beforeEach(fn () => $this->provesOnSignIn = true); // erasing and handing over ask Confirm it's you (Accounts/ConsoleFreshProofTest)
     it('makes the picked member the owner and the old owner an admin', function () {
         ['ws' => $ws, 'people' => $p] = everyRole();
         $this->actingAs($p['owner'], 'web');
@@ -580,6 +581,7 @@ describe('handing over and leaving', function () {
 });
 
 describe('deleting a workspace', function () {
+    beforeEach(fn () => $this->provesOnSignIn = true); // erasing and handing over ask Confirm it's you (Accounts/ConsoleFreshProofTest)
     it('erases everything in it, for its owner alone, once nobody else is in it', function () {
         $owner = Fx::user();
         $first = Workspace::query()->findOrFail($owner->current_workspace_id);

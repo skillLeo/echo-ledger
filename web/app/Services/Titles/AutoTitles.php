@@ -11,8 +11,10 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
+use App\Services\Usage\AiPause;
 use App\Services\Views\TranscriptViews;
 use App\Stt\ScriptCheck;
+use App\Support\WebAddresses;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -176,10 +178,13 @@ final class AutoTitles
         return ScriptCheck::counts($text)['arabic'] > 0;
     }
 
-    /** The writer's title (billed), or null without a key or when it could not answer. */
+    /**
+     * The writer's title (billed), or null without a key or when it could not answer; since launch (2.3) also while the
+     * month's AI spend is at its stop (AiPause): the title is then the first words, as without a key.
+     */
     private function write(CaptureSession $session, string $text, string $language, bool $roman): ?string
     {
-        if (! $this->configured()) {
+        if (! $this->configured() || AiPause::on()) {
             return null;
         }
         try {
@@ -205,12 +210,21 @@ final class AutoTitles
         return trim((string) preg_replace('/\s+/u', ' ', $text));
     }
 
-    /** One line, no quotes or closing full stop, at most 60 characters cut at a word. */
+    /**
+     * One line, no quotes or closing full stop, at most 60 characters cut at a word, and no web or email address: the
+     * title goes into the "Transcript ready" email, where many mail apps turn one into a link (SW-17). Empty when
+     * fewer than 2 words are left without them: the recording's first words are used instead.
+     */
     public static function clean(string $title): string
     {
         $title = trim((string) preg_replace('/\s+/u', ' ', $title));
         $title = trim($title, " \t\"'“”‘’«»");
         $title = (string) preg_replace('/[.。۔]+$/u', '', $title);
+        $words = explode(' ', $title);
+        $kept = self::withoutAddresses($words);
+        if (count($kept) < count($words)) {
+            $title = count($kept) < 2 ? '' : implode(' ', $kept);
+        }
 
         return self::fit($title);
     }
@@ -218,10 +232,22 @@ final class AutoTitles
     /** The first words of the transcript, as the title without a key. */
     public static function firstWords(string $text): string
     {
-        $words = array_slice(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, self::FIRST_WORDS);
+        $words = array_slice(self::withoutAddresses(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: []), 0, self::FIRST_WORDS);
         $title = rtrim(implode(' ', $words), ' ,،.۔;:!?؟');
 
         return self::fit($title);
+    }
+
+    /**
+     * [$words] without the ones a mail app may turn into a link (WebAddresses): a web, email or IP address, or a name
+     * ending in a domain ("pay.com"). "Node.js", "v1.2" and "3.5" stay.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private static function withoutAddresses(array $words): array
+    {
+        return array_values(array_filter($words, fn (string $word): bool => ! WebAddresses::in($word)));
     }
 
     private static function fit(string $title): string

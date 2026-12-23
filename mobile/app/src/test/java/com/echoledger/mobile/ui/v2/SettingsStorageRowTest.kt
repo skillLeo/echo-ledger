@@ -107,20 +107,24 @@ class SettingsStorageRowTest : ScreenTest() {
     @Test
     fun `the row's line is the storage now, in the level's colour, with how long recordings are kept`() {
         val normal = storageRowLine(en, info("ok"), profile())!!
-        assertEquals("1.2 GB of 10 GB used · kept 30 days", normal.text)
+        assertEquals("1.2\u00A0GB of 10\u00A0GB used · kept 30 days", normal.text)
         assertEquals(StorageRowTone.NORMAL, normal.tone)
         assertEquals(StorageRowTone.WARNING, storageRowLine(en, info("warning"), profile())!!.tone)
         assertEquals(StorageRowTone.WARNING, storageRowLine(en, info("urgent"), profile())!!.tone)
         assertEquals(StorageRowTone.DANGER, storageRowLine(en, info("full", used = 10 * gb), profile())!!.tone)
-        assertEquals("1.2 GB used · kept 30 days", storageRowLine(en, info("ok", total = null), profile())!!.text)
-        assertEquals("nothing deleted: no days", "1.2 GB of 10 GB used", storageRowLine(en, info("ok"), profile(retention = null))!!.text)
+        assertEquals("1.2\u00A0GB used · kept 30 days", storageRowLine(en, info("ok", total = null), profile())!!.text)
+        assertEquals(
+            "nothing deleted: no days",
+            "1.2\u00A0GB of 10\u00A0GB used",
+            storageRowLine(en, info("ok"), profile(retention = null))!!.text
+        )
         // An older server (no `GET /api/v1/storage`): the recordings' size line, as on the card.
         val older = storageRowLine(en, null, profile())!!
-        assertEquals("1.2 GB in 318 recordings · kept 30 days", older.text)
+        assertEquals("1.2\u00A0GB in 318 recordings · kept 30 days", older.text)
         assertEquals(StorageRowTone.NORMAL, older.tone)
         assertNull("nothing known yet", storageRowLine(en, null, null))
         assertEquals(
-            ur.getString(R.string.sto_used_of, "1.2 GB", "10 GB") + " · 30 دن تک رکھی جاتی ہیں",
+            ur.getString(R.string.sto_used_of, "1.2\u00A0GB", "10\u00A0GB") + " · 30 دن تک رکھی جاتی ہیں",
             storageRowLine(ur, info("ok"), profile())!!.text
         )
 
@@ -131,7 +135,7 @@ class SettingsStorageRowTest : ScreenTest() {
             }
         }
         pumpUntil("the live line") {
-            compose.onAllNodesWithText("10 GB of 10 GB used · kept 30 days").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("10\u00A0GB of 10\u00A0GB used · kept 30 days").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -216,10 +220,11 @@ class SettingsStorageRowTest : ScreenTest() {
             }
         }
         pumpUntil("the row's line") {
-            compose.onAllNodesWithText("1.2 GB of 10 GB used", substring = true).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("1.2\u00A0GB of 10\u00A0GB used", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue("the card", compose.onAllNodesWithText("1.2 GB in 318 recordings", substring = true).fetchSemanticsNodes().isNotEmpty())
-        assertTrue("never 1.3 GB", compose.onAllNodesWithText("1.3 GB", substring = true).fetchSemanticsNodes().isEmpty())
+        // The profile card leaves storage to this row.
+        assertTrue("the card", compose.onAllNodesWithText("318 recordings", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue("never 1.3 GB", compose.onAllNodesWithText("1.3\u00A0GB", substring = true).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -325,20 +330,20 @@ class SettingsStorageRowTest : ScreenTest() {
     @Test
     fun `the row says the person's own Keep recordings for from the storage answer, null is kept forever`() {
         // 2.0.0-ao: GET /api/v1/storage says the effective days; the plan's default (the profile's 30) gives way.
-        assertEquals("1.2 GB of 10 GB used · kept 60 days", storageRowLine(en, answer("60"), profile(retention = 30))!!.text)
-        assertEquals("1.2 GB of 10 GB used · kept forever", storageRowLine(en, answer("null"), profile(retention = 30))!!.text)
+        assertEquals("1.2\u00A0GB of 10\u00A0GB used · kept 60 days", storageRowLine(en, answer("60"), profile(retention = 30))!!.text)
+        assertEquals("1.2\u00A0GB of 10\u00A0GB used · kept forever", storageRowLine(en, answer("null"), profile(retention = 30))!!.text)
         assertEquals(
-            ur.getString(R.string.sto_used_of, "1.2 GB", "10 GB") + " · ہمیشہ رکھی جاتی ہیں",
+            ur.getString(R.string.sto_used_of, "1.2\u00A0GB", "10\u00A0GB") + " · ہمیشہ رکھی جاتی ہیں",
             storageRowLine(ur, answer("null"), profile())!!.text
         )
         // An older server says nothing: GET /api/storage's days, 0 there being never.
-        assertEquals("1.2 GB of 10 GB used · kept 30 days", storageRowLine(en, answer(null), profile(retention = 30))!!.text)
+        assertEquals("1.2\u00A0GB of 10\u00A0GB used · kept 30 days", storageRowLine(en, answer(null), profile(retention = 30))!!.text)
         assertEquals(
-            "1.2 GB of 10 GB used · kept forever",
+            "1.2\u00A0GB of 10\u00A0GB used · kept forever",
             storageRowLine(en, answer(null), profile(retention = null).copy(retentionNever = true))!!.text
         )
         assertEquals(
-            "1.2 GB in 318 recordings · kept forever",
+            "1.2\u00A0GB in 318 recordings · kept forever",
             storageRowLine(en, null, profile(retention = null).copy(retentionNever = true))!!.text
         )
         // Kept as read, also across the app's own copy (the last storage answer it keeps).

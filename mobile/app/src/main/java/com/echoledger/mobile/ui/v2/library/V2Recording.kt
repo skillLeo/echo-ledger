@@ -149,7 +149,8 @@ fun V2RecordingScreen(
     ImproveAnnouncer(improveLine(page), page.improver)
     var viewing by remember(item.id) { mutableStateOf<Int?>(null) }
     val segments = page.transcript?.segments.orEmpty()
-    CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) }) {
+    // A picture whose signed link ran out while the page was open is loaded again from its new link.
+    CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) { page.freshScreenLink(link) } }) {
         viewing?.let { start ->
             V2ScreenViewer(
                 // P-145: the speakers as the transcript names them (the server's names first, then You / Other side).

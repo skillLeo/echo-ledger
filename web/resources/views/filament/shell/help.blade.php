@@ -20,11 +20,17 @@
                 [$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')],
                 [$mac ? '⌘ ,' : 'Ctrl ,', __('Settings')],
             ] : [['[', __('Fold the sidebar to icons, and back')]]),
-            ['?', __('This list')],
+            // With the new Library the apps' Keyboard shortcuts key too (library-keys: ElLibraryKeysCore.commandKey).
+            [$inApp && \App\Filament\Support\ConsoleV2::library() ? '?  '.($mac ? '⌘ /' : 'Ctrl /') : '?', __('This list')],
             ['Esc', __('Close a panel, a menu or this list')],
         ],
     ];
-    if ($inApp) {
+    if ($inApp && \App\Filament\Support\ConsoleV2::library()) {
+        // The new Library's keys, the recording commands' among them, as Settings › Shortcuts lists them: one list.
+        $all = \App\Filament\Auth\EditProfile::shortcuts();
+        $keys[__('In the Library')] = $all[__('In the Library')];
+        $keys[__('On a recording')] = $all[__('On a recording')];
+    } elseif ($inApp) {
         $keys[__('In the Library')] = [
             ['J  K', __('Next and previous recording')],
             ['Enter', __('Open it')],
@@ -40,7 +46,7 @@
 <div x-data="{ open: false }" x-on:el-help.window="open = true" x-on:keydown.escape.window="if (open) { open = false; $event.stopPropagation() }">
     <template x-if="open">
         <div class="el-help-backdrop" x-on:click.self="open = false">
-            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-init="$nextTick(() => $el.querySelector('button')?.focus())">
+            <div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">
                 <header class="el-help-head">
                     <h2 id="el-help-title">{{ \App\Filament\Support\ConsoleV2::any() ? __('Keyboard shortcuts') : __('Help & shortcuts') }}</h2>
                     <button type="button" class="el-icon-btn" x-on:click="open = false" aria-label="{{ __('Close') }}">@svg('heroicon-o-x-mark', ['aria-hidden' => 'true'])</button>

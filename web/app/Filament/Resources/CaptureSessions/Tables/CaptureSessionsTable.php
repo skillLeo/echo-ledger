@@ -159,7 +159,7 @@ final class CaptureSessionsTable
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
                 ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
                 ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
-                ->label(fn (): string => __('Filters (:count active)', ['count' => $table->getActiveFiltersCount()])))
+                ->label(fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])))
             // Live status: the list refreshes every few seconds while it shows a recording that is uploading or being
             // transcribed, and stops by itself once none is.
             // The new Library polls through its own quiet check instead (ListCaptureSessions::v2Poll): the list is drawn
@@ -262,7 +262,7 @@ final class CaptureSessionsTable
      */
     public static function tableColumns(): array
     {
-        $zone = fn (): string => app(SettingsRepository::class)->displayTimezone();
+        $zone = fn (): string => app(SettingsRepository::class)->consoleTimezone();
 
         return [
             TextColumn::make('title')->label(__('Title'))->weight('medium')
@@ -281,9 +281,11 @@ final class CaptureSessionsTable
                 ->formatStateUsing(fn (CaptureSession $r): string => ConsoleV2::library()
                     ? $r->started_at->copy()->setTimezone($zone())->locale(app()->getLocale())->translatedFormat('j M Y · '.Shell::timeFormat())
                     : $r->started_at->copy()->setTimezone($zone())->format('M j, Y · '.Shell::timeFormat())),
-            // A status only when it needs the person, as in the list: never "Completed".
+            // A status only when it needs the person, as in the list: never "Completed". An empty cell is no link (a
+            // link needs words, and Tab must not stop on nothing); a status that shows opens the recording as the row.
             TextColumn::make('status')->label(__('Status'))->badge()->toggleable()
                 ->state(fn (CaptureSession $r): ?SessionStatus => $r->status === SessionStatus::Completed ? null : $r->status)
+                ->disabledClick(fn (CaptureSession $record): bool => $record->status === SessionStatus::Completed)
                 ->formatStateUsing(fn (?SessionStatus $state): string => ConsoleV2::library() ? __((string) $state?->getLabel()) : (string) $state?->getLabel()),
             TextColumn::make('labels.label')->label(__('Labels'))->badge()->color('gray')->toggleable(isToggledHiddenByDefault: true),
         ];
@@ -552,65 +554,74 @@ final class CaptureSessionsTable
             ->modalDescription(fn (Collection $records): string => self::transcribePlan($records)['words'])
             ->modalSubmitActionLabel(__('Transcribe'))
             ->modalSubmitAction(fn (Action $action, Collection $records): Action => $action->disabled(! self::transcribePlan($records)['can']))
-            ->action(function (Collection $records, FinalTranscriptCoordinator $coordinator): void {
-                abort_if(ConsoleAccess::readOnly(), 403);
-                $plan = self::transcribePlan($records);
-                if (! $plan['can']) {
-                    // The month can't cover them: the same sentence as when the server refuses a start for it.
-                    $over = $plan['ready'] !== [] && $plan['left'] !== null && $plan['minutes'] > $plan['left'];
-                    Notification::make()->title($over ? self::budgetWords($plan['minutes'], $plan['left']) : $plan['words'])->danger()->send();
-
-                    return;
-                }
-                // The audio-only ones first, all or none (its key and budget checks): when it refuses, nothing starts.
-                $later = ['started' => [], 'skipped' => []];
-                if ($plan['later'] !== []) {
-                    $person = auth()->user();
-                    try {
-                        $later = app(TranscribeLater::class)->startManyFor($person instanceof User ? $person : throw new ApiError(403, 'not_allowed', 'Sign in again.'),
-                            (int) CurrentWorkspace::id(), array_map(fn (CaptureSession $r): string => (string) $r->getKey(), $plan['later']));
-                    } catch (Throwable $e) {
-                        if (! $e instanceof ApiError) {
-                            report($e);
-                        }
-                        self::transcribeRefused($e, count($plan['ready']))->send();
-
-                        return;
-                    }
-                }
-                // Each one on its own: one that can't start doesn't stop the others, and is counted. The starts go on the
-                // queue (never the upload's fast path, which would run up to 50 of them inside this one web request).
-                $started = 0;
-                $failed = 0;
-                foreach ($plan['restart'] as $record) {
-                    try {
-                        self::engineFor($record);
-                        $id = (string) $record->getKey();
-                        app(Dispatcher::class)->dispatch(CallQueuedClosure::create(function () use ($id): void {
-                            $session = CaptureSession::query()->with(['finalTranscript', 'client'])->find($id);
-                            if ($session !== null && in_array($session->finalTranscript?->status, [null, TranscriptStatus::Failed], true)) {
-                                app(FinalTranscriptCoordinator::class)->start($session, $session->finalTranscript);
-                            }
-                        }));
-                        $started++;
-                    } catch (Throwable $e) {
-                        report($e);
-                        $failed++;
-                    }
-                }
-                // TranscribeLater's not_started could not start; the rest it left out (started a moment ago, not theirs) is skipped.
-                $notStarted = count(array_filter($later['skipped'], fn (array $s): bool => $s['code'] === 'not_started'));
-                $started += count($later['started']);
-                $failed += $notStarted;
-                $skipped = $records->count() - count($plan['ready']) + count($later['skipped']) - $notStarted;
-                $rest = ($failed > 0 ? ' · '.trans_choice(':count could not start|:count could not start', $failed, ['count' => $failed]) : '')
-                    .($skipped > 0 ? ' · '.trans_choice(':count skipped (already transcribed or no audio)|:count skipped (already transcribed or no audio)', $skipped, ['count' => $skipped]) : '');
-                $notice = Notification::make()->title(($started > 0
-                    ? trans_choice('Transcribing 1 recording|Transcribing :count recordings', $started, ['count' => $started])
-                    : __('Nothing to transcribe')).$rest);
-                ($failed > 0 ? $notice->warning() : $notice->success())->send();
-            })
+            ->action(fn (Collection $records) => self::transcribeNow($records))
             ->deselectRecordsAfterCompletion();
+    }
+
+    /**
+     * Transcribe… for [$records] once asked (the selection bar's, a row menu's, Audio only's Transcribe all…): all the
+     * audio-only ones or none, then each of the others on its own, and one notice for what started.
+     *
+     * @param  Collection<int, CaptureSession>  $records
+     */
+    public static function transcribeNow(Collection $records): void
+    {
+        abort_if(ConsoleAccess::readOnly(), 403);
+        $plan = self::transcribePlan($records);
+        if (! $plan['can']) {
+            // The month can't cover them: the same sentence as when the server refuses a start for it.
+            $over = $plan['ready'] !== [] && $plan['left'] !== null && $plan['minutes'] > $plan['left'];
+            Notification::make()->title($over ? self::budgetWords($plan['minutes'], $plan['left']) : $plan['words'])->danger()->send();
+
+            return;
+        }
+        // The audio-only ones first, all or none (its key and budget checks): when it refuses, nothing starts.
+        $later = ['started' => [], 'skipped' => []];
+        if ($plan['later'] !== []) {
+            $person = auth()->user();
+            try {
+                $later = app(TranscribeLater::class)->startManyFor($person instanceof User ? $person : throw new ApiError(403, 'not_allowed', 'Sign in again.'),
+                    (int) CurrentWorkspace::id(), array_map(fn (CaptureSession $r): string => (string) $r->getKey(), $plan['later']));
+            } catch (Throwable $e) {
+                if (! $e instanceof ApiError) {
+                    report($e);
+                }
+                self::transcribeRefused($e, count($plan['ready']))->send();
+
+                return;
+            }
+        }
+        // Each one on its own: one that can't start doesn't stop the others, and is counted. The starts go on the
+        // queue (never the upload's fast path, which would run up to 50 of them inside this one web request).
+        $started = 0;
+        $failed = 0;
+        foreach ($plan['restart'] as $record) {
+            try {
+                self::engineFor($record);
+                $id = (string) $record->getKey();
+                app(Dispatcher::class)->dispatch(CallQueuedClosure::create(function () use ($id): void {
+                    $session = CaptureSession::query()->with(['finalTranscript', 'client'])->find($id);
+                    if ($session !== null && in_array($session->finalTranscript?->status, [null, TranscriptStatus::Failed], true)) {
+                        app(FinalTranscriptCoordinator::class)->start($session, $session->finalTranscript);
+                    }
+                }));
+                $started++;
+            } catch (Throwable $e) {
+                report($e);
+                $failed++;
+            }
+        }
+        // TranscribeLater's not_started could not start; the rest it left out (started a moment ago, not theirs) is skipped.
+        $notStarted = count(array_filter($later['skipped'], fn (array $s): bool => $s['code'] === 'not_started'));
+        $started += count($later['started']);
+        $failed += $notStarted;
+        $skipped = $records->count() - count($plan['ready']) + count($later['skipped']) - $notStarted;
+        $rest = ($failed > 0 ? ' · '.trans_choice(':count could not start|:count could not start', $failed, ['count' => $failed]) : '')
+            .($skipped > 0 ? ' · '.trans_choice(':count skipped (already transcribed or no audio)|:count skipped (already transcribed or no audio)', $skipped, ['count' => $skipped]) : '');
+        $notice = Notification::make()->title(($started > 0
+            ? trans_choice('Transcribing 1 recording|Transcribing :count recordings', $started, ['count' => $started])
+            : __('Nothing to transcribe')).$rest);
+        ($failed > 0 ? $notice->warning() : $notice->success())->send();
     }
 
     /**
@@ -1100,7 +1111,7 @@ final class CaptureSessionsTable
      */
     public static function filterByDisplayDay(Builder $query, mixed $from, mixed $until): Builder
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $column = $query->qualifyColumn('started_at');
 
         if (is_string($from) && $from !== '') {

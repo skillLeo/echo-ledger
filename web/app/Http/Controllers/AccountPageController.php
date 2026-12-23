@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Exceptions\ApiError;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Models\AccountExport;
 use App\Models\User;
@@ -15,6 +16,7 @@ use App\Services\Storage\RecordingFiles;
 use App\Support\Brand;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
@@ -76,11 +78,17 @@ final class AccountPageController extends Controller
         return view('account.deleted', ['date' => $date]);
     }
 
-    /** The "Export my data" ZIP, decrypted as it is sent; the signed link works for its 24 hours. */
-    public function download(string $export, RecordingFiles $files): StreamedResponse
+    /**
+     * The "Export my data" ZIP, decrypted as it is sent. Its signed link works for minutes and once; a used one opens
+     * Privacy & data, where the signed-in owner gets a new one.
+     */
+    public function download(Request $request, string $export, RecordingFiles $files): StreamedResponse|RedirectResponse
     {
         $model = AccountExport::query()->find($export);
         abort_unless($model instanceof AccountExport && $model->downloadable() && $model->path !== null && $files->disk()->exists($model->path), 404);
+        if (! AccountExport::takeLink((string) $request->query('once', ''))) {
+            return redirect()->to(EditProfile::settingsUrl('privacy', 'privacy.export'));
+        }
         $path = $model->path;
         $name = Brand::name().' export '.$model->created_at->format('Y-m-d').'.zip';
 
@@ -106,6 +114,6 @@ final class AccountPageController extends Controller
 
     private function date(User $user): ?string
     {
-        return $user->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('F j, Y');
+        return $user->deletes_at?->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone())->format('F j, Y');
     }
 }

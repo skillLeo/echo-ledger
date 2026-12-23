@@ -17,13 +17,16 @@ import { spokenParts } from "./NavRail";
 
 /**
  * `mark`: the words of a dot at its end (Setup & health's "needs setup", DES-07), said with its name. `sub`: a line under
- * the name (Storage's use), tinted by its tone (the icon stays as it is), read as the row's description.
+ * the name (Storage's use), tinted by its tone (the icon stays as it is), read as the row's description. The line on
+ * screen is drawn by the stylesheet from a copy readers skip, and the words they hear are out of sight: the row's own
+ * on-screen words stay just its name, so its name says all it shows (WCAG 2.5.3, label in name).
  */
 function Row({ icon, label, current, onClick, end, strong, mark, sub }: {
   icon?: IconType; label: string; current?: boolean; onClick: () => void; end?: ReactNode; strong?: boolean; mark?: string; sub?: StorageSummary | null;
 }) {
   const subId = useId();
   const name = <span className="el-nav-item__label" dir="auto">{label}</span>;
+  const tone = sub?.tone ? ` el-storage-value--${sub.tone}` : "";
   return (
     <li>
       <button type="button" className={`el-nav-item el-nav-item--row${sub ? " el-nav-item--two-lines" : ""}`} aria-current={current ? "page" : undefined}
@@ -32,7 +35,8 @@ function Row({ icon, label, current, onClick, end, strong, mark, sub }: {
         {sub ? (
           <span className="el-nav-item__text">
             {name}
-            <span id={subId} className={`el-nav-item__sub el-caption${sub.tone ? ` el-storage-value--${sub.tone}` : ""}`} dir={lineDir(sub.text)}>{sub.text}</span>
+            <span id={subId} className={`el-nav-item__sub el-caption el-visually-hidden${tone}`} dir={lineDir(sub.text)}>{sub.text}</span>
+            <span className={`el-nav-item__line el-caption${tone}`} data-line={sub.text} dir={lineDir(sub.text)} aria-hidden="true" />
           </span>
         ) : name}
         {end !== undefined && end !== null && <>{" "}<span className={`el-nav-item__count el-caption el-num${strong ? " el-nav-item__count--strong" : " el-nav-item__count--quiet"}`}>{end}</span></>}
@@ -114,8 +118,18 @@ export function ActivityPanel({ show, needs, onShow }: { show: ActivityShow; nee
 }
 
 /**
+ * Where a match is, under its name (BA-05): its path, as Settings' own search says it, and the section on its page, so
+ * two settings of one name are told apart ("Microphone" on Microphone & audio, and under its Permissions). Drawn as
+ * Storage's line is and said as the row's description; none for a page at the top.
+ */
+function whereOf(entry: SettingEntry, path: string): StorageSummary | null {
+  const where = [path, entry.section ? t(entry.section) : ""].filter(Boolean).join(" › ");
+  return where ? { text: where, tone: "" } : null;
+}
+
+/**
  * Settings: a search over every setting (two letters or more: the matches, each opening its group's page scrolled to
- * it), else its groups; a group opens its page, with all its sections (UX-11: two levels, no inner list). Setup &
+ * it, with where it is under its name), else its groups; a group opens its page, with all its sections (UX-11: two levels, no inner list). Setup &
  * health is one of them when its page is on (`setup`), with the rail's dot when something needs setting up (DES-07).
  */
 export function SettingsPanel({ current, onOpen, available, setup }: {
@@ -130,7 +144,7 @@ export function SettingsPanel({ current, onOpen, available, setup }: {
       <SearchField label={t("Search settings")} value={find} onChange={setFind} className="el-panel__search" />
       {answer ? (
         <Group title={t("Matches")}>
-          {answer.settings.slice(0, 12).map((r) => <Row key={r.entry.id} label={titleV2(r.entry)} onClick={() => onOpen(sectionFor(r.entry))} />)}
+          {answer.settings.slice(0, 12).map((r) => <Row key={r.entry.id} label={titleV2(r.entry)} sub={whereOf(r.entry, r.breadcrumb)} onClick={() => onOpen(sectionFor(r.entry))} />)}
           {answer.settings.length === 0 && <li className="el-caption el-secondary el-panel__none">{t("No setting matches")}</li>}
         </Group>
       ) : (

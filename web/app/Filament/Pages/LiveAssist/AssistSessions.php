@@ -103,7 +103,7 @@ class AssistSessions extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
 
         return $table
             ->query(fn (): Builder => AssistSession::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', self::personId())->with('prep'))
@@ -127,7 +127,7 @@ class AssistSessions extends Page implements HasTable
             // The filter button's badge shows once a filter is on, not as a 0 (see the theme); its name says the count too.
             ->filtersTriggerAction(fn (Action $action, Table $table): Action => $action
                 ->extraAttributes(fn (): array => ['data-active-filters' => (string) $table->getActiveFiltersCount()])
-                ->label(fn (): string => __('Filters (:count active)', ['count' => $table->getActiveFiltersCount()])))
+                ->label(fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])))
             ->filters([
                 SelectFilter::make('kind')->label(__('Show'))->options(['call' => __('Calls'), 'practice' => __('Practice')])->placeholder(__('All'))
                     ->query(fn (Builder $q, array $data): Builder => match ($data['value'] ?? null) {

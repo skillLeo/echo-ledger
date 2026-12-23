@@ -86,6 +86,12 @@ html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-
     line-height: var(--el-text-urdu-body-line);
 }
 
+/* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
+   the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
+html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 html[lang='ur'] .fi-body :is(.fi-section-header-heading, .text-lg, .text-xl) {
     line-height: calc(var(--el-text-urdu-body-line) * 1.3);
 }
@@ -558,19 +564,28 @@ body.el-resizing {
     }
 }
 
-/* Settings › Appearance › Sidebar style: Soft grey (the frame's own), Light, or Dark (the light theme's sidebar drawn
-   in its text colour; under the dark theme every sidebar is dark already). */
-.v2-sb[data-style='light'] {
+/* Settings › Appearance › Sidebar style, different in either theme: Soft grey is the frame's own grey; the style of the
+   theme's own side is a step further (white in the light theme, the darkest grey in the dark one); the other style is
+   drawn the other way round, in the theme's text colour (a dark sidebar in the light theme, a light one in the dark). */
+:root[data-theme='light'] .v2-sb[data-style='light'] {
     background-color: var(--el-role-bg-surface);
 }
 
-.v2-sb[data-style='light'] .v2-sb-item:hover,
-.v2-sb[data-style='light'] .v2-sb-subitem:hover,
-.v2-sb[data-style='light'] .v2-sb-item.is-on {
+:root[data-theme='dark'] .v2-sb[data-style='dark'] {
+    background-color: var(--el-role-bg-canvas);
+}
+
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-item:hover,
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='light'] .v2-sb[data-style='light'] .v2-sb-item.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-item:hover,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-sb[data-style='dark'] .v2-sb-item.is-on {
     background-color: var(--el-role-bg-subtle);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] {
+:root[data-theme='light'] .v2-sb[data-style='dark'],
+:root[data-theme='dark'] .v2-sb[data-style='light'] {
     background-color: var(--el-role-text-primary);
     border-inline-end-color: var(--el-role-text-primary);
     color: var(--el-role-bg-surface);
@@ -579,23 +594,32 @@ body.el-resizing {
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-logo,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem,
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subcount {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subcount,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-logo,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subcount {
     color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item:hover,
 :root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem:hover,
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item.is-on {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-item.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item:hover,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-item.is-on {
     border-color: transparent;
     background-color: var(--el-role-text-secondary);
     color: var(--el-role-bg-surface);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem.is-on {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-subitem.is-on {
     color: var(--el-role-accent-soft);
 }
 
-:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-foot {
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-foot,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-foot {
     border-top-color: var(--el-role-text-secondary);
 }
 
@@ -1003,6 +1027,120 @@ button.v2-row:hover {
     }
 }
 
+/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices, More types,
+   Coming up and Past sessions. The choice chosen last has the accent ring. */
+.v2-hub {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-12);
+    margin-block-end: var(--el-space-8);
+}
+
+.v2-hub-how {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+}
+
+.v2-hub-how-title {
+    margin: 0;
+    font-size: var(--el-text-title-s-size);
+    font-weight: var(--el-text-title-s-weight);
+    line-height: var(--el-text-title-s-line);
+}
+
+.v2-hub-how-steps {
+    margin: 0;
+    padding-inline-start: var(--el-space-20);
+    color: var(--el-role-text-secondary);
+    list-style: decimal;
+}
+
+.v2-hub-choices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--el-space-12);
+}
+
+.v2-hub-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+    padding: var(--el-space-16);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-component-card-radius);
+    background-color: var(--el-role-bg-surface);
+    color: var(--el-role-text-primary);
+    text-align: start;
+    transition: background-color var(--el-motion-fast) var(--el-motion-ease-out), border-color var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+button.v2-hub-choice {
+    cursor: pointer;
+}
+
+button.v2-hub-choice:hover {
+    background-color: var(--el-role-bg-subtle);
+}
+
+.v2-hub-choice[aria-current="true"] {
+    border-color: var(--el-role-accent-default);
+    background-color: var(--el-role-accent-soft);
+}
+
+.v2-hub-choice-name {
+    font-size: var(--el-text-body-strong-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: var(--el-text-body-strong-line);
+}
+
+.v2-hub-choice-line {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-hub-choice.is-off .v2-hub-choice-name {
+    color: var(--el-role-text-secondary);
+}
+
+.v2-hub-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--el-space-12);
+    margin: 0;
+}
+
+.v2-hub-more .v2-link {
+    font-size: var(--el-text-body-size);
+}
+
+.v2-hub-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-8);
+}
+
+.v2-hub-row {
+    display: flex;
+    align-items: center;
+    padding-inline-end: var(--el-space-8);
+}
+
+.v2-hub-row > .v2-row {
+    flex: 1;
+    min-width: 0;
+}
+
+@media (max-width: 720px) {
+    .v2-hub-choices {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 .v2-link {
     color: var(--el-role-accent-text);
     font-weight: var(--el-text-body-strong-weight);
@@ -1094,8 +1232,8 @@ button.v2-row:hover {
 }
 
 .v2-btn-secondary {
-    border-color: var(--el-role-border-strong);
-    background-color: var(--el-role-bg-surface);
+    border-color: var(--el-role-border-default);
+    background-color: transparent;
     color: var(--el-role-text-primary);
 }
 
@@ -1312,6 +1450,14 @@ button.v2-row:hover {
     white-space: pre-line;
 }
 
+/* Copy answer and Clear the answer, right under it (the apps' Ask) */
+.v2-answer-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--el-space-4);
+}
+
 /* PR-H08: rate or report an answer, quiet under it */
 .v2-answer-foot {
     display: flex;
@@ -1339,11 +1485,13 @@ button.v2-row:hover {
 }
 
 .v2-rate-btn:focus-visible,
+.v2-answer-copy:focus-visible,
 .v2-answer-report:focus-visible {
     outline: var(--el-focus-width) solid var(--el-role-accent-focus);
     outline-offset: var(--el-focus-width);
 }
 
+.v2-answer-copy,
 .v2-answer-report,
 .v2-answer-reported {
     display: inline-flex;
@@ -1356,11 +1504,13 @@ button.v2-row:hover {
     font-size: var(--el-text-caption-size);
 }
 
+.v2-answer-copy:hover,
 .v2-answer-report:hover {
     background-color: var(--el-role-bg-subtle);
     color: var(--el-role-text-primary);
 }
 
+.v2-answer-copy .v2-icon,
 .v2-answer-report .v2-icon,
 .v2-answer-reported .v2-icon {
     width: var(--el-icon-sm);
@@ -1862,27 +2012,70 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
     padding: 0;
 }
 
+/* Secondary buttons (RD-0): a hairline in the buttons' line colour and no fill, the same on every kind of button the
+   console draws (Filament's grey and outlined buttons, the v2 buttons, the transcript player's); a hover fills them
+   with the subtle surface. The one teal primary per place and the red destructive ones keep their own look. */
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined),
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color),
+.fi-body .fi-btn.fi-outlined.fi-color-gray,
+.fi-body .fi-btn.fi-outlined:not(.fi-color) {
+    /* Filament draws their edge as a 1 px ring: it takes the line colour, and the outlined kind loses its drop shadow. */
+    --tw-ring-color: var(--el-role-border-default);
+    --tw-shadow: 0 0 transparent;
+    background-color: transparent;
+    color: var(--el-role-text-primary);
+}
+
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined):not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color):not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn.fi-outlined.fi-color-gray:not(.fi-disabled):not([disabled]):hover,
+.fi-body .fi-btn.fi-outlined:not(.fi-color):not(.fi-disabled):not([disabled]):hover {
+    background-color: var(--el-role-bg-subtle);
+}
+
+/* The theme draws the plain and grey kinds as filled pills without that ring, so without their fill they take the line
+   as an outline, where the ring of the outlined kind sits: no change of size, and the focus outline takes its place. */
+.fi-body .fi-btn.fi-color-gray:not(.fi-outlined),
+.fi-body .fi-btn:not(.fi-outlined):not(.fi-color) {
+    outline: var(--el-border-hairline) solid var(--el-role-border-default);
+    outline-offset: 0;
+}
+
+/* The recording's action chips (Project, Language, Labels, Pin, Keep) are buttons too: the same line, until one is
+   on. */
+.fi-body .el-chip:not(.el-on):not([aria-pressed='true']) {
+    border-color: var(--el-role-border-default);
+}
+
+/* The hairline takes the place of Filament's focus ring, so the keyboard focus is drawn as an outline (RD-0). */
+.fi-body .fi-btn.fi-color-gray:focus-visible,
+.fi-body .fi-btn:not(.fi-color):focus-visible,
+html .fi-body .el-player .el-btn:not(.el-btn-text):focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-offset);
+}
+
 .fi-ac-btn-action.fi-outlined.fi-color-danger,
 .fi-btn.fi-outlined.fi-color-danger {
     border-color: var(--el-role-danger-default);
     color: var(--el-role-danger-default);
 }
 
-/* The transcript player keeps its own names; they point at the roles here (the speaker colours: you in the accent,
-   the other side in the primary text, as the apps). */
+/* The transcript player keeps its own names; they point at the roles here (the speakers in their own colours, as in
+   the values, and the apps). */
 html .fi-body .el-player,
 html.dark .fi-body .el-player {
     --el-border: var(--el-role-border-default);
     --el-bg: var(--el-role-bg-surface);
     --el-text: var(--el-role-text-primary);
     --el-muted: var(--el-role-text-secondary);
-    --el-me: var(--el-role-accent-text);
-    --el-client: var(--el-role-text-primary);
+    --el-me: var(--me);
+    --el-client: var(--client);
     --el-hover: var(--el-role-bg-subtle);
     --el-active: var(--el-role-accent-soft);
     --el-bar: var(--el-role-accent-default);
     --el-focus: var(--el-role-accent-focus);
-    --el-btn-border: var(--el-role-border-strong);
+    --el-btn-border: var(--el-role-border-default);
     --el-btn-bg: var(--el-role-bg-subtle);
     --el-btn-hover: var(--el-role-border-default);
     --el-word: var(--el-role-warning-soft);
@@ -1891,6 +2084,11 @@ html.dark .fi-body .el-player {
     --el-hit: var(--el-role-warning-soft);
     --el-sugg: var(--el-role-accent-text);
     --el-danger: var(--el-role-danger-default);
+}
+
+/* Its text buttons (Copy for AI) used your colour: they keep the accent. */
+html .fi-body .el-player .el-btn-text {
+    color: var(--el-role-accent-text);
 }
 
 html .fi-body .el-player .el-play,
@@ -1905,9 +2103,33 @@ html .fi-body .el-player .el-chip {
     border-radius: var(--el-radius-sm);
 }
 
+/* The player's buttons are secondary buttons too: the hairline instead of a fill (text buttons stay bare; the find
+   box and the switches keep their track). */
+html .fi-body .el-player .el-btn:not(.el-btn-text) {
+    border: var(--el-border-hairline) solid var(--el-btn-border);
+    background: transparent;
+}
+
+html .fi-body .el-player .el-btn:not(.el-btn-text):hover,
+html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
+    background: var(--el-role-bg-subtle);
+}
+
 .fi-body .el-player .el-block-1 .el-avatar,
 .fi-body .el-player .el-block-2 .el-avatar {
     background-color: var(--el-role-bg-subtle);
+}
+
+/* A Show as view that is not made yet looks like the others (it is made when chosen): faded, it was under 4.5 to 1. */
+.fi-body .el-player .el-views button[data-unmade] {
+    opacity: 1;
+}
+
+/* The "verify" tag on call notes: the warning pair from the tokens (5.2 to 1 light, 9 to 1 dark). */
+.fi-body .el-verify {
+    border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-warning-default) 35%, transparent);
+    background-color: var(--el-role-warning-soft);
+    color: var(--el-role-warning-default);
 }
 
 /* counts on the bell, on tabs and on a table's Filter button: the accent with its own text colour (readable in dark,
@@ -2080,6 +2302,24 @@ html .fi-body .el-player .el-chip {
     gap: var(--el-space-16);
 }
 
+/* A moment's Delete screen (it asks first): at the end of its footer, in the danger colour. */
+.v2-moment-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-4);
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--el-role-danger-default);
+    font: inherit;
+    cursor: pointer;
+}
+
+.v2-moment-delete:hover {
+    text-decoration: underline;
+}
+
 .v2-moment-foot .v2-link {
     display: inline-flex;
     align-items: center;
@@ -2112,6 +2352,15 @@ html .fi-body .el-player .el-chip {
     .v2-moment-thumb {
         width: 100%;
     }
+}
+
+/* Help & shortcuts and the transcript's and a project's screen viewers: the dialogs' scrim, over the panels and the
+   player (one layer above the overlays, where the classic sheet put them). */
+.fi-body .el-help-backdrop,
+.fi-body .el-player .el-shot,
+.fi-body .el-screens-tab .el-shot {
+    z-index: calc(var(--el-layer-overlay) + 10);
+    background-color: var(--el-role-scrim-default);
 }
 
 /* the screen opened large: a floating layer over a scrim */
@@ -3628,6 +3877,44 @@ button.v2-row-tile:focus-visible,
     width: 100%;
 }
 
+/* The compact rail (Settings › Appearance › Compact rail, the apps' setting): icons only, each place 40 px tall, and the
+   rail as wide as ever. Every name stays for assistive tools (hidden the way .v2-sr is) and in its tooltip. Only while
+   the rail is beside the page: as the menu's drawer (a phone, where nothing hovers) every place keeps its name. The
+   drawer is Filament's under 1024 px, or the frame script's 'drawer' (data-el-panel) when it marks the width. */
+@media (min-width: 1024px) {
+    .v2-frame[data-compact-rail] .v2-rail-item {
+        justify-content: center;
+        min-height: var(--el-space-40);
+        padding-block: 0;
+    }
+
+    .v2-frame[data-compact-rail] .v2-rail-label {
+        position: absolute;
+        width: var(--el-border-hairline);
+        height: var(--el-border-hairline);
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+
+@media not all and (min-width: 1024px) {
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame[data-compact-rail] .v2-rail-item {
+        justify-content: center;
+        min-height: var(--el-space-40);
+        padding-block: 0;
+    }
+
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame[data-compact-rail] .v2-rail-label {
+        position: absolute;
+        width: var(--el-border-hairline);
+        height: var(--el-border-hairline);
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+
 /* W-230: Filament moves its sidebar with `translate`, and at rest (0) that still makes the sidebar the box a menu with
    position: fixed is placed in. Right to left the frame is on the right, so the rail's menus (Account, Record) opened
    a frame's width off the screen. At rest the frame has none; the phone's drawer still slides. */
@@ -4139,23 +4426,35 @@ button.v2-row-tile:focus-visible,
     flex: none;
 }
 
-/* Settings › Appearance › Sidebar style for the rail and its panels: Soft grey (their own), Light, or Dark (the light
-   theme's frame drawn in its text colour; under the dark theme it is dark already). */
-.v2-frame[data-style='light'],
-.v2-frame[data-style='light'] .v2-rail,
-.v2-frame[data-style='light'] .v2-panels {
+/* Settings › Appearance › Sidebar style for the rail and its panels, as for the sidebar: Soft grey (their own grey),
+   the theme's own side a step further (white in light, the darkest grey in dark), the other drawn the other way round. */
+:root[data-theme='light'] .v2-frame[data-style='light'],
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-rail,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-panels {
     background-color: var(--el-role-bg-surface);
 }
 
-.v2-frame[data-style='light'] .v2-rail-item:hover,
-.v2-frame[data-style='light'] .v2-sb-subitem:hover,
-.v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on {
+:root[data-theme='dark'] .v2-frame[data-style='dark'],
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-rail,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-panels {
+    background-color: var(--el-role-bg-canvas);
+}
+
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-rail-item:hover,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='light'] .v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-rail-item:hover,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on {
     background-color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-frame[data-style='dark'],
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panels {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panels,
+:root[data-theme='dark'] .v2-frame[data-style='light'],
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panels {
     border-inline-end-color: var(--el-role-text-primary);
     background-color: var(--el-role-text-primary);
     color: var(--el-role-bg-surface);
@@ -4166,19 +4465,53 @@ button.v2-row-tile:focus-visible,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-title,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-group-title,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subitem,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subcount {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subcount,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-rec,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-title,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-group-title,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subitem,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subcount {
     color: var(--el-role-bg-subtle);
 }
 
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item:hover,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item.is-on,
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-subitem:hover,
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on {
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel .v2-sb-subitem.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item:hover,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item.is-on,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-subitem:hover,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel .v2-sb-subitem.is-on {
     background-color: var(--el-role-text-secondary);
     color: var(--el-role-bg-surface);
 }
 
-:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-foot {
+/* The quieter words of a sidebar drawn the other way round (the rail's labels, the folds' titles, an empty fold's line):
+   between the sidebar's words and its background, at least 4.5 to 1 on it. */
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-label,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-fold > summary,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-sb-empty,
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-fold > summary,
+:root[data-theme='light'] .v2-sb[data-style='dark'] .v2-sb-empty,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-fold > summary,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-sb-empty,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-fold > summary,
+:root[data-theme='dark'] .v2-sb[data-style='light'] .v2-sb-empty {
+    color: color-mix(in srgb, var(--el-role-bg-subtle) 75%, var(--el-role-text-primary));
+}
+
+/* On the item that is open or pointed at, the label takes the item's own colour. */
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item:hover .v2-rail-label,
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-rail-item.is-on .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item:hover .v2-rail-label,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-rail-item.is-on .v2-rail-label {
+    color: inherit;
+}
+
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-foot,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-panel-foot {
     border-block-start-color: var(--el-role-text-secondary);
 }
 
@@ -4632,4 +4965,83 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
 .v2-plain-thead {
     opacity: 1 !important;
     color: var(--el-role-text-secondary);
+}
+
+/* RTX-01: the one line over the transcript about improving it (the apps' ImproveBanner) */
+.v2-improve {
+    align-items: center;
+}
+
+.v2-improve-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-width: 0;
+}
+
+.v2-improve > .v2-icon {
+    flex-shrink: 0;
+    color: var(--el-role-text-secondary);
+}
+
+/* RTX-01: More › Versions, one row per version (its language and day), Use this version at the end (the apps' VersionsDialog) */
+.v2-versions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-12);
+}
+
+.v2-versions-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.v2-versions-row {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-12);
+    padding-block: var(--el-space-12);
+    border-block-end: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+
+.v2-versions-row:last-child {
+    border-block-end: 0;
+}
+
+.v2-versions-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-width: 0;
+}
+
+.v2-versions-language {
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-versions-problem {
+    color: var(--el-role-danger-default);
+}
+
+/* UX-09: a project's Members tab (the apps' MembersTab): a link's tile as wide as a person's avatar, the note under who
+   can open it, then Share and Send */
+.v2-members .v2-row-tile {
+    width: var(--el-desktop-avatar-list);
+    height: var(--el-desktop-avatar-list);
+}
+
+.v2-members-note {
+    margin-top: var(--el-space-8);
+    padding-inline: var(--el-space-4);
+}
+
+.v2-members-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--el-space-8);
 }

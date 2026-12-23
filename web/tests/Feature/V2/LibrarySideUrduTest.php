@@ -17,6 +17,7 @@ use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\Screen;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
@@ -291,6 +292,7 @@ it('words the restore and delete-now actions, the window and their notices in Ur
     // deleted again). Each notice is checked as soon as it is sent: Filament reads them once.
     $check = function (string $language, array $window, string $restored, string $erased): void {
         librarySideAs($this, $language);
+        WebProof::remember(); // erasing and handing over ask Confirm it's you (Accounts/ConsoleFreshProofTest)
         $record = CaptureSession::onlyTrashed()->firstOrFail();
         $erase = TestAction::make('eraseNow')->table($record);
         Livewire::test(RecentlyDeleted::class)->assertActionExists($erase, fn (Action $a): bool => [$a->getLabel(), $a->getModalHeading(), $a->getModalDescription()] === $window);
@@ -362,7 +364,7 @@ it('words classic\'s sidebar in Urdu with the locale set, and keeps its English'
         'aria-label="مینو بند کریں"', '>ہوم<', '>لائبریری<', '>پروجیکٹس<', '>سرگرمی<', '>اپ لوڈ کریں<', 'aria-label="سمارٹ فولڈرز"',
         "'وائس نوٹس، آڈیو یا ویڈیو فائلیں۔ آپ انہیں لائبریری پر بھی چھوڑ سکتے ہیں۔'", '<span class="el-sr">، آپ کی توجہ:</span>',
         '>مدد اور شارٹ کٹس<', '>ترتیبات<', "rail() ? 'ترتیبات' : null", '>سائیڈ بار چھوٹا کریں<',
-        "rail() ? 'سائیڈ بار بڑا کریں' : 'سائیڈ بار چھوٹا کریں'", "'سائیڈ بار بڑا کریں ([)'",
+        "rail() ? 'سائیڈ بار بڑا کریں' : null", "'سائیڈ بار بڑا کریں ([)'",
         'aria-label="سائیڈ بار کا سائز بدلیں"', 'title="سائز بدلنے کے لیے کھینچیں۔ معمول کی چوڑائی کے لیے دو بار کلک کریں۔"',
     ] as $words) {
         expect($ur)->toContain($words);

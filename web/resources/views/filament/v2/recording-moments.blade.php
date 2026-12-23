@@ -1,12 +1,15 @@
 {{--
     Moments (v2.0): the screens of the recording, as the desktop app's viewer. Each one with its moment, its
     description, the name the meeting folder gives its file, and what was said around it; Play from here goes to that
-    moment. A screen opens large, with previous and next (also the arrow keys) and Escape to close.
+    moment, and Delete screen (asked first) takes it away. A screen opens large, with previous and next (also the arrow
+    keys) and Escape to close. While it is open the focus stays in it and the page behind does not scroll; closing puts
+    the focus back where it was.
 --}}
 @php
     $record = $getRecord();
     $moments = \App\Filament\Support\V2RecordingMoments::for($record);
     $play = \App\Filament\Resources\CaptureSessions\CaptureSessionResource::getUrl('view', ['record' => $record]);
+    $canDelete = ! \App\Services\Workspaces\ConsoleAccess::readOnly();
 @endphp
 @if ($moments === [])
     <div class="v2-empty">
@@ -42,6 +45,12 @@
                         <p class="v2-moment-foot">
                             <a class="v2-link" href="{{ $play }}?t={{ $m['at_ms'] }}"><x-el.v2.icon name="play" />{{ __('Play from here') }}</a>
                             <a class="v2-moment-file v2-mono" href="{{ $m['image'] }}" download="{{ $m['file_name'] }}" title="{{ __('Download') }}">{{ $m['file_name'] }}</a>
+                            @if ($canDelete)
+                                {{-- As the apps' viewer: it asks first (ViewCaptureSession::deleteScreenAction). --}}
+                                <button type="button" class="v2-moment-delete" wire:click="mountAction('deleteScreen', @js(['id' => $m['id']]))" data-delete-screen="{{ $m['id'] }}">
+                                    <x-el.v2.icon name="trash" />{{ __('Delete screen') }}
+                                </button>
+                            @endif
                         </p>
                     </div>
                 </li>
@@ -49,7 +58,7 @@
         </ul>
 
         <template x-if="open !== null">
-            <div class="v2-viewer" role="dialog" aria-modal="true" x-bind:aria-label="items[open].label" x-on:click.self="open = null">
+            <div class="v2-viewer" role="dialog" aria-modal="true" x-bind:aria-label="items[open].label" x-trap.noscroll="open !== null" x-on:click.self="open = null">
                 <div class="v2-viewer-box">
                     <div class="v2-viewer-head">
                         <p class="v2-row-title" x-text="items[open].label"></p>

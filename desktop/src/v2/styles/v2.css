@@ -974,6 +974,27 @@ button.el-step__head { cursor: pointer; }
 /* Its Try again at the message's size and weight, in Urdu its face (its teal and hairline with the pill's colours). */
 .el-pill-problem > .el-button { font-size: inherit; font-weight: inherit; }
 .el-pill-problem .el-pill-warning__text:lang(ur), .el-pill-problem > .el-button:lang(ur) { font-family: var(--el-component-pill-text-urdu-font); line-height: var(--el-text-body-line); }
+/* Their voice moved to the device the call app plays on (Windows 10): a quiet row under the pill for its 3 s, as tall as
+   a failed control's row so it fits the closed window too, its icon in the pill's accent (news, never a warning), its
+   words in the caption's size so a usual device's name fits the row. The pointer passes through it. */
+.el-pill-news {
+  display: flex; align-items: center; gap: var(--el-space-8); box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0;
+  min-block-size: calc(var(--el-space-24) + var(--el-space-8));
+  padding: var(--el-space-2) var(--el-space-12);
+  border: var(--el-border-hairline) solid;
+  border-radius: var(--el-radius-full);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: el-aftercall-in var(--el-motion-base) var(--el-motion-ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) { .el-pill-news { animation: none; } }
+.el-pill-news > svg { flex: none; color: var(--el-role-hud-accent); }
+.el-pill-news__text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.el-pill-news__text:lang(ur) { font-family: var(--el-text-urdu-caption-font); font-size: var(--el-text-urdu-caption-size); font-weight: var(--el-component-pill-text-urdu-weight); line-height: var(--el-text-urdu-caption-line); }
+/* With the device's name in it: the words round the name whole (their spaces kept), the name cut with an ellipsis. */
+.el-pill-news__text--named { display: flex; align-items: baseline; }
+.el-pill-news__words { flex: none; white-space: pre; }
+.el-pill-news__name { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Starting: the same chip, its sparkle breathing (still under Reduce motion); a click does nothing meanwhile. */
 .el-pill__assist--busy { cursor: progress; }
 .el-pill__assist--busy > svg { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
@@ -1303,7 +1324,7 @@ button.el-step__head { cursor: pointer; }
    Always dark, in both themes, like the system's own recording controls. The solid surface first (Windows, Reduce
    transparency, or until the core answers); on a Mac, once the core says the HUD material is under a shape where it
    is now (data-material-on, per shape), only a light veil over it. 32 px, fully round; Urdu 40 px. */
-.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner {
+.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner, .el-pill-news {
   background: var(--el-role-hud-surface);
   color: var(--el-role-hud-text);
   border-color: var(--el-role-hud-border);
@@ -1311,7 +1332,7 @@ button.el-step__head { cursor: pointer; }
   font-family: var(--el-component-pill-text-font);
   font-size: var(--el-component-pill-text-size); line-height: var(--el-component-pill-text-line);
 }
-:root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner)[data-material-on] { background: var(--el-role-hud-veil); }
+:root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner, .el-pill-news)[data-material-on] { background: var(--el-role-hud-veil); }
 /* On a Mac the menu and the banner appear at once, as the system's own menus do: the material is under them at full
    size from the start, so a fade or a scale would show it before them. Keyed on the platform, which never changes
    during a recording, not on the material's answer. They still fade out when they close. */
@@ -1386,6 +1407,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__item:active { background: var(--el-role-hud-pressed); }
 .el-pill-menu__item[aria-checked="true"] { color: var(--el-role-hud-text); font-weight: inherit; }
 .el-pill-menu__item[aria-checked="true"] .el-pill-menu__mark { color: var(--el-role-hud-accent); }
+/* The chosen choice's words in the menu's own accent, as its ◉: the window's (dark teal in the light theme) was 2.3:1 on
+   this always-dark menu. */
+.el-pill-menu__item[role="menuitemradio"][aria-checked="true"] { color: var(--el-role-hud-accent); }
 .el-pill-menu__item--danger { color: var(--el-role-hud-danger); }
 .el-pill-menu__sep { background: var(--el-role-hud-separator); }
 .el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back, .el-pill-menu__heading, .el-pill-menu__note { color: var(--el-role-hud-text-secondary); }
@@ -2028,7 +2052,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-range { inline-size: calc(var(--el-space-64) * 2.5); accent-color: var(--el-role-accent-default); cursor: pointer; margin: 0; }
 .el-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-swatch {
-  inline-size: var(--el-space-24); block-size: var(--el-space-24); padding: 0; cursor: pointer;
+  position: relative; inline-size: var(--el-space-24); block-size: var(--el-space-24); padding: 0; cursor: pointer;
   border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong);
 }
 .el-swatch--auto {
@@ -2036,6 +2060,12 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
   background: var(--el-role-bg-subtle); color: var(--el-role-text-primary); font: inherit; font-size: var(--el-text-caption-size);
 }
 .el-swatch[aria-checked="true"] { outline: var(--el-focus-width) solid var(--el-role-accent-default); outline-offset: var(--el-focus-offset); }
+/* A chosen swatch's ring is its choice (it wins over the focus ring at the same specificity), so focus on it draws a
+   second ring outside that one, a gap apart: focus never looks like no focus. */
+.el-swatch[aria-checked="true"]:focus-visible::after {
+  content: ""; position: absolute; pointer-events: none; border-radius: var(--el-radius-full);
+  inset: calc(-1 * (var(--el-focus-offset) * 2 + var(--el-focus-width) * 2 + var(--el-border-hairline))); border: var(--el-focus-width) solid var(--el-role-accent-focus);
+}
 .el-settings-v2__pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 3), 1fr)); gap: var(--el-space-12); }
 .el-settings-v2__reset { display: flex; justify-content: flex-start; }
 .el-settings-v2 .set-preview { margin: 0; }
@@ -2135,7 +2165,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
    right one) still lines up with the column it sits in, at the window's start edge. */
 /* Chromium (WebView2) and WebKit read only the prefixed value; others read the standard one. */
 .el-row__title, .el-row__meta-text, .el-row__value-text, .el-group__note, .el-plan-card__body p, .el-health__title,
-.el-filter__label, .el-import__file > span, .el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub {
+.el-filter__label, .el-import__file > span, .el-screens-strip__title, .el-nav-item__label, .el-nav-item__sub, .el-nav-item__line {
   text-align: match-parent;
   text-align: -webkit-match-parent;
 }
@@ -2736,7 +2766,10 @@ span.el-projects__fold { cursor: default; }
 /* A row with a line under its name (Settings' Storage: what is used, how long recordings are kept). */
 .el-nav-item--two-lines { padding-block: var(--el-space-4); }
 .el-nav-item__text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
-.el-nav-item__sub { font-weight: var(--el-text-body-weight); overflow-wrap: anywhere; }
+.el-nav-item__sub, .el-nav-item__line { font-weight: var(--el-text-body-weight); overflow-wrap: anywhere; }
+/* The line seen is drawn from its data-line (not words of the row's own), so the row's name holds all it shows; readers
+   hear the hidden .el-nav-item__sub as its description. */
+.el-nav-item__line::before { content: attr(data-line); }
 .el-nav-item--row .el-nav-item__count { min-inline-size: 0; padding-inline: 0; border-radius: 0; background: none; color: var(--el-role-text-secondary); }
 .el-nav-item--row .el-nav-item__count--strong { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-nav-item__fold { display: inline-flex; margin-inline-start: auto; color: var(--el-role-text-secondary); }

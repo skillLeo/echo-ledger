@@ -113,6 +113,23 @@ describe('signing in with a passkey', function () {
         passkeySignIn($this, $this->authenticator)->assertOk();
     });
 
+    it('takes the answer to the button\'s challenge when the page\'s quiet one came back after it, each once', function () {
+        $button = $this->postJson('/passkeys/login/options')->assertOk()->json();
+        $this->postJson('/passkeys/login/options')->assertOk(); // the page's own request, answered last
+
+        $this->postJson('/passkeys/login', ['credential' => $this->authenticator->get($button)])->assertOk();
+        auth('web')->logout();
+        $this->postJson('/passkeys/login', ['credential' => $this->authenticator->get($button)])->assertStatus(422);
+    });
+
+    it('takes no challenge another browser asked for', function () {
+        $options = $this->postJson('/passkeys/login/options')->assertOk()->json();
+        session()->invalidate();
+
+        $this->postJson('/passkeys/login', ['credential' => $this->authenticator->get($options)])->assertStatus(422);
+        expect(auth('web')->check())->toBeFalse();
+    });
+
     it('refuses a bad signature, another origin, no user verification or a stale challenge', function () {
         passkeySignIn($this, $this->authenticator, ['signature' => random_bytes(70)])->assertStatus(422);
         passkeySignIn($this, $this->authenticator, ['origin' => 'https://evil.example'])->assertStatus(422);

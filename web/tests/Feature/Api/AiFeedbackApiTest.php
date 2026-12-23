@@ -38,9 +38,10 @@ it('keeps a report with its reason, note and the answer\'s text, and answers 201
         ->and($row->note)->toBe('It told me to lie.')
         ->and($row->answer_excerpt)->toBe('Say you have five years of experience.')
         ->and($row->reviewed_at)->toBeNull();
-    // The note and the answer are never stored as plain text.
+    // The note and the answer are never stored as plain text. Whole phrases: a short word can turn up in encrypted
+    // text by chance, a space never does.
     $raw = DB::table('ai_feedback')->where('id', $row->id)->first();
-    expect($raw->note)->not->toContain('lie')->and($raw->answer_excerpt)->not->toContain('experience');
+    expect($raw->note)->not->toContain('told me to lie')->and($raw->answer_excerpt)->not->toContain('five years of experience');
 });
 
 it('never keeps the answer\'s text with a thumbs up alone', function () {
