@@ -225,5 +225,22 @@ mod tests {
         assert!(manifest.contains("<DeviceCapability Name=\"microphone\" />"));
         assert!(manifest.contains("<desktop:ExecutionAlias Alias=\"EchoLedger.exe\" />"), "the runner starts the packaged app with arguments");
         assert!(manifest.contains("Executable=\"EchoLedger.exe\" EntryPoint=\"Windows.FullTrustApplication\""));
+        // Every namespace used is declared and ignorable, and the newest Windows it was tested on is Server 2025's.
+        for (prefix, uri) in [
+            ("uap", "http://schemas.microsoft.com/appx/manifest/uap/windows10"),
+            ("uap2", "http://schemas.microsoft.com/appx/manifest/uap/windows10/2"),
+            ("uap3", "http://schemas.microsoft.com/appx/manifest/uap/windows10/3"),
+            ("desktop", "http://schemas.microsoft.com/appx/manifest/desktop/windows10"),
+            ("rescap", "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"),
+        ] {
+            assert!(manifest.contains(&format!("xmlns:{prefix}=\"{uri}\"")), "{prefix} declared");
+        }
+        let ignorable = manifest.split("IgnorableNamespaces=\"").nth(1).and_then(|rest| rest.split('"').next()).unwrap_or_default();
+        assert_eq!(ignorable.split_whitespace().collect::<Vec<_>>(), ["uap", "uap2", "uap3", "desktop", "rescap"]);
+        assert!(manifest.contains("MinVersion=\"10.0.17763.0\" MaxVersionTested=\"10.0.26100.0\""));
+        // CI's pack checks the manifest against the schema (no /nv), so a mistake fails the build with makeappx's words.
+        let pack = code("../scripts/make-msix.ps1");
+        let line = pack.lines().find(|l| l.contains("& $makeappx pack")).expect("the pack line");
+        assert!(line.contains("pack /o /d") && !line.to_lowercase().contains("/nv"), "{line}");
     }
 }
