@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use desktop_lib::overlay::{ASSIST, DICTATION, MIC_PROMPT, OVERLAY, PILL, REVIEW, WINDOWS};
+use desktop_lib::privacy::{CHECK_CONTROL, CHECK_TEST, GUIDED_CARD, KNOWN};
 
 fn manifest_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -100,13 +101,11 @@ fn capabilities_name_only_windows_that_exist() {
         .iter()
         .map(|w| w["label"].as_str().unwrap())
         .collect();
+    let known: Vec<&str> = KNOWN.iter().map(|(label, _)| *label).collect();
     for (file, capability) in capability_files() {
         for window in capability["windows"].as_array().unwrap() {
             let label = window.as_str().unwrap();
-            assert!(
-                configured.contains(&label) || [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT].contains(&label),
-                "{file} grants permissions to unknown window `{label}`"
-            );
+            assert!(configured.contains(&label) || known.contains(&label), "{file} grants permissions to unknown window `{label}`");
         }
     }
     assert_eq!(WINDOWS, [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, MIC_PROMPT]);
@@ -114,20 +113,22 @@ fn capabilities_name_only_windows_that_exist() {
 }
 
 #[test]
-fn the_control_windows_get_no_more_than_events_and_dragging() {
-    let controls = json("capabilities/controls.json");
-    assert_eq!(controls["identifier"], "controls");
-    assert_eq!(controls["windows"], serde_json::json!([PILL, REVIEW, ASSIST, MIC_PROMPT]), "the Live Assist card drags like the pill; the Record? prompt hears events");
-    assert_eq!(controls["platforms"], serde_json::json!(["windows", "macOS"]));
-    assert_eq!(
-        controls["permissions"],
-        serde_json::json!(["core:event:default", "core:window:default", "core:window:allow-start-dragging"])
-    );
+fn the_control_and_overlay_windows_get_no_more_than_events_dragging_and_their_own_commands() {
+    for label in WINDOWS {
+        let capability = json(&format!("capabilities/{label}.json"));
+        assert_eq!(capability["identifier"], label);
+        assert_eq!(capability["windows"], serde_json::json!([label]), "one capability per window, so each gets only its own commands");
+        assert_eq!(capability["platforms"], serde_json::json!(["windows", "macOS"]));
+        assert_eq!(
+            capability["permissions"],
+            serde_json::json!(["core:event:default", "core:window:default", "core:window:allow-start-dragging", format!("window-{label}")])
+        );
+    }
 }
 
 #[test]
-fn every_overlay_type_window_is_covered_by_exactly_one_capability() {
-    for label in WINDOWS {
+fn every_window_is_covered_by_exactly_one_capability() {
+    for (label, _) in KNOWN {
         let holders: Vec<String> = capability_files()
             .into_iter()
             .filter(|(_, c)| c["windows"].as_array().unwrap().iter().any(|w| w == label))
@@ -138,22 +139,11 @@ fn every_overlay_type_window_is_covered_by_exactly_one_capability() {
 }
 
 #[test]
-fn the_overlay_windows_get_no_more_than_events_and_dragging() {
-    let overlay = json("capabilities/overlay.json");
-    let windows: Vec<&str> = overlay["windows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|w| w.as_str().unwrap())
-        .collect();
-    assert_eq!(windows, [OVERLAY, DICTATION]);
-    for permission in overlay["permissions"].as_array().unwrap() {
-        let p = permission.as_str().unwrap();
-        assert!(
-            p.starts_with("core:event") || p.starts_with("core:window:"),
-            "overlay holds `{p}`"
-        );
+fn the_translate_and_share_check_windows_get_their_own_commands_only() {
+    for (file, permission) in [("capabilities/translate.json", "window-translate"), ("capabilities/share-check.json", "window-share-check")] {
+        assert_eq!(json(file)["permissions"], serde_json::json!([permission]), "{file}");
     }
+    assert_eq!(json("capabilities/share-check.json")["windows"], serde_json::json!([CHECK_TEST, CHECK_CONTROL, GUIDED_CARD]));
 }
 
 #[test]
