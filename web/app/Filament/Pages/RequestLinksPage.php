@@ -110,7 +110,7 @@ class RequestLinksPage extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
         // W-201: the table fits the page at 1024 px in both designs. The title wraps, Open until has its time on a second
         // line, Made is a wide-only column, and Revoke is in the row's ⋮ menu. The new frame dates by its one date rule,
         // in the console's language (only the new frame has another); classic keeps "Nov 17, 2026".

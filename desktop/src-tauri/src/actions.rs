@@ -2014,7 +2014,7 @@ pub fn refresh_after_call(app: &AppHandle) {
 
 /// Undo on the Saved toast: as if the recording had been discarded. Still on this computer (queued or uploading), its
 /// files are deleted and nothing more is sent; already uploaded, it is deleted on the server like any delete, so it
-/// stays in Recently deleted for the server's Trash hours. An upload that ends after this is deleted by the worker.
+/// stays in Trash for the server's Trash hours. An upload that ends after this is deleted by the worker.
 pub async fn undo_saved(app: &AppHandle, id: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let uploaded = {
@@ -3102,10 +3102,11 @@ async fn run_upload_cycle(app: &AppHandle) {
     if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
         return;
     }
+    let read_for = state.read_for();
     let Ok(api) = state.api() else { return };
     let config = match api.config().await {
         Ok(config) => {
-            state.apply_config(config.clone());
+            state.apply_config(config.clone(), &read_for);
             config
         }
         Err(AppError::NotPaired) => {
@@ -3494,11 +3495,12 @@ async fn refresh_config(app: &AppHandle) -> bool {
     if !state.is_paired() {
         return false;
     }
+    let read_for = state.read_for();
     let Ok(api) = state.api() else { return false };
     let was_held = state.uploads_held();
     match api.config().await {
         Ok(config) => {
-            state.apply_config(config);
+            state.apply_config(config, &read_for);
             // Back from maintenance: what waited goes now rather than at the next 30-second turn.
             if was_held && !state.uploads_held() {
                 state.upload_notify.notify_one();

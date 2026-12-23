@@ -171,6 +171,19 @@ describe("the pill's motion", () => {
     expect(css).toMatch(/\.el-pill-menu--closing \{ animation: el-pill-close /);
   });
 
+  it("on Windows 11 tints the system's blur under each shape and opens at once while it's on; solid otherwise", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    const shapes = ":is\\(\\.el-pill, \\.el-pill-menu, \\.el-pill-warning, \\.el-pill-banner, \\.el-pill-news\\)\\[data-material-on\\]";
+    // The surface at 85 % over the backdrop, never the Mac's light veil (the blur has no tint of its own).
+    expect(css).toMatch(new RegExp(`:root\\[data-platform="windows"\\]\\[data-material="hud"\\] ${shapes} \\{ background: color-mix\\(in srgb, var\\(--el-role-hud-surface\\) 85%, transparent\\); \\}`));
+    expect(css).toMatch(/:root\[data-platform="windows"\]\[data-material="hud"\] :is\(\.el-pill-menu:not\(\.el-pill-menu--closing\), \.el-pill-banner\) \{ animation: none; \}/);
+    // Without the core's "hud" (Windows 10, Transparency effects off, no answer) the shapes keep the solid surface.
+    expect(css).toMatch(/\.el-pill, \.el-pill-menu, \.el-pill-warning, \.el-pill-banner, \.el-pill-news \{\s*background: var\(--el-role-hud-surface\);/);
+  });
+
   it("opens its controls with a short animation, none under Reduce motion (the stylesheet says so)", async () => {
     const { readFileSync } = await import("node:fs");
     const { dirname, join } = await import("node:path");

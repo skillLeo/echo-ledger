@@ -78,6 +78,7 @@ final class AuditLog
         'member_removed' => 'Member removed',
         'role_changed' => 'Role changed',
         'workspace_renamed' => 'Workspace renamed',
+        'workspace_ai_apps' => 'AI apps turned on or off',
         'settings_changed' => 'Settings changed',
         'assist_connection_changed' => 'Call Assistant connection changed',
         // Since V23-15.

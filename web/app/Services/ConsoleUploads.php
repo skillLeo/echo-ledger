@@ -69,7 +69,7 @@ final class ConsoleUploads
     private const VIDEO_CONTAINERS = ['video/mp4', 'video/webm'];
 
     /** Bytes of the first chunk looked at to tell sound and video files from anything else. */
-    private const SNIFF_BYTES = 64 * 1024;
+    public const SNIFF_BYTES = 64 * 1024;
 
     /** Unfinished console uploads one person may have at a time (devices have the same cap). */
     public const MAX_OPEN_UPLOADS = ChunkedUploadService::MAX_OPEN_UPLOADS;
@@ -362,7 +362,12 @@ final class ConsoleUploads
     /** Whether the first chunk of an upload is a sound or video container, by its content (not its name). */
     public static function firstChunkIsMedia(Recording $recording): bool
     {
-        $head = app(RecordingFiles::class)->partHead($recording->partsDirectory().'/0.part', self::SNIFF_BYTES);
+        return self::isMediaHead(app(RecordingFiles::class)->partHead($recording->partsDirectory().'/0.part', self::SNIFF_BYTES));
+    }
+
+    /** Whether [$head], a file's first bytes, is a sound or video container (also checked on the assembled file). */
+    public static function isMediaHead(string $head): bool
+    {
         $sniffed = strtolower((string) (new FinfoMimeTypeDetector)->detectMimeTypeFromBuffer($head));
         $accepted = [...array_map('strtolower', (array) config('echoledger.accepted_mimes')), ...self::VIDEO_CONTAINERS];
 

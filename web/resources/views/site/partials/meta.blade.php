@@ -8,7 +8,7 @@
 --}}
 @php
     $metaTitle = trim($__env->yieldContent('title', \App\Support\Brand::name()));
-    $metaDescription = trim($__env->yieldContent('description', __(':name records calls and meetings on your phone and computer and writes them down as transcripts, including Urdu and Roman Urdu.', ['name' => \App\Support\Brand::name()])));
+    $metaDescription = trim($__env->yieldContent('description', __(':name records your own calls and meetings on your phone and computer and writes them down as transcripts, including Urdu and Roman Urdu.', ['name' => \App\Support\Brand::name()])));
     $metaImage = asset('og-image.png');
     $metaPublic = \App\Support\SitePages::isPublic(request());
 @endphp

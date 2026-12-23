@@ -104,7 +104,9 @@ it('pauses the AI at 90 % of the monthly US$ limit while captions, dictation and
 
     aiStopSpent(0.3);
     expect(app(BudgetGuard::class)->limitReached())->toBeFalse()->and(app(BudgetGuard::class)->aiStopped())->toBeTrue()->and(AiPause::on())->toBeTrue();
-    $api->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk();
+    $grant = $api->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json('grant_id');
+    // Settled: an open session counts in the US$ limit at its full cost until it is reported (2.0.0-bx).
+    $api->postJson('/api/usage', ['report_id' => 'rep-aistop-1', 'use_case' => 'dictation', 'provider' => 'assemblyai', 'streamed_ms' => 0, 'channels' => 1, 'grant_id' => $grant])->assertCreated();
     $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => Fx::session($device->user, $device, ['status' => 'recording', 'workspace_id' => $device->workspace_id])->id])->assertOk();
 
     // Live Assist and Practice do not start; a call keeps its captions.

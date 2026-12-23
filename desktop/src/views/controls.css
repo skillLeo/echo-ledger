@@ -402,13 +402,15 @@
 .ctl-btn.primary:hover { background: var(--accent-pressed); }
 .ctl-btn.primary:active { background: var(--accent-pressed); }
 
-.ask-chip { padding: var(--space-3) var(--space-3) 14px var(--space-4); display: grid; gap: 10px; }
+/* One column no wider than the chip: a long name or a third button can't push the text or the buttons past its edge. */
+.ask-chip { padding: var(--space-3) var(--space-3) 14px var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .ask-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ask-icon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgba(229, 72, 77, 0.14); color: var(--ctl-rec); }
-.ask-text { min-width: 0; font-size: var(--text-sm); color: var(--ctl-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Two lines at most: a long app or site name wraps instead of cutting "is using the microphone" (BA-09). */
+.ask-text { min-width: 0; font-size: var(--text-sm); line-height: 1.35; color: var(--ctl-muted); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .ask-text b { color: var(--ctl-text); font-weight: 600; }
 .ask-error { font-size: var(--text-xs); color: var(--danger); }
-.ask-actions { display: flex; gap: 6px; }
+.ask-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .ask-actions .ctl-btn { padding: 0 var(--space-3); }
 .ask-rec-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--on-accent); }
 .ask-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ctl-hover); }

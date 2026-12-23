@@ -17,6 +17,7 @@ use App\Services\WebSessions;
 use App\Support\Api\AccountRules;
 use App\Support\Api\FieldErrors;
 use App\Support\EmailAddress;
+use App\Support\ServerNames;
 use Filament\Auth\Notifications\NoticeOfEmailChangeRequest;
 use Filament\Facades\Filament;
 use Filament\Panel;
@@ -78,7 +79,7 @@ final class EmailChange
         $this->forget($user);
 
         $panel = self::panel();
-        $url = $panel->getVerifyEmailChangeUrl($user, $email);
+        $url = ServerNames::onMain(fn (): string => $panel->getVerifyEmailChangeUrl($user, $email));
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         $signature = (string) ($query['signature'] ?? '');
         $expires = now()->addMinutes(self::MINUTES);
@@ -89,7 +90,7 @@ final class EmailChange
             'hash' => self::hash($user, $code), 'tries' => 0, 'two_step' => $byTwoStep], $expires);
 
         $user->notify(app(NoticeOfEmailChangeRequest::class, [
-            'blockVerificationUrl' => $panel->getBlockEmailChangeVerificationUrl($user, $email, $signature),
+            'blockVerificationUrl' => ServerNames::onMain(fn (): string => $panel->getBlockEmailChangeVerificationUrl($user, $email, $signature)),
             'newEmail' => $email,
         ]));
         Mail::to($email)->queue(new EmailCodeMail($code, 'email_change', self::MINUTES, $url));
@@ -217,7 +218,7 @@ final class EmailChange
                 'email_restore_until' => Carbon::createFromTimestamp($window['until'])])->saveQuietly();
         }
         $until = Carbon::createFromTimestamp($window['until']);
-        $url = URL::temporarySignedRoute('account.email.restore', $until, ['user' => $user->id, 'n' => $window['nonce']]);
+        $url = ServerNames::onMain(fn (): string => URL::temporarySignedRoute('account.email.restore', $until, ['user' => $user->id, 'n' => $window['nonce']]));
         Mail::to($window['to'])->queue(new EmailChangedMail(AccountRules::maskEmail($user->email), $url, self::RESTORE_DAYS));
         Mail::to($user->email)->queue(new EmailRestoreNoticeMail(EmailRestoreNoticeMail::LINK_SENT, AccountRules::maskEmail($window['to'])));
     }
@@ -298,7 +299,7 @@ final class EmailChange
         }
         if ($until !== null) {
             throw new ApiError(409, 'email_change_locked', 'Your email address was changed or put back recently. It can be changed again after '
-                .$until->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y').'.', ['until' => $until->toAtomString()]);
+                .$until->copy()->setTimezone(app(SettingsRepository::class)->timezoneFor($user))->format('M j, Y').'.', ['until' => $until->toAtomString()]);
         }
     }
 

@@ -52,6 +52,12 @@ final class Workspaces
         });
     }
 
+    /** Whether [$user] may use AI apps (the connector) in [$workspace]: unless its owner turned them off for the others. */
+    public function allowsAiApps(User $user, Workspace $workspace): bool
+    {
+        return $workspace->ai_apps || $this->isOwner($user, $workspace->id);
+    }
+
     /** The user's current workspace, repaired to their first membership when it is missing or no longer theirs. */
     public function current(User $user): ?Workspace
     {
@@ -73,6 +79,14 @@ final class Workspaces
             throw new InvalidArgumentException('Not a member of this workspace.');
         }
         $user->forceFill(['current_workspace_id' => $workspace->id])->save();
+    }
+
+    /** Reads every member's role in [$workspaceId] at once, for a page that lists them all (roleOf() for each after). */
+    public function primeRoles(int $workspaceId): void
+    {
+        foreach (DB::table('workspace_user')->where('workspace_id', $workspaceId)->pluck('role', 'user_id') as $userId => $role) {
+            $this->roles[$workspaceId.':'.$userId] ??= is_string($role) ? WorkspaceRole::tryFrom($role) : null;
+        }
     }
 
     public function roleOf(User $user, ?int $workspaceId = null): ?WorkspaceRole

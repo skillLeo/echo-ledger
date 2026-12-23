@@ -130,6 +130,10 @@ windows = { version = "0.62.2", features = [
   "Win32_Graphics_Gdi",
   "Win32_System_WinRT_Direct3D11",
   "Win32_System_WinRT_Graphics_Capture",
+  # Log-out, restart and shutdown keep a running recording first (`app_life::win`): a hidden window's reason on the
+  # screen that lists the apps still closing, and the module handle its window class is registered with.
+  "Win32_System_Shutdown",
+  "Win32_System_LibraryLoader",
   # Send to WhatsApp → Text and voice (F6): the Share window with the text and the voice file, and the file on the
   # clipboard (CF_HDROP) when WhatsApp is not there.
   "ApplicationModel_DataTransfer",
@@ -146,6 +150,12 @@ windows = { version = "0.62.2", features = [
   # tauri-winrt-notification (under the notification plugin) makes, with the tag it cannot set.
   "UI_Notifications",
   "Data_Xml_Dom",
+  # The recording pill's material on Windows 11 (PILL-07, overlay/hud.rs): a composition target behind the pill's page,
+  # the host backdrop brush under each shape, clipped to its rounded rectangle, on the main thread's dispatcher queue.
+  "System",
+  "UI_Composition",
+  "UI_Composition_Desktop",
+  "Win32_System_WinRT_Composition",
 ] }
 windows-future = "0.3.2"
 # The share's list of files (IIterable<IStorageItem>): the windows crate takes it from here and does not re-export it.

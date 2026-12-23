@@ -34,9 +34,12 @@ fn retry_hint(retry_after_secs: &Option<u64>) -> String {
 
 /// Answers whose `message` is written for people and names no vendor or key (plan limits, roles, the client workspace's
 /// AI budget, docs/API.md): shown as they are. Every other code reads in the app's own words (`CODE_TEXT`, `coded_text`).
-const PLAIN_CODES: [&str; 12] = [
+/// `turned_off` (2.0.0-bv): the console's Turn off now stopped dictation, Live Translate or project AI for a while; the
+/// server says which, in the person's language.
+const PLAIN_CODES: [&str; 13] = [
     "budget_exceeded", "storage_limit_reached", "device_limit_reached", "not_allowed", "ai_budget_reached", "no_client",
     "suggestion_not_found", "feature_not_in_plan", "seat_limit_reached", "limit_reached", "promo_other_plan", "storage_full",
+    "turned_off",
 ];
 
 /// Projects, filing rules and sending (since v1.5): what the app says, whatever words the server chose. The commands
@@ -75,7 +78,7 @@ const CODE_TEXT: [(&str, &str); 43] = [
     // The other documented refusals (docs/API.md "Error codes"), so their meaning stays without the server's text.
     ("current_device", "This is the device you are using. Sign it out in its own settings instead."),
     ("nothing_to_export", "None of these recordings has a finished transcript."),
-    ("restore_expired", "This recording can no longer be restored: its time in Recently deleted is over."),
+    ("restore_expired", "This recording can no longer be restored: its time in Trash is over."),
     ("too_many_open_uploads", "Too many recordings are still uploading from this computer. Let them finish, then try again."),
     ("too_many_open_sessions", "Too many recordings of this computer are still open on the server. Finish or discard them, then try again."),
     ("duplicate_recording", "This file is already in your Library."),
@@ -369,6 +372,9 @@ mod server_text_tests {
         assert_eq!(server(403, "Only the workspace owner can delete recordings made by someone else.", Some("not_allowed")).to_string(), "Only the workspace owner can delete recordings made by someone else.");
         assert_eq!(server(403, "This month's AI budget ($5.00) is used up. Raise it in Settings → AI.", Some("ai_budget_reached")).to_string(), "This month's AI budget ($5.00) is used up. Raise it in Settings → AI.");
         assert_eq!(server(409, "File this recording under a client first.", Some("no_client")).to_string(), "File this recording under a client first.");
+        // Turn off now (2.0.0-bv): the server's sentence names the feature and no vendor.
+        assert_eq!(server(403, "Dictation is turned off for now. Try again later.", Some("turned_off")).to_string(), "Dictation is turned off for now. Try again later.");
+        assert!(server(403, "Live Translate is turned off for now. Try again later.", Some("turned_off")).is_permanent());
     }
 
     #[test]

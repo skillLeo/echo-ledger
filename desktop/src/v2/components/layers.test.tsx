@@ -10,7 +10,8 @@ import { Toast, ToastRegion, toastDuration } from "./Toast";
 import { Chip, FilterBar } from "./FilterBar";
 import { List, ListRow } from "./ListRow";
 import { Segmented, Tabs } from "./Tabs";
-import { Player, Transcript, clock } from "./media";
+import { Player, Transcript, clock, type Segment } from "./media";
+import { avatarColour } from "./layout";
 import { MicIcon } from "./icons";
 
 afterEach(() => vi.useRealTimers());
@@ -325,5 +326,53 @@ describe("Player and Transcript", () => {
     expect(items[1]).toHaveAttribute("aria-current", "true");
     expect(items[1]).toHaveTextContent("بلال عثمانی0:06وعلیکم السلام");
     expect(clock(4000)).toBe("1:06:40");
+  });
+
+  it("a turn's avatar follows the one initials rule: punctuation skipped, any script, the person icon for no name", () => {
+    const onPlayLine = vi.fn();
+    render(<Transcript label="Transcript" grouped onPlayLine={onPlayLine} segments={[
+      { speaker: "", start: 0, text: "Hello?" },
+      { speaker: "", start: 3, text: "Can you hear me?" },
+      { speaker: "[Acme] Sara", start: 6, text: "Yes, loud and clear." },
+      { speaker: "«سارہ» (ایکمی)", start: 9, text: "جی، بالکل۔" },
+      { speaker: "ali", start: 12, text: "Thanks." },
+    ]} />);
+    const avatars = [...document.querySelectorAll(".el-segment--start .el-avatar")];
+    // One avatar per turn: the unnamed speaker's two lines are one turn.
+    expect(avatars).toHaveLength(4);
+    expect(avatars[0]).toHaveAttribute("data-person");
+    expect(avatars[0].querySelector("svg")).not.toBeNull();
+    expect(avatars[0].textContent).toBe("");
+    expect(avatars.slice(1).map((a) => a.textContent)).toEqual(["A", "س", "A"]);
+    expect(avatars.slice(1).every((a) => !a.hasAttribute("data-person"))).toBe(true);
+    // An unnamed speaker's line plays from its time, without a dangling "·" in its name.
+    const plays = screen.getAllByRole("button", { name: /^Play from/ });
+    expect(plays[0]).toHaveAccessibleName("Play from 0:00");
+    expect(plays[2]).toHaveAccessibleName("Play from 0:06 · [Acme] Sara");
+    fireEvent.click(plays[1]);
+    expect(onPlayLine).toHaveBeenCalledWith(1);
+  });
+
+  it("a speaker's avatar colour comes from the whole name: two who share an initial differ, and a name keeps its colour", () => {
+    /** Each turn's avatar in a grouped transcript of these speakers, in order: its letter (or "person") and its colour. */
+    const avatarsOf = (speakers: string[]) => {
+      const segments: Segment[] = speakers.map((speaker, i) => ({ speaker, start: i * 3, text: `Line ${i + 1}.` }));
+      const { unmount } = render(<Transcript label="Transcript" grouped segments={segments} />);
+      const seen = [...document.querySelectorAll(".el-segment--start .el-avatar")].map((a) => ({ letter: a.textContent || "person", colour: a.getAttribute("data-colour") }));
+      unmount();
+      return seen;
+    };
+    const call = avatarsOf(["Ali Raza", "Ayesha Khan", "Ali Raza", ""]);
+    expect(call.map((a) => a.letter)).toEqual(["A", "A", "A", "person"]);
+    // Two speakers who share an initial: two colours.
+    expect(call[1].colour).not.toBe(call[0].colour);
+    // One name, one colour: in every turn of the call...
+    expect(call[2].colour).toBe(call[0].colour);
+    // ...and in another recording, with other speakers, in another order, and with spaces around the name.
+    const another = avatarsOf(["Bilal Usmani", "Ayesha Khan", " Ali Raza "]);
+    expect(another[1].colour).toBe(call[1].colour);
+    expect(another[2].colour).toBe(call[0].colour);
+    // Only named speakers changed: the one with no name keeps the person icon's colour, as before.
+    expect(call[3].colour).toBe(String(avatarColour(null, "")));
   });
 });

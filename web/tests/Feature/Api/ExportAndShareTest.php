@@ -12,6 +12,8 @@ use App\Models\Transcript;
 use App\Services\ShareLinks;
 use App\Services\TranscriptExporter;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -201,6 +203,50 @@ describe('share links', function () {
         }
         $this->post($other, ['password' => 'battery staple'])->assertStatus(429);
         expect(ShareLinkView::query()->where('outcome', 'wrong_password')->count())->toBe(10);
+    });
+
+    it('caps one link\'s password tries from every address together, and leaves other links alone', function () {
+        $guessed = parse_url(makeShare($this, ['password' => 'correct horse'])['url'], PHP_URL_PATH);
+        $other = parse_url(makeShare($this, ['password' => 'battery staple'])['url'], PHP_URL_PATH);
+
+        // Spread over many addresses, so the per-address limit never trips.
+        foreach (range(1, 30) as $attempt) {
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$attempt])->post($guessed, ['password' => "guess {$attempt}"])->assertStatus(422);
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->post($guessed, ['password' => 'guess 31'])->assertStatus(429);
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->post($other, ['password' => 'battery staple'])->assertRedirect($other);
+
+        $this->travel(61)->minutes();
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->post($guessed, ['password' => 'correct horse'])->assertRedirect($guessed);
+    });
+
+    it('counts only wrong passwords toward a link\'s cap, so many people it was sent to all get in', function () {
+        $link = parse_url(makeShare($this, ['password' => 'correct horse'])['url'], PHP_URL_PATH);
+
+        foreach (range(1, 31) as $viewer) {
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$viewer])->post($link, ['password' => 'correct horse'])->assertRedirect($link);
+        }
+        foreach (range(1, 29) as $attempt) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$attempt])->post($link, ['password' => "guess {$attempt}"])->assertStatus(422);
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.1'])->post($link, ['password' => 'correct horse'])->assertRedirect($link);
+    });
+
+    it('counts a try before its password is checked, so tries sent at once cannot pass a link\'s cap together', function () {
+        $link = (string) parse_url(makeShare($this, ['password' => 'correct horse'])['url'], PHP_URL_PATH);
+        $key = 'share-pw-link:'.hash('sha256', basename($link));
+        $counted = [];
+        Hash::partialMock()->shouldReceive('check')->andReturnUsing(function (string $password) use (&$counted, $key): bool {
+            $counted[] = RateLimiter::attempts($key);
+
+            return $password === 'correct horse';
+        });
+
+        $this->post($link, ['password' => 'guess'])->assertStatus(422);
+        $this->post($link, ['password' => 'correct horse'])->assertRedirect($link);
+
+        // Each try was already counted while its password was checked; the right one was given back after.
+        expect($counted)->toBe([1, 2])->and(RateLimiter::attempts($key))->toBe(1);
     });
 
     it('stops working when it expires, is revoked, or the recording is deleted', function () {

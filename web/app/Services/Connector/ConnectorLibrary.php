@@ -7,6 +7,7 @@ namespace App\Services\Connector;
 use App\Enums\SessionStatus;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Enums\WorkspaceRole;
 use App\Http\Controllers\Api\ScreenController;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
@@ -18,6 +19,7 @@ use App\Models\ClientMemoryItem;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\LibrarySearch;
 use App\Services\Projects\ProjectTree;
@@ -29,6 +31,7 @@ use App\Services\TranscriptEditor;
 use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\PlanLimits;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -64,6 +67,20 @@ final class ConnectorLibrary
         private readonly ClientWorkspace $workspace,
         private readonly PlanLimits $plans,
     ) {}
+
+    /**
+     * What was sent to [$person], less what comes from a workspace whose owner turned AI apps off for the others
+     * (Workspace › AI apps): ConnectorCalls checks the current workspace, this the ones the recordings come from.
+     *
+     * @return Builder<CaptureSession>
+     */
+    private function sent(User $person): Builder
+    {
+        $off = Workspace::query()->where('ai_apps', false)->whereNotIn('id', fn ($q) => $q->select('workspace_id')->from('workspace_user')
+            ->where('user_id', $person->id)->where('role', WorkspaceRole::Owner->value))->select('id');
+
+        return $this->teammates->sharedSessions($person)->whereNotIn('capture_sessions.workspace_id', $off);
+    }
 
     /** list_projects: every project with its path, or with `parent_id` the subfolders directly in that one. */
     public function projectList(User $person, int $workspaceId, ?string $parentId): string
@@ -113,7 +130,7 @@ final class ConnectorLibrary
         if ($projectId === null) {
             // With the limit reached, one more is asked for only to say that more match.
             $room = $limit - count($blocks);
-            $shared = $this->search->searchIn($this->teammates->sharedSessions($person)->with('transcripts'), $query, max(1, $room));
+            $shared = $this->search->searchIn($this->sent($person)->with('transcripts'), $query, max(1, $room));
             foreach ($shared['items']->take($room) as $session) {
                 $blocks[] = $this->hitBlock(Teammates::readOnly($session), $shared['hits'][$session->id]['hits'], 'shared with you');
             }
@@ -132,7 +149,8 @@ final class ConnectorLibrary
         $session = CaptureSession::query()->where('workspace_id', $workspaceId)->where('user_id', $person->id)->find($id);
         $shared = false;
         if (! $session instanceof CaptureSession) {
-            $session = $this->teammates->readable($person, $id);
+            $session = $this->sent($person)->find($id);
+            $session = $session instanceof CaptureSession ? Teammates::readOnly($session) : null;
             $shared = true;
         }
         if (! $session instanceof CaptureSession) {
@@ -237,7 +255,7 @@ final class ConnectorLibrary
         }
         $latest = $own->orderByDesc('started_at')->orderByDesc('id')->limit($count)->get()->map(fn (CaptureSession $s): array => [$s, false]);
         if ($projectId === null) {
-            $sent = $this->teammates->sharedSessions($person)->orderByDesc('started_at')->orderByDesc('id')->limit($count)->get();
+            $sent = $this->sent($person)->orderByDesc('started_at')->orderByDesc('id')->limit($count)->get();
             $latest = $latest->concat($sent->map(fn (CaptureSession $s): array => [$s, true]))
                 ->sortByDesc(fn (array $row): int => $row[0]->started_at->getTimestamp())->unique(fn (array $row): string => $row[0]->id)->take($count)->values();
         }
@@ -338,7 +356,7 @@ final class ConnectorLibrary
     }
 
     /**
-     * Each screen's text and its signed picture link (30 minutes, ScreenController::LINK_MINUTES).
+     * Each screen's text and its signed picture link (ScreenController::LINK_MINUTES).
      *
      * @param  Collection<int, Screen>  $screens  in time order
      * @param  list<array{speaker: string, start_ms: int, end_ms: int, text: string}>  $lines
@@ -395,6 +413,6 @@ final class ConnectorLibrary
 
     private function date(Carbon $at): string
     {
-        return $at->copy()->setTimezone($this->settings->displayTimezone())->format('j M Y, H:i T');
+        return $at->copy()->setTimezone($this->settings->requestTimezone())->format('j M Y, H:i T');
     }
 }

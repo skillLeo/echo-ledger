@@ -213,7 +213,11 @@ class PracticeMic(
      */
     private suspend fun open(language: String?): Stream? {
         val token = token(language) ?: return null
-        if (stopped) return null
+        if (stopped) {
+            // Stopped while the token came: no stream is made for it, and its grant closes at nothing.
+            parts.report(usage(UUID.randomUUID().toString(), token.provider, sessionId, 0L, Instant.now().toString()))
+            return null
+        }
         val grant = token.grants.firstOrNull { it.protocol in SttCapacity.STREAMS }
         if (token.mode != "cloud" || grant == null) {
             trouble(Trouble.NotSetUp)
@@ -331,8 +335,8 @@ class PracticeMic(
     private fun close(open: Open) {
         val stream = open.stream
         stream.stop()
-        if (!stream.opened()) return
-        // A server without practice usage yet answers 422: the report is dropped then, never retried in a loop.
+        // One whose socket never opened reports 0 ms, so the server closes its token's grant at nothing (API 2.0.0-bf). A
+        // server without practice usage yet answers 422: the report is dropped then, never retried in a loop.
         parts.report(usage(UUID.randomUUID().toString(), open.provider, sessionId, stream.streamedMs(), Instant.now().toString()))
     }
 

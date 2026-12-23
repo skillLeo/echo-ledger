@@ -73,6 +73,7 @@ pub mod ui_flags;
 pub mod words;
 pub mod updates;
 pub mod whatsapp;
+pub mod win_check;
 pub mod wintitle;
 pub mod server_notice;
 
@@ -90,6 +91,13 @@ use net::keychain::{MemoryStore, TokenStore};
 use net::models::ServerConfig;
 use net::sync::{LibraryCache, paths};
 use settings::Settings;
+
+/// Which sign-in a config read is for (`AppState::read_for`): the server and the sign-in's id when the read started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadFor {
+    server_url: Option<String>,
+    sign_in: Option<String>,
+}
 
 pub struct AppState {
     pub data_dir: PathBuf,
@@ -471,12 +479,25 @@ impl AppState {
         self.api_cache.get(&url, &settings.pins, &token)
     }
 
-    /// Stores a freshly fetched server config: rotates the pins when the server sent a usable set, and lifts a
-    /// budget block (the config's `usage` is authoritative again).
-    pub fn apply_config(&self, config: ServerConfig) {
-        if !net::pinning::parse_pins(&config.pins).is_empty() && self.settings().pins != config.pins {
-            let pins = config.pins.clone();
-            let _ = self.update_settings(|s| s.pins = pins);
+    /// Which sign-in a config read is for (`apply_config`): the server and the sign-in's id when the read started.
+    pub fn read_for(&self) -> ReadFor {
+        let settings = self.settings();
+        ReadFor { server_url: settings.server_url, sign_in: settings.sign_in_id }
+    }
+
+    /// Stores a freshly fetched server config, read for `read_for`: the pins follow the server's list
+    /// (`net::pinning::follow_server`: an empty list ends pinning, a new set rotates them, a list with no readable pin
+    /// keeps them), never onto a sign-in that came after the read started; and a budget block lifts (the config's
+    /// `usage` is authoritative again).
+    pub fn apply_config(&self, config: ServerConfig, read_for: &ReadFor) {
+        let stored = self.settings().pins;
+        if net::pinning::follow_server(&stored, config.pins.as_deref()) != stored && self.read_for() == *read_for {
+            // Checked again under the settings' lock: a sign-in noted meanwhile keeps its own pins.
+            let _ = self.update_settings(|s| {
+                if s.server_url == read_for.server_url && s.sign_in_id == read_for.sign_in {
+                    s.pins = net::pinning::follow_server(&s.pins, config.pins.as_deref());
+                }
+            });
         }
         self.budget_blocked.store(false, std::sync::atomic::Ordering::SeqCst);
         self.screens.note_config(&config);
@@ -660,6 +681,9 @@ pub fn run() {
             privacy::spawn_recheck(handle.clone());
             #[cfg(target_os = "macos")]
             privacy::watch::spawn(handle.clone());
+            // Windows: the sharing bars, for what follows a share (PARITY 34); nothing leaves the screen there.
+            #[cfg(windows)]
+            privacy::watch::spawn_windows(handle.clone());
             // Screen Recording's kept answer is asked again when EchoLedger comes to the front (back from System Settings).
             #[cfg(target_os = "macos")]
             permissions::macos::watch_activation();
@@ -677,9 +701,10 @@ pub fn run() {
             let startup = handle.clone();
             tauri::async_runtime::spawn(async move {
                 let state = startup.state::<AppState>();
+                let read_for = state.read_for();
                 if let Ok(api) = state.api() {
                     if let Ok(config) = api.config().await {
-                        state.apply_config(config);
+                        state.apply_config(config, &read_for);
                         // The tray follows the role too: a viewer's menu has no recording lines.
                         actions::emit_status(&startup);
                     }
@@ -794,7 +819,6 @@ pub fn run() {
             commands::account_recovery_codes_copy,
             commands::account_sign_out_everywhere,
             commands::account_delete,
-            commands::account_export_start,
             commands::account_export_status,
             commands::account_export_open,
             commands::server_page_open,
@@ -826,6 +850,7 @@ pub fn run() {
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
+            commands::app_quit,
             commands::ui_flags,
             commands::trash_keep_hours,
             commands::after_call_notice_answer,
@@ -1016,6 +1041,7 @@ pub fn run() {
             commands::shares_of,
             commands::send_to_teammate,
             commands::sent_of,
+            commands::project_members,
             commands::stop_sharing,
             commands::shared_with_me,
             commands::shared_save,
@@ -1128,6 +1154,11 @@ pub fn run() {
     // Its menu bar menu opens over another app's full-screen window (`spaces`).
     #[cfg(target_os = "macos")]
     spaces::mac::install();
+    // Windows: logging out, restarting and shutting down keep a running recording first (`app_life::win`), as on a Mac.
+    #[cfg(windows)]
+    if !app_life::win::answer_session_end(app.handle()) {
+        eprintln!("[echoledger] logging out of Windows would not keep a running recording first");
+    }
 
     app.run(|handle, event| {
         // macOS hands an echoledger://open or echoledger://signed-in link to the running app as an opened URL (Info.plist

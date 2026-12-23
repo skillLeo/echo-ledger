@@ -5,12 +5,20 @@
         @if ($releases === [])
             <p>{!! __('The apps are on the :link as soon as they are published.', ['link' => '<a class="underline" href="'.e(route('downloads')).'">'.e(__('downloads page')).'</a>']) !!}</p>
         @else
+            @php
+                // As on the downloads page: the Mac with an Apple chip has the row, and the Intel build is a small line under
+                // it, so nobody takes it by mistake (on an Apple chip it runs through Rosetta, which macOS 28 drops).
+                $intel = isset($releases[\App\Models\AppRelease::MAC_ARM]) ? ($releases[\App\Models\AppRelease::MAC_INTEL] ?? null) : null;
+            @endphp
             <ul style="display:grid;gap:.75rem">
-                @foreach ($releases as $platform => $release)
+                @foreach ($intel ? \Illuminate\Support\Arr::except($releases, \App\Models\AppRelease::MAC_INTEL) : $releases as $platform => $release)
                     <li style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
                         <span><strong>{{ __($labels[$platform] ?? $platform) }}</strong> · {{ __('version :version', ['version' => $release->version]) }}</span>
                         <x-filament::button tag="a" size="sm" color="gray" icon="heroicon-o-arrow-down-tray" :href="route('downloads.file', ['name' => $release->file_name])">{{ __('Download') }}</x-filament::button>
                     </li>
+                    @if ($intel && $platform === \App\Models\AppRelease::MAC_ARM)
+                        <li style="margin-top:-.25rem;font-size:.875rem;color:var(--text-muted)" data-intel-build>{{ __('Older Intel Mac?') }} <a class="underline" href="{{ route('downloads.file', ['name' => $intel->file_name]) }}">{{ __('Download the Intel version') }}</a> · {{ __('version :version', ['version' => $intel->version]) }}</li>
+                    @endif
                 @endforeach
             </ul>
             <p style="margin-top:.75rem;font-size:.875rem;opacity:.75">{!! __('Every build, with its size and fingerprint: :link.', ['link' => '<a class="underline" href="'.e(route('downloads')).'">'.e(__('downloads page')).'</a>']) !!}</p>
