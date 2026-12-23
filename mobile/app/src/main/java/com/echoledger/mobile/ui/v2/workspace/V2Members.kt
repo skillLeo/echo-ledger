@@ -49,7 +49,8 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
  * A project's Members (UX-09, the desktop's MembersTab): who can open it. A project is private to the person who made
  * it (docs/API.md "Workspaces, roles and privacy") until it is shared, so its members are you; the teammates it was sent
  * to (read-only and kept current, until you stop sharing), and for a folder those the projects it sits in were sent
- * to, as a send holds its folders; and whoever its open share links let in. Its links are listed with their views.
+ * to, as a send holds its folders; and whoever its open share links let in, and those of the projects it sits in (the
+ * server counts them since 2.0.0-bp, as the web's Members tab does). Its links are listed with their views.
  * Share opens the share sheet, Send to a teammate… the send sheet.
  */
 @Composable
@@ -102,7 +103,7 @@ fun MembersContent(
     }
     val links = members.links
     val open = Members.open(links.orEmpty())
-    val people = remember(members) { Members.rows(open, members.sent) }
+    val people = remember(members) { members.rows ?: Members.rows(open, members.sent) }
     val anyone = Members.anyone(open)
     val shared = people.isNotEmpty() || open.isNotEmpty()
     val separator = stringResource(R.string.v2_ws_mem_ways_sep)
@@ -122,6 +123,7 @@ fun MembersContent(
                     MemberWay.Sent -> sent
                     MemberWay.Link -> byLink
                     is MemberWay.SentWith -> stringResource(R.string.v2_ws_mem_sent_with, own(way.name))
+                    is MemberWay.LinkOf -> stringResource(R.string.v2_ws_mem_link_of, own(way.name))
                 }
             }.joinToString(separator)
             MemberLine(
@@ -131,7 +133,12 @@ fun MembersContent(
             )
         }
         if (anyone.isNotEmpty()) {
-            MemberLine(title = linkAudience(res, anyone.first()), meta = byLink, leading = { EchoAvatar(icon = EchoIcons.Link) })
+            val of = anyone.first().project?.name
+            MemberLine(
+                title = linkAudience(res, anyone.first()),
+                meta = of?.let { stringResource(R.string.v2_ws_mem_link_of, own(it)) } ?: byLink,
+                leading = { EchoAvatar(icon = EchoIcons.Link) }
+            )
         }
         Text(
             when {
@@ -146,9 +153,11 @@ fun MembersContent(
         if (open.isNotEmpty()) {
             EchoSectionHeader(stringResource(R.string.v2_ws_mem_links))
             open.forEach { link ->
+                // A link of a project it sits in says whose it is, as on the web.
+                val whose = link.project?.name?.let { stringResource(R.string.v2_ws_mem_a_link_of, own(it)) }
                 MemberLine(
                     title = linkAudience(res, link),
-                    meta = linkMeta(res, link, locale),
+                    meta = listOfNotNull(whose, linkMeta(res, link, locale)).joinToString(" · "),
                     leading = { EchoAvatar(icon = EchoIcons.Link) }
                 )
             }

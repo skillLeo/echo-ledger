@@ -161,6 +161,8 @@
     <string name="v2_ws_mem_link">Through a share link</string>
     <string name="v2_ws_mem_sent">Sent to them · can open it until you stop sharing</string>
     <string name="v2_ws_mem_sent_with">Sent with %1$s · can open it until you stop sharing</string>
+    <string name="v2_ws_mem_link_of">Through a share link of %1$s</string>
+    <string name="v2_ws_mem_a_link_of">A link of %1$s</string>
     <string name="v2_ws_mem_ways_sep">"; "</string>
     <string name="v2_ws_mem_shared_note">Only you and these can open %1$s. Change who can from Share.</string>
     <string name="v2_ws_mem_private_note">Only you can open %1$s: a project is private until you share it, even in a team.</string>
