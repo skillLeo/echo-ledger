@@ -499,7 +499,9 @@ date"). A free plan needs no end date.
 **Receipts (since v1.7).** Each request has a reference code (EL-7K2Q9M) the customer writes in the bank transfer's
 note, and the amount due in rupees (the plan's **Price by bank transfer**, after a promo code). After paying, the
 customer adds up to 3 screenshots or PDFs of the receipt and/or the bank's transaction ID and presses Send; the request
-is then **In review** and staff with the upgrade-requests permission get a notice in the bell. Requests in review are at
+is then **In review**. Staff with the upgrade-requests permission hear of each step at once, by a notice in the bell
+and an email to their address: a new upgrade or storage request, its receipt (and a new one after you asked), and a
+plan a 100% promo code switched on by itself. Requests in review are at
 the top of the list, the oldest receipt first, with the reference, the amount, the transaction ID, the name the money
 came from and the receipts as small pictures: a picture opens full size in a new tab, a PDF always downloads (opening
 a receipt in full is written in the activity log). Pictures are stored again without their metadata, a PDF with a
