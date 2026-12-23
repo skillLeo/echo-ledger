@@ -33,6 +33,7 @@ require_once __DIR__.'/Support/account_helpers.php';
  */
 
 beforeEach(function () {
+    $this->provesOnSignIn = true; // admin changes ask Confirm it's you (Admin/AdminProofTest)
     Mail::fake();
     Http::preventStrayRequests();
     app(SettingsRepository::class)->set('signup.mode', SignUp::ANYONE);

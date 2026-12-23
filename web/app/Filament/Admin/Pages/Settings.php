@@ -706,8 +706,12 @@ class Settings extends Page
                 ->schema([
                     FileUpload::make('file')->label('Settings file')->required()->storeFiles(false)
                         ->acceptedFileTypes(['application/json', 'text/json', 'text/plain'])->maxSize(256),
+                    ConfirmItsYou::field(),
                 ])
-                ->action(fn (array $data) => $this->importSettings($data['file'] ?? null)),
+                ->action(function (array $data, Schema $schema): void {
+                    ConfirmItsYou::confirm($data, $schema);
+                    $this->importSettings($data['file'] ?? null);
+                }),
         ];
     }
 

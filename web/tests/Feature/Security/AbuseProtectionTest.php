@@ -12,6 +12,7 @@ use App\Models\AuditEvent;
 use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\Workspace;
+use App\Services\Accounts\WebProof;
 use App\Services\ActivityFeed;
 use App\Services\Entitlements\UnusualUsage;
 use App\Services\PairingService;
@@ -94,6 +95,7 @@ describe('the suspend switch', function () {
         $admin = Fx::superAdmin();
         $person = Fx::user(['email' => 'nida@example.test']);
         $this->actingAs($admin, 'web');
+        WebProof::remember(); // Plans changes ask Confirm it's you (Admin/AdminProofTest)
 
         Livewire::test(Plans::class)->callTableAction('suspend', data: ['user_id' => $person->id, 'suspended' => true, 'reason' => 'Many accounts'])->assertHasNoTableActionErrors();
         expect($person->fresh()->isSuspended())->toBeTrue()->and($person->fresh()->suspended_reason)->toBe('Many accounts')

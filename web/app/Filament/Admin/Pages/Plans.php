@@ -6,6 +6,7 @@ namespace App\Filament\Admin\Pages;
 
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Admin\Support\OverridesForm;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
 use App\Models\User;
@@ -173,8 +174,10 @@ class Plans extends Page implements HasTable
                         Textarea::make('note')->label('Note for the customer (optional)')->rows(2)->maxLength(500)
                             ->placeholder("Put {reference} in the transfer's note.")
                             ->helperText('{reference} becomes the request\'s code, e.g. EL-7K2Q9M. Empty: "Put EL-… in the transfer\'s note."'),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $settings = app(SettingsRepository::class);
                         $before = (string) $settings->get('payment.iban');
                         $values = [];
@@ -197,8 +200,11 @@ class Plans extends Page implements HasTable
                     ->modalDescription('Shown after someone presses "Request upgrade", in the apps and the console, with "We\'ll activate it once confirmed". Since v1.7 only while Payment details are empty.')
                     ->fillForm(fn (): array => ['text' => app(SettingsRepository::class)->get('upgrade.payment_instructions')])
                     ->schema([Textarea::make('text')->label('Payment instructions')->rows(6)->maxLength(2000)
-                        ->placeholder('Bank: … · Account name: … · Account number: … · Reference: your email')])
-                    ->action(function (array $data): void {
+                        ->placeholder('Bank: … · Account name: … · Account number: … · Reference: your email'),
+                        ConfirmItsYou::field(),
+                    ])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $text = trim((string) ($data['text'] ?? ''));
                         app(SettingsRepository::class)->set('upgrade.payment_instructions', $text !== '' ? $text : null);
                         app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, 'Payment instructions changed');
@@ -220,8 +226,10 @@ class Plans extends Page implements HasTable
                             }),
                         Toggle::make('suspended')->label('Suspended'),
                         TextInput::make('reason')->label('Why (for you)')->maxLength(500),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $user = User::query()->find((int) $data['user_id']);
                         if (! $user instanceof User || $user->is_super_admin) {
                             return;
@@ -242,8 +250,10 @@ class Plans extends Page implements HasTable
                             ->getOptionLabelUsing(fn ($value): ?string => User::query()->whereKey($value)->value('email'))
                             ->afterStateUpdated(fn ($state, $set) => collect(OverridesForm::toForm(User::query()->find($state)))->each(fn ($v, $k) => $set($k, $v))),
                         ...OverridesForm::fields(),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $user = User::query()->find((int) $data['user_id']);
                         if (! $user instanceof User) {
                             return;
@@ -263,8 +273,9 @@ class Plans extends Page implements HasTable
                         TextInput::make('prep_builds')->label('Get ready')->integer()->required()->minValue(0)->maxValue(1000)->helperText('Default 5.'),
                         TextInput::make('deeper_units')->label('Go deeper')->integer()->required()->minValue(0)->maxValue(1000)->helperText('Default 5.'),
                         TextInput::make('screen_looks')->label('Screen help looks')->integer()->required()->minValue(0)->maxValue(1000)->helperText('Default 10.'),
-                    ])])
-                    ->action(function (array $data): void {
+                    ]), ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $settings = app(SettingsRepository::class);
                         $before = AssistPlans::trialCounts($settings);
                         $after = collect($before)->map(fn (int $old, string $key): int => max(0, (int) ($data[$key] ?? $old)))->all();
@@ -284,8 +295,9 @@ class Plans extends Page implements HasTable
                     ->schema([Grid::make(['default' => 2])->schema([
                         TextInput::make('live')->label('Live calls (% of the live budget)')->integer()->required()->minValue(50)->maxValue(100)->suffix('%')->helperText('Default 90.'),
                         TextInput::make('prep')->label('Get ready (% of the preparing budget)')->integer()->required()->minValue(50)->maxValue(100)->suffix('%')->helperText('Default 90.'),
-                    ])])
-                    ->action(function (array $data): void {
+                    ]), ConfirmItsYou::field()])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $before = ['live' => AssistPlans::lightFrom(AssistPlans::LIGHT_LIVE), 'prep' => AssistPlans::lightFrom(AssistPlans::LIGHT_PREP)];
                         $after = ['live' => max(50, min(100, (int) $data['live'])) / 100, 'prep' => max(50, min(100, (int) $data['prep'])) / 100];
                         app(SettingsRepository::class)->setMany([AssistPlans::LIGHT_LIVE => $after['live'], AssistPlans::LIGHT_PREP => $after['prep']]);
@@ -302,6 +314,7 @@ class Plans extends Page implements HasTable
                             ->helperText('A short name for the apps; it cannot change later.')
                             ->rule(fn (): Unique => Rule::unique('plans', 'key')),
                         ...$this->planFields(),
+                        ConfirmItsYou::field(),
                     ])
                     // A new plan grants no paid feature until someone switches it on (each costs money to run).
                     ->fillForm(fn (): array => ['price_usd' => 0, 'trial_minutes' => 0, 'sort_order' => 50, 'color' => '#64748b', 'engines' => Features::OWN_ENGINES,
@@ -311,7 +324,8 @@ class Plans extends Page implements HasTable
                         // its model tiers the one default Get ready and Go deeper use for it (Light and Standard).
                         ...self::assistFeatures(AssistPlans::config(Plan::FREE)['features']),
                         ...self::assistTiers(PrepLimits::newPlanTiers())])
-                    ->action(function (array $data): void {
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $plan = Plan::query()->create(['key' => $data['key'], ...self::fromForm($data)]);
                         self::keepOneDefault($plan);
                         app(AuditLog::class)->record('plan_created', (int) auth()->id(), $plan, "Plan {$plan->name} made");
@@ -321,9 +335,10 @@ class Plans extends Page implements HasTable
             ->recordActions([
                 Action::make('edit')->label('Edit')->icon(Heroicon::OutlinedPencilSquare)->color('gray')
                     ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
-                    ->schema(fn (): array => $this->planFields())
+                    ->schema(fn (): array => [...$this->planFields(), ConfirmItsYou::field()])
                     ->fillForm(fn (Plan $record): array => self::toForm($record))
-                    ->action(function (Plan $record, array $data): void {
+                    ->action(function (Plan $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         // An archived plan is neither offered nor the default until it is brought back.
                         $values = [...self::fromForm($data), ...($record->isArchived() ? ['is_default' => false, 'on_offer' => false] : [])];
                         $before = $record->only(array_keys($values));
@@ -348,9 +363,11 @@ class Plans extends Page implements HasTable
                             ->helperText('A short name for the apps; it cannot change later.')
                             ->rule(fn (): Unique => Rule::unique('plans', 'key')),
                         TextInput::make('name')->required()->maxLength(80),
+                        ConfirmItsYou::field(),
                     ])
                     ->fillForm(fn (Plan $record): array => ['key' => self::freeKey($record->key.'-copy'), 'name' => $record->name.' (copy)'])
-                    ->action(function (Plan $record, array $data): void {
+                    ->action(function (Plan $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $copy = $record->replicate(['workspaces_count', 'retention_from']);
                         $copy->forceFill(['key' => (string) $data['key'], 'name' => trim((string) $data['name']), 'is_default' => false, 'on_offer' => false, 'archived_at' => null])->save();
                         app(AuditLog::class)->record('plan_created', (int) auth()->id(), $copy, "Plan {$copy->name} made as a copy of {$record->name}");
@@ -364,7 +381,9 @@ class Plans extends Page implements HasTable
                     ->modalDescription(fn (Plan $record): string => $record->isArchived()
                         ? 'It can be offered and given to people again (turn On offer back on to list it in the apps).'
                         : 'No longer offered or given to anyone new. Workspaces on it keep it, with everything it has, until you move them.')
-                    ->action(function (Plan $record): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (Plan $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $archive = ! $record->isArchived();
                         if ($archive && $record->is_default) {
                             Notification::make()->title('Make another plan the default first')->danger()->send();
@@ -384,8 +403,10 @@ class Plans extends Page implements HasTable
                     ->schema([
                         Select::make('workspace_id')->label('Workspace')->required()->searchable()->options(fn (): array => self::workspaceOptions()),
                         DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (Plan $record, array $data): void {
+                    ->action(function (Plan $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         $workspace = Workspace::query()->find((int) $data['workspace_id']);
                         if ($workspace instanceof Workspace) {
                             $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
@@ -407,7 +428,9 @@ class Plans extends Page implements HasTable
                     ->authorize(fn (): bool => StaffAccess::can('plans.manage'))
                     ->visible(fn (Plan $record): bool => ! in_array($record->key, [Plan::PERSONAL, Plan::FREE], true) && ! $record->is_default && (int) $record->getAttribute('workspaces_count') === 0)
                     ->requiresConfirmation()
-                    ->action(function (Plan $record): void {
+                    ->schema([ConfirmItsYou::field()])
+                    ->action(function (Plan $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         // Checked again: a workspace may have moved to it since the list was drawn (the key restricts too).
                         if ($record->workspaces()->exists()) {
                             Notification::make()->title('A workspace is on this plan')->danger()->send();
