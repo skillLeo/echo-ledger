@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { act, render, screen } from "@testing-library/react";
 import { flushAsync, resetTauriMock, respond } from "../test/tauri";
 import { TRASH_KEEP_HOURS_FALLBACK, hoursWords, resetTrashKeepHoursForTests, trashKeepHours } from "./trash";
@@ -56,7 +58,7 @@ describe("how long Trash keeps a recording", () => {
 });
 
 describe("the sentences keep their words; only the number is the server's", () => {
-  it("classic Recently deleted", async () => {
+  it("classic Trash", async () => {
     respond("trash_keep_hours", 72);
     respond("bin_list", { data: [] });
     render(<BinPanel notify={vi.fn()} onClose={vi.fn()} />);
@@ -65,19 +67,19 @@ describe("the sentences keep their words; only the number is the server's", () =
     expect(screen.getByText("Nothing deleted in the last 3 days.")).toBeInTheDocument();
   });
 
-  it("classic Recently deleted with an older core says the server's default, 7 days", async () => {
+  it("classic Trash with an older core says the server's default, 7 days", async () => {
     respond("bin_list", { data: [] });
     render(<BinPanel notify={vi.fn()} onClose={vi.fn()} />);
     await act(flushAsync);
     expect(screen.getByText("Deleted recordings stay here for 7 days, then their audio and transcripts are erased.")).toBeInTheDocument();
   });
 
-  it.each([[24, "1 day"], [168, "7 days"], [36, "36 hours"], [null, "7 days"]] as const)("classic Storage: the Bin keeps the server's %s hours (%s), never a fixed 2 days", async (hours, time) => {
+  it.each([[24, "1 day"], [168, "7 days"], [36, "36 hours"], [null, "7 days"]] as const)("classic Storage: Trash keeps the server's %s hours (%s), never a fixed 2 days", async (hours, time) => {
     respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
     if (hours !== null) respond("trash_keep_hours", hours);
     const { container } = render(<StoragePage limitBytes={null} />);
     await act(flushAsync);
-    expect(screen.getByText(`Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in the Bin for ${time}.`)).toBeInTheDocument();
+    expect(screen.getByText(`Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in Trash for ${time}.`)).toBeInTheDocument();
     expect(container.querySelector('[data-setting="storage.bin"]')).toHaveTextContent(time);
     expect(container).not.toHaveTextContent("2 days");
   });
@@ -91,5 +93,27 @@ describe("the sentences keep their words; only the number is the server's", () =
     render(<LibraryV2 scopeRequest={{ scope: { kind: "trash" }, seq: 1 }} />);
     await act(flushAsync);
     expect(screen.getByRole("region", { name: "Trash is empty" })).toHaveTextContent("Deleted recordings stay here for 3 days, then their audio and transcripts are erased.");
+  });
+});
+
+describe("one name for deleted recordings", () => {
+  // The owner's call (23 Dec): deleted recordings go to "Trash" everywhere, Urdu ردی, as on the web.
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) return files(path);
+      return /\.(ts|tsx|json)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
+    });
+
+  it("no screen or message says Recently deleted or the Bin", () => {
+    const root = join(__dirname, "..");
+    const old = files(root).filter((path) => /Recently deleted|\bthe Bin\b|"Bin"/.test(readFileSync(path, "utf8")));
+    expect(old.map((path) => path.slice(root.length + 1))).toEqual([]);
+  });
+
+  it("Urdu calls it ردی", async () => {
+    await setLanguage("ur", { root: false });
+    const { t } = await import("../i18n");
+    expect([t("Trash"), t("Move to Trash"), t("Empty Trash")]).toEqual(["ردی", "ردی میں ڈالیں", "ردی خالی کریں"]);
   });
 });

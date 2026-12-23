@@ -164,7 +164,7 @@ describe('the website once ca_names is on for everyone', function () {
         $coach = caPage('/interview-coach');
         expect($coach)->toContain('<title>'.$title)->toContain('<h1 id="s-coach-title" class="s-display">'.$title.'</h1>')->toContain('>Call Assistant</a>')
             ->toContain('Can I use it in a job interview?')
-            ->toContain("You decide where you use it. Follow each company's rules. Many people use Practice first, then use the Assistant in their client calls and meetings.")
+            ->toContain("Use it only where it's allowed: follow each company's rules. Many people use Practice to get ready, then use the Assistant in their client calls and meetings.")
             ->not->toContain('Live Assist')->not->toContain('Interview coach');
 
         expect(caPage('/'))->toContain($title)->toContain('more Call Assistant time')->not->toContain('Live Assist')
@@ -173,7 +173,7 @@ describe('the website once ca_names is on for everyone', function () {
         $privacy = caPage(route('legal.privacy'));
         expect($privacy)->toContain('<strong>Call Assistant:</strong>')
             ->toContain('Unless you make it visible, its card is private in screen shares: only you can see it.')
-            ->toContain('Last changed December 22, 2026')
+            ->toContain('Last changed December 23, 2026')
             ->not->toContain('Live Assist');
         expect(caPage(route('legal.terms')))->toContain('Call Assistant time a month')->toContain('Last changed December 21, 2026')
             ->not->toContain('Live Assist');
@@ -208,7 +208,7 @@ it('puts the responsibility line in the Terms, and says screen shares only in D1
         ->toContain('and the law where you and the other people are.')
         ->not->toContain('Check their rules');
 
-    expect(caPage(route('site.security')))->toContain('Private in screen shares. Only you can see it.');
+    expect(caPage(route('site.security')))->toContain("Like a presenter's notes, the live help is for you.");
 
     // Never the words D10 rules out, anywhere on the website, the legal pages or in their Urdu.
     $site = '';

@@ -78,7 +78,7 @@ const CODE_TEXT: [(&str, &str); 43] = [
     // The other documented refusals (docs/API.md "Error codes"), so their meaning stays without the server's text.
     ("current_device", "This is the device you are using. Sign it out in its own settings instead."),
     ("nothing_to_export", "None of these recordings has a finished transcript."),
-    ("restore_expired", "This recording can no longer be restored: its time in Recently deleted is over."),
+    ("restore_expired", "This recording can no longer be restored: its time in Trash is over."),
     ("too_many_open_uploads", "Too many recordings are still uploading from this computer. Let them finish, then try again."),
     ("too_many_open_sessions", "Too many recordings of this computer are still open on the server. Finish or discard them, then try again."),
     ("duplicate_recording", "This file is already in your Library."),

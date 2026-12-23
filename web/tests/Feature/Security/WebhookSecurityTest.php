@@ -70,7 +70,7 @@ function secElPost(array|string $body, ?string $signature = null, array $headers
     $raw = is_array($body) ? json_encode($body) : $body;
 
     return secPostRaw('/api/webhooks/stt/elevenlabs', $raw, [
-        'elevenlabs-signature' => $signature ?? ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $timestamp ?? time()),
+        'elevenlabs-signature' => $signature ?? ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $timestamp ?? now()->getTimestamp()),
     ] + $headers);
 }
 
@@ -93,7 +93,7 @@ it('rejects every webhook with 401 while no signing secret is configured', funct
 
     secPostRaw('/api/webhooks/stt/assemblyai?rid='.$transcript->id, '{"transcript_id":"job_1","status":"completed"}', ['X-EchoLedger-Webhook-Token' => ''])->assertStatus(401);
     secPostRaw('/api/webhooks/stt/assemblyai?rid='.$transcript->id, '{"transcript_id":"job_1"}', ['X-EchoLedger-Webhook-Token' => secAaiToken($transcript->id)])->assertStatus(401);
-    secElPost(secElBody($transcript->id), 't='.time().',v0='.hash_hmac('sha256', time().'.x', ''))->assertStatus(401);
+    secElPost(secElBody($transcript->id), 't='.now()->getTimestamp().',v0='.hash_hmac('sha256', now()->getTimestamp().'.x', ''))->assertStatus(401);
 
     expect(WebhookEvent::query()->count())->toBe(0);
 });
@@ -217,7 +217,7 @@ it('refuses a giant unsigned body without storing it', function () {
     $body = str_repeat('A', 6 * 1024 * 1024);
 
     $assemblyAi = secPostRaw('/api/webhooks/stt/assemblyai?rid='.$transcript->id, $body, ['X-EchoLedger-Webhook-Token' => 'wrong']);
-    $elevenLabs = secPostRaw('/api/webhooks/stt/elevenlabs', $body, ['elevenlabs-signature' => 't='.time().',v0=deadbeef']);
+    $elevenLabs = secPostRaw('/api/webhooks/stt/elevenlabs', $body, ['elevenlabs-signature' => 't='.now()->getTimestamp().',v0=deadbeef']);
 
     expect($assemblyAi->getStatusCode())->toBe(401)->and($elevenLabs->getStatusCode())->toBe(401);
     expect(WebhookEvent::query()->count())->toBe(0);
@@ -238,9 +238,10 @@ it('accepts webhooks only by POST', function () {
 });
 
 it('accepts a genuine ElevenLabs signature and rejects altered ones', function () {
+    $this->freezeTime();
     $transcript = secTranscript('req_1', 'elevenlabs');
     $raw = json_encode(secElBody($transcript->id));
-    $now = time();
+    $now = now()->getTimestamp();
     $good = ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now);
     [, $v0] = explode(',', $good);
     $cases = [
@@ -276,14 +277,16 @@ it('accepts a genuine ElevenLabs signature and rejects altered ones', function (
 });
 
 it('applies the ElevenLabs tolerance window at its edges', function () {
+    // Frozen, so the check sees the second the case was signed against: 30 minutes behind and 5 ahead are in, one more is out.
+    $this->freezeTime();
     $transcript = secTranscript('req_1', 'elevenlabs');
     $raw = json_encode(secElBody($transcript->id));
-    $now = time();
+    $now = now()->getTimestamp();
 
-    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now - 1790)])->assertOk();
-    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now - 1810)])->assertStatus(401);
-    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now + 290)])->assertOk();
-    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now + 310)])->assertStatus(401);
+    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now - 1800)])->assertOk();
+    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now - 1801)])->assertStatus(401);
+    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now + 300)])->assertOk();
+    secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => ElevenLabsSignature::sign($raw, SEC_EL_SECRET, $now + 301)])->assertStatus(401);
 });
 
 it('rejects a validly signed ElevenLabs body that is not JSON', function () {
@@ -298,7 +301,7 @@ it('rejects a validly signed ElevenLabs body that is not JSON', function () {
 it('deduplicates an exact ElevenLabs replay even when the unsigned delivery-id header changes', function () {
     $transcript = secTranscript('req_1', 'elevenlabs');
     $raw = json_encode(secElBody($transcript->id));
-    $signature = ElevenLabsSignature::sign($raw, SEC_EL_SECRET, time());
+    $signature = ElevenLabsSignature::sign($raw, SEC_EL_SECRET, now()->getTimestamp());
 
     foreach (['delivery-1', 'delivery-2', 'delivery-3'] as $delivery) {
         secPostRaw('/api/webhooks/stt/elevenlabs', $raw, ['elevenlabs-signature' => $signature, 'ElevenLabs-Webhook-Delivery-Id' => $delivery])->assertOk();

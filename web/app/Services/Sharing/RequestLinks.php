@@ -28,6 +28,7 @@ use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
+use App\Support\ServerNames;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -112,7 +113,7 @@ final class RequestLinks
 
     public static function url(string $token): string
     {
-        return url('/r/'.$token);
+        return ServerNames::onMain(fn (): string => url('/r/'.$token));
     }
 
     /**

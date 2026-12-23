@@ -224,7 +224,6 @@
   "Back to top": "اوپر جائیں",
   "Background opacity": "پس منظر کتنا گہرا ہو",
   "Balanced": "متوازن",
-  "Bin": "ردی",
   "Black box": "سیاہ باکس",
   "Black box, :when": "سیاہ باکس، :when",
   "Black box: people see a black box instead of the live words. Check screen-share privacy": "سیاہ باکس: لوگوں کو لائیو الفاظ کی جگہ سیاہ باکس نظر آتا ہے۔ اسکرین شیئر کی پرائیویسی جانچیں",
@@ -3849,5 +3848,11 @@
   "While your phone shows Call Assistant, it can press Help me now and the answer's buttons.": "جب آپ کا فون کال اسسٹنٹ دکھا رہا ہو، وہ ابھی مدد کریں اور جواب کے بٹن دبا سکتا ہے۔",
   "During a call, choose Show on my phone in the card's More menu.": "کال کے دوران کارڈ کے مزید مینو میں میرے فون پر دکھائیں منتخب کریں۔",
   "Start your free trial": "اپنی مفت آزمائش شروع کریں",
-  "Everything in :plan for :days days. No payment needed.": ":plan کی ہر سہولت :days دن کے لیے۔ کوئی ادائیگی نہیں چاہیے۔"
+  "Everything in :plan for :days days. No payment needed.": ":plan کی ہر سہولت :days دن کے لیے۔ کوئی ادائیگی نہیں چاہیے۔",
+  "Notification area": "نوٹیفکیشن ایریا",
+  "Show in the notification area": "نوٹیفکیشن ایریا میں دکھائیں",
+  "Show timer on the icon": "آئیکن پر ٹائمر دکھائیں",
+  "When you point at it in the notification area": "جب آپ نوٹیفکیشن ایریا میں اس پر پوائنٹر لے جائیں",
+  ":app is in front of the test window, so nothing was checked. Move it away and try again.": ":app ٹیسٹ ونڈو کے سامنے ہے، اس لیے کچھ نہیں جانچا گیا۔ اسے ہٹائیں اور دوبارہ کوشش کریں۔",
+  "Press + or − to change": "بدلنے کے لیے + یا − دبائیں"
 }
