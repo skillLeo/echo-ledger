@@ -198,9 +198,11 @@ pub fn choice_now<R: Runtime>(app: &AppHandle<R>) -> Choice {
 }
 
 /// No notification now (CA-A5, pure in its inputs): with `ca_privacy_v2`, while the Mac safety net holds EchoLedger off
-/// the screen for a whole-screen share (a Mac's notifications show in screen shares).
+/// the screen for a whole-screen share (a Mac's notifications show in screen shares), and on Windows while a
+/// whole-screen share is seen (Windows draws them itself, outside any window's flag: PARITY 34).
 pub fn notifications_held<R: Runtime>(app: &AppHandle<R>) -> bool {
-    holds_notifications(privacy_v2(app), app.try_state::<Privacy>().is_some_and(|p| p.hidden_for(HideReason::Share)))
+    let share = app.try_state::<Privacy>().is_some_and(|p| p.hidden_for(HideReason::Share) || (cfg!(windows) && p.whole_screen_seen()));
+    holds_notifications(privacy_v2(app), share)
 }
 
 /// See [`notifications_held`] (pure).
@@ -716,6 +718,11 @@ impl Privacy {
     /// What the safety net's last look saw: a sharing bar on screen or not.
     pub fn set_bar_on_screen(&self, on: bool) {
         self.bar_on_screen.store(on, Ordering::SeqCst);
+    }
+
+    /// A share of the whole screen is seen now (Windows' watcher; a Mac's safety net too).
+    pub fn whole_screen_seen(&self) -> bool {
+        self.share_seen.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|seen| seen.mode == bars::Mode::Screen)
     }
 
     /// A whole-screen share keeps the windows off and its sharing bar is on screen: "Show EchoLedger windows" would
@@ -2609,6 +2616,21 @@ mod tests {
         // The main window shown in screen shares: a share never keeps it off.
         p.set_hidden(Share, true);
         assert!(p.may_show_main(&choice(ShareHiding::Floating, false), true));
+    }
+
+    #[test]
+    fn windows_holds_notifications_while_a_whole_screen_share_is_seen() {
+        // PARITY 34: Windows draws its notifications itself, so they show in a whole-screen share whatever the windows'
+        // flags; a tab's or one window's share leaves them alone.
+        let p = Privacy::new();
+        assert!(!p.whole_screen_seen());
+        *p.share_seen.lock().unwrap() = Some(watch::Seen { app: Some(apps::MeetingApp::Zoom), mode: bars::Mode::Screen, hid: false });
+        assert!(p.whole_screen_seen());
+        *p.share_seen.lock().unwrap() = Some(watch::Seen { app: Some(apps::MeetingApp::Meet), mode: bars::Mode::Tab, hid: false });
+        assert!(!p.whole_screen_seen());
+        let held = body_of(include_str!("mod.rs"), "pub fn notifications_held<");
+        assert!(held.contains("p.hidden_for(HideReason::Share) || (cfg!(windows) && p.whole_screen_seen())"), "{held}");
+        assert!(held.contains("holds_notifications(privacy_v2(app), share)"), "behind ca_privacy_v2, as on a Mac");
     }
 
     #[test]

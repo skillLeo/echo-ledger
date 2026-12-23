@@ -8,6 +8,8 @@ use App\Jobs\MakeAiExportJob;
 use App\Models\AiExport;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
+use App\Models\User;
+use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -25,7 +27,7 @@ final class AiExports
     /** For AI exports one person may start a minute, from the console and all their devices together. */
     public const STARTS_PER_MINUTE = 10;
 
-    public function __construct(private readonly AiExportBuilder $builder, private readonly RecordingFiles $files) {}
+    public function __construct(private readonly AiExportBuilder $builder, private readonly RecordingFiles $files, private readonly SettingsRepository $settings) {}
 
     /**
      * Counts one start of a For AI export by [$userId], by the same value the caller then acts on; null when it may go
@@ -70,7 +72,8 @@ final class AiExports
 
             return;
         }
-        $file = $this->builder->build($transcript, $export->format);
+        // Made with no request: its time in the zone of the person who asked for it.
+        $file = $this->builder->build($transcript, $export->format, $this->settings->timezoneFor(User::query()->find($export->user_id)));
         try {
             $relative = 'exports/ai/'.$export->id.($export->format === 'ai_pdf' ? '.pdf' : '.zip').'.elr';
             $bytes = (int) filesize($file['path']);

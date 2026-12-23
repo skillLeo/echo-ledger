@@ -623,6 +623,8 @@ versions. Get the `.dmg` from the latest **Desktop (macOS)** run on GitHub
 | WIN-5 | Unplug every microphone during a call. | "No microphone: recording the other side only" until one returns; the file is whole. |
 | WIN-6 | From a command prompt, with EchoLedger running: `start /wait "" "%LOCALAPPDATA%\EchoLedger\echoledger-desktop.exe" --smoke-test`, then `echo %ERRORLEVEL%`. (Without `start /wait` the prompt does not wait for a windowed app and always shows 0.) Or with PowerShell 7: `pwsh -File desktop\scripts\smoke-windows.ps1 "$env:LOCALAPPDATA\EchoLedger\echoledger-desktop.exe"`. | 0, after a few seconds; the running app and its sign-in untouched. |
 | WIN-7 | Close the main window and turn off the microphone in Windows Settings → Privacy → Microphone. Click **Record a voice note** in the tray; press the dictation shortcut in a text field. | The tray click opens the window with the reason in it. Dictation's box says the microphone is off and that dictation did not start, then hides. |
+| WIN-8 | **Run Windows check** (Help › Windows check) on Windows 11 and on Windows 10 22H2; speak during the microphone test, with the sound on. Then turn the microphone off in Settings → Privacy & security → Microphone, mute the speakers, and run it again. | One progress line at a time and one soft tone; all OK, the version line naming the build, the meeting apps installed listed. Microphone off: **Off** with **Open Settings**, its test not run. Muted: the tone test **Failed** with **Open Settings** (Sound). |
+| WIN-9 | Settings → Screen-share privacy: show the recording controls in shares, hide the captions; run the check. Press the record shortcut during its tone test. Then **Copy report** and **Send to my admin**, and open Help › Contact support. | The share row is OK (each window as the settings say). The tone stops at once, the check says a recording started and leaves that test out. The copied report starts "EchoLedger Windows check" with the build and the maker and model, no user name; the console shows the report as Windows; **Include a report from this computer** can be ticked. |
 
 ### Phone v1.5 (phone windows; the S25, installed with `pm install -r`, data kept)
 
@@ -838,6 +840,8 @@ pressing **Sync** in the Library.
 | S-11 | Mac: share the whole screen in Zoom or Teams (not confirmed yet); then hide Chrome's sharing bar in a Meet share; end the meeting. | The floating windows leave within about 0.3 s; with the bar hidden they stay off; about 3 s after the meeting ends they are back. |
 | S-12 | During that share, open EchoLedger from the menu bar or the Dock. | The main window opens with the line that it may be in the screen share; the floating windows stay off. |
 | S-13 | Windows: minimise the main window, press Hide EchoLedger windows, then Show EchoLedger windows. | Every window goes and comes back; the main window stays minimised. |
+| S-14 | Windows (PARITY 34): share the whole screen in Zoom, Teams, Meet (Chrome or Edge), a Slack huddle and WhatsApp desktop; during each, make EchoLedger send a notification (an upload finishing); then end the meeting. | Within about a second the privacy page's status names the share; the notification waits and shows once the share is over; screen help leaves the shared screen out. About 3 s after the meeting ends the status is clear. A tab share (Meet) is named as a tab and holds nothing. |
+| S-15 | Windows: hide Zoom's share toolbar (it hides itself when the mouse is away) during a whole-screen share. | The share stays seen until the meeting ends. Note in docs/SCREEN_SHARE_MATRIX.md any app whose bar was not seen (Windows can only tell a bar by its app and title). |
 
 ## Appendix C — Release day
 
@@ -875,6 +879,16 @@ Replace `<server>` with the console's address.
 | SEC-8 | As a member, not an owner or admin, with Live Translate's budget used up: press **Continue this month**. | Refused, with a message to ask an owner. An owner can continue, up to twice the budget. |
 | SEC-9 | Fail the console sign-in six times for one email, then enter the right password. | Refused for about 15 minutes, in plain words. |
 | SEC-10 | **Sign out everywhere** with the console open in a second browser. | The second browser goes to the sign-in page on its next click. |
+
+### Desktop: EchoLedger's icon in the notification area and its timer (PARITY 38 and 39; Windows)
+
+The settings are the Mac's "Show EchoLedger in the menu bar" and "Show timer in the menu bar".
+
+| # | Check | Expected |
+|---|---|---|
+| TRAY-1 | Turn "Show EchoLedger" off while idle; start a recording; stop it. | The icon goes at once, comes back while recording, and goes again when the recording ends. |
+| TRAY-2 | Record with the timer setting on and hover the icon; pause; then turn the timer off while recording. | The tooltip says "EchoLedger — Recording · 0:42" and counts up (Paused · … while paused); with the timer off it says "EchoLedger — recording" at once. After Stop it is plain "EchoLedger". |
+| TRAY-3 | Icon off, nothing recording, "When I close the window" on Keep running, first ✕ since install (or `closeTipShown` false). | "EchoLedger is still running" says to start EchoLedger again and quit with Ctrl+K, with no word about an icon. With the icon on it says to right-click the icon. Urdu too. |
 
 ### Desktop: the "Record?" prompt's second look (CA-A6, interface flag `ca_mic_prompt_v2`; Mac and Windows)
 

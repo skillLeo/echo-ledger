@@ -18,7 +18,7 @@ export const V2_SETTINGS_PAGES: ReadonlySet<string> = new Set([
   "appearance", "shortcuts",
   "profile", "plan",
   "devices", "about", "about.technical",
-  "help.mac_check",
+  "help.mac_check", "help.windows_check",
 ]);
 
 /**

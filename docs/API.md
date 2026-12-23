@@ -3,7 +3,11 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-bp (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-bu (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-bu (proposed 2026-12-23, accepted when merged; built on 2.0.0-bt): a workspace's owner can turn AI apps off. With Workspace › AI apps off, everyone in that workspace but its owner gets the reason instead of Allow on `GET /oauth/authorize` (`403`), a consent form sent anyway gets `403` and no code, and every `/mcp` tool answers the tool error "Your workspace owner turned off AI apps.", also for apps connected before. The workspace is the person's current one, as for what the tools read; in any other workspace the tools leave out what was sent to the person from it. On for every workspace until its owner turns it off. Device apps: nothing changes.
+2.0.0-bt (proposed 2026-12-23, accepted when merged; built on 2.0.0-bs): the free trial for app sign-ups. While the anti-bot check is on, the apps' email-code sign-ups start without the trial (as before); `GET /api/me/entitlements` gains `plan.trial_offer`: `{"url": "https://<server>/app/trial", "days": 7, "plan": "pro"}` while the person may still start it there, else `null`. The apps show a button that opens `url` in the browser; the person signs in to the console if needed, passes the check and presses Start my free trial. See "Free trial and student offer".
+2.0.0-bs (proposed 2026-12-23, accepted when merged; built on 2.0.0-br): connector tokens are for `/mcp` only (RFC 8707). `GET /oauth/authorize` and `POST /oauth/token` (both grants) take an optional `resource`: the MCP address (`https://<server>/mcp`) or the site, compared without case in scheme and host and without a slash at the end; any other value answers `400` `invalid_target`, before the person is asked and without using the code or refresh token. Leaving it out still gives a token for `/mcp`. Access tokens name `https://<server>/mcp` in `aud` after the app's id, and `/mcp` answers `401` to a token without it, so a token from before this change is refreshed once. Device apps: nothing changes.
+2.0.0-br (proposed 2026-12-23, accepted when merged; built on 2.0.0-bq): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30 when a phone asks; a link past its time answers `403`, and the phone asks for a fresh one then (since its fresh-link fix, again after 30 seconds). A desktop app's links stay 30 minutes until a desktop release asks for a fresh one on every `403` (today it asks once each time a recording is opened); the server's setting then comes down to 10. The connector's `get_recording` picture links are 10 minutes too. No new fields or codes.
 2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): who can open a project. New `GET /api/clients/{id}/members` (`library:read`, one of the person's own projects, else `404 client_not_found`) → `200 {"people": [...], "links": [...]}`: everyone besides the person who can open it, one row a person (by email, else name), each `{"name", "email", "avatar_url", "avatar_version", "avatar_color", "ways": [{"via": "sent" | "link", "project": null | {"id", "name"}}]}` (`project` `null`: this project; else the project it sits in whose send or link holds it, since a send holds its subfolders and a project's link opens them too); a link's people have only `email`. `links`: the open share links that open it, newest first, each a ShareLink with `project` the same way, the links of the projects it sits in included. The console's Members tab counts the same. Additions only. **Clients** (Mac, Windows and Android): read Members from it, so a subfolder never shows fewer people than can open it; on a server before this one the route answers `404 not_found` (a project that is gone is `client_not_found`): read `GET /api/shares?client_id=` and `GET /api/sent` as before.
 2.0.0-bo (proposed 2026-12-23, accepted when merged; built on 2.0.0-bn): an app's upload is looked at as the website's is. `POST /api/recordings/{id}/chunks` answers `422 not_audio` when chunk 0 is not a sound or video file the server can read; the upload is discarded (`failed`, `received_chunks` `[]`). `complete` answers the same when the file put together is not one. The apps show the message and Retry, as for any other refused upload.
 2.0.0-bn (proposed 2026-12-23, accepted when merged; built on 2.0.0-bm): a new password known from a data leak is refused. `PUT /api/account/password` answers `422 validation_failed` with `errors.new` ["This password has appeared in a data leak. Choose a different one."] and `error_codes.new` [{"code": "password_compromised"}], checked last, only for a password that meets every other rule; an app that doesn't know the code shows the words. The console's Settings and reset page refuse the same passwords. Only the first 5 characters of the password's SHA-1 hash leave the server (Have I Been Pwned's range search); when the service is slow (3 seconds) or down, the password is taken. `password_rules` is unchanged. Additions only.
@@ -668,7 +672,10 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. While the
   server's anti-bot check (Turnstile) is on, only sign-ups that passed it (a code sent with a passing `turnstile`
   answer) or came through Google get it; the apps send no answer, so their email-code sign-ups start on the
-  server's sign-up plan with `plan.trial` `null`. At most 3 trials start a day from one network (Admin → Sign-up;
+  server's sign-up plan with `plan.trial` `null`. Since 2.0.0-bt such an account starts it on the console's trial page
+  (`/app/trial`, which runs the check): `plan.trial_offer` gives `url`, `days` and `plan` while the account was made
+  in the last 7 days (the trial's length), its own workspace never had a trial and pays for nothing, and its address
+  and Google account never had one; else `null`. At most 3 trials start a day from one network (Admin → Sign-up;
   an IPv4 address, or an IPv6 address's /64); later sign-ups from it that day start without one. Clients need no change. The
   workspace keeps its own plan; the trial's plan applies over a plan that costs nothing until `ends_at`, and then
   stops at once. The hourly run closes it and posts `plan_trial`. A plan bought during the trial wins over it. A
@@ -677,7 +684,7 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   {"plan": {"key": "pro", "name": "Pro", "badge": "PRO", "color": "#3e63dd", "expires_at": null,
             "trial_minutes_left": 0,
             "trial": {"ends_at": "2026-12-25T10:00:00+00:00", "days_left": 7, "after": "free"},
-            "next": null},
+            "next": null, "trial_offer": null},
    "…": "…",
    "student_offer": {"status": "none", "active": false, "percent": 30, "plan": "pro", "email": null, "until": null},
    "plans": ["…"]}
@@ -2153,7 +2160,7 @@ unless a share link of the recording allows downloads.
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
-  order from 1 ("Screen 7"). `image_url` and `thumb_url` are signed links valid for 30 minutes (thumbnails are 480 px
+  order from 1 ("Screen 7"). `image_url` and `thumb_url` are signed links valid for 10 minutes for a phone (30 for a desktop app, and for all before 2.0.0-br; thumbnails are 480 px
   wide), on the web route `/screen-media/{screen}/image|thumb` (like `/s/` links, not under `/api/`): fetch them with no
   token; they start no session and set no cookie. The picture keeps the type it was sent in (WebP, PNG or JPEG).
 - `GET /api/sessions/{id}/screens` — `library:read` → `200 {"data": [<screen>]}` in time order;
@@ -2239,7 +2246,7 @@ Library item fields plus `"recordings": [{"id","role","mime","size_bytes","durat
 v1.1, `null` unless `failed`; since v1.5 also `backup_engine`, `backup_reason`, `retry_at` and `retry_reason`, as in
 `GET /api/transcripts/{id}`), `"markers"` and `"pauses"` (since v1.1, shapes as above), `"speaker_names"`
 (since v1.1, see "Editing transcripts") and `"playback_url"`
-(temporary signed URL, 30 min).
+(temporary signed URL, 10 min for a phone since 2.0.0-br, 30 for a desktop app and before; past it `403`: fetch the session again for a fresh one).
 
 ### `GET /api/transcripts/{id}` — `library:read`
 `200 {"id","session_id","kind","provider","status","language","model","text","segments":[Segment],"error","error_code","created_at","completed_at","edited_at"}`
@@ -3714,7 +3721,8 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 - **Endpoint:** `https://<server>/mcp` (MCP over Streamable HTTP, the official `laravel/mcp` package).
 - **Sign-in:** OAuth 2.1 through Laravel Passport: discovery at `/.well-known/oauth-protected-resource` and
   `/.well-known/oauth-authorization-server`, dynamic client registration, the authorization-code flow with PKCE
-  (S256 only), scope `mcp:use`. The person signs in on the console (with two-factor sign-in when it is on) and
+  (S256 only), scope `mcp:use`, tokens for `/mcp` only (RFC 8707: a `resource` naming another address answers
+  `invalid_target`; access tokens name `/mcp` in `aud`, which `/mcp` checks). The person signs in on the console (with two-factor sign-in when it is on) and
   approves "Allow Claude to read your EchoLedger recordings?". Access tokens last 1 hour, refresh tokens 30 days.
   The page asks every time, and `prompt=none` answers `consent_required`. Registration takes only the apps' own return
   addresses, compared whole (`MCP_REDIRECT_DOMAINS` replaces the list), at 10 a minute, 30 an hour and 100 a day per
@@ -3725,6 +3733,10 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 - **What it sees:** exactly what the person can open in the apps: their own recordings and projects and what was
   shared with them: their own in their current workspace, and what a teammate sent them from any workspace, as in the apps. The plan's `connector` feature must be on; otherwise every tool
   answers "The connector is not in your plan."
+- **Workspace switch (since 2.0.0-bu):** a workspace's owner can turn AI apps off for everyone else in it (console
+  Workspace › AI apps): the consent page gives the reason instead of Allow, and every tool answers "Your workspace
+  owner turned off AI apps.", also for apps connected before; working in another workspace, the tools leave out what
+  was sent to the person from that one.
 - **Limits and records:** 60 tool calls a minute per person; every call goes into the audit log (tool, arguments
   without content, result size).
 
@@ -3732,7 +3744,7 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 |---|---|---|
 | `list_projects` | `parent_id` (optional) | Projects with id, name, path, recording count and last recording date. |
 | `search` | `query` (2–200 characters), `project_id` (optional), `limit` (1–25, default 10) | Matches in titles, transcript text and screen text: recording id, title, date, project, the matching line and its time. |
-| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (30 minutes). |
+| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
 | `get_project_brief` | `project_id` | The project's brief, notes and instructions, contacts, file names, memory and the latest call notes (memory and call notes only when AI notes are in the plan). |
 | `list_recent` | `n` (1–50, default 10), `project_id` (optional) | The latest recordings: id, title, date, length, project and app. |
 

@@ -398,7 +398,9 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perHour(30)->by('send:'.($device instanceof Device ? $device->user_id : $request->ip()));
         });
         RateLimiter::for('share', fn (Request $request) => Limit::perMinute(120)->by('share:'.$request->ip()));
-        RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.$request->ip().'|'.(string) $request->route('token')));
+        // A share link's password: 10 tries a minute per network (an IPv6 address by its /64; the link's 30 wrong ones an
+        // hour from every address together: PublicShareController). The link's token is kept hashed in the counter's name.
+        RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.IpNetwork::of((string) $request->ip()).'|'.hash('sha256', (string) $request->route('token'))));
         // Request links (v1.5): no account, so every upload call is counted per address (chunks of a few MB each).
         RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip()));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));

@@ -177,18 +177,25 @@ describe("the health checks", () => {
     expect(screen.queryByRole("button", { name: "Copy the Mac check" })).toBeNull();
   });
 
-  it("without a Mac check yet it offers to run one; Windows has none", async () => {
+  it("without a Mac check yet it offers to run one; Windows offers the Windows check", async () => {
     respond("mac_check_last", null);
     await show();
     expect(screen.getByRole("region", { name: "Run the Mac check" })).toBeInTheDocument();
     resetTauriMock();
     respond("permissions_status", { ...MAC_PERMS, platform: "windows", microphone: "denied" });
     respond("ready_last", READY);
+    respond("mac_check_last", null);
+    respond("mac_check_run", { ...MAC, platform: "windows", items: [{ key: "windows_version", title: "Windows version", state: "ok", detail: "Windows 11, build 26100.", fix: null }] });
     document.body.innerHTML = "";
     await show("windows");
     expect(screen.queryByRole("region", { name: "Mac check" })).toBeNull();
-    expect(callsOf("mac_check_last")).toHaveLength(0);
+    expect(screen.getByRole("region", { name: "Windows check" })).toBeInTheDocument();
+    expect(callsOf("mac_check_last")).toHaveLength(1);
     expect(within(screen.getByRole("list", { name: "Permissions" })).getAllByRole("listitem")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Run Windows check" }));
+    await act(flushAsync);
+    expect(within(screen.getByRole("list", { name: "Windows check" })).getByText("Windows 11, build 26100.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy the Windows check" })).toBeInTheDocument();
   });
 });
 

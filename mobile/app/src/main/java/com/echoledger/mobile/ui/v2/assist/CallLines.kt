@@ -108,7 +108,9 @@ private fun LineBar(words: String, button: String?, onClick: () -> Unit, tag: St
 private fun NotesView(notes: CallNotes) {
     val c = EchoV2.colors
     // A third of the window; before the window has a size, no limit (never a set squeezed to nothing).
-    val most = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.takeIf { it > 0 }?.let { (it / 3).toDp() } } ?: Dp.Unspecified
+    val most =
+        with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.takeIf { it > 0 }?.let { (it / 3).toDp() } }
+            ?: Dp.Unspecified
     val scroll = rememberScrollState()
     Column(
         Modifier

@@ -252,7 +252,7 @@ final class DeviceSignIn
 
             throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
         }
-        $date = $user->deletes_at?->copy()->setTimezone($this->settings->displayTimezone())->format('M j, Y');
+        $date = $user->deletes_at?->copy()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y');
 
         throw new ApiError(403, 'deletion_scheduled', "This account is being deleted on {$date}. Sign in on the console and choose Keep my account.",
             ['deletes_at' => $user->deletes_at?->toAtomString()]);

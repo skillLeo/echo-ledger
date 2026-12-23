@@ -1569,7 +1569,11 @@ class RecordingServiceTest : AppTest() {
         val source = java.io.File("src/main/java/com/echoledger/mobile/recording/RecordingService.kt").readText()
         val handedOn = "if (!stillWanted()) thread(name = \"el-late-session\") { lateCaptionSession(session.id, id, session.discarded) }"
         assertTrue(source.contains(handedOn))
-        assertTrue(source.contains("session.serverSessionId = outcome.sessionId\n        if (!stillWanted()) return"))
+        val notWanted = "session.serverSessionId = outcome.sessionId\n        if (!stillWanted()) {"
+        assertTrue(source.contains(notWanted))
+        // A token that came all the same is reported at 0 ms there, and nothing more starts.
+        val late = source.substringAfter(notWanted).substringBefore("\n        }")
+        assertTrue(late, late.contains("session.reportUnopened(it.token)") && late.trimEnd().endsWith("return"))
     }
 
     // ---- CA-A9: captions on launch day ------------------------------------------------------------------------------
@@ -1588,10 +1592,12 @@ class RecordingServiceTest : AppTest() {
      * A recording's captions through the service's own start, their streams on a provider of [streams] (in order):
      * tokens ask for Soniox when the plan says so (its grant then), else AssemblyAI's; [plan] the busy and drop waits.
      * [body] gets the service, the provider and every notice the bubble showed as the main looper's clock moves on.
+     * [beforeToken] runs on the server's thread before each token is answered (a test holds the answer there).
      */
     private fun captionsOn(
         streams: List<mockwebserver3.MockResponse>,
         plan: () -> com.echoledger.mobile.net.SttCapacity.Plan,
+        beforeToken: () -> Unit = {},
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
@@ -1613,6 +1619,7 @@ class RecordingServiceTest : AppTest() {
         server.on("POST", "/api/sessions", com.echoledger.mobile.testsupport.FakeServer.json(201, opened))
         server.on("POST", "/api/stt/token") { request ->
             val asked = request.body?.utf8().orEmpty()
+            beforeToken()
             com.echoledger.mobile.testsupport.FakeServer.json(
                 200,
                 if (asked.contains("\"fallback\":\"soniox\"")) {
@@ -1721,6 +1728,45 @@ class RecordingServiceTest : AppTest() {
             pumpUntil("Soniox's stream to be reported") { ("soniox" to "live_captions") in reported() }
             assertEquals("Soniox's stream once, as Soniox's", 1, reported().count { it.first == "soniox" })
             assertTrue(reported().all { it.second == "live_captions" })
+        }
+    }
+
+    /** The recording's captions usage reports (queued or sent) as their streamed milliseconds. */
+    private fun captionReports(): List<Long> =
+        com.echoledger.mobile.net.UsageQueue.of(app).all().filter { it.useCase == "live_captions" }.map { it.streamedMs } +
+            server.requestsTo("POST", "/api/usage").map { it.body?.utf8().orEmpty() }
+                .filter { it.contains("\"use_case\":\"live_captions\"") }
+                .map { it.substringAfter("\"streamed_ms\":").takeWhile(Char::isDigit).toLong() }
+
+    /**
+     * Caption streams the provider never took (no socket opened): each token's streams report 0 ms, the replaced ones
+     * at their restart and the last at the stop, so the server closes every grant at nothing (API 2.0.0-bf).
+     */
+    @Test
+    fun `caption streams whose sockets never opened report 0 ms, one report a token`() {
+        captionsOn(List(8) { mockwebserver3.MockResponse.Builder().code(404).build() }, ::shortWaits) { service, provider, look ->
+            pumpUntil("a stream to be tried twice") {
+                look()
+                provider.requestCount >= 2
+            }
+            stopRecording(service)
+            pumpUntil("every token's report") { captionReports().size >= tokenAsks().size }
+            assertEquals(tokenAsks().size, captionReports().size)
+            assertTrue("never opened: 0 ms, ${captionReports()}", captionReports().all { it == 0L })
+        }
+    }
+
+    /** A token that comes after the recording stopped opens nothing, and reports 0 ms so its grant closes at nothing. */
+    @Test
+    fun `a captions token that comes after the stop reports 0 ms and opens no stream`() {
+        val gate = server.hold()
+        captionsOn(emptyList(), ::shortWaits, beforeToken = { gate.await() }) { service, provider, _ ->
+            pumpUntil("the token to be asked for") { tokenAsks().isNotEmpty() }
+            stopRecording(service)
+            gate.open()
+            pumpUntil("the token's report") { captionReports().isNotEmpty() }
+            assertEquals(listOf(0L), captionReports())
+            assertEquals("no stream was made", 0, provider.requestCount)
         }
     }
 
