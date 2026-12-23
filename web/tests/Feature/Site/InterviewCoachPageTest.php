@@ -40,7 +40,7 @@ it('explains it in three steps, with no warning line, and answers whether it may
         ->toContain('href="'.route('sign-up').'"')
         // The one FAQ answer (CA-A7).
         ->toContain('<summary>Can I use it in a job interview?</summary>')
-        ->toContain('You decide where you use it. Follow each company&#039;s rules.');
+        ->toContain('Use it only where it&#039;s allowed: follow each company&#039;s rules.');
 });
 
 it('lists what each plan gives from Admin › Plans, with the prices', function () {

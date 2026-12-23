@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property string $provider
  * @property int $channels
  * @property int $length_seconds
+ * @property bool $reports_all since 2.0.0-bx: its app reports every grant (0 ms for one it never used), so it may be charged
  * @property Carbon $minted_at
  * @property Carbon $open_until
  * @property Carbon|null $reported_at
@@ -42,7 +43,7 @@ final class SttGrant extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['user_id', 'workspace_id', 'device_id', 'kind', 'use_case', 'provider', 'channels', 'length_seconds', 'minted_at', 'open_until',
+    protected $fillable = ['user_id', 'workspace_id', 'device_id', 'kind', 'use_case', 'provider', 'channels', 'length_seconds', 'reports_all', 'minted_at', 'open_until',
         'reported_at', 'reported_ms', 'charged_at', 'charged_ms'];
 
     /** Whether a report may still close it: neither reported nor charged. */
@@ -65,7 +66,7 @@ final class SttGrant extends Model
     {
         return [
             'minted_at' => 'datetime', 'open_until' => 'datetime', 'reported_at' => 'datetime', 'charged_at' => 'datetime',
-            'channels' => 'integer', 'length_seconds' => 'integer', 'reported_ms' => 'integer', 'charged_ms' => 'integer',
+            'channels' => 'integer', 'length_seconds' => 'integer', 'reported_ms' => 'integer', 'charged_ms' => 'integer', 'reports_all' => 'boolean',
         ];
     }
 }

@@ -12,8 +12,9 @@ use Illuminate\Support\Facades\Artisan;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
-| An erased account's audit log: the entries stay for the log's year with what happened and when, without the person
-| (their account, device, address, browser, details), and entries by others that named them show the event's name.
+| An erased account's audit log: its own entries stay 90 days with what happened and when and one random id, without
+| the person (their account, device, address, browser, details), then go; entries by others that named them show the
+| event's name and stay for the log's year.
 */
 
 function auditRow(array $attributes): AuditEvent
@@ -51,9 +52,31 @@ it('keeps the person\'s own entries without who, where from or details', functio
         ->and($kept->subject_id)->toBeNull()
         ->and($kept->ip)->toBeNull()
         ->and($kept->user_agent)->toBeNull()
-        ->and($kept->meta)->toBeNull();
-    // The request to delete, written by the person, is kept the same way.
-    expect(AuditEvent::query()->where('event', 'account_deletion_requested')->whereNull('user_id')->count())->toBe(1);
+        ->and(array_keys($kept->meta))->toBe(['erased', 'erased_at'])
+        ->and($kept->meta['erased'])->toMatch('/^[0-9a-f]{16}$/');
+    // The request to delete, written by the person, is kept the same way, with the same random id.
+    $request = AuditEvent::query()->where('event', 'account_deletion_requested')->whereNull('user_id')->sole();
+    expect($request->meta['erased'])->toBe($kept->meta['erased']);
+});
+
+it('deletes the person\'s own entries 90 days after the erasure and keeps everyone else\'s', function () {
+    $user = Fx::user(['email' => 'gone_person@example.test']);
+    $other = Fx::user();
+    $own = auditRow(['user_id' => $user->id, 'event' => 'login', 'summary' => 'Signed in', 'ip' => '203.0.113.7']);
+    $naming = auditRow(['user_id' => $other->id, 'event' => 'member_removed', 'summary' => 'Removed gone_person@example.test']);
+    $theirs = auditRow(['user_id' => $other->id, 'event' => 'login', 'summary' => 'Signed in']);
+
+    eraseNow($user);
+    test()->travel(89)->days();
+    expect(Artisan::call('model:prune', ['--model' => [AuditEvent::class]]))->toBe(0)
+        ->and(AuditEvent::query()->whereKey($own->id)->exists())->toBeTrue();
+
+    test()->travel(2)->days();
+    expect(Artisan::call('model:prune', ['--model' => [AuditEvent::class]]))->toBe(0)
+        ->and(AuditEvent::query()->whereKey($own->id)->exists())->toBeFalse()
+        ->and(AuditEvent::query()->where('event', 'account_deletion_requested')->exists())->toBeFalse()
+        ->and(AuditEvent::query()->whereKey($naming->id)->exists())->toBeTrue()
+        ->and(AuditEvent::query()->whereKey($theirs->id)->exists())->toBeTrue();
 });
 
 it('takes the person out of entries by others that named them, and leaves the rest alone', function () {

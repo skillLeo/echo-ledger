@@ -83,7 +83,9 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
 
         // Tokens are single-use and realtime audio is mono: one token per channel.
         foreach ($request->channels as $channel) {
-            $token = (string) $this->http()->timeout(10)->send('POST', '/v1/single-use-token/realtime_scribe')->throw()->json('token');
+            // Since 2.0.0-by ElevenLabs ends the session the token opens at the grant's length itself.
+            $path = '/v1/single-use-token/realtime_scribe'.($request->maxSessionSeconds !== null ? '?max_session_duration_seconds='.max(1, $request->maxSessionSeconds) : '');
+            $token = (string) $this->http()->timeout(10)->send('POST', $path)->throw()->json('token');
             if ($token === '') {
                 throw new RuntimeException('ElevenLabs returned no realtime token.');
             }
@@ -106,7 +108,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
                 'protocol' => 'elevenlabs_realtime',
                 'ws_url' => $wsBase.'/v1/speech-to-text/realtime?'.implode('&', $query),
                 'redeem_by' => $expires->toAtomString(),
-                // What the person has left (SttGrants): ElevenLabs cannot end a stream there itself, so the app is asked to.
+                // What the person has left (SttGrants): the app ends the stream there, and since 2.0.0-by ElevenLabs too.
                 'max_session_seconds' => $request->maxSessionSeconds,
                 // 50 ms frames (was 100): words reach the screen sooner; the phone and desktop both take 50 to 250.
                 'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 50],
@@ -221,7 +223,8 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
             ?? throw new InvalidWebhookSignature('ElevenLabs webhook secret is not configured.');
         $rawBody = $request->getContent();
         $header = $request->header('elevenlabs-signature');
-        $payload = ElevenLabsSignature::verify($rawBody, $header, $secret, time());
+        // The app clock, not time(): tests that freeze it then reach the window check with the same second they signed.
+        $payload = ElevenLabsSignature::verify($rawBody, $header, $secret, now()->getTimestamp());
 
         $type = (string) ($payload['type'] ?? '');
         $data = is_array($payload['data'] ?? null) ? $payload['data'] : [];

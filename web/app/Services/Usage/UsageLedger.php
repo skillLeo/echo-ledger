@@ -70,7 +70,7 @@ final class UsageLedger
      * use case `practice` in the practice's workspace, with its time but no billed minutes: its cost comes off the
      * Practice budget (and counts in the server's monthly spend), never the person's transcription minutes.
      *
-     * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null}  $data  validated body
+     * @param  array{report_id: string, use_case: string, provider: string, session_id?: string|null, streamed_ms: int|string, channels: int|string, ended_at?: string|null, grant_id?: string|null}  $data  validated body
      * @return array{entry: UsageLedgerEntry, duplicate: bool}
      */
     public function recordStreaming(Device $device, array $data, ?AssistSession $practice = null): array
@@ -88,7 +88,8 @@ final class UsageLedger
             function () use ($device, $practice, $sessionId, $provider, $useCase, $streamed, $channels, $data): array {
                 $counted = $this->grants->take($device, $streamed);
                 // Since launch (2.3): the grant it came under is marked; under one charged already, what goes beyond.
-                $counted = app(SttGrants::class)->report($device, self::grantKinds($data['use_case'], $practice), $provider->value, $streamed, $counted, $this->clampedEnd($data['ended_at'] ?? null));
+                $counted = app(SttGrants::class)->report($device, self::grantKinds($data['use_case'], $practice), $provider->value, $streamed, $counted,
+                    $this->clampedEnd($data['ended_at'] ?? null), is_string($data['grant_id'] ?? null) ? $data['grant_id'] : null);
                 $priced = $this->pricing($provider, $useCase, $counted, $channels);
                 if ($practice !== null) {
                     $priced = [...$priced, 'use_case' => PracticeSpeech::USE_CASE, 'billed_ms' => 0];
@@ -126,11 +127,12 @@ final class UsageLedger
     }
 
     /**
-     * Since launch (2.3): a grant no report came under, charged at its full length (SttGrants::chargeExpired):
-     * `grant/{id}`, its length on each channel priced as its use case (a practice's as dictation on one channel, kept
-     * as `practice` with no billed minutes, as its reports are), in the month it was given. Once per grant.
+     * Since launch (2.3): a grant no report came under, charged (SttGrants::chargeExpired): `grant/{id}`, [$seconds]
+     * (since 2.0.0-bx at most SttGrants::CHARGE_CAP_SECONDS; its full length when not given) on each channel priced as
+     * its use case (a practice's as dictation on one channel, kept as `practice` with no billed minutes, as its reports
+     * are), in the month it was given. Once per grant.
      */
-    public function recordGrantCharge(SttGrant $grant): ?UsageLedgerEntry
+    public function recordGrantCharge(SttGrant $grant, ?int $seconds = null): ?UsageLedgerEntry
     {
         $provider = SttProviderKey::tryFrom($grant->provider);
         if ($provider === null) {
@@ -138,7 +140,7 @@ final class UsageLedger
         }
         $practice = $grant->kind === SttGrants::KIND_PRACTICE;
         $useCase = $practice ? SttUseCase::Dictation : (SttUseCase::tryFrom($grant->use_case) ?? SttUseCase::Dictation);
-        $priced = $this->pricing($provider, $useCase, $grant->length_seconds * 1000, $practice ? 1 : $grant->channels);
+        $priced = $this->pricing($provider, $useCase, ($seconds ?? $grant->length_seconds) * 1000, $practice ? 1 : $grant->channels);
         if ($practice) {
             $priced = [...$priced, 'use_case' => PracticeSpeech::USE_CASE, 'billed_ms' => 0];
         }

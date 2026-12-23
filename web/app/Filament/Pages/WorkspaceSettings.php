@@ -132,6 +132,9 @@ class WorkspaceSettings extends Page implements HasTable
 
     public function table(Table $table): Table
     {
+        // Each row asks for its person's role, and its actions for the reader's and theirs: read them all at once.
+        app(Workspaces::class)->primeRoles((int) CurrentWorkspace::id());
+
         return $table
             ->query(fn (): Builder => User::query()->whereIn('id', fn ($q) => $q->select('user_id')->from('workspace_user')->where('workspace_id', CurrentWorkspace::id())))
             // Headed People and nothing more: that each person's recordings are theirs alone, and what each role may do,
@@ -521,10 +524,18 @@ class WorkspaceSettings extends Page implements HasTable
         return $seats['limit'] === null ? null : __(':used of :limit seats taken (open invitations count).', ['used' => $seats['used'], 'limit' => $seats['limit']]);
     }
 
+    /**
+     * The workspace the policy is asked about in this request (it reads only its id), by id: each row's actions ask.
+     *
+     * @var array<int, Workspace|null>
+     */
+    private array $forPolicy = [];
+
     /** One row of App\Policies\WorkspacePolicy for the signed-in person in the current workspace. */
     private function can(string $ability, mixed ...$arguments): bool
     {
-        $workspace = $this->workspace();
+        $id = (int) CurrentWorkspace::id();
+        $workspace = array_key_exists($id, $this->forPolicy) ? $this->forPolicy[$id] : ($this->forPolicy[$id] = $this->workspace());
 
         return $workspace !== null && Gate::forUser($this->user())->allows($ability, [$workspace, ...$arguments]);
     }

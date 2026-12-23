@@ -156,6 +156,9 @@ describe("ask chip copy", () => {
     expect(alwaysIgnoreLabel(tab)).toBeNull();
     expect(askSubject(makeAskPayload({ name: "com.zoiper.zoiper5", app: null, browser: false, site: null }))).toBe("Zoiper5");
     expect(askSubject(makeAskPayload({ site: "meet.google.com", product: "Google Meet" }))).toBe("Google Meet");
+    // BA-09: a process the system won't name is "An app", never "a protected process"; a name the core knows still wins.
+    expect(askSubject(makeAskPayload({ name: "a protected process", app: null, browser: false, site: null }))).toBe("An app");
+    expect(askSubject(makeAskPayload({ name: "a protected process", app: "Softphone", browser: false, site: null }))).toBe("Softphone");
   });
 
   it("stays for the payload's seconds, 8 when missing", () => {
