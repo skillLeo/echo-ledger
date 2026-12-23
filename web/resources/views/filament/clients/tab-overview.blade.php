@@ -60,7 +60,7 @@
                     <div class="el-banner el-banner-danger" style="margin-bottom: var(--space-3)">@svg('heroicon-o-exclamation-circle', ['aria-hidden' => 'true'])<span class="el-banner-body">{{ $brief->errorForPeople() ?? __('The brief could not be made.') }}</span></div>
                 @endif
                 @if ($briefEmpty)
-                    <p class="el-muted" style="font-size: 15px">{{ __('No brief yet. Add documents or instructions on Files, or it is written from the call notes.') }}</p>
+                    <p class="el-muted" style="font-size: 14px">{{ __('No brief yet. Add documents or instructions on Files, or it is written from the call notes.') }}</p>
                 @else
                     <dl class="el-brief">
                         @if ($sections['goal'] !== '')
@@ -114,7 +114,7 @@
                 @endif
             @endforeach
             @unless ($any)
-                <p class="el-muted" style="font-size: 15px">{{ __('Decisions, open questions, changes and scope from the calls collect here.') }}</p>
+                <p class="el-muted" style="font-size: 14px">{{ __('Decisions, open questions, changes and scope from the calls collect here.') }}</p>
             @endunless
             <form wire:submit="addMemory" style="display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4)">
                 <label class="el-sr" for="memory-kind">{{ __('Kind') }}</label>
@@ -137,7 +137,7 @@
                 @php($session = $note->captureSession)
                 <article class="el-note-block" wire:key="note-{{ $note->id }}">
                     <p style="display: flex; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2)">
-                        <a class="el-row-title" style="font-size: 15px" href="{{ $recordingUrl($note->capture_session_id) }}">{{ $session?->displayTitle() ?? __('Recording') }}</a>
+                        <a class="el-row-title" href="{{ $recordingUrl($note->capture_session_id) }}">{{ $session?->displayTitle() ?? __('Recording') }}</a>
                         <time class="el-row-time">{{ $session !== null ? \App\Filament\Support\ConsoleDates::day($session->started_at->copy()->setTimezone($zone)) : '' }}</time>
                     </p>
                     @if ($note->status === 'pending')
@@ -164,7 +164,7 @@
                     @endif
                 </article>
             @empty
-                <p class="el-muted" style="font-size: 15px">{{ $client->ai_notes ? __('Notes are written after each call filed under :name.', ['name' => $client->name]) : __('Notes are written after each call filed under :name once AI notes are on.', ['name' => $client->name]) }}</p>
+                <p class="el-muted" style="font-size: 14px">{{ $client->ai_notes ? __('Notes are written after each call filed under :name.', ['name' => $client->name]) : __('Notes are written after each call filed under :name once AI notes are on.', ['name' => $client->name]) }}</p>
             @endforelse
         </section>
     </div>
