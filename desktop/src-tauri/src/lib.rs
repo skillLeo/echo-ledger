@@ -71,6 +71,7 @@ pub mod ui_flags;
 pub mod words;
 pub mod updates;
 pub mod whatsapp;
+pub mod win_check;
 pub mod wintitle;
 pub mod server_notice;
 

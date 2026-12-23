@@ -256,12 +256,12 @@ fn macos_named(version: (u32, u32, u32)) -> String {
     format!("macOS {}", version_text(version))
 }
 
-fn item(key: &'static str, title: &'static str, state: CheckState, detail: impl Into<String>, fix: Option<CheckFix>) -> CheckItem {
+pub(crate) fn item(key: &'static str, title: &'static str, state: CheckState, detail: impl Into<String>, fix: Option<CheckFix>) -> CheckItem {
     CheckItem { key, title, state, detail: scrub(&detail.into()), sentence: None, fix }
 }
 
 /// A result whose sentence has values: each text value scrubbed, and the whole in English as `detail`.
-fn item_said(key: &'static str, title: &'static str, state: CheckState, sentence: Sentence, fix: Option<CheckFix>) -> CheckItem {
+pub(crate) fn item_said(key: &'static str, title: &'static str, state: CheckState, sentence: Sentence, fix: Option<CheckFix>) -> CheckItem {
     let sentence = sentence.map_text(scrub);
     CheckItem { key, title, state, detail: scrub(&sentence.english()), sentence: Some(sentence), fix }
 }
