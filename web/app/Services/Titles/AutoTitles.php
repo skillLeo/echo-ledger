@@ -35,6 +35,11 @@ final class AutoTitles
     /** Words the first-words title takes at most. */
     private const FIRST_WORDS = 8;
 
+    /** Common endings of web addresses that mail apps link without a scheme ("pay.com", "shop.pk"). */
+    private const LINKED_ENDINGS = ['com', 'net', 'org', 'info', 'biz', 'io', 'co', 'ai', 'app', 'dev', 'me', 'xyz', 'site',
+        'online', 'shop', 'store', 'link', 'click', 'top', 'live', 'pro', 'page', 'pk', 'uk', 'us', 'in', 'ae', 'sa', 'de',
+        'ru', 'cn', 'tk', 'ly', 'to', 'gg', 'cc', 'tv', 'ws', 'vip', 'club', 'email', 'support', 'help', 'win', 'work'];
+
     public function __construct(private readonly TitleWriter $writer, private readonly CredentialVault $vault) {}
 
     /**
@@ -209,12 +214,21 @@ final class AutoTitles
         return trim((string) preg_replace('/\s+/u', ' ', $text));
     }
 
-    /** One line, no quotes or closing full stop, at most 60 characters cut at a word. */
+    /**
+     * One line, no quotes or closing full stop, at most 60 characters cut at a word, and no web or email address: the
+     * title goes into the "Transcript ready" email, where many mail apps turn one into a link (SW-17). Empty when
+     * fewer than 2 words are left without them: the recording's first words are used instead.
+     */
     public static function clean(string $title): string
     {
         $title = trim((string) preg_replace('/\s+/u', ' ', $title));
         $title = trim($title, " \t\"'“”‘’«»");
         $title = (string) preg_replace('/[.。۔]+$/u', '', $title);
+        $words = explode(' ', $title);
+        $kept = self::withoutAddresses($words);
+        if (count($kept) < count($words)) {
+            $title = count($kept) < 2 ? '' : implode(' ', $kept);
+        }
 
         return self::fit($title);
     }
@@ -222,10 +236,32 @@ final class AutoTitles
     /** The first words of the transcript, as the title without a key. */
     public static function firstWords(string $text): string
     {
-        $words = array_slice(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, self::FIRST_WORDS);
+        $words = array_slice(self::withoutAddresses(preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: []), 0, self::FIRST_WORDS);
         $title = rtrim(implode(' ', $words), ' ,،.۔;:!?؟');
 
         return self::fit($title);
+    }
+
+    /**
+     * [$words] without the ones a mail app may turn into a link: a web address (with a scheme, www. or a path), an
+     * email address, or a name ending in a common domain ("pay.com"). "Node.js", "v1.2" and "3.5" stay.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private static function withoutAddresses(array $words): array
+    {
+        return array_values(array_filter($words, function (string $word): bool {
+            $word = trim($word, " \t\"'“”‘’«»()[]{}<>,،.۔;:!?؟");
+            if (preg_match('#^[a-z][a-z0-9+.-]*://|^www\.|^[^@\s]+@[^@\s]+\.\p{L}{2,}$#iu', $word) === 1) {
+                return false;
+            }
+            if (preg_match('#^(?:[\p{L}\p{N}-]+\.)+(\p{L}{2,24})([/?\#:]\S*)?$#u', $word, $m) !== 1) {
+                return true;
+            }
+
+            return ($m[2] ?? '') === '' && ! in_array(mb_strtolower($m[1]), self::LINKED_ENDINGS, true);
+        }));
     }
 
     private static function fit(string $title): string
