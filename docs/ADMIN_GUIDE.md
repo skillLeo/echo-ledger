@@ -617,6 +617,7 @@ starts, never to one already running.
   it when a cost jumps or a provider has a problem. New work is refused when it starts and what is on its way finishes;
   recording goes on, and a person's own Groq key is not affected. People see "… is turned off for now. Try again
   later."; a recording waits in Failed uploads with its audio kept, and Retry sends it once transcription is back on.
+  Turning a feature back on asks **Confirm it's you**, as raising a limit does; turning one off never waits for it.
   The Call Assistant, screen help, live captions and screen descriptions have their own switches. Every paid feature,
   with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
 - **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):

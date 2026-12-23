@@ -34,7 +34,8 @@ needs a deploy or a restart.
 | **Dictation** | **Turn off now** › Dictation | **Monthly limit** (minutes and US$); the plan's minutes; **Live sessions open per person**. | "Dictation is turned off for now. Try again later." (`403 turned_off`) |
 
 **Turn off now** is in Admin › Settings › Storage › Monthly limit. It is meant for an emergency or a provider problem,
-not as a plan setting: it applies to everyone on the server.
+not as a plan setting: it applies to everyone on the server. Turning a feature off is instant; turning it back on asks
+**Confirm it's you**, as raising a spend limit does.
 
 ## What is never stopped by these switches
 

@@ -186,3 +186,20 @@ it('lets the admin turn features off and on in Settings, known ones only', funct
     expect(AiOff::off())->toBe([])
         ->and(SettingsSearch::matches('turn off', 'limit'))->toBeTrue();
 });
+
+it('turns a feature off at once, and back on only after Confirm it\'s you', function () {
+    $this->actingAs(Fx::superAdmin(), 'web');
+    Filament::setCurrentPanel('app');
+
+    // Off needs no proof: an emergency stop is quick.
+    Livewire::test(Settings::class)->fillForm(['ai_off' => [AiOff::TRANSCRIPTION]])->call('save')->assertHasNoFormErrors();
+    expect(AiOff::off())->toBe([AiOff::TRANSCRIPTION]);
+
+    // Back on asks for the proof first, as a higher spend limit does: nothing changes until then.
+    Livewire::test(Settings::class)->fillForm(['ai_off' => []])->call('save')->assertActionMounted('confirmItsYou');
+    expect(AiOff::off())->toBe([AiOff::TRANSCRIPTION]);
+
+    WebProof::remember();
+    Livewire::test(Settings::class)->fillForm(['ai_off' => []])->call('save')->assertHasNoFormErrors();
+    expect(AiOff::off())->toBe([]);
+});

@@ -1121,6 +1121,12 @@ class Settings extends Page
                 return $field;
             }
         }
+        // A feature turned off now (AiOff) comes back on only after the same proof, as spending again; turning one off
+        // needs none, so a stop is quick.
+        $off = array_intersect(array_keys(AiOff::FEATURES), is_array($before[AiOff::SETTING] ?? null) ? $before[AiOff::SETTING] : []);
+        if (array_diff($off, (array) ($state['ai_off'] ?? [])) !== []) {
+            return 'ai_off';
+        }
 
         return null;
     }
