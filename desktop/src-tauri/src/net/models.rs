@@ -672,6 +672,10 @@ pub struct Grant {
     pub ws_url: Option<String>,
     #[serde(default)]
     pub max_session_seconds: Option<u64>,
+    /// The latest the socket may open with this grant (RFC 3339; 15 s after the answer since API 2.0.0-by): one that
+    /// fails to open after it asks for a new token once (`stt::stream::run_session_into`).
+    #[serde(default)]
+    pub redeem_by: Option<String>,
     #[serde(default)]
     pub audio: Option<AudioSpec>,
     #[serde(default)]
@@ -686,6 +690,7 @@ impl std::fmt::Debug for Grant {
             .field("protocol", &self.protocol)
             .field("ws_url", &self.ws_url.as_ref().map(|_| "…"))
             .field("max_session_seconds", &self.max_session_seconds)
+            .field("redeem_by", &self.redeem_by)
             .field("audio", &self.audio)
             .field("init_messages", &self.init_messages.len())
             .finish()

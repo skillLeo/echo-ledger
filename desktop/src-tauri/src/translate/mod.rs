@@ -647,112 +647,154 @@ async fn run_session<F, Fut>(
                 continue;
             }
         };
+        let mut token = token;
         // The key's one report goes when `key` does, however its stream ends (API 2.0.0-bx).
         let mut key = KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone());
-        let connect = tokio_tungstenite::connect_async_tls_with_config(
-            token.websocket_url.as_str(),
-            None,
-            true,
-            Some(tokio_tungstenite::Connector::Rustls(
-                crate::net::pinning::public_tls_config(),
-            )),
-        );
-        let Some(connected) = unless_stopped(&stop, &wake, connect).await else {
-            break 'outer;
-        };
-        let Ok((ws, _)) = connected else {
-            // Its connect failed: 0 ms, reported before the back-off.
-            drop(key);
-            if let Some(mut f) = feed_while_live(&feed, &stop) {
-                if attempt == 0 {
-                    f.notice = Some("No connection — retrying".into());
-                }
-                f.status = "reconnecting".into();
-                emit(&f);
-            }
-            attempt += 1;
-            if unless_stopped(&stop, &wake, tokio::time::sleep(back_off(attempt))).await.is_none() {
+        // A key that ran out before its stream opened (a slow network) is asked for again once, before anything is said.
+        let mut asked_again = false;
+        'key: loop {
+            let connect = tokio_tungstenite::connect_async_tls_with_config(
+                token.websocket_url.as_str(),
+                None,
+                true,
+                Some(tokio_tungstenite::Connector::Rustls(
+                    crate::net::pinning::public_tls_config(),
+                )),
+            );
+            let Some(connected) = unless_stopped(&stop, &wake, connect).await else {
                 break 'outer;
-            }
-            continue;
-        };
-        attempt = 0;
-        // Stopped while it connected: nothing captured before Stop goes out after it, not even the stream's config.
-        if stop.load(Ordering::SeqCst) {
-            break 'outer;
-        }
-        // Its stream is open: its time counts from here.
-        key.connected();
-        let (mut sink, mut stream) = ws.split();
-        if sink
-            .send(Message::Text(protocol::config(&token, speed).into()))
-            .await
-            .is_err()
-        {
-            continue;
-        }
-        if let Some(mut f) = feed_while_live(&feed, &stop) {
-            f.notice = None;
-            f.status = "live".into();
-            emit(&f);
-        }
-        for frame in first {
+            };
+            let Ok((ws, _)) = connected else {
+                if !asked_again && key_ran_out(&token) {
+                    asked_again = true;
+                    match unless_stopped(&stop, &wake, fetch_token()).await {
+                        None => break 'outer,
+                        // The new key's stream opens now; the one that ran out is reported at 0 ms as it goes.
+                        Some(Ok(fresh)) => {
+                            token = fresh;
+                            key = KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone());
+                            continue 'key;
+                        }
+                        Some(Err(_)) => {}
+                    }
+                }
+                // Its connect failed: 0 ms, reported before the back-off.
+                drop(key);
+                if let Some(mut f) = feed_while_live(&feed, &stop) {
+                    if attempt == 0 {
+                        f.notice = Some("No connection — retrying".into());
+                    }
+                    f.status = "reconnecting".into();
+                    emit(&f);
+                }
+                attempt += 1;
+                if unless_stopped(&stop, &wake, tokio::time::sleep(back_off(attempt))).await.is_none() {
+                    break 'outer;
+                }
+                continue 'outer;
+            };
+            attempt = 0;
+            // Stopped while it connected: nothing captured before Stop goes out after it, not even the stream's config.
             if stop.load(Ordering::SeqCst) {
                 break 'outer;
             }
-            let _ = sink.send(Message::Binary(pcm_bytes(&frame).into())).await;
-        }
-        let mut last_audio = Instant::now();
-        let mut keepalive = tokio::time::interval(KEEPALIVE_EVERY);
-        // About every 30 s while the stream is open, its report as it would be sent now is kept (API 2.0.0-bx).
-        let mut checkpoint = tokio::time::interval_at(tokio::time::Instant::now() + usage.every, usage.every);
-        loop {
-            // A stop ends it at once, first: no reply or keepalive after Stop, and no frame but at most the one already
-            // being sent when Stop came, which completes.
-            tokio::select! {
-                biased;
-                () = wake.notified() => break 'outer,
-                frame = rx.recv() => {
-                    let Some(frame) = frame else { break 'outer };
-                    if stop.load(Ordering::SeqCst) { break 'outer; }
-                    let out = gate.offer(frame);
-                    for f in out.frames {
-                        if stop.load(Ordering::SeqCst) { break 'outer; }
-                        last_audio = Instant::now();
-                        if sink.send(Message::Binary(pcm_bytes(&f).into())).await.is_err() { break; }
-                    }
-                    if gate.quiet_frames >= REST_AFTER_FRAMES {
-                        let _ = sink.send(Message::Text(protocol::END_OF_AUDIO.into())).await;
-                        let _ = sink.close().await;
-                        if let Some(mut f) = feed_while_live(&feed, &stop) { f.status = "quiet".into(); f.partial.clear(); emit(&f); }
-                        break;
-                    }
+            // Its stream is open: its time counts from here.
+            key.connected();
+            let (mut sink, mut stream) = ws.split();
+            if sink
+                .send(Message::Text(protocol::config(&token, speed).into()))
+                .await
+                .is_err()
+            {
+                continue 'outer;
+            }
+            if let Some(mut f) = feed_while_live(&feed, &stop) {
+                f.notice = None;
+                f.status = "live".into();
+                emit(&f);
+            }
+            for frame in &first {
+                if stop.load(Ordering::SeqCst) {
+                    break 'outer;
                 }
-                reply = stream.next() => {
-                    let Some(Ok(Message::Text(text))) = reply else { break };
-                    let r = protocol::parse(&text);
-                    if let Some(code) = r.error_code {
+                let _ = sink.send(Message::Binary(pcm_bytes(frame).into())).await;
+            }
+            // Soniox has answered this key's stream (its first reply that is no error).
+            let mut answered = false;
+            let mut last_audio = Instant::now();
+            let mut keepalive = tokio::time::interval(KEEPALIVE_EVERY);
+            // About every 30 s while the stream is open, its report as it would be sent now is kept (API 2.0.0-bx).
+            let mut checkpoint = tokio::time::interval_at(tokio::time::Instant::now() + usage.every, usage.every);
+            loop {
+                // A stop ends it at once, first: no reply or keepalive after Stop, and no frame but at most the one already
+                // being sent when Stop came, which completes.
+                tokio::select! {
+                    biased;
+                    () = wake.notified() => break 'outer,
+                    frame = rx.recv() => {
+                        let Some(frame) = frame else { break 'outer };
+                        if stop.load(Ordering::SeqCst) { break 'outer; }
+                        let out = gate.offer(frame);
+                        for f in out.frames {
+                            if stop.load(Ordering::SeqCst) { break 'outer; }
+                            last_audio = Instant::now();
+                            if sink.send(Message::Binary(pcm_bytes(&f).into())).await.is_err() { break; }
+                        }
+                        if gate.quiet_frames >= REST_AFTER_FRAMES {
+                            let _ = sink.send(Message::Text(protocol::END_OF_AUDIO.into())).await;
+                            let _ = sink.close().await;
+                            if let Some(mut f) = feed_while_live(&feed, &stop) { f.status = "quiet".into(); f.partial.clear(); emit(&f); }
+                            break 'key;
+                        }
+                    }
+                    reply = stream.next() => {
+                        let Some(Ok(Message::Text(text))) = reply else { break 'key };
+                        let r = protocol::parse(&text);
+                        if let Some(code) = r.error_code {
+                            // Its key ran out before Soniox took the stream: a new one, once, its first words sent again,
+                            // nothing said. Soniox never streamed on the one refused: 0 ms for it.
+                            if !answered && !asked_again && key_ran_out(&token) {
+                                asked_again = true;
+                                match unless_stopped(&stop, &wake, fetch_token()).await {
+                                    None => break 'outer,
+                                    Some(Ok(fresh)) => {
+                                        key.unused();
+                                        token = fresh;
+                                        key = KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone());
+                                        continue 'key;
+                                    }
+                                    Some(Err(_)) => {}
+                                }
+                            }
+                            if let Some(mut f) = feed_while_live(&feed, &stop) {
+                                f.notice = Some(if code == 402 { "Soniox has no credit left. Add credit to the Soniox account.".into() } else { "Reconnecting…".into() });
+                                emit(&f);
+                            }
+                            break 'key;
+                        }
+                        answered = true;
                         if let Some(mut f) = feed_while_live(&feed, &stop) {
-                            f.notice = Some(if code == 402 { "Soniox has no credit left. Add credit to the Soniox account.".into() } else { "Reconnecting…".into() });
+                            f.text = tail(&(f.text.clone() + &r.final_translation));
+                            f.partial = r.partial_translation;
+                            f.original = tail(&(f.original.clone() + &r.final_original + if r.endpoint { " " } else { "" }));
                             emit(&f);
                         }
-                        break;
                     }
-                    if let Some(mut f) = feed_while_live(&feed, &stop) {
-                        f.text = tail(&(f.text.clone() + &r.final_translation));
-                        f.partial = r.partial_translation;
-                        f.original = tail(&(f.original.clone() + &r.final_original + if r.endpoint { " " } else { "" }));
-                        emit(&f);
+                    _ = keepalive.tick() => {
+                        if last_audio.elapsed() >= KEEPALIVE_EVERY && sink.send(Message::Text(protocol::KEEPALIVE.into())).await.is_err() { break 'key; }
                     }
+                    _ = checkpoint.tick() => key.checkpoint(),
                 }
-                _ = keepalive.tick() => {
-                    if last_audio.elapsed() >= KEEPALIVE_EVERY && sink.send(Message::Text(protocol::KEEPALIVE.into())).await.is_err() { break; }
-                }
-                _ = checkpoint.tick() => key.checkpoint(),
             }
         }
     }
     stop.store(true, Ordering::SeqCst);
+}
+
+/// Whether a key's time ran out (its `expires_at`, RFC 3339) before its stream opened (API 2.0.0-by: asked for again
+/// once, before anything is said).
+fn key_ran_out(token: &LiveTranslateToken) -> bool {
+    crate::stt::stream::ran_out(Some(&token.expires_at), chrono::Utc::now())
 }
 
 /// The wait before another try (pure): 2 s after the first failure, doubling, at most 30 s.
@@ -816,6 +858,11 @@ impl KeyUsage {
     fn report(&self) -> UsageReport {
         let streamed_ms = self.connected.map_or(0, |at| (at.elapsed().as_millis() as u64).max(1));
         key_report(self.mode, &self.report_id, self.grant_id.clone(), streamed_ms, &chrono::Utc::now().to_rfc3339())
+    }
+
+    /// Soniox refused it (it ran out before its stream opened): nothing streamed on it.
+    fn unused(&mut self) {
+        self.connected = None;
     }
 
     /// Kept while its stream is open, so a crash costs what it streamed up to here.
@@ -1097,17 +1144,17 @@ mod tests {
         let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
         assert_eq!(session.matches("tokio::time::sleep(").count(), session.matches("unless_stopped(&stop, &wake, tokio::time::sleep(back_off(attempt)))").count());
         assert_eq!(session.matches("tokio::time::sleep(").count(), 2, "both back-offs");
-        assert!(session.contains("unless_stopped(&stop, &wake, fetch_token())") && session.matches("fetch_token()").count() == 1);
+        assert!(session.contains("unless_stopped(&stop, &wake, fetch_token())") && session.matches("fetch_token()").count() == session.matches("unless_stopped(&stop, &wake, fetch_token())").count());
         assert!(session.contains("unless_stopped(&stop, &wake, connect)"));
         // Nothing captured before Stop goes out after it: stop is read after the connect, before the config, before
         // each frame, and the live loop's first arm is the stop.
         let connected = &session[session.find("let Ok((ws, _)) = connected else {").unwrap()..];
-        let check = connected.find("if stop.load(Ordering::SeqCst) {\n            break 'outer;").expect("stop read after the connect");
+        let check = connected.find("if stop.load(Ordering::SeqCst) {\n                break 'outer;").expect("stop read after the connect");
         assert!(check < connected.find("protocol::config(&token, speed)").unwrap(), "before the config goes");
-        let live = &session[session.find("loop {\n            // A stop ends it at once").unwrap()..];
+        let live = &session[session.find("loop {\n                // A stop ends it at once").unwrap()..];
         let arms = &live[live.find("tokio::select! {").unwrap()..live.find("frame = rx.recv()").unwrap()];
         assert!(arms.contains("biased;") && arms.contains("() = wake.notified() => break 'outer,"), "the stop is the live loop's first arm: {arms}");
-        assert_eq!(session.matches("Message::Binary(").count(), session.matches("if stop.load(Ordering::SeqCst) { break 'outer; }\n                        last_audio").count() + 1);
+        assert_eq!(session.matches("Message::Binary(").count(), session.matches("if stop.load(Ordering::SeqCst) { break 'outer; }\n                            last_audio").count() + 1);
         let thread = &source[source.find("fn spawn_capture(").unwrap()..];
         let thread = &thread[..thread.find("\n}").unwrap()];
         assert!(thread.find("stop.store(true, Ordering::SeqCst);") < thread.find("wake.notify_one();"), "the capture's own end wakes the session");
@@ -1231,6 +1278,87 @@ mod tests {
         }
         let usage = kept.lock().unwrap().clone();
         (after, ended_after, usage)
+    }
+
+    /// A Soniox stand-in on this computer behind keys that may have run out: the first key `first` (its stream on a port
+    /// nothing listens on, its time over when `ran_out`), the next ones at the stand-in, over when `next_ran_out` (then on
+    /// the same dead port). Returns how many keys were asked for, the statuses the window was sent, and the usage.
+    fn keys_that_ran_out(ran_out: bool, next_ran_out: bool) -> (usize, Vec<String>, Vec<UsageStep>) {
+        let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new(Notify::new());
+        let feed: Arc<Mutex<Feed>> = Arc::default();
+        *running().lock().unwrap() = Some(Running { stop: stop.clone(), wake: wake.clone(), feed: feed.clone(), window: 1 });
+        let dead = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("ws://{}", listener.local_addr().unwrap())
+        };
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (got_tx, mut got_rx) = mpsc::unbounded_channel::<Message>();
+        runtime.spawn(async move {
+            let Ok((socket, _)) = listener.accept().await else { return };
+            let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(message)) = ws.next().await {
+                let _ = got_tx.send(message);
+            }
+        });
+        let over = |key: LiveTranslateToken, over: bool| LiveTranslateToken { expires_at: if over { "2000-01-01T00:00:00Z" } else { "2999-01-01T00:00:00Z" }.into(), ..key };
+        let first = over(key_for(&dead, "G-OLD"), ran_out);
+        let next = if next_ran_out { over(key_for(&dead, "G-NEW"), true) } else { over(key_for(&url, "G-NEW"), false) };
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = asked.clone();
+        let fetch = move || {
+            let key = if counted.fetch_add(1, Ordering::SeqCst) == 0 { first.clone() } else { next.clone() };
+            async move { Ok(key) }
+        };
+        let shown = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = shown.clone();
+        let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
+        tx.try_send(speech()).unwrap();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let session = runtime.spawn(run_session(move |f: &Feed| seen.lock().unwrap().push(f.status.clone()), rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), fetch, usage, crate::owner::SignIn::default()));
+        if ran_out && !next_ran_out {
+            // The new key's stream: its config, then the first words, sent again.
+            for what in ["the config", "the speech"] {
+                runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), got_rx.recv()).await }).unwrap_or_else(|_| panic!("{what} arrives"));
+            }
+        } else {
+            until("the window hears of the failure", || shown.lock().unwrap().iter().any(|s| s == "reconnecting"));
+            // The back-off (2 s) and no speech after it: nothing more is asked for meanwhile.
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        stop_session();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), session).await }).expect("the session ended").unwrap();
+        drop(tx);
+        *running().lock().unwrap() = None;
+        let statuses = shown.lock().unwrap().clone();
+        let usage = kept.lock().unwrap().clone();
+        (asked.load(Ordering::SeqCst), statuses, usage)
+    }
+
+    #[test]
+    fn a_key_that_ran_out_before_its_stream_opened_is_asked_for_again_once_before_anything_is_said() {
+        // API 2.0.0-by: a slow network let the key's time run out; a new one opens the stream, the window never hears.
+        let (asked, statuses, usage) = keys_that_ran_out(true, false);
+        assert_eq!(asked, 2, "one more key");
+        assert!(!statuses.iter().any(|s| s == "reconnecting"), "nothing said: {statuses:?}");
+        assert!(statuses.iter().any(|s| s == "live"), "{statuses:?}");
+        let reports: Vec<(Option<String>, bool)> = usage.iter().filter_map(|step| match step {
+            UsageStep::Final(report, _) => Some((report.grant_id.clone(), report.streamed_ms > 0)),
+            UsageStep::Checkpoint(..) => None,
+        }).collect();
+        assert_eq!(reports, [(Some("G-OLD".into()), false), (Some("G-NEW".into()), true)], "the key that ran out at 0 ms, the new one as it streamed");
+        // Once: the new key's time ran out too, and the window hears of it as before (the back-off follows).
+        let (asked, statuses, usage) = keys_that_ran_out(true, true);
+        assert_eq!(asked, 2, "never a third key for it");
+        assert!(statuses.iter().any(|s| s == "reconnecting"), "{statuses:?}");
+        assert_eq!(usage.iter().filter(|s| matches!(s, UsageStep::Final(..))).count(), 2);
+        // A key whose time has not run out: its failed connect is told as before, no new key at once.
+        let (asked, statuses, _) = keys_that_ran_out(false, false);
+        assert_eq!(asked, 1);
+        assert!(statuses.iter().any(|s| s == "reconnecting"), "{statuses:?}");
     }
 
     #[test]
@@ -1397,7 +1525,7 @@ mod tests {
         let start = &source[source.find("pub fn start<").unwrap()..source.find("/// The session: frames to Soniox").unwrap()];
         assert!(start.contains("let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), sign_in.clone());"), "{start}");
         let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
-        assert_eq!(session.matches("KeyUsage::new(").count(), 1, "one report per key fetched");
+        assert_eq!(session.matches("KeyUsage::new(").count(), 3, "one report per key fetched: the first, and the one asked again once when it ran out (at its connect or its first reply)");
     }
 
     #[test]
