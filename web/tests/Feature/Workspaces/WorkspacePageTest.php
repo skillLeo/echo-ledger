@@ -112,11 +112,20 @@ it('names each workspace\'s owner on the admin overview, with their customer pag
     $bilal = Fx::user(['name' => '']);
     $this->actingAs(Fx::superAdmin(), 'web');
 
-    $rows = collect(Livewire::test(Dashboard::class)->instance()->overview())->keyBy('email');
+    // Not a method the browser can call (protected): read as the page builds it.
+    $overview = new ReflectionMethod(Dashboard::class, 'overview');
+    $rows = collect($overview->invoke(Livewire::test(Dashboard::class)->instance()))->keyBy('email');
 
     expect($rows[$ayesha->email]['owner'])->toBe('Ayesha Khan')
         ->and($rows[$ayesha->email]['url'])->toBe(CustomerResource::getUrl('view', ['record' => $ayesha], panel: 'admin'))
         // No name: the address says whose it is.
         ->and($rows[$bilal->email]['owner'])->toBe($bilal->email)
         ->and($rows[$bilal->email]['name'])->toBe($bilal->currentWorkspace->name);
+});
+
+it('keeps the overview\'s owners out of reach of a call from the browser', function () {
+    Fx::user(['name' => 'Ayesha Khan']);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    expect(fn () => Livewire::test(Dashboard::class)->call('overview'))->toThrow(Exception::class);
 });

@@ -89,7 +89,7 @@ class Dashboard extends FilamentDashboard
      *
      * @return list<array{name: string, plan: string, members: int, devices: int, minutes: float, owner: string|null, email: string|null, url: string|null}>
      */
-    public function overview(): array
+    protected function overview(): array
     {
         $limits = app(PlanLimits::class);
 
