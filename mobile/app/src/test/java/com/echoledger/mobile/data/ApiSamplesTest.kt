@@ -265,7 +265,13 @@ class ApiSamplesTest {
         "auth_password.config.call_rules",
         // Call Assistant's part of the entitlements (V23-15, behind ca_tiers) is not in the samples yet; the plan rows
         // leave out what is missing.
-        "entitlements.call_assistant"
+        "entitlements.call_assistant",
+        // A share link's project comes only in a project's Members (2.0.0-bp: the project it sits in whose link it is),
+        // never in the share list or a new link's answer.
+        "client_share_create.project",
+        "share_create.project",
+        "shares_by_client.data[0].project",
+        "shares_list.data[0].project"
     )
 
     /** A limit's count in units comes only when it is not whole (V23-15: "2.5 of 30 used"). */
