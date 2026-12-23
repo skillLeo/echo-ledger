@@ -2290,6 +2290,9 @@ export interface ShareCheckView {
   /** Fractions of the picture: [x, y, w, h]. */
   testArea: [number, number, number, number] | null;
   controlArea: [number, number, number, number] | null;
+  /** The app whose window stood in front of the test window at every place the check tried (reason "covered"; a Mac
+   *  names it); null otherwise. */
+  coveredBy?: string | null;
 }
 
 export interface MeetingAppRow {

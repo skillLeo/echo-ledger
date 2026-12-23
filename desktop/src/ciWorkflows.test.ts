@@ -193,6 +193,12 @@ describe("only main, v1.1 and v* tags are handed a signing secret (SIGN-REF)", (
     expect(check.text).toContain("if ($env:HAS_WINDOWS_CERTIFICATE -eq 'true' -and $env:SIGNING_REF -eq 'true') {");
     expect(check.text).toContain('"Unsigned build: the code-signing certificate signs only main, v1.1 and v* tags (docs/SIGNING.md)."');
   });
+
+  it("docs/SIGNING.md, which the runs' summaries point to, says so", () => {
+    const doc = readFileSync(join(root, "docs/SIGNING.md"), "utf8").replace(/\s+/g, " ");
+    expect(doc).toContain("Only runs on `main`, `v1.1` and `v*` tags are given a signing secret (`SIGNING_REF` in both workflows)");
+    expect(doc).toContain("Every other branch builds unsigned even when the secrets are there");
+  });
 });
 
 describe("a branch runs the heavy jobs only when it changed what they check since it left v1.1 (CI-QUEUE)", () => {
