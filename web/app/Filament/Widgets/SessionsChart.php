@@ -100,4 +100,10 @@ class SessionsChart extends ChartWidget
     {
         return 'bar';
     }
+
+    /** A count of recordings: whole numbers from 0 up, not 0.1 … 1.0 when the busiest day had one (BW-55). */
+    protected function getOptions(): array
+    {
+        return ['scales' => ['y' => ['beginAtZero' => true, 'ticks' => ['precision' => 0]]]];
+    }
 }
