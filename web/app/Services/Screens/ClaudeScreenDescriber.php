@@ -7,6 +7,7 @@ namespace App\Services\Screens;
 use Anthropic\Client;
 use App\Services\CredentialVault;
 use App\Services\Usage\PaidCall;
+use App\Services\Usage\UnusableAnswer;
 use App\Services\Views\TranscriptViews;
 use RuntimeException;
 
@@ -67,11 +68,7 @@ class ClaudeScreenDescriber implements ScreenDescriber
             requestOptions: ['timeout' => 120.0, 'maxRetries' => 0],
         ), ScreenDescriptions::USE_CASE, ScreenDescriptions::PROVIDER, self::MODEL, self::PRICES[self::MODEL], self::IMAGE_TOKENS + PaidCall::tokensOf(self::SYSTEM), self::MAX_OUTPUT);
         // Every answer that came is paid for, the ones that cannot be used included.
-        $usage = [
-            'input_tokens' => $message->usage->inputTokens + (int) $message->usage->cacheReadInputTokens + (int) $message->usage->cacheCreationInputTokens,
-            'output_tokens' => $message->usage->outputTokens,
-            'model' => (string) $message->model,
-        ];
+        $usage = UnusableAnswer::usageOf($message);
         if ($message->stopReason === 'refusal') {
             throw new UnusableAnswer('The AI declined to read this screen.', $usage);
         }

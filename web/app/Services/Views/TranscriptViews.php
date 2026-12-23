@@ -17,6 +17,7 @@ use App\Services\SettingsRepository;
 use App\Services\ShortNoteCheck;
 use App\Services\Titles\AutoTitles;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\UnusableAnswer;
 use App\Services\Usage\UsagePeriod;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
@@ -867,6 +868,9 @@ final class TranscriptViews
             $answer = $this->converter->romanWords($words, $language);
         } catch (Throwable $e) {
             Log::info('Roman Urdu word by word failed', ['error' => mb_substr($e->getMessage(), 0, 200)]);
+            if ($e instanceof UnusableAnswer) {
+                self::addUsage($tokens, $model, $e->usage);
+            }
 
             return [];
         }
@@ -896,6 +900,21 @@ final class TranscriptViews
     }
 
     /**
+     * Adds an answer's [$usage] to the run's [$tokens] (and its model, when it names one).
+     *
+     * @param  array{input: int, output: int}  $tokens
+     * @param  array{input_tokens: int, output_tokens: int, model: string}  $usage
+     */
+    private static function addUsage(array &$tokens, ?string &$model, array $usage): void
+    {
+        $tokens['input'] += $usage['input_tokens'];
+        $tokens['output'] += $usage['output_tokens'];
+        if ($usage['model'] !== '') {
+            $model = $usage['model'];
+        }
+    }
+
+    /**
      * One chunk, split in two when its answer does not fit in one request.
      *
      * @param  array<int, string>  $chunk
@@ -908,8 +927,10 @@ final class TranscriptViews
     {
         try {
             $answer = $this->converter->convert($chunk, $language, $views);
-        } catch (TooLongForOneRequest $e) {
-            if (count($chunk) < 2) {
+        } catch (UnusableAnswer $e) {
+            // Paid for though it cannot be used: on the run's usage row before it is split or fails.
+            self::addUsage($tokens, $model, $e->usage);
+            if (! $e instanceof TooLongForOneRequest || count($chunk) < 2) {
                 throw $e;
             }
             $half = (int) ceil(count($chunk) / 2);
