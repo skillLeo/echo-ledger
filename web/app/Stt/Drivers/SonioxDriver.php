@@ -9,6 +9,7 @@ use App\Enums\SttProviderKey;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\SttGrants;
 use App\Stt\Contracts\ClipTranscriber;
 use App\Stt\Contracts\SttProvider;
 use App\Stt\Data\FinalJobRequest;
@@ -93,9 +94,13 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         $expires = now()->addSeconds(SonioxFallback::KEY_SECONDS);
         $grants = [];
         foreach ($request->channels as $channel) {
-            $answer = $this->http()->timeout(10)
-                ->post('/v1/auth/temporary-api-key', ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => SonioxFallback::KEY_SECONDS])
-                ->throw()->json();
+            // Since 2.0.0-by the key opens one stream, and Soniox ends that stream at the grant's length itself (an app
+            // that ignored `max_session_seconds` could otherwise stream up to Soniox's 300 minutes on it).
+            $body = ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => SonioxFallback::KEY_SECONDS, 'single_use' => true];
+            if ($request->maxSessionSeconds !== null) {
+                $body['max_session_duration_seconds'] = max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $request->maxSessionSeconds));
+            }
+            $answer = $this->http()->timeout(10)->post('/v1/auth/temporary-api-key', $body)->throw()->json();
             $key = is_array($answer) ? ($answer['api_key'] ?? null) : null;
             if (! is_string($key) || $key === '') {
                 throw new NoTemporaryKey('Soniox returned no temporary key.');
@@ -120,7 +125,7 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
                 'protocol' => SonioxFallback::PROTOCOL,
                 'ws_url' => SonioxFallback::WS_URL,
                 'redeem_by' => $expires->toAtomString(),
-                // What the person has left (SttGrants): Soniox cannot end a stream there itself, so the app is asked to.
+                // What the person has left (SttGrants): the app ends the stream there, and since 2.0.0-by Soniox too.
                 'max_session_seconds' => $request->maxSessionSeconds,
                 'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
                 'init_messages' => [$config],

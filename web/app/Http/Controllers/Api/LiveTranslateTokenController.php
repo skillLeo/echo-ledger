@@ -86,7 +86,10 @@ final class LiveTranslateTokenController extends Controller
         $lengths = $sttGrants->translateSeconds((float) $spending['used_usd'], $limit === null ? null : ($spending['reached'] ? $limit * self::OVER_BUDGET_CAP : $limit), $useCase);
         try {
             $answer = Http::withToken($key)->acceptJson()->connectTimeout(10)->timeout(15)
-                ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => $lengths['key_seconds']])
+                // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (the key opens more than
+                // one: the phone starts a new stream on it after a rest).
+                ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => $lengths['key_seconds'],
+                    'max_session_duration_seconds' => max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $lengths['stream_seconds']))])
                 ->throw()
                 ->json();
         } catch (RequestException $e) {

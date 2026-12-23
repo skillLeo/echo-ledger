@@ -27,8 +27,9 @@ use Throwable;
  * held to what the person has left:
  *
  * - its streaming lasts at most what the person's minutes (or Practice's budget) and the server's monthly limit leave,
- *   per channel, plus SLACK_SECONDS, and never more than MAX_SESSION_SECONDS (sessionSeconds()); AssemblyAI ends a
- *   session at that length itself. A Live Translate key is redeemable at most what its budget leaves, plus
+ *   per channel, plus SLACK_SECONDS, and never more than MAX_SESSION_SECONDS (since 2.0.0-by 15 minutes;
+ *   sessionSeconds()); the provider ends a session at that length itself (AssemblyAI; since 2.0.0-by Soniox and
+ *   ElevenLabs too, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
  *   SLACK_SECONDS (translateSeconds());
  * - a person with open_max live sessions or more that no report came under yet gets no new one (`429
  *   live_sessions_open`, assertRoom()) until one is reported or runs out. A device's grants of one kind are one session
@@ -89,8 +90,11 @@ final class SttGrants
 
     public const MAX_OPEN = 50;
 
-    /** The longest live session a grant gives (AssemblyAI's own longest, 3 hours). */
-    public const MAX_SESSION_SECONDS = 10800;
+    /**
+     * The longest session of a grant: since 2.0.0-by 15 minutes (before, AssemblyAI's 3 hours). The apps move to a new
+     * grant at this length, so a client that reports falsely holds a session this long at most.
+     */
+    public const MAX_SESSION_SECONDS = 900;
 
     /** Soniox's longest stream (300 minutes): how long a stream opened with a Live Translate key may run. */
     public const TRANSLATE_STREAM_SECONDS = 18000;

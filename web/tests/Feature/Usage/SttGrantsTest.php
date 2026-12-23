@@ -91,48 +91,63 @@ function sgGrants(object $test): Collection
 describe('the length of a session', function () {
     it('caps a token\'s session at what the month leaves on each channel, plus five minutes, which AssemblyAI ends it at', function () {
         app(SettingsRepository::class)->set('budget.monthly_minutes', 100);
-        sgSpent($this, 40);
+        sgSpent($this, 96);
 
-        // 60 minutes left: a dictation streams one channel.
-        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(60 * 60 + 300);
-        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), '/v3/token?expires_in_seconds=60&max_session_duration_seconds=3900'));
+        // 4 minutes left: a dictation streams one channel.
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(4 * 60 + 300);
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), '/v3/token?expires_in_seconds=15&max_session_duration_seconds=540'));
         // Live captions stream two channels: each has half.
         $captions = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->openSession(), 'channels' => ['me', 'client']])->assertOk();
-        expect(array_column($captions->json('grants'), 'max_session_seconds'))->toBe([2100, 2100]);
+        expect(array_column($captions->json('grants'), 'max_session_seconds'))->toBe([2 * 60 + 300, 2 * 60 + 300]);
 
         // One minute left: still five minutes more, so a sentence is never cut at the last second.
-        sgSpent($this, 59);
+        sgSpent($this, 3);
         expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(360);
     });
 
-    it('caps it at the US$ limit and at the plan\'s minutes too, and at AssemblyAI\'s three hours with nothing to limit it', function () {
-        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(10800);
+    it('caps it at the US$ limit and at the plan\'s minutes too, and at 15 minutes with nothing to limit it', function () {
+        // Since 2.0.0-by 15 minutes, with or without `reports_all` (before, AssemblyAI's three hours).
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(900);
         // Settled, so its full cost no longer counts in the server's US$ limit (2.0.0-bx).
         sgReport($this, ['streamed_ms' => 0, 'grant_id' => sgGrants($this)->sole()->id])->assertCreated();
 
-        // $1 left at $0.45 an hour of dictation: 8000 seconds.
+        // 5 cents left at $0.45 an hour of dictation: 400 seconds.
         app(SettingsRepository::class)->set('budget.monthly_usd', 2.0);
-        sgSpent($this, 0, 1.0);
-        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(8000 + 300);
+        sgSpent($this, 0, 1.95);
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe((int) floor((2.0 - 1.95) / 0.45 * 3600) + 300);
 
-        // The plan's minutes are the person's own: 20 left.
+        // The plan's minutes are the person's own: 5 left.
         app(SettingsRepository::class)->set('budget.monthly_usd', null);
-        app(PlanLimits::class)->plan($this->device->workspace_id)->forceFill(['monthly_minutes' => 20])->save();
-        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(20 * 60 + 300);
+        app(PlanLimits::class)->plan($this->device->workspace_id)->forceFill(['monthly_minutes' => 5])->save();
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(5 * 60 + 300);
+    });
+
+    it('gives every grant at most 15 minutes, with or without reports_all, and still less when less is left (2.0.0-by)', function () {
+        // Nothing to limit it: 15 minutes, which AssemblyAI ends it at; an app that leaves out `reports_all` gets no more.
+        expect(sgDictation($this, all: true)->assertOk()->json('grants.0.max_session_seconds'))->toBe(900);
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'max_session_duration_seconds=900'));
+        expect(sgGrants($this)->last()->length_seconds)->toBe(900);
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(900);
+
+        // Five minutes left: those and five more, under the 15.
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 100);
+        sgSpent($this, 95);
+        expect(sgDictation($this, all: true)->assertOk()->json('grants.0.max_session_seconds'))->toBe(5 * 60 + 300);
     });
 
     it('keeps each grant with its full length and until when its report counts', function () {
         $this->freezeTime();
         app(SettingsRepository::class)->set('budget.monthly_minutes', 100);
+        sgSpent($this, 95);
         sgDictation($this)->assertOk();
 
         $grant = sgGrants($this)->sole();
         expect($grant->only(['user_id', 'workspace_id', 'kind', 'use_case', 'provider', 'channels', 'length_seconds']))->toMatchArray([
             'user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'kind' => 'dictation', 'use_case' => 'dictation',
-            'provider' => 'assemblyai', 'channels' => 1, 'length_seconds' => 6300,
+            'provider' => 'assemblyai', 'channels' => 1, 'length_seconds' => 600,
         ])
-            // The minute to open it, its session and five minutes for the report to arrive.
-            ->and($grant->open_until->timestamp - now()->timestamp)->toBe(60 + 6300 + 300)
+            // The 15 seconds to open it (2.0.0-by; was a minute), its session and five minutes for the report to arrive.
+            ->and($grant->open_until->timestamp - now()->timestamp)->toBe(15 + 600 + 300)
             ->and($grant->reported_at)->toBeNull()->and($grant->charged_at)->toBeNull();
     });
 
@@ -306,8 +321,9 @@ describe('the charge of a grant whose report never came', function () {
             'source' => 'server', 'use_case' => 'dictation', 'provider' => 'assemblyai', 'duration_ms' => 600_000, 'channels' => 1, 'billed_ms' => 600_000,
             'model' => SttGrants::CHARGE_MODEL, 'billable' => true,
         ])
-            // A 3-hour grant: 10 minutes at $0.45 an hour, so an honest app that crashed and was never reopened pays little.
-            ->and($grant->length_seconds)->toBe(10_800)
+            // A 15-minute grant (2.0.0-by): 10 minutes at $0.45 an hour, so an honest app that crashed and was never
+            // reopened pays little.
+            ->and($grant->length_seconds)->toBe(900)
             ->and($charge->cost_usd)->toEqualWithDelta(0.075, 1e-6)
             ->and($charge->occurred_at->toDateTimeString())->toBe($minted->toDateTimeString())
             ->and($grant->fresh()->charged_at)->not->toBeNull()->and($grant->fresh()->charged_ms)->toBe(600_000);
@@ -323,7 +339,8 @@ describe('the charge of a grant whose report never came', function () {
         sgSpent($this, 960);
         sgDictation($this, all: true)->assertOk();
         $grant = sgGrants($this)->sole();
-        expect($grant->length_seconds)->toBe(40 * 60 + 300);
+        // 40 minutes left, but at most 15 a grant for an app that reports every grant (2.0.0-by).
+        expect($grant->length_seconds)->toBe(900);
         $this->travelTo($grant->open_until->copy()->addHour());
         $this->artisan('stt:charge-unreported')->assertSuccessful();
 
@@ -466,13 +483,15 @@ describe('Live Translate', function () {
     it('gives a key for at most what the month\'s budget leaves, plus five minutes, and keeps it', function () {
         $this->freezeTime();
         sgTranslate($this)->assertOk()->assertJsonPath('expires_at', now()->addSeconds(600)->toAtomString());
-        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 600);
+        // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (here its 300 minutes).
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 600
+            && $r['max_session_duration_seconds'] === 18000 && ! isset($r['single_use']));
 
         // $0.01 left of $1 at $0.18 an hour: 200 seconds, and five minutes more.
         app(SettingsRepository::class)->set('live_translate.monthly_usd', 1.0);
         sgSpent($this, 0, 0.99, 'game_translate');
         sgTranslate($this)->assertOk()->assertJsonPath('expires_at', now()->addSeconds(500)->toAtomString());
-        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 500);
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'temporary-api-key') && $r['expires_in_seconds'] === 500 && $r['max_session_duration_seconds'] === 500);
 
         $key = sgGrants($this)->last();
         expect($key->only(['kind', 'use_case', 'provider', 'channels', 'length_seconds']))->toMatchArray(['kind' => 'translate', 'use_case' => 'game_translate', 'provider' => 'soniox', 'channels' => 1, 'length_seconds' => 500])
@@ -594,20 +613,35 @@ describe('grants started in an hour', function () {
             && str_contains(implode(' ', $r['lines']), "Person #{$this->device->user_id} started 16 live sessions in the last hour; the limit is 20.")
             && ! str_contains((string) json_encode($r->data()), (string) $this->device->user->email));
     });
+
+    it('counts Live Translate keys toward that alert too', function () {
+        config(['echoledger.alerts.webhook_url' => 'https://alerts.example/hook', 'echoledger.alerts.cache_store' => 'array']);
+        Http::fake(['alerts.example/*' => Http::response('', 204), 'streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200),
+            'api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'temp:lt-key'])]);
+        $this->freezeTime();
+        foreach (range(1, 15) as $_) {
+            sgReport($this, ['streamed_ms' => 0, 'grant_id' => sgDictation($this, all: true)->assertOk()->json('grant_id')])->assertCreated();
+        }
+
+        // The 16th is a Live Translate key: one person could also hold all of Soniox's streams.
+        sgTranslate($this, all: true)->assertOk();
+        Http::assertSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'alerts.example')
+            && str_contains(implode(' ', $r['lines']), "Person #{$this->device->user_id} started 16 live sessions in the last hour; the limit is 20."));
+    });
 });
 
 describe('the server\'s monthly US$ limit', function () {
     it('counts each open grant at its full cost until it is reported or runs out, and charges nobody for it', function () {
         $this->freezeTime();
-        // $3 a month: one 3-hour dictation grant could cost $1.35.
-        app(SettingsRepository::class)->set('budget.monthly_usd', 3.0);
-        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(10_800);
-        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(1.35, 1e-6);
-        // The next one has what is left after it: $1.65 at $0.45 an hour is more than 3 hours, so 3 hours.
-        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(10_800);
+        // 25 cents a month: one 15-minute dictation grant could cost 11.25 cents.
+        app(SettingsRepository::class)->set('budget.monthly_usd', 0.25);
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(900);
+        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(0.1125, 1e-6);
+        // The next one has what is left after it: 13.75 cents at $0.45 an hour is more than 15 minutes, so 15 minutes.
+        expect(sgDictation($this)->assertOk()->json('grants.0.max_session_seconds'))->toBe(900);
         [, $laptop] = $this->enroll($this->device->user, platform: 'windows');
         $third = sgDictation($this->asToken($laptop))->assertOk()->json('grants.0.max_session_seconds');
-        expect($third)->toBe((int) floor((3.0 - 2.7) / 0.45 * 3600) + 300);
+        expect($third)->toBe((int) floor((0.25 - 0.225) / 0.45 * 3600) + 300);
         // Now the open grants reach the limit: no more, on any device of anyone.
         [, $other] = $this->enroll();
         sgDictation($this->asToken($other))->assertStatus(403)->assertJsonPath('code', 'budget_exceeded');
@@ -616,7 +650,7 @@ describe('the server\'s monthly US$ limit', function () {
         // A report settles one: its own usage counts, the rest of its length no longer does.
         $this->asToken($this->token);
         sgReport($this, ['streamed_ms' => 60_000, 'ended_at' => now()->toIso8601String()])->assertCreated();
-        expect(app(SttGrants::class)->inFlightUsd())->toBeLessThan(2.9);
+        expect(app(SttGrants::class)->inFlightUsd())->toBeLessThan(0.28);
 
         // Grants that ran out no longer count.
         $this->travel(4)->hours();
