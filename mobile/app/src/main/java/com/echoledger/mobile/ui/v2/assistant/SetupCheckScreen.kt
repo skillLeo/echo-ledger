@@ -155,10 +155,11 @@ fun SetupCheckScreen(
                 color = c.textSecondary,
                 modifier = margin
             )
-            EchoSectionHeader(stringResource(R.string.ca_setup_you))
-            YouCard(step, level, margin) { context.startActivity(permissionIntent(context, "microphone") ?: return@YouCard) }
-            EchoSectionHeader(stringResource(R.string.ca_setup_them))
-            ThemCard(capture, margin, onOpenSetup)
+            // Each card names its side in its title ("You: heard", "The other side: ready"), as the desktop's: no labels above.
+            YouCard(step, level, margin.padding(top = EchoTokens.Space.s16)) {
+                context.startActivity(permissionIntent(context, "microphone") ?: return@YouCard)
+            }
+            ThemCard(capture, margin.padding(top = EchoTokens.Space.s12), onOpenSetup)
             Verdict(step, capture, margin.padding(top = EchoTokens.Space.s16))
         }
         Box(Modifier.fillMaxWidth().padding(EchoTokens.Layout.pagePaddingMobile)) {
@@ -303,7 +304,7 @@ private fun Meter(label: String, level: Float) {
 internal fun YourSetup(recording: Boolean, onCheck: () -> Unit) {
     val c = EchoV2.colors
     EchoSectionHeader(stringResource(R.string.ca_setup_section))
-    EchoGroupCard(Modifier.testTag(YOUR_SETUP_TAG)) {
+    EchoGroupCard(Modifier.testTag(YOUR_SETUP_TAG), radius = EchoTokens.Phone.cardRadius) {
         Row(
             Modifier.fillMaxWidth().padding(EchoTokens.Space.s16),
             verticalAlignment = Alignment.CenterVertically,

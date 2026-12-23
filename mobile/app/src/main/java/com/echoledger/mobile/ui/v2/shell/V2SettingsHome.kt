@@ -202,7 +202,7 @@ fun ProfileCardSlot(
         bottom = EchoTokens.Space.s8
     )
     when (state) {
-        ProfileState.Loading -> EchoCard(cardPadding) {
+        ProfileState.Loading -> EchoCard(cardPadding, radius = EchoTokens.Radius.group) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
                 EchoSkeletonCircle()
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
@@ -242,7 +242,7 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
     val kind = if (upgrade == UpgradeLook.Outlined) EchoButtonKind.Secondary else EchoButtonKind.Primary
     val c = EchoV2.colors
     val text = v2Text
-    EchoCard(modifier) {
+    EchoCard(modifier, radius = EchoTokens.Radius.group) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
             if (profile.avatarVersion != null) {
                 com.echoledger.mobile.ui.v2.account.AccountAvatar(

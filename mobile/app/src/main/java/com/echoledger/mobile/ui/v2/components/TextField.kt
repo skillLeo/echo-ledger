@@ -92,8 +92,8 @@ fun EchoTextField(
                     Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = EchoTokens.Layout.controlHeightMobile)
-                        .background(c.bgSurface, RoundedCornerShape(EchoTokens.Component.fieldRadius))
-                        .border(borderWidth, borderColor, RoundedCornerShape(EchoTokens.Component.fieldRadius))
+                        .background(c.bgSurface, RoundedCornerShape(EchoTokens.Phone.controlRadius))
+                        .border(borderWidth, borderColor, RoundedCornerShape(EchoTokens.Phone.controlRadius))
                         .padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s8),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
@@ -151,11 +151,11 @@ fun EchoSearchField(
                 Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = EchoTokens.Layout.controlHeightMobile)
-                    .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Component.fieldRadius))
+                    .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Phone.controlRadius))
                     .border(
                         if (focused) EchoTokens.Focus.width else EchoTokens.Border.hairline,
                         if (focused) c.accentFocus else c.bgSubtle,
-                        RoundedCornerShape(EchoTokens.Component.fieldRadius)
+                        RoundedCornerShape(EchoTokens.Phone.controlRadius)
                     )
                     .padding(start = EchoTokens.Space.s12),
                 verticalAlignment = Alignment.CenterVertically,

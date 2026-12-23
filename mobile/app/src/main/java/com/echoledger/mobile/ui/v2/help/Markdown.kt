@@ -269,7 +269,7 @@ private fun Block(b: MdBlock, c: EchoV2Colors, type: EchoV2Type) {
             style = type.mono.copy(textDirection = TextDirection.Ltr),
             color = c.textPrimary,
             modifier = wide
-                .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Component.fieldRadius))
+                .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Phone.controlRadius))
                 .horizontalScroll(rememberScrollState())
                 .padding(EchoTokens.Space.s8)
         )

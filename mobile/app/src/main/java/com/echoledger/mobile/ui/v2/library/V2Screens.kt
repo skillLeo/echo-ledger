@@ -89,7 +89,7 @@ fun ScreenPicture(screen: ScreenDto, full: Boolean, modifier: Modifier = Modifie
         modifier
             .fillMaxWidth()
             .aspectRatio(ratio)
-            .clip(RoundedCornerShape(EchoTokens.Component.cardRadius))
+            .clip(RoundedCornerShape(EchoTokens.Radius.md))
             .background(c.bgSubtle),
         contentAlignment = Alignment.Center
     ) {

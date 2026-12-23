@@ -202,8 +202,8 @@ private fun UseCaseQuestion(ui: FirstDayUi) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(EchoTokens.Component.cardRadius))
-                    .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Component.cardRadius))
+                    .clip(RoundedCornerShape(EchoTokens.Phone.cardRadius))
+                    .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Phone.cardRadius))
                     .clickable(role = Role.Button) { ui.onUseCase(use) }
                     .padding(EchoTokens.Space.s12),
                 verticalAlignment = Alignment.CenterVertically,
