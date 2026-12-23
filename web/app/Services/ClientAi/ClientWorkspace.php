@@ -162,8 +162,8 @@ final class ClientWorkspace
      * One Claude request of [$purpose] for [$payer] (since launch, 2.3): its worst case [$worst] goes in the usage ledger
      * before it is sent, under the workspace's lock and after the budget check, so requests at the same moment each
      * count the others' and only the last one let in can pass the month's budget. The row then takes what the answer
-     * used, an answer that cannot be used included, or goes when no answer came: a try lost after it was sent is
-     * PaidCall's own row, at its worst case.
+     * used, an answer that cannot be used included; a try lost after it was sent (it may have been billed) stays at its
+     * worst case, as its only row; one the provider never worked on goes.
      *
      * @template T of array<string, mixed>
      *
@@ -182,10 +182,12 @@ final class ClientWorkspace
             return $this->charge($payer, $purpose, $worst);
         });
         try {
-            $result = PaidCall::forPayer($payer['user'], $payer['workspace'], $payer['session'], $payer['client'], $call);
+            $result = PaidCall::booked($call);
         } catch (Throwable $e) {
             if ($e instanceof UnusableAnswer) {
                 $this->settle($row, $e->usage);
+            } elseif (PaidCall::lostOnTheWay($e)) {
+                $this->settle($row, $worst);
             } else {
                 $row->delete();
             }
@@ -270,7 +272,7 @@ final class ClientWorkspace
      */
     private static function priced(array $usage): array
     {
-        [$in, $out] = ClaudeClientAi::PRICES[$usage['model']] ?? ClaudeClientAi::PRICES[ClaudeClientAi::MODEL];
+        [$in, $out] = ClaudeClientAi::price($usage['model'], $usage['input_tokens']);
 
         return [
             'model' => mb_substr($usage['model'], 0, 64),
