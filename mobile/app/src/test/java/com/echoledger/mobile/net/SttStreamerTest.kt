@@ -708,6 +708,75 @@ class SttStreamerTest {
         assertTrue("stopped before its limit: $ends", ends.isEmpty())
     }
 
+    private fun quiet(grant: Grant, afterMs: Long = 300) = SttStreamer(grant, { events += it }, keepAliveAfterMs = afterMs)
+
+    private fun keepAlives(text: String) = texts().count { it == text }
+
+    /** SN-07: a call still ringing with captions open, or a paused recording, sends no audio for a while. */
+    @Test
+    fun `a quiet AssemblyAI session gets a KeepAlive after a while without audio, and none after stop`() {
+        upgrade(begin)
+        val sut = quiet(grant())
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+
+        Thread.sleep(1_000)
+        val quietOnes = keepAlives(SttProtocol.ASSEMBLYAI_KEEPALIVE)
+        assertTrue("a KeepAlive after each 300 ms of quiet: $quietOnes", quietOnes in 1..6)
+
+        sut.stop()
+        val stopped = keepAlives(SttProtocol.ASSEMBLYAI_KEEPALIVE)
+        Thread.sleep(800)
+        assertEquals("none after stop", stopped, keepAlives(SttProtocol.ASSEMBLYAI_KEEPALIVE))
+        assertEquals("the default is the desktop's 10 s", 10_000L, SttStreamer.KEEPALIVE_AFTER_MS)
+    }
+
+    @Test
+    fun `no KeepAlive goes while audio goes`() {
+        upgrade(begin)
+        val sut = quiet(grant(), afterMs = 1_000)
+        sut.start()
+        awaitEvent { it == SttEvent.Started }
+        repeat(50) {
+            sut.sendPcm(ByteArray(1_600) { 1 })
+            Thread.sleep(50)
+        }
+        assertEquals(texts().toString(), 0, keepAlives(SttProtocol.ASSEMBLYAI_KEEPALIVE))
+        sut.stop()
+    }
+
+    @Test
+    fun `a quiet Soniox stream gets Soniox's keepalive once it started, and ElevenLabs gets none`() {
+        upgrade(null)
+        val sut = quiet(soniox())
+        sut.start()
+        awaitFrames(1)
+        Thread.sleep(SttCapacity.SONIOX_GRACE_MS + 1_000)
+        assertTrue(texts().toString(), keepAlives(com.echoledger.mobile.translate.SonioxProtocol.KEEPALIVE) >= 1)
+        assertTrue("never AssemblyAI's", keepAlives(SttProtocol.ASSEMBLYAI_KEEPALIVE) == 0)
+        sut.stop()
+        Thread.sleep(300)
+
+        received.clear()
+        upgrade("""{"message_type":"session_started"}""")
+        val eleven = quiet(grant(protocol = "elevenlabs_realtime", frameMs = 100))
+        eleven.start()
+        awaitEvent { it == SttEvent.Started }
+        Thread.sleep(1_000)
+        assertTrue("nothing for ElevenLabs: ${texts()}", texts().none { it.contains("eep") })
+        eleven.stop()
+    }
+
+    @Test
+    fun `an AssemblyAI stream that has not begun gets no KeepAlive`() {
+        upgrade(null)
+        val sut = quiet(grant())
+        sut.start()
+        Thread.sleep(1_000)
+        assertEquals(0, keepAlives(SttProtocol.ASSEMBLYAI_KEEPALIVE))
+        sut.stop()
+    }
+
     /**
      * The desktop's OPEN_TIMEOUT: a provider that takes the stream and never starts it (no Begin) ends it as dropped at
      * the limit, once, so the bubble never says "Connecting…" for ever.

@@ -33,7 +33,8 @@ class SttStreamer(
     client: OkHttpClient = client(),
     private val terms: AssistTerms.Listener? = null,
     private val onEnd: (SttCapacity.End) -> Unit = {},
-    private val openTimeoutMs: Long = OPEN_TIMEOUT_MS
+    private val openTimeoutMs: Long = OPEN_TIMEOUT_MS,
+    private val keepAliveAfterMs: Long = KEEPALIVE_AFTER_MS
 ) {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
@@ -82,6 +83,21 @@ class SttStreamer(
     @Volatile private var limitCheck: java.util.concurrent.ScheduledFuture<*>? = null
 
     /**
+     * What keeps the session open while no audio goes (a call still ringing with captions open, a paused recording):
+     * AssemblyAI's KeepAlive and Soniox's keepalive, as the desktop's and Live Translate's; none for ElevenLabs.
+     */
+    private val keepAliveText: String? = when {
+        assemblyAi -> SttProtocol.ASSEMBLYAI_KEEPALIVE
+        soniox != null -> com.echoledger.mobile.translate.SonioxProtocol.KEEPALIVE
+        else -> null
+    }
+
+    /** When anything last went to the provider (monotonic ms), and the check that sends [keepAliveText] after a quiet. */
+    @Volatile private var lastSentAtMs = 0L
+
+    @Volatile private var keepAliveCheck: java.util.concurrent.ScheduledFuture<*>? = null
+
+    /**
      * How long the socket was open (the provider bills streaming by open time, idle included), or the provider's own
      * billed seconds when AssemblyAI reported them at the end; 0 when the socket never opened.
      */
@@ -115,6 +131,11 @@ class SttStreamer(
             openedAtMs = System.currentTimeMillis()
             // The provider bills open time: the limit counts from here.
             limitMs?.let { limitCheck = openChecks.schedule(::limitReached, it, TimeUnit.MILLISECONDS) }
+            lastSentAtMs = nowMs()
+            if (keepAliveText != null) {
+                val every = (keepAliveAfterMs / 2).coerceAtLeast(10)
+                keepAliveCheck = openChecks.scheduleWithFixedDelay(::keepAlive, every, every, TimeUnit.MILLISECONDS)
+            }
             if (soniox == null) return
             // Soniox sends nothing first: its configuration goes now, the audio right after it.
             grant.initMessages.forEach { webSocket.send(it.toString()) }
@@ -222,10 +243,25 @@ class SttStreamer(
         stop()
     }
 
+    /**
+     * Nothing went to a started session for [keepAliveAfterMs]: its keepalive goes, so the provider never ends it for
+     * quiet (AssemblyAI's inactivity timeout, Soniox's 20 s). Never before it started, after its end, [stop] or [handOver].
+     */
+    private fun keepAlive() {
+        val text = keepAliveText ?: return
+        if (closed || handedOver || endTold.get() || !providerStarted()) return
+        val ws = socket ?: return
+        if (nowMs() - lastSentAtMs < keepAliveAfterMs) return
+        if (ws.send(text)) lastSentAtMs = nowMs()
+    }
+
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000
+
     /** The stream ended without [stop]: said once, and never after [stop] or [handOver]. */
     private fun ended(how: SttCapacity.End) {
         openCheck?.cancel(false)
         limitCheck?.cancel(false)
+        keepAliveCheck?.cancel(false)
         if (closed || handedOver || !endTold.compareAndSet(false, true)) return
         onEnd(how)
     }
@@ -256,6 +292,7 @@ class SttStreamer(
             val ok = if (elevenLabs) ws.send(SttProtocol.elevenLabsAudio(frame)) else ws.send(frame.toByteString())
             if (!ok) break
             offset += frameBytes
+            lastSentAtMs = nowMs()
         }
         pending.reset()
         if (offset < data.size) pending.write(data, offset, data.size - offset)
@@ -268,6 +305,7 @@ class SttStreamer(
     @Synchronized
     fun handOver(): ByteArray {
         handedOver = true
+        keepAliveCheck?.cancel(false)
         terms?.close()
         val waiting = pending.toByteArray()
         pending.reset()
@@ -292,6 +330,7 @@ class SttStreamer(
         closed = true
         openCheck?.cancel(false)
         limitCheck?.cancel(false)
+        keepAliveCheck?.cancel(false)
         // No names after Terminate.
         terms?.close()
         if (openedAtMs == null) {
@@ -324,9 +363,12 @@ class SttStreamer(
         /** A stream the provider hasn't started this long after it was asked for is a dropped one (the desktop's). */
         const val OPEN_TIMEOUT_MS = 20_000L
 
+        /** A keepalive goes after this long with nothing sent (the desktop's KEEPALIVE_AFTER; Soniox ends at 20 s). */
+        const val KEEPALIVE_AFTER_MS = 10_000L
+
         /**
-         * One daemon thread for every stream's [openTimedOut] and [limitReached] checks; a cancelled check leaves its queue
-         * at once (a limit may be hours away), never holding its stream until then.
+         * One daemon thread for every stream's [openTimedOut], [limitReached] and [keepAlive] checks; a cancelled check
+         * leaves its queue at once (a limit may be hours away), never holding its stream until then.
          */
         private val openChecks = java.util.concurrent.ScheduledThreadPoolExecutor(1) { run ->
             Thread(run, "el-stt-open").apply { isDaemon = true }
