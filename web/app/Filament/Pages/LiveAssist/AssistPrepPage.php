@@ -300,7 +300,17 @@ class AssistPrepPage extends Page
             return;
         }
         try {
-            if (self::canChange() && $this->voiceOn() && $this->isBox($key) && $this->voiceFits($audio) && $this->withinMinute('upload')) {
+            if (! self::canChange() || ! $this->isBox($key)) {
+                return;
+            }
+            if (! $this->voiceOn()) {
+                if ($this->prepV2()) {
+                    $this->voiceGone(answer: false);
+                }
+
+                return;
+            }
+            if ($this->voiceFits($audio) && $this->withinMinute('upload')) {
                 $this->run(fn () => app(AssistPrepWork::class)->addVoice($this->prep(), $key, $audio, null));
             }
         } finally {
@@ -322,7 +332,17 @@ class AssistPrepPage extends Page
         try {
             $index = (int) $key;
             $question = $this->prep()->prep_result['missing_info'][$index]['question'] ?? null;
-            if (! self::canChange() || ! $this->voiceOn() || $this->speakingOff || ! is_string($question) || ! $this->voiceFits($audio) || ! $this->withinMinute('upload')) {
+            if (! self::canChange() || ! is_string($question)) {
+                return;
+            }
+            if (! $this->voiceOn() || $this->speakingOff) {
+                if ($this->prepV2()) {
+                    $this->voiceGone(answer: true);
+                }
+
+                return;
+            }
+            if (! $this->voiceFits($audio) || ! $this->withinMinute('upload')) {
                 return;
             }
             try {
@@ -349,8 +369,7 @@ class AssistPrepPage extends Page
     {
         $code = $e->apiCode();
         if ($code === 'voice_not_set_up') {
-            $this->speakingOff = true;
-            Notification::make()->title(__('Speaking isn\'t available right now. Type your answer.'))->warning()->send();
+            $this->voiceGone(answer: true);
 
             return;
         }
@@ -361,6 +380,22 @@ class AssistPrepPage extends Page
             default => self::problem($code, $e->extra()),
         };
         Notification::make()->title($title)->danger()->send();
+    }
+
+    /**
+     * The server can't hear spoken words any more (it could when the page drew its microphones): a recording that
+     * arrives now is said to be lost, never dropped without a word. A spoken answer says it as the desktop does and its
+     * microphones go; a voice note says what the server says for it.
+     */
+    private function voiceGone(bool $answer): void
+    {
+        if ($answer) {
+            $this->speakingOff = true;
+            Notification::make()->title(__('Speaking isn\'t available right now. Type your answer.'))->warning()->send();
+
+            return;
+        }
+        Notification::make()->title(self::problem('voice_not_set_up'))->warning()->send();
     }
 
     /**

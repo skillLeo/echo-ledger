@@ -9,7 +9,7 @@
         @if (! $answer) aria-label="{{ __('Cancel the voice note') }}" @endif>{{ __('Cancel') }}</button>
     <span class="el-prep-rec-state">
         <span class="el-prep-rec-dot" aria-hidden="true"></span>
-        <span x-text="state === 'sending' ? @js($answer ? __('Reading your answer…') : __('Uploading…')) : @js(__('Recording…'))">{{ __('Recording…') }}</span>
+        <span class="el-prep-rec-words" x-text="state === 'sending' ? @js($answer ? __('Reading your answer…') : __('Uploading…')) : @js(__('Recording…'))">{{ __('Recording…') }}</span>
         {{-- A timer: read when asked, not every second; in its own order in Urdu too. --}}
         <span class="el-tabular" role="timer" dir="ltr" x-bind:aria-label="timerLabel()" x-text="clock(seconds) + ' / ' + clock(max)"></span>
         <span class="el-prep-level" aria-hidden="true">

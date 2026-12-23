@@ -146,7 +146,8 @@
                             @endif
                             @if ($voice)
                                 {{-- A voice note: recorded only on this click, heard by the server as the apps' are. --}}
-                                <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="state !== 'idle' || $store.elVoice.on"
+                                {{-- A prep whose voice notes are used up keeps its mic off: Alpine's binding replaces the server's disabled. --}}
+                                <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="@js($voice['full']) || state !== 'idle' || $store.elVoice.on"
                                     @disabled($voice['full']) aria-label="{{ __('Voice note') }}"
                                     title="{{ $voice['full'] ? AssistPrepPage::problem('limit_reached', ['limit' => 'voice_notes', 'value' => $voice['limit']]) : __('Voice note') }}">
                                     @svg('heroicon-o-microphone', ['aria-hidden' => 'true'])
@@ -458,7 +459,10 @@
         .el-prep-voice { display: flex; flex-direction: column; gap: var(--space-1); }
         .el-prep-mic > svg { width: 20px; height: 20px; }
         .el-prep-recording { display: flex; align-items: center; gap: var(--space-3); min-height: 36px; }
-        .el-prep-rec-state { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); font-size: 14px; }
+        .el-prep-rec-state { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; font-size: 14px; }
+        /* At 390 px the time stays on one line; the state's words give way first, with an ellipsis. */
+        .el-prep-rec-state > [role='timer'], .el-prep-level, .el-prep-rec-dot { flex: none; white-space: nowrap; }
+        .el-prep-rec-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .el-prep-rec-dot { width: 10px; height: 10px; border-radius: 50%; background-color: var(--danger); animation: el-prep-rec 1.2s ease-in-out infinite; }
         @keyframes el-prep-rec { 50% { opacity: .35; } }
         @media (prefers-reduced-motion: reduce) { .el-prep-rec-dot { animation: none; } }
