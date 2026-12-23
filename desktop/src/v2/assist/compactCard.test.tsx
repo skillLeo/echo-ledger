@@ -73,7 +73,8 @@ describe("the Call Assistant card small by default (ui_compact_floating, RD-1)",
     expect(screen.getByTestId("floating-body")).toHaveAttribute("data-share", "private");
     expect([...container.querySelectorAll("[data-edge]")].map((h) => h.getAttribute("data-edge"))).toEqual(["ne", "nw", "se", "sw"]);
     expect(callsOf("assist_card_fit"), "the card doesn't follow what it shows").toHaveLength(0);
-    expect(screen.getByRole("heading", { name: "Live Assist" })).toBeInTheDocument();
+    // Its name follows ca_names (the CA-flags run turns it on).
+    expect(screen.getByRole("heading", { name: /^(Live Assist|Call Assistant)$/ })).toBeInTheDocument();
   });
 
   it("a size from the tab goes to the core, and the core's news is what it draws; the tips name the size keys", async () => {
