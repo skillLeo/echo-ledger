@@ -132,10 +132,10 @@ it('words the player\'s controls, hints and notices in Urdu', function () {
     expect($page)->toContain('aria-label="ٹرانسکرپٹ پلیئر۔ Space یا K سے چلائیں اور روکیں')
         ->toContain('aria-label="10 سیکنڈ پیچھے"')->toContain('aria-label="10 سیکنڈ آگے"')->toContain('aria-label="مقام"')
         ->toContain('aria-label="چلانے کی رفتار"')->toContain('aria-label="پلیئر کے اختیارات"')
-        ->toContain('> خاموشی چھوڑیں</label>')->toContain('> ساتھ ساتھ چلیں</label>')
+        ->toContain('> خاموشی چھوڑ دیں</label>')->toContain('> ساتھ ساتھ چلیں</label>')
         ->toContain('aria-label="پچھلا نتیجہ"')->toContain('aria-label="اگلا نتیجہ"')
         ->toContain('<span x-text="r.client_name"></span> کے لیے “<strong x-text="r.from"></strong>” کو ہمیشہ “<strong x-text="r.to"></strong>” لکھیں؟');
-    foreach (['تبدیلی محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔', 'ویوز شروع نہیں ہو سکے۔ دوبارہ کوشش کریں۔', 'روکیں', 'چلائیں', 'اسکرین :n', 'اس لفظ کا یقین نہیں۔ سننے کے لیے کلک کریں۔', ':time پر سطر', 'محفوظ ہو رہا ہے'] as $words) {
+    foreach (['تبدیلی محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔', 'ویوز شروع نہیں ہو سکے۔ دوبارہ کوشش کریں۔', 'روکیں', 'چلائیں', 'اسکرین :n', 'اس لفظ پر یقین نہیں۔ سننے کے لیے کلک کریں۔', ':time والی لائن', 'محفوظ ہو رہا ہے'] as $words) {
         expect($page)->toContain((string) Js::from($words));
     }
     foreach (['Back 10 seconds', 'Playback speed', 'Player options', 'Skip silence', 'Always write “<strong', 'The change could not be saved', 'Not sure of this word', "'Pause'", "'Open '", "'Line at '", "'Saving'", "'Screen '"] as $english) {

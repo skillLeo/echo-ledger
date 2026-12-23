@@ -450,7 +450,8 @@ private fun AnswerMore(enabled: Boolean, onUrdu: () -> Unit) {
     Box {
         EchoIconButton(
             EchoIcons.More,
-            stringResource(R.string.cv2_more),
+            // Its own name: the card's ⋯ on the same screen is More.
+            stringResource(R.string.sh_answer_more),
             { open = true },
             modifier = Modifier.testTag(SCREEN_HELP_MORE_TAG),
             tint = c.textSecondary

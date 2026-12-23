@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Accounts;
 
 use App\Services\SettingsRepository;
+use App\Support\EmailAddress;
 use Illuminate\Support\Str;
 
 /**
@@ -50,7 +51,7 @@ final class EmailGate
         $clean = [];
         foreach ($domains as $domain) {
             $domain = Str::lower(trim((string) $domain));
-            $domain = ltrim(Str::after($domain, '@') ?: $domain, '.');
+            $domain = EmailAddress::domain(ltrim(Str::after($domain, '@') ?: $domain, '.'));
             if ($domain !== '' && preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $domain) === 1) {
                 $clean[$domain] = $domain;
             }
@@ -66,7 +67,7 @@ final class EmailGate
 
     public static function domainOf(string $email): string
     {
-        $email = Str::lower(trim($email));
+        $email = EmailAddress::normalize($email);
 
         return str_contains($email, '@') ? Str::afterLast($email, '@') : '';
     }

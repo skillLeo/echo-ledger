@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\WorkspaceRole;
+use App\Support\EmailAddress;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -43,5 +45,15 @@ class WorkspaceInvitation extends Model
     protected function casts(): array
     {
         return ['role' => WorkspaceRole::class, 'expires_at' => 'datetime', 'accepted_at' => 'datetime'];
+    }
+
+    /**
+     * Saved with its domain in ASCII (EmailAddress), as accounts' addresses are.
+     *
+     * @return Attribute<string, string>
+     */
+    protected function email(): Attribute
+    {
+        return Attribute::make(set: fn (string $value): string => EmailAddress::asciiDomain($value));
     }
 }
