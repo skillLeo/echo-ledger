@@ -81,7 +81,8 @@
                 <button type="button" class="el-text-btn" wire:click="mountAction('retry')">{{ __('Transcribe again') }}</button>
             @endif
         </x-notice>
-    @elseif ($backup !== null && $backup['backup_engine'])
+    {{-- The new page says it as the apps do, in its Improve line (filament.v2.recording-improve). --}}
+    @elseif ($backup !== null && $backup['backup_engine'] && ! $v2)
         <x-notice id="backup-engine-{{ $session->id }}" :state="$final?->id ?? ''" class="el-banner" data-backup-engine>
             @svg('heroicon-o-arrow-path', ['aria-hidden' => 'true'])
             <p class="el-banner-body"><strong>{{ __('Backup engine — Re-transcribe?') }}</strong>
