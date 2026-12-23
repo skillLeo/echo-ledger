@@ -17,8 +17,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
  * Change plan's Call Assistant rows (the apps' Change plan sheet, behind ca_tiers): Get ready and Go deeper as the plan
- * in use counts them this month, the chosen plan's count under each; Screen help, Best model and Project folder for the
- * plan being looked at, under its name.
+ * in use counts them this month; another plan's own counts a month, then its Screen help, Best model and Project
+ * folder, under its name.
  */
 
 beforeEach(function () {
@@ -63,25 +63,26 @@ it('counts the plan in use and names the chosen plan\'s own, looking down from B
     }
 
     expect(changePlanRows($this->person, 'pro'))->toBe([
-        'Call Assistant on your plan' => ['Get ready' => '0 of 100 used · On Pro: 30 a month', 'Go deeper' => '3.5 of 100 used · On Pro: 30 a month'],
-        'Call Assistant on Pro' => ['Screen help' => 'Included', 'Best model' => 'Not included', 'Project folder' => 'Not included'],
-    ])->and(changePlanRows($this->person, 'free')['Call Assistant on your plan']['Go deeper'])->toBe('3.5 of 100 used · On Free: not included');
+        'Call Assistant on your plan' => ['Get ready' => '0 of 100 used', 'Go deeper' => '3.5 of 100 used'],
+        'Call Assistant on Pro' => ['Get ready' => '30 a month', 'Go deeper' => '30 a month', 'Screen help' => 'Included', 'Best model' => 'Not included', 'Project folder' => 'Not included'],
+    ])->and(changePlanRows($this->person, 'free')['Call Assistant on Free']['Go deeper'])->toBe('Not included');
 
     // The page: the nearest plan below chosen, each row where the apps have it.
     Livewire::test(ChoosePlan::class)->assertSet('plan', 'pro')
-        ->assertSeeInOrder(['What changes', 'data-plan-assistant="yours"', 'data-row="assistant-get_ready"', 'On Pro: 30 a month', 'data-row="assistant-go_deeper"', '3.5 of 100 used',
-            'data-plan-assistant="chosen"', 'Call Assistant on Pro', 'data-row="assistant-best"', 'Not included'], false);
+        ->assertSeeInOrder(['What changes', 'data-plan-assistant="yours"', 'data-row="assistant-get_ready"', 'data-row="assistant-go_deeper"', '3.5 of 100 used',
+            'data-plan-assistant="chosen"', 'Call Assistant on Pro', 'data-row="assistant-get_ready"', '30 a month', 'data-row="assistant-best"', 'Not included'], false)
+        ->assertDontSee('On Pro: 30 a month');
 });
 
 it('says what a higher plan adds, and that Free has no Go deeper', function () {
     changePlanOn($this->person, 'pro');
     expect(changePlanRows($this->person, 'business'))->toBe([
-        'Call Assistant on your plan' => ['Get ready' => '0 of 30 used · On Business: 100 a month', 'Go deeper' => '0 of 30 used · On Business: 100 a month'],
-        'Call Assistant on Business' => ['Screen help' => 'Included', 'Best model' => 'Included', 'Project folder' => 'Included'],
+        'Call Assistant on your plan' => ['Get ready' => '0 of 30 used', 'Go deeper' => '0 of 30 used'],
+        'Call Assistant on Business' => ['Get ready' => '100 a month', 'Go deeper' => '100 a month', 'Screen help' => 'Included', 'Best model' => 'Included', 'Project folder' => 'Included'],
     ]);
 
     changePlanOn($this->person, Plan::FREE);
-    expect(changePlanRows($this->person, 'pro')['Call Assistant on your plan'])->toBe(['Get ready' => '0 of 3 used · On Pro: 30 a month', 'Go deeper' => 'Not in your plan · On Pro: 30 a month'])
+    expect(changePlanRows($this->person, 'pro')['Call Assistant on your plan'])->toBe(['Get ready' => '0 of 3 used', 'Go deeper' => 'Not in your plan'])
         // With no plan chosen, the plan in use's own, under one heading.
         ->and(changePlanRows($this->person, null))->toBe(['Call Assistant on your plan' => ['Get ready' => '0 of 3 used', 'Go deeper' => 'Not in your plan',
             'Screen help' => 'Included', 'Best model' => 'Not included', 'Project folder' => 'Not included']]);
@@ -91,7 +92,8 @@ it('shows none while ca_tiers is off for the person, and Screen help and Project
     changePlanOn($this->person, 'pro');
     $this->flags->set(InterfaceFlags::CA_SCREEN_HELP, false, 0, [], [], 'off');
     $this->flags->set('ca_project_folder', false, 0, [(int) $this->person->current_workspace_id], [$this->person->id]);
-    expect(changePlanRows($this->person, 'business')['Call Assistant on Business'])->toBe(['Best model' => 'Included']);
+    // With both not shown yet (launch), the plan still says its own counts: never a lone Best model.
+    expect(changePlanRows($this->person, 'business')['Call Assistant on Business'])->toBe(['Get ready' => '100 a month', 'Go deeper' => '100 a month', 'Best model' => 'Included']);
 
     $this->flags->set(InterfaceFlags::CA_TIERS, false, 0, [], [Fx::user()->id]);
     expect(changePlanRows($this->person, 'business'))->toBe([]);
@@ -109,7 +111,7 @@ it('says so in Urdu', function () {
     $rows = array_combine(array_map($plain, array_keys($rows)), array_map(fn (array $group): array => array_map($plain, $group), $rows));
 
     expect($rows)->toBe([
-        'آپ کے پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '100 میں سے 0 استعمال ہو چکے · Pro پر: مہینے میں 30', 'گہرائی میں' => '100 میں سے 0 استعمال ہو چکے · Pro پر: مہینے میں 30'],
-        'Pro پلان میں کال اسسٹنٹ' => ['اسکرین مدد' => 'شامل', 'بہترین ماڈل' => 'شامل نہیں', 'پروجیکٹ فولڈر' => 'شامل نہیں'],
+        'آپ کے پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '100 میں سے 0 استعمال ہو چکے', 'گہرائی میں' => '100 میں سے 0 استعمال ہو چکے'],
+        'Pro پلان میں کال اسسٹنٹ' => ['تیاری کریں' => '30 ماہانہ', 'گہرائی میں' => '30 ماہانہ', 'اسکرین مدد' => 'شامل', 'بہترین ماڈل' => 'شامل نہیں', 'پروجیکٹ فولڈر' => 'شامل نہیں'],
     ]);
 });

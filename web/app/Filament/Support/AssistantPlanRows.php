@@ -10,10 +10,11 @@ use App\Services\InterfaceFlags;
 
 /**
  * Call Assistant's rows on Change plan (the apps' Change plan sheet, behind ca_tiers): Get ready and Go deeper as the
- * plan in use counts them this month, with the chosen plan's own count under each; Screen help, Best model and Project
- * folder for the plan being looked at, under its name when it is not the plan in use, so nobody reads another plan's
- * as their own. Screen help and Project folder only while their own flags are on for everyone, as Settings › Plan's
- * comparison has them.
+ * plan in use counts them this month; Screen help, Best model and Project folder for the plan being looked at, under
+ * its name when it is not the plan in use, so nobody reads another plan's as their own. Screen help and Project folder
+ * only while their own flags are on for everyone, as Settings › Plan's comparison has them. Another plan's group starts
+ * with its own Get ready and Go deeper a month (the apps put them under the plan in use's counts): with Screen help
+ * and Project folder not shown yet, its Best model alone would read as no Call Assistant on that plan.
  */
 final class AssistantPlanRows
 {
@@ -35,16 +36,21 @@ final class AssistantPlanRows
         $plans = app(AssistPlans::class);
         $theirs = $chosen !== null ? AssistPlans::config($chosen->key, $chosen) : null;
 
+        $another = $chosen !== null && $chosen->key !== $context->plan()->key;
         $counted = [];
+        $chosenCounted = [];
         foreach (self::COUNTED as $id => [$counter, $title]) {
             $meter = $plans->counterMeter($workspaceId, $userId, $counter);
-            $sub = $chosen === null ? null : ($theirs[$counter] > 0
+            $sub = $chosen === null || $another ? null : ($theirs[$counter] > 0
                 ? __('On :plan: :count a month', ['plan' => $chosen->name, 'count' => number_format($theirs[$counter])])
                 : __('On :plan: not included', ['plan' => $chosen->name]));
             $counted[] = ['id' => $id, 'title' => __($title), 'value' => self::counted($meter['limit'], $meter['used']), 'sub' => $sub];
+            if ($another) {
+                $chosenCounted[] = ['id' => $id, 'title' => __($title), 'sub' => null,
+                    'value' => $theirs[$counter] > 0 ? __(':amount a month', ['amount' => number_format($theirs[$counter])]) : __('Not included')];
+            }
         }
 
-        $another = $chosen !== null && $chosen->key !== $context->plan()->key;
         $tiers = $another ? $theirs['tiers'] : $plans->tiers($workspaceId, $userId);
         $features = $another ? $theirs['features'] : $plans->features($workspaceId, $userId);
         $included = [];
@@ -60,7 +66,7 @@ final class AssistantPlanRows
 
         return $another
             ? [['id' => 'yours', 'title' => __('Call Assistant on your plan'), 'rows' => $counted],
-                ['id' => 'chosen', 'title' => __('Call Assistant on :plan', ['plan' => $chosen->name]), 'rows' => $included]]
+                ['id' => 'chosen', 'title' => __('Call Assistant on :plan', ['plan' => $chosen->name]), 'rows' => [...$chosenCounted, ...$included]]]
             : [['id' => 'yours', 'title' => __('Call Assistant on your plan'), 'rows' => [...$counted, ...$included]]];
     }
 
