@@ -470,6 +470,12 @@ jobs:
           name: EchoLedger-windows-x64-msix
           path: msix
 
+      # The app's PDB, so a crash in the check is read with function names (never in the package).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64-pdb
+          path: pdb
+
       # Without a device after the install (the vendor asks for a restart, which a hosted runner can't do), or on any
       # failure of it (the script stops and warns, never failing the step), the sound rows are reported unproven and the
       # rest still runs.
@@ -486,7 +492,7 @@ jobs:
           $msix = Get-ChildItem msix -Filter 'EchoLedger-test-x64.msix' -Recurse | Select-Object -First 1
           $cert = Get-ChildItem msix -Filter 'EchoLedger-test.cer' -Recurse | Select-Object -First 1
           if (-not $msix -or -not $cert) { throw 'No test MSIX or certificate in the artifact.' }
-          ./desktop/scripts/msix-check.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test -Sound:($env:SOUND -eq 'true')
+          ./desktop/scripts/msix-check.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test -Sound:($env:SOUND -eq 'true') -Pdb (Resolve-Path pdb).Path
 
       - name: Keep the MSIX check's report
         if: always()

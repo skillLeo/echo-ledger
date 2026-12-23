@@ -89,6 +89,7 @@ fn say(line: &str) {
 
 /// Runs the checks on a thread of its own once the event loop runs, writes `out` and ends the process.
 pub fn drive(app: AppHandle, out: PathBuf) {
+    crate::package::TRACE.store(true, Ordering::Relaxed);
     std::thread::spawn(|| {
         std::thread::sleep(TIMEOUT);
         say(&format!("failed: no result after {} s", TIMEOUT.as_secs()));

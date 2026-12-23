@@ -8,7 +8,20 @@
 //!
 //! Outside a package (the installer's EchoLedger, a Mac, a development build) everything stays as it was.
 
+use std::sync::atomic::AtomicBool;
+
 use tauri::{AppHandle, Runtime};
+
+/// Each Windows call of the StartupTask said on the error stream before it is made, in the package check only
+/// (package_check.rs), so a call that ends the process is the last one said.
+pub static TRACE: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+fn trace(step: &str) {
+    if TRACE.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("[echoledger] package check: step {step}");
+    }
+}
 
 /// The manifest's StartupTask (its `TaskId`).
 pub const STARTUP_TASK: &str = "EchoLedgerStartup";
@@ -124,7 +137,8 @@ mod win {
             .spawn(move || {
                 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
                 // SAFETY: this thread's own apartment, entered once; a thread that ends leaves it.
-                let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                let entered = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                super::trace(&format!("multithreaded apartment: {entered:?}"));
                 f()
             })
             .map_err(|e| e.to_string())?
@@ -133,7 +147,12 @@ mod win {
     }
 
     fn task() -> Result<StartupTask, String> {
-        StartupTask::GetAsync(&HSTRING::from(super::STARTUP_TASK)).and_then(|op| op.join()).map_err(|e| e.message())
+        super::trace("StartupTask::GetAsync");
+        let op = StartupTask::GetAsync(&HSTRING::from(super::STARTUP_TASK)).map_err(|e| e.message())?;
+        super::trace("GetAsync join");
+        let task = op.join().map_err(|e| e.message());
+        super::trace(&format!("GetAsync answered: {}", if task.is_ok() { "a task" } else { "an error" }));
+        task
     }
 
     pub fn is_on(state: StartupTaskState) -> bool {
@@ -152,11 +171,14 @@ mod win {
     /// for there: its answer comes to whichever thread asked (the setting's command runs on the UI thread itself).
     pub fn set_startup_task<R: tauri::Runtime>(app: &tauri::AppHandle<R>, on: bool) -> Result<bool, String> {
         let task = on_mta(task)?;
+        super::trace("State");
         let state = task.State().map_err(|e| e.message())?;
+        super::trace(&format!("State: {}", state.0));
         if on == is_on(state) {
             return Ok(on);
         }
         if !on {
+            super::trace("Disable");
             task.Disable().map_err(|e| e.message())?;
             return task.State().map(is_on).map_err(|e| e.message());
         }
@@ -164,7 +186,9 @@ mod win {
         app.run_on_main_thread(move || {
             // Off by the person (or by policy): Windows answers with that and asks nothing.
             let answered = tx.clone();
+            super::trace("RequestEnableAsync on the UI thread");
             let asked = task.RequestEnableAsync().and_then(|op| op.when(move |state| {
+                super::trace("RequestEnableAsync answered");
                 let _ = answered.send(state.map(is_on).map_err(|e| e.message()));
             }));
             if let Err(e) = asked {

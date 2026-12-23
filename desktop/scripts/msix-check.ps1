@@ -12,6 +12,8 @@ param(
   [Parameter(Mandatory = $true)][string]$IdentityName,
   # A virtual sound card is in place (install-test-audio.ps1): the sound rows must pass. Without it they are unproven.
   [switch]$Sound,
+  # The build's PDB folder (the -pdb artifact): a crash's stack is read with function names.
+  [string]$Pdb,
   [string]$Report = (Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }) 'msix-check')
 )
 $ErrorActionPreference = 'Stop'
@@ -90,6 +92,14 @@ $json = Join-Path $Report 'package-check.json'
 Remove-Item $json -ErrorAction SilentlyContinue
 $env:ECHOLEDGER_PACKAGE_CHECK_OUT = $json
 $checkStarted = Get-Date
+# A crash leaves a dump here (Windows Error Reporting's LocalDumps for EchoLedger.exe), read below with the debugger.
+$dumps = Join-Path $Report 'dumps'
+New-Item -ItemType Directory -Path $dumps -Force | Out-Null
+$wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\EchoLedger.exe'
+New-Item -Path $wer -Force | Out-Null
+Set-ItemProperty -Path $wer -Name DumpFolder -Value $dumps -Type ExpandString
+Set-ItemProperty -Path $wer -Name DumpType -Value 1 -Type DWord
+Set-ItemProperty -Path $wer -Name DumpCount -Value 3 -Type DWord
 $process = Start-Process -FilePath $alias -ArgumentList '--smoke-test', '--package-check' -PassThru -RedirectStandardOutput (Join-Path $Report 'package-check-out.txt') -RedirectStandardError (Join-Path $Report 'package-check-err.txt')
 $null = $process.Handle
 if (-not $process.WaitForExit(180000)) { $process.Kill(); Add-Row 'package check' 'FAIL' 'still running after 180 s' }
@@ -107,7 +117,20 @@ else {
   $crash = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $checkStarted } -ErrorAction SilentlyContinue |
     Where-Object { $_.Message -match 'EchoLedger' } | Select-Object -First 1
   $why = if ($crash) { (($crash.Message -split "`r?`n") | Where-Object { $_ -match 'Faulting module name|Exception code|Fault offset' }) -join '; ' } else { 'no crash record' }
-  Add-Row 'package check' 'FAIL' "ended with exit $($process.ExitCode) during '$last' before writing its results; $why"
+  $step = @($said | Where-Object { $_ -match '^\[echoledger\] package check: step ' } | ForEach-Object { $_ -replace '^\[echoledger\] package check: step ', '' }) | Select-Object -Last 1
+  # The crashing thread's stack, from the dump, with the build's PDB and Microsoft's symbols.
+  Start-Sleep -Seconds 5
+  $dump = Get-ChildItem $dumps -Filter '*.dmp' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+  $cdb = @("${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe", "$env:ProgramFiles\Windows Kits\10\Debuggers\x64\cdb.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  $stack = 'no dump'
+  if ($dump -and $cdb) {
+    $symbols = "$(if ($Pdb) { "$Pdb;" })srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols"
+    $read = & $cdb -z $dump.FullName -y $symbols -c '.ecxr; kn 25; q' 2>&1
+    $read | Set-Content (Join-Path $Report 'crash-stack.txt')
+    $frames = @($read | Where-Object { $_ -match '^[0-9a-f]{2} [0-9a-f`]+ [0-9a-f`]+ ' } | ForEach-Object { ($_ -split '\s+', 4)[3] } | Select-Object -First 8)
+    $stack = if ($frames) { $frames -join ' < ' } else { 'dump read, no frames (crash-stack.txt)' }
+  } elseif ($dump) { $stack = "a dump ($($dump.Name)) but no debugger" }
+  Add-Row 'package check' 'FAIL' "ended with exit $($process.ExitCode) during '$last' (last step '$step') before writing its results; $why; stack: $stack"
 }
 $checked = @{}
 if ($results) {
