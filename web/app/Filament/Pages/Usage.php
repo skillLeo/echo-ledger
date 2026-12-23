@@ -72,7 +72,7 @@ class Usage extends Page
     public function content(Schema $schema): Schema
     {
         return $schema->components([
-            Select::make('month')->hiddenLabel()->options(fn (): array => self::monthOptions())
+            Select::make('month')->label(__('Month'))->hiddenLabel()->options(fn (): array => self::monthOptions())
                 ->selectablePlaceholder(false)->live()->extraAttributes(['style' => 'max-width: 16rem']),
             View::make('filament.pages.usage')->viewData(fn (): array => $this->viewData()),
         ])->statePath('filters');

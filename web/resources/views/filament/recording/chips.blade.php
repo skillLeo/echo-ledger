@@ -76,7 +76,7 @@
     @elseif ($final?->status === \App\Enums\TranscriptStatus::Failed)
         <x-notice id="transcript-failed-{{ $session->id }}" :state="$final->id.':'.($final->updated_at?->getTimestamp() ?? '')" class="el-banner el-banner-danger" role="alert">
             @svg('heroicon-o-exclamation-circle', ['aria-hidden' => 'true'])
-            <p class="el-banner-body"><strong>{{ __('Transcription failed.') }}</strong> {{ $final->failureText() }}</p>
+            <p class="el-banner-body"><strong>{{ __('Transcription failed.') }}</strong> {{ __($final->failureText()) }}</p>
             @if ($session->primaryRecording?->isReady() && ! $readOnly)
                 <button type="button" class="el-text-btn" wire:click="mountAction('retry')">{{ __('Transcribe again') }}</button>
             @endif

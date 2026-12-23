@@ -99,7 +99,7 @@ class TranscriptPlayerEntry extends Entry
             'status_label' => $final !== null && $final->status !== TranscriptStatus::Completed ? Str::lower(__($final->status->getLabel())) : null,
             'editable' => $shown !== null && $shown === $final && $final->status === TranscriptStatus::Completed,
             'edited' => $final?->edited_at !== null,
-            'language' => LanguageChoice::label($final->language ?? $record->language),
+            'language' => __(LanguageChoice::label($final->language ?? $record->language)),
             // The code too (ur, ar…): Urdu lines are set in Nastaliq, Arabic in Naskh.
             'language_code' => LanguageChoice::normalize($final->language ?? $record->language),
             'unsure' => $unsure + ['note_text' => UnsureMarkers::note($unsure['style'])],
