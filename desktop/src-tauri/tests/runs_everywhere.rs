@@ -280,6 +280,9 @@ fn the_backend_and_the_sentence_use_the_same_gate() {
     assert!(source.contains("cfg!(debug_assertions) && std::env::var(WINDOWS_10_SOUND_ENV)"), "never a release build");
     assert!(source.contains("if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback }"));
     assert!(source.contains("enumerator.get_default_device(&Direction::Render)"), "the fallback is the default output's loopback");
+    // The Windows check hears its own test tone through the speakers as a whole, whatever the build.
+    let endpoint = &source[source.find("pub fn start_endpoint(").unwrap()..];
+    assert!(endpoint[..endpoint.find('}').unwrap()].contains("Self::open(streams, tx, false)"));
 }
 
 // ---- a recording across a device change ----------------------------------------------------------------------------

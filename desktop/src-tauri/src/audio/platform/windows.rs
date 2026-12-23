@@ -55,7 +55,8 @@ impl WindowsBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
         let process_loopback = os_build().is_some_and(supports_process_loopback);
         // A debug build asked to record their voice the Windows 10 way does so on any build (never a release build).
-        Self::open(streams, tx, process_loopback && !forced_windows_10())
+        let process_loopback = process_loopback && !forced_windows_10();
+        Self::open(streams, tx, process_loopback)
     }
 
     /// This computer's speakers as a whole (endpoint loopback, as Windows 10 records), whatever this Windows can do: the
