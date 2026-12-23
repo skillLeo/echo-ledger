@@ -45,7 +45,9 @@
     /** A recording in Trash: Restore | Delete immediately…; Trash itself: Empty trash…. */
     const TRASH_ITEM = ['trash.restore', '-', 'recording.deleteNow'];
     const TRASH = ['trash.empty'];
-    const OBJECTS = { activity: ACTIVITY_ITEM, project: PROJECT, view: MY_VIEW, label: LABEL, trashItem: TRASH_ITEM, trash: TRASH };
+    /** A place of the Library (LibraryNav.tsx): Open | Mark all as read (Unread's) · Transcribe all… (Audio only's). */
+    const PLACE = ['place.open', '-', 'view.markAllRead', 'view.transcribeAll'];
+    const OBJECTS = { activity: ACTIVITY_ITEM, project: PROJECT, view: MY_VIEW, label: LABEL, trashItem: TRASH_ITEM, trash: TRASH, place: PLACE };
 
     /** How many things an action needs (actions.json appliesTo). */
     function fits(applies, n) {
