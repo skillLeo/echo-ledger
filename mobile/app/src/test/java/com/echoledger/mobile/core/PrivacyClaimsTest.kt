@@ -31,7 +31,7 @@ class PrivacyClaimsTest {
      * 2026-12-19), word for word, under the window it describes; no other sentence may say it.
      */
     private val ownersLine = "values/share_private_line" to "Private · only you can see this"
-    private val ownersUrduLine = "values-ur/share_private_line" to "نجی · صرف آپ اسے دیکھ سکتے ہیں"
+    private val ownersUrduLine = "values-ur/share_private_line" to "نجی · یہ صرف آپ دیکھ سکتے ہیں"
 
     @Test
     fun noPhoneStringClaimsOnlyThePersonSeesItOrThatItIsInvisible() {

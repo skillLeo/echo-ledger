@@ -89,8 +89,17 @@ fun EchoDialogContent(
             ),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
-            Text(title, style = EchoV2.type.titleM, modifier = Modifier.padding(end = EchoTokens.Space.s8).semantics { heading() })
-            Text(text, style = EchoV2.type.body, color = c.textSecondary, modifier = Modifier.padding(end = EchoTokens.Space.s8))
+            Text(
+                EchoV2.type.latinRuns(title),
+                style = EchoV2.type.titleM,
+                modifier = Modifier.padding(end = EchoTokens.Space.s8).semantics { heading() }
+            )
+            Text(
+                EchoV2.type.latinRuns(text),
+                style = EchoV2.type.body,
+                color = c.textSecondary,
+                modifier = Modifier.padding(end = EchoTokens.Space.s8)
+            )
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8, Alignment.End),
@@ -182,7 +191,7 @@ private fun SheetBody(title: String?, onClose: () -> Unit, content: @Composable 
                 Modifier.fillMaxWidth().padding(start = EchoTokens.Layout.pagePaddingMobile, end = EchoTokens.Space.s4),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, style = EchoV2.type.titleS, modifier = Modifier.weight(1f).semantics { heading() })
+                Text(EchoV2.type.latinRuns(title), style = EchoV2.type.titleS, modifier = Modifier.weight(1f).semantics { heading() })
                 EchoIconButton(EchoIcons.Close, EchoV2.strings.close, onClick = onClose)
             }
         }

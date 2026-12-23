@@ -15,6 +15,7 @@ import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.translate.BoxBackground
 import com.echoledger.mobile.translate.BoxPlacement
 import com.echoledger.mobile.translate.BoxState
+import com.echoledger.mobile.ui.obscuredTapProblems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -199,6 +200,35 @@ class PrivateWindowsTest : AppTest() {
                 else -> assertEquals("$why: $title", hidden, secure(flags))
             }
         }
+    }
+
+    /** Each EchoLedger window on screen, with the root view of its window. */
+    private fun windowRoots(): Map<FloatingWindow, View> = Shadow.extract<ShadowWindowManagerImpl>(wm).views.mapNotNull { view ->
+        val title = (view.layoutParams as? WindowManager.LayoutParams)?.title?.toString() ?: return@mapNotNull null
+        FloatingWindow.entries.firstOrNull { it.title == title }?.let { it to view.rootView }
+    }.toMap()
+
+    @Test
+    fun `every floating window drops taps that come through another app's window, the grey dot too`() {
+        everyWindow()
+        val roots = windowRoots()
+        assertEquals("every kind of floating window is on screen", usual.toSet(), roots.keys)
+        roots.forEach { (window, root) -> assertEquals(window.title, emptyList<String>(), obscuredTapProblems(root)) }
+        ShareGuard.setHidden(true)
+        idle()
+        val dot = checkNotNull(windowRoots()[FloatingWindow.LIVE_TRANSLATE_DOT]) { "the grey dot is on screen" }
+        assertEquals(FloatingWindow.LIVE_TRANSLATE_DOT.title, emptyList<String>(), obscuredTapProblems(dot))
+    }
+
+    @Test
+    fun `no floating window reaches the screen except through PrivateWindows`() {
+        val adds = Regex("""\.addView\(\s*\w+\s*,\s*\w*[pP]arams\b|\b\w*(wm|[wW]indowManager)\w*\s*\??\.\s*addView\(""")
+        val offenders = java.io.File("src/main/java/com/echoledger/mobile").walkTopDown()
+            .filter { it.isFile && it.extension == "kt" && it.name != "PrivateWindows.kt" }
+            .filter { adds.containsMatchIn(it.readText()) }
+            .map { it.name }
+            .toList()
+        assertEquals("they would miss the secure flag and the refusal of obscured taps", emptyList<String>(), offenders)
     }
 
     @Test

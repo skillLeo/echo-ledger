@@ -7,15 +7,19 @@ use App\Filament\Auth\Login;
 use App\Filament\Auth\RequestPasswordReset;
 use App\Mail\EmailCodeMail;
 use App\Mail\ResetPasswordMail;
+use App\Models\CaptureSession;
+use App\Models\SentItem;
 use App\Models\StaffRole;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\Invitations;
 use App\Services\Accounts\SignUp;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\Teammates;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -34,6 +38,8 @@ function foldingComparison(bool $on): void
     }
     $fold = static fn (string $s): string => mb_strtolower((string) preg_replace('/\p{Mn}/u', '', (string) Normalizer::normalize(str_replace('ß', 'ss', $s), Normalizer::FORM_D)));
     DB::connection()->getPdo()->sqliteCreateCollation('BINARY', $on ? static fn (string $a, string $b): int => strcmp($fold($a), $fold($b)) : static fn (string $a, string $b): int => strcmp($a, $b));
+    // LOWER() too, for a query that compares LOWER(email): SQLite's own folds A to Z only, as the one put back does.
+    DB::connection()->getPdo()->sqliteCreateFunction('LOWER', $on ? static fn (?string $s): ?string => $s === null ? null : $fold($s) : static fn (?string $s): ?string => $s === null ? null : strtolower($s), 1);
 }
 
 beforeEach(function () {
@@ -128,4 +134,20 @@ it('gives staff rights only to the account whose address the admin typed', funct
 
     Livewire::test(Staff::class)->callTableAction('addStaff', null, ['email' => 'Owner@gmail.com', 'staff_role_id' => $support->id]);
     expect($this->owner->fresh()->staff_role_id)->toBe($support->id);
+});
+
+it('sends a recording only to the account whose address was typed', function () {
+    $other = Fx::user(['email' => 'guest@gmäil.com', 'email_verified_at' => now()]);
+    $session = CaptureSession::acrossPeople()->create([
+        'workspace_id' => $this->owner->current_workspace_id, 'user_id' => $this->owner->id, 'client_ref' => (string) Str::uuid(),
+        'source_device' => 'phone', 'source_app' => 'phone_call', 'title' => 'A call', 'started_at' => now(), 'status' => 'completed',
+    ]);
+
+    app(Teammates::class)->send($this->owner, $session, ['guest@gmail.com'], null);
+    expect(SentItem::query()->where('to_user_id', $other->id)->exists())->toBeFalse();
+
+    // Its own address still reaches it (SQLite's comparison again: the folding LOWER() above folds one side only).
+    foldingComparison(false);
+    app(Teammates::class)->send($this->owner, $session, ['Guest@gmäil.com'], null);
+    expect(SentItem::query()->where('to_user_id', $other->id)->exists())->toBeTrue();
 });

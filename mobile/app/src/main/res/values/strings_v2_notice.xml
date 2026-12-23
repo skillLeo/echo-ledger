@@ -60,6 +60,7 @@
     <string name="n_recording">Recording</string>
     <string name="n_rec_call_with">Recording call with %1$s</string>
     <string name="n_both_sides">Both sides</string>
+    <string name="n_both_recorded">Both sides recorded</string>
     <string name="n_auto">auto</string>
     <string name="n_manual">manual</string>
     <string name="n_one_track">Both voices on one track</string>

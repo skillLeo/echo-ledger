@@ -248,7 +248,7 @@ otherwise; if your request is declined you can use it again.
 
 **All features (web console, since v1.6.2).** **Account → Plan & usage → All features** (or type "All features" in
 **Find a page**) lists every feature with one line about it: **✓ In your plan**, or the badge of the plan that has it
-(**PRO ✦**, **ULTRA ✦**). Click a badge to see that feature and the plans side by side; the line at the top says how
+(**Pro**, **Business**). Click a badge to see that feature and the plans side by side; the line at the top says how
 many of the 15 your plan has. A feature your plan leaves out is never hidden in the console: its button or tab stays
 where it is with the badge, and a click opens the plans instead (on a project: Ask, Screens, the AI notes switch, Make
 again and Add; on a recording: Roman Urdu, English and Urdu, and Write notes; in a project's Settings: Keep screen
@@ -457,8 +457,10 @@ shares, screenshots and recordings. You still see them as usual.
 - Each of those windows has its own **Private** switch: in the card's and the captions' header, a small lock on the
   recording controls, and at the top right of the main window, next to your picture. Turn it off to show that window
   (it says **Visible**); turn it on again to make it private. Settings › Screen-share privacy has the same switches.
-- A private window has a dashed border and the line "Private · only you can see this" at its foot. A visible one has
-  a solid border and "Visible · others can see this in screen shares and recordings".
+- A private window has the line "Private · only you can see this" at its foot; on the computer its border is dashed,
+  and on the phone it keeps its usual thin border. A visible one says "Visible · others can see this in screen shares
+  and recordings", with a solid border on the computer and a border in the warning colour on the phone. On Android 15
+  and later the phone's line says **Private · Change**; Change opens Privacy & data.
 - Your choice lasts until that window closes; a window you made **Visible** is private again when the call ends. Outside calls the
   main window is visible, as any other app.
 - The after-call card and the dictation box always show.
@@ -498,20 +500,30 @@ last check saw.
   Desktop, or monitoring software on your computer, and it never tries to be: it hides its windows from screen sharing
   only.
 
-**On the phone:** Settings → Privacy & data has two switches:
+## 5b. Screen-share privacy on the phone
 
-- **Hide EchoLedger's live words in screen shares**: captions, Call Assistant and Live Translate show as a black box to
-  people watching a screen share or a screen recording. You see them as usual. The recording pill and the after-call
-  card always show.
-  - **Android 15 and later** (on by default): Android tells EchoLedger when the phone's screen is shared or recorded,
-    so the words are hidden only then. Screenshots you take keep working, with the words in them.
-  - **Android 14 and older** (off by default): Android can't tell EchoLedger about a share, so with the switch on the
-    words are hidden all the time, and screenshots are blocked while one of those windows is open (the captions panel
-    says so). If the switch was on before 2.1, the update turned it off so screenshots work during calls, and Privacy &
-    data says so once under the switch; turn it on again to hide the words.
-  - Each phone keeps its own choice: importing a settings file doesn't change it.
-- **Block screenshots of EchoLedger** (off by default): on, EchoLedger's own screens can't be captured and are hidden
-  in Recents. Screens that show keys or recovery codes are always protected.
+During a call, EchoLedger's floating windows on the phone are private: people watching your screen share or a screen
+recording don't see the recording pill, the captions, the Call Assistant card or Live Translate. You still see them as
+usual. Find it in **Settings → Privacy & data → Screen shares and recordings** (**Learn more** there opens this page).
+
+- **Keep EchoLedger private in screen shares during calls** (on by default) is set for your account, so each of your
+  devices follows it; a change applies from your next call. Under it, the Call Assistant card, the captions and the
+  recording pill each have a row that says **Private**, **Visible** or **Not open**.
+- **Each window has its own switch** while it is open: in the header of the card and of the captions, and on the
+  recording pill. Turn it off to show that window (it says **Visible**); a window you made Visible is private again when
+  the call ends.
+- A private window says "Private · only you can see this" at its foot. A visible one says "Visible · others can see this
+  in screen shares and recordings", and its border turns the warning colour.
+- **Android 15 and later:** the phone leaves a private window out only while the screen is shared or recorded, so your
+  own screenshots keep working. Until EchoLedger has confirmed this on your phone, the line says **Private · Change**;
+  Change opens Privacy & data.
+- **Android 14 and older:** the phone can't tell when you share your screen, so screenshots are blocked while a private
+  window is open.
+- The after-call card and the start banner always show.
+- **Block screenshots of EchoLedger** (off by default) keeps EchoLedger's own screens out of screenshots and Recents.
+  Screens that show keys or recovery codes are always protected.
+- EchoLedger hides its windows from screen sharing only. People in the room, a camera, or another app on your phone can
+  still see your screen.
 
 To take the floating windows off your own screen too, tap **Hide EchoLedger windows**: it's a button on the open
 recording controls and a Quick Settings tile. They shrink to a grey dot; tap the dot, or the tile again, to show them

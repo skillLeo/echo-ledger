@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -309,14 +311,20 @@ class AssistantShotsTest : ScreenTest() {
         override fun level() = session.level().coerceAtLeast(0.45f)
     }
 
-    private fun session(prep: Prep): PrepSession {
+    private fun session(prep: Prep, data: FakeGetReady = FakeGetReady(), urdu: Boolean = false): PrepSession {
         val context = app.applicationContext
+        // The page's own lines in the picture's language.
+        val res = if (urdu) {
+            context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale("ur")) }).resources
+        } else {
+            context.resources
+        }
         return PrepSession(
             CallKind.Interview,
             prep,
-            FakeGetReady(),
+            data,
             scope,
-            context.resources,
+            res,
             AssistantPrefs(context.getSharedPreferences("assistant-shots", 0)),
             VoiceNote(File(context.cacheDir, "shots-notes"), FakeRecorder()),
             null,
@@ -461,6 +469,47 @@ class AssistantShotsTest : ScreenTest() {
         val english = session(understood(false)).also { it.startVoice("extra", quick = "notice") }
         val urdu = session(understood(true)).also { it.startVoice("extra", quick = "notice") }
         shots("understood-quick-recording") {
+            val s = if (this@AssistantShotsTest.urdu) urdu else english
+            val page by s.page.collectAsState()
+            PrepScreen(page, s, box(s), host)
+        }
+    }
+
+    /**
+     * Each quick question's own line under it: a spoken answer that couldn't be heard (red, with its field), and the
+     * note that speaking isn't available right now under the next one (the microphones go).
+     */
+    @Test
+    @Config(qualifiers = "w411dp-h2200dp-420dpi")
+    fun understoodQuickLines() {
+        fun lines(urdu: Boolean): PrepSession {
+            val prep = understood(urdu)
+            val build = prep.build!!
+            val questions = if (urdu) {
+                listOf(
+                    PrepResult.MissingInfo("notice", "آپ کا نوٹس پیریڈ کتنا ہے؟"),
+                    PrepResult.MissingInfo("salary", "آپ کتنی تنخواہ کی توقع رکھتے ہیں؟")
+                )
+            } else {
+                listOf(
+                    PrepResult.MissingInfo("notice", "What is your notice period?"),
+                    PrepResult.MissingInfo("salary", "What salary do you expect?")
+                )
+            }
+            val data = FakeGetReady()
+            val s = session(prep.copy(build = build.copy(result = build.result!!.copy(missingInfo = questions))), data, urdu)
+            data.refuse["words p1"] = FakeGetReady.refusal(422, """{"code":"voice_unreadable"}""")
+            s.startVoice("extra", quick = "notice")
+            s.sendVoice()
+            data.refuse["words p1"] = FakeGetReady.refusal(503, """{"code":"voice_not_set_up"}""")
+            s.startVoice("extra", quick = "salary")
+            s.sendVoice()
+            check(s.page.value.quickLines.keys == setOf("notice", "salary")) { "both lines: ${s.page.value.quickLines}" }
+            return s
+        }
+        val english = lines(false)
+        val urdu = lines(true)
+        shots("understood-quick-lines") {
             val s = if (this@AssistantShotsTest.urdu) urdu else english
             val page by s.page.collectAsState()
             PrepScreen(page, s, box(s), host)

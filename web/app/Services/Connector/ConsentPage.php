@@ -61,13 +61,13 @@ final class ConsentPage
 
     /**
      * Allow and Cancel send the browser on to the app's registered address (Cancel on the "Confirm it's you" page too,
-     * Passport's Deny); the console's policy allows forms only to this site, and Chrome applies that to the redirect.
+     * Passport's Deny); the page's policy allows forms only to this site, and Chrome applies that to the redirect.
      *
      * @param  list<string>  $origins
      */
     private static function withFormAction(Response $response, array $origins): Response
     {
-        $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", trim("form-action 'self' ".implode(' ', $origins)), SecurityHeaders::CONSOLE_CSP));
+        $response->headers->set('Content-Security-Policy', str_replace("form-action 'self'", trim("form-action 'self' ".implode(' ', $origins)), SecurityHeaders::publicCsp()));
 
         return $response;
     }

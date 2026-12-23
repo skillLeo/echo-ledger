@@ -37,10 +37,10 @@
         @media (prefers-reduced-motion: no-preference) { .bar > span { transition: width .2s; } }
     </style>
     @include('partials.sha256')
-    <script>
+    <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         {!! file_get_contents(resource_path('js/size-core.cjs')) !!}
     </script>
-    <script>
+    <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         (() => {
             const root = document.getElementById('request');
             const cfg = JSON.parse(root.dataset.config);

@@ -115,7 +115,7 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
 
     /**
      * Live Translate's Private or Visible state (CA-A4; it opens Private): the toolbar's switch, the box's line and border
-     * (dashed while Private).
+     * (tinted only while Visible).
      */
     private val shareHidden = mutableStateOf(ShareGuard.hides(LiveWindow.TRANSLATE))
     private var stopShare: (() -> Unit)? = null
@@ -362,8 +362,12 @@ class TranslateOverlay(private val context: Context, private val subtitles: Bool
                     if (e.actionMasked == MotionEvent.ACTION_UP && kotlin.math.abs(e.rawX - downX) < 8 * density &&
                         kotlin.math.abs(e.rawY - downY) < 8 * density && startH == params.height
                     ) {
-                        // A tap on the box while editing: Done.
-                        actions.onDone()
+                        // A tap on the box while editing: Done; on "Private · Change", Privacy & data.
+                        if ((view as? TranslateTextView)?.changeAt(e.x, e.y) == true) {
+                            com.echoledger.mobile.ui.v2.components.openShareSettings(context)
+                        } else {
+                            actions.onDone()
+                        }
                     }
                 }
             }

@@ -24,10 +24,10 @@ fun storageRowLine(res: Resources, info: StorageInfoDto?, profile: Profile?): St
     val count = profile?.recordings
     val used = when {
         info != null -> info.totalBytes?.let {
-            res.getString(R.string.sto_used_of, StorageRules.size(info.usedBytes), StorageRules.size(it))
-        } ?: res.getString(R.string.sto_used, StorageRules.size(info.usedBytes))
+            res.getString(R.string.sto_used_of, StorageRules.sizeOnScreen(info.usedBytes), StorageRules.sizeOnScreen(it))
+        } ?: res.getString(R.string.sto_used, StorageRules.sizeOnScreen(info.usedBytes))
 
-        bytes != null && count != null -> res.getString(R.string.v2_storage_used, StorageRules.size(bytes), count)
+        bytes != null && count != null -> res.getString(R.string.v2_storage_used, StorageRules.sizeOnScreen(bytes), count)
 
         else -> return null
     }

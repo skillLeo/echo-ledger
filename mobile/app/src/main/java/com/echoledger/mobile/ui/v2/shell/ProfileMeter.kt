@@ -118,7 +118,7 @@ fun ProfileMeterLines(meter: ProfileMeter, modifier: Modifier = Modifier) {
     val res = LocalContext.current.resources
     val minutes = ProfileMeters.minutesLine(res, meter)
     Column(modifier) {
-        minutes?.let { Text(it, style = EchoV2.type.meta, color = c.textPrimary) }
+        minutes?.let { Text(EchoV2.type.latinRuns(it), style = EchoV2.type.meta, color = c.textPrimary) }
         meter.share?.let { share ->
             Box(
                 Modifier
@@ -148,7 +148,7 @@ fun ProfileMeterLines(meter: ProfileMeter, modifier: Modifier = Modifier) {
                 )
             }
         }
-        ProfileMeters.assistLine(res, meter)?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary) }
-        ProfileMeters.resetsLine(res, meter)?.let { Text(it, style = EchoV2.type.caption, color = c.textSecondary) }
+        ProfileMeters.assistLine(res, meter)?.let { Text(EchoV2.type.latinRuns(it), style = EchoV2.type.meta, color = c.textSecondary) }
+        ProfileMeters.resetsLine(res, meter)?.let { Text(EchoV2.type.latinRuns(it), style = EchoV2.type.caption, color = c.textSecondary) }
     }
 }

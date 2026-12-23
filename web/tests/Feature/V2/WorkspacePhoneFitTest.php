@@ -33,8 +33,9 @@ it('keeps the invitations\' and invite links\' hidden labels inside the boxes th
         }
         $owner->forceFill(['console_preferences' => ['shell' => ['app_language' => $language]]])->save();
         $html = (string) $this->actingAs($owner->fresh(), 'web')->get('/app/workspace')->assertOk()->getContent();
-        // Both tables, each in a box that scrolls and is their labels' containing block (the roles' table has no hidden label).
-        expect(substr_count($html, '<div style="overflow-x:auto;position:relative">'))->toBe(2, ($v2 ? 'new' : 'classic')." {$language}");
+        // Both tables, each in a box that scrolls, takes focus (ScrollRegionsTest) and is their labels' containing block
+        // (the roles' table has no hidden label).
+        expect(substr_count($html, '<div style="overflow-x:auto;position:relative" tabindex="0" role="region"'))->toBe(2, ($v2 ? 'new' : 'classic')." {$language}");
     }
 });
 
