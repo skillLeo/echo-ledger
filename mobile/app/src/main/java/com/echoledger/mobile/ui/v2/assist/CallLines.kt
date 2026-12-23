@@ -20,7 +20,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,7 +29,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.CallNotes
 import com.echoledger.mobile.ui.v2.components.EchoButton
@@ -106,7 +107,8 @@ private fun LineBar(words: String, button: String?, onClick: () -> Unit, tag: St
 @Composable
 private fun NotesView(notes: CallNotes) {
     val c = EchoV2.colors
-    val most = (LocalConfiguration.current.screenHeightDp / 3).dp
+    // A third of the window; before the window has a size, no limit (never a set squeezed to nothing).
+    val most = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.takeIf { it > 0 }?.let { (it / 3).toDp() } } ?: Dp.Unspecified
     val scroll = rememberScrollState()
     Column(
         Modifier
