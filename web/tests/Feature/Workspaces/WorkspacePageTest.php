@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Admin\Pages\Dashboard;
+use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Models\User;
 use App\Models\Workspace;
@@ -103,4 +105,18 @@ it('gives the server admin an overview of every workspace without content, on th
     Livewire::test(WorkspaceSettings::class)->assertDontSee('All workspaces');
     $this->get(WorkspaceSettings::getUrl(panel: 'app'))->assertOk()->assertDontSee('All workspaces');
     $this->get('/admin')->assertOk()->assertSee('All workspaces')->assertSee(e($other->currentWorkspace->name))->assertDontSee('Private title');
+});
+
+it('names each workspace\'s owner on the admin overview, with their customer page, so Personal workspaces are told apart', function () {
+    $ayesha = Fx::user(['name' => 'Ayesha Khan']);
+    $bilal = Fx::user(['name' => '']);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    $rows = collect(Livewire::test(Dashboard::class)->instance()->overview())->keyBy('email');
+
+    expect($rows[$ayesha->email]['owner'])->toBe('Ayesha Khan')
+        ->and($rows[$ayesha->email]['url'])->toBe(CustomerResource::getUrl('view', ['record' => $ayesha], panel: 'admin'))
+        // No name: the address says whose it is.
+        ->and($rows[$bilal->email]['owner'])->toBe($bilal->email)
+        ->and($rows[$bilal->email]['name'])->toBe($bilal->currentWorkspace->name);
 });
