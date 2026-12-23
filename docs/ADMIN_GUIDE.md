@@ -544,6 +544,60 @@ checked) and an optional note, where `{reference}` becomes the request's code. T
 each request; apps older than v1.7 get the same as text. While all of them are empty, the older **Payment
 instructions** text is shown instead, as before.
 
+### Card payments (Freemius)
+
+People can pay for a plan by card through **Freemius**, which sells as the merchant of record: Freemius charges the
+card, handles the tax and sends the receipt, and pays the money out to the company. It is behind the **card_payments**
+interface flag, off for everyone; while it is off nothing changes anywhere, and the apps never read it.
+
+**Setting it up (super admin, once):**
+1. In the Freemius Developer Dashboard, make the product and one plan for each paid plan here, priced by the month in
+   US dollars. The card price lives only in Freemius; the rupee price on **Plans** stays the bank transfer price.
+2. **Admin panel → API Credentials → Freemius (card payments, optional):** **Product ID**, **Public key** and
+   **Secret key**, from the product's settings in the Freemius dashboard. They are stored encrypted and never shown
+   again; card payments count as set up only with all three.
+3. **Admin panel → Plans → Card payments** (staff who may change server settings): the **Freemius plan ID** of each
+   paid plan (digits, as Freemius shows it; two plans cannot share one), and **Test mode (Freemius sandbox)** while you
+   try it with Freemius's test cards. A plan with no ID is paid by bank transfer only.
+4. In the Freemius dashboard's webhooks, add the address shown on **API Credentials → Webhook URLs** under "Freemius
+   webhook (card payments)" (it ends in `/api/webhooks/freemius`) and send these events: `license.created`,
+   `license.updated`, `license.extended`, `license.shortened`, `license.plan.changed`, `license.cancelled`,
+   `license.expired`, `license.deleted`, `payment.refund` and `payment.dispute.created`.
+5. In the Freemius checkout's settings, set the address people go back to after paying to the one shown under it,
+   "Freemius return address after checkout" (it ends in `/app/settings/plan/card-payment`).
+6. **Admin panel → Interface flags → card_payments:** opt in yourself or a few people first; **Everyone** when a test
+   purchase has gone through from start to end.
+
+**What people see.** On **Pay for Pro** (the step after asking), **Pay by card** comes above the bank details: only
+for a plan with a Freemius plan ID, and not for a lower plan nor a price with a promo code or the student offer (those
+are paid by bank transfer). It opens Freemius's checkout with the account's email filled in and locked; the price
+there is in US dollars. After paying they come back to **Payment received**, which turns into **You're on Pro** when
+the payment is confirmed (usually within seconds). That page never switches a plan on by itself; only the signed
+webhook does.
+
+**What a card payment does.** The first payment approves the request exactly as **Approve** does for a bank transfer,
+until the end date Freemius gives the license: the person gets the same email and notice, and the activity log says
+"approved … by Card payment (Freemius)". Then the plan follows the license: a renewal moves the end date (no email from
+us; Freemius sends the receipt), a plan change at Freemius moves the plan, a cancelled renewal keeps the plan until its
+end, and an expired or deleted license ends it the way an expiring bank plan ends. If another card license of the same
+workspace still runs, the workspace goes on that one's plan until its end instead.
+
+**When you are told** (a notice in the bell and an email to each member of staff who answers upgrade requests). In
+each case nothing changes until you change it by hand:
+- a card payment for an email with no account here, for a Freemius plan with no plan ID here, or by someone with no
+  request that went to card checkout for that plan;
+- a card payment that was not applied because the plan was changed since the license last set it (by staff, a bank
+  transfer or another license), its request was already decided another way, or a plan change waits to start;
+- a **refund** or a **dispute**: the plan stays as it is. Change it on their page if it should end now; Freemius pays
+  the money back, nothing is refunded here.
+
+**Safety.** Every event must carry Freemius's signature, made with the secret key over the exact body; one without it
+or with a wrong one is refused and kept nowhere, and one for another product too. Each event is applied once, however
+often it is sent, and only in the order Freemius sent them: an older event never undoes a newer one, and an ended
+license comes back only with a newer event that grants it again. An event older than **Settings → Delete recordings &
+transcripts after** (the days webhook events are kept) is refused, so an old event sent again cannot change anything.
+The keys are never written to the log.
+
 ## 5. Usage and costs
 
 - **Admin panel → Server usage** (staff who see usage): minutes, tokens and the estimated cost at the top, each
