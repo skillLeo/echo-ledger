@@ -1,0 +1,119 @@
+# One alert for the owner when v1.1 or a release build breaks, instead of one email per failed run on every branch.
+# The owner's GitHub notification settings keep Actions on the web only (no "Run failed" emails). This opens one issue,
+# "v1.1 build failed", assigned to the owner: GitHub sends that as one email. Later failures and recoveries only edit
+# its text (edits send nothing). When every build is green again, the issue is closed, which GitHub sends as a last
+# email. Working branches and the lead's combined builds (ci/train-N) never alert.
+# It runs from the default branch (v1.1), as every workflow_run workflow does.
+name: CI alert
+
+on:
+  workflow_run:
+    workflows: [Desktop (macOS), Desktop (Windows), Web, Relay, Repository checks]
+    types: [completed]
+
+permissions:
+  # To check that a release tag really is a tag (a private repository hides refs from a token without it).
+  contents: read
+  issues: write
+  # Only to re-run a job GitHub cancelled because no runner was free (no test failed): see the step.
+  actions: write
+
+# One alert run at a time, so two runs never open two issues. GitHub keeps only the newest waiting run of a group and
+# cancels older waiting ones, so each run rebuilds the whole list from the latest runs on v1.1 and on the release tags
+# (not just from the result that started it): whichever run comes last sees every result.
+concurrency:
+  group: ci-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    name: Alert on a broken v1.1 or release build
+    # v1.1 and release tags (v2.2.0): names that start with "v" and have a dot. Working branches such as v16-web have no
+    # dot; the step checks the name exactly. A cancelled run is a newer push taking its place, not a failure.
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && startsWith(github.event.workflow_run.head_branch, 'v')
+      && contains(github.event.workflow_run.head_branch, '.')
+      && github.event.workflow_run.conclusion != 'cancelled'
+      && github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Open, update or close the alert issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          REF: ${{ github.event.workflow_run.head_branch }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -eu
+          # v1.1, or a release tag that really is a tag (a branch named like one does not count).
+          case "$REF" in
+            v1.1) ;;
+            v[0-9]*.[0-9]*.[0-9]*) gh api "repos/$REPO/git/ref/tags/$REF" --silent 2>/dev/null || exit 0 ;;
+            *) exit 0 ;;
+          esac
+
+          # A job GitHub never gave a runner ends "cancelled" and fails the run although no test failed. Re-run it (at
+          # most twice) instead of alerting; the re-run's own result comes back here when it finishes.
+          rerun=""
+          if [ "$RESULT" = failure ] && [ "$ATTEMPT" -lt 3 ]; then
+            other=$(gh run view "$RUN_ID" -R "$REPO" --json jobs \
+              --jq '[.jobs[].conclusion | select(. != "success" and . != "skipped")] | unique | join(" ")')
+            if [ "$other" = cancelled ] && gh run rerun "$RUN_ID" -R "$REPO" --failed; then
+              rerun=$RUN_ID
+              echo "Run $RUN_ID: a job got no runner; re-ran it (attempt $ATTEMPT)."
+            fi
+          fi
+
+          title="v1.1 build failed"
+          # Only an issue this workflow opened itself (author github-actions) is reused, never one somebody else opened
+          # with the same title.
+          num=$(gh issue list -R "$REPO" --state open --limit 200 --json number,title,author \
+            --jq "[.[] | select(.title == \"$title\" and .author.is_bot == true and .author.login == \"app/github-actions\")][0].number // empty")
+          old=""
+          [ -z "$num" ] || old=$(gh issue view "$num" -R "$REPO" --json body --jq .body | tr -d '\r')
+
+          # What to look at: v1.1, the release tags the issue already lists, and this run's tag.
+          refs="v1.1"
+          for t in $(printf '%s\n' "$old" | sed -n 's/^<!-- \(v[0-9][^|]*\)|.*/\1/p' | sort -u) "$REF"; do
+            case " $refs " in *" $t "*) ;; *) refs="$refs $t" ;; esac
+          done
+
+          # One line per workflow whose latest finished run on that ref failed. A run still going (or just re-run)
+          # keeps the line the last result left.
+          lines=""
+          for ref in $refs; do
+            for wf in desktop-mac.yml desktop-windows.yml web.yml relay.yml repo-checks.yml; do
+              mark="<!-- $ref|$wf -->"
+              r=$(gh run list -R "$REPO" --workflow "$wf" --branch "$ref" --event push --limit 20 \
+                --json databaseId,status,conclusion,headSha,url,workflowName \
+                --jq '[.[] | select(.conclusion != "cancelled")][0] // empty | "\(.databaseId)|\(.status)|\(.conclusion)|\(.headSha[0:9])|\(.url)|\(.workflowName)"')
+              [ -n "$r" ] || continue
+              IFS='|' read -r id st co sha url name <<< "$r"
+              if [ "$st" != completed ] || [ "$id" = "$rerun" ]; then
+                keep=$(printf '%s\n' "$old" | grep -F -- "$mark" || true)
+                [ -z "$keep" ] || lines="$lines$keep"$'\n'
+                continue
+              fi
+              case "$co" in success | skipped | neutral) continue ;; esac
+              lines="$lines$mark $name on $ref \`$sha\`: $co, [the run]($url)"$'\n'
+            done
+          done
+
+          intro="A build on v1.1 or a release tag did not pass. The lead fixes it; this issue closes itself when every build is green again."
+          if [ -z "$lines" ]; then
+            [ -n "$num" ] || exit 0
+            printf '%s\n\nEverything is green again.\n' "$intro" | gh issue edit "$num" -R "$REPO" --body-file -
+            gh issue close "$num" -R "$REPO" --reason completed
+            exit 0
+          fi
+          body=$(printf '%s\n\n%s' "$intro" "$lines")
+          if [ -z "$num" ]; then
+            printf '%s\n' "$body" | gh issue create -R "$REPO" --title "$title" --assignee "$OWNER" --body-file -
+          elif [ "$body" != "$old" ]; then
+            printf '%s\n' "$body" | gh issue edit "$num" -R "$REPO" --body-file - --add-assignee "$OWNER"
+          fi
