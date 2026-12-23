@@ -123,6 +123,25 @@ it('names each workspace\'s owner on the admin overview, with their customer pag
         ->and($rows[$bilal->email]['name'])->toBe($bilal->currentWorkspace->name);
 });
 
+it('shows the owner on each overview row, linked to their customer page', function () {
+    $ayesha = Fx::user(['name' => 'Ayesha Khan']);
+    $bilal = Fx::user(['name' => '']);
+    Workspace::query()->create(['name' => 'Left behind', 'plan_id' => Workspace::query()->findOrFail($ayesha->current_workspace_id)->plan_id]);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    $html = (string) $this->get('/admin')->assertOk()->getContent();
+    $owners = (string) preg_replace('/\s+/', ' ', strip_tags(implode(' ', array_map(fn (array $m): string => $m[0],
+        (preg_match_all('/<td[^>]*data-workspace-owner[^>]*>.*?<\/td>/s', $html, $cells, PREG_SET_ORDER) ? $cells : [])))));
+
+    expect($html)->toContain('>Owner</th>')
+        ->and($html)->toContain('href="'.e(CustomerResource::getUrl('view', ['record' => $ayesha], panel: 'admin')).'"')
+        ->and($html)->toContain('href="'.e(CustomerResource::getUrl('view', ['record' => $bilal], panel: 'admin')).'"')
+        // A name with the address under it; with no name, the address once.
+        ->and($owners)->toContain('Ayesha Khan '.$ayesha->email)
+        ->and(substr_count($owners, $bilal->email))->toBe(1)
+        ->and($owners)->toContain('No owner');
+});
+
 it('keeps the overview\'s owners out of reach of a call from the browser', function () {
     Fx::user(['name' => 'Ayesha Khan']);
     $this->actingAs(Fx::superAdmin(), 'web');
