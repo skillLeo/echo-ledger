@@ -30,7 +30,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 | in this browser in the last 10 minutes (WebProof), it works as before.
 */
 
-const CONSOLE_PROOF_PASSWORD = 'old-password-1234';
+const FRESH_PROOF_PASSWORD = 'old-password-1234';
 
 beforeEach(function () {
     Mail::fake();
@@ -44,10 +44,10 @@ beforeEach(function () {
 afterEach(fn () => Fx::cleanupDisks());
 
 /** A person with a password (and two-step when [$twoStep]), signed in to the console, with a fresh proof when [$proof]. */
-function consoleProofPerson(object $test, bool $proof, bool $twoStep = false): User
+function freshProofPerson(object $test, bool $proof, bool $twoStep = false): User
 {
     $person = Fx::user();
-    $person->forceFill(['password' => Hash::make(CONSOLE_PROOF_PASSWORD), 'app_authentication_secret' => $twoStep ? Fx::STAFF_TOTP_SECRET : null])->save();
+    $person->forceFill(['password' => Hash::make(FRESH_PROOF_PASSWORD), 'app_authentication_secret' => $twoStep ? Fx::STAFF_TOTP_SECRET : null])->save();
     $person = $person->fresh();
     $test->actingAs($person, 'web');
     if ($proof) {
@@ -58,7 +58,7 @@ function consoleProofPerson(object $test, bool $proof, bool $twoStep = false): U
 }
 
 /** A recording of [$person]'s in Trash. */
-function consoleBinned(User $person): CaptureSession
+function freshProofBinned(User $person): CaptureSession
 {
     $binned = Fx::session($person, Fx::device($person));
     $binned->delete();
@@ -66,13 +66,13 @@ function consoleBinned(User $person): CaptureSession
     return $binned;
 }
 
-function consoleErased(CaptureSession $binned): bool
+function freshProofErased(CaptureSession $binned): bool
 {
     return CaptureSession::withoutGlobalScopes()->whereKey($binned->id)->value('media_erased_at') !== null;
 }
 
 /** [$person]'s workspace with one more member, who can be handed it. */
-function consoleHandOver(User $person): array
+function freshProofHandOver(User $person): array
 {
     $workspace = Workspace::query()->findOrFail($person->current_workspace_id);
     $member = withoutWorkspace(Fx::user());
@@ -82,7 +82,7 @@ function consoleHandOver(User $person): array
 }
 
 /** A second workspace of [$person]'s, open in the console. */
-function consoleTeam(object $test, User $person): Workspace
+function freshProofTeam(object $test, User $person): Workspace
 {
     $team = app(Workspaces::class)->createFor($person, 'Team');
     app(Workspaces::class)->switchTo($person, $team);
@@ -92,7 +92,7 @@ function consoleTeam(object $test, User $person): Workspace
 }
 
 /** Whether a new email's confirmation link went out. */
-function consoleEmailChangeStarted(): bool
+function freshProofEmailStarted(): bool
 {
     try {
         Notification::assertSentOnDemand(VerifyEmailChange::class);
@@ -104,44 +104,44 @@ function consoleEmailChangeStarted(): bool
 }
 
 /** Saves the profile with a new email and the password, plus [$extra]; whether the change was started. */
-function consoleEmailChange(array $extra = []): bool
+function freshProofEmailChange(array $extra = []): bool
 {
     Livewire::test(EditProfile::class)
-        ->fillForm(['email' => 'someone.new@example.test', 'currentPassword' => CONSOLE_PROOF_PASSWORD] + $extra)->call('save');
+        ->fillForm(['email' => 'someone.new@example.test', 'currentPassword' => FRESH_PROOF_PASSWORD] + $extra)->call('save');
 
-    return consoleEmailChangeStarted();
+    return freshProofEmailStarted();
 }
 
 dataset('console risky actions', [
     'hand over a workspace' => [function (object $test, bool $proof, array $typed = []): bool {
-        [$workspace, $member] = consoleHandOver(consoleProofPerson($test, $proof));
+        [$workspace, $member] = freshProofHandOver(freshProofPerson($test, $proof));
         Livewire::test(WorkspaceSettings::class)->callAction('transfer', ['user_id' => $member->id] + $typed);
 
         return $workspace->fresh()?->roleOf($member) === WorkspaceRole::Owner;
     }],
     'delete a workspace' => [function (object $test, bool $proof, array $typed = []): bool {
-        $team = consoleTeam($test, consoleProofPerson($test, $proof));
+        $team = freshProofTeam($test, freshProofPerson($test, $proof));
         Livewire::test(WorkspaceSettings::class)->callAction('deleteWorkspace', $typed);
 
         return Workspace::query()->find($team->id) === null;
     }],
     'empty trash from its menu' => [function (object $test, bool $proof, array $typed = []): bool {
-        $binned = consoleBinned(consoleProofPerson($test, $proof));
+        $binned = freshProofBinned(freshProofPerson($test, $proof));
         Livewire::test(Sidebar::class)->mountAction('emptyTrash')->fillForm($typed)->callMountedAction();
 
-        return consoleErased($binned);
+        return freshProofErased($binned);
     }],
     'empty trash on its page' => [function (object $test, bool $proof, array $typed = []): bool {
-        $binned = consoleBinned(consoleProofPerson($test, $proof));
+        $binned = freshProofBinned(freshProofPerson($test, $proof));
         Livewire::test(RecentlyDeleted::class)->callAction('emptyTrash', $typed);
 
-        return consoleErased($binned);
+        return freshProofErased($binned);
     }],
     'delete now' => [function (object $test, bool $proof, array $typed = []): bool {
-        $binned = consoleBinned(consoleProofPerson($test, $proof));
+        $binned = freshProofBinned(freshProofPerson($test, $proof));
         Livewire::test(RecentlyDeleted::class)->callTableAction('eraseNow', $binned, $typed);
 
-        return consoleErased($binned);
+        return freshProofErased($binned);
     }],
 ]);
 
@@ -154,12 +154,12 @@ it('goes on after "Confirm it\'s you" in this browser in the last 10 minutes (SW
 })->with('console risky actions');
 
 it('goes on with the password typed in the window, and remembers the proof (SW-24)', function (Closure $act) {
-    expect($act($this, false, ['proof' => CONSOLE_PROOF_PASSWORD]))->toBeTrue()
+    expect($act($this, false, ['proof' => FRESH_PROOF_PASSWORD]))->toBeTrue()
         ->and(WebProof::fresh())->toBeTrue();
 })->with('console risky actions');
 
 it('says what it needs in the window, and refuses a wrong password there (SW-24)', function () {
-    [$workspace, $member] = consoleHandOver(consoleProofPerson($this, false));
+    [$workspace, $member] = freshProofHandOver(freshProofPerson($this, false));
 
     Livewire::test(WorkspaceSettings::class)->mountAction('transfer')
         ->assertMountedActionModalSee('To go on, enter your password.')
@@ -172,30 +172,30 @@ it('says what it needs in the window, and refuses a wrong password there (SW-24)
 
 describe('a new email with two-step on', function () {
     it('needs the authenticator code too: the password alone changes nothing (SW-24)', function () {
-        consoleProofPerson($this, false, twoStep: true);
+        freshProofPerson($this, false, twoStep: true);
 
-        Livewire::test(EditProfile::class)->fillForm(['email' => 'someone.new@example.test', 'currentPassword' => CONSOLE_PROOF_PASSWORD])
+        Livewire::test(EditProfile::class)->fillForm(['email' => 'someone.new@example.test', 'currentPassword' => FRESH_PROOF_PASSWORD])
             ->assertFormFieldIsVisible('proof')->call('save')->assertHasFormErrors(['proof']);
-        expect(consoleEmailChangeStarted())->toBeFalse();
+        expect(freshProofEmailStarted())->toBeFalse();
     });
 
     it('goes on with the code from the authenticator app (SW-24)', function () {
-        consoleProofPerson($this, false, twoStep: true);
+        freshProofPerson($this, false, twoStep: true);
 
-        expect(consoleEmailChange(['proof' => app(Google2FA::class)->getCurrentOtp(Fx::STAFF_TOTP_SECRET)]))->toBeTrue();
+        expect(freshProofEmailChange(['proof' => app(Google2FA::class)->getCurrentOtp(Fx::STAFF_TOTP_SECRET)]))->toBeTrue();
     });
 
     it('goes on after "Confirm it\'s you" in the last 10 minutes, and asks nothing more without two-step (SW-24)', function (bool $twoStep, bool $proof) {
-        consoleProofPerson($this, $proof, twoStep: $twoStep);
+        freshProofPerson($this, $proof, twoStep: $twoStep);
 
-        expect(consoleEmailChange())->toBeTrue();
+        expect(freshProofEmailChange())->toBeTrue();
     })->with([
         'two-step on, proof fresh' => [true, true],
         'two-step off' => [false, false],
     ]);
 
     it('asks no code while the email stays the same (SW-24)', function () {
-        $person = consoleProofPerson($this, false, twoStep: true);
+        $person = freshProofPerson($this, false, twoStep: true);
 
         Livewire::test(EditProfile::class)->fillForm(['name' => 'New Name'])->assertFormFieldIsHidden('proof')->call('save')->assertHasNoFormErrors();
         expect($person->fresh()->name)->toBe('New Name');
