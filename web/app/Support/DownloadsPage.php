@@ -58,7 +58,7 @@ final class DownloadsPage
         ];
     }
 
-    /** The phone a build was published for, in the page's language ("Android phone", "Mac (Intel)"). */
+    /** The phone a build was published for, in the page's language ("Android phone", "Mac with Intel chip"). */
     public static function platform(string $label): string
     {
         return __($label);

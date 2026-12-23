@@ -981,7 +981,7 @@ It prints one line per check, `OK` or `MISSING` with what to do, and ends with `
 
 | Check | What it needs |
 |---|---|
-| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. |
+| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. The page names the Macs "Mac with Apple chip, M1 or newer" and "Mac with Intel chip". |
 | Desktop updater (desktop.json) | One version offered to Windows and both Macs, with their files there. A desktop build published without `--signature` is on the page but never offered as an update. |
 | The downloads page, the update manifests, the files | Fetched over `APP_URL` as visitors and the apps get them: the page links each newest build, `desktop.json` and `android.json` answer with the newest versions, and every file downloads (no 404). `APP_URL` must reach the server from itself, as for the PHP health check. |
 
