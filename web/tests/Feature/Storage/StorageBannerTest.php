@@ -46,24 +46,24 @@ function bannerPage(object $test, string $url = '/app', string $language = 'en')
 }
 
 /** The banner as drawn, or '' without one. */
-function bannerOf(string $html): string
+function storageBannerOf(string $html): string
 {
     return preg_match('~class="el-notice el-notice-box"[^>]*data-storage-banner="[a-z]+".*?el-notice-close~s', $html, $m) === 1 ? $m[0] : '';
 }
 
 it('shows nothing below the warning level or with unlimited storage', function () {
     bannerWorld($this, 10 * BANNER_GB, (int) (5 * BANNER_GB));
-    expect(bannerOf(bannerPage($this)))->toBe('')->and(bannerPage($this))->not->toContain('data-storage-full-sheet');
+    expect(storageBannerOf(bannerPage($this)))->toBe('')->and(bannerPage($this))->not->toContain('data-storage-full-sheet');
 
     bannerWorld($this, null, 900 * BANNER_GB);
-    expect(bannerOf(bannerPage($this)))->toBe('')
+    expect(storageBannerOf(bannerPage($this)))->toBe('')
         ->and(app(StorageAccount::class)->banner(null))->toBeNull();
 });
 
 it('warns in amber from the warning level, closed for a day, with both ways out', function () {
     bannerWorld($this, 10 * BANNER_GB, (int) (9.2 * BANNER_GB), ['addons_allowed' => true]);
 
-    $banner = bannerOf(bannerPage($this));
+    $banner = storageBannerOf(bannerPage($this));
 
     expect($banner)->toContain('data-storage-banner="warning"')->toContain('var(--warning-50)')->toContain('data-remember="day"')
         ->toContain('Storage almost full: 9.2 GB of 10 GB. New calls won\'t be saved when it\'s full.')
@@ -73,7 +73,7 @@ it('warns in amber from the warning level, closed for a day, with both ways out'
 it('turns red when full, closed only until the next visit, says what happens to new calls, and offers Upgrade without add-ons', function () {
     bannerWorld($this, 10 * BANNER_GB, 10 * BANNER_GB, ['addons_allowed' => false, 'full_device_days' => 7]);
     $html = bannerPage($this);
-    $banner = bannerOf($html);
+    $banner = storageBannerOf($html);
 
     expect($banner)->toContain('data-storage-banner="full"')->toContain('var(--danger-50)')->toContain('data-remember="visit"')->toContain('role="alert"')
         ->toContain('Storage full. New recordings can\'t be saved to your account. Free up space or get more storage.')
@@ -86,7 +86,7 @@ it('turns red when full, closed only until the next visit, says what happens to 
     // With the safety net off the apps don't record calls at all.
     bannerWorld($this, 10 * BANNER_GB, 11 * BANNER_GB, ['full_device_days' => 0]);
     $html = bannerPage($this);
-    expect(bannerOf($html))->toContain('Storage full: new calls aren\'t recorded until there\'s space.')
+    expect(storageBannerOf($html))->toContain('Storage full: new calls aren\'t recorded until there\'s space.')
         ->and($html)->toContain('New calls aren\'t recorded until you free up space or get more storage.');
 });
 
@@ -94,7 +94,7 @@ it('is on every console page, in the console\'s language', function () {
     bannerWorld($this, 10 * BANNER_GB, (int) (9.7 * BANNER_GB));
 
     foreach (['/app', '/app/settings/storage'] as $url) {
-        expect(bannerOf(bannerPage($this, $url)))->toContain('data-storage-banner="urgent"');
+        expect(storageBannerOf(bannerPage($this, $url)))->toContain('data-storage-banner="urgent"');
     }
     app()->setLocale('ur');
     $urdu = app(StorageAccount::class)->banner($this->person->fresh());
