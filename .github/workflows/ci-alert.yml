@@ -1,0 +1,69 @@
+# One alert for the owner when v1.1 or a release build breaks, instead of one email per failed run on every branch.
+# The owner's GitHub notification settings keep Actions on the web only (no "Run failed" emails). This opens one issue,
+# "v1.1 build failed", assigned to the owner: GitHub sends that assignment as one email. Later failures and recoveries
+# only edit its text (edits send nothing). When every build that failed is green again on v1.1, the issue is closed,
+# which GitHub sends as a second, last email. Working branches and the lead's combined builds (ci/train-N) never alert.
+# It runs from the default branch (v1.1), as every workflow_run workflow does.
+name: CI alert
+
+on:
+  workflow_run:
+    workflows: [Desktop (macOS), Desktop (Windows), Web, Relay, Repository checks]
+    types: [completed]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: ci-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    name: Alert on a broken v1.1 or release build
+    # v1.1 and v* release tags only (no branch name starts with "v" but v1.1). A cancelled run is a newer push taking
+    # its place, not a failure.
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && startsWith(github.event.workflow_run.head_branch, 'v')
+      && github.event.workflow_run.conclusion != 'cancelled'
+      && github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Open, update or close the alert issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          WF: ${{ github.event.workflow_run.name }}
+          REF: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          URL: ${{ github.event.workflow_run.html_url }}
+          RESULT: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -eu
+          title="v1.1 build failed"
+          num=$(gh issue list -R "$REPO" --state open --limit 50 --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          mark="<!-- $WF -->"
+          line="$mark $WF on $REF \`${SHA:0:9}\`: $RESULT, [the run]($URL)"
+          if [ "$RESULT" = success ]; then
+            [ -n "$num" ] || exit 0
+            body=$(gh issue view "$num" -R "$REPO" --json body --jq .body | grep -v -F -- "$mark" || true)
+            if printf '%s\n' "$body" | grep -q -- '<!-- '; then
+              printf '%s\n' "$body" | gh issue edit "$num" -R "$REPO" --body-file -
+            else
+              printf '%s\n\nEverything that failed is green again on %s (%s).\n' "$body" "$REF" "${SHA:0:9}" \
+                | gh issue edit "$num" -R "$REPO" --body-file -
+              gh issue close "$num" -R "$REPO" --reason completed
+            fi
+            exit 0
+          fi
+          if [ -z "$num" ]; then
+            printf 'A build on v1.1 or a release tag did not pass. The lead fixes it; this issue closes itself when it is green again.\n\n%s\n' "$line" \
+              | gh issue create -R "$REPO" --title "$title" --assignee "$OWNER" --body-file -
+          else
+            body=$(gh issue view "$num" -R "$REPO" --json body --jq .body | grep -v -F -- "$mark" || true)
+            printf '%s\n%s\n' "$body" "$line" | gh issue edit "$num" -R "$REPO" --body-file -
+          fi
