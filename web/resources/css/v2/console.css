@@ -1027,6 +1027,103 @@ button.v2-row:hover {
     }
 }
 
+/* Call Assistant's part of the Assistant page (the apps' Hub.tsx): how it works, three equal choices and More types.
+   The choice chosen last has the accent ring. */
+.v2-hub {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-12);
+    margin-block-end: var(--el-space-8);
+}
+
+.v2-hub-how {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+}
+
+.v2-hub-how-title {
+    margin: 0;
+    font-size: var(--el-text-title-s-size);
+    font-weight: var(--el-text-title-s-weight);
+    line-height: var(--el-text-title-s-line);
+}
+
+.v2-hub-how-steps {
+    margin: 0;
+    padding-inline-start: var(--el-space-20);
+    color: var(--el-role-text-secondary);
+    list-style: decimal;
+}
+
+.v2-hub-choices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--el-space-12);
+}
+
+.v2-hub-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+    padding: var(--el-space-16);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-component-card-radius);
+    background-color: var(--el-role-bg-surface);
+    color: var(--el-role-text-primary);
+    text-align: start;
+    transition: background-color var(--el-motion-fast) var(--el-motion-ease-out), border-color var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+button.v2-hub-choice {
+    cursor: pointer;
+}
+
+button.v2-hub-choice:hover {
+    background-color: var(--el-role-bg-subtle);
+}
+
+.v2-hub-choice[aria-current="true"] {
+    border-color: var(--el-role-accent-default);
+    background-color: var(--el-role-accent-soft);
+}
+
+.v2-hub-choice-name {
+    font-size: var(--el-text-body-strong-size);
+    font-weight: var(--el-text-body-strong-weight);
+    line-height: var(--el-text-body-strong-line);
+}
+
+.v2-hub-choice-line {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-hub-choice.is-off .v2-hub-choice-name {
+    color: var(--el-role-text-secondary);
+}
+
+.v2-hub-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--el-space-12);
+    margin: 0;
+}
+
+.v2-hub-more .v2-link {
+    font-size: var(--el-text-body-size);
+}
+
+@media (max-width: 720px) {
+    .v2-hub-choices {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 .v2-link {
     color: var(--el-role-accent-text);
     font-weight: var(--el-text-body-strong-weight);
