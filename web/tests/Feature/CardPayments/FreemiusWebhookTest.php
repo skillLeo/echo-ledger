@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\WebhookEvent;
 use App\Models\Workspace;
 use App\Services\CredentialVault;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Support\WebAddresses;
@@ -249,6 +250,118 @@ describe('replays and order', function () {
 
         expect(fsxPlanOf($this->workspace))->toBe(['pro', '2027-04-10 09:00:00'])
             ->and(FreemiusLicense::query()->sole()->last_event_at?->toDateTimeString())->toBe($t->copy()->addMinutes(2)->toDateTimeString());
+    });
+});
+
+describe('more than one license, plans others changed, and ended licenses', function () {
+    it('moves the workspace to the best license still running when another one ends', function () {
+        // Pro by card (5001) until 10 Feb, then Business by card (5002) on top, until 10 Mar.
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        fsxStartedRequest($this->person, 'business');
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['id' => '5002', 'plan_id' => FSX_BUSINESS, 'expiration' => '2027-03-10 09:00:00']))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['business', '2027-03-10 09:00:00']);
+        Carbon::setTestNow(now()->addDay());
+
+        fsxPost($this, fsxEvent('license.deleted', 'nida.shah@example.test', null, ['data' => ['license_id' => '5002']]))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', '2027-02-10 09:00:00'])
+            ->and(AuditEvent::query()->where('event', 'plan_assigned')->latest('id')->value('summary'))
+            ->toBe('Card payment (Freemius): nida.shah@example.test is now on the Pro plan of license 5001 (license 5002 ended) until 2027-02-10')
+            ->and(FreemiusLicense::query()->where('fs_license_id', '5001')->value('applied_plan_key'))->toBe('pro');
+    });
+
+    it('keeps the plan when another license of the same plan still runs, until that one ends', function () {
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        // A second Pro license of the same workspace, running until April.
+        FreemiusLicense::query()->create(['fs_license_id' => '5003', 'user_id' => $this->person->id, 'workspace_id' => $this->workspace->id,
+            'plan_key' => 'pro', 'fs_plan_id' => FSX_PRO, 'expiration' => '2027-04-10 09:00:00', 'last_event_at' => now()]);
+        Carbon::setTestNow(now()->addDay());
+
+        fsxPost($this, fsxEvent('license.deleted', 'nida.shah@example.test', null, ['data' => ['license_id' => '5001']]))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', '2027-04-10 09:00:00'])
+            ->and(AuditEvent::query()->where('event', 'plan_assigned')->latest('id')->value('summary'))
+            ->toBe('Card payment (Freemius): license 5001 ended; Pro goes on with license 5003 until 2027-04-10');
+    });
+
+    it('never overwrites a plan staff gave after the license last set it, and tells staff', function () {
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        $this->workspace->fresh()->forceFill(['plan_id' => Plan::query()->where('key', 'business')->value('id'), 'plan_expires_at' => '2027-06-01 00:00:00'])->save();
+        Mail::fake();
+
+        fsxPost($this, fsxEvent('license.extended', 'nida.shah@example.test', ['expiration' => '2027-03-10 09:00:00']))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe(['business', '2027-06-01 00:00:00'])
+            ->and(fsxStaffBell($this->staff))->toBe(['Card payment needs a look: Nida Shah'])
+            ->and(FreemiusLicense::query()->sole()->applied_plan_key)->toBe('pro');
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'their plan was changed since this card license last set it') && str_contains($m->body, 'They are on Business now'));
+
+        // Staff put Pro back: the next renewal applies again.
+        $this->workspace->fresh()->forceFill(['plan_id' => Plan::query()->where('key', 'pro')->value('id'), 'plan_expires_at' => '2027-02-10 09:00:00'])->save();
+        fsxPost($this, fsxEvent('license.extended', 'nida.shah@example.test', ['expiration' => '2027-04-10 09:00:00']))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', '2027-04-10 09:00:00']);
+    });
+
+    it('never overwrites a plan a bank transfer gave after the license', function () {
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        $bank = app(UpgradeRequests::class)->create($this->person, (int) $this->person->current_workspace_id, 'business', null);
+        app(UpgradeRequests::class)->approve($bank, $this->staff, 'business', Carbon::parse('2027-02-20 00:00:00', 'UTC'));
+        expect(fsxPlanOf($this->workspace)[0])->toBe('business');
+
+        fsxPost($this, fsxEvent('license.extended', 'nida.shah@example.test', ['expiration' => '2027-03-10 09:00:00']))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe(['business', '2027-02-20 00:00:00'])
+            ->and(fsxStaffBell($this->staff))->toContain('Card payment needs a look: Nida Shah');
+    });
+
+    it('leaves a request staff approved by hand before the card payment arrived, and tells staff', function () {
+        app(UpgradeRequests::class)->approve($this->request, $this->staff, 'pro', Carbon::parse('2027-02-01 00:00:00', 'UTC'));
+        Mail::fake();
+
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', '2027-02-01 00:00:00'])
+            ->and(fsxStaffBell($this->staff))->toBe(['Card payment needs a look: Nida Shah'])
+            ->and(FreemiusLicense::query()->sole()->applied_plan_key)->toBeNull();
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'their request was already decided'));
+    });
+
+    it('never brings an ended license back with an event older than its end or from the same second', function () {
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        Carbon::setTestNow(Carbon::parse('2027-01-20 10:00:00', 'UTC'));
+        $t = now();
+        $at = fn (Carbon $when): array => ['created' => $when->format('Y-m-d H:i:s')];
+
+        fsxPost($this, fsxEvent('license.deleted', 'nida.shah@example.test', null, ['data' => ['license_id' => '5001'], ...$at($t)]))->assertOk();
+        $ended = [Plan::defaultPlan()->key, null];
+        expect(fsxPlanOf($this->workspace))->toBe($ended);
+
+        // From the same second as the end: the end wins. Older: out of order.
+        fsxPost($this, fsxEvent('license.updated', 'nida.shah@example.test', ['expiration' => '2027-03-10 09:00:00'], $at($t)))->assertOk();
+        fsxPost($this, fsxEvent('license.extended', 'nida.shah@example.test', ['expiration' => '2027-03-10 09:00:00'], $at($t->copy()->subMinute())))->assertOk();
+        fsxPost($this, fsxEvent('license.cancelled', 'nida.shah@example.test', null, ['data' => ['license_id' => '5001'], ...$at($t)]))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe($ended)
+            ->and(FreemiusLicense::query()->sole()->ended_at?->toDateTimeString())->toBe($t->toDateTimeString());
+
+        // Newer, but not granting it again (its end has passed): still ended.
+        Carbon::setTestNow($t->copy()->addHour());
+        fsxPost($this, fsxEvent('license.updated', 'nida.shah@example.test', ['expiration' => '2027-01-15 00:00:00']))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe($ended)->and(FreemiusLicense::query()->sole()->ended_at)->not->toBeNull();
+
+        // Newer and granting again (Freemius brought the license back): Pro again, the end forgotten.
+        fsxPost($this, fsxEvent('license.updated', 'nida.shah@example.test', ['expiration' => '2027-03-10 09:00:00']))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', '2027-03-10 09:00:00'])->and(FreemiusLicense::query()->sole()->ended_at)->toBeNull();
+    });
+
+    it('lets an end win over a grant from the same second that arrived first', function () {
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        Carbon::setTestNow(now()->addDay());
+
+        fsxPost($this, fsxEvent('license.extended', 'nida.shah@example.test', ['expiration' => '2027-03-10 09:00:00']))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', '2027-03-10 09:00:00']);
+        fsxPost($this, fsxEvent('license.deleted', 'nida.shah@example.test', null, ['data' => ['license_id' => '5001']]))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe([Plan::defaultPlan()->key, null]);
     });
 });
 

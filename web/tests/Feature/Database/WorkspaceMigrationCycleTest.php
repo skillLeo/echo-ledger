@@ -2311,7 +2311,8 @@ it('adds the card licenses, which go with their account, and takes them away aga
     $license = ['user_id' => $user, 'workspace_id' => $workspace, 'upgrade_request_id' => $request, 'plan_key' => 'pro', 'fs_plan_id' => '31001', 'created_at' => $now, 'updated_at' => $now];
     $db->table('freemius_licenses')->insert(['fs_license_id' => '5001', ...$license]);
     expect(fn () => $db->table('freemius_licenses')->insert(['fs_license_id' => '5001', ...$license]))->toThrow(QueryException::class);
-    expect((bool) $db->table('freemius_licenses')->value('is_cancelled'))->toBeFalse();
+    expect((bool) $db->table('freemius_licenses')->value('is_cancelled'))->toBeFalse()
+        ->and($db->table('freemius_licenses')->value('ended_at'))->toBeNull()->and($db->table('freemius_licenses')->value('applied_plan_key'))->toBeNull();
 
     cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CARD_LICENSES]);
     expect($schema->hasTable('freemius_licenses'))->toBeFalse()->and($db->table('upgrade_requests')->where('id', $request)->value('plan'))->toBe('pro');
