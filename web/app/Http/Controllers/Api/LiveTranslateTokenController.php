@@ -63,6 +63,8 @@ final class LiveTranslateTokenController extends Controller
             'language_hints' => ['nullable', 'array', 'max:4'],
             'language_hints.*' => ['string', 'regex:/^[a-z]{2}$/'],
             'continue_over_budget' => ['sometimes', 'boolean'],
+            // Since 2.0.0-bx: the app reports every key it is given (SttTokenController's `reports_all`).
+            'reports_all' => ['sometimes', 'boolean'],
         ]);
         app(PlanLimits::class)->assertFeature($device->workspace_id, 'live_translate', $device->user_id);
         $spending = $budget->state($device->workspace_id);
@@ -104,7 +106,8 @@ final class LiveTranslateTokenController extends Controller
 
         // What this device reports with POST /api/usage counts from here on.
         $grants->note($device);
-        $sttGrants->note($device, SttGrants::KIND_TRANSLATE, $useCase->value, SttProviderKey::Soniox->value, 1, $lengths['key_seconds'], $lengths['key_seconds'] + $lengths['stream_seconds']);
+        $kept = $sttGrants->note($device, SttGrants::KIND_TRANSLATE, $useCase->value, SttProviderKey::Soniox->value, 1, $lengths['key_seconds'], $lengths['key_seconds'] + $lengths['stream_seconds'],
+            $request->boolean('reports_all'));
 
         return response()->json([
             'provider' => 'soniox',
@@ -115,6 +118,8 @@ final class LiveTranslateTokenController extends Controller
             'translation' => ['type' => 'one_way', 'target_language' => $data['target_language']],
             'language_hints' => array_values(array_unique($data['language_hints'] ?? [])),
             'budget' => $spending,
+            // Since 2.0.0-bx: the key's grant, which the stream's usage report names.
+            'grant_id' => $kept->id,
         ])->header('Cache-Control', 'no-store');
     }
 

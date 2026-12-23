@@ -621,19 +621,24 @@ starts, never to one already running.
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
   original's description and does not count.
 - **Live sessions open per person** (same section, 6 by default, 1 to 50): captions, dictation and Live Translate one
-  person may have started whose usage report has not come yet, counted once per device and kind (an app's retries
-  that never connected count as one, so a dropped network never locks anyone out). One more is refused until a report
-  comes or one runs out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given
+  person may have started whose usage report has not come yet. A device's first two of one kind count as one (a start
+  and a retry); each one more counts (since 2.0.0-bx). The apps send a report for every start that never connected, so
+  a dropped network locks nobody out. One more is refused until a report comes or one runs out (its longest length and
+  5 minutes); the computer app asks again by itself.
+- **Live sessions started per hour, free plan** and **paid plans** (same section, 20 and 60 by default, 10 to 500;
+  since 2.0.0-bx): the live sessions one person may start in any hour, on all their devices. One more waits until the
+  oldest of them is an hour old. You get an alert (the error alert's webhook or email) when someone reaches 80% of it:
+  look them up in **Customers**. Each live session is also given
   at most what the person has left this month (minutes, or Practice's budget for a practice) and what the server's
   monthly limit has left, plus 5 minutes, never more than 3 hours: AssemblyAI ends it there.
-- **Count a live session that never sends its usage at its full length** (same section, off by default): a live session
-  whose app never reported how long it streamed counts, 30 minutes after it ran out, as the longest it could have lasted
-  (Usage shows it as "unreported session"; a Live Translate key counts at most its 10 minutes). When the app's report
-  comes later, only what goes beyond that is added. A later report from the same device for the same kind of session
-  clears the older ones that never streamed. Today's apps send no report when a start was stopped before it connected,
-  or when the provider could not be reached; such a start counts at its full length unless the same device streams
-  again within about three hours, so it stays off until the apps report such starts. While it is off those sessions
-  count nothing, and turning it on later does not count the ones in between.
+- **Count a live session that never sends its usage** (same section, on by default since 2.0.0-bx): a live session whose
+  app never reported how long it streamed counts, 30 minutes after it ran out, as 10 minutes on each channel (less if it
+  could last less; Usage shows it as "unreported session"). Only apps that report every session count this way: they
+  report a start that never connected, and a session a crash cut short when they open again, so a crash costs what was
+  streamed. Older apps' sessions never count. When the app's report comes later, only what goes beyond the 10 minutes is
+  added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
+  says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
+  runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
@@ -760,8 +765,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan storage:expire-addons` hourly at :20 (since 2.2.0): reminds people 3 days before an add-on ends (with
   **Renew**), marks the ones whose period is over as ended, and tells them. Nothing stored is deleted.
 - `php artisan stt:charge-unreported` every 5 minutes (since 2.3): counts each live session whose app never sent its
-  usage at its full length, 30 minutes after it ran out (see "Spend limits"). Prints how many it counted; with **Count a
-  live session that never sends its usage at its full length** off it only closes them.
+  usage (at most 10 minutes, from apps that report every session), 30 minutes after it ran out (see "Spend limits").
+  Prints how many it counted; with **Count a live session that never sends its usage** off it only closes them.
 - `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
   while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
