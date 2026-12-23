@@ -48,6 +48,13 @@ it('names every other service that gets data, says what screen help sends, and c
         ->not->toContain('certificate pinning');
 });
 
+it('names every engine that can get live audio in the Live audio paragraph', function () {
+    $page = (string) $this->get('/privacy')->getContent();
+    preg_match('#<p><strong>Live audio\.</strong>(.*?)</p>#s', $page, $live);
+
+    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('ElevenLabs')->toContain('Microsoft Azure Speech');
+});
+
 it('names a storage company only when the files are in a bucket', function () {
     expect((string) $this->get('/privacy')->getContent())->not->toContain('storage company');
 
