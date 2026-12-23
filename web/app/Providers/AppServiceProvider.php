@@ -27,6 +27,7 @@ use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\KnownBrowsers;
 use App\Services\Accounts\LeakedPasswordCheck;
+use App\Services\ActionBadge;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPrepAi;
@@ -96,6 +97,7 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\MailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Mail\SendQueuedMailable;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -201,9 +203,20 @@ class AppServiceProvider extends ServiceProvider
         self::useAppUrl($this->app);
 
         // One plan read per request while it is handled (a page asks about many features; forget() after a plan
-        // change reaches it); outside one (a queued job, a command) each use reads afresh.
-        Event::listen(RouteMatched::class, fn () => $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest()));
-        Event::listen(RequestHandled::class, fn () => $this->app->forgetInstance(Entitlements::class));
+        // change reaches it), and one bell number (the bell and Activity's menu item); outside a request (a queued
+        // job, a command) each use reads afresh.
+        Event::listen(RouteMatched::class, function (): void {
+            $this->app->instance(Entitlements::class, $this->app->build(Entitlements::class)->forRequest());
+            $this->app->instance(ActionBadge::class, (new ActionBadge)->forRequest());
+        });
+        Event::listen(RequestHandled::class, function (): void {
+            $this->app->forgetInstance(Entitlements::class);
+            $this->app->forgetInstance(ActionBadge::class);
+        });
+        // A notification made, read or removed within the request changes the bell's number.
+        $badgeChanged = fn () => $this->app->bound(ActionBadge::class) ? $this->app->make(ActionBadge::class)->forget() : null;
+        DatabaseNotification::saved($badgeChanged);
+        DatabaseNotification::deleted($badgeChanged);
 
         // The interface flags (since 2.0.0-a), decided with Pennant.
         InterfaceFlags::define();
