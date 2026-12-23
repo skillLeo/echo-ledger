@@ -52,7 +52,9 @@ final class Limits
 
     /**
      * RateLimiter::attempt() counted first: [$callback]'s result (true for none), or false, with [$callback] not run,
-     * when [$key] is full. A callback that throws gives its place back, as nothing was done.
+     * when [$key] is full. A callback that throws gives its place back, as nothing was done. Unlike
+     * RateLimiter::attempt(), a callback's own false comes back as false, the same answer as a full count: the callers
+     * return nothing.
      */
     public static function attempt(string $key, int $max, Closure $callback, int $decaySeconds = 60): mixed
     {
