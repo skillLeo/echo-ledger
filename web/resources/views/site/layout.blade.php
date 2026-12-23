@@ -40,12 +40,6 @@
         .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 18px; letter-spacing: -0.4px; color: var(--text); text-decoration: none; }
         header.site .brand { margin-inline-end: auto; }
         header.site .header-action { padding: 6px 16px; font-size: 15px; }
-@if ($signedInAs !== '')
-        .header-account { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 260px; font-size: 14px; color: var(--muted); }
-        .header-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--text); font-size: 13px; font-weight: 600; }
-        .header-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .header-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-@endif
         /* On a phone the page's own primary action is enough: the header keeps its links (as the new frame). */
         @media (max-width: 720px) { header.site .header-action { display: none; } }
         nav.site { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; }
@@ -73,6 +67,14 @@
         [hidden] { display: none !important; }
         @media (prefers-reduced-motion: no-preference) { .button { transition: transform 120ms ease; } .button:active { transform: scale(.96); } }
     </style>
+@if ($signedInAs !== '')
+    <style>
+        .header-account { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 260px; font-size: 14px; color: var(--muted); }
+        .header-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--text); font-size: 13px; font-weight: 600; }
+        .header-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .header-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+    </style>
+@endif
     @if ($rtl)
         <style>
             @font-face { font-family: "Noto Nastaliq Urdu"; src: url("{{ asset('fonts/noto-nastaliq-urdu-arabic.woff2') }}") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
