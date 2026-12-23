@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Models\Setting;
+use App\Models\User;
 use App\Rules\CertificatePin;
 use App\Stt\Drivers\GeminiDriver;
 use App\Stt\GroqPacer;
@@ -250,12 +251,37 @@ final class SettingsRepository
         return (is_string($value) ? SttProviderKey::tryFrom($value) : null) ?? SttProviderKey::AssemblyAi;
     }
 
-    /** The IANA time zone the admin console displays times in; falls back to UTC for anything unrecognised. */
+    /** The site's IANA time zone (Settings): month limits and other shared periods count in it; UTC for anything unrecognised. */
     public function displayTimezone(): string
     {
         $zone = $this->get('display.timezone', 'UTC');
 
-        return is_string($zone) && in_array($zone, timezone_identifiers_list(), true) ? $zone : 'UTC';
+        return is_string($zone) && self::isTimezone($zone) ? $zone : 'UTC';
+    }
+
+    /** The zone [$user] reads times in: their own (their browser's, or chosen in Settings › Profile), else the site's. */
+    public function timezoneFor(?User $user): string
+    {
+        $zone = $user?->timezone;
+
+        return is_string($zone) && self::isTimezone($zone) ? $zone : $this->displayTimezone();
+    }
+
+    /** The zone the console shows times in: the signed-in person's (timezoneFor), else the site's. */
+    public function consoleTimezone(): string
+    {
+        $user = auth('web')->user();
+
+        return $this->timezoneFor($user instanceof User ? $user : null);
+    }
+
+    /** Whether [$zone] is an IANA zone name PHP knows (DateTimeZone::listIdentifiers()), the only names a person may keep. */
+    public static function isTimezone(string $zone): bool
+    {
+        static $zones = null;
+        $zones ??= array_flip(\DateTimeZone::listIdentifiers());
+
+        return isset($zones[$zone]);
     }
 
     public function captionChannels(): string

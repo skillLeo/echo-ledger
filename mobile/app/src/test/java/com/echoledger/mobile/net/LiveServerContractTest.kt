@@ -255,7 +255,9 @@ class LiveServerContractTest {
             step("delete again") { api.deleteSession(id) }
             step("erase") { api.eraseFromBin(id) }
         }
-        val export = step("start export") { api.startExport() }
+        val export = step("start export") {
+            api.startExport(com.echoledger.mobile.data.Proof(password = System.getenv("ECHOLEDGER_TEST_PASSWORD")))
+        }
         export?.let { step("export status") { api.exportStatus(it.id) } }
 
         File("build/live-contract.txt").writeText(out.joinToString("\n"))

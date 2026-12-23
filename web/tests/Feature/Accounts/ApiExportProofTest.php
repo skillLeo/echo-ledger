@@ -14,7 +14,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 require_once __DIR__.'/Support/account_helpers.php';
 
 /*
- * Export my data from the apps (POST /api/account/export, contract 2.0.0-bk, SW-24): the whole account in one ZIP asks
+ * Export my data from the apps (POST /api/account/export, contract 2.0.0-bq, SW-24): the whole account in one ZIP asks
  * who it is, as deleting the account does (the password, an authenticator or recovery code, or an emailed code). Behind
  * export_proof, off until the apps that send the proof are out; a proof that is sent is checked either way.
  */

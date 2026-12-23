@@ -448,6 +448,49 @@ final class AssistPrepWork
         return $file->refresh();
     }
 
+    /**
+     * "Save this CV for next time?" on the console: a CV file of a prep, already read, kept as a saved CV with its words,
+     * so it is never read or paid for again. Its original is copied (re-encrypted for the saved CV); the prep's bubble
+     * stays as it is. `422 file_unreadable` when the bubble is not a read file; the plan's saved CVs and the storage
+     * are checked as for an upload.
+     */
+    public function saveItemAsCv(AssistPrepItem $item): AssistLibraryFile
+    {
+        if ($item->kind !== 'file' || $item->status !== 'ready' || $item->path === null || trim((string) $item->text) === '') {
+            throw new ApiError(422, 'file_unreadable', 'This file could not be read.');
+        }
+        $userId = $item->user_id;
+        $this->limits->assertBelow($item->workspace_id, $userId, 'saved_cvs', AssistLibraryFile::query()->withoutGlobalScopes()->where('user_id', $userId)->count());
+        app(StorageAccount::class)->assertRoom($userId, (int) $item->size_bytes);
+        $plain = RecordingFiles::tempPath('cv');
+        try {
+            $this->files->decryptToFile($item->path, $plain, $item->id);
+            $file = AssistLibraryFile::query()->withoutGlobalScopes()->create([
+                'workspace_id' => $item->workspace_id, 'user_id' => $userId, 'kind' => 'cv', 'name' => mb_substr((string) ($item->name ?: 'CV'), 0, 200),
+                'mime' => $item->mime, 'size_bytes' => $item->size_bytes, 'pages' => $item->pages, 'status' => 'ready',
+                'text' => (string) $item->text, 'language' => $item->language ?? DocumentText::language((string) $item->text),
+            ]);
+            $relative = 'assist-library/'.$userId.'/'.$file->id.'.elr';
+            try {
+                $this->files->encryptInto($plain, $relative, $file->id);
+            } catch (Throwable $e) {
+                $this->files->erase($relative);
+                $file->delete();
+                throw $e;
+            }
+            $file->forceFill(['path' => $relative])->save();
+
+            return $file->refresh();
+        } catch (ApiError $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            Log::warning('A prep CV could not be saved', ['id' => $item->id, 'error' => $e::class]);
+            throw new ApiError(422, 'file_unreadable', 'This file could not be read.');
+        } finally {
+            @unlink($plain);
+        }
+    }
+
     /** As readItem(), for a saved CV (billed with no prep). */
     public function readLibraryFile(AssistLibraryFile $file, int $part = 0): void
     {

@@ -69,7 +69,9 @@ it('answers every flag by default, off but aud_win10_follow, in the contract\'s 
         'ca_phone_view',
         // Since 2.0.0-be: on by default.
         'aud_win10_follow',
-        // Since 2.0.0-bk.
+        // Since 2.0.0-bm.
+        'ui_compact_floating',
+        // Since 2.0.0-bq.
         'export_proof',
     ])->and($classic)->toBeFalse();
 });
@@ -163,6 +165,47 @@ describe('the Windows 10 Their voice flag (contract 2.0.0-be)', function () {
             ->and($urdu)->toBe('ڈیسک ٹاپ، Windows 10: ان کی آواز اسی اسپیکر یا ہیڈفون سے ریکارڈ ہوتی ہے جس پر کال ایپ کی آواز آتی ہے (شروع سے آن)');
         foreach ([$english, $urdu] as $line) {
             expect($line)->not->toMatch('/output|input|endpoint|loopback|render|device|aud_|آؤٹ پٹ|ان پٹ|ڈیوائس/i');
+        }
+    });
+});
+
+describe('the desktop\'s small windows in calls (contract 2.0.0-bm)', function () {
+    it('starts off for everyone, turns on for the admin\'s lists or everyone, never opt-in', function () {
+        [$listed, $other] = [Fx::user(), Fx::user()];
+        $flags = app(InterfaceFlags::class);
+
+        expect(InterfaceFlags::names())->toContain('ui_compact_floating')
+            ->and(InterfaceFlags::defaultAvailability('ui_compact_floating'))->toBe('off')
+            ->and(InterfaceFlags::hasOptIn('ui_compact_floating'))->toBeFalse()
+            ->and(uiFlagsOf($listed)[0]['ui_compact_floating'])->toBeFalse();
+
+        $flags->set('ui_compact_floating', false, 0, [], [$listed->id], 'opt_in');
+        expect(InterfaceFlag::query()->where('flag', 'ui_compact_floating')->value('availability'))->toBe('off')
+            ->and(uiFlagsOf($listed)[0])->toBe(flagsWith(['ui_compact_floating']))
+            ->and(uiFlagsOf($other)[0])->toBe(flagsWith());
+
+        $flags->set('ui_compact_floating', true, 0, [], []);
+        expect(uiFlagsOf($other)[0]['ui_compact_floating'])->toBeTrue()->and($flags->forEveryone('ui_compact_floating'))->toBeTrue();
+    });
+
+    it('is not the design: "Switch back to classic" leaves it as it is', function () {
+        $user = Fx::user();
+        $api = $this->api(Fx::token(Fx::device($user, ['workspace_id' => $user->current_workspace_id])));
+        app(InterfaceFlags::class)->set('ui_compact_floating', true, 0, [], []);
+
+        $api->putJson('/api/account/ui', ['design' => 'classic'])->assertOk()->assertJsonPath('ui_flags.ui_compact_floating', true);
+    });
+
+    it('says what it does in plain words, in English and Urdu', function () {
+        $english = InterfaceFlags::LABELS['ui_compact_floating'];
+        app()->setLocale('ur');
+        $urdu = __($english);
+        app()->setLocale('en');
+
+        expect($english)->toBe('Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L')
+            ->and($urdu)->not->toBe($english)->toContain('کال اسسٹنٹ');
+        foreach ([$english, $urdu] as $line) {
+            expect($line)->not->toContain('_')->not->toMatch('/floating|compact|overlay/i');
         }
     });
 });
@@ -287,11 +330,11 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
 
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
-        // 2.0.0-w call_rules too, and since 2.0.0-bk export_proof).
-        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::EXPORT_PROOF]), 'ui_classic' => true,
+        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating, 2.0.0-bq export_proof).
+        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);
-    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::EXPORT_PROOF]))
+    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF]))
         ->and($user->fresh()->ui_classic)->toBeTrue();
 
     $api->putJson('/api/account/ui', ['classic' => false])->assertOk()->assertJsonPath('ui_classic', false);
@@ -416,5 +459,20 @@ describe('the admin panel', function () {
         Livewire::test(InterfaceFlagsPage::class)->assertSet('data.aud_win10_follow.availability', 'off')
             ->set('data.aud_win10_follow.availability', 'everyone')->call('save')->assertHasNoErrors();
         expect($on())->toBeTrue();
+    });
+
+    it('lists ui_compact_floating with its line, Off until the admin switches it on for everyone', function () {
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_super_admin' => true])->save();
+        $person = Fx::user();
+        $this->actingAs($admin, 'web');
+        $on = fn (): bool => app(InterfaceFlags::class)->active('ui_compact_floating', $person);
+
+        Livewire::test(InterfaceFlagsPage::class)->assertOk()->assertSee('ui_compact_floating')->assertSee(InterfaceFlags::LABELS['ui_compact_floating'])
+            ->assertSet('data.ui_compact_floating.availability', 'off')->call('save')->assertHasNoErrors();
+        expect($on())->toBeFalse();
+
+        Livewire::test(InterfaceFlagsPage::class)->set('data.ui_compact_floating.availability', 'everyone')->call('save')->assertHasNoErrors()->assertNotified('Saved');
+        expect(InterfaceFlag::query()->where('flag', 'ui_compact_floating')->value('availability'))->toBe('everyone')->and($on())->toBeTrue();
     });
 });

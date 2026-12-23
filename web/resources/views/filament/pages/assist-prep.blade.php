@@ -1,7 +1,8 @@
 {{--
     One prep's Get ready page (V23-30, App\Filament\Pages\LiveAssist\AssistPrepPage): the two boxes of its kind of call
-    as columns of messages, the name and the tier, Get ready, then "Here's what I understood" to read and fix. While a
-    file is read or Get ready works it looks again every 2 s.
+    as columns of messages, the name and the tier, Get ready, then "Here's what I understood" to read and fix. While
+    ca_prep_v2 is on, as the desktop: the opening's Edit and Shorter, and "Save this CV for next time?" after the first
+    CV file. While a file is read or Get ready works it looks again every 2 s.
 --}}
 @php
     use App\Filament\Pages\LiveAssist\AssistPrepPage;
@@ -132,6 +133,16 @@
                             <button type="submit" class="el-pill el-pill-sm el-prep-add" wire:loading.attr="disabled" wire:target="send">{{ __('Add') }}</button>
                         </div>
                     </form>
+                    @if ($section === 'cv' && $offeredCv)
+                        {{-- After the first CV file attached here, while no CV is saved (the desktop's offer). --}}
+                        <div class="el-prep-offer" role="group" aria-label="{{ __('Save this CV for next time?') }}" wire:key="cv-offer-{{ $offeredCv->id }}">
+                            <span dir="auto">{{ __('Save this CV for next time?') }} <bdi class="el-muted">{{ $offeredCv->name }}</bdi></span>
+                            <span class="el-prep-offer-actions">
+                                <button type="button" class="el-pill el-pill-sm el-pill-primary" wire:click="saveCv" wire:loading.attr="disabled" wire:target="saveCv">{{ __('Save') }}</button>
+                                <button type="button" class="el-text-btn" wire:click="notNowCv">{{ __('Not now') }}</button>
+                            </span>
+                        </div>
+                    @endif
                 @elseif ($box['items']->isEmpty())
                     <p class="el-muted" style="margin: 0">{{ __('Nothing here yet.') }}</p>
                 @endif
@@ -225,7 +236,39 @@
                         </div>
                     @endif
                 @else
-                    @if (filled($r['opening'] ?? null))
+                    @if (filled($r['opening'] ?? null) && $prepV2)
+                        {{-- The opening as the desktop shows it: Edit and Shorter, each one of the prep's corrections. --}}
+                        @php($fixOpening = $canChange && $state !== 'stale')
+                        <div class="el-prep-part el-prep-opening">
+                            <h3 class="el-section-header">{{ __('Your opening') }}</h3>
+                            <p class="el-caption">{{ __('Shown on the card when the call starts.') }}</p>
+                            @if ($editingOpening && $fixOpening)
+                                <form class="el-prep-opening-edit" wire:submit="saveOpening">
+                                    <label class="el-sr" for="opening-draft">{{ __('Your opening') }}</label>
+                                    <textarea id="opening-draft" class="el-field-input el-prep-field" rows="4" dir="auto" wire:model="openingDraft" maxlength="1900" x-data x-init="$el.focus()"></textarea>
+                                    <div class="el-prep-opening-tools">
+                                        <button type="button" class="el-text-btn" wire:click="cancelOpening">{{ __('Cancel') }}</button>
+                                        <button type="submit" class="el-pill el-pill-sm el-pill-primary" wire:loading.attr="disabled" wire:target="saveOpening"
+                                            x-data x-bind:disabled="! ($wire.openingDraft || '').trim()">{{ __('Save') }}</button>
+                                    </div>
+                                </form>
+                            @else
+                                <blockquote class="el-prep-quote" dir="auto">{{ $r['opening'] }}</blockquote>
+                                @if ($fixOpening)
+                                    <div class="el-prep-opening-tools">
+                                        <button type="button" class="el-text-btn" wire:click="editOpening" @disabled($correctionsLeft === 0)>
+                                            @svg('heroicon-o-pencil', ['aria-hidden' => 'true', 'style' => 'width:16px;height:16px'])
+                                            <span>{{ __('Edit') }}</span>
+                                        </button>
+                                        <button type="button" class="el-text-btn" wire:click="shorterOpening" wire:loading.attr="disabled" wire:target="shorterOpening" @disabled($correctionsLeft === 0)>{{ __('Shorter') }}</button>
+                                    </div>
+                                @endif
+                            @endif
+                            @if ($fixOpening)
+                                <p class="el-caption">{{ $correctionsLeft === 0 ? __('Press Get ready again.') : trans_choice('Uses 1 correction. :count left.|Uses 1 correction. :count left.', $correctionsLeft, ['count' => $correctionsLeft]) }}</p>
+                            @endif
+                        </div>
+                    @elseif (filled($r['opening'] ?? null))
                         <div class="el-prep-part">
                             <h3 class="el-section-header">{{ __('Start with this') }}</h3>
                             <blockquote class="el-prep-quote" dir="auto">{{ $r['opening'] }}</blockquote>
@@ -365,6 +408,12 @@
         .el-prep-q { margin: 0; font-weight: 600; }
         .el-prep-a { margin: 2px 0 0; color: var(--text-muted); line-height: 22px; white-space: pre-line; }
         .el-prep-qa-foot { display: flex; align-items: center; gap: var(--space-2); margin-top: 2px; }
+        .el-prep-opening-edit { display: flex; flex-direction: column; gap: var(--space-2); }
+        .el-prep-opening-tools { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
+        .el-prep-opening-tools .el-text-btn { display: inline-flex; align-items: center; gap: 4px; }
+        .el-prep-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3);
+            padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+        .el-prep-offer-actions { display: flex; align-items: center; gap: var(--space-3); }
         .el-prep-story { margin: 0; line-height: 22px; }
         .el-prep-quick { display: flex; flex-direction: column; gap: var(--space-1); }
         .el-prep-quick > label { font-size: 14px; }

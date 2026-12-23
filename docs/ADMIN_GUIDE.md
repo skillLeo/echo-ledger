@@ -218,6 +218,14 @@ with a recording turns on **Support access** in their profile for 1 hour, 1 day 
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
 or when they press **Stop now**.
 
+### Time zones
+
+Each person reads times in their own time zone. The console takes it from their browser on their first visit (only
+while they have none), and they can change it in **Settings → Profile → Time zone**. Their tables, recording pages,
+date filters, emails and exports use it; exports name the zone. Admin panel → Settings → **Time zone** is the site's:
+people who have no zone of their own see it, and plan months, usage limits and staff statistics count in it.
+Timestamps stay stored in UTC.
+
 ## 4. Plans (super admin)
 
 **Admin panel → Plans.** Prices are only shown until billing comes (backlog): the apps show **Price a month** with its
@@ -392,6 +400,11 @@ Server settings (`.env`):
   back to the default speaker the next time it reads its settings, and the people and workspaces on your lists keep
   the fix, for testing. An older server that doesn't send it leaves the fix on. It isn't a Call Assistant flag:
   "Switch back to classic" leaves it as it is.
+- **Small windows in calls** (since 2.3): **Interface flags › Desktop: the windows shown in calls (captions and the
+  Call Assistant card) small by default, in sizes S, M and L** (`ui_compact_floating`) is off until you turn it on.
+  With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
+  keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
+  it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call

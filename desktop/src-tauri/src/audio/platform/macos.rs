@@ -53,6 +53,8 @@ pub struct Stream {
     finish: Arc<AtomicBool>,
     /// IOProc calls so far: a device that dies without telling anyone stops counting.
     packets: Arc<AtomicU64>,
+    /// When its opening began, for [`super::tap_held_back`].
+    opened_at: Instant,
     /// The rate the worker's resamplers were made for.
     device_rate: u32,
 }
@@ -242,15 +244,22 @@ struct MacHost {
     /// Why the stream open now has no system side (its tap could not open); the microphone records on.
     system_failure: Arc<std::sync::Mutex<Option<String>>>,
     tap_empty: Arc<AtomicU64>,
+    /// A stream with the tap gave nothing at all (BA-01): the streams after it leave the tap out, until System Audio
+    /// Recording is tried again.
+    tap_held_back: bool,
 }
 
 impl MacHost {
-    /// Opens a stream on `route`: with its tap, else for a call without it, so the microphone still records.
+    /// Opens a stream on `route`: with its tap, else for a call without it, so the microphone still records. A voice
+    /// note of the microphone never has the tap, and nor does a call once its tap held a stream back.
     fn open_on(&self, route: &Route) -> Result<Stream, CaptureError> {
-        let (stream, failure) = super::open_keeping_mic(self.streams, |with_tap| {
-            let streams = if with_tap { self.streams } else { Streams { mic: true, system: false } };
-            unsafe { open_stream(route, streams, self.tx.clone(), with_tap, self.tap_empty.clone()) }
+        let opened_at = Instant::now();
+        let wanted = if self.tap_held_back { Streams { mic: true, system: false } } else { self.streams };
+        let (stream, failure) = super::open_keeping_mic(wanted, |with_tap| {
+            let streams = if with_tap { wanted } else { Streams { mic: true, system: false } };
+            unsafe { open_stream(route, streams, self.tx.clone(), with_tap, self.tap_empty.clone(), opened_at) }
         })?;
+        let failure = if self.tap_held_back { Some(super::TAP_GAVE_NOTHING.to_owned()) } else { failure };
         *self.system_failure.lock().unwrap_or_else(|p| p.into_inner()) = failure;
         Ok(stream)
     }
@@ -272,6 +281,14 @@ impl CaptureHost for MacHost {
     }
 
     fn close(&mut self, stream: Stream) {
+        let (packets, open_for) = (stream.packets.load(Ordering::Relaxed), stream.opened_at.elapsed());
+        if packets == 0 {
+            eprintln!("[echoledger] capture: the stream gave no audio in {} ms (system tap: {})", open_for.as_millis(), stream.tap != 0);
+        }
+        if !self.tap_held_back && super::tap_held_back(stream.tap != 0, self.streams, packets, open_for) {
+            eprintln!("[echoledger] capture: opening it again without the system tap; the microphone records alone");
+            self.tap_held_back = true;
+        }
         close_stream(stream);
     }
 
@@ -293,7 +310,7 @@ impl MacBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
         let system_failure = Arc::new(std::sync::Mutex::new(None));
         let tap_empty = Arc::new(AtomicU64::new(0));
-        let mut host = MacHost { streams, tx, system_failure: system_failure.clone(), tap_empty: tap_empty.clone() };
+        let mut host = MacHost { streams, tx, system_failure: system_failure.clone(), tap_empty: tap_empty.clone(), tap_held_back: false };
         let route = host.want();
         let first = host.open_on(&route)?;
         let mut supervisor = Supervisor::new(first, route, streams.mic, streams.system, Instant::now());
@@ -311,6 +328,7 @@ impl MacBackend {
                         }
                         if retrying.swap(false, Ordering::SeqCst) {
                             // System Audio Recording allowed meanwhile: a new tap, on the same devices.
+                            host.tap_held_back = false;
                             supervisor.restart(&mut host, Instant::now());
                         }
                         std::thread::sleep(Duration::from_millis(100));
@@ -330,7 +348,7 @@ impl MacBackend {
 
 /// Builds the tap and the aggregate device on `route` and starts them. Without `with_tap` (a call whose tap could not
 /// open) the aggregate has the devices only and records the microphone.
-unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>) -> Result<Stream, CaptureError> {
+unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, with_tap: bool, tap_empty: Arc<AtomicU64>, opened_at: Instant) -> Result<Stream, CaptureError> {
     let system_object = kAudioObjectSystemObject as AudioObjectID;
     let output_uid = route.output.clone().ok_or_else(|| CaptureError::Device("no default output device".into()))?;
     let input_uid = route.mic.clone().filter(|_| streams.mic);
@@ -478,7 +496,7 @@ unsafe fn open_stream(route: &Route, streams: Streams, tx: Sender<AudioChunk>, w
 
     // The first start triggers the one-time "System Audio Recording" prompt (tie to a user action).
     let status = unsafe { AudioDeviceStart(aggregate, proc_id) };
-    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, device_rate };
+    let stream = Stream { aggregate, tap, proc_id, block: Some(block), _queue: queue, worker: Some(worker), finish, packets, device_rate, opened_at };
     if status != 0 {
         close_stream(stream);
         return Err(CaptureError::Permission(format!("start capture (OSStatus {status})")));

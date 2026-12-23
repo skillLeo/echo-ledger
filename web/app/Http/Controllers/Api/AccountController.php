@@ -136,7 +136,7 @@ final class AccountController extends Controller
 
     /**
      * POST /api/account/export — `library:read` {…proof}: one ZIP of everything the account owns, made in the background.
-     * Since 2.0.0-bk (SW-24) the proof DELETE /api/account takes (`password`, `otp` or `email_code`, AccountProof) while
+     * Since 2.0.0-bq (SW-24) the proof DELETE /api/account takes (`password`, `otp` or `email_code`, AccountProof) while
      * `export_proof` is on for the person; one that is sent is checked either way, so a wrong one never starts it.
      */
     public function export(Request $request, AccountExports $exports, AccountProof $proof, InterfaceFlags $flags): JsonResponse

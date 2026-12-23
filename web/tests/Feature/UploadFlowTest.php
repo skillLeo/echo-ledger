@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Tests\Feature\Api\Support\Fixtures;
 
 /**
  * End to end over HTTP: create a session, upload the single-chunk recording, complete it, and confirm the server
@@ -21,7 +22,7 @@ it('creates a session, uploads a recording and surfaces it in the library', func
     $device = Device::factory()->create();
     Sanctum::actingAs($device, Device::ABILITIES);
 
-    $bytes = random_bytes(4096);
+    $bytes = Fixtures::audio(4096);
     $clientRef = (string) Str::uuid();
 
     $create = $this->postJson('/api/sessions', [

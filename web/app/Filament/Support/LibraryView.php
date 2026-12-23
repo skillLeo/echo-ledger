@@ -72,7 +72,7 @@ final class LibraryView
     /** @return list<Group> */
     public static function groups(): array
     {
-        $zone = fn (): string => app(SettingsRepository::class)->displayTimezone();
+        $zone = fn (): string => app(SettingsRepository::class)->consoleTimezone();
         $day = fn (CaptureSession $r): string => $r->started_at->copy()->setTimezone($zone())->format('Y-m-d');
         // Since v2.0 (ui_v2.library) pinned recordings head the date groups in a section of their own, "Pinned · 4",
         // as in the apps (parity plan 3); the days below hold the rest.
@@ -214,7 +214,7 @@ final class LibraryView
     public static function rawKeyOf(string $id): ?Closure
     {
         $stored = new DateTimeZone((string) config('app.timezone', 'UTC'));
-        $zone = new DateTimeZone(app(SettingsRepository::class)->displayTimezone());
+        $zone = new DateTimeZone(app(SettingsRepository::class)->consoleTimezone());
         $pinnedFirst = ConsoleV2::library();
 
         return match ($id) {

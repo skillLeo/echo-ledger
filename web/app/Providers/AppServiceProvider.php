@@ -26,6 +26,7 @@ use App\Models\WebhookEvent;
 use App\Services\Accounts\AccountSessions;
 use App\Services\Accounts\EmailChange;
 use App\Services\Accounts\KnownBrowsers;
+use App\Services\Accounts\LeakedPasswordCheck;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistAskAi;
 use App\Services\Assist\AssistPrepAi;
@@ -81,9 +82,11 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Console\AboutCommand;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Mail\MailManager;
@@ -97,6 +100,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\HtmlString;
@@ -106,11 +110,15 @@ use Illuminate\Validation\Rules\Password;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 use League\Flysystem\Filesystem;
+use Livewire\Livewire;
 use RuntimeException;
 use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
+    /** Seconds the leaked-password check waits for Have I Been Pwned before it lets the password through. */
+    public const PASSWORD_LEAK_TIMEOUT = 3;
+
     public function register(): void
     {
         // Since v1.9 (L0) the product's name has one place (config/echoledger.php `brand`): what reads `app.name` (Laravel
@@ -124,6 +132,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(FilamentNotification::class, Notice::class);
         // Since 2.0.0-l: "Block" in the notice of an email change also ends a change asked for in an app (EmailChange).
         $this->app->bind(BlockEmailChangeVerificationRequest::class, BlockEmailChangeRequest::class);
+        // The leaked-password check (Password::defaults() below) waits at most PASSWORD_LEAK_TIMEOUT seconds, then lets the
+        // password through: a slow or missing answer never stops someone setting one. Laravel's own waits 30 seconds and
+        // reports the failure with a trace; LeakedPasswordCheck logs one line without it.
+        $this->app->extend(UncompromisedVerifier::class, fn (): LeakedPasswordCheck => new LeakedPasswordCheck($this->app->make(HttpFactory::class), self::PASSWORD_LEAK_TIMEOUT));
         // Since the security review of 2.0.0-l: a change confirmed by the console's link tells the old address too.
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
         // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
@@ -303,13 +315,14 @@ class AppServiceProvider extends ServiceProvider
                     ->label(static fn (): string => __('Filters, :count active', ['count' => $table->getActiveFiltersCount()])));
         });
 
-        // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).
-        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->displayTimezone());
+        // Times are stored in UTC and shown in the signed-in person's zone, else the site's (read lazily: no query at boot).
+        FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->consoleTimezone());
 
-        // Console passwords: 12 characters with letters and numbers (sign-up, profile and reset all validate with
-        // Password::default(); `echoledger:make-admin` keeps its 12-character minimum). No "uncompromised" check:
-        // it would send part of each password's hash to a third party.
-        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers());
+        // Console passwords: 12 characters with letters and numbers, and not one known from a data leak (Settings, the
+        // reset page and the apps' PUT /api/account/password all validate with Password::default();
+        // `echoledger:make-admin` keeps its 12-character minimum). The leak check sends only the first 5 characters of
+        // the password's SHA-1 hash to Have I Been Pwned (k-anonymity) and compares the rest here.
+        Password::defaults(static fn (): Password => Password::min(12)->letters()->numbers()->uncompromised());
 
         // Short, stable morph names: tokens and Livewire payloads never carry PHP class names.
         Relation::enforceMorphMap([
@@ -444,6 +457,12 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
+        // Every console and admin action is a POST to Livewire's update route: counted per person when signed in, per
+        // network for guests (the sign-in pages), so a script cannot run actions at will (echoledger.livewire_*).
+        RateLimiter::for('livewire', fn (Request $request) => ($id = $request->user()?->getAuthIdentifier()) !== null
+            ? Limit::perMinute((int) config('echoledger.livewire_updates_per_minute', 600))->by('livewire:user:'.$id)
+            : Limit::perMinute((int) config('echoledger.livewire_guest_updates_per_minute', 300))->by('livewire:network:'.IpNetwork::of((string) $request->ip())));
+        Livewire::setUpdateRoute(fn (array $handle, string $path) => Route::post($path, $handle)->middleware(['web', 'throttle:livewire']));
         // Since 2.0.0-l (docs/API.md "Account and security from the apps"): per person, whichever of their devices asks.
         $person = fn (Request $request): string => ($u = $request->user()) instanceof Device ? 'u'.$u->user_id : (string) ($u?->getAuthIdentifier() ?? $request->ip());
         foreach (['account-name' => 10, 'account-avatar' => 10, 'account-email' => 3, 'account-email-code' => 5, 'account-password' => 5,

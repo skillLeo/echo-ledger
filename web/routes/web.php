@@ -15,6 +15,7 @@ use App\Http\Controllers\Auth\EmailRestoreController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\InvitationController;
 use App\Http\Controllers\Auth\JoinController;
+use App\Http\Controllers\BrowserTimezoneController;
 use App\Http\Controllers\ConsoleUploadController;
 use App\Http\Controllers\DownloadsController;
 use App\Http\Controllers\LegacyConsoleRedirect;
@@ -205,6 +206,10 @@ Route::middleware([AuthenticateSession::class, 'throttle:account', NoReferrerOnI
 // A notification of the bell opened (since v1.6.1): marked read, then where it is about. Only the person's own.
 Route::get('/notices/{notification}/open', NoticeOpenController::class)
     ->middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, AccountGate::class, 'throttle:account'])->name('notices.open');
+
+// The browser's time zone, sent once by a console page while the person has none (BrowserTimezone).
+Route::post('/account/timezone', BrowserTimezoneController::class)
+    ->middleware(['auth:web', AuthenticateSession::class, 'throttle:account'])->name('account.timezone');
 
 // The console's workspace switcher (v1.5): only a workspace the person belongs to.
 Route::post('/admin-workspaces/{workspace}/switch', WorkspaceSwitchController::class)->whereNumber('workspace')

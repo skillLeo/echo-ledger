@@ -193,7 +193,7 @@ fun V2SettingsScreen(
     val accountCalls = com.echoledger.mobile.ui.v2.account.accountActions()
     val data = DataActions(
         account = { vm.account() },
-        startExport = { vm.startExport() },
+        startExport = { proof -> accountCalls.startExport(proof) },
         exportStatus = { vm.exportStatus(it) },
         signOutEverywhere = { vm.signOutEverywhere() },
         deleteAccount = { password, code -> accountCalls.deleteAccount(password, code) }

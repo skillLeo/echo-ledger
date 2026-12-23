@@ -95,13 +95,14 @@ describe("Privacy & data", () => {
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 
-  it("makes the export, asks about it every 5 seconds and opens the link once it is ready", async () => {
+  it("makes the export, asks about it every 5 seconds and opens the link once it is ready; Download asks for a new link", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     respond("account_export_start", { id: "01JFEXPORT", status: "making", url: null, expires_at: null });
+    // Each answer has a new link: one works for minutes and once.
     respondWith("account_export_status", ({ id }) =>
       callsOf("account_export_status").length < 2
         ? { id, status: "making", url: null, expires_at: null }
-        : { id, status: "ready", url: "https://ledger.example.test/exports/x.zip", expires_at: "2026-11-07T09:00:00+00:00" });
+        : { id, status: "ready", url: `https://ledger.example.test/exports/x.zip?once=${callsOf("account_export_status").length}`, expires_at: "2026-11-07T09:00:00+00:00" });
     respond("account_export_open", undefined);
     privacy();
     fireEvent.click(screen.getByRole("button", { name: /^Export my data/ }));
@@ -110,12 +111,26 @@ describe("Privacy & data", () => {
     expect(callsOf("account_export_status")).toEqual([{ id: "01JFEXPORT" }]);
     await act(async () => void vi.advanceTimersByTime(EXPORT_POLL_MS));
     await flushAsync();
-    expect(callsOf("account_export_open")).toEqual([{ url: "https://ledger.example.test/exports/x.zip" }]);
+    expect(callsOf("account_export_open")).toEqual([{ url: "https://ledger.example.test/exports/x.zip?once=2" }]);
     await act(async () => void vi.advanceTimersByTime(EXPORT_POLL_MS * 3));
     expect(callsOf("account_export_status")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: /Download your export/ }));
     await flushAsync();
-    expect(callsOf("account_export_open")).toHaveLength(2);
+    expect(callsOf("account_export_status")).toHaveLength(3);
+    expect(callsOf("account_export_open")).toEqual([{ url: "https://ledger.example.test/exports/x.zip?once=2" }, { url: "https://ledger.example.test/exports/x.zip?once=3" }]);
+  });
+
+  it("goes back to Export my data when Download finds the export gone", async () => {
+    respond("account_export_start", { id: "01JFEXPORT", status: "ready", url: "https://ledger.example.test/exports/x.zip?once=1", expires_at: null });
+    respond("account_export_open", undefined);
+    privacy();
+    fireEvent.click(screen.getByRole("button", { name: /^Export my data/ }));
+    await flushAsync();
+    respond("account_export_status", { id: "01JFEXPORT", status: "ready", url: null, expires_at: null });
+    fireEvent.click(screen.getByRole("button", { name: /Download your export/ }));
+    await flushAsync();
+    expect(callsOf("account_export_open")).toHaveLength(1);
+    expect(await screen.findByRole("button", { name: /^Export my data/ })).toBeEnabled();
   });
 
   it("stops asking when the server can't say, and says why", async () => {
