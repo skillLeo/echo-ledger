@@ -66,7 +66,7 @@ describe("keep, the undo bin and storage (B17)", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 
-  it("restores and erases from Recently deleted", async () => {
+  it("restores and erases from Trash", async () => {
     let bin = [
       { id: "s1", title: "Acme kickoff", client: null, started_at: "2026-10-27T09:00:00Z", duration_ms: 1000, deleted_at: "2026-10-28T09:00:00Z", erase_at: new Date(Date.now() + 5 * 3_600_000).toISOString() },
       { id: "s2", title: "Old call", client: { id: "c1", name: "Acme" }, started_at: "2026-10-20T09:00:00Z", duration_ms: 1000, deleted_at: "2026-10-28T09:00:00Z", erase_at: new Date(Date.now() + 3_600_000 * 30).toISOString() },
@@ -77,7 +77,7 @@ describe("keep, the undo bin and storage (B17)", () => {
     answerConfirm().mockReturnValue(true);
     const notify = vi.fn();
     render(<BinPanel notify={notify} onClose={vi.fn()} />);
-    const region = screen.getByRole("region", { name: "Recently deleted" });
+    const region = screen.getByRole("region", { name: "Trash" });
     const row = await within(region).findByText("Acme kickoff");
     expect(within(region).getByText(/erased in 4 hours|erased in 5 hours/)).toBeInTheDocument();
     fireEvent.click(within(row.closest("[role=listitem]") as HTMLElement).getByRole("button", { name: "Restore" }));
@@ -102,16 +102,16 @@ describe("keep, the undo bin and storage (B17)", () => {
     await waitFor(() => expect(notify).toHaveBeenLastCalledWith("Kept forever", false, NO_TARGET));
   });
 
-  it("says Recently deleted couldn't be loaded, never that it is empty, and Try again loads it (the UX audit)", async () => {
+  it("says Trash couldn't be loaded, never that it is empty, and Try again loads it (the UX audit)", async () => {
     fail("bin_list", "Server returned 500: Server Error");
     render(<BinPanel notify={vi.fn()} onClose={vi.fn()} />);
-    expect(await screen.findByText("Couldn't load Recently deleted. Check the internet connection.")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load Trash. Check the internet connection.")).toBeInTheDocument();
     expect(screen.queryByText(/^Nothing deleted/)).not.toBeInTheDocument();
 
     respond("bin_list", { data: [] });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/^Nothing deleted/)).toBeInTheDocument();
-    expect(screen.queryByText("Couldn't load Recently deleted. Check the internet connection.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load Trash. Check the internet connection.")).not.toBeInTheDocument();
   });
 
   it("says why a restore failed", async () => {
