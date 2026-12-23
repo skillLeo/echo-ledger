@@ -9,7 +9,7 @@ identifier = "window-main"
 description = "The main window: library, recordings, settings, pairing (views/main)."
 commands.allow = [
   "account_avatar_choose", "account_avatar_image", "account_call", "account_delete", "account_export_open",
-  "account_export_start", "account_export_status", "account_get", "account_recovery_codes_copy",
+  "account_export_status", "account_get", "account_recovery_codes_copy",
   "account_recovery_codes_save", "account_sign_out_everywhere", "activity_group_list", "activity_groups",
   "activity_list", "activity_read", "activity_retry_all", "after_call_notice_answer", "ai_feedback", "app_feedback",
   "app_menu_set", "app_status", "assist_answer_language", "assist_answer_language_set", "assist_card_fit",
