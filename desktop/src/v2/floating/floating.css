@@ -1,0 +1,108 @@
+/* The in-call windows' frame (flag ui_compact_floating, RD-1): the toolbar tab and the body. Values come from the
+   tokens only (tokens/component/desktop.json "floating", the hud and surface roles). The tab is the pill's kind of
+   control, dark in both themes; the body follows the theme. */
+
+.el-ftab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--el-space-4);
+  box-sizing: border-box;
+  height: var(--el-desktop-floating-tab-height);
+  padding-inline: var(--el-space-8) var(--el-space-2);
+  border: var(--el-border-hairline) solid var(--el-role-hud-border);
+  border-radius: var(--el-desktop-floating-tab-radius);
+  background: var(--el-role-hud-surface);
+  color: var(--el-role-hud-text-secondary);
+  font-family: var(--el-text-label-font);
+  font-size: var(--el-text-label-size);
+  line-height: var(--el-text-label-line);
+  font-weight: var(--el-text-label-weight);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--el-motion-base) var(--el-motion-ease-out);
+}
+.el-ftab[data-shown="true"],
+.el-ftab:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.el-ftab__name {
+  padding-inline-end: var(--el-space-4);
+  white-space: nowrap;
+}
+.el-ftab__sizes {
+  display: inline-flex;
+}
+/* 24 x 24 to click; the fill is 24 x 20, centred. */
+.el-ftab__size {
+  box-sizing: border-box;
+  width: var(--el-desktop-floating-size-button-width);
+  height: var(--el-desktop-floating-size-button-hit);
+  padding: calc((var(--el-desktop-floating-size-button-hit) - var(--el-desktop-floating-size-button-height)) / 2) 0;
+  border: 0;
+  border-radius: var(--el-radius-md);
+  background: transparent;
+  background-clip: content-box;
+  color: var(--el-role-hud-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.el-ftab__size > span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+.el-ftab__size:hover { background-color: var(--el-role-hud-hover); }
+.el-ftab__size[aria-pressed="true"] {
+  background-color: var(--el-role-hud-accent);
+  color: var(--el-role-hud-on-accent);
+}
+.el-ftab__size:focus-visible,
+.el-ftab .share-toggle:focus-visible {
+  outline: var(--el-focus-width) solid var(--el-role-hud-accent);
+  outline-offset: calc(var(--el-focus-offset) * -1);
+}
+/* The lock: no ring of its own in the tab; green while private, the tab's quiet text while visible. */
+.el-ftab .share-toggle {
+  height: var(--el-desktop-floating-size-button-hit);
+  border: 0;
+  border-radius: var(--el-radius-md);
+}
+.el-ftab .share-toggle--private { color: var(--el-role-hud-success); }
+.el-ftab .share-toggle--visible { color: var(--el-role-hud-text-secondary); }
+.el-ftab .share-toggle:hover { background: var(--el-role-hud-hover); }
+
+.el-fbody {
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--el-desktop-floating-body-radius);
+  background: color-mix(in srgb, var(--el-role-bg-surface) calc(var(--el-desktop-floating-body-opacity) * 100%), transparent);
+  box-shadow: var(--el-desktop-floating-body-shadow);
+  color: var(--el-role-text-primary);
+  transition: opacity var(--el-motion-slow) var(--el-motion-ease-out);
+}
+/* The edge is drawn inside, so the body keeps its size whichever edge it has. */
+.el-fbody::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.el-fbody[data-share="visible"]::after {
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+.el-fbody[data-share="private"]::after {
+  border: var(--el-desktop-floating-body-private-border) dashed color-mix(in srgb, var(--el-role-success-default) 40%, transparent);
+}
+.el-fbody[data-dim="true"] {
+  opacity: var(--el-desktop-floating-idle-opacity);
+}
+.el-fbody[data-solid="true"] {
+  background: var(--el-role-bg-surface);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .el-fbody { background: var(--el-role-bg-surface); }
+}

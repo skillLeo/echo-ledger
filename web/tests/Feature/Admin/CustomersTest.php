@@ -6,6 +6,7 @@ use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Admin\Resources\Customers\Pages\ListCustomers;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Auth\EditProfile;
+use App\Mail\SecurityChangeMail;
 use App\Mail\VerifyEmailMail;
 use App\Models\AdminNote;
 use App\Models\AuditEvent;
@@ -160,6 +161,9 @@ it('runs the support actions: confirmation email, two-step reset, sign out every
 
     Livewire::test(ViewCustomer::class, ['record' => $ana->id])->callAction('resetTwoFactor');
     expect($ana->fresh()->hasTwoFactor())->toBeFalse();
+    // The account holder hears of it, whoever asked support.
+    Mail::assertQueued(SecurityChangeMail::class, fn (SecurityChangeMail $m): bool => $m->hasTo($ana->email)
+        && $m->change === SecurityChangeMail::TWO_FACTOR_OFF && $m->bySupport);
 
     Livewire::test(ViewCustomer::class, ['record' => $ana->id])->callAction('signOutEverywhere');
     expect(Device::query()->withoutGlobalScopes()->where('user_id', $ana->id)->whereNull('signed_out_at')->count())->toBe(0);

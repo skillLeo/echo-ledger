@@ -1,5 +1,6 @@
-// REC-01 (PLAN_BUGS_PILL 3, the owner's decision): Record at the top of the rail is one button, no arrow. A press
-// anywhere on it opens its menu with the first item highlighted (Enter starts it); right-click opens the same menu.
+// REC-01 (PLAN_BUGS_PILL 3, the owner's decision): Record at the top of the rail is one button. A press anywhere on it
+// opens its menu with the first item highlighted (Enter starts it); right-click opens the same menu. A small ⌄ badge at
+// its corner, part of the button and hidden from screen readers, shows it has a menu, as the web's Record does.
 // Not recording: Record now ⌘N, New voice note ⇧⌘N, Import audio files… ⌘O, a line, ✓ Auto-record calls & meetings.
 // While recording: Stop recording ⌘., Pause recording ⌥⌘., Capture screen now (calls and meetings), Stop and delete;
 // Record now greyed. The button: an idle red dot; recording, a red square with the time under it; paused, amber. The
@@ -40,7 +41,7 @@ describe("Record, one button and one menu (REC-01)", () => {
     vi.useRealTimers();
   });
 
-  it("one button, no arrow: a press anywhere opens the menu with its first item highlighted, and Enter starts it", () => {
+  it("one button: a press anywhere opens the menu with its first item highlighted, and Enter starts it", () => {
     const p = props();
     render(<NavShell {...p} />);
     const button = rail().getByRole("button", { name: "Record" });
@@ -229,6 +230,28 @@ describe("Record, one button and one menu (REC-01)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("its ⌄ badge is part of the button, hidden from screen readers, there in every state; a press or right-click on it opens the menu", () => {
+    const { rerender } = render(<NavShell {...props()} />);
+    const badge = () => rail().getByTestId("record-more");
+    expect(record()).toContainElement(badge());
+    expect(badge()).toHaveAttribute("aria-hidden", "true");
+    expect(badge()).toHaveClass("el-record__more");
+    // The screen reader hears only the button's name and that it opens a menu.
+    expect(record()).toHaveAccessibleName("Record");
+    expect(record()).toHaveAttribute("aria-haspopup", "menu");
+    fireEvent.pointerDown(badge());
+    fireEvent.click(badge(), { detail: 1 });
+    expect(words()[0]).toBe("Record Now⌘N");
+    fireEvent.keyDown(menu(), { key: "Escape" });
+    fireEvent.contextMenu(badge(), { clientX: 52, clientY: 76 });
+    expect(menu()).toBeInTheDocument();
+    fireEvent.keyDown(menu(), { key: "Escape" });
+    rerender(<NavShell {...recording()} />);
+    expect(record()).toContainElement(badge());
+    rerender(<NavShell {...recording({ paused: true })} />);
+    expect(record()).toContainElement(badge());
+  });
+
   it("a viewer's computer records nothing: no menu, a press opens Home as before", () => {
     const p = props({ onRecord: undefined, onVoiceNote: undefined, onUpload: undefined, callRecording: undefined });
     render(<NavShell {...p} />);
@@ -281,6 +304,24 @@ describe("Record, one button and one menu (REC-01)", () => {
     expect(["live.stopRecording", "live.pauseRecording", "live.captureScreen"].every((id) => CORE_RUNS.includes(id))).toBe(true);
   });
 
+  it("on a Mac a press or right-click on the ⌄ badge opens the system's menu, beside the button as from the button", async () => {
+    document.documentElement.dataset.platform = "macos";
+    respond("native_menu_popup", null);
+    render(<NavShell {...props()} />);
+    await act(async () => undefined);
+    const button = record();
+    button.getBoundingClientRect = () => ({ left: 8, right: 64, top: 48, bottom: 88, width: 56, height: 40, x: 8, y: 48, toJSON: () => ({}) });
+    const badge = rail().getByTestId("record-more");
+    fireEvent.click(badge);
+    fireEvent.contextMenu(badge, { clientX: 60, clientY: 82 });
+    await act(async () => undefined);
+    expect(screen.queryByRole("menu")).toBeNull();
+    const calls = callsOf("native_menu_popup");
+    expect(calls.map((c) => [c.x, c.y, c.end])).toEqual([[64, 48, false], [60, 82, false]]);
+    expect(calls[0].first).toBe(true);
+    expect(calls[0].items[0]).toMatchObject({ action: "file.newRecording", label: "Record Now", enabled: true });
+  });
+
   it("the menu opens beside the button, not over it, so the time under it stays in sight", async () => {
     document.documentElement.dataset.platform = "macos";
     respond("native_menu_popup", null);
@@ -292,6 +333,27 @@ describe("Record, one button and one menu (REC-01)", () => {
     await act(async () => undefined);
     const [call] = callsOf("native_menu_popup");
     expect([call.x, call.y, call.end]).toEqual([60, 48, false]);
+  });
+
+  it("the menu opens past the ⌄ badge where it stands out of the button, so it never covers it, either way round", async () => {
+    document.documentElement.dataset.platform = "macos";
+    respond("native_menu_popup", null);
+    render(<NavShell {...props()} />);
+    await act(async () => undefined);
+    const button = record();
+    const badge = rail().getByTestId("record-more");
+    const at = (el: HTMLElement, left: number, top: number, width: number, height: number) => {
+      el.getBoundingClientRect = () => ({ left, right: left + width, top, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) });
+    };
+    at(button, 8, 48, 56, 40);
+    at(badge, 48, 72, 20, 20);
+    fireEvent.click(button);
+    button.style.direction = "rtl";
+    at(button, 1380, 48, 56, 40);
+    at(badge, 1376, 72, 20, 20);
+    fireEvent.click(button, { detail: 0 });
+    await act(async () => undefined);
+    expect(callsOf("native_menu_popup").map((c) => [c.x, c.y, c.end])).toEqual([[68, 48, false], [1376, 48, true]]);
   });
 
   it("right to left (Urdu) the system's menu ends at the button's left, so it covers neither the button nor the time", async () => {

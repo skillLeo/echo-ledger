@@ -113,7 +113,8 @@
                 @endforeach
             </select>
         </label>
-        <button type="submit" class="el-btn el-btn-outline" @disabled($contactName === '')>{{ __('Add rule') }}</button>
+        {{-- Off from what is typed, not from the last round trip: Enter right after the name adds it (the name goes with the submit). --}}
+        <button type="submit" class="el-btn el-btn-outline" x-data x-bind:disabled="! String($wire.callRuleName ?? '').trim()" data-call-rule-add>{{ __('Add rule') }}</button>
     </form>
 </x-el.section>
 

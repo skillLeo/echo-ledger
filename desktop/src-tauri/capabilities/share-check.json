@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "share-check",
+  "description": "Share Check windows: their own commands only",
+  "windows": ["share-check-test", "share-check-control", "share-check-card"],
+  "platforms": ["windows", "macOS"],
+  "permissions": [
+    "window-share-check"
+  ]
+}
