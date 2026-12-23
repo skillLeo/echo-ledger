@@ -14,8 +14,12 @@ use App\Services\ActivityFeed;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptStore;
+use App\Stt\Audio\AudioPrep;
 use App\Stt\LanguageRouter;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 uses(InteractsWithDeviceApi::class);
@@ -122,6 +126,37 @@ describe('the next engine', function () {
             ->and($transcript->error)->toContain('Tried: AssemblyAI, Groq')
             ->and(array_column($transcript->meta['route']['tried'], 'engine'))->toBe(['assemblyai', 'groq']);
         Queue::assertPushed(TranscribeFinalJob::class, 1);
+    });
+
+    it('sends a recording an engine refused (4xx) to the next engine once, and to none twice', function () {
+        app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_key');
+        app(CredentialVault::class)->put('groq', 'api_key', 'gsk_test');
+        // Audio prep without ffmpeg: the whole file goes to Groq.
+        app()->instance(AudioPrep::class, new class(app(SettingsRepository::class)) extends AudioPrep
+        {
+            public function available(): bool
+            {
+                return false;
+            }
+        });
+        Http::fake([
+            'api.assemblyai.com/*' => Http::response(['error' => 'Transcoding failed. File type audio/x-unknown'], 400),
+            'api.groq.com/*' => Http::response(['error' => ['message' => 'Request Entity Too Large', 'type' => 'invalid_request_error']], 413),
+        ]);
+        $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => 'en', 'final_provider' => 'assemblyai']);
+        $transcript = $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Pending, 'language' => 'en']);
+
+        // The queue runs at once here: the fallback and the next engine's job follow by themselves.
+        dispatch_sync(new TranscribeFinalJob($transcript->id));
+
+        $hosts = array_map(fn (array $pair): string => (string) parse_url($pair[0]->url(), PHP_URL_HOST), Http::recorded(fn (Request $request): bool => true)->all());
+        $transcript->refresh();
+        expect(array_count_values($hosts))->toBe(['api.assemblyai.com' => 1, 'api.groq.com' => 1])
+            ->and($transcript->status)->toBe(TranscriptStatus::Failed)
+            ->and($transcript->provider)->toBe('groq')
+            ->and($transcript->error_code)->toBe('provider_rejected')
+            ->and($transcript->error)->toContain('Tried: AssemblyAI, Groq')
+            ->and(array_column($transcript->meta['route']['tried'], 'engine'))->toBe(['assemblyai', 'groq']);
     });
 
     it('says "Transcription failed" only when no engine is left, not while the next one tries', function () {
