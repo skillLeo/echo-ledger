@@ -101,7 +101,7 @@ function improvePageFinish(RetranscribeJob $job): void
 it('offers Improve over a quick transcript, and Improve starts the apps\' job in the language and speakers picked', function () {
     $html = improvePage($this);
     expect($html)->toContain('data-improve="quick"')->toContain('This is a quick transcript. Make a better one?')
-        ->toContain('wire:click="mountAction(\'improve\')"')
+        ->toContain('class="v2-btn v2-btn-secondary" wire:click="mountAction(\'improve\')"')
         // The new page says it once: the line, not the classic banner too.
         ->not->toContain('Backup engine — Re-transcribe?');
 
@@ -263,21 +263,35 @@ it('offers nothing in a read-only console, or for a recording without its audio'
     $member->forceFill(['current_workspace_id' => $workspace->id])->save();
     $theirs = improvePageCall($member->fresh());
 
-    expect(improvePage($this, $member->fresh(), $theirs))->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\')');
+    expect(improvePage($this, $member->fresh(), $theirs))->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\'');
 
     $this->call->recordings()->update(['upload_status' => 'failed']);
-    expect(improvePage($this))->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\')');
+    expect(improvePage($this))->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\'');
     improvePageComponent($this)->assertActionHidden('improve');
 });
 
 it('puts Re-transcribe… in the new page\'s More, and keeps the classic page\'s banner and Re-transcribe as…', function () {
-    expect(improvePage($this))->toContain('mountAction(\'improve\')')->toContain('Re-transcribe…')->not->toContain('mountAction(\'retranscribeAs\')');
+    expect(improvePage($this))->toContain('mountAction(\'improve\', {}')->toContain('Re-transcribe…')->not->toContain('mountAction(\'retranscribe_as\'');
 
     $classic = improvePage($this, v2: false);
-    expect($classic)->toContain('Backup engine — Re-transcribe?')->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\')');
+    expect($classic)->toContain('Backup engine — Re-transcribe?')->toContain('mountAction(\'retranscribe_as\'')
+        ->not->toContain('data-improve=')->not->toContain('mountAction(\'improve\'');
 });
 
 it('says the line in Urdu', function () {
     expect(improvePage($this, language: 'ur'))->toContain('data-improve="quick"')
         ->toContain(e(__('This is a quick transcript. Make a better one?', [], 'ur')))->not->toContain('This is a quick transcript.');
+});
+
+it('opens Improve\'s sheet from the new page\'s language chip, as the apps\' chip, and Re-transcribe as… from the classic one', function () {
+    $chip = '<button type="button" class="el-chip" wire:click="mountAction(\'improve\')" aria-label="Language: English.';
+    expect(improvePage($this))->toContain($chip);
+    improvePageComponent($this)->mountAction('improve')->assertActionMounted('improve');
+
+    expect(improvePage($this, v2: false))->toContain('<button type="button" class="el-chip" wire:click="mountAction(\'retranscribe_as\')" aria-label="Language: English.');
+
+    // While a run waits or runs the chip only says the language: one at a time, and More has no Re-transcribe… either.
+    improvePageComponent($this)->callAction('improve', data: ['language' => '', 'speakers' => 'auto']);
+    expect(improvePage($this))->not->toContain($chip)->not->toContain('mountAction(\'improve\', {}');
+    improvePageComponent($this)->assertActionHidden('improve');
 });

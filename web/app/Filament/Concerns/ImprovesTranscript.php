@@ -79,7 +79,7 @@ trait ImprovesTranscript
             ->icon(Heroicon::OutlinedLanguage)
             ->modalHeading(__('Improve transcript'))
             ->modalWidth('md')
-            ->visible(fn (): bool => $this->canImprove())
+            ->visible(fn (): bool => $this->improveOffered())
             ->fillForm(fn (): array => ['language' => LanguageChoice::normalize($this->session()->language) ?? '', 'speakers' => 'auto'])
             ->schema(function (): array {
                 $offer = app(TranscriptImprover::class)->overview($this->session());
@@ -187,6 +187,15 @@ trait ImprovesTranscript
         $final = $session->finalTranscript;
 
         return $final?->status === TranscriptStatus::Completed && EngineWait::fields($final)['backup_engine'] ? ['kind' => 'quick'] : null;
+    }
+
+    /**
+     * Improve can be started now (More › Re-transcribe…, and the language chip, as the apps'): not while one waits or
+     * runs (one at a time; the line has its Cancel).
+     */
+    public function improveOffered(): bool
+    {
+        return $this->canImprove() && ! app(TranscriptImprover::class)->running($this->session()) instanceof RetranscribeJob;
     }
 
     /** The settings page where the Groq key is added or checked. */
