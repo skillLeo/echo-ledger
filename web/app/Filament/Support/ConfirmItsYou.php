@@ -18,7 +18,9 @@ use SensitiveParameter;
 
 /**
  * "Confirm it's you" inside a console window, before the window makes a code that signs an app into the account (the
- * app keeps a lasting token) or hands out everything the account holds (Export my data). The window asks for the
+ * app keeps a lasting token), hands out everything the account holds (Export my data), or since SW-24 erases or hands
+ * over for good (a workspace deleted or handed over, Empty trash, Delete now, a new email with two-step on); in the admin panel before it
+ * changes API keys, staff roles and permissions, or a customer's plan or account (staff always give a two-step code). The window asks for the
  * proof AccountProof accepts (the password, a two-step code, or a code by email for an account with neither), unless
  * this browser gave one in the last 10 minutes (WebProof). Wrong tries count like failed sign-ins.
  */
@@ -52,6 +54,12 @@ final class ConfirmItsYou
             'email_code' => __('To go on, enter the code we just emailed you.'),
             default => __('To go on, enter your password.'),
         };
+    }
+
+    /** [$text], the window's own words, followed by the proof's line while the proof is missing. */
+    public static function withLine(string $text): string
+    {
+        return self::done() ? $text : $text.' '.self::line();
     }
 
     /** As the window opens: the code by email for an account that can prove itself no other way (5 an hour). */

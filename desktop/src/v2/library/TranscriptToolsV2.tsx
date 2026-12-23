@@ -12,9 +12,13 @@ import { usePoll } from "../../lib/usePoll";
 import { notesWorking } from "../../views/main/CallNotes";
 import { Badge, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, Progress, SearchField, Segmented, Skeleton, TextField } from "../components";
 import { sayProblem, type Say } from "./organise";
+import { registerAction } from "../actions/registry";
 import { t } from "../../i18n";
 
-/** Find in this transcript: the field, "N of M", previous and next; Enter, Shift+Enter and Esc as classic. */
+/**
+ * Find in this transcript: the field, "N of M", previous and next; Enter, Shift+Enter and Esc as classic. While it has
+ * matches it is the menu bar's Find next and Find previous too (⌘G and ⇧⌘G, F3 and Shift+F3 on Windows: windowsKeys.ts).
+ */
 export function FindBar({ query, onQuery, count, current, onStep, onClose }: {
   query: string;
   onQuery: (q: string) => void;
@@ -27,6 +31,14 @@ export function FindBar({ query, onQuery, count, current, onStep, onClose }: {
   useEffect(() => {
     ref.current?.querySelector<HTMLInputElement>("input")?.focus();
   }, []);
+  const step = useRef(onStep);
+  step.current = onStep;
+  const matched = count > 0;
+  useEffect(() => {
+    if (!matched) return;
+    const offs = [registerAction("edit.findNext", () => step.current(1)), registerAction("edit.findPrevious", () => step.current(-1))];
+    return () => offs.forEach((off) => off());
+  }, [matched]);
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();

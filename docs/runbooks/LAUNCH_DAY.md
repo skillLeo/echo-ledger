@@ -40,7 +40,7 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 | **Pre-checks** | The tag's relay tests pass. The current release is noted for the way back: `readlink /opt/assist-relay/current`, its pack, and a dated copy of `/etc/assist-relay/relay.env` (DEPLOY.md §12, "Before the restart"). |
 | **Run** | services/assist-relay/DEPLOY.md §4 (build and install into `releases/<commit>`), switch `current`, restart in the chosen hour. |
 | **Check** | DEPLOY.md §12 "Health checks after the restart", items 1 to 4 (`listening` with the expected pack, `providers_fetched`, no `startup_failed`, a practice session shows `attached`). Then the post-deploy check: both `/healthz` lines and the relay certificate say `ok`. |
-| **Stop and roll back if** | Any of those fails: DEPLOY.md §12 "Rolling the relay back" (switch `current` to the noted commit, restart, the same checks with the old pack). Never go back past 1.9.0-s while the web server is live. |
+| **Stop and roll back if** | Any of those fails: DEPLOY.md §12 "Rolling the relay back" (switch `current` to the noted commit, restart, the same checks with the old pack). Never go back past 1.9.0-s while the web server is live. Step by step: docs/runbooks/ROLLBACK.md. |
 
 ## Step 2: the web server
 
@@ -50,7 +50,7 @@ for its own day (docs/runbooks/CLOUDFLARE.md).
 | **Run** | web/DEPLOY.md "Updating" on the shared hosting: `artisan down`, upload the code (`.env`, `public/.htaccess` and `storage/` stay), `migrate --force`, `optimize:clear`, `optimize`, `artisan up`; wait 2 minutes; `php artisan echoledger:preflight` until it ends with "Ready"; `bash deploy/check-php.sh --php <CLI PHP> --url https://<server>`. |
 | **Owner** | Any new key the release needs goes into Admin › API Credentials (never in a chat or a file). |
 | **Check** | Preflight "Ready". One token mint: a test account starts one session, the answer is `201` with `relay.url` and `relay.token`, and the relay's journal shows `attached`. Then the post-deploy check: every line `ok` except, before step 3, possibly the manifest line. |
-| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. |
+| **Stop and roll back if** | A migration fails: the site stays down; fix it, or put the previous code back and restore the backup, then `up`. Preflight is not Ready after two runs, or the token mint fails: `down`, the previous code, `optimize:clear && optimize`, `up`. Restoring the database after `up` loses what people saved since: **Owner** decides. Some older migrations cannot be undone with `migrate:rollback` on this database: restore the backup instead of rolling back far. Step by step, from the deploy's backup folder: docs/runbooks/ROLLBACK.md. |
 
 ### The migrations, rehearsed (23 Dec 2026)
 
@@ -114,9 +114,21 @@ it off reaches the apps the next time they read their settings.
 | `ca_project_folder` | Screen help reading the call's project folder | Off until the **Owner** decides |
 | `ca_mic_prompt_v2` | The "Record?" prompt's second look | Off until the **Owner** decides |
 | `ca_privacy_v2` | Every window private in calls, each with its own Show in screen shares switch | Off until the **Owner** decides |
+| `v21_aftercall_notify` | The phone's after-call notification with Transcribe and Delete | **Everyone** |
+| `v21_aftercall_card` | The desktop's small after-call card | **Everyone** |
+| `v21_panel_flyout` | The panel opens over the page under 1200 px (desktop and web) | **Everyone** |
+| `v21_zoom` | Zoom in Settings › Appearance (desktop and web) | **Everyone** |
+| `v21_preview_pane` | The Library's preview pane (desktop and web) | **Everyone** |
+| `v21_urdu` | The desktop app in the account's language (Urdu) | **Everyone** |
+| `call_rules` | After each call, and the rules per contact and app, kept for the whole account | **Everyone** |
+| `v21_win_titlebar` | The desktop's own title row on Windows | Off until the **Owner** decides |
 
-`live_assist` and the other flags stay as production has them. The same list is in services/assist-relay/DEPLOY.md §12;
-if the two ever differ, stop and ask before turning anything on.
+The v2.1 flags and `call_rules` have been on for the owner's account since 25 Nov, so they need only the Everyone step.
+`live_assist` and `aud_win10_follow` (on as it starts) stay as production has them. The Call Assistant rows are the
+same as in services/assist-relay/DEPLOY.md §12; if those ever differ, stop and ask before turning anything on.
+
+Once `ca_names` is on for everyone, the user guide's "(Live Assist until the new name reaches your account)" is out of
+date. It goes in the next web release, with the test that keeps it until then (CallAssistantNameTest).
 
 **Check:** a short live session on a Free test account in an updated app: Go deeper shows the upgrade line and starts
 nothing, fast answers go on. The post-deploy check once more.

@@ -8,10 +8,12 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Http\Middleware\EnsureNotSuspended;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\SignInGuard;
+use App\Services\Accounts\SignInNetwork;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\Accounts\TwoFactorCodes;
@@ -31,7 +33,9 @@ use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -58,6 +62,15 @@ class Login extends BaseLogin
 
     public const STEP_PROFILE = 'profile';
 
+    /** The tries of everyone on one network together, at one sign-in step, in a minute, on both pages (rateLimit). */
+    public const PER_NETWORK_PER_MINUTE = 30;
+
+    /** Addresses looked up (Continue) by everyone on one network together in an hour, with the apps' (SignInNetwork). */
+    public const LOOKUPS_PER_NETWORK_HOUR = SignInNetwork::LOOKUPS_PER_HOUR;
+
+    /** Wrong passwords from everyone on one network together in 15 minutes, with the apps' (SignInNetwork). */
+    public const WRONG_PASSWORDS_PER_NETWORK = SignInNetwork::WRONG_PASSWORDS;
+
     #[Locked]
     public string $step = self::STEP_EMAIL;
 
@@ -73,16 +86,19 @@ class Login extends BaseLogin
     #[Locked]
     public ?string $confirmedEmail = null;
 
+    /** Whether this request's password try holds a place among the network's wrong passwords (rateLimit). */
+    private bool $wrongPasswordPlace = false;
+
     public function mount(): void
     {
         parent::mount();
         if (session()->pull('account.suspended') === true) {
-            Notification::make()->title(__('This account is suspended'))->body(__(self::SUSPENDED))->danger()->persistent()->send();
+            Notification::make()->title(__('This account is suspended'))->body(self::suspended())->danger()->persistent()->send();
         }
     }
 
     /** What a suspended account is told when it tries to sign in (since v1.6); the English key, shown through the translator. */
-    public const SUSPENDED = 'This account is suspended. Write to the owner of this server to ask why.';
+    public const SUSPENDED = EnsureNotSuspended::MESSAGE;
 
     public function authenticate(): ?LoginResponse
     {
@@ -106,22 +122,51 @@ class Login extends BaseLogin
     {
         $email = $this->email();
         if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.email' => self::suspended()]);
         }
         // A password signs in only to the account whose stored address is the one typed (User::byEmail).
         if (User::lookAlikeTaken($email)) {
             $this->throwFailureValidationException();
         }
+        // The count is the account's: its stored address.
+        $account = User::byEmail($email);
+        $key = $account instanceof User ? $account->email : $email;
         $guard = app(SignInGuard::class);
-        $locked = $guard->lockedFor($email);
+        $locked = $guard->lockedFor($key);
         if ($locked > 0) {
             $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), $locked))?->send();
 
             return null;
         }
-        $response = parent::authenticate();
+
+        // A two-step code counts as a try before it is checked, as the apps' codes do (SignInGuard::claim): five in
+        // 15 minutes close the address for the rest of them, however slowly they come, and codes sent at once cannot
+        // all pass the check. A right code starts the count again; a try that checked no code gives its place back.
+        $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        if ($challenged) {
+            try {
+                $guard->claim($key);
+            } catch (ApiError) {
+                $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), max(1, $guard->lockedFor($key))))?->send();
+
+                return null;
+            }
+        }
+        try {
+            $response = parent::authenticate();
+        } catch (ValidationException $e) {
+            if ($challenged) {
+                $guard->claimedFailed($key, $account?->id);
+            }
+
+            throw $e;
+        } finally {
+            $this->giveBackPasswordPlace();
+        }
         if ($response !== null) {
-            $guard->clear($email);
+            $guard->clear($key);
+        } elseif ($challenged) {
+            $guard->release($key);
         }
 
         return $response;
@@ -130,7 +175,7 @@ class Login extends BaseLogin
     /** "Continue": what the address can do decides the next step. */
     private function continueWithEmail(): ?LoginResponse
     {
-        if (! $this->limited(10)) {
+        if (! $this->limited(10, 'continue')) {
             return null;
         }
         $state = $this->form->getState();
@@ -141,7 +186,7 @@ class Login extends BaseLogin
             throw ValidationException::withMessages(['data.email' => self::codeError($e)]);
         }
         if ($answer['account'] === 'existing' && User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.email' => self::suspended()]);
         }
         $this->confirmedEmail = $email;
         $this->data['email'] = $email;
@@ -190,7 +235,7 @@ class Login extends BaseLogin
 
     private function checkCode(): ?LoginResponse
     {
-        if ($this->confirmedEmail === null || ! $this->limited(10)) {
+        if ($this->confirmedEmail === null || ! $this->limited(10, 'checkCode')) {
             return null;
         }
         $codes = app(EmailCodes::class);
@@ -221,7 +266,7 @@ class Login extends BaseLogin
     /** The two-step code after an email code; the email code is checked again (it stays good for 10 minutes). */
     private function checkOtp(): ?LoginResponse
     {
-        if ($this->confirmedEmail === null || ! $this->limited(5)) {
+        if ($this->confirmedEmail === null || ! $this->limited(5, 'checkOtp')) {
             return null;
         }
         $guard = app(SignInGuard::class);
@@ -253,7 +298,7 @@ class Login extends BaseLogin
     /** Name and the Terms: the account, its personal workspace on the default plan, then "Get the apps". */
     private function createAccount(): null
     {
-        if ($this->signUpToken === null || ! $this->limited(5)) {
+        if ($this->signUpToken === null || ! $this->limited(5, 'createAccount')) {
             return null;
         }
         $state = $this->form->getState();
@@ -269,7 +314,8 @@ class Login extends BaseLogin
                 }
                 $codes->assertMaySignUp($email);
                 $user = app(SignUp::class)->create(['name' => (string) $state['name'], 'email' => $email, 'password' => Str::password(40)],
-                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip);
+                    $this->invitationForSignUp(), emailVerified: true, via: 'code', acceptedTerms: true, humanChecked: $code->human_checked_at !== null, ip: $ip,
+                    language: App::getLocale());
                 // The profile step showed the recording-consent words with the Terms.
                 $user->forceFill(['consent_seen_at' => now()])->save();
 
@@ -313,7 +359,7 @@ class Login extends BaseLogin
                 : __($e->getMessage()),
             'too_many_attempts' => __('Too many codes asked for. Try again later.'),
             'turnstile_failed' => __('The check that you are not a robot did not pass. Try it again.'),
-            'sign_up_closed' => __('Sign-up is closed on this server. Ask the owner for an invitation.'),
+            'sign_up_closed' => __('Sign-up is by invitation only. Ask a workspace owner for an invitation.'),
             'email_not_allowed' => __('This email address cannot be used to sign up. Use your usual email address.'),
             'sign_up_limit' => __('Too many new accounts from this network today. Try again tomorrow.'),
             default => __($e->getMessage()),
@@ -351,7 +397,7 @@ class Login extends BaseLogin
     private function signInAs(User $user): LoginResponse
     {
         if ($user->isSuspended()) {
-            throw ValidationException::withMessages(['data.code' => __(self::SUSPENDED)]);
+            throw ValidationException::withMessages(['data.code' => self::suspended()]);
         }
         if (! $this->isUserAllowedToAccessPanel($user)) {
             throw ValidationException::withMessages(['data.code' => __('This account cannot use the console. Ask a workspace owner to add you.')]);
@@ -377,6 +423,86 @@ class Login extends BaseLogin
         $this->form->fill(['email' => $this->data['email'] ?? null]);
     }
 
+    /**
+     * Each step's tries are counted per network and email, so people behind one address (an office, a carrier's
+     * shared address) do not use up each other's. Everyone on one network together has a looser cap per step
+     * (PER_NETWORK_PER_MINUTE), at most LOOKUPS_PER_NETWORK_HOUR addresses looked up an hour, and at most
+     * WRONG_PASSWORDS_PER_NETWORK wrong passwords in 15 minutes, whichever accounts they were for. The sign-in and
+     * sign-up pages share the counts, and an IPv6 address counts by its /64 (IpNetwork). Filament's own password step
+     * (`authenticate`) comes through here too; a wrong password also counts for the account itself (SignInGuard).
+     *
+     * @param  int  $maxAttempts
+     * @param  int  $decaySeconds
+     * @param  string|null  $method
+     * @param  string|null  $component
+     */
+    protected function rateLimit($maxAttempts, $decaySeconds = 60, $method = null, $component = null): void
+    {
+        $method ??= debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, limit: 2)[1]['function'];
+        $component ??= static::class;
+        $ip = (string) request()->ip();
+        // [key, most tries, seconds a try counts; 0: only looked at here, counted elsewhere]
+        $limits = [
+            [self::networkKey($method.'|'.$this->limitedEmail()), (int) $maxAttempts, (int) $decaySeconds],
+            [self::networkKey($method), self::PER_NETWORK_PER_MINUTE, 60],
+        ];
+        if ($method === 'continue') {
+            $limits[] = [self::networkKey('lookups'), self::LOOKUPS_PER_NETWORK_HOUR, 3600];
+        }
+        if ($method === 'authenticate') {
+            // A place among the network's wrong passwords, taken before the password is checked so that tries sent
+            // at once cannot all pass; a try that was not a wrong password gives it back (withPassword).
+            $limits[] = [self::networkKey('wrong-passwords'), self::WRONG_PASSWORDS_PER_NETWORK, SignInNetwork::WRONG_PASSWORD_SECONDS];
+        }
+        // Each count takes its place first and checks what it came to, so tries sent at once cannot pass together;
+        // a try refused gives back what it took.
+        $taken = [];
+        foreach ($limits as [$key, $max, $decay]) {
+            if (! SignInNetwork::take($key, $max, $decay)) {
+                foreach ($taken as [$back, $backDecay]) {
+                    SignInNetwork::giveBack($back, $backDecay);
+                }
+
+                throw new TooManyRequestsException($component, $method, $ip, SignInNetwork::secondsLeft($key));
+            }
+            $taken[] = [$key, $decay];
+        }
+        $this->wrongPasswordPlace = $method === 'authenticate';
+    }
+
+    /** A wrong email and password counts for the network too (WRONG_PASSWORDS_PER_NETWORK): it keeps its place. */
+    protected function throwFailureValidationException(): never
+    {
+        if ($this->wrongPasswordPlace) {
+            $this->wrongPasswordPlace = false;
+        } else {
+            RateLimiter::hit(self::networkKey('wrong-passwords'), SignInNetwork::WRONG_PASSWORD_SECONDS);
+        }
+
+        parent::throwFailureValidationException();
+    }
+
+    /** A password try that was not a wrong password (signed in, the two-step code asked, the form refused) gives its place back. */
+    private function giveBackPasswordPlace(): void
+    {
+        if ($this->wrongPasswordPlace) {
+            $this->wrongPasswordPlace = false;
+            SignInNetwork::giveBack(self::networkKey('wrong-passwords'), SignInNetwork::WRONG_PASSWORD_SECONDS);
+        }
+    }
+
+    /** A sign-in count of [$what] for the network the request comes from, the same on both pages and in the apps. */
+    public static function networkKey(string $what, ?string $ip = null): string
+    {
+        return SignInNetwork::key($what, $ip);
+    }
+
+    /** The email the step's tries count for: the confirmed one, else the one typed (none yet: ''). */
+    private function limitedEmail(): string
+    {
+        return $this->confirmedEmail ?? $this->email();
+    }
+
     private function limited(int $perMinute, string $method = 'authenticate'): bool
     {
         try {
@@ -393,6 +519,17 @@ class Login extends BaseLogin
     private function email(): string
     {
         return EmailCodes::normalize(is_string($this->data['email'] ?? null) ? $this->data['email'] : '');
+    }
+
+    /**
+     * The password is checked for the account whose stored address is the one typed (User::byEmail).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function getCredentialsFromFormData(#[\SensitiveParameter] array $data): array
+    {
+        return ['email' => User::byEmail($this->email())->email ?? $this->email(), 'password' => $data['password']];
     }
 
     public function form(Schema $schema): Schema
@@ -507,5 +644,11 @@ class Login extends BaseLogin
             self::STEP_PASSWORD => null,
             default => app(SignUp::class)->mode() === SignUp::ANYONE ? __('Enter your email. New here? We will make your free account.') : __('Enter your email to continue.'),
         };
+    }
+
+    /** The suspended account's line, with our support address (since launch, 2.3, PR-M10). */
+    private static function suspended(): string
+    {
+        return EnsureNotSuspended::message();
     }
 }

@@ -68,6 +68,7 @@
             scope: config.scope || '',
             flyout: null,
             opener: null,
+            peeking: false,
             narrow: false,
             edge: config.edge || { min: 200, max: 360, close: 160, usual: 260 },
             edges: config.edges || {},
@@ -308,6 +309,18 @@
                 if (this.flyouts && ! sidebar.isOpen && this.$root.contains(document.activeElement)) {
                     this.$nextTick(() => document.querySelector('[data-panel-row-toggle]')?.focus());
                 }
+            },
+            // Recordings dragged over the rail's Projects (shell/head's drag): its panel shows over the page while they are
+            // dragged, so they can be let go on one of its projects; the place's own panel comes back when the drag ends.
+            dragPeek(key) {
+                if (! document.body.classList.contains('el-dragging-recordings') || ! this.hasPanel(key) || this.shown() === key) return;
+                this.flyout = key;
+                this.peeking = true;
+            },
+            dragPeekEnd() {
+                if (! this.peeking) return;
+                this.peeking = false;
+                this.flyout = null;
             },
             // A page's "Show groups" (Settings' home): the panel beside the page again, or its flyout.
             showPanel(e) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Services\TranscriptExporter;
+use App\Support\WebAddresses;
 
 /**
  * To the staff who answer upgrade requests (since 2.0.0-ap): a customer cancelled a plan change they had paid for,
@@ -12,14 +13,19 @@ use App\Services\TranscriptExporter;
  */
 final class PlanChangeRefundMail extends AccountMail
 {
+    /** The customer's name, any web address in it unlinkable (SW-34). */
+    public readonly string $name;
+
     public function __construct(
-        public readonly string $name,
+        string $name,
         public readonly string $email,
         public readonly string $plan,
         public readonly string $reference,
         public readonly string $amount,
         public readonly string $url,
-    ) {}
+    ) {
+        $this->name = WebAddresses::unlinked($name);
+    }
 
     protected function subjectLine(): string
     {

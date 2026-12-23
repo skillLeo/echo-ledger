@@ -41,7 +41,7 @@ enum TranscriptErrorCode: string
             self::ProviderTimeout => 'The speech provider did not finish within 6 hours.',
             self::Interrupted => 'Transcription was interrupted. Retry it from the console.',
             self::RecordingMissing => 'The recording is missing or not ready.',
-            self::NeedsTranscriptionKey => 'Add your free Groq key in Account → Transcription key',
+            self::NeedsTranscriptionKey => 'Add your free Groq key in Settings › Transcription key',
             self::OwnKeyRejected => "Groq did not accept the person's own key.",
         };
     }
@@ -60,8 +60,8 @@ enum TranscriptErrorCode: string
             self::BudgetExceeded => 'The monthly transcription limit was reached.',
             self::RecordingMissing => 'The audio did not fully reach the server, or it is no longer stored.',
             self::ProviderNotConfigured => 'No speech engine is set up for this language yet.',
-            self::NeedsTranscriptionKey => 'Add your free Groq key in Account → Transcription key.',
-            self::OwnKeyRejected => 'Groq did not accept your key. Check it in Account → Transcription key, then try again.',
+            self::NeedsTranscriptionKey => 'Add your free Groq key in Settings › Transcription key.',
+            self::OwnKeyRejected => 'Groq did not accept your key. Check it in Settings › Transcription key, then try again.',
             self::Interrupted => 'Transcription was interrupted. Your audio is safe: try again.',
             default => 'The speech engines could not transcribe it this time. Your audio is safe: try again.',
         };

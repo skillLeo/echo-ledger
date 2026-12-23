@@ -14,6 +14,7 @@ use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -42,7 +43,7 @@ final class Invitations
     public function invite(Workspace $workspace, User $inviter, string $email, WorkspaceRole $role, int $days = self::DAYS): string
     {
         $days = in_array($days, InviteLinks::DAYS, true) ? $days : self::DAYS;
-        $email = Str::lower(trim($email));
+        $email = EmailAddress::normalize($email);
         if ($role === WorkspaceRole::Owner) {
             throw new InvalidArgumentException('A workspace has one owner: invite them as an admin and hand it over later.');
         }
@@ -105,14 +106,14 @@ final class Invitations
     public function pendingFor(string $email): ?WorkspaceInvitation
     {
         // Only one whose sender may still invite (since v1.8 P6.3): a removed or deleted sender's lets nobody in.
-        return WorkspaceInvitation::query()->where('email', Str::lower(trim($email)))->whereNull('accepted_at')
+        return WorkspaceInvitation::query()->whereIn('email', EmailAddress::spellings($email))->whereNull('accepted_at')
             ->where('expires_at', '>', now())->latest('id')->with('workspace')->limit(20)->get()
             ->first(fn (WorkspaceInvitation $i): bool => User::sameAddress($i->email, $email) && self::inviterMay($i, $i->workspace));
     }
 
     public function matches(WorkspaceInvitation $invitation, string $email): bool
     {
-        return $invitation->usable() && hash_equals($invitation->email, Str::lower(trim($email))) && self::inviterMay($invitation, $invitation->workspace);
+        return $invitation->usable() && User::sameAddress($invitation->email, $email) && self::inviterMay($invitation, $invitation->workspace);
     }
 
     /**

@@ -1500,6 +1500,14 @@ thead .fi-ta-selection-cell {
     background-color: var(--danger-soft);
 }
 
+/* A text button that can't be used now looks it, as a disabled pill does: dimmed, no hand, no highlight. */
+.el-text-btn:disabled,
+.el-text-btn:disabled:hover {
+    opacity: 0.6;
+    cursor: default;
+    background-color: transparent;
+}
+
 .el-text-btn svg {
     width: 16px;
     height: 16px;
@@ -1663,6 +1671,85 @@ textarea.el-field-input {
     50% {
         opacity: 0.55;
     }
+}
+
+/* A stats widget while it loads (filament.widgets.stats-skeleton): no card around the cards, which take Filament's
+   own card, padding and grid (three columns from 36rem wide, as the widget's), so the final numbers land in place. */
+.fi-loading-section:has(.el-wsk) {
+    display: block;
+    place-items: stretch;
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+}
+
+/* Not centred: a centred box with inline-size containment would shrink to nothing. */
+.fi-loading-section:has(.el-wsk) .fi-loading-placeholder-content {
+    display: block;
+    place-items: stretch;
+}
+
+.el-wsk {
+    display: grid;
+    gap: var(--space-4);
+    container-type: inline-size;
+}
+
+.el-wsk-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+}
+
+@container (min-width: 36rem) {
+    .el-wsk-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.el-wsk .el-skeleton {
+    display: block;
+}
+
+.el-wsk-line {
+    display: flex;
+    align-items: center;
+}
+
+.el-wsk-heading {
+    height: 22px;
+}
+
+.el-wsk-heading .el-skeleton {
+    width: 96px;
+    height: 16px;
+}
+
+.el-wsk-label {
+    height: 20px;
+}
+
+.el-wsk-label .el-skeleton {
+    width: 40%;
+    height: 12px;
+}
+
+.el-wsk-value {
+    height: 36px;
+}
+
+.el-wsk-value .el-skeleton {
+    width: 30%;
+    height: 24px;
+}
+
+.el-wsk-desc {
+    height: 20px;
+}
+
+.el-wsk-desc .el-skeleton {
+    width: 55%;
+    height: 12px;
 }
 
 /* The "Keep or discard?" card: the phone's Needs action summary. */

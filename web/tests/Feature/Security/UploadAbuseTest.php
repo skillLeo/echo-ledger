@@ -9,6 +9,7 @@ use App\Services\RecordingCipher;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -25,7 +26,7 @@ beforeEach(function () {
 function secUpload(?int $size = null): array
 {
     $device = Fx::device();
-    $plain = random_bytes($size ?? 2500);
+    $plain = Fixtures::audio($size ?? 2500);
     $recording = Fx::pendingRecording(Fx::session($device->user, $device), $plain, 1024);
 
     return [Fx::token($device), $recording, $plain];
@@ -166,7 +167,7 @@ it('reports exactly which chunks are missing when completing early', function ()
 
 it('fails a recording whose assembled bytes do not match the declared checksum and keeps nothing', function () {
     $device = Fx::device();
-    $plain = random_bytes(1024);
+    $plain = Fixtures::audio(1024);
     $recording = app(ChunkedUploadService::class)->createRecording(Fx::session($device->user, $device), Fx::artifact([
         'size_bytes' => 1024, 'sha256' => hash('sha256', 'something else entirely'),
     ]), 1024);

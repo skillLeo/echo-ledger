@@ -6,6 +6,7 @@ namespace App\Filament\Admin\Pages;
 
 use App\Exceptions\ApiError;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Models\Plan;
 use App\Models\PromoCode;
@@ -277,8 +278,10 @@ class UpgradeRequestsPage extends Page implements HasTable
                             ->visible(fn (Get $get): bool => StaffAccess::can('customers.manage') && self::paid($get('plan')))]),
                         Textarea::make('message')->label('A word to them (optional)')->maxLength(1000)->rows(2)
                             ->helperText('Sent with the good news by email and shown in their apps.'),
+                        ConfirmItsYou::field(),
                     ])
-                    ->action(function (UpgradeRequest $record, array $data): void {
+                    ->action(function (UpgradeRequest $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         /** @var User $admin */
                         $admin = auth()->user();
                         $noEnd = self::noEndDate($data['no_end_date'] ?? false);
@@ -327,8 +330,11 @@ class UpgradeRequestsPage extends Page implements HasTable
                     ->modalDescription(fn (UpgradeRequest $r): string => 'The workspace stays on its plan instead of moving on '.$r->starts_at?->format('M j, Y H:i')
                         .'. The customer gets an email and a notice with your reason. Refund any payment for it by hand.')
                     ->schema([Textarea::make('reason')->label('Reason')->required()->maxLength(1000)->rows(3)
-                        ->helperText('Sent to the person by email and shown in their apps.')])
-                    ->action(function (UpgradeRequest $record, array $data): void {
+                        ->helperText('Sent to the person by email and shown in their apps.'),
+                        ConfirmItsYou::field(),
+                    ])
+                    ->action(function (UpgradeRequest $record, array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
                         /** @var User $admin */
                         $admin = auth()->user();
                         if (UpgradeRequests::waitingFor($record->workspace_id)?->id !== $record->id) {

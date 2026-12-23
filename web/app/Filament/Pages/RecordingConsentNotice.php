@@ -26,23 +26,30 @@ class RecordingConsentNotice extends Page
 
     protected static bool $shouldRegisterNavigation = false;
 
+    public function getTitle(): string
+    {
+        return __('Before you record');
+    }
+
     public function content(Schema $schema): Schema
     {
+        [$laws, $apps] = RecordingConsent::translated();
+
         return $schema->components([
             Section::make()->schema([
-                Text::make(RecordingConsent::TEXT),
-                Text::make(RecordingConsent::apps()),
-                Text::make('You are responsible for having the right to record. The Terms of Service and the Privacy Policy say more.'),
+                Text::make($laws),
+                Text::make($apps),
+                Text::make(__('You are responsible for having the right to record. The Terms of Service and the Privacy Policy say more.')),
                 Actions::make([
-                    Action::make('understood')->label(RecordingConsent::CONFIRM)->icon(Heroicon::OutlinedCheck)
+                    Action::make('understood')->label(__(RecordingConsent::CONFIRM))->icon(Heroicon::OutlinedCheck)
                         ->action(function (): void {
                             /** @var User $user */
                             $user = auth()->user();
                             $user->forceFill(['consent_seen_at' => now()])->save();
                             $this->redirect(Dashboard::getUrl());
                         }),
-                    Action::make('terms')->label('Terms of Service')->color('gray')->url(route('legal.terms'), shouldOpenInNewTab: true),
-                    Action::make('privacy')->label('Privacy Policy')->color('gray')->url(route('legal.privacy'), shouldOpenInNewTab: true),
+                    Action::make('terms')->label(__('Terms of Service'))->color('gray')->url(route('legal.terms'), shouldOpenInNewTab: true),
+                    Action::make('privacy')->label(__('Privacy Policy'))->color('gray')->url(route('legal.privacy'), shouldOpenInNewTab: true),
                 ])->key('consent-actions'),
             ]),
         ]);

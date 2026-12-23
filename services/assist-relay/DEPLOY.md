@@ -31,12 +31,16 @@ formats, so the release gate below (section 11) must pass before live serves any
 ## 1. Prepare the VPS (once)
 
 ```
-sudo apt update && sudo apt install -y nginx certbot python3-certbot-nginx
+sudo apt update && sudo apt install -y nginx certbot python3-certbot-nginx python3 sqlite3
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin assist-relay
 sudo mkdir -p /opt/assist-relay/releases /etc/assist-relay /etc/credstore.encrypted
 sudo chmod 0700 /etc/credstore.encrypted
 sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable   # 8787 stays closed: loopback only
 ```
+
+`python3` and `sqlite3` are for screen help: it checks the Python and SQL in an answer by running them in a sandbox,
+and skips the check for a language whose program is missing (`sqlite3 --version` should answer before
+`ca_screen_help` goes on).
 
 The relay's DNS name (`<relay host>`, for example `relay.<your domain>`) points at the VPS. Choose the region with
 `tools/latency-check.sh` from Pakistan: each suggestion pays one round trip to it.

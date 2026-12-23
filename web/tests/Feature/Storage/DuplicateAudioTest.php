@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
@@ -78,7 +79,7 @@ function stoePlays(Recording $recording): string
 
 it('stores the same person\'s second upload of the same file once and counts it once, and both play', function () {
     $user = Fx::user();
-    $plain = 'SAME-CALL-'.random_bytes(6000);
+    $plain = Fixtures::audio(6000, 'SAME-CALL-');
     $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     // A second device (or the same file imported again) uploads the very same bytes.
     $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
@@ -99,7 +100,7 @@ it('stores the same person\'s second upload of the same file once and counts it 
 });
 
 it('never shares a file between two people', function () {
-    $plain = 'SHARED-BYTES-'.random_bytes(5000);
+    $plain = Fixtures::audio(5000, 'SHARED-BYTES-');
     $alice = Fx::user();
     $bob = Fx::user();
     $a = stoeUpload(Fx::session($alice, Fx::device($alice)), $plain);
@@ -115,7 +116,7 @@ it('never shares a file between two people', function () {
 
 it('keeps the audio while another of the person\'s recordings uses it, and hands the count over', function () {
     $user = Fx::user();
-    $plain = 'KEEP-ME-'.random_bytes(7000);
+    $plain = Fixtures::audio(7000, 'KEEP-ME-');
     $firstSession = Fx::session($user, Fx::device($user));
     $first = stoeUpload($firstSession, $plain);
     $secondSession = Fx::session($user, Fx::device($user));
@@ -141,7 +142,7 @@ it('keeps the audio while another of the person\'s recordings uses it, and hands
 
 it('keeps the first recording\'s audio when the duplicate is deleted first', function () {
     $user = Fx::user();
-    $plain = 'FIRST-STAYS-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'FIRST-STAYS-');
     $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     $secondSession = Fx::session($user, Fx::device($user));
     stoeUpload($secondSession, $plain);
@@ -157,7 +158,7 @@ it('keeps the first recording\'s audio when the duplicate is deleted first', fun
 
 it('erases shared audio from Trash only when nothing else uses it', function () {
     $user = Fx::user();
-    $plain = 'AUDIO-BIN-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'AUDIO-BIN-');
     $firstSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
     $first = stoeUpload($firstSession, $plain);
     $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
@@ -173,7 +174,7 @@ it('erases shared audio from Trash only when nothing else uses it', function () 
 
 it('does not reuse audio that is in Trash: the new upload keeps its own copy', function () {
     $user = Fx::user();
-    $plain = 'TRASHED-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'TRASHED-');
     $firstSession = Fx::session($user, Fx::device($user));
     $first = stoeUpload($firstSession, $plain);
     $firstSession->delete();
@@ -186,7 +187,7 @@ it('does not reuse audio that is in Trash: the new upload keeps its own copy', f
 
 it('dedupes a file imported on the website the same way', function () {
     $user = Fx::user();
-    $plain = 'IMPORTED-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'IMPORTED-');
     $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     $file = app(ChunkedUploadService::class)->tempPath('import');
     file_put_contents($file, $plain);
@@ -202,7 +203,7 @@ it('dedupes a file imported on the website the same way', function () {
 
 it('leaves recordings stored before untouched', function () {
     $user = Fx::user();
-    $plain = 'OLD-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'OLD-');
     // Two copies stored the old way (before this change, each upload kept its own file).
     $old1 = Fx::readyRecording(Fx::session($user), $plain);
     $old2 = Fx::readyRecording(Fx::session($user), $plain);
@@ -221,7 +222,7 @@ it('leaves recordings stored before untouched', function () {
 
 it('stores its own copy when the earlier file is missing', function () {
     $user = Fx::user();
-    $plain = 'MISSING-'.random_bytes(2000);
+    $plain = Fixtures::audio(2000, 'MISSING-');
     $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     Storage::disk('recordings')->delete((string) $first->stored_path);
 
@@ -232,7 +233,7 @@ it('stores its own copy when the earlier file is missing', function () {
 
 it('keeps the person\'s size per hour of call from the files they really store', function () {
     $user = Fx::user();
-    $plain = 'HOUR-'.random_bytes(9000);
+    $plain = Fixtures::audio(9000, 'HOUR-');
     $first = stoeUpload(Fx::session($user, Fx::device($user), ['duration_ms' => 30 * 60_000]), $plain);
     $perHour = (int) round((int) $first->stored_size_bytes / 0.5);
     expect(app(StorageAccount::class)->bytesPerHour($user->id))->toBe($perHour);
@@ -244,7 +245,7 @@ it('keeps the person\'s size per hour of call from the files they really store',
 
 it('has the night\'s recount count a shared file again when the row that carried it went without its events', function () {
     $user = Fx::user();
-    $plain = 'ORPHAN-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'ORPHAN-');
     $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     // Removed by the database alone (a cascade): no event handed its bytes over.
@@ -266,7 +267,7 @@ function stoeFileHashes(): array
 it('stores its own copy of every upload while the switch is off', function () {
     config(['echoledger.dedupe_recordings' => false]);
     $user = Fx::user();
-    $plain = 'SWITCHED-OFF-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'SWITCHED-OFF-');
     $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
 
@@ -277,13 +278,13 @@ it('stores its own copy of every upload while the switch is off', function () {
 
 it('gives every shared recording its own file again before a rollback, and running it again changes nothing', function () {
     $user = Fx::user();
-    $plain = 'UNSHARE-'.random_bytes(6000);
+    $plain = Fixtures::audio(6000, 'UNSHARE-');
     $firstSession = Fx::session($user, Fx::device($user));
     $first = stoeUpload($firstSession, $plain);
     $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     $third = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     // A second file whose first recording is gone: its heir reads a file encrypted for a row that no longer exists.
-    $other = 'UNSHARE-OTHER-'.random_bytes(4000);
+    $other = Fixtures::audio(4000, 'UNSHARE-OTHER-');
     $gone = Fx::session($user, Fx::device($user));
     $goneRecording = stoeUpload($gone, $other);
     $heir = stoeUpload(Fx::session($user, Fx::device($user)), $other);
@@ -324,7 +325,7 @@ it('gives every shared recording its own file again before a rollback, and runni
 
 it('counts a long duplicate as long on the fast path, from its declared size', function () {
     $user = Fx::user();
-    $plain = 'LONG-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'LONG-');
     stoeUpload(Fx::session($user, Fx::device($user), ['duration_ms' => 0]), $plain);
     $session = Fx::session($user, Fx::device($user), ['duration_ms' => 0]);
     $second = stoeUpload($session, $plain);
@@ -337,7 +338,7 @@ it('counts a long duplicate as long on the fast path, from its declared size', f
 
 it('keeps the size per hour when the bytes were handed to a duplicate', function () {
     $user = Fx::user();
-    $plain = 'HEIR-HOUR-'.random_bytes(9000);
+    $plain = Fixtures::audio(9000, 'HEIR-HOUR-');
     $firstSession = Fx::session($user, Fx::device($user), ['duration_ms' => 30 * 60_000]);
     $first = stoeUpload($firstSession, $plain);
     stoeUpload(Fx::session($user, Fx::device($user), ['duration_ms' => 30 * 60_000]), $plain);
@@ -351,7 +352,7 @@ it('keeps two files when the same file is uploaded twice at the same moment, and
     // Neither upload had finished when the other looked for a stored copy: each stores its own (documented: a race
     // keeps two files, counted twice, never one file erased under the other).
     $user = Fx::user();
-    $plain = 'RACE-'.random_bytes(5000);
+    $plain = Fixtures::audio(5000, 'RACE-');
     $uploads = app(ChunkedUploadService::class);
     $a = Fx::pendingRecording(Fx::session($user, Fx::device($user)), $plain, 1024 * 1024);
     $bSession = Fx::session($user, Fx::device($user));
@@ -381,7 +382,7 @@ it('keeps two files when the same file is uploaded twice at the same moment, and
 
 it('hands the bytes to a duplicate still in use when the recording carrying them goes to Trash', function () {
     $user = Fx::user();
-    $plain = 'TO-TRASH-'.random_bytes(5000);
+    $plain = Fixtures::audio(5000, 'TO-TRASH-');
     $firstSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
     $first = stoeUpload($firstSession, $plain);
     $secondSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
@@ -406,7 +407,7 @@ it('hands the bytes to a duplicate still in use when the recording carrying them
 
 it('does not count audio as freed when a duplicate still in use keeps it', function () {
     $user = Fx::user();
-    $plain = 'FREE-UP-'.random_bytes(5000);
+    $plain = Fixtures::audio(5000, 'FREE-UP-');
     $old = Fx::session($user, Fx::device($user), ['status' => 'completed', 'started_at' => now()->subDays(90)]);
     stoeUpload($old, $plain);
     Fx::transcript($old);
@@ -421,7 +422,7 @@ it('does not count audio as freed when a duplicate still in use keeps it', funct
 it('erases a person\'s shared audio with their account, and nobody else\'s', function () {
     $alice = Fx::user();
     $bob = Fx::user();
-    $plain = 'ERASE-ACCOUNT-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'ERASE-ACCOUNT-');
     stoeUpload(Fx::session($alice, Fx::device($alice)), $plain);
     stoeUpload(Fx::session($alice, Fx::device($alice)), $plain);
     $bobs = stoeUpload(Fx::session($bob, Fx::device($bob)), $plain);
@@ -434,7 +435,7 @@ it('erases a person\'s shared audio with their account, and nobody else\'s', fun
 it('never shares a file between two workspaces of the same person, so each workspace counts its own', function () {
     $owner = Fx::user();
     $team = app(Workspaces::class)->createFor($owner, 'Second team');
-    $plain = 'TWO-WORKSPACES-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'TWO-WORKSPACES-');
     $home = stoeUpload(Fx::session($owner, Fx::device($owner)), $plain);
     $inTeam = stoeUpload(Fx::session($owner, Fx::device($owner), ['workspace_id' => $team->id]), $plain);
 
@@ -448,7 +449,7 @@ it('never shares a file between two workspaces of the same person, so each works
 it('erases a deleted workspace\'s shared audio and keeps the person\'s own copy in another workspace', function () {
     $owner = Fx::user();
     $team = app(Workspaces::class)->createFor($owner, 'Short-lived team');
-    $plain = 'ERASE-WORKSPACE-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'ERASE-WORKSPACE-');
     $inTeam = stoeUpload(Fx::session($owner, Fx::device($owner), ['workspace_id' => $team->id]), $plain);
     $againInTeam = stoeUpload(Fx::session($owner, Fx::device($owner), ['workspace_id' => $team->id]), $plain);
     $home = stoeUpload(Fx::session($owner, Fx::device($owner)), $plain);
@@ -463,7 +464,7 @@ it('erases a deleted workspace\'s shared audio and keeps the person\'s own copy 
 
 it('restores audio from Trash after the recording its file was encrypted for is gone', function () {
     $user = Fx::user();
-    $plain = 'RESTORE-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'RESTORE-');
     $firstSession = Fx::session($user, Fx::device($user));
     $first = stoeUpload($firstSession, $plain);
     $secondSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
@@ -482,7 +483,7 @@ it('restores audio from Trash after the recording its file was encrypted for is 
 
 it('hands the bytes to a live duplicate before one in Trash, and keeps the file for the one in Trash', function () {
     $user = Fx::user();
-    $plain = 'HEIR-IN-TRASH-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'HEIR-IN-TRASH-');
     $firstSession = Fx::session($user, Fx::device($user));
     $first = stoeUpload($firstSession, $plain);
     $binnedSession = Fx::session($user, Fx::device($user));
@@ -501,7 +502,7 @@ it('hands the bytes to a live duplicate before one in Trash, and keeps the file 
     expect(stoePlays($live->fresh()))->toBe($plain);
 
     // Only an heir in Trash left: it carries the file, counted as Trash, and emptying Trash erases it.
-    $again = 'HEIR-IN-TRASH-2-'.random_bytes(4000);
+    $again = Fixtures::audio(4000, 'HEIR-IN-TRASH-2-');
     $carrierSession = Fx::session($user, Fx::device($user));
     $carrier = stoeUpload($carrierSession, $again);
     $trashedSession = Fx::session($user, Fx::device($user));
@@ -518,7 +519,7 @@ it('hands the bytes to a live duplicate before one in Trash, and keeps the file 
 
 it('refuses to unshare while sharing is still on, unless forced', function () {
     $user = Fx::user();
-    $plain = 'UNSHARE-ON-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'UNSHARE-ON-');
     stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
 
@@ -531,10 +532,10 @@ it('refuses to unshare while sharing is still on, unless forced', function () {
 
 it('gives a way out when the file a recording shares is no longer stored, so the rollback is never stuck', function () {
     $user = Fx::user();
-    $plain = 'UNSHARE-MISSING-'.random_bytes(3000);
+    $plain = Fixtures::audio(3000, 'UNSHARE-MISSING-');
     $first = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
     $second = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
-    $kept = 'UNSHARE-KEPT-'.random_bytes(3000);
+    $kept = Fixtures::audio(3000, 'UNSHARE-KEPT-');
     stoeUpload(Fx::session($user, Fx::device($user)), $kept);
     $keptCopy = stoeUpload(Fx::session($user, Fx::device($user)), $kept);
     config(['echoledger.dedupe_recordings' => false]);
@@ -558,7 +559,7 @@ it('gives a way out when the file a recording shares is no longer stored, so the
 
 it('erases on the next run a file a stopped run left with nobody reading it', function () {
     $user = Fx::user();
-    $plain = 'UNSHARE-CRASH-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'UNSHARE-CRASH-');
     $gone = Fx::session($user, Fx::device($user));
     $original = stoeUpload($gone, $plain);
     $heir = stoeUpload(Fx::session($user, Fx::device($user)), $plain);
@@ -591,7 +592,7 @@ it('erases on the next run a file a stopped run left with nobody reading it', fu
 
 it('has the night\'s recount count a file where it is still played when the row carrying it went to Trash without its events', function () {
     $user = Fx::user();
-    $plain = 'RECOUNT-TRASH-'.random_bytes(4000);
+    $plain = Fixtures::audio(4000, 'RECOUNT-TRASH-');
     $firstSession = Fx::session($user, Fx::device($user), ['status' => 'completed']);
     $first = stoeUpload($firstSession, $plain);
     $second = stoeUpload(Fx::session($user, Fx::device($user), ['status' => 'completed']), $plain);

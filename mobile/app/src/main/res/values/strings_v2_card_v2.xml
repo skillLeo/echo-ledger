@@ -64,4 +64,16 @@
     <!-- The recording notification's one action, by the Call Assistant's state. -->
     <string name="cv2_notify_get_help">Get help on this call</string>
     <string name="cv2_notify_show_card">Show Call Assistant card</string>
+    <!-- V23-27: the call's own lines under the chips (the desktop's words). -->
+    <string name="cv2_other_silent">I can\'t hear the other person yet.</string>
+    <string name="cv2_fix_it">Fix it</string>
+    <string name="cv2_reconnecting_notes">Reconnecting. Your notes work offline.</string>
+    <string name="cv2_reconnecting">Reconnecting…</string>
+    <string name="cv2_connected_again">Connected again.</string>
+    <string name="cv2_your_notes">Your notes</string>
+    <string name="cv2_hide_notes">Hide your notes</string>
+    <string name="cv2_notes_opening">Your opening</string>
+    <string name="cv2_notes_intro">Your introduction</string>
+    <string name="cv2_notes_stories">Your stories</string>
+    <string name="cv2_notes_ask">Questions to ask</string>
 </resources>

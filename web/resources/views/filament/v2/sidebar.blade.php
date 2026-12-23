@@ -21,6 +21,8 @@
     $library = $newLibrary ? [] : ConsoleV2Nav::libraryPlaces();
     $trash = $newLibrary ? ConsoleV2Nav::trash() : null;
     $projects = ConsoleV2Nav::projects();
+    // Recordings dragged from the Library onto a project move there (App\Filament\Concerns\DropsRecordings), not in the small console.
+    $canDrop = ! \App\Services\Workspaces\ConsoleAccess::readOnly();
     $upload = ConsoleV2Nav::upload();
     $activity = ConsoleV2Nav::activity();
     $prefs = Shell::preferences();
@@ -136,7 +138,7 @@
                                     </summary>
                                     <ul class="v2-sb-sub" aria-label="{{ __('Projects') }}">
                                         @foreach ($projects as $project)
-                                            <li>
+                                            <li @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                                                 <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
                                                     @if ($project['active']) aria-current="page" @endif data-project="{{ $project['id'] }}">
                                                     <span class="v2-sb-label" dir="auto"><bdi>{{ $project['name'] }}</bdi></span>
@@ -151,7 +153,7 @@
                             @elseif ($item['key'] === 'projects' && $item['url'] !== null && $projects !== [])
                                 <ul class="v2-sb-sub" aria-label="{{ __('Projects') }}">
                                     @foreach ($projects as $project)
-                                        <li>
+                                        <li @if ($canDrop) data-el-drop="project:{{ $project['id'] }}" @endif>
                                             <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
                                                 @if ($project['active']) aria-current="page" @endif data-project="{{ $project['id'] }}">
                                                 <span class="v2-sb-label" dir="auto"><bdi>{{ $project['name'] }}</bdi></span>

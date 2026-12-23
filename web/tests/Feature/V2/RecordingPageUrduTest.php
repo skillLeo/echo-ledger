@@ -9,6 +9,7 @@ use App\Filament\Support\SettingsContext;
 use App\Models\CaptureSession;
 use App\Services\InterfaceFlags;
 use Filament\Actions\Action;
+use Illuminate\Support\Js;
 use Livewire\Livewire;
 
 /*
@@ -90,7 +91,7 @@ it('words the actions, their windows and their notices in Urdu', function () {
         ->assertActionExists('fileUnder', fn (Action $a): bool => $a->getModalHeading() === 'کسی پروجیکٹ میں رکھیں')
         ->assertActionExists('history', fn (Action $a): bool => $a->getModalHeading() === 'ٹرانسکرپٹ کا تاریخچہ'
             && $a->getModalSubmitActionLabel() === 'اصل واپس لائیں')
-        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'ریکارڈنگ اور ٹرانسکرپٹ ہر جگہ (تمام ڈیوائسز) سے حذف ہو جاتے ہیں۔ اسے واپس نہیں لایا جا سکتا۔');
+        ->assertActionExists('delete', fn (Action $a): bool => recordingUrduBare((string) $a->getModalDescription()) === recordingUrduBare('ریکارڈنگ اور ٹرانسکرپٹ ہر ڈیوائس سے حذف ہو جاتے ہیں۔ آپ اسے '.CaptureSession::binWords().' تک حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔'));
 
     $page->call('togglePin')->assertNotified('لائبریری میں سب سے اوپر پن ہو گئی');
     $page->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma'])->assertNotified('1 بار بدلا گیا');
@@ -124,6 +125,24 @@ it('says why a transcript failed, the player and its language in Urdu', function
         ->and(TranscriptPlayerEntry::payload($this->call->fresh())['language'])->toBe('انگریزی');
 });
 
+it('words the player\'s controls, hints and notices in Urdu', function () {
+    recordingUrduAs($this, 'ur');
+    $page = recordingUrduHtml($this, '/app/sessions/'.$this->call->id);
+    // The page's own words, and the ones its script writes (those come as JavaScript strings).
+    expect($page)->toContain('aria-label="ٹرانسکرپٹ پلیئر۔ Space یا K سے چلائیں اور روکیں')
+        ->toContain('aria-label="10 سیکنڈ پیچھے"')->toContain('aria-label="10 سیکنڈ آگے"')->toContain('aria-label="مقام"')
+        ->toContain('aria-label="چلانے کی رفتار"')->toContain('aria-label="پلیئر کے اختیارات"')
+        ->toContain('> خاموشی چھوڑ دیں</label>')->toContain('> ساتھ ساتھ چلیں</label>')
+        ->toContain('aria-label="پچھلا نتیجہ"')->toContain('aria-label="اگلا نتیجہ"')
+        ->toContain('<span x-text="r.client_name"></span> کے لیے “<strong x-text="r.from"></strong>” کو ہمیشہ “<strong x-text="r.to"></strong>” لکھیں؟');
+    foreach (['تبدیلی محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔', 'ویوز شروع نہیں ہو سکے۔ دوبارہ کوشش کریں۔', 'روکیں', 'چلائیں', 'اسکرین :n', 'اس لفظ پر یقین نہیں۔ سننے کے لیے کلک کریں۔', ':time والی لائن', 'محفوظ ہو رہا ہے'] as $words) {
+        expect($page)->toContain((string) Js::from($words));
+    }
+    foreach (['Back 10 seconds', 'Playback speed', 'Player options', 'Skip silence', 'Always write “<strong', 'The change could not be saved', 'Not sure of this word', "'Pause'", "'Open '", "'Line at '", "'Saving'", "'Screen '"] as $english) {
+        expect($page)->not->toContain($english);
+    }
+});
+
 it('keeps the English words exactly as they were', function () {
     recordingUrduAs($this, 'en');
     expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))
@@ -134,6 +153,10 @@ it('keeps the English words exactly as they were', function () {
     expect(recordingUrduHtml($this, '/app/sessions/'.$this->silent->id))
         ->toContain('<strong>No audio.</strong> Nothing was heard in this recording, so there is nothing to play or transcribe. On the phone run Setup → Call capture → Test call capture; then delete this recording.</p>');
     expect(recordingUrduHtml($this, '/app/sessions?selected='.$this->call->id))->toContain('aria-label="Close (Esc)" title="Close (Esc)"');
+    expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))
+        ->toContain('aria-label="Back 10 seconds"')->toContain('aria-label="Playback speed"')->toContain('> Skip silence</label>')->toContain('> Follow</label>')
+        ->toContain("this.error = 'The change could not be saved. Try again.';")->toContain("playing ? 'Pause' : 'Play'")
+        ->toContain('Always write “<strong x-text="r.from"></strong>” as “<strong x-text="r.to"></strong>” for <span x-text="r.client_name"></span>?');
 
     expect(recordingUrduDownload($this))
         ->toContain('<h3 class="el-download-heading">Audio</h3>')
@@ -145,7 +168,7 @@ it('keeps the English words exactly as they were', function () {
     $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->call->id])
         ->assertActionExists('fileUnder', fn (Action $a): bool => $a->getModalHeading() === 'File under a project')
         ->assertActionExists('history', fn (Action $a): bool => $a->getModalHeading() === 'Transcript history' && $a->getModalSubmitActionLabel() === 'Restore original')
-        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript everywhere (all devices). This cannot be undone.');
+        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript on every device. You can restore it from Recently deleted for '.CaptureSession::binWords().'.');
     $page->call('togglePin')->assertNotified('Pinned to the top of the Library');
     $page->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma'])->assertNotified('Replaced 1 time');
     $page->callAction('fileUnder', data: ['client_id' => $this->call->client_id])->assertNotified('Filed under Qureshi Textiles');

@@ -72,10 +72,12 @@ final class NavFrame
 
     /**
      * Settings' groups as the panel lists them (plan section 3), each with the settings pages the web has, in the order
-     * the group's page shows them as its sections (two levels, UX-11). Recording is the apps' own. Setup & health's
-     * pages are its tabs (SETUP_PAGES), never sections of one page.
+     * the group's page shows them as its sections (two levels, UX-11). Recording holds the account's part of Calls &
+     * meetings (its microphone, screen and voice are each app's own). Setup & health's pages are its tabs (SETUP_PAGES),
+     * never sections of one page.
      */
     public const SETTINGS_GROUPS = [
+        'recording' => ['Recording', ['calls']],
         'transcription' => ['Transcription & language', ['language', 'transcription-key']],
         'live' => ['Live & overlays', ['@assist-settings']],
         'privacy' => ['Privacy & data', ['privacy']],
@@ -94,7 +96,7 @@ final class NavFrame
      * family, as WhatsApp's settings, so the Storage row's drive (STO-C) sits among its own.
      */
     public const SETTINGS_ICONS = [
-        'transcription' => 'transcript', 'live' => 'captions', 'privacy' => 'shield', 'storage' => 'hard-drive', 'notifications' => 'bell',
+        'recording' => 'record', 'transcription' => 'transcript', 'live' => 'captions', 'privacy' => 'shield', 'storage' => 'hard-drive', 'notifications' => 'bell',
         'appearance' => 'palette', 'account' => 'user', 'setup' => 'monitor-check', 'shortcuts' => 'keyboard', 'about' => 'help',
     ];
 

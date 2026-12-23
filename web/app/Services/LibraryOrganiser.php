@@ -93,7 +93,7 @@ final class LibraryOrganiser
      */
     public function applyView(Builder $query, string $view, ?string $zone = null): Builder
     {
-        $zone ??= $this->settings->displayTimezone();
+        $zone ??= $this->settings->consoleTimezone();
         $now = Carbon::now($zone);
         $column = $query->qualifyColumn('started_at');
 
@@ -209,7 +209,7 @@ final class LibraryOrganiser
     /** How many of the workspace's recordings wait for Keep or Discard (the Library's chip, since v1.5). */
     public function waitingCount(int $workspaceId): int
     {
-        return $this->applyView(CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson(), 'waiting', $this->settings->displayTimezone())->count();
+        return $this->applyView(CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson(), 'waiting', $this->settings->consoleTimezone())->count();
     }
 
     /**
@@ -219,7 +219,7 @@ final class LibraryOrganiser
      */
     public function waitingSummary(int $workspaceId, ?string $zone = null): ?string
     {
-        $zone ??= $this->settings->displayTimezone();
+        $zone ??= $this->settings->consoleTimezone();
         $stats = $this->applyView(CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson(), 'waiting', $zone)->toBase()
             ->selectRaw('COUNT(*) AS waiting, MIN(started_at) AS oldest, SUM(duration_ms) AS total_ms')->first();
         $count = (int) ($stats->waiting ?? 0);
@@ -535,7 +535,7 @@ final class LibraryOrganiser
             }
             app(AuditLog::class)->record('sessions_exported', null, null, "{$count} transcripts exported as {$format}", ['format' => $format, 'count' => $count]);
 
-            return ['body' => (string) file_get_contents($path), 'filename' => Brand::name().' transcripts '.now($this->settings->displayTimezone())->format('Y-m-d').'.zip', 'count' => $count];
+            return ['body' => (string) file_get_contents($path), 'filename' => Brand::name().' transcripts '.now($this->settings->consoleTimezone())->format('Y-m-d').'.zip', 'count' => $count];
         } finally {
             @unlink($path);
         }

@@ -152,7 +152,8 @@ fun V2AssistHost(
                     else -> sheet = true
                 }
             },
-            call = call
+            call = call,
+            onFixAudio = { openCaptureSetup(context) }
         )
         return
     }

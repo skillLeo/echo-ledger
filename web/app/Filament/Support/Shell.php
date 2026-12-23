@@ -101,7 +101,7 @@ final class Shell
     /**
      * The person's shell choices, each checked, or its default.
      *
-     * @return array{width: int, collapsed: bool, style: string, open: list<string>, density: string, clock: string, layout: string, language: string, app_language: string}
+     * @return array{width: int, collapsed: bool, style: string, open: list<string>, density: string, clock: string, layout: string, language: string, app_language: string, compact_rail: bool}
      */
     public static function preferences(?User $user = null): array
     {
@@ -121,6 +121,8 @@ final class Shell
             'language' => is_string($saved['language'] ?? null) && LanguageChoice::normalize($saved['language']) !== null ? $saved['language'] : '',
             // Since v2.0 (ui_v2.shell): the console's own language, apart from the transcripts' (ConsoleV2::language).
             'app_language' => is_string($saved['app_language'] ?? null) && isset(ConsoleV2::LANGUAGES[$saved['app_language']]) ? $saved['app_language'] : 'en',
+            // The new frame's rail with its icons only (Settings › Appearance › Compact rail), as in the apps.
+            'compact_rail' => ($saved['compact_rail'] ?? false) === true,
         ];
     }
 
@@ -131,7 +133,7 @@ final class Shell
     {
         $clean = match ($key) {
             'width' => is_numeric($value) ? max(self::WIDTH_MIN, min(self::WIDTH_MAX, (int) $value)) : null,
-            'collapsed' => is_bool($value) ? $value : null,
+            'collapsed', 'compact_rail' => is_bool($value) ? $value : null,
             'style' => is_string($value) && isset(self::STYLES[$value]) ? $value : null,
             'density' => is_string($value) && isset(self::DENSITIES[$value]) ? $value : null,
             'clock' => is_string($value) && isset(self::CLOCKS[$value]) ? $value : null,

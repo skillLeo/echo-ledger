@@ -24,8 +24,12 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.data.AccountExportDto
 import com.echoledger.mobile.data.AccountSecurityDto
+import com.echoledger.mobile.data.Proof
+import com.echoledger.mobile.ui.v2.account.ProofAccount
+import com.echoledger.mobile.ui.v2.account.ProofSheet
 import com.echoledger.mobile.ui.v2.account.SessionsPage
 import com.echoledger.mobile.ui.v2.account.accountActions
+import com.echoledger.mobile.ui.v2.account.problemOr
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
@@ -68,7 +72,8 @@ internal suspend fun downloadFreshExport(
 /** The account calls Your data makes (the view model's, or a test's). */
 class DataActions(
     val account: suspend () -> AccountDto?,
-    val startExport: suspend () -> AccountExportDto?,
+    /** Export my data with the proof "Confirm it's you" asked for: the export, or why not (a wrong password or code). */
+    val startExport: suspend (Proof) -> com.echoledger.mobile.account.AccountResult<AccountExportDto>,
     val exportStatus: suspend (String) -> AccountExportDto?,
     val signOutEverywhere: suspend () -> Unit,
     /** The password, or the authenticator code: the deletion date once asked for, or why not (a wrong password or code). */
@@ -76,8 +81,9 @@ class DataActions(
 )
 
 /**
- * Your data on the v2 components (classic's Account page, the same calls): Export my data (one ZIP; it is made on the
- * server and looked at again every 5 s), Download the export, Try again; Sign out everywhere (asks); Delete my account
+ * Your data on the v2 components (classic's Account page, the same calls): Export my data (asks "Confirm it's you"
+ * first, as deleting the account does; one ZIP; it is made on the server and looked at again every 5 s), Download the
+ * export, Try again; Sign out everywhere (asks); Delete my account
  * (the password, or the authenticator code when two-step is on, or the web page), and the deletion date while pending.
  * In Settings it is part of Privacy & data, as on the computer, and Sign out everywhere is Sign-in & security's
  * ([everywhere] false).
@@ -98,6 +104,7 @@ fun YourDataPage(
     var export by remember { mutableStateOf<AccountExportDto?>(null) }
     var askSignOut by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var proving by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { account = actions.account() }
     // While it is being made, asked about every 5 s: a check that fails (offline, the server busy) is tried again, but
     // after three in a row the page says so and Try again asks again (the export goes on being made on the server).
@@ -136,9 +143,7 @@ fun YourDataPage(
             Text(stringResource(R.string.v2_data_export_help), style = EchoV2.type.meta, color = c.textSecondary, modifier = pad)
             val e = export
             when {
-                e == null -> EchoButton(stringResource(R.string.v2_data_export), {
-                    scope.launch { actions.startExport()?.let { export = it } }
-                }, pad, kind = EchoButtonKind.Secondary)
+                e == null -> EchoButton(stringResource(R.string.v2_data_export), { proving = true }, pad, kind = EchoButtonKind.Secondary)
 
                 e.status == "making" && checkFailed -> EchoBanner(
                     stringResource(R.string.v2_data_check_failed),
@@ -193,12 +198,36 @@ fun YourDataPage(
         }
     }
     if (askSignOut) EverywhereDialog(actions) { askSignOut = false }
+    if (proving) {
+        ExportProofSheet(account, actions.startExport, onExport = { export = it }, onDone = { proving = false })
+    }
     if (deleting) {
         DeleteSheet(account, serverUrl, actions, onDone = { at ->
             deleting = false
             if (!at.isNullOrEmpty()) account = account?.copy(deletesAt = at)
         })
     }
+}
+
+/**
+ * Export my data's "Confirm it's you" (the web's words and the one proof sheet): the password, the authenticator code
+ * with two-step on, or an emailed code for an account without a password. Before the account is known it asks for the
+ * password, and the server's answer says what else it takes.
+ */
+@Composable
+fun ExportProofSheet(
+    account: AccountDto?,
+    startExport: suspend (Proof) -> com.echoledger.mobile.account.AccountResult<AccountExportDto>,
+    onExport: (AccountExportDto) -> Unit,
+    onDone: () -> Unit
+) {
+    ProofSheet(
+        account = ProofAccount(account?.hasPassword ?: true, account?.twoFactor == true, account?.email),
+        confirmLabel = stringResource(R.string.v2_data_export),
+        send = { proof -> startExport(proof).problemOr(onExport) },
+        onDone = onDone,
+        onDismiss = onDone
+    )
 }
 
 /** Sign out everywhere?, then signs out on every phone, computer and browser. */

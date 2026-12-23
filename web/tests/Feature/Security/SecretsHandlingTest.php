@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\SessionStatus;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Models\User;
+use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
@@ -260,6 +261,7 @@ it('shows only a masked status for stored credentials on the console page and ne
     secStoreSentinels();
     $admin = Fx::superAdmin();
     $this->actingAs($admin);
+    WebProof::remember(); // key saves ask Confirm it's you (tests/Feature/Admin/AdminProofTest.php)
     Filament::setCurrentPanel('app');
 
     $page = Livewire::test(ApiCredentials::class);
@@ -279,6 +281,7 @@ it('shows only a masked status for stored credentials on the console page and ne
 it('ignores credential fields that are not part of the vault schema', function () {
     $admin = Fx::superAdmin();
     $this->actingAs($admin);
+    WebProof::remember(); // key saves ask Confirm it's you (tests/Feature/Admin/AdminProofTest.php)
     Filament::setCurrentPanel('app');
 
     Livewire::test(ApiCredentials::class)

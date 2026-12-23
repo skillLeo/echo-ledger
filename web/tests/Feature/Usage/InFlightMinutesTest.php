@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\SttProviderKey;
+use App\Enums\SttUseCase;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
@@ -9,7 +11,9 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
 use App\Services\SettingsRepository;
+use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
+use App\Stt\Data\NormalizedTranscript;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Api\Support\Fixtures;
@@ -105,4 +109,104 @@ it('counts nothing on its way for the person\'s own key or another workspace', f
 
     expect(app(PlanLimits::class)->minutesInFlight($this->device->workspace_id))->toBe(0)
         ->and(app(PlanLimits::class)->minutesLeft($this->device->workspace_id, $this->device->user_id))->toEqual(30.0);
+});
+
+describe('the server\'s monthly limit (since 2.0.0-bh)', function () {
+    beforeEach(function () {
+        app(PlanLimits::class)->plan($this->device->workspace_id)->forceFill(['monthly_minutes' => null])->save();
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 30);
+    });
+
+    it('counts another workspace\'s recordings on their way: of two sent at once near it, the first runs', function () {
+        $this->fakeAssemblyAi();
+        $mine = inFlightRecording($this, 20);
+        $this->travel(1)->seconds();
+        [$stranger] = $this->enroll();
+        $theirs = $this->makeReadySession($stranger, Fixtures::audio(4000), ['final_provider' => 'assemblyai', 'language' => 'en', 'duration_ms' => 20 * 60_000],
+            ['channels' => 1, 'duration_ms' => 20 * 60_000])
+            ->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Pending, 'language' => 'en']);
+
+        // Theirs runs first: mine was sent before it and counts, though no plan limits either workspace.
+        dispatch_sync(new TranscribeFinalJob($theirs->id));
+        dispatch_sync(new TranscribeFinalJob($mine->id));
+
+        expect($theirs->fresh()->status)->toBe(TranscriptStatus::Failed)
+            ->and($theirs->fresh()->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value)
+            ->and($mine->fresh()->status)->toBe(TranscriptStatus::Submitted);
+        Http::assertSentCount(2);
+    });
+
+    it('counts their estimated cost against the limit in US dollars', function () {
+        $this->fakeAssemblyAi();
+        $hour = app(SettingsRepository::class)->priceFor(SttProviderKey::AssemblyAi, SttUseCase::FinalTranscript);
+        app(SettingsRepository::class)->set('budget.monthly_minutes', null);
+        app(SettingsRepository::class)->set('budget.monthly_usd', round($hour * 3.5, 2));
+        inFlightRecording($this, 120, TranscriptStatus::Submitted);
+
+        $tooLong = inFlightRecording($this, 120);
+        dispatch_sync(new TranscribeFinalJob($tooLong->id));
+        $fits = inFlightRecording($this, 60);
+        dispatch_sync(new TranscribeFinalJob($fits->id));
+
+        expect($tooLong->fresh()->error_code)->toBe(TranscriptErrorCode::BudgetExceeded->value)
+            ->and($fits->fresh()->status)->toBe(TranscriptStatus::Submitted);
+    });
+
+    it('refuses a live session once what is used and on its way reaches it, and caps one by what is left', function () {
+        Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
+        inFlightUsed($this, 10);
+        inFlightRecording($this, 12, TranscriptStatus::Processing);
+
+        // 30 − 10 − 12 = 8 minutes left on the server, one channel.
+        expect($this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json('grants.0.max_session_seconds'))->toBe(8 * 60 + 300);
+
+        inFlightRecording($this, 8, TranscriptStatus::Submitted);
+        $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertForbidden()->assertJsonPath('code', 'budget_exceeded');
+    });
+
+    it('keeps a declared length within what the file can hold', function () {
+        // Declared as nothing, a file of 75 MB plays at least 10 minutes at 1 Mbps; declared as ten days, it counts a day.
+        $silent = inFlightRecording($this, 0, TranscriptStatus::Submitted);
+        $silent->captureSession->recordings()->update(['duration_ms' => 0, 'declared_size_bytes' => 125_000 * 600]);
+        $endless = inFlightRecording($this, 0, TranscriptStatus::Submitted);
+        $endless->captureSession->recordings()->update(['duration_ms' => 10 * 86_400_000]);
+        $endless->captureSession->forceFill(['duration_ms' => 10 * 86_400_000])->save();
+
+        expect(app(PlanLimits::class)->inFlight(null)['minutes'])->toBe(10 + 1440);
+    });
+
+    it('counts a finished transcript of an engine that reports no length at least at what its file plays', function () {
+        $done = inFlightRecording($this, 0, TranscriptStatus::Processing);
+        $done->forceFill(['provider' => SttProviderKey::ElevenLabs->value])->save();
+        $done->captureSession->recordings()->update(['duration_ms' => 0, 'declared_size_bytes' => 125_000 * 600]);
+        $done->captureSession->forceFill(['duration_ms' => 0])->save();
+
+        $row = app(UsageLedger::class)->recordFinal($done->fresh(), new NormalizedTranscript('Hello.', [], 'en'));
+
+        expect($row?->duration_ms)->toBe(600_000)->and($row?->billable)->toBeTrue();
+    });
+
+    it('counts the longest file an engine is sent and at most a day, before and after the transcript', function () {
+        // The playback file declares a minute; a channel file of 75 MB plays at least 10.
+        $split = inFlightRecording($this, 1, TranscriptStatus::Processing);
+        $split->forceFill(['provider' => SttProviderKey::ElevenLabs->value])->save();
+        $split->captureSession->recordings()->firstOrFail()->replicate()->fill(['role' => 'channel_1', 'duration_ms' => 60_000, 'declared_size_bytes' => 125_000 * 600])->save();
+        // Declared as ten days, with no length from the engine.
+        $endless = inFlightRecording($this, 0, TranscriptStatus::Processing);
+        $endless->forceFill(['provider' => SttProviderKey::ElevenLabs->value])->save();
+        $endless->captureSession->recordings()->update(['duration_ms' => 10 * 86_400_000]);
+
+        expect(app(PlanLimits::class)->inFlight(null)['minutes'])->toBe(10 + 1440)
+            ->and(app(UsageLedger::class)->recordFinal($split->fresh(), new NormalizedTranscript('Hello.', [], 'en'))?->duration_ms)->toBe(600_000)
+            ->and(app(UsageLedger::class)->recordFinal($endless->fresh(), new NormalizedTranscript('Hello.', [], 'en'))?->duration_ms)->toBe(86_400_000);
+    });
+
+    it('counts nothing on its way for a person\'s own key or an engine on the device', function () {
+        Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
+        inFlightRecording($this, 25)->forceFill(['meta' => ['own_key' => true]])->save();
+        inFlightRecording($this, 25)->forceFill(['provider' => SttProviderKey::ParakeetLocal->value, 'status' => TranscriptStatus::AwaitingDevice])->save();
+
+        expect(app(PlanLimits::class)->inFlight(null))->toBe(['minutes' => 0, 'cost_usd' => 0.0])
+            ->and($this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json('grants.0.max_session_seconds'))->toBe(30 * 60 + 300);
+    });
 });

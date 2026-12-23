@@ -105,6 +105,17 @@ it('says Console only for a failed sign-in to the console, not for one in the ap
     expect(array_column(signInRows(signInActivity($this)), 'actor'))->toBe(['EchoLedger', 'Console', 'Console']);
 });
 
+it('names the app that connected and the device that signed in with a code, not EchoLedger', function () {
+    Fx::device($this->owner, ['name' => 'Galaxy S25 Ultra']); // logged as it happens: Device signed in with a code
+    $connected = signInEvent($this->owner, 'connector_connected', 'system', 'Claude connected to read your recordings', 0);
+    $connected->forceFill(['meta' => ['client' => 'Claude', 'client_id' => 'client-1']])->save();
+
+    expect(array_column(signInRows(signInActivity($this)), 'actor', 'event'))->toBe([
+        'App connected Claude connected to read your recordings' => 'Claude',
+        'Device signed in with a code Galaxy S25 Ultra' => 'Galaxy S25 Ultra',
+    ]);
+});
+
 it('says it in Urdu: the event\'s name, the day in Urdu order and the console', function () {
     signInEvent($this->owner, 'login', 'system', 'Signed in', 30);
     signInEvent($this->owner, 'device_paired', 'system', 'Device signed in with a code: Galaxy S25 Ultra', 20);

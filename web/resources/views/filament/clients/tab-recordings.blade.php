@@ -25,6 +25,13 @@
                 <option value="{{ $value }}">{{ __($label) }}</option>
             @endforeach
         </select>
+        @if ($canNest && $subfolders->isNotEmpty())
+            {{-- The new Library's (the apps' RecordingsTab): its subfolders' recordings too; each row's line names its folder. --}}
+            <label class="el-include-folders" style="display: inline-flex; gap: var(--space-2); align-items: center" data-include-folders>
+                <input type="checkbox" class="fi-checkbox-input" wire:model.live="withFolders">
+                <span>{{ __('Include its folders') }}</span>
+            </label>
+        @endif
     </div>
 
     @if ($recordings === [])
