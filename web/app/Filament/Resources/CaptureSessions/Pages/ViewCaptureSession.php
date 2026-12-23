@@ -584,9 +584,9 @@ class ViewCaptureSession extends ViewRecord
     private function deleteAction(): DeleteAction
     {
         return DeleteAction::make()
-            ->modalDescription(fn (): string => __('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()]))
+            ->modalDescription(fn (): string => __('Deletes the recording and transcript on every device. You can restore it from Trash for :time.', ['time' => CaptureSession::binWords()]))
             ->successNotification(function (CaptureSession $record): Notification {
-                $notice = Notification::make()->title(__('1 recording moved to Recently deleted'))->success();
+                $notice = Notification::make()->title(__('1 recording moved to Trash'))->success();
                 // A recording still being made or uploaded gets no Undo: it would race its upload (the Library's rule).
                 if (ConsoleV2::library() && ! in_array($record->status, [SessionStatus::Recording, SessionStatus::Uploading], true)) {
                     $token = Str::random(32);

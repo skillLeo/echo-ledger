@@ -326,7 +326,7 @@ final class CaptureSessionsTable
                 ->alpineClickHandler("\$dispatch('el-upload-pick')"),
             DeleteAction::make('deleteFailed')->label(fn (): string => $t('Delete'))->button()->size(Size::Small)->color('gray')
                 ->visible(fn (HasTable $livewire): bool => $failedView($livewire))
-                ->modalDescription(fn (): string => $t('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()])),
+                ->modalDescription(fn (): string => $t('Deletes the recording and transcript on every device. You can restore it from Trash for :time.', ['time' => CaptureSession::binWords()])),
         ];
     }
 
@@ -810,7 +810,7 @@ final class CaptureSessionsTable
                     $ids[] = (string) $record->getKey();
                 }
                 $count = count($ids);
-                $notice = Notification::make()->title($count === 1 ? __('1 recording moved to Recently deleted') : __(':count recordings moved to Recently deleted', ['count' => $count]));
+                $notice = Notification::make()->title($count === 1 ? __('1 recording moved to Trash') : __(':count recordings moved to Trash', ['count' => $count]));
                 if ($busy->isNotEmpty()) {
                     $notice->body($busy->count() === 1 ? __('1 recording is still recording or uploading and was left alone.')
                         : __(':count recordings are still recording or uploading and were left alone.', ['count' => $busy->count()]));
@@ -950,7 +950,7 @@ final class CaptureSessionsTable
     /** A row's Delete, with its question: classic's More, and the new Library's left swipe on a phone. */
     public static function rowDeleteAction(): DeleteAction
     {
-        return DeleteAction::make()->label(__('Delete'))->modalDescription(__('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()]));
+        return DeleteAction::make()->label(__('Delete'))->modalDescription(__('Deletes the recording and transcript on every device. You can restore it from Trash for :time.', ['time' => CaptureSession::binWords()]));
     }
 
     /**
