@@ -211,16 +211,21 @@ Your plan decides what you can use; locked things show a small badge (**PRO ✦*
 that has them. **Free** records, organises, searches, shares and exports, and checks your phone or computer is
 ready. It has 2 devices, 1 GB and keeps recordings 30 days.
 
-**Transcripts on Free** are made with your own free Groq key (or by the computer app itself):
+**Transcripts on Free.** Free includes 120 transcription minutes a month, made for you with no key of your own;
+**Account → Plan & usage** shows how many are left. When they run out, new recordings are still kept and uploaded,
+and **Retry** makes their transcripts once the minutes reset on the 1st of the month or after an upgrade. **Pro** and
+**Business** include more minutes.
+
+**Your own Groq key.** A plan without included transcription uses your own free Groq key instead. Only on such a
+plan does **Account → Transcription key** (on the phone **You → Transcription key**) appear:
 
 1. Open **console.groq.com** and sign in (with Google is fine).
 2. Open **API Keys**, press **Create API Key**, and copy the key.
-3. In EchoLedger open **Account → Transcription key** (on the phone **You → Transcription key**), paste it and press
-   **Save**.
+3. In EchoLedger open **Account → Transcription key**, paste it and press **Save**.
 
 We check the key with Groq once, keep it locked, never show it again (only its last four characters), and use it for
-your own recordings only. Without a key a new recording says "Add your free Groq key in Account → Transcription
-key". **Pro** and **Business** transcribe for you, with no key of your own.
+your own recordings only. On such a plan, a new recording without a key says "Add your free Groq key in Account →
+Transcription key".
 
 **Upgrading.** Tap a badge (or **Account → Plan & usage → Compare plans**; on the phone **You → Plan & usage → See
 plans**): you see what the feature does and the plans
@@ -1168,13 +1173,15 @@ If you paid for it, write to us and we refund it.
   screen moments** switch, **Double-check**, **Screens**, **Ask an AI assistant** and **Premium engines** on a
   recording, **Invite people** in the workspace menu and the command palette, and **Live Translate**. Clicking one opens
   the plans for that feature, never the feature itself.
-- **Free plan: your own Groq key.** Free accounts transcribe with their own free Groq key. Open **Account →
-  Transcription key** and follow the three steps: open console.groq.com and sign in, choose **API Keys → Create API
-  key** and copy it, paste it and press **Save**. We check it once and keep it encrypted, only for your
-  recordings. A recording made before you added a key says so, with **Add my Groq key**; after adding it, use
-  **Re-transcribe** on that recording.
-- The computer app has no transcription engine of its own: on the Free plan, transcripts come from your Groq key.
-  Live captions during a call use EchoLedger's speech service and follow your plan.
+- **Your own Groq key, on a plan without included transcription.** Free includes 120 transcription minutes a month,
+  so it needs no key. A plan without included transcription uses your own free Groq key: open **Account →
+  Transcription key** (shown only on such a plan) and follow the three steps: open console.groq.com and sign in,
+  choose **API Keys → Create API key** and copy it, paste it and press **Save**. We check it once and keep it
+  encrypted, only for your recordings. A recording made before you added a key says so, with **Add my Groq key**;
+  after adding it, use **Re-transcribe** on that recording.
+- The computer app has no transcription engine of its own: its transcripts come from your plan's minutes, or from your
+  Groq key on a plan without included transcription. Live captions during a call use EchoLedger's speech service and
+  follow your plan.
 
 ## 15b. Screen moments: what was on the screen (since v1.5)
 

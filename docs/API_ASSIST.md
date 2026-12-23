@@ -1,4 +1,10 @@
-# Live Assist contract — revision 1.10.10 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23)
+# Live Assist contract — revision 1.10.11 (frozen 2026-11-17 for the sprint; 1.9.0-t 2026-12-19; 1.9.0-u 2026-12-20; 1.9.0-v 2026-12-21; 1.9.0-w 2026-12-22; 1.10.0 2026-12-22; 1.10.1 2026-12-22; 1.10.2 2026-12-22; 1.10.3 2026-12-22; 1.10.4 2026-12-22; 1.10.5 2026-12-22; 1.10.6 2026-12-22; 1.10.7 2026-12-22; 1.10.8 2026-12-22; 1.10.9 2026-12-23; 1.10.10 2026-12-23; 1.10.11 2026-12-23)
+
+1.10.11 (no captions key of the session's own; built on 1.10.10; docs/API.md 2.0.0-by): `stt` in `POST
+/api/assist/sessions` and `POST /api/assist/sessions/{id}/token` is always `null`. It held a Soniox key that no app
+read and that opened any number of streams nothing counted. A session's captions come from `POST /api/stt/token`
+(the recording's beside it, or a practice's speech). Practice and a live session without a recording still need the
+captions provider set up (`503 provider_not_configured`). Nothing changes for the apps.
 
 1.10.10 (one answer for one question; built on 1.10.9; docs/API.md 2.0.0-bg): `POST /api/assist/sessions/{id}/ask`
 takes an optional `Idempotency-Key` header. The same key and question from the same person about the same session
@@ -566,8 +572,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
    "transport": "relay",
    "relay": {"url": "wss://relay.example/v1/assist", "token": "…", "expires_at": "…"},
    "http": null,
-   "stt": {"provider": "soniox", "ws_url": "…", "token": "…", "expires_at": "…", "translate_other": true,
-           "keyterms": ["Mehran Foods", "Sara Khan", "Laravel"]},
+   "stt": null,
    "captions": null,
    "plan": {"modes": ["fast", "balanced"], "seconds_left": 31200, "seconds_total": 36000}}
   ```
@@ -592,9 +597,9 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
   minutes.") under Dedicated relay while the relay is down.
   One active session (live or practice) per person, across all their workspaces: a second start answers
   `409 session_active` with `{"session_id": "…", "practice": true|false, "device_id": "…"}`; the app may end it
-  (`POST …/end`) and start again. `stt` is `null`
-  when the server can't issue a captions token; that is allowed only with a running recording (the app then uses its
-  own captions through `POST /api/stt/token`). Otherwise the start is refused with `503 provider_not_configured`.
+  (`POST …/end`) and start again. `stt` is `null` (since 1.10.11 always: the app's captions come from `POST
+  /api/stt/token`). Without the captions provider set up a start is allowed only with a running recording; otherwise it
+  is refused with `503 provider_not_configured`.
   `auto_saved` is true when the session started from a prep: that call gets no after-call card. `recording_session_id`
   links the recording made at the same time (a session in status `recording` of this device). Practice:
   `"practice": true` without `recording_session_id`; the AI asks the questions.
@@ -634,8 +639,7 @@ person's prep, bubble or saved CV answers 404. Limits and errors are **codes** (
 - Final turns: for the `other` channel the apps send the relay's `turn_id` as the turn's `client_ref`, so the report
   pairs each hint with its question; `me` turns use the app's own ref.
 - `POST /api/assist/sessions/{id}/token` → `200` with new `relay` and `stt` blocks, (since 1.9.0-w) `captions` and (since 1.9.0-r) `plan`, as at the
-  start with what is left now (`stt` may be `null` when captions
-  are down right now; the refresh still succeeds and the app asks again in 30 s, showing that captions are paused) (tokens last at most 15 minutes;
+  start with what is left now (`stt` is `null`, since 1.10.11 always) (tokens last at most 15 minutes;
   apps refresh 2 minutes early and on a relay `error.code = "token_expired"`). In HTTP mode it answers `transport`,
   `"relay": null`, a fresh `http` block (its `ready` holds the mode as it is now) and `stt`; the app still refreshes
   every 13 minutes, which keeps the session on (a session not refreshed for 20 minutes is ended).

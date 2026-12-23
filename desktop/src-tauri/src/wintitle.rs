@@ -110,19 +110,31 @@ pub fn on_builder<'a, R: Runtime, M: Manager<R>>(app: &AppHandle, builder: Webvi
 
 /// Follows the flag while EchoLedger runs (`ui_flags::announce`, on a change): the open main window loses or gets back
 /// Windows' title bar and is told, so its page draws or drops its row in the same moment. Nothing when it doesn't change.
+/// With no main window (not built yet, or still being built) the row stays as it is: the next build reads the flag
+/// ([`on_builder`]), and [`built`] looks again once the window is there, so the row and the title bar always agree.
 pub fn follow(app: &AppHandle, flags: &UiFlags) {
     let on = own_row(cfg!(windows), flags);
+    let Some(window) = app.get_webview_window(crate::lifecycle::MAIN) else {
+        // Before the window is built, so the plugin's script reaches it.
+        snap_once(app, on);
+        return;
+    };
     if OWN_ROW.swap(on, Ordering::SeqCst) == on {
         return;
     }
     snap_once(app, on);
-    let Some(window) = app.get_webview_window(crate::lifecycle::MAIN) else { return };
     let _ = window.set_decorations(!on);
     if on {
         let _ = window.set_shadow(true);
     }
     snap_follow(&window, on);
     let _ = app.emit_to(crate::lifecycle::MAIN, EVENT, on);
+}
+
+/// Once the main window is built (`lifecycle::build_main`): the flag as it is now, for an answer that came while the
+/// window was being built (its builder read the flag before, and [`follow`] found no window yet).
+pub fn built(app: &AppHandle) {
+    follow(app, &crate::ui_flags::cached(&app.state::<crate::AppState>()));
 }
 
 /// Whether the main window has its own row (`window_titlebar`, the page's first question after a reload).
@@ -158,6 +170,18 @@ mod tests {
         let main = &main[..main.find("\n}\n").unwrap()];
         let at = main.find("crate::wintitle::on_builder(app, builder)").expect("the builder goes through it");
         assert!(at < main.find("privacy::window(").unwrap(), "before the window is made");
+        // A cold start: the flag's first answer can come while the window is being built. The row changes only with a
+        // window to change, and the flag is read again once the window is there, so there are never two title rows.
+        let built = main.find("crate::wintitle::built(app);").expect("the flag again once the window is built");
+        assert!(main.find("privacy::window(").unwrap() < built);
+        let follow = &code[code.find("pub fn follow").unwrap()..];
+        let follow = &follow[..follow.find("\n}\n").unwrap()];
+        let window = follow.find("let Some(window) = app.get_webview_window(crate::lifecycle::MAIN) else {").unwrap();
+        assert!(window < follow.find("OWN_ROW.swap(on, Ordering::SeqCst)").unwrap(), "no window, no change of the row: {follow}");
+        let early = &follow[window..follow.find("OWN_ROW.swap").unwrap()];
+        assert!(!early.contains("OWN_ROW"), "{early}");
+        let again = &code[code.find("pub fn built(").unwrap()..];
+        assert!(again[..again.find("\n}\n").unwrap()].contains("follow(app, &crate::ui_flags::cached(&app.state::<crate::AppState>()));"));
         // Told on a change only, from the one place the flags are announced.
         let flags = include_str!("ui_flags.rs");
         let announce = &flags[flags.find("pub fn announce").unwrap()..];
