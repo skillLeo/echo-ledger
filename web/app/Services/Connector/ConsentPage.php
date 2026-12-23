@@ -19,7 +19,8 @@ use Symfony\Component\HttpFoundation\Response;
  * "Allow Claude to read your EchoLedger recordings?" (since v1.5): Passport's authorization view, shown after the
  * person signed in on the console (with two-step sign-in when it is on). It names the app as it registered, says in
  * plain words what it may read and where the browser goes next. An account that could not sign in a device (email not
- * confirmed, being deleted, in no workspace) gets the reason instead of the question.
+ * confirmed, being deleted, in no workspace) gets the reason instead of the question, as does a member of a workspace
+ * whose owner turned AI apps off.
  */
 final class ConsentPage
 {
@@ -36,6 +37,10 @@ final class ConsentPage
             $this->signIn->assertCanSignIn($user);
         } catch (ApiError $e) {
             return response()->view('auth.message', ['title' => 'This account cannot connect an app', 'message' => $e->getMessage(), 'back' => url('/app'), 'backLabel' => 'Open the console'], 403);
+        }
+        $workspace = $this->workspaces->current($user);
+        if ($workspace !== null && ! $this->workspaces->allowsAiApps($user, $workspace)) {
+            return response()->view('auth.message', ['title' => 'This account cannot connect an app', 'message' => ConnectorCalls::AI_APPS_OFF, 'back' => url('/app'), 'backLabel' => 'Open the console'], 403);
         }
         $name = mb_substr(trim((string) $client->name) ?: 'An app', 0, 80);
         // Since the QA-H03 follow-up: the app would keep a lasting token, so "Confirm it's you" first (10 minutes).
