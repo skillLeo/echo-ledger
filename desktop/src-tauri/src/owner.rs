@@ -4,7 +4,8 @@
 //! screens) carries no owner of its own; a sign-in as someone else first stamps it with the account it was made under, so it
 //! never uploads into another person's library or to another server, and waits for that account instead. The usage
 //! reports and server deletions still to send are set aside for their account the same way (`held.json`) and come
-//! back when it signs in again.
+//! back when it signs in again. A live session's checkpoint (`streaming.json`, API 2.0.0-bx) is stamped too, and its
+//! report, sent once it ends or at the start after a crash, waits for its account the same way.
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -15,7 +16,7 @@ use crate::error::AppResult;
 use crate::net::api::ApiClient;
 use crate::net::models::UsageReport;
 use crate::net::sync::paths;
-use crate::net::uploader::{CallEnd, DiscardQueue, EndQueue, UploadQueue, UsageQueue};
+use crate::net::uploader::{CallEnd, DiscardQueue, EndQueue, StreamingCheckpoints, UploadQueue, UsageQueue};
 use crate::pending::PendingStore;
 use crate::screens::store::ScreenStore;
 use crate::skipped::SkippedStore;
@@ -173,6 +174,12 @@ pub fn hand_over(data_dir: &Path, outgoing: Option<&Owner>, incoming: &Owner) ->
         if stamp(skipped.items.iter_mut().map(|c| &mut c.decision.owner), outgoing) {
             skipped.save(&skipped_path)?;
         }
+        // A live session still streaming, or one a crash ended, is the account's it was granted to.
+        let streaming_path = paths::streaming(data_dir);
+        let mut streaming = StreamingCheckpoints::load(&streaming_path);
+        if stamp(streaming.items.values_mut().map(|c| &mut c.owner), outgoing) {
+            streaming.save(&streaming_path)?;
+        }
         let screens = ScreenStore::in_dir(data_dir);
         screens.stamp(outgoing)?;
         screens.welcome_back(incoming, chrono::Utc::now())?;
@@ -218,6 +225,25 @@ pub fn hold_discard(data_dir: &Path, owner: &Owner, session_id: &str) -> AppResu
     let work = held.bucket(owner);
     if !session_id.is_empty() && !work.discards.iter().any(|id| id == session_id) {
         work.discards.push(session_id.to_string());
+    }
+    held.save(data_dir)
+}
+
+/// A usage report of `owner`'s while another account is signed in here (API 2.0.0-bx: a live session granted to them
+/// that ended after the switch, or that a crash ended and the next start found): it waits with their other work instead
+/// of going with this account's token, which would count it as this account's. Once per `report_id`. The caller holds
+/// the queue lock.
+pub fn hold_usage(data_dir: &Path, owner: &Owner, report: UsageReport) -> AppResult<()> {
+    let usage_path = paths::usage(data_dir);
+    let mut usage = UsageQueue::load(&usage_path);
+    if usage.items.iter().any(|r| r.report_id == report.report_id) {
+        usage.items.retain(|r| r.report_id != report.report_id);
+        usage.save(&usage_path)?;
+    }
+    let mut held = Held::load(data_dir);
+    let work = held.bucket(owner);
+    if !work.usage.iter().any(|r| r.report_id == report.report_id) {
+        work.usage.push(report);
     }
     held.save(data_dir)
 }
@@ -355,6 +381,54 @@ mod tests {
         assert_eq!(held.accounts.len(), 1);
         assert_eq!(held.accounts[0].owner, b);
         assert_eq!(held.accounts[0].usage[0].report_id, "u2");
+    }
+
+    #[test]
+    fn a_live_session_s_usage_stays_with_the_account_it_was_granted_to_across_a_sign_in_and_a_crash() {
+        // API 2.0.0-bx: a run's checkpoint and report are its token's account's, never sent under the one signed in later.
+        use crate::net::uploader::{StreamingCheckpoints, finish_report, keep_checkpoint, recover_checkpoints};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let queued = || UsageQueue::load(&paths::usage(dir)).items.into_iter().map(|r| r.report_id).collect::<Vec<_>>();
+        let held_for = |owner: &Owner| {
+            Held::load(dir).accounts.into_iter().find(|w| w.owner == *owner).map(|w| w.usage.into_iter().map(|r| r.report_id).collect::<Vec<_>>()).unwrap_or_default()
+        };
+        a.save(dir).unwrap();
+        // Ayesha's runs stream: one granted with her account known, one whose checkpoint names none (hers, signed in).
+        keep_checkpoint(dir, report("run-a1"), Some(&a), "first-start").unwrap();
+        keep_checkpoint(dir, report("run-a2"), None, "first-start").unwrap();
+        keep_checkpoint(dir, report("run-a3"), None, "first-start").unwrap();
+
+        // Sara signs in while they run: the checkpoint without an account is stamped as Ayesha's.
+        assert!(hand_over(dir, Some(&a), &b).unwrap());
+        let kept = StreamingCheckpoints::load(&paths::streaming(dir));
+        assert!(kept.items.values().all(|c| c.owner.as_ref() == Some(&a)), "all three are Ayesha's");
+        // Sara's own run streams too.
+        keep_checkpoint(dir, report("run-b1"), Some(&b), "first-start").unwrap();
+        // Ayesha's first run ends after the switch: its report waits for her, never in Sara's queue.
+        finish_report(dir, report("run-a1"), Some(&a), Some(&b)).unwrap();
+        // One whose report names no account: the account its checkpoint was stamped with.
+        finish_report(dir, report("run-a3"), None, Some(&b)).unwrap();
+        assert!(queued().is_empty(), "nothing of Ayesha's goes with Sara's token: {:?}", queued());
+        assert_eq!(held_for(&a), ["run-a1", "run-a3"]);
+
+        // A crash ends the rest; the next start, Sara still signed in, queues each for its own account.
+        assert_eq!(recover_checkpoints(dir, "second-start", Some(&b)).unwrap(), 2);
+        assert_eq!(queued(), ["run-b1"], "Sara's own run");
+        assert_eq!(held_for(&a), ["run-a1", "run-a3", "run-a2"], "Ayesha's waits for her");
+        assert!(StreamingCheckpoints::load(&paths::streaming(dir)).items.is_empty());
+        // Recovered twice (a report already held): once.
+        keep_checkpoint(dir, report("run-a2"), Some(&a), "first-start").unwrap();
+        recover_checkpoints(dir, "second-start", Some(&b)).unwrap();
+        assert_eq!(held_for(&a), ["run-a1", "run-a3", "run-a2"]);
+
+        // Ayesha signs in again: hers come back to be sent; Sara's waits for Sara.
+        assert!(hand_over(dir, Some(&b), &a).unwrap());
+        assert_eq!(queued(), ["run-a1", "run-a3", "run-a2"]);
+        assert_eq!(held_for(&b), ["run-b1"]);
+        assert!(held_for(&a).is_empty());
     }
 
     #[test]

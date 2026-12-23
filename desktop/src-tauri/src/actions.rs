@@ -2742,47 +2742,54 @@ pub fn queue_upload(app: &AppHandle, item: PendingUpload) -> AppResult<bool> {
 
 /// Appends a streaming usage report to `usage.json` (sent by the worker once the server speaks v1.1) and drops its
 /// run's checkpoint in the same step (API 2.0.0-bx). Called when a captions, dictation, practice or Live Translate run
-/// ends, and for a grant no stream used.
-pub fn queue_usage_report(app: &AppHandle, report: UsageReport) -> AppResult<()> {
+/// ends, and for a grant no stream used. `owner` is the account its token was granted to: with another one signed in
+/// now, the report waits for it (`held.json`) instead of going under this one.
+pub fn queue_usage_report(app: &AppHandle, report: UsageReport, owner: Option<&crate::owner::Owner>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    // Read before the queue lock (the settings have their own); the account itself is read under it, as a sign-in
+    // changes it under it.
+    let server = state.settings().server_url;
     {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        crate::net::uploader::finish_report(&paths::streaming(&state.data_dir), &paths::usage(&state.data_dir), report)?;
+        let current = crate::owner::current(&state.data_dir, server.as_deref());
+        crate::net::uploader::finish_report(&state.data_dir, report, owner, current.as_ref())?;
     }
     state.upload_notify.notify_one();
     Ok(())
 }
 
 /// Keeps a streaming run's report as it would be sent now in `streaming.json` (API 2.0.0-bx), replacing its checkpoint
-/// before, so a crash costs what the run streamed up to here ([`recover_usage_checkpoints`]).
-pub fn keep_usage_checkpoint(app: &AppHandle, report: UsageReport) -> AppResult<()> {
+/// before, so a crash costs what the run streamed up to here ([`recover_usage_checkpoints`]); `owner` as above.
+pub fn keep_usage_checkpoint(app: &AppHandle, report: UsageReport, owner: Option<&crate::owner::Owner>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-    crate::net::uploader::keep_checkpoint(&paths::streaming(&state.data_dir), report, crate::net::uploader::StreamingCheckpoints::this_start())
+    crate::net::uploader::keep_checkpoint(&state.data_dir, report, owner, crate::net::uploader::StreamingCheckpoints::this_start())
 }
 
-/// Where a streaming run's usage goes (API 2.0.0-bx): a checkpoint about every 30 s while it streams, then its report.
-/// A file that cannot be written is said in the log; the run goes on.
+/// Where a streaming run's usage goes (API 2.0.0-bx): a checkpoint about every 30 s while it streams, then its report,
+/// each with the account signed in when its token was granted. A file that cannot be written is said in the log; the
+/// run goes on.
 pub fn usage_sink(app: &AppHandle) -> crate::net::uploader::UsageSink {
     use crate::net::uploader::{CHECKPOINT_EVERY, UsageSink, UsageStep};
-    let app = app.clone();
+    let (app, reader) = (app.clone(), app.clone());
     UsageSink::new(CHECKPOINT_EVERY, move |step| {
         let kept = match step {
-            UsageStep::Checkpoint(report) => keep_usage_checkpoint(&app, report),
-            UsageStep::Final(report) => queue_usage_report(&app, report),
+            UsageStep::Checkpoint(report, owner) => keep_usage_checkpoint(&app, report, owner.as_ref()),
+            UsageStep::Final(report, owner) => queue_usage_report(&app, report, owner.as_ref()),
         };
         if let Err(e) = kept {
             eprintln!("[echoledger] usage report not queued: {e}");
         }
     })
+    .owned_by(move || reader.state::<crate::AppState>().owner())
 }
 
-/// Every checkpoint a streaming run of an earlier start left (a crash or a forced quit ended it) goes to `usage.json`
-/// as that run's report up to its last checkpoint (API 2.0.0-bx). Run at start, before the usage queue is first drained;
-/// the caller holds the queue lock.
-fn recover_usage_checkpoints(data_dir: &std::path::Path) {
+/// Every checkpoint a streaming run of an earlier start left (a crash or a forced quit ended it) is queued as that run's
+/// report up to its last checkpoint (API 2.0.0-bx), for its own account: held when another one is signed in now
+/// (`current`). Run at start, before the usage queue is first drained; the caller holds the queue lock.
+fn recover_usage_checkpoints(data_dir: &std::path::Path, current: Option<&crate::owner::Owner>) {
     let start = crate::net::uploader::StreamingCheckpoints::this_start();
-    match crate::net::uploader::recover_checkpoints(&paths::streaming(data_dir), &paths::usage(data_dir), start) {
+    match crate::net::uploader::recover_checkpoints(data_dir, start, current) {
         Ok(0) => {}
         Ok(n) => eprintln!("[echoledger] {n} live session(s) cut short by the last run queued for their usage report"),
         Err(e) => eprintln!("[echoledger] live sessions cut short by the last run not queued: {e}"),
@@ -3071,9 +3078,11 @@ pub fn spawn_upload_worker(app: AppHandle) {
         // A crash in the middle of an upload leaves `uploading` behind: such items are simply queued again.
         let state = app.state::<crate::AppState>();
         let path = paths::uploads(&state.data_dir);
+        let server = state.settings().server_url;
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
-        // And a live session it cut short is reported up to its last checkpoint, before the usage queue is drained.
-        recover_usage_checkpoints(&state.data_dir);
+        // And a live session it cut short is reported up to its last checkpoint, for its own account, before the usage
+        // queue is drained.
+        recover_usage_checkpoints(&state.data_dir, crate::owner::current(&state.data_dir, server.as_deref()).as_ref());
         let mut queue = UploadQueue::load(&path);
         let mut changed = false;
         for item in queue.items.iter_mut().filter(|i| i.state == states::UPLOADING) {
@@ -3700,19 +3709,25 @@ mod streaming_usage_tests {
         let code = code();
         let worker = body(code, "pub fn spawn_upload_worker(");
         let lock = worker.find("let _guard = state.queue_lock.lock()").expect("the queue lock");
-        let recover = worker.find("recover_usage_checkpoints(&state.data_dir);").expect("at start");
+        let recover = worker.find("recover_usage_checkpoints(&state.data_dir, crate::owner::current(&state.data_dir, server.as_deref()).as_ref());").expect("at start, for the account signed in");
         let drains = worker.find("run_upload_cycle(&app).await;").expect("the first drain");
         assert!(lock < recover && recover < drains, "{worker}");
         let recovers = body(code, "fn recover_usage_checkpoints(");
         assert!(recovers.contains("StreamingCheckpoints::this_start()"), "never a run of this start, still streaming");
-        // The final report and the drop of its checkpoint, under one lock; a checkpoint under the same lock.
+        // The final report and the drop of its checkpoint, under one lock, for the account read under it; a checkpoint
+        // under the same lock.
         let queue = body(code, "pub fn queue_usage_report(");
         let held = queue.find("queue_lock.lock()").unwrap();
-        assert!(held < queue.find("finish_report(&paths::streaming(&state.data_dir), &paths::usage(&state.data_dir), report)?").unwrap(), "{queue}");
+        let current = queue.find("let current = crate::owner::current(&state.data_dir, server.as_deref());").expect("the account signed in now");
+        let finish = queue.find("finish_report(&state.data_dir, report, owner, current.as_ref())?").unwrap();
+        assert!(held < current && current < finish, "{queue}");
         let keep = body(code, "pub fn keep_usage_checkpoint(");
         assert!(keep.find("queue_lock.lock()") < keep.find("keep_checkpoint(") && keep.contains("StreamingCheckpoints::this_start()"), "{keep}");
+        // Each step carries the account its token was granted to, read from the account signed in.
         let sink = body(code, "pub fn usage_sink(");
-        assert!(sink.contains("UsageStep::Checkpoint(report) => keep_usage_checkpoint(&app, report)") && sink.contains("UsageStep::Final(report) => queue_usage_report(&app, report)"), "{sink}");
+        assert!(sink.contains("UsageStep::Checkpoint(report, owner) => keep_usage_checkpoint(&app, report, owner.as_ref())"), "{sink}");
+        assert!(sink.contains("UsageStep::Final(report, owner) => queue_usage_report(&app, report, owner.as_ref())"), "{sink}");
+        assert!(sink.contains(".owned_by(move || reader.state::<crate::AppState>().owner())"), "{sink}");
     }
 }
 

@@ -1044,49 +1044,66 @@ impl UsageQueue {
     }
 }
 
-/// A streaming run's usage on its way (API 2.0.0-bx): checkpoints while it streams, then its one report.
+/// A streaming run's usage on its way (API 2.0.0-bx): checkpoints while it streams, then its one report. Each carries
+/// the account its token was granted to ([`UsageSink::owner`]), so it is never sent under another one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UsageStep {
     /// The report as it would be sent now (the `report_id` its final report will have, `streamed_ms` so far), kept in
     /// `streaming.json`: a run a crash ends costs what it streamed up to there ([`recover_checkpoints`]).
-    Checkpoint(UsageReport),
-    /// The run's report, queued in `usage.json` with its checkpoint dropped in the same step ([`finish_report`]).
-    Final(UsageReport),
+    Checkpoint(UsageReport, Option<crate::owner::Owner>),
+    /// The run's report, queued with its checkpoint dropped in the same step ([`finish_report`]).
+    Final(UsageReport, Option<crate::owner::Owner>),
 }
 
 /// About this often while a stream is open, its run's checkpoint is kept (API 2.0.0-bx).
 pub const CHECKPOINT_EVERY: Duration = Duration::from_secs(30);
 
-/// Where a streaming run's usage goes ([`UsageStep`]), and how often it is checkpointed while it streams
+/// Where a streaming run's usage goes ([`UsageStep`]), how often it is checkpointed while it streams, and whose it is
 /// (`crate::actions::usage_sink` in the app; a list in tests).
 #[derive(Clone)]
 pub struct UsageSink {
     pub every: Duration,
     send: Arc<dyn Fn(UsageStep) + Send + Sync>,
+    owner: Arc<dyn Fn() -> Option<crate::owner::Owner> + Send + Sync>,
 }
 
 impl UsageSink {
+    /// A sink whose runs have no account known (tests).
     pub fn new(every: Duration, send: impl Fn(UsageStep) + Send + Sync + 'static) -> Self {
-        Self { every, send: Arc::new(send) }
+        Self { every, send: Arc::new(send), owner: Arc::new(|| None) }
+    }
+
+    /// The same sink, reading the account signed in from `owner`.
+    pub fn owned_by(self, owner: impl Fn() -> Option<crate::owner::Owner> + Send + Sync + 'static) -> Self {
+        Self { owner: Arc::new(owner), ..self }
     }
 
     pub fn send(&self, step: UsageStep) {
         (self.send)(step)
     }
+
+    /// The account signed in now: a run takes it as its own when its token is granted, and its reports keep it.
+    pub fn owner(&self) -> Option<crate::owner::Owner> {
+        (self.owner)()
+    }
 }
 
-/// One run's checkpoint: its report as it would be sent now, and the start of the app whose run kept it.
+/// One run's checkpoint: its report as it would be sent now, the start of the app whose run kept it, and the account its
+/// token was granted to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Checkpoint {
     /// [`StreamingCheckpoints::this_start`] of the app that kept it: only another start's are left over from a crash; a
     /// run of this one is still streaming, and its own final report replaces its checkpoint.
     pub start: String,
     pub report: UsageReport,
+    /// None: the account signed in here (a sign-in as someone else stamps it with the one before, `owner::hand_over`).
+    #[serde(default)]
+    pub owner: Option<crate::owner::Owner>,
 }
 
 /// The checkpoints of streaming runs still open (`streaming.json`, API 2.0.0-bx), by `report_id`: each is replaced by
 /// the next, and dropped when its final report is queued. One left by an earlier start of the app is that run's report
-/// up to its last checkpoint, moved to `usage.json` at the next start.
+/// up to its last checkpoint, queued at the next start.
 #[derive(Default, Serialize, Deserialize)]
 pub struct StreamingCheckpoints {
     #[serde(default)]
@@ -1109,43 +1126,60 @@ impl StreamingCheckpoints {
     }
 }
 
-/// Keeps `report` as its run's checkpoint in `checkpoints`, replacing the one before (the caller holds the queue lock).
-pub fn keep_checkpoint(checkpoints: &Path, report: UsageReport, start: &str) -> AppResult<()> {
-    let mut kept = StreamingCheckpoints::load(checkpoints);
-    kept.items.insert(report.report_id.clone(), Checkpoint { start: start.to_string(), report });
-    kept.save(checkpoints)
+/// Keeps `report` as its run's checkpoint in `streaming.json`, replacing the one before, with the account its token was
+/// granted to (the caller holds the queue lock).
+pub fn keep_checkpoint(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner::Owner>, start: &str) -> AppResult<()> {
+    let path = super::sync::paths::streaming(data_dir);
+    let mut kept = StreamingCheckpoints::load(&path);
+    kept.items.insert(report.report_id.clone(), Checkpoint { start: start.to_string(), report, owner: owner.cloned() });
+    kept.save(&path)
 }
 
-/// Queues a run's report in `usage` and drops its checkpoint, in that order (the caller holds the queue lock): a crash
-/// between the two leaves both under one `report_id`, which the queue and the server take once.
-pub fn finish_report(checkpoints: &Path, usage: &Path, report: UsageReport) -> AppResult<()> {
-    let report_id = report.report_id.clone();
-    let mut queue = UsageQueue::load(usage);
-    queue.push(report);
-    queue.save(usage)?;
-    let mut kept = StreamingCheckpoints::load(checkpoints);
-    if kept.items.remove(&report_id).is_some() {
-        kept.save(checkpoints)?;
+/// Queues one report of `owner`'s (none: the account signed in) while `current` is signed in: in `usage.json` when that
+/// account may send it, else held for its own account (`owner::hold_usage`), never sent under another one.
+fn queue_owned(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner::Owner>, current: Option<&crate::owner::Owner>) -> AppResult<()> {
+    match owner.filter(|o| !crate::owner::may_upload(Some(o), current)) {
+        Some(other) => crate::owner::hold_usage(data_dir, other, report),
+        None => {
+            let path = super::sync::paths::usage(data_dir);
+            let mut queue = UsageQueue::load(&path);
+            queue.push(report);
+            queue.save(&path)
+        }
+    }
+}
+
+/// Queues a run's report and drops its checkpoint, in that order (the caller holds the queue lock): a crash between the
+/// two leaves both under one `report_id`, which the queue and the server take once. The report is `owner`'s, the account
+/// its token was granted to (or the one its checkpoint was stamped with at a sign-in meanwhile): with another account
+/// signed in now (`current`) it waits for its own.
+pub fn finish_report(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner::Owner>, current: Option<&crate::owner::Owner>) -> AppResult<()> {
+    let path = super::sync::paths::streaming(data_dir);
+    let mut kept = StreamingCheckpoints::load(&path);
+    let checkpoint = kept.items.remove(&report.report_id);
+    let owner = owner.cloned().or_else(|| checkpoint.as_ref().and_then(|c| c.owner.clone()));
+    queue_owned(data_dir, report, owner.as_ref(), current)?;
+    if checkpoint.is_some() {
+        kept.save(&path)?;
     }
     Ok(())
 }
 
 /// At start (the caller holds the queue lock): every checkpoint another start of the app left, whose run a crash or a
-/// forced quit ended, goes to `usage` as that run's report up to its last checkpoint, under its own `report_id`. This
-/// start's are left alone. Returns how many moved.
-pub fn recover_checkpoints(checkpoints: &Path, usage: &Path, start: &str) -> AppResult<usize> {
-    let mut kept = StreamingCheckpoints::load(checkpoints);
+/// forced quit ended, is queued as that run's report up to its last checkpoint, under its own `report_id`, for its own
+/// account (held when another one is signed in now, `current`). This start's are left alone. Returns how many.
+pub fn recover_checkpoints(data_dir: &Path, start: &str, current: Option<&crate::owner::Owner>) -> AppResult<usize> {
+    let path = super::sync::paths::streaming(data_dir);
+    let mut kept = StreamingCheckpoints::load(&path);
     let (left, own): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut kept.items).into_iter().partition(|(_, c)| c.start != start);
     kept.items = own;
     if left.is_empty() {
         return Ok(0);
     }
-    let mut queue = UsageQueue::load(usage);
     for checkpoint in left.values() {
-        queue.push(checkpoint.report.clone());
+        queue_owned(data_dir, checkpoint.report.clone(), checkpoint.owner.as_ref(), current)?;
     }
-    queue.save(usage)?;
-    kept.save(checkpoints)?;
+    kept.save(&path)?;
     Ok(left.len())
 }
 

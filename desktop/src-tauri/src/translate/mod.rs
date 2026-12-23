@@ -784,18 +784,19 @@ pub fn key_report(mode: Mode, report_id: &str, grant_id: Option<String>, streame
 /// One key while the session holds it (API 2.0.0-bx): its one report goes when it is let go, whatever ended its stream
 /// (a quiet rest, an error, Stop, the capture's end), with the time from its connect to then; 0 ms for a key whose
 /// connect failed or that a Stop cut before it connected. While its stream is open its checkpoints have the same
-/// `report_id`.
+/// `report_id`. They are the account's signed in when the key came, whoever is signed in when they are sent.
 struct KeyUsage {
     mode: Mode,
     report_id: String,
     grant_id: Option<String>,
+    owner: Option<crate::owner::Owner>,
     connected: Option<Instant>,
     usage: UsageSink,
 }
 
 impl KeyUsage {
     fn new(mode: Mode, grant_id: Option<String>, usage: UsageSink) -> Self {
-        Self { mode, report_id: uuid::Uuid::new_v4().to_string(), grant_id, connected: None, usage }
+        Self { mode, report_id: uuid::Uuid::new_v4().to_string(), grant_id, owner: usage.owner(), connected: None, usage }
     }
 
     /// Its stream opened: its time counts from now.
@@ -812,14 +813,14 @@ impl KeyUsage {
     /// Kept while its stream is open, so a crash costs what it streamed up to here.
     fn checkpoint(&self) {
         if self.connected.is_some() {
-            self.usage.send(UsageStep::Checkpoint(self.report()));
+            self.usage.send(UsageStep::Checkpoint(self.report(), self.owner.clone()));
         }
     }
 }
 
 impl Drop for KeyUsage {
     fn drop(&mut self) {
-        self.usage.send(UsageStep::Final(self.report()));
+        self.usage.send(UsageStep::Final(self.report(), self.owner.clone()));
     }
 }
 
@@ -1097,11 +1098,11 @@ mod tests {
     }
 
     fn finals(kept: &Mutex<Vec<UsageStep>>) -> Vec<UsageReport> {
-        kept.lock().unwrap().iter().filter_map(|step| if let UsageStep::Final(report) = step { Some(report.clone()) } else { None }).collect()
+        kept.lock().unwrap().iter().filter_map(|step| if let UsageStep::Final(report, _) = step { Some(report.clone()) } else { None }).collect()
     }
 
     fn checkpoints(kept: &Mutex<Vec<UsageStep>>) -> Vec<UsageReport> {
-        kept.lock().unwrap().iter().filter_map(|step| if let UsageStep::Checkpoint(report) = step { Some(report.clone()) } else { None }).collect()
+        kept.lock().unwrap().iter().filter_map(|step| if let UsageStep::Checkpoint(report, _) = step { Some(report.clone()) } else { None }).collect()
     }
 
     fn key_for(url: &str, grant: &str) -> LiveTranslateToken {
@@ -1211,7 +1212,7 @@ mod tests {
         let (sent, _, usage) = session_against_a_local_stream(true, Duration::ZERO, Duration::from_secs(30));
         assert!(sent.is_empty(), "nothing goes out after Stop, not even the config: {sent:?}");
         // Its key is still reported (API 2.0.0-bx): Stop cut it before its stream opened, so 0 ms, naming its grant.
-        let [UsageStep::Final(report)] = usage.as_slice() else { panic!("one report for the one key: {usage:?}") };
+        let [UsageStep::Final(report, _)] = usage.as_slice() else { panic!("one report for the one key: {usage:?}") };
         assert_eq!((report.streamed_ms, report.grant_id.as_deref()), (0, Some("01JGRANT0000000000000000LT")));
         assert_eq!((report.use_case.as_str(), report.provider.as_str(), report.channels), ("game_translate", "soniox", 1));
     }
@@ -1223,7 +1224,7 @@ mod tests {
         assert!(ended_after < Duration::from_millis(200), "the session ended {ended_after:?} after Stop");
         assert!(sent.is_empty(), "nothing goes out after Stop: {sent:?}");
         // Its key's one report: the time its stream was open (API 2.0.0-bx).
-        let [UsageStep::Final(report)] = usage.as_slice() else { panic!("one report for the one key: {usage:?}") };
+        let [UsageStep::Final(report, _)] = usage.as_slice() else { panic!("one report for the one key: {usage:?}") };
         assert!(report.streamed_ms >= 1, "{report:?}");
         assert_eq!((report.use_case.as_str(), report.grant_id.as_deref()), ("game_translate", Some("01JGRANT0000000000000000LT")));
     }
@@ -1236,7 +1237,7 @@ mod tests {
         let (points, last) = (checkpoints(&kept), finals(&kept));
         let [last] = last.as_slice() else { panic!("one final report: {kept:?}") };
         assert!(points.len() >= 3, "checkpoints while it streamed: {points:?}");
-        assert!(matches!(kept.lock().unwrap().last(), Some(UsageStep::Final(_))), "the final report comes last");
+        assert!(matches!(kept.lock().unwrap().last(), Some(UsageStep::Final(..))), "the final report comes last");
         for point in &points {
             assert_eq!(point.report_id, last.report_id, "never under another report_id");
             assert_eq!((point.grant_id.as_deref(), point.use_case.as_str(), point.channels), (Some("01JGRANT0000000000000000LT"), "game_translate", 1));
@@ -1370,6 +1371,25 @@ mod tests {
         assert!(start.contains("let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone());"), "{start}");
         let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
         assert_eq!(session.matches("KeyUsage::new(").count(), 1, "one report per key fetched");
+    }
+
+    #[test]
+    fn a_key_s_reports_are_the_account_s_signed_in_when_it_came() {
+        use crate::owner::Owner;
+        let (a, b) = (Owner::new("https://ledger.example.test", Some("ayesha@example.test")), Owner::new("https://ledger.example.test", Some("sara@example.test")));
+        let signed_in = Arc::new(Mutex::new(Some(a.clone())));
+        let reader = signed_in.clone();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let mut key = KeyUsage::new(Mode::Game, Some("G1".into()), usage.owned_by(move || reader.lock().unwrap().clone()));
+        key.connected();
+        // Someone else signs in while its stream runs: its checkpoint and its report stay Ayesha's.
+        *signed_in.lock().unwrap() = Some(b);
+        key.checkpoint();
+        drop(key);
+        let owners: Vec<Option<Owner>> = kept.lock().unwrap().iter().map(|step| match step {
+            UsageStep::Checkpoint(_, owner) | UsageStep::Final(_, owner) => owner.clone(),
+        }).collect();
+        assert_eq!(owners, [Some(a.clone()), Some(a)]);
     }
 
     #[test]

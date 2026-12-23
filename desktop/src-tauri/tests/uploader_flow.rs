@@ -2019,48 +2019,50 @@ fn a_report_names_its_grant_only_when_its_token_had_one() {
 
 #[test]
 fn a_streaming_run_s_checkpoint_gives_way_to_its_final_report_and_one_a_crash_left_is_queued_at_the_next_start() {
-    // API 2.0.0-bx: `streaming.json` holds each streaming run's report as it would be sent now, by report_id.
+    // API 2.0.0-bx: `streaming.json` holds each streaming run's report as it would be sent now, by report_id. One
+    // account throughout here (none named: the one signed in); owner.rs tests a sign-in as someone else.
     let dir = tempfile::tempdir().unwrap();
-    let (points, usage) = (dir.path().join("streaming.json"), dir.path().join("usage.json"));
+    let data = dir.path();
+    let (points, usage) = (data.join("streaming.json"), data.join("usage.json"));
     let (earlier, this) = ("start-before-the-crash", "start-now");
     let so_far = |id: &str, streamed_ms: u64, grant: &str| UsageReport { streamed_ms, grant_id: Some(grant.into()), ..report(id) };
     // A run of the start a crash ended kept two checkpoints: the second replaced the first.
-    keep_checkpoint(&points, so_far("run-a", 30_000, "G1"), earlier).unwrap();
-    keep_checkpoint(&points, so_far("run-a", 60_000, "G1"), earlier).unwrap();
+    keep_checkpoint(data, so_far("run-a", 30_000, "G1"), None, earlier).unwrap();
+    keep_checkpoint(data, so_far("run-a", 60_000, "G1"), None, earlier).unwrap();
     // A run of this start streams on.
-    keep_checkpoint(&points, so_far("run-b", 30_000, "G2"), this).unwrap();
+    keep_checkpoint(data, so_far("run-b", 30_000, "G2"), None, this).unwrap();
     let kept = StreamingCheckpoints::load(&points);
     assert_eq!(kept.items.keys().collect::<Vec<_>>(), ["run-a", "run-b"]);
     assert_eq!(kept.items["run-a"].report.streamed_ms, 60_000);
 
     // The start: the crashed run's last checkpoint is its report, under its own report_id and grant; this start's stays.
-    assert_eq!(recover_checkpoints(&points, &usage, this).unwrap(), 1);
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 1);
     assert_eq!(UsageQueue::load(&usage).items, [so_far("run-a", 60_000, "G1")]);
     assert_eq!(StreamingCheckpoints::load(&points).items.keys().collect::<Vec<_>>(), ["run-b"]);
-    assert_eq!(recover_checkpoints(&points, &usage, this).unwrap(), 0, "nothing more, and never a run still streaming");
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 0, "nothing more, and never a run still streaming");
 
     // This start's run ends: its final report is queued and its checkpoint dropped, in one step.
-    finish_report(&points, &usage, so_far("run-b", 45_000, "G2")).unwrap();
+    finish_report(data, so_far("run-b", 45_000, "G2"), None, None).unwrap();
     let queued: Vec<(String, u64)> = UsageQueue::load(&usage).items.into_iter().map(|r| (r.report_id, r.streamed_ms)).collect();
     assert_eq!(queued, [("run-a".to_string(), 60_000), ("run-b".to_string(), 45_000)]);
     assert!(StreamingCheckpoints::load(&points).items.is_empty());
 
     // A crash between the two writes: the final report and its checkpoint, one report_id; the final one is sent, once.
-    keep_checkpoint(&points, so_far("run-c", 30_000, "G3"), earlier).unwrap();
+    keep_checkpoint(data, so_far("run-c", 30_000, "G3"), None, earlier).unwrap();
     let mut queue = UsageQueue::load(&usage);
     queue.push(so_far("run-c", 31_000, "G3"));
     queue.save(&usage).unwrap();
-    assert_eq!(recover_checkpoints(&points, &usage, this).unwrap(), 1);
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 1);
     let run_c: Vec<u64> = UsageQueue::load(&usage).items.into_iter().filter(|r| r.report_id == "run-c").map(|r| r.streamed_ms).collect();
     assert_eq!(run_c, [31_000]);
     assert!(StreamingCheckpoints::load(&points).items.is_empty());
 
     // A report with no checkpoint (a grant never used) writes no checkpoint file.
     let fresh = tempfile::tempdir().unwrap();
-    let (points, usage) = (fresh.path().join("streaming.json"), fresh.path().join("usage.json"));
-    finish_report(&points, &usage, UsageReport { streamed_ms: 0, ..so_far("unused", 0, "G4") }).unwrap();
-    assert!(!points.exists() && UsageQueue::load(&usage).items.len() == 1);
-    assert_eq!(recover_checkpoints(&points, &usage, this).unwrap(), 0, "no file: nothing to recover");
+    let data = fresh.path();
+    finish_report(data, UsageReport { streamed_ms: 0, ..so_far("unused", 0, "G4") }, None, None).unwrap();
+    assert!(!data.join("streaming.json").exists() && UsageQueue::load(&data.join("usage.json")).items.len() == 1);
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 0, "no file: nothing to recover");
 }
 
 #[tokio::test]
