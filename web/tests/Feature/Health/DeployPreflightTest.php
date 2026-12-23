@@ -686,6 +686,25 @@ it('is red when a development environment serves a public address, and lets stag
         ->and($check('production', 'https://echoledger.example.com')['ok'])->toBeTrue();
 });
 
+it('checks debug mode as in production on any public address, whatever the environment is called (SW-10)', function (string $env) {
+    app()->detectEnvironment(fn (): string => $env);
+    config(['app.url' => 'https://echoledger.example.com', 'app.debug' => true]);
+
+    expect(preflightChecks()['Debug mode (APP_DEBUG)']['ok'])->toBeFalse();
+
+    // A machine of one's own keeps debug mode.
+    config(['app.url' => 'http://localhost:8000']);
+    expect(preflightChecks()['Debug mode (APP_DEBUG)']['ok'])->toBeTrue();
+})->with(['staging', 'Production', 'prod', 'production ']);
+
+it('is red when production is not spelled as Laravel knows it (SW-10)', function (string $env) {
+    app()->detectEnvironment(fn (): string => $env);
+    config(['app.url' => 'https://echoledger.example.com']);
+
+    expect(preflightChecks()['Environment (APP_ENV)'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Environment (APP_ENV): "'.$env.'" is not "production": set APP_ENV=production in .env, then php artisan config:cache.']);
+})->with(['Production', 'prod', 'production ', 'LIVE']);
+
 it('suggests the warning log level in the example environment file (SW-10)', function () {
     expect((string) file_get_contents(base_path('.env.example')))->toContain("\nLOG_LEVEL=warning\n")->not->toContain('LOG_LEVEL=debug');
 });

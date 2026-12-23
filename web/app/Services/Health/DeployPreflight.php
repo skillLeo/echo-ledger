@@ -337,7 +337,8 @@ final class DeployPreflight
     }
 
     /**
-     * SW-10: debug mode off in production, where its error pages would show code, settings and keys to anyone.
+     * SW-10: debug mode off in production and on any public address, where its error pages would show code, settings
+     * and keys to anyone.
      *
      * @return array{check: string, ok: bool, line: string}
      */
@@ -348,14 +349,16 @@ final class DeployPreflight
             return self::result($name, true, 'off.');
         }
 
-        return app()->isProduction()
+        return self::checkedAsProduction()
             ? self::result($name, false, 'on: error pages show code and settings. Set APP_DEBUG=false in .env, then php artisan config:cache.')
             : self::result($name, true, 'on (production needs it off).');
     }
 
     /**
-     * SW-10: a development environment (local, dev, testing) never on a public address: there the production checks
-     * above are relaxed. A server that is not production on a name of its own (staging) goes, like the checks above.
+     * SW-10: a development environment (local, dev, testing) never on a public address, and production spelled as
+     * Laravel knows it: "Production", "prod" or "production " leave its production behaviour off. A server that is
+     * not production on a name of its own (staging) goes; the checks that matter there treat its public address as
+     * production all the same (checkedAsProduction).
      *
      * @return array{check: string, ok: bool, line: string}
      */
@@ -363,16 +366,40 @@ final class DeployPreflight
     {
         $name = 'Environment (APP_ENV)';
         $env = (string) app()->environment();
+        $fix = 'set APP_ENV=production in .env, then php artisan config:cache.';
+        if ($env !== 'production' && in_array(mb_strtolower(trim($env)), ['production', 'prod', 'live'], true)) {
+            return self::result($name, false, '"'.$env.'" is not "production": '.$fix);
+        }
         if (! in_array($env, ['local', 'dev', 'development', 'testing'], true)) {
             return self::result($name, true, $env.'.');
         }
-        $host = mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
-        $private = $host === '' || in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)
-            || preg_match('/\.(test|local|localhost|internal|example)$/', $host) === 1;
+        $host = self::appHost();
 
-        return $private
+        return self::privateHost($host)
             ? self::result($name, true, $env.' (on '.($host === '' ? 'no address' : $host).').')
-            : self::result($name, false, $env.' on '.$host.': set APP_ENV=production in .env, then php artisan config:cache.');
+            : self::result($name, false, $env.' on '.$host.': '.$fix);
+    }
+
+    /**
+     * SW-10: production's checks apply in production and on any public address, whatever APP_ENV is called: a typo or
+     * a second name must not turn them off there. Only a machine of one's own (localhost, a .test name) is spared.
+     */
+    private static function checkedAsProduction(): bool
+    {
+        return app()->isProduction() || ! self::privateHost(self::appHost());
+    }
+
+    /** The host APP_URL names, in lower case; '' when it names none. */
+    private static function appHost(): string
+    {
+        return mb_strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
+    }
+
+    /** Whether [$host] is a machine of one's own rather than a public address. */
+    private static function privateHost(string $host): bool
+    {
+        return $host === '' || in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)
+            || preg_match('/\.(test|local|localhost|internal|example)$/', $host) === 1;
     }
 
     /**
