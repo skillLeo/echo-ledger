@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\CardPayments\Freemius;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use Illuminate\Testing\TestResponse;
 
 // Shared by the card payment tests: made-up Freemius credentials, plan IDs and signed fixture events.
 
@@ -43,4 +44,53 @@ function fsxMapPlans(array $ids = ['pro' => FSX_PRO, 'business' => FSX_BUSINESS]
 function fsxSign(string $body, string $secret = FSX_SECRET): string
 {
     return hash_hmac('sha256', $body, $secret);
+}
+
+/** The Freemius user the fixtures pay as. */
+const FSX_USER_ID = '880';
+
+/**
+ * A license object as Freemius sends it: Pro, a month from now, not cancelled; [$overrides] on top.
+ *
+ * @return array<string, mixed>
+ */
+function fsxLicense(array $overrides = []): array
+{
+    return [
+        'id' => '5001', 'plan_id' => FSX_PRO, 'pricing_id' => '41', 'user_id' => FSX_USER_ID,
+        'expiration' => now()->utc()->addMonth()->format('Y-m-d H:i:s'), 'is_cancelled' => false, ...$overrides,
+    ];
+}
+
+/**
+ * A Freemius event of [$type] for [$email]: its id, its time (now), the product, the user and [$license] (none: no
+ * license object); [$extra] replaces top-level keys.
+ *
+ * @return array<string, mixed>
+ */
+function fsxEvent(string $type, string $email, ?array $license = [], array $extra = []): array
+{
+    static $next = 7000;
+    $objects = ['user' => ['id' => FSX_USER_ID, 'email' => $email]];
+    if ($license !== null) {
+        $objects['license'] = fsxLicense($license);
+    }
+
+    return [
+        'id' => (string) ++$next, 'type' => $type, 'created' => now()->utc()->format('Y-m-d H:i:s'),
+        'plugin_id' => FSX_PRODUCT, 'user_id' => FSX_USER_ID, 'objects' => $objects, ...$extra,
+    ];
+}
+
+/** POSTs [$event] (an array, or a raw body) to the webhook, signed unless [$signature] says otherwise ('' sends none). */
+function fsxPost(object $test, array|string $event, ?string $signature = null): TestResponse
+{
+    $body = is_string($event) ? $event : (string) json_encode($event);
+    $server = ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'];
+    $signature ??= fsxSign($body);
+    if ($signature !== '') {
+        $server['HTTP_X_SIGNATURE'] = $signature;
+    }
+
+    return $test->call('POST', '/api/webhooks/freemius', [], [], [], $server, $body);
 }

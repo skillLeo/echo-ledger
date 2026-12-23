@@ -30,6 +30,7 @@ use App\Http\Controllers\Api\DeviceReportController;
 use App\Http\Controllers\Api\EntitlementsController;
 use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\FilingRuleController;
+use App\Http\Controllers\Api\FreemiusWebhookController;
 use App\Http\Controllers\Api\HelpController;
 use App\Http\Controllers\Api\ImproveController;
 use App\Http\Controllers\Api\LibraryController;
@@ -103,6 +104,9 @@ Route::post('auth/sign-up', [AuthController::class, 'signUp'])
 
 Route::post('webhooks/stt/{provider}', SttWebhookController::class)
     ->middleware('throttle:webhooks')->name('api.webhooks.stt');
+// Card payments: Freemius's signed events (FreemiusWebhookController).
+Route::post('webhooks/freemius', FreemiusWebhookController::class)
+    ->middleware('throttle:webhooks')->name('api.webhooks.freemius');
 
 Route::get('recordings/{recording}/audio', [RecordingController::class, 'audio'])
     ->middleware(['signed', 'throttle:device'])->name('api.recordings.audio');

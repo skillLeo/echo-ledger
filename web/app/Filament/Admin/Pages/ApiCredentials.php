@@ -94,6 +94,11 @@ class ApiCredentials extends Page
                 Text::make(rtrim((string) config('app.url'), '/').'/api/webhooks/stt/elevenlabs')
                     ->fontFamily(FontFamily::Mono)->copyable()
                     ->extraAttributes(['style' => 'overflow-wrap: anywhere; word-break: break-all;']),
+                // Card payments: the events to send are in docs/ADMIN_GUIDE.md, "Card payments (Freemius)".
+                Text::make('Freemius webhook (card payments):'),
+                Text::make(rtrim((string) config('app.url'), '/').'/api/webhooks/freemius')
+                    ->fontFamily(FontFamily::Mono)->copyable()
+                    ->extraAttributes(['style' => 'overflow-wrap: anywhere; word-break: break-all;']),
             ]),
         ];
 
