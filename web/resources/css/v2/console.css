@@ -3849,20 +3849,41 @@ button.v2-row-tile:focus-visible,
 }
 
 /* The compact rail (Settings › Appearance › Compact rail, the apps' setting): icons only, each place 40 px tall, and the
-   rail as wide as ever. Every name stays for assistive tools (hidden the way .v2-sr is) and in its tooltip. */
-.v2-frame[data-compact-rail] .v2-rail-item {
-    justify-content: center;
-    min-height: var(--el-space-40);
-    padding-block: 0;
+   rail as wide as ever. Every name stays for assistive tools (hidden the way .v2-sr is) and in its tooltip. Only while
+   the rail is beside the page: as the menu's drawer (a phone, where nothing hovers) every place keeps its name. The
+   drawer is Filament's under 1024 px, or the frame script's 'drawer' (data-el-panel) when it marks the width. */
+@media (min-width: 1024px) {
+    .v2-frame[data-compact-rail] .v2-rail-item {
+        justify-content: center;
+        min-height: var(--el-space-40);
+        padding-block: 0;
+    }
+
+    .v2-frame[data-compact-rail] .v2-rail-label {
+        position: absolute;
+        width: var(--el-border-hairline);
+        height: var(--el-border-hairline);
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
 }
 
-.v2-frame[data-compact-rail] .v2-rail-label {
-    position: absolute;
-    width: var(--el-border-hairline);
-    height: var(--el-border-hairline);
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+@media not all and (min-width: 1024px) {
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame[data-compact-rail] .v2-rail-item {
+        justify-content: center;
+        min-height: var(--el-space-40);
+        padding-block: 0;
+    }
+
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame[data-compact-rail] .v2-rail-label {
+        position: absolute;
+        width: var(--el-border-hairline);
+        height: var(--el-border-hairline);
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
 }
 
 /* W-230: Filament moves its sidebar with `translate`, and at rest (0) that still makes the sidebar the box a menu with
