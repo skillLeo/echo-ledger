@@ -529,6 +529,11 @@ thead .fi-ta-selection-cell {
     border: 0;
 }
 
+/* A coloured callout's text in the muted text colour: Filament fades it to 75 %, under 4.5 to 1 on the dark tint. */
+.fi-callout.fi-color .fi-callout-description {
+    color: var(--text-muted);
+}
+
 /* The plain tables on the Usage, Workspace and Accuracy Lab pages have the same header. */
 .fi-section-content table th {
     font-size: 12px;
@@ -1148,8 +1153,14 @@ thead .fi-ta-selection-cell {
     border-radius: var(--radius-full);
     font-size: 15px;
     font-weight: 600;
-    color: var(--tile, var(--accent-text));
+    /* The project's own colour, darker on light and lighter on dark: at least 4.5 to 1 on its tint for any colour the
+       picker allows, from white to black (WCAG 1.4.3). */
+    color: color-mix(in oklab, var(--tile, var(--accent)) 55%, black);
     background-color: color-mix(in srgb, var(--tile, var(--accent)) 14%, transparent);
+}
+
+.dark .el-avatar {
+    color: color-mix(in oklab, var(--tile, var(--accent)) 40%, white);
 }
 
 .el-avatar-sm {
