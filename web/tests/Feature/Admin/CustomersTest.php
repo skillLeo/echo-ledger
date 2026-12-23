@@ -65,6 +65,25 @@ it('is closed to anyone who is not staff: the list, a customer\'s page and every
     expect(CustomerResource::canAccess())->toBeFalse();
 });
 
+it('draws a customer\'s storage bar in the colours of their own storage meter, never a blue or a second green', function () {
+    staffOnAdmin();
+    $customer = Fx::user();
+    // A plan with a storage limit, so the page draws the bar.
+    $plan = Plan::free();
+    $plan->forceFill(['storage_bytes' => 1024 ** 3])->save();
+    Workspace::query()->whereKey($customer->current_workspace_id)->update(['plan_id' => $plan->id]);
+
+    $html = (string) $this->get('/admin/customers/'.$customer->id)->assertOk()->getContent();
+    preg_match('~data-customer-storage.*?role="img"[^>]*>\s*<div style="([^"]*)"~s', $html, $bar);
+
+    // Below the first alert: the accent, as Settings › Storage fills it.
+    expect($bar[1] ?? '')->toContain('background:var(--accent)')
+        // Then warning and danger, by the tokens, so the bar follows the theme in light and dark.
+        ->and((string) file_get_contents(resource_path('views/filament/admin/customer.blade.php')))
+        ->toContain("'full', 'urgent' => 'var(--danger)', 'warning' => 'var(--warning)', default => 'var(--accent)'")
+        ->not->toContain('#2563eb')->not->toContain('#16a34a');
+});
+
 it('lists every account with plan, status, devices, minutes, cost, plan use, storage and dates', function () {
     $staff = staffOnAdmin();
     $ana = Fx::user(['name' => 'Ana Customer', 'email' => 'ana@example.test']);

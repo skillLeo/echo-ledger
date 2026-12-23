@@ -6,7 +6,6 @@ namespace App\Services\Entitlements;
 
 use App\Exceptions\ApiError;
 use App\Mail\UpgradeReceiptRequestedMail;
-use App\Models\Plan;
 use App\Models\PromoCodeUse;
 use App\Models\UpgradeRequest;
 use App\Models\UpgradeRequestProof;
@@ -225,11 +224,9 @@ final class PaymentProofs
         $plan = UpgradeRequests::subjectName($request);
         $this->audit->record('upgrade_paid', $request->user_id, $request, "Receipt sent for {$plan} ({$request->reference_code})");
         if ($before !== UpgradeRequest::STAGE_IN_REVIEW) {
-            $user = $request->user;
-            $amount = $request->amount_due_pkr !== null ? Plan::rupees($request->amount_due_pkr) : (string) $request->amount_due;
-            $what = $request->payment_reference !== null ? ' Transaction ID '.$request->payment_reference.'.' : '';
-            app(UpgradeRequests::class)->tellStaff($before === UpgradeRequest::STAGE_NEEDS_RECEIPT ? "New receipt for {$plan}" : "Receipt for {$plan}",
-                "{$user->name} ({$user->email}) · {$amount} · {$request->reference_code}.{$what}", $user);
+            // Bell and email to the staff who answer upgrade requests (UpgradeRequests::alertStaff()).
+            app(UpgradeRequests::class)->alertStaff($request, $before === UpgradeRequest::STAGE_NEEDS_RECEIPT
+                ? UpgradeRequests::ALERT_RECEIPT_AGAIN : UpgradeRequests::ALERT_RECEIPT);
         }
 
         return $request;

@@ -1,5 +1,5 @@
-// Help › Mac check in the new look, with today's data and rules (MacCheck.tsx): the core runs the checks one at a time
-// and says each step; every result has a mark and its state in words, a plain sentence and, where System Settings has
+// Help › Mac check in the new look, with today's data and rules (MacCheck.tsx), and on Windows the Windows check with the
+// same page (the core runs that system's checks, win_check.rs): the core runs the checks one at a time and says each step; every result has a mark and its state in words, a plain sentence and, where System Settings has
 // a pane for it, the button there (or Quit & reopen). Never during a recording or dictation. Nothing leaves the
 // computer unless Copy report or Send to my admin is pressed.
 import { useEffect, useRef, useState } from "react";
@@ -98,26 +98,31 @@ export function MacCheckPageV2({ status }: { status: AppStatus }) {
   if (!running && (status.recording || status.dictationActive)) {
     return (
       <Card>
-        <p className="el-mac-check__line" data-testid="mac-check-recording">{t("Finish the current recording to run the Mac check.")}</p>
+        <p className="el-mac-check__line" data-testid="mac-check-recording">
+          {status.platform === "windows" ? t("Finish the current recording to run the Windows check.") : t("Finish the current recording to run the Mac check.")}
+        </p>
       </Card>
     );
   }
 
+  const windows = status.platform === "windows";
   const blocked = sendBlocked(status);
   const items = report?.items ?? progress?.done ?? [];
   return (
     <div className="el-settings-v2" data-testid="mac-check">
       <p className="el-secondary">
-        {t("The Mac check looks at macOS, the permissions, the microphone, the other side of a call, your meeting apps, the captions and screen moments, one at a time. It takes about 15 seconds: say something when it asks, and it plays one soft tone.")}
+        {windows
+          ? t("The Windows check looks at Windows, the microphone, this computer's sound, your meeting apps, the captions and screen moments, one at a time. It takes about 15 seconds: say something when it asks, and it plays one soft tone.")
+          : t("The Mac check looks at macOS, the permissions, the microphone, the other side of a call, your meeting apps, the captions and screen moments, one at a time. It takes about 15 seconds: say something when it asks, and it plays one soft tone.")}
       </p>
       <div className="el-page__actions">
         <Button variant="primary" disabled={running} loading={running} loadingLabel={t("Checking…")} onClick={() => void run()}>
-          {report ? t("Run Mac check again") : t("Run Mac check")}
+          {windows ? (report ? t("Run Windows check again") : t("Run Windows check")) : report ? t("Run Mac check again") : t("Run Mac check")}
         </Button>
       </div>
       {running && progress && <p role="status" data-testid="mac-check-progress">{t(":step of :total: :line", { step: progress.index + 1, total: progress.total, line: t(progress.line) })}</p>}
       {report?.stopped && <p className="el-mac-check__stopped" role="status">{t(report.stopped)}</p>}
-      {items.length > 0 && <Card><ul className="el-health-list" aria-label={t("Mac check results")}>{items.map((item) => <CheckRowV2 item={item} key={item.key} />)}</ul></Card>}
+      {items.length > 0 && <Card><ul className="el-health-list" aria-label={windows ? t("Windows check results") : t("Mac check results")}>{items.map((item) => <CheckRowV2 item={item} key={item.key} />)}</ul></Card>}
       {report && (
         <section className="el-group">
           <div className="el-page__actions">

@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Entitlements;
 
 use App\Exceptions\ApiError;
+use App\Filament\Admin\Pages\UpgradeRequestsPage;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Filament\Auth\EditProfile;
 use App\Mail\PlanChangeCancelledMail;
 use App\Mail\PlanChangeMovedMail;
 use App\Mail\PlanChangeRefundMail;
 use App\Mail\UpgradeDecidedMail;
+use App\Mail\UpgradeRequestAlertMail;
 use App\Models\Plan;
 use App\Models\PromoCode;
 use App\Models\PromoCodeUse;
@@ -78,11 +80,57 @@ final class UpgradeRequests
         }
     }
 
-    /** A notice in the bell of every member of staff who answers upgrade requests; [$customer] is who it is about. */
-    public function tellStaff(string $title, string $body, ?User $customer = null): void
+    /**
+     * A notice in the bell of every member of staff who answers upgrade requests; [$customer] is who it is about, and
+     * [$url] where the notice opens.
+     */
+    public function tellStaff(string $title, string $body, ?User $customer = null, ?string $url = null): void
     {
         $this->staffWhoAnswer()
-            ->each(fn (User $staff) => app(ActivityFeed::class)->post($staff, 'upgrade_requested', $title, $body, null, 'heroicon-o-arrow-trending-up', actor: $customer));
+            ->each(fn (User $staff) => app(ActivityFeed::class)->post($staff, 'upgrade_requested', $title, $body, null, 'heroicon-o-arrow-trending-up', url: $url, actor: $customer));
+    }
+
+    /** What [alertStaff()] says: a new request, a receipt (or one sent again after staff asked), a plan a promo code paid for. */
+    public const ALERT_REQUESTED = 'requested';
+
+    public const ALERT_RECEIPT = 'receipt';
+
+    public const ALERT_RECEIPT_AGAIN = 'receipt_again';
+
+    public const ALERT_SWITCHED_ON = 'switched_on';
+
+    /**
+     * Every upgrade or storage request reaches the staff who answer them at once (owner decision of 23 Dec 2026): a bell
+     * notice that opens Admin panel › Upgrade requests, and an email to each of their own addresses. Said when a request
+     * is made, when its receipt or transaction ID arrives, and when a promo code switched a plan on with nothing to pay.
+     */
+    public function alertStaff(UpgradeRequest $request, string $kind): void
+    {
+        $customer = $request->user;
+        $subject = self::subjectName($request);
+        $amount = $request->amount_due_pkr !== null ? Plan::rupees($request->amount_due_pkr) : (string) $request->amount_due;
+        $reference = (string) $request->reference_code;
+        $title = match ($kind) {
+            self::ALERT_REQUESTED => ($request->direction === UpgradeRequest::LOWER ? 'Plan change request: ' : 'New upgrade request: ').$subject,
+            self::ALERT_RECEIPT_AGAIN => "New receipt for {$subject}",
+            self::ALERT_SWITCHED_ON => "Switched on with a promo code: {$subject}",
+            default => "Receipt for {$subject}",
+        };
+        $receipt = in_array($kind, [self::ALERT_RECEIPT, self::ALERT_RECEIPT_AGAIN], true);
+        $body = "{$customer->name} ({$customer->email}) · ".match (true) {
+            $kind === self::ALERT_SWITCHED_ON => "promo code {$request->promo_code} ({$request->percent} %) · {$reference}.",
+            $receipt && $request->payment_reference !== null => "{$amount} · {$reference}. Transaction ID {$request->payment_reference}.",
+            default => "{$amount} · {$reference}.",
+        };
+        $url = UpgradeRequestsPage::getUrl(panel: 'admin');
+        $this->tellStaff($title, $body, $customer, $url);
+        foreach ($this->staffWhoAnswer() as $member) {
+            Mail::to($member->email)->queue(new UpgradeRequestAlertMail(
+                $kind, $title, (string) $customer->name, (string) $customer->email, $subject, $amount, $reference,
+                $receipt ? $request->payment_reference : null, $receipt ? $request->payer_name : null,
+                $kind === self::ALERT_SWITCHED_ON ? $request->promo_code : null, $request->message, $url,
+            ));
+        }
     }
 
     /**
@@ -242,12 +290,17 @@ final class UpgradeRequests
             $this->audit->record('upgrade_approved', $user->id, $request, self::waitsToStart($request)
                 ? "{$plan->name} from {$request->starts_at?->toDateString()}, {$how}" : "{$plan->name} switched on {$how}");
             $this->tell($request, true, $plan->name, $request->approved_until, null);
+            // A plan a promo code paid for is never waiting for staff, but they hear of it; a lower free plan is not news.
+            if ($request->promo_code !== null && $request->direction !== UpgradeRequest::LOWER) {
+                $this->alertStaff($request, self::ALERT_SWITCHED_ON);
+            }
 
             return $request;
         }
         $this->audit->record('upgrade_requested', $user->id, $request, "Asked for the {$plan->name} plan ({$request->reference_code})");
-        // Since v1.7 staff are told once a receipt or transaction ID arrives (PaymentProofs::markPaid), not now; the
-        // request is listed on Admin panel → Upgrade requests from the start.
+        // Staff hear of it at once (bell and email), and again when its receipt or transaction ID arrives
+        // (PaymentProofs::markPaid); it is listed on Admin panel → Upgrade requests from the start.
+        $this->alertStaff($request, self::ALERT_REQUESTED);
 
         return $request;
     }

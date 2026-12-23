@@ -1321,9 +1321,10 @@ button.el-step__head { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .el-pill-banner { animation: none; } }
 
 /* ---- PILL-07: the pill's look (docs/v2/pill.md) ------------------------------------------------------------------
-   Always dark, in both themes, like the system's own recording controls. The solid surface first (Windows, Reduce
+   Always dark, in both themes, like the system's own recording controls. The solid surface first (Windows 10, Reduce
    transparency, or until the core answers); on a Mac, once the core says the HUD material is under a shape where it
-   is now (data-material-on, per shape), only a light veil over it. 32 px, fully round; Urdu 40 px. */
+   is now (data-material-on, per shape), only a light veil over it; on Windows 11 the surface at 85 % over the
+   system's blur. 32 px, fully round; Urdu 40 px. */
 .el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner, .el-pill-news {
   background: var(--el-role-hud-surface);
   color: var(--el-role-hud-text);
@@ -1333,10 +1334,16 @@ button.el-step__head { cursor: pointer; }
   font-size: var(--el-component-pill-text-size); line-height: var(--el-component-pill-text-line);
 }
 :root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner, .el-pill-news)[data-material-on] { background: var(--el-role-hud-veil); }
+/* Windows 11: the core's backdrop is the system's blur alone, with no tint of its own, so a shape lays the solid
+   surface over it at 85 %: white words keep 4.5:1 over a white window behind, and what is behind shows as a shade. */
+:root[data-platform="windows"][data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner, .el-pill-news)[data-material-on] { background: color-mix(in srgb, var(--el-role-hud-surface) 85%, transparent); }
 /* On a Mac the menu and the banner appear at once, as the system's own menus do: the material is under them at full
    size from the start, so a fade or a scale would show it before them. Keyed on the platform, which never changes
    during a recording, not on the material's answer. They still fade out when they close. */
 :root[data-platform="macos"] :is(.el-pill-menu:not(.el-pill-menu--closing), .el-pill-banner) { animation: none; }
+/* The same on Windows 11 while its backdrop is on (the core said so for the pill, before any menu opens). With
+   Transparency effects off, and on Windows 10, they fade in on the solid surface. */
+:root[data-platform="windows"][data-material="hud"] :is(.el-pill-menu:not(.el-pill-menu--closing), .el-pill-banner) { animation: none; }
 .el-pill {
   block-size: var(--el-component-pill-height); min-block-size: 0;
   padding: 0; gap: 0;
@@ -3272,6 +3279,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-titlerow__start { flex: none; }
 .el-titlerow__end { flex: none; justify-content: flex-end; }
 .el-titlerow__history { display: inline-flex; flex: none; }
+/* PARITY 46: Windows' menu (AppMenu.tsx), first in the row: every command of the Mac's menu bar. */
+.el-titlerow__menu { display: inline-flex; flex: none; }
 .el-titlerow__title { display: flex; align-items: baseline; gap: var(--el-space-8); min-inline-size: 0; margin: 0 0 0 var(--el-space-4); }
 .el-titlerow__name {
   white-space: nowrap; color: var(--el-role-text-primary);
