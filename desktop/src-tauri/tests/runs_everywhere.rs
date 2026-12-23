@@ -350,19 +350,21 @@ fn a_resume_starts_on_fresh_devices_so_an_old_warning_does_not_stay() {
 fn report() -> CheckReport {
     let item = |key, state, detail: &str| CheckItem { key, title: "t", state, detail: detail.into(), sentence: None, fix: None };
     CheckReport {
+        platform: "macos",
         items: vec![item("macos_version", CheckState::Ok, "macOS 15.1."), item("microphone_test", CheckState::Limited, "Heard nothing."), item("screen_permission", CheckState::Off, "Off."), item("system_audio_test", CheckState::Failed, "No tone.")],
         stopped: None,
         finished_at: Utc::now(),
         app_version: "1.5.0-beta.1".into(),
         os_version: "15.1".into(),
         model: "Mac14,2".into(),
+        brand: "Apple".into(),
         sent_at: None,
     }
 }
 
 #[test]
 fn the_mac_check_is_sent_in_the_form_the_server_takes() {
-    let body = serde_json::to_value(DeviceReport::of_mac_check(&report())).unwrap();
+    let body = serde_json::to_value(DeviceReport::of_check(&report())).unwrap();
     assert_eq!(body["platform"], "macos");
     assert_eq!(body["brand"], "Apple");
     assert_eq!(body["model"], "Mac14,2");
@@ -383,8 +385,18 @@ fn long_fields_are_cut_to_the_server_s_limits() {
     long.model = "M".repeat(100);
     long.os_version = "1".repeat(100);
     long.app_version = "v".repeat(100);
-    let body = DeviceReport::of_mac_check(&long);
+    let body = DeviceReport::of_check(&long);
     assert_eq!((body.model.chars().count(), body.os_version.chars().count(), body.app_version.chars().count()), (64, 64, 32));
+}
+
+#[test]
+fn the_windows_check_is_sent_as_windows_with_its_maker_or_none() {
+    let windows = CheckReport { platform: "windows", brand: "Dell Inc.".into(), model: "XPS 13".into(), os_version: "Windows 11, build 26100".into(), ..report() };
+    let body = serde_json::to_value(DeviceReport::of_check(&windows)).unwrap();
+    assert_eq!((body["platform"].as_str(), body["brand"].as_str(), body["os_version"].as_str()), (Some("windows"), Some("Dell Inc."), Some("Windows 11, build 26100")));
+    let unknown = serde_json::to_value(DeviceReport::of_check(&CheckReport { brand: String::new(), ..windows })).unwrap();
+    assert!(unknown["brand"].is_null());
+    assert_eq!(unknown.as_object().unwrap().len(), 6, "a maker not given is null, not left out");
 }
 
 // ---- A refusal with the window closed --------------------------------------------------------------------------------

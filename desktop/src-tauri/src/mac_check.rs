@@ -91,6 +91,8 @@ pub struct CheckProgress {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckReport {
+    /// `macos` or `windows`: the computer the check ran on, as the server names device platforms.
+    pub platform: &'static str,
     pub items: Vec<CheckItem>,
     /// Why the check stopped early (a recording started).
     pub stopped: Option<String>,
@@ -98,6 +100,8 @@ pub struct CheckReport {
     pub app_version: String,
     pub os_version: String,
     pub model: String,
+    /// Who made the computer ("Apple", "Dell Inc."); empty when the system did not say.
+    pub brand: String,
     /// When "Send to my admin" last sent this report.
     pub sent_at: Option<String>,
 }
@@ -538,11 +542,17 @@ pub fn scrub(text: &str) -> String {
 
 /// `Copy report`: plain text, with nothing that names a person or an account.
 pub fn report_text(report: &CheckReport) -> String {
+    let os = if report.os_version.is_empty() { "unknown" } else { &report.os_version };
+    let (check, system, model) = if report.platform == "windows" {
+        // The version is "Windows 11, build 26100" already; the maker goes with the model.
+        ("Windows", os.to_string(), format!("{} {}", report.brand, report.model).trim().to_string())
+    } else {
+        ("Mac", format!("macOS {os}"), report.model.clone())
+    };
     let mut text = format!(
-        "EchoLedger Mac check\nApp {} · macOS {} · {}\n{}\n",
+        "EchoLedger {check} check\nApp {} · {system} · {}\n{}\n",
         report.app_version,
-        if report.os_version.is_empty() { "unknown" } else { &report.os_version },
-        if report.model.is_empty() { "unknown model" } else { &report.model },
+        if model.is_empty() { "unknown model" } else { &model },
         report.finished_at.format("%Y-%m-%d %H:%M UTC")
     );
     for item in &report.items {
@@ -1027,12 +1037,14 @@ mod tests {
 
         let mac = FakeMac { peak: Err("cannot read /Users/ayesha/Music/test".into()), ..FakeMac::default() };
         let report = CheckReport {
+            platform: "macos",
             items: run(&mac),
             stopped: None,
             finished_at: Utc::now(),
             app_version: "1.5.0".into(),
             os_version: "15.1".into(),
             model: "Mac14,2".into(),
+            brand: "Apple".into(),
             sent_at: None,
         };
         let text = report_text(&report);
@@ -1040,6 +1052,11 @@ mod tests {
         assert!(text.contains("App 1.5.0 · macOS 15.1 · Mac14,2"), "{text}");
         assert!(text.contains("✓ macOS version (ok)"), "{text}");
         assert!(text.contains("✗ Microphone test (failed)"), "{text}");
+
+        let windows = CheckReport { platform: "windows", os_version: "Windows 11, build 26100".into(), brand: "Dell Inc.".into(), model: "XPS 13".into(), ..report };
+        let text = report_text(&windows);
+        assert!(text.starts_with("EchoLedger Windows check\nApp 1.5.0 · Windows 11, build 26100 · Dell Inc. XPS 13\n"), "{text}");
+        assert!(report_text(&CheckReport { brand: String::new(), model: String::new(), ..windows }).contains(" · unknown model\n"));
     }
 
     #[test]

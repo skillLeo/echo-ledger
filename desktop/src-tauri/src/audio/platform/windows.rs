@@ -53,10 +53,19 @@ pub struct WindowsBackend {
 
 impl WindowsBackend {
     pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
-        let stop = Arc::new(AtomicBool::new(false));
         let process_loopback = os_build().is_some_and(supports_process_loopback);
         // A debug build asked to record their voice the Windows 10 way does so on any build (never a release build).
-        let process_loopback = process_loopback && !forced_windows_10();
+        Self::open(streams, tx, process_loopback && !forced_windows_10())
+    }
+
+    /// This computer's speakers as a whole (endpoint loopback, as Windows 10 records), whatever this Windows can do: the
+    /// Windows check hears the test tone EchoLedger plays itself, which process loopback leaves out.
+    pub fn start_endpoint(streams: Streams, tx: Sender<AudioChunk>) -> Result<Self, CaptureError> {
+        Self::open(streams, tx, false)
+    }
+
+    fn open(streams: Streams, tx: Sender<AudioChunk>, process_loopback: bool) -> Result<Self, CaptureError> {
+        let stop = Arc::new(AtomicBool::new(false));
         let kind = if process_loopback { BackendKind::ProcessLoopback } else { BackendKind::EndpointLoopback };
         let mut threads = Vec::new();
         let log = DeviceLog::default();

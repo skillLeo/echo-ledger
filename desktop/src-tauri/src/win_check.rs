@@ -12,6 +12,9 @@ use crate::permissions::Access;
 use crate::privacy::win::EXCLUDE_BUILD;
 use crate::sentence::Sentence;
 
+#[cfg(windows)]
+pub mod native;
+
 /// Windows 11 starts at build 22000.
 pub const WINDOWS_11_FROM: u32 = 22_000;
 

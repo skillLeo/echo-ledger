@@ -985,7 +985,7 @@ pub struct DeviceTranscript {
 pub struct DeviceReport {
     pub platform: &'static str,
     pub app_version: String,
-    pub brand: &'static str,
+    pub brand: Option<String>,
     pub model: String,
     pub os_version: String,
     pub checks: Vec<DeviceReportCheck>,
@@ -999,14 +999,14 @@ pub struct DeviceReportCheck {
 }
 
 impl DeviceReport {
-    /// The Mac check's report in the server's form, cut to its limits (`brand`, `model`, `os_version` 64 characters,
-    /// `app_version` 32; the details already fit).
-    pub fn of_mac_check(report: &crate::mac_check::CheckReport) -> Self {
+    /// The Mac or Windows check's report in the server's form, cut to its limits (`brand`, `model`, `os_version` 64
+    /// characters, `app_version` 32; the details already fit). A maker the system did not give is null.
+    pub fn of_check(report: &crate::mac_check::CheckReport) -> Self {
         let cut = |text: &str, most: usize| text.chars().take(most).collect::<String>();
         Self {
-            platform: "macos",
+            platform: report.platform,
             app_version: cut(&report.app_version, 32),
-            brand: "Apple",
+            brand: (!report.brand.is_empty()).then(|| cut(&report.brand, 64)),
             model: cut(&report.model, 64),
             os_version: cut(&report.os_version, 64),
             checks: report.items.iter().map(|i| DeviceReportCheck { key: i.key, state: i.state, detail: Some(i.detail.clone()) }).collect(),
