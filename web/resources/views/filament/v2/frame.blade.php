@@ -53,6 +53,7 @@
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
             x-on:focusin.window="if (flyout !== null && ! $el.contains($event.target) && ! inDialog($event.target)) closeFlyout('outside')"
             x-on:blur.window="if (flyout !== null && document.activeElement?.tagName === 'IFRAME') closeFlyout('outside')"
+            x-on:dragend.window="dragPeekEnd()"
             x-on:el-nav-show-panel.window="showPanel($event)"@if ($flyouts) data-flyouts="on" x-effect="syncRowToggle()" x-on:el-nav-row-toggle.window="rowToggle($event)"@endif>
             <nav class="v2-rail" aria-label="{{ __('Places') }}">
                 <a href="{{ NavFrame::homeUrl() }}" @class(['v2-rail-logo', 'is-on' => $here === null && request()->routeIs('filament.app.pages.dashboard')])
