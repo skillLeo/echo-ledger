@@ -209,6 +209,17 @@ class PracticeMic(
     private val streamer = AtomicReference<Open?>(null)
     private val order = Mutex()
 
+    /**
+     * The turn a hand-over cut (API 2.0.0-by): heard as one turn with the new stream's next, or alone once the new stream
+     * stays quiet, or at the stop. A joined turn's times give its length only (each stream's times start at 0).
+     */
+    private val cuts = SttHandOver.CutTurns(
+        finished = { _, turn -> onWords(Words.Final(turn.text, turn.startMs, turn.endMs)) },
+        join = { first, second ->
+            SttHandOver.CutTurns.onOneTimeline(first, second).copy(startMs = 0, endMs = lengthOf(first) + lengthOf(second))
+        }
+    )
+
     /** How many troubles were said (a failed switch says one only when nothing else did). */
     private val troubles = AtomicInteger(0)
 
@@ -487,6 +498,7 @@ class PracticeMic(
             earlier.usage.end()
             if (finishing == moving.from) finishing = -1
             moving.move.lastWords(next.stream)
+            cuts.closed(0)
             val measured = listOfNotNull(earlier.stream.measured()) to listOfNotNull(next.stream.measured())
             SttHandOver.log(
                 SttHandOver.line(
@@ -512,9 +524,20 @@ class PracticeMic(
         // A stream whose token ran out before it opened says nothing: a new token comes at once ([ended]).
         if (event is SttEvent.Error && stream != null && renewable(stream)) return
         when (event) {
-            is SttEvent.Partial -> if (!held) onWords(Words.Partial(event.text))
-            is SttEvent.Final -> if (event.text.isNotBlank()) onWords(Words.Final(event.text.trim(), event.startMs, event.endMs))
+            // After a turn a hand-over cut, the new stream's words read on from it.
+            is SttEvent.Partial -> if (!held) onWords(Words.Partial(cuts.partial(0, event.text)))
+
+            is SttEvent.Final -> if (event.text.isNotBlank()) {
+                val turn = SttHandOver.CutTurns.Turn(event.text.trim(), event.startMs, event.endMs)
+                if (event.cut) {
+                    cuts.cut(0, turn)
+                } else {
+                    cuts.final(0, turn).let { onWords(Words.Final(it.text, it.startMs, it.endMs)) }
+                }
+            }
+
             is SttEvent.Error -> if (!stopped) trouble(Trouble.Unavailable)
+
             else -> Unit
         }
     }
@@ -566,6 +589,7 @@ class PracticeMic(
         val (current, moving) = synchronized(audio) { streamer.getAndSet(null) to move }
         moving?.let { letGo(it, "the stream closed") }
         current?.let { close(it) }
+        cuts.flush() // nothing goes on from a turn a hand-over cut: it is heard as it is
     }
 
     /** [open] closes; its report goes (0 ms when its token ran out before it opened: [unused], API 2.0.0-by). */
@@ -591,6 +615,7 @@ class PracticeMic(
         val (stream, moving) = synchronized(audio) { streamer.getAndSet(null) to move }
         val running = reader
         reader = null
+        cuts.flush() // a turn a hand-over cut with nothing after it is heard as it is
         parts.background {
             moving?.let { letGo(it, "practice stopped") }
             running?.join(STOP_WAIT_MS)
@@ -654,6 +679,9 @@ class PracticeMic(
 
     companion object {
         const val LEVEL_MS = 100L
+
+        /** A turn's length from its times (0 without them). */
+        private fun lengthOf(turn: SttHandOver.CutTurns.Turn): Long = ((turn.endMs ?: 0) - (turn.startMs ?: 0)).coerceAtLeast(0)
 
         /** "Say it in Urdu first" listens in this language (Urdu, with English words in it). */
         const val URDU = "ur"

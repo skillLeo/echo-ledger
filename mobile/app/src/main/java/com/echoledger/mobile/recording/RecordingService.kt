@@ -190,6 +190,12 @@ class RecordingService : LifecycleService() {
         @Volatile
         internal var capacityPlan: () -> com.echoledger.mobile.net.SttCapacity.Plan = { com.echoledger.mobile.net.SttCapacity.Plan() }
 
+        /** Where a caption turn goes for this phone's assist ([AssistHub.caption]); tests read what it gets. */
+        @androidx.annotation.VisibleForTesting
+        @Volatile
+        internal var assistCaption: (other: Boolean, text: String, final: Boolean, startMs: Long, endMs: Long) -> Unit =
+            { other, text, final, startMs, endMs -> AssistHub.caption(other, text, final, startMs, endMs) }
+
         const val ACTION_CAPTIONS = "com.echoledger.mobile.CAPTIONS"
         const val ACTION_DISCARD_NOW = "com.echoledger.mobile.DISCARD_NOW"
         const val ACTION_UNDO_DISCARD = "com.echoledger.mobile.UNDO_DISCARD"
@@ -1917,6 +1923,7 @@ class RecordingService : LifecycleService() {
         for ((earlier, stream) in old) {
             earlier.stop {
                 move.move.lastWords(stream)
+                move.channels[stream]?.let { session.cuts.closed(it) }
                 if (left.decrementAndGet() == 0) {
                     session.reportUsage(old.map { it.first })
                     com.echoledger.mobile.net.SttHandOver.log(
@@ -2109,6 +2116,7 @@ class RecordingService : LifecycleService() {
         thread(name = "el-captions-stop") {
             moving?.let { session.letGoMove(it) }
             old.forEach { it.stop() }
+            session.cuts.flush()
             session.reportUsage(old)
         }
     }
@@ -2174,6 +2182,7 @@ class RecordingService : LifecycleService() {
             // A hand-over under way was for the old language.
             moving?.let { session.letGoMove(it) }
             old.forEach { it.stop() }
+            session.cuts.flush() // the captions start again in the new language: nothing goes on from a cut turn
             session.reportUsage(old)
         }
         lifecycleScope.launch { startCaptions(session, session.clientId) }
@@ -2327,8 +2336,9 @@ class RecordingService : LifecycleService() {
 
             // Display only: Hindi letters from an engine that guessed Hindi are shown in Urdu script.
             is SttEvent.Partial -> {
-                // Live Assist of this phone, when one runs: the other side (or one mixed channel) is what it answers.
-                AssistHub.caption(speaker != Speakers.ME, event.text, final = false)
+                // Live Assist of this phone, when one runs: the other side (or one mixed channel) is what it answers. After
+                // a turn a hand-over cut, the new stream's words read on from it.
+                assistCaption(speaker != Speakers.ME, session.cuts.partial(channel, event.text), false, 0, 0)
                 main.post {
                     captionFeed.value = captionFeed.value.copy(partial = CaptionLine(speaker, Devanagari.toUrdu(event.text)))
                 }
@@ -2336,12 +2346,13 @@ class RecordingService : LifecycleService() {
 
             is SttEvent.Final -> {
                 val offset = session.recordedMs()
-                val startMs = event.startMs?.plus(baseMs) ?: (offset - 1500).coerceAtLeast(0)
-                val endMs = event.endMs?.plus(baseMs) ?: offset
-                synchronized(session.segments) {
-                    session.segments += SegmentDto(channel, speaker, startMs, endMs, event.text)
-                }
-                AssistHub.caption(speaker != Speakers.ME, event.text, final = true, startMs = startMs, endMs = endMs)
+                val turn = com.echoledger.mobile.net.SttHandOver.CutTurns.Turn(
+                    event.text,
+                    event.startMs?.plus(baseMs) ?: (offset - 1500).coerceAtLeast(0),
+                    event.endMs?.plus(baseMs) ?: offset
+                )
+                // A turn a hand-over cut waits for the rest of its sentence from the new stream; its line shows now.
+                if (event.cut) session.cuts.cut(channel, turn) else captionTurn(session, channel, session.cuts.final(channel, turn))
                 main.post {
                     val feed = captionFeed.value
                     captionFeed.value =
@@ -2354,6 +2365,20 @@ class RecordingService : LifecycleService() {
 
             else -> Unit
         }
+    }
+
+    /**
+     * A finished caption turn on [channel] (one a hand-over cut is joined to the new stream's next there first): saved
+     * with the live transcript under its channel's speaker, and to this phone's assist as a final turn.
+     */
+    private fun captionTurn(session: Capture, channel: Int, turn: com.echoledger.mobile.net.SttHandOver.CutTurns.Turn) {
+        val speaker = Speakers.forChannel(channel, session.channels == 2)
+        val startMs = turn.startMs ?: 0L
+        val endMs = turn.endMs ?: startMs
+        synchronized(session.segments) {
+            session.segments += SegmentDto(channel, speaker, startMs, endMs, turn.text)
+        }
+        assistCaption(speaker != Speakers.ME, turn.text, true, startMs, endMs)
     }
 
     /**
@@ -2807,6 +2832,9 @@ class RecordingService : LifecycleService() {
         }
         val segments = mutableListOf<SegmentDto>()
 
+        /** Each channel's caption turn a hand-over cut, until the rest of its sentence comes ([captionTurn] then). */
+        val cuts = com.echoledger.mobile.net.SttHandOver.CutTurns({ channel, turn -> captionTurn(this@Capture, channel, turn) })
+
         @Volatile var provider: String? = null
 
         /** The language chip: Settings' language at the start, changed on the bubble or the Record tab. */
@@ -2992,6 +3020,7 @@ class RecordingService : LifecycleService() {
             move?.let { letGoMove(it) }
             streamers.values.forEach { it.stop() }
             if (streamers.isNotEmpty()) Thread.sleep(1_500) // last caption turns arrive
+            cuts.flush() // a turn a hand-over cut with nothing after it is finished as it is
             reportUsage()
             gate?.takeIf { it.waiting }?.let { g ->
                 val rest = g.finish(answeredAtMs())

@@ -24,7 +24,12 @@ sealed interface SttEvent {
 
     data class Partial(val text: String) : SttEvent
 
-    data class Final(val text: String, val startMs: Long?, val endMs: Long?) : SttEvent
+    /**
+     * A finished turn. [cut]: the last turn of a stream that handed its audio to the next one (API 2.0.0-by), ended by the
+     * switch and often mid-sentence: it is joined to the next stream's first turn before it counts as finished
+     * ([SttHandOver.CutTurns]).
+     */
+    data class Final(val text: String, val startMs: Long?, val endMs: Long?, val cut: Boolean = false) : SttEvent
 
     data object Terminated : SttEvent
 

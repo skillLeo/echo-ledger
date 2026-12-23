@@ -220,7 +220,7 @@ class SttStreamer(
                 // Busy is never an error for the stream's users: its close says so ([onEnd]).
                 if (SttCapacity.endOf(null, event.message) == SttCapacity.End.Busy) return
             }
-            event?.let(onEvent)
+            event?.let { onEvent(marked(it)) }
             if (event == SttEvent.Terminated) webSocket.close(1000, null)
         }
 
@@ -268,13 +268,16 @@ class SttStreamer(
         }
         // Its first reply that is no error: Soniox took the stream.
         startedNow()
-        read.finals.forEach { onEvent(SttEvent.Final(it.text, it.startMs, it.endMs)) }
+        read.finals.forEach { onEvent(marked(SttEvent.Final(it.text, it.startMs, it.endMs))) }
         read.partial?.let { onEvent(SttEvent.Partial(it)) }
         if (read.finished) {
             onEvent(SttEvent.Terminated)
             webSocket.close(1000, null)
         }
     }
+
+    /** A turn that comes after its audio went to the next stream was cut by the switch ([SttEvent.Final.cut]). */
+    private fun marked(event: SttEvent): SttEvent = if (handedOver && event is SttEvent.Final) event.copy(cut = true) else event
 
     private fun startedNow() {
         if (!startTold.compareAndSet(false, true)) return

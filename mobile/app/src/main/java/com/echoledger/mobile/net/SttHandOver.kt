@@ -144,6 +144,107 @@ object SttHandOver {
         private fun heldFor(stream: S): Held = held.getOrPut(stream) { Held() }
     }
 
+    /** How long a turn a hand-over cut waits for the new stream on its channel to say anything, once the old one closed. */
+    const val QUIET_MS = 1_500L
+
+    /** [QUIET_MS]; tests wait longer, so only the run's stop gives a cut turn out. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var quietMs: Long = QUIET_MS
+
+    /** One daemon thread for [CutTurns]' waits. */
+    private val timer = java.util.concurrent.ScheduledThreadPoolExecutor(1) { run ->
+        Thread(run, "el-stt-handover").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+
+    /** Runs [work] [ms] from now on the hand-over's timer thread. */
+    fun later(ms: Long, work: () -> Unit) {
+        timer.schedule({ runCatching(work) }, ms.coerceAtLeast(0), java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * The turn a hand-over cut on each channel ([SttEvent.Final.cut]: the old stream's last, ended by the switch, often
+     * mid-sentence). It never counts as a finished turn alone while the person may still be saying it: it is held, the new
+     * stream's partials on its channel go out after it ([partial]), and the new stream's first turn there is joined to it
+     * ([final]). When the new stream has said nothing on that channel for [quietMs] since the old stream closed ([closed]),
+     * or the run stops ([flush]), it goes out alone ([finished]). A caption line may still show it at once: only what
+     * counts as a finished turn waits.
+     */
+    class CutTurns(
+        private val finished: (channel: Int, turn: Turn) -> Unit,
+        private val quietMs: Long = SttHandOver.quietMs,
+        private val later: (Long, () -> Unit) -> Unit = SttHandOver::later,
+        private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+        private val join: (Turn, Turn) -> Turn = { first, second -> onOneTimeline(first, second) }
+    ) {
+        /** A turn's words and, when the engine gave them, its times. */
+        data class Turn(val text: String, val startMs: Long?, val endMs: Long?) {
+            override fun toString(): String = "Turn(<${text.length} chars>, $startMs-$endMs)"
+        }
+
+        private val held = HashMap<Int, Turn>()
+        private val heardAt = HashMap<Int, Long>()
+
+        /** A turn the switch cut on [channel]: held (a second one there joins the first). */
+        @Synchronized
+        fun cut(channel: Int, turn: Turn) {
+            held[channel] = held[channel]?.let { join(it, turn) } ?: turn
+        }
+
+        /** A partial on [channel]: after a held cut turn, it reads on from it (the new stream heard more of the person). */
+        @Synchronized
+        fun partial(channel: Int, text: String): String {
+            val cut = held[channel] ?: return text
+            heardAt[channel] = clock()
+            return joined(cut.text, text)
+        }
+
+        /** A turn on [channel] that no switch cut: what counts as finished, joined to a cut turn held there. */
+        @Synchronized
+        fun final(channel: Int, turn: Turn): Turn = held.remove(channel)?.let { join(it, turn) } ?: turn
+
+        /** The old stream on [channel] closed (its last words came): a cut turn held there waits [quietMs] for more. */
+        fun closed(channel: Int) {
+            synchronized(this) {
+                if (channel !in held) return
+                heardAt[channel] = clock()
+            }
+            later(quietMs) { check(channel) }
+        }
+
+        /** Every cut turn held goes out alone now: the run stops. */
+        fun flush() {
+            val all = synchronized(this) { held.toMap().also { held.clear() } }
+            all.forEach { (channel, turn) -> finished(channel, turn) }
+        }
+
+        /** A cut turn is held. */
+        val holding: Boolean @Synchronized get() = held.isNotEmpty()
+
+        /** Quiet on [channel] for [quietMs]: its cut turn goes out alone; otherwise it waits on. */
+        private fun check(channel: Int) {
+            val turn = synchronized(this) {
+                held[channel] ?: return
+                val quiet = clock() - (heardAt[channel] ?: 0L)
+                if (quiet < quietMs) {
+                    later(quietMs - quiet) { check(channel) }
+                    return
+                }
+                held.remove(channel)
+            } ?: return
+            finished(channel, turn)
+        }
+
+        companion object {
+            /** Two turns on one timeline (a hand-over stream's times go on from the old one's): from the first's start to the second's end. */
+            fun onOneTimeline(first: Turn, second: Turn): Turn =
+                Turn(joined(first.text, second.text), first.startMs ?: second.startMs, second.endMs ?: first.endMs)
+
+            private fun joined(first: String, second: String): String =
+                listOf(first.trim(), second.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+        }
+    }
+
     /** Work held back until [release], then done in order; after it, done at once. */
     class Held {
         private var waiting: MutableList<() -> Unit>? = ArrayList()

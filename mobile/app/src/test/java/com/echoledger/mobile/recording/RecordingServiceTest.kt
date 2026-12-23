@@ -1897,12 +1897,29 @@ class RecordingServiceTest : AppTest() {
 
     private val paused = "Captions paused · reconnecting"
 
+    /** A turn as this phone's assist gets it from the captions: its words and whether it is final. */
+    private data class AssistTurn(val text: String, val final: Boolean)
+
+    /** Runs [body] with what the captions give this phone's assist noted, in order. */
+    private fun assistTurns(body: (List<AssistTurn>) -> Unit) {
+        val turns = java.util.concurrent.CopyOnWriteArrayList<AssistTurn>()
+        val before = RecordingService.assistCaption
+        RecordingService.assistCaption = { _, text, final, _, _ -> turns += AssistTurn(text, final) }
+        try {
+            body(turns)
+        } finally {
+            RecordingService.assistCaption = before
+        }
+    }
+
     /**
      * API 2.0.0-by: shortly before its grant ends, a caption stream moves to the next token's (asked for as a start asks:
      * the same session and language, no Soniox) with nothing said. Until the new stream has begun the audio goes to the old
      * one only, and after it to the new one only; the old one is told to finish only then, its last words come before the
      * new one's even when they come later, the new one's words are timed on from the old one's, and each stream is
-     * reported under its own token's grant. No reconnect, no wait.
+     * reported under its own token's grant. No reconnect, no wait. The turn the switch cut shows as its own line, but it
+     * reaches the assist and the saved live transcript only as one turn with the new stream's first: one final, one
+     * segment, one speaker.
      */
     @Test
     fun `captions move to the next token before the grant ends, one timeline, nothing said, each stream under its own grant`() {
@@ -1913,41 +1930,85 @@ class RecordingServiceTest : AppTest() {
         // The first stream's grant ends soon after it opened; the next one's far later.
         com.echoledger.mobile.net.SttHandOver.timing = { if (asked.getAndIncrement() == 0) 600L else null }
         try {
-            captionsOn(listOf(upgrade(first), upgrade(second)), ::longWaits) { service, _, look ->
-                pumpUntil("the new stream's words") {
-                    look()
-                    "second words" in lines()
-                }
-                assertEquals("the old stream's last words first", listOf("first words", "second words"), lines())
-                val tokens = tokenAsks()
-                assertEquals(2, tokens.size)
-                assertTrue("captions, the same session and language", tokens.all { it.contains("\"use_case\":\"live_captions\"") })
-                assertEquals(tokens[0].substringAfter("\"session_id\":").take(30), tokens[1].substringAfter("\"session_id\":").take(30))
-                assertTrue("no Soniox", tokens.none { it.contains("\"fallback\"") })
-                assertTrue("the old stream had audio", first.frames.get() > 0)
-                assertTrue("the old stream was told to finish only once the new one began", first.terminatedAt > second.beganAt)
-                assertEquals("no audio to the old stream after that", 0, first.framesAfterTerminate)
-                assertTrue("no audio to the new stream before it began", second.firstFrameAt > second.beganAt)
-                assertTrue("the new stream has the audio", second.frames.get() > 0)
-                val notices = look()
-                assertFalse("nothing said: ${notices.toSet()}", notices.any { it == paused || it == "Connecting…" || it == unavailable })
+            assistTurns { toAssist ->
+                captionsOn(listOf(upgrade(first), upgrade(second)), ::longWaits) { service, _, look ->
+                    pumpUntil("the new stream's words") {
+                        look()
+                        "second words" in lines()
+                    }
+                    assertEquals("the old stream's last words first", listOf("first words", "second words"), lines())
+                    val tokens = tokenAsks()
+                    assertEquals(2, tokens.size)
+                    assertTrue("captions, the same session and language", tokens.all { it.contains("\"use_case\":\"live_captions\"") })
+                    assertEquals(tokens[0].substringAfter("\"session_id\":").take(30), tokens[1].substringAfter("\"session_id\":").take(30))
+                    assertTrue("no Soniox", tokens.none { it.contains("\"fallback\"") })
+                    assertTrue("the old stream had audio", first.frames.get() > 0)
+                    assertTrue("the old stream was told to finish only once the new one began", first.terminatedAt > second.beganAt)
+                    assertEquals("no audio to the old stream after that", 0, first.framesAfterTerminate)
+                    assertTrue("no audio to the new stream before it began", second.firstFrameAt > second.beganAt)
+                    assertTrue("the new stream has the audio", second.frames.get() > 0)
+                    val notices = look()
+                    val said = notices.filter { it == paused || it == "Connecting…" || it == unavailable }
+                    assertTrue("nothing said: ${notices.toSet()}", said.isEmpty())
 
-                stopRecording(service)
-                pumpUntil("both streams' reports") { captionGrants().size >= 2 }
-                assertEquals(
-                    listOf("01kxsamplegrant00000000001", "01kxsamplegrant00000000002"),
-                    captionGrants().map {
-                        it.orEmpty()
-                    }.sorted()
-                )
-                // One timeline: the new stream's words are timed on from the old one's, in the recording's live transcript.
-                pumpUntil("the recording's live transcript") { app.graph.recordings.all().any { it.liveSegments.size >= 2 } }
-                val saved = app.graph.recordings.all().flatMap { it.liveSegments }
-                assertEquals(listOf("first words", "second words"), saved.sortedBy { it.startMs }.map { it.text })
-                assertTrue("$saved", saved.single { it.text == "second words" }.startMs >= 600)
+                    stopRecording(service)
+                    pumpUntil("both streams' reports") { captionGrants().size >= 2 }
+                    assertEquals(
+                        listOf("01kxsamplegrant00000000001", "01kxsamplegrant00000000002"),
+                        captionGrants().map {
+                            it.orEmpty()
+                        }.sorted()
+                    )
+                    // The cut turn and the new stream's first are one turn for the assist: never a final turn alone.
+                    assertEquals(listOf(AssistTurn("first words second words", final = true)), toAssist.toList())
+                    // One timeline, one segment: from the old stream's turn to the new one's, timed on from the old one's audio.
+                    pumpUntil("the recording's live transcript") { app.graph.recordings.all().any { it.liveSegments.isNotEmpty() } }
+                    val saved = app.graph.recordings.all().flatMap { it.liveSegments }
+                    assertEquals(listOf("first words second words"), saved.map { it.text })
+                    assertEquals("$saved", 0L, saved.single().startMs)
+                    assertTrue("$saved", saved.single().endMs >= 600 + 400)
+                }
             }
         } finally {
             com.echoledger.mobile.net.SttHandOver.timing = before
+        }
+    }
+
+    /**
+     * API 2.0.0-by: a turn the switch cut with nothing after it (the person stopped there) is never lost: it shows as a line
+     * at once, and when the recording stops it reaches the assist and the saved live transcript as a finished turn.
+     */
+    @Test
+    fun `a turn the hand-over cut with no next turn is finished when the recording stops, once`() {
+        val first = com.echoledger.mobile.testsupport.HandOverStream(lastWords = "only words", lastWordsAfterMs = 200)
+        val second = com.echoledger.mobile.testsupport.HandOverStream(beginAfterMs = 100)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val before = com.echoledger.mobile.net.SttHandOver.timing
+        val quiet = com.echoledger.mobile.net.SttHandOver.quietMs
+        com.echoledger.mobile.net.SttHandOver.timing = { if (asked.getAndIncrement() == 0) 600L else null }
+        // The new stream's quiet never ends it here: only the stop does.
+        com.echoledger.mobile.net.SttHandOver.quietMs = 60_000
+        try {
+            assistTurns { toAssist ->
+                captionsOn(listOf(upgrade(first), upgrade(second)), ::longWaits) { service, _, look ->
+                    pumpUntil("the cut turn's line") {
+                        look()
+                        "only words" in lines()
+                    }
+                    pumpUntil("the old stream closed") {
+                        look()
+                        captionGrants().isNotEmpty()
+                    }
+                    assertTrue("held while the new stream may go on: $toAssist", toAssist.none { it.final })
+                    stopRecording(service)
+                    pumpUntil("the recording's live transcript") { app.graph.recordings.all().any { it.liveSegments.isNotEmpty() } }
+                    assertEquals(listOf("only words"), app.graph.recordings.all().flatMap { it.liveSegments }.map { it.text })
+                    assertEquals(listOf(AssistTurn("only words", final = true)), toAssist.filter { it.final })
+                }
+            }
+        } finally {
+            com.echoledger.mobile.net.SttHandOver.timing = before
+            com.echoledger.mobile.net.SttHandOver.quietMs = quiet
         }
     }
 

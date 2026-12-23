@@ -447,6 +447,8 @@ class PracticeMicTest {
 
     private fun finals() = words.filterIsInstance<PracticeMic.Words.Final>().map { it.text }
 
+    private fun partials() = words.filterIsInstance<PracticeMic.Words.Partial>().map { it.text }
+
     /**
      * API 2.0.0-by: near its grant's end the stream hands over to the next token's (the same language, no Soniox) once that
      * one started. Until then every chunk goes to the old stream; from then on to the new one only, the old one's unsent
@@ -479,15 +481,21 @@ class PracticeMicTest {
         waitFor("audio to the new stream") { next.sent.size >= 3 }
         assertEquals("nothing more to the old one", oldTotal, old.sent.size)
 
-        // The old stream's last words, then the new one's, in that order whatever order they came in.
+        // The old stream's last words, then the new one's, in that order whatever order they came in. Its last turn was cut
+        // by the switch: it is heard as one turn with the new stream's first, never as a finished turn alone.
+        next.events(SttEvent.Partial("second"))
         next.events(SttEvent.Final("second", 0, 500))
-        old.events(SttEvent.Final("first", 0, 500))
-        assertEquals(listOf("first"), finals())
+        old.events(SttEvent.Final("first", 0, 500, cut = true))
+        assertEquals(emptyList<String>(), finals())
         assertTrue("the old one is reported once it closed", parts.reports.isEmpty())
         old.closeNow()
-        assertEquals(listOf("first", "second"), finals())
+        assertEquals(listOf("first second"), finals())
+        assertEquals("the new stream's partial read on from the cut turn", listOf("first second"), partials())
+        val joined = words.filterIsInstance<PracticeMic.Words.Final>().single()
+        assertEquals("both parts' length", 1_000L, joined.endMs!! - joined.startMs!!)
         next.events(SttEvent.Final("third", 600, 900))
-        assertEquals(listOf("first", "second", "third"), finals())
+        assertEquals(listOf("first second", "third"), finals())
+        assertEquals("a turn after it is as it came", PracticeMic.Words.Final("third", 600, 900), words.last())
         assertTrue("nothing said", troubles.isEmpty())
         assertTrue("no waits", parts.waits.isEmpty())
 
@@ -498,6 +506,25 @@ class PracticeMicTest {
         mic.stop()
         waitFor("both reports") { parts.reports.size == 2 }
         assertEquals(listOf("grant-1", "grant-2"), parts.reports.map { it.grantId })
+    }
+
+    /** API 2.0.0-by: a turn the switch cut with nothing after it is heard as a finished turn when practice stops, once. */
+    @Test
+    fun `a turn the hand-over cut with no next turn is heard as a finished turn when practice stops, once`() = runTest {
+        assertTrue(mic.start())
+        val old = parts.streams.single()
+        old.nearEnd()
+        waitFor("the next stream") { parts.streams.size == 2 }
+        val next = parts.streams[1]
+        next.events(SttEvent.Started)
+        old.events(SttEvent.Final("over to", 0, 400, cut = true))
+        old.closeNow()
+        assertEquals("held while the new stream may go on", emptyList<String>(), finals())
+        mic.stop()
+        assertEquals(listOf("over to"), finals())
+        assertEquals(PracticeMic.Words.Final("over to", 0, 400), words.last())
+        Thread.sleep(200)
+        assertEquals("once", 1, finals().size)
     }
 
     /** A refused next token (too many live sessions) says nothing: the old stream runs to its end, as before; once a stream. */

@@ -1009,6 +1009,39 @@ class SttStreamerTest {
         assertEquals("a stopped stream never opens", null, never.openedAt())
     }
 
+    /** API 2.0.0-by: a turn that comes after the stream handed its audio over was cut by the switch; one before was not. */
+    @Test
+    fun `a turn that comes after the stream handed its audio over is marked as cut by the hand-over, and none before`() {
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(begin)
+                    webSocket.send("""{"type":"Turn","transcript":"before the switch","end_of_turn":true,"turn_is_formatted":true}""")
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("Terminate")) {
+                        webSocket.send("""{"type":"Turn","transcript":"half a","end_of_turn":true,"turn_is_formatted":true}""")
+                        webSocket.send("""{"type":"Termination"}""")
+                    }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, null)
+                }
+            }).build()
+        )
+        val sut = streamer(grant())
+        sut.start()
+        awaitEvent { it is SttEvent.Final && it.text == "before the switch" }
+        sut.handOver()
+        val closed = CountDownLatch(1)
+        sut.stop { closed.countDown() }
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
+        val finals = events.filterIsInstance<SttEvent.Final>().associate { it.text to it.cut }
+        assertEquals(mapOf("before the switch" to false, "half a" to true), finals)
+    }
+
     /** A hand-over's next stream times its words on from the audio this one sent; the debug line counts the last second's frames. */
     @Test
     fun `the audio sent is counted in whole frames, and the frames of the last second`() {
