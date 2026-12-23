@@ -19,7 +19,8 @@ import java.util.regex.Pattern
 
 /** Black-box helpers: everything here goes through the accessibility tree, like a person using the phone. */
 object Ui {
-    const val PACKAGE = "com.echoledger.mobile"
+    /** The app under test: com.echoledger.mobile.debug for debug builds (after 2.2.0), never the installed release app. */
+    val PACKAGE: String get() = InstrumentationRegistry.getInstrumentation().targetContext.packageName
     const val SHORT = 8_000L
     const val NORMAL = 30_000L
     const val LONG = 90_000L
