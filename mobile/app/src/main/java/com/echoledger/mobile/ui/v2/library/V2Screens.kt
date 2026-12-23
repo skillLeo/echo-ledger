@@ -47,6 +47,7 @@ import com.echoledger.mobile.data.ScreenDto
 import com.echoledger.mobile.ui.ScreenImages
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
@@ -192,7 +193,9 @@ fun V2ScreenViewer(
     onPlayFrom: (atMs: Long) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    transcriptReady: Boolean = true
+    transcriptReady: Boolean = true,
+    /** Deletes a screen once the person says so; null where screens can't be deleted (another's recording, a project). */
+    onDelete: ((ScreenDto) -> Unit)? = null
 ) {
     if (moments.isEmpty()) return
     val c = EchoV2.colors
@@ -200,7 +203,22 @@ fun V2ScreenViewer(
     var index by remember(moments) { mutableIntStateOf(startIndex.coerceIn(0, moments.lastIndex)) }
     val moment = moments[index]
     val screen = moment.screen
+    var asking by remember(screen.id) { mutableStateOf(false) }
     BackHandler(onBack = onClose)
+    if (asking && onDelete != null) {
+        EchoDialog(
+            title = stringResource(R.string.v2_screens_delete_title, screen.index),
+            text = stringResource(R.string.v2_screens_delete_body),
+            confirmLabel = stringResource(R.string.v2_screens_delete_confirm),
+            onConfirm = {
+                asking = false
+                onDelete(screen)
+            },
+            dismissLabel = stringResource(R.string.v2_screens_delete_keep),
+            onDismiss = { asking = false },
+            destructive = true
+        )
+    }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(title = screenLabel(screen), onBack = onClose) {
             Text(
@@ -229,6 +247,15 @@ fun V2ScreenViewer(
                 kind = EchoButtonKind.Secondary,
                 icon = EchoIcons.Play
             )
+            onDelete?.let {
+                EchoButton(
+                    stringResource(R.string.v2_screens_delete),
+                    { asking = true },
+                    Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
+                    kind = EchoButtonKind.QuietDanger,
+                    icon = EchoIcons.Delete
+                )
+            }
             screen.description?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it,

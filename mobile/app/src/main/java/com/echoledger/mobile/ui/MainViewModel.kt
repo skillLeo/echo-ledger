@@ -1615,6 +1615,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.screens(sessionId) }.getOrNull().orEmpty()
     }
 
+    /** Deletes one screen moment of a recording (the recording and its transcript stay); false, and the message, if not. */
+    suspend fun deleteScreen(sessionId: String, screenId: String): Boolean =
+        workspaceCall("The screen could not be deleted.") { it.deleteScreen(sessionId, screenId) } != null
+
     /**
      * A screen's picture from its signed link; null when it could not be loaded. A link that ran out (403) is asked for
      * again once with [fresh], and the picture loaded from the new one.
