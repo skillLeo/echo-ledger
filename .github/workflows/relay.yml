@@ -55,8 +55,9 @@ jobs:
           echo "$(rustc -V), $(nproc) CPUs, $(sqlite3 --version | cut -d' ' -f1-2)"
           echo "$(rustc -V) on $(nproc) CPUs, sqlite3 $(sqlite3 --version | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
 
+      # Every test file runs even when one fails (cargo stops at the first by default).
       - name: Tests
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
       - name: Clippy
         if: ${{ !cancelled() }}
