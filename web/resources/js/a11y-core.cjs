@@ -23,8 +23,9 @@
     const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const RAIL = '.v2-rail';
     const RAIL_ITEMS = 'a[href], button:not([disabled])';
-    // Where a table box finds its heading: [around it, the heading in there].
-    const TABLE_HEADINGS = [['.fi-ta', '.fi-ta-header-heading'], ['.fi-section', '.fi-section-header-heading']];
+    // Where a table box finds its heading: [around it, the heading in there]; last, the page's (a list page such as the
+    // admin panel's Promo codes, whose table has no heading of its own).
+    const TABLE_HEADINGS = [['.fi-ta', '.fi-ta-header-heading'], ['.fi-section', '.fi-section-header-heading'], ['.fi-page', '.fi-header-heading']];
 
     /** Each day heading of a grouped list becomes one of its items. Answers how many changed. */
     function markGroupHeaders(doc) {
@@ -38,7 +39,7 @@
         return changed;
     }
 
-    /** The words of a table box's heading: its table's, else its section's; '' when it has none. */
+    /** The words of a table box's heading: its table's, else its section's, else its page's; '' when it has none. */
     function headingOf(box) {
         if (typeof box.closest !== 'function') return '';
         for (const [around, heading] of TABLE_HEADINGS) {
