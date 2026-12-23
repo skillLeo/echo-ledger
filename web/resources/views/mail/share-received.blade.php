@@ -1,6 +1,10 @@
 <x-mail::message>
 # {{ $sender }} sent you {{ $project ? 'a project' : 'a recording' }}
 
+@if ($senderEmail)
+Sent from the account {{ $senderEmail }}.
+
+@endif
 **{{ $what }}** is waiting for you under Shared with me. Open it, or save a copy to your own library.
 
 @if ($note)

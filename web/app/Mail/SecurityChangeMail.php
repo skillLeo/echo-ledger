@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Support\Brand;
+use App\Support\WebAddresses;
 
 /**
  * A way to sign in changed from an app (since 2.0.0-l): two-step sign-in turned on or off, new recovery codes, a
@@ -104,10 +105,12 @@ final class SecurityChangeMail extends AccountMail
      * [$value] as plain text inside a Markdown email: control and format characters (bidi overrides and isolates among
      * them) and line breaks go, it is cut to 80 characters, and every character but letters, marks, numbers and spaces
      * becomes a character reference, so HTML, Markdown and links cannot be built from it: a name like
-     * "[click](https://evil.example)" shows as it is written and is never a link, an image, emphasis or a heading.
+     * "[click](https://evil.example)" shows as it is written and is never a link, an image, emphasis or a heading. A web
+     * address in it comes out unlinkable first (SW-34): mail apps link a bare one in the text they show.
      */
     public static function plain(string $value): string
     {
+        $value = WebAddresses::unlinked($value);
         $value = (string) preg_replace('/\p{Cf}+/u', '', (string) preg_replace('/[\p{Cc}\p{Zl}\p{Zp}]+/u', ' ', $value));
         $value = trim((string) preg_replace('/\s+/u', ' ', $value));
 
