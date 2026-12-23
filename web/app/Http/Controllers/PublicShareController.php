@@ -24,9 +24,11 @@ use Closure;
 use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -38,6 +40,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 final class PublicShareController extends Controller
 {
+    /** Wrong passwords one password link takes in an hour, from every address together. */
+    private const WRONG_PASSWORDS_PER_HOUR = 30;
+
     private const HEADERS = [
         'X-Robots-Tag' => 'noindex, nofollow',
         'Referrer-Policy' => 'no-referrer',
@@ -178,8 +183,15 @@ final class PublicShareController extends Controller
         if ($link === null || $link->audience !== 'password') {
             return $this->gone();
         }
+        // Wrong passwords on one link from every address together, so guesses spread over many addresses stop too; right
+        // ones are not counted, so the people it was sent to keep getting in. Checked before the password is.
+        $wrong = 'share-pw-link:'.hash('sha256', $token);
+        if (RateLimiter::tooManyAttempts($wrong, self::WRONG_PASSWORDS_PER_HOUR)) {
+            throw new ThrottleRequestsException('Too Many Attempts.', null, ['Retry-After' => RateLimiter::availableIn($wrong)]);
+        }
         $password = (string) $request->input('password', '');
         if (! $this->shares->passwordMatches($link, $password)) {
+            RateLimiter::hit($wrong, 3600);
             $this->shares->log($link, 'wrong_password', $request);
 
             return response()->view('share.password', ['action' => url($base), 'error' => 'That password is not right.', 'project' => $kind === 'project'], 422, self::HEADERS);

@@ -218,6 +218,18 @@ describe('share links', function () {
         $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7'])->post($guessed, ['password' => 'correct horse'])->assertRedirect($guessed);
     });
 
+    it('counts only wrong passwords toward a link\'s cap, so many people it was sent to all get in', function () {
+        $link = parse_url(makeShare($this, ['password' => 'correct horse'])['url'], PHP_URL_PATH);
+
+        foreach (range(1, 31) as $viewer) {
+            $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$viewer])->post($link, ['password' => 'correct horse'])->assertRedirect($link);
+        }
+        foreach (range(1, 29) as $attempt) {
+            $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$attempt])->post($link, ['password' => "guess {$attempt}"])->assertStatus(422);
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.1'])->post($link, ['password' => 'correct horse'])->assertRedirect($link);
+    });
+
     it('stops working when it expires, is revoked, or the recording is deleted', function () {
         $expiring = makeShare($this, ['expires_in' => 3_600]);
         $revoked = makeShare($this);
