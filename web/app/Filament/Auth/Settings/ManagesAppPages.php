@@ -160,6 +160,10 @@ trait ManagesAppPages
                         $this->js("window.dispatchEvent(new CustomEvent('theme-changed', { detail: 'system' }))");
                     }
                 }
+                // Calls & meetings: the account's After each call, When to ask and Short calls, in one change.
+                if ($page === 'calls') {
+                    $this->resetCallSettings();
+                }
                 $user->refresh();
                 SettingsContext::forget();
                 $prefs = Shell::preferences($user);
