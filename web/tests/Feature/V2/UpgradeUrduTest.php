@@ -51,15 +51,21 @@ afterEach(function () {
     Fx::cleanupDisks();
 });
 
+/** Our bank details, as staff save them in Admin › Plans › Payment details before launch. */
+function upgradeUrduBankDetails(): void
+{
+    app(SettingsRepository::class)->setMany(['payment.bank' => 'Example Bank', 'payment.branch' => 'Main Branch (0001)', 'payment.account_title' => 'EXAMPLE PRIVATE LIMITED',
+        'payment.account_number' => '0123456789', 'payment.iban' => 'PK36SCBL0000001123456702']);
+    SettingsContext::forget();
+}
+
 /**
  * The person's request for Pro with our bank details set: waiting for the payment, or (in review) with one receipt
  * sent, its transaction ID and the name it was paid from; [$unsent] adds a receipt not sent yet.
  */
 function upgradeUrduRequest(User $owner, bool $inReview = false, bool $unsent = false): UpgradeRequest
 {
-    app(SettingsRepository::class)->setMany(['payment.bank' => 'Example Bank', 'payment.branch' => 'Main Branch (0001)', 'payment.account_title' => 'EXAMPLE PRIVATE LIMITED',
-        'payment.account_number' => '0123456789', 'payment.iban' => 'PK36SCBL0000001123456702']);
-    SettingsContext::forget();
+    upgradeUrduBankDetails();
     $request = app(UpgradeRequests::class)->create($owner, (int) $owner->current_workspace_id, 'pro', null);
     if ($inReview || $unsent) {
         $file = (string) tempnam(sys_get_temp_dir(), 'receipt');
@@ -118,6 +124,7 @@ function upgradeUrduAs(object $test, string $language): void
 
 it('renders the English Upgrade page byte for byte as before', function () {
     expect(config('app.debug'))->toBeFalse('the saved pages need debug off, as phpunit.xml forces it');
+    upgradeUrduBankDetails(); // the line under Request Pro promises them only when some are saved
     upgradeUrduAs($this, 'en');
     upgradeUrduGolden('upgrade-choose-en', upgradeUrduMain($this, '/app/settings/plan/upgrade'));
 });
@@ -175,6 +182,7 @@ function upgradeUrduBoth(string $ur, string $en, array $urdu, array $english): v
 }
 
 it('words the Upgrade page in Urdu, with the plan names and prices kept whole, and English as before', function () {
+    upgradeUrduBankDetails(); // the line under Request Pro promises them only when some are saved
     upgradeUrduAs($this, 'ur');
     $ur = upgradeUrduPage($this, '/app/settings/plan/upgrade');
     upgradeUrduAs($this, 'en');

@@ -1,5 +1,6 @@
 @php
     $data = $entry->getPlayerData();
+    $audioTrash = $entry->audioTrash();
 @endphp
 <x-dynamic-component :component="$getEntryWrapperView()" :entry="$entry">
     <div class="el-player" wire:ignore tabindex="0" role="group"
@@ -567,7 +568,7 @@
         </div>
 
         @if ($data['audio_url'])
-            <div class="el-dock" role="group" aria-label="Player">
+            <div class="el-dock" role="group" aria-label="{{ __('Player') }}">
                 <audio x-ref="audio" preload="metadata" src="{{ $data['audio_url'] }}"></audio>
                 <button type="button" class="el-play" x-on:click="toggle()" :aria-label="playing ? 'Pause' : 'Play'">
                     <span class="el-i el-i-play" x-show="!playing" aria-hidden="true"></span>
@@ -594,6 +595,23 @@
                         <label><input type="checkbox" x-model="follow"> Follow</label>
                     </div>
                 </div>
+            </div>
+        @elseif ($audioTrash !== null)
+            {{-- Its own styles, only on a page that shows it: every other page keeps its HTML (ClassicGoldenTest). --}}
+            <style>
+                .el-player .el-audio-trash { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 8px 8px 8px 14px;
+                    border-radius: 12px; background: var(--el-btn-bg); color: var(--el-text); font-size: 14px; line-height: 20px; }
+                .el-player .el-audio-trash-icon { width: 18px; height: 18px; color: var(--el-muted); flex: none; }
+            </style>
+            <div class="el-audio-trash" role="status" data-state="{{ $audioTrash }}" x-data="{ busy: false }">
+                <x-filament::icon :icon="$audioTrash === 'gone' ? \Filament\Support\Icons\Heroicon::OutlinedInformationCircle : \Filament\Support\Icons\Heroicon::OutlinedTrash" class="el-audio-trash-icon" />
+                <span>{{ $audioTrash === 'gone' ? __('This audio was deleted for good. The transcript stays.') : __('Audio is in the Trash. The transcript stays.') }}</span>
+                @if ($audioTrash === 'trash' && $entry->canRestoreAudio())
+                    <span class="el-spacer"></span>
+                    <button type="button" class="el-btn" x-bind:disabled="busy" x-on:click="busy = true; $wire.restoreAudio().finally(() => busy = false)">
+                        <span x-show="! busy">{{ __('Restore audio') }}</span><span x-show="busy" x-cloak>{{ __('Restoring…') }}</span>
+                    </button>
+                @endif
             </div>
         @else
             <div class="el-empty">{{ __('Audio is not available (still uploading, deleted, or retention expired).') }}</div>

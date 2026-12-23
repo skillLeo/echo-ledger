@@ -40,6 +40,7 @@ use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
 use App\Services\TranscriptExporter;
+use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\PlanLimits;
 use App\Support\UrduText;
 use Filament\Actions\Action;
@@ -391,7 +392,9 @@ class ViewClient extends ViewRecord
         ], [], self::fieldNames(['question' => 'question']));
         $this->askError = null;
         try {
-            $this->answer = app(ClientWorkspace::class)->ask($this->client(), trim($this->question), $this->askLanguage);
+            $client = $this->client();
+            $this->answer = AskOnce::answer(['project', $client->user_id, $client->workspace_id, $client->id, $this->askLanguage], $this->question, null,
+                fn (): array => app(ClientWorkspace::class)->ask($client, trim($this->question), $this->askLanguage));
         } catch (ApiError $e) {
             $this->answer = null;
             $this->askError = $e->getMessage();

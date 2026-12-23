@@ -14,6 +14,7 @@ use App\Models\Client;
 use App\Models\User;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Feedback\AiFeedbacks;
+use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\CurrentWorkspace;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
@@ -132,7 +133,9 @@ class Ask extends Page
         }
         $this->forgetFeedback();
         try {
-            $this->answer = app(ClientWorkspace::class)->ask($client, trim($this->question), $this->askLanguage);
+            // The API's Ask of the same question by the same person (AskOnce): its answer, not a second request.
+            $this->answer = AskOnce::answer(['project', $client->user_id, $client->workspace_id, $client->id, $this->askLanguage], $this->question, null,
+                fn (): array => app(ClientWorkspace::class)->ask($client, trim($this->question), $this->askLanguage));
         } catch (ApiError $e) {
             $this->answer = null;
             $this->askError = $e->getMessage();

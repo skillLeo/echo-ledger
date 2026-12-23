@@ -161,7 +161,8 @@ describe('the console security page', function () {
         DB::table('sessions')->insert(['id' => 'old-browser', 'user_id' => $admin->id, 'ip_address' => '198.51.100.4', 'user_agent' => 'Firefox/130.0 (Windows)', 'payload' => '', 'last_activity' => now()->subDay()->timestamp]);
 
         $this->panelComponent(Security::class)->assertOk()
-            ->assertSee('Share link made for Acme kickoff')->assertDontSee('Someone else');
+            // The event's name, and under it what it was made for (the page says the name once).
+            ->assertSeeInOrder(['Share link made', 'Acme kickoff'])->assertDontSee('Share link made for')->assertDontSee('Someone else');
         $page = $this->panelComponent(EditProfile::class, ['subpage' => 'security'])->assertSee('Firefox on Windows');
         $page->call('signOutBrowser', 'old-browser')->assertNotified('Browser signed out');
 

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptStatus;
+use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
 use App\Filament\Support\SettingsContext;
 use App\Models\CaptureSession;
@@ -88,7 +90,7 @@ it('words the actions, their windows and their notices in Urdu', function () {
         ->assertActionExists('fileUnder', fn (Action $a): bool => $a->getModalHeading() === 'کسی پروجیکٹ میں رکھیں')
         ->assertActionExists('history', fn (Action $a): bool => $a->getModalHeading() === 'ٹرانسکرپٹ کا تاریخچہ'
             && $a->getModalSubmitActionLabel() === 'اصل واپس لائیں')
-        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'ریکارڈنگ اور ٹرانسکرپٹ ہر جگہ (تمام ڈیوائسز) سے حذف ہو جاتے ہیں۔ اسے واپس نہیں لایا جا سکتا۔');
+        ->assertActionExists('delete', fn (Action $a): bool => recordingUrduBare((string) $a->getModalDescription()) === recordingUrduBare('ریکارڈنگ اور ٹرانسکرپٹ ہر ڈیوائس سے حذف ہو جاتے ہیں۔ آپ اسے '.CaptureSession::binWords().' تک حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔'));
 
     $page->call('togglePin')->assertNotified('لائبریری میں سب سے اوپر پن ہو گئی');
     $page->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma'])->assertNotified('1 بار بدلا گیا');
@@ -106,6 +108,20 @@ it('words the Download window in Urdu', function () {
         ->toContain('PDF (پرنٹ) ایک صفحہ کھولتا ہے جسے براؤزر کے پرنٹ ڈائیلاگ سے PDF کے طور پر محفوظ کیا جا سکتا ہے۔')
         ->toContain('ٹرانسکرپٹ اور اس کی اسکرینز، ہر ایک اپنے لمحے پر، “[Screen 7 at 14:32]” کے لیبل')
         ->not->toContain('Meeting pack (print)')->not->toContain('The print page opens in a new tab');
+});
+
+it('says why a transcript failed, the player and its language in Urdu', function () {
+    // An engine failure (any code it doesn't know reads as one) on a recording whose audio is kept.
+    $this->call->finalTranscript()->firstOrFail()->forceFill(['status' => TranscriptStatus::Failed, 'error_code' => 'provider_error'])->save();
+    $why = 'اس بار اسپیچ انجن اس کی ٹرانسکرپشن نہیں کر سکے۔ آپ کی آڈیو محفوظ ہے: دوبارہ کوشش کریں۔';
+    recordingUrduAs($this, 'ur');
+    foreach (['/app/sessions/'.$this->call->id, '/app/sessions?selected='.$this->call->id] as $url) {
+        expect(recordingUrduHtml($this, $url))->toContain($why)->not->toContain('The speech engines could not transcribe it');
+    }
+
+    $this->call->finalTranscript()->firstOrFail()->forceFill(['status' => TranscriptStatus::Completed, 'error_code' => null])->save();
+    expect(recordingUrduHtml($this, '/app/sessions/'.$this->call->id))->toContain('class="el-dock" role="group" aria-label="پلیئر"')
+        ->and(TranscriptPlayerEntry::payload($this->call->fresh())['language'])->toBe('انگریزی');
 });
 
 it('keeps the English words exactly as they were', function () {
@@ -129,7 +145,7 @@ it('keeps the English words exactly as they were', function () {
     $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->call->id])
         ->assertActionExists('fileUnder', fn (Action $a): bool => $a->getModalHeading() === 'File under a project')
         ->assertActionExists('history', fn (Action $a): bool => $a->getModalHeading() === 'Transcript history' && $a->getModalSubmitActionLabel() === 'Restore original')
-        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript everywhere (all devices). This cannot be undone.');
+        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript on every device. You can restore it from Recently deleted for '.CaptureSession::binWords().'.');
     $page->call('togglePin')->assertNotified('Pinned to the top of the Library');
     $page->callAction('replace', data: ['find' => 'proforma', 'replace' => 'pro forma'])->assertNotified('Replaced 1 time');
     $page->callAction('fileUnder', data: ['client_id' => $this->call->client_id])->assertNotified('Filed under Qureshi Textiles');

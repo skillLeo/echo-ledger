@@ -204,7 +204,7 @@
         <p class="pr-more">{{ __('Another question?') }} <a href="{{ $contact }}">{{ __('Contact us') }}</a> · <a href="mailto:{{ $email }}">{{ $email }}</a></p>
     </section>
 </div>
-<script>
+<script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
     (() => {
         const root = document.querySelector('[data-pricing]');
         if (!root) return;

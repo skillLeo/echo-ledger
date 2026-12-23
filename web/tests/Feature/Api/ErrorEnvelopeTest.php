@@ -15,11 +15,13 @@ use App\Services\CredentialVault;
 use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AskOnce;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
@@ -147,6 +149,11 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/clients/'.Client::factory()->create(['user_id' => $test->device->user_id])->id.'/ask', ['question' => 'When?']);
         case 'ai_unavailable':
             return $test->postJson('/api/clients/'.Client::factory()->create(['user_id' => $test->device->user_id])->id.'/ask', ['question' => 'When?']);
+        case 'ask_in_progress':
+            // The same question, from the same person, while its first answer is still being worked on.
+            Cache::add(AskOnce::id(['recordings', $test->device->user_id, $test->device->workspace_id, null, 'en'], 'When?', null).':running', true);
+
+            return $test->postJson('/api/ask', ['question' => 'When?']);
         case 'no_transcript':
             app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
 
@@ -380,7 +387,7 @@ it('produces each documented code with its status, a message and nothing interna
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(66);
+        ->and(count(documentedErrorCodes()))->toBe(67);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

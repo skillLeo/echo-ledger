@@ -25,13 +25,14 @@ use Illuminate\Support\Carbon;
  * @property string|null $sign_up_token_hash
  * @property Carbon|null $sign_up_token_expires_at
  * @property string|null $ip
+ * @property Carbon|null $human_checked_at the sign-up passed the anti-bot check (Turnstile answered yes), since the pre-launch audit
  * @property Carbon $created_at
  */
 class EmailCode extends Model
 {
     use MassPrunable;
 
-    protected $fillable = ['email', 'purpose', 'code_hash', 'attempts', 'expires_at', 'verified_at', 'used_at', 'sign_up_token_hash', 'sign_up_token_expires_at', 'ip'];
+    protected $fillable = ['email', 'purpose', 'code_hash', 'attempts', 'expires_at', 'verified_at', 'used_at', 'sign_up_token_hash', 'sign_up_token_expires_at', 'ip', 'human_checked_at'];
 
     protected $hidden = ['code_hash', 'sign_up_token_hash'];
 
@@ -50,6 +51,7 @@ class EmailCode extends Model
             'verified_at' => 'datetime',
             'used_at' => 'datetime',
             'sign_up_token_expires_at' => 'datetime',
+            'human_checked_at' => 'datetime',
         ];
     }
 }

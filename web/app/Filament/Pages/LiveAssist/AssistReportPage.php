@@ -15,6 +15,7 @@ use App\Services\Assist\AssistAsk;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
 use Filament\Actions\Action;
@@ -98,7 +99,9 @@ class AssistReportPage extends Page
                     }
                     RateLimiter::hit($key, 60);
                     try {
-                        $answer = app(AssistAsk::class)->ask($this->session(), (string) $data['question']);
+                        $session = $this->session();
+                        $answer = AskOnce::answer(['call', $session->user_id, $session->workspace_id, $session->id], (string) $data['question'], null,
+                            fn (): array => app(AssistAsk::class)->ask($session, (string) $data['question']));
                     } catch (ApiError $e) {
                         Notification::make()->title($e->getMessage())->danger()->url(NoticeTargets::forError($e))->send();
 

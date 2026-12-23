@@ -24,6 +24,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Services\Storage\StorageMeter;
@@ -445,6 +446,14 @@ describe('the console', function () {
         Filament::setCurrentPanel('app');
         $this->actingAs($this->person, 'web');
         SettingsContext::forget();
+    });
+
+    it('promises bank details on the next screen only when some are saved', function () {
+        $this->get('/app/settings/storage/more')->assertOk()->assertSee('+5 GB')->assertDontSee('bank details on the next screen');
+
+        app(SettingsRepository::class)->setMany(['payment.bank' => 'Example Bank', 'payment.account_number' => '0123456789']);
+        SettingsContext::forget();
+        $this->get('/app/settings/storage/more')->assertOk()->assertSee("You'll see our bank details on the next screen.", false);
     });
 
     it('lists the packs beside the plans, asks for one and goes on to pay', function () {

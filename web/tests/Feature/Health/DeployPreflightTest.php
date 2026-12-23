@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Accounts\Turnstile;
 use App\Services\CredentialVault;
 use App\Services\Documents\PdfTool;
 use App\Services\Health\DeployPreflight;
@@ -9,13 +10,19 @@ use App\Services\Health\Uptime;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingStarts;
 use App\Stt\Audio\AudioPrep;
+use Carbon\CarbonInterval;
 use Composer\InstalledVersions;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\QueryException;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Http\Client\Request;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 
 /*
  * The deploy's check before it turns flags on (`php artisan echoledger:preflight`): one plain line per check, OK or what
@@ -26,6 +33,41 @@ const PREFLIGHT_SONIOX_KEY = 'snx-preflight-secret-0123456789';
 
 /** A name the relay's environment file could hold beside the pack: it must never reach the output. */
 const PREFLIGHT_RELAY_SECRET = 'rls-preflight-secret-0123456789';
+
+const PREFLIGHT_TURNSTILE_SECRET = '0x4AAAAAAApreflight-secret-0123456789';
+
+/** config/session.php's `secure` as it reads with [$env] in the environment (null: not set); the environment comes back after. */
+function preflightSessionSecure(array $env): mixed
+{
+    $saved = [];
+    foreach ($env as $key => $value) {
+        $saved[$key] = [$_ENV[$key] ?? null, $_SERVER[$key] ?? null, getenv($key)];
+        if ($value === null) {
+            unset($_ENV[$key], $_SERVER[$key]);
+            putenv($key);
+        } else {
+            $_ENV[$key] = $_SERVER[$key] = $value;
+            putenv($key.'='.$value);
+        }
+    }
+    try {
+        return (require config_path('session.php'))['secure'];
+    } finally {
+        foreach ($saved as $key => [$env, $server, $put]) {
+            if ($env === null) {
+                unset($_ENV[$key]);
+            } else {
+                $_ENV[$key] = $env;
+            }
+            if ($server === null) {
+                unset($_SERVER[$key]);
+            } else {
+                $_SERVER[$key] = $server;
+            }
+            putenv($put === false ? $key : $key.'='.$put);
+        }
+    }
+}
 
 /** A qpdf that answers [$version], or none. */
 function preflightQpdf(?string $version): void
@@ -84,6 +126,10 @@ beforeEach(function () {
     preflightFfmpeg('/usr/bin/ffmpeg');
     app(CredentialVault::class)->put('soniox', 'api_key', PREFLIGHT_SONIOX_KEY);
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
+    // The web sign-up's anti-bot check has its keys (on by default), and the session cookie goes over HTTPS only.
+    app(CredentialVault::class)->put('turnstile', 'site_key', '0x4AAAAAAApreflight-site');
+    app(CredentialVault::class)->put('turnstile', 'secret_key', PREFLIGHT_TURNSTILE_SECRET);
+    config(['session.secure' => true]);
     // The relay's environment file is not on this host until a test writes it; web/.env names a 2.x pack.
     config(['echoledger.preflight.relay_pack_dir' => preflightPack('2.2.0'), 'echoledger.preflight.relay_env_file' => $this->tmp.'/relay.env',
         'queue.default' => 'database', 'queue.connections.database.retry_after' => 960]);
@@ -111,6 +157,8 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       Soniox key (the captions fallback): set.')
         ->expectsOutputToContain('OK       AssemblyAI new live sessions per minute: 5, as the AssemblyAI plan allows.')
         ->expectsOutputToContain('OK       Database migrations: none pending.')
+        ->expectsOutputToContain('OK       Anti-bot check (Turnstile): on.')
+        ->expectsOutputToContain('OK       Session cookie (Secure): sent over HTTPS only.')
         ->expectsOutputToContain('OK       Queue retry window (default): a job is given back after 960 s; the longest runs 900 s.')
         ->expectsOutputToContain('OK       Queue retry window (transcript-views): a job is given back after 1860 s; the longest runs 1800 s.')
         ->expectsOutputToContain('OK       Scheduler: last heartbeat 40 seconds ago.')
@@ -120,9 +168,62 @@ it('says OK on every line and exits 0 on a ready server, naming no key', functio
         ->expectsOutputToContain('OK       filament/filament: '.InstalledVersions::getPrettyVersion('filament/filament').', as composer.lock.')
         ->expectsOutputToContain('Ready: every check passed.')
         ->doesntExpectOutputToContain(PREFLIGHT_SONIOX_KEY)
+        ->doesntExpectOutputToContain(PREFLIGHT_TURNSTILE_SECRET)
         ->doesntExpectOutputToContain('MISSING')
         ->assertExitCode(0);
-    expect(preflightChecks())->toHaveCount(19);
+    expect(preflightChecks())->toHaveCount(21);
+});
+
+it('is red in production while the anti-bot check does not run, and says how to turn it on, never naming its keys', function () {
+    app()->detectEnvironment(fn (): string => 'production');
+    $check = fn (): array => preflightChecks()['Anti-bot check (Turnstile)'];
+    expect($check())->toBe(['check' => 'Anti-bot check (Turnstile)', 'ok' => true, 'line' => 'OK       Anti-bot check (Turnstile): on.']);
+
+    // Its keys are there, but staff switched it off on the Sign-up page.
+    app(SettingsRepository::class)->set(Turnstile::SETTING, false);
+    expect($check())->toMatchArray(['ok' => false, 'line' => 'MISSING  Anti-bot check (Turnstile): switched off: switch it on in Admin › Sign-up.']);
+    $this->artisan('echoledger:preflight')
+        ->expectsOutputToContain('MISSING  Anti-bot check (Turnstile): switched off')
+        ->expectsOutputToContain('Not ready: fix what is missing')
+        ->doesntExpectOutputToContain(PREFLIGHT_TURNSTILE_SECRET)
+        ->assertExitCode(1);
+
+    // No keys: the switch alone does nothing.
+    app(SettingsRepository::class)->set(Turnstile::SETTING, true);
+    app(CredentialVault::class)->forget('turnstile', 'secret_key');
+    expect($check())->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Anti-bot check (Turnstile): not set: save its site key and secret in Admin › API Credentials › Turnstile.']);
+    $this->artisan('echoledger:preflight')->doesntExpectOutputToContain('0x4AAAAAAApreflight')->assertExitCode(1);
+});
+
+it('lets a server that is not production go without the anti-bot check and the Secure cookie', function () {
+    app(CredentialVault::class)->forget('turnstile', 'secret_key');
+    config(['session.secure' => false]);
+
+    expect(app()->isProduction())->toBeFalse()
+        ->and(preflightChecks()['Anti-bot check (Turnstile)'])->toMatchArray(['ok' => true, 'line' => 'OK       Anti-bot check (Turnstile): off (production needs it on).'])
+        ->and(preflightChecks()['Session cookie (Secure)'])->toMatchArray(['ok' => true, 'line' => 'OK       Session cookie (Secure): off (production needs it on).']);
+});
+
+it('is red in production when the session cookie may go over plain HTTP', function () {
+    app()->detectEnvironment(fn (): string => 'production');
+    config(['session.secure' => false]);
+
+    expect(preflightChecks()['Session cookie (Secure)'])->toMatchArray(['ok' => false,
+        'line' => 'MISSING  Session cookie (Secure): off: set SESSION_SECURE_COOKIE=true in .env, then php artisan config:cache.']);
+    $this->artisan('echoledger:preflight')->expectsOutputToContain('MISSING  Session cookie (Secure)')->assertExitCode(1);
+});
+
+it('sends the session cookie over HTTPS only in production unless .env says otherwise, and the template says so', function () {
+    // Production, or no APP_ENV at all (Laravel takes production then): Secure, unless SESSION_SECURE_COOKIE says no.
+    expect(preflightSessionSecure(['APP_ENV' => 'production', 'SESSION_SECURE_COOKIE' => null]))->toBeTrue()
+        ->and(preflightSessionSecure(['APP_ENV' => null, 'SESSION_SECURE_COOKIE' => null]))->toBeTrue()
+        ->and(preflightSessionSecure(['APP_ENV' => 'production', 'SESSION_SECURE_COOKIE' => 'false']))->toBeFalse()
+        // Elsewhere unset: Secure exactly when the request is HTTPS, so a copy on a laptop over plain http keeps its session.
+        ->and(preflightSessionSecure(['APP_ENV' => 'local', 'SESSION_SECURE_COOKIE' => null]))->toBeNull()
+        ->and(preflightSessionSecure(['APP_ENV' => 'testing', 'SESSION_SECURE_COOKIE' => null]))->toBeNull()
+        ->and(preflightSessionSecure(['APP_ENV' => 'local', 'SESSION_SECURE_COOKIE' => 'true']))->toBeTrue()
+        ->and((string) file_get_contents(base_path('.env.example')))->toMatch('/^SESSION_SECURE_COOKIE=true$/m');
 });
 
 it('exits 1 and says what is missing, still naming no key', function () {
@@ -421,4 +522,134 @@ it('tells shared hosting how to put qpdf in the account\'s home, and the templat
         ->toContain('php artisan echoledger:preflight')
         ->toContain('`PDF reader (qpdf)`')
         ->and(preflightChecks())->toHaveKey('PDF reader (qpdf)');
+});
+
+/** The alerts the webhook got, each as [title, lines]. */
+function preflightAlerts(): array
+{
+    return collect(Http::recorded())->map(fn (array $pair): array => [$pair[0]['title'], $pair[0]['lines']])->values()->all();
+}
+
+/** The scheduler and each queue's worker beat now, as on a running server. */
+function preflightBeats(): void
+{
+    Cache::put(Uptime::HEARTBEAT, now()->getTimestamp());
+    Uptime::forgetWorkerBeats();
+    foreach (['default', ...DeployPreflight::OWN_QUEUES] as $queue) {
+        event(new Looping('database', $queue));
+    }
+}
+
+describe('every hour, with --report (QA-H10)', function () {
+    beforeEach(function () {
+        config(['echoledger.alerts.cache_store' => 'array', 'echoledger.alerts.webhook_url' => 'https://alerts.example/hook']);
+        Http::fake(['alerts.example/*' => Http::response('{}')]);
+        Sleep::fake();
+    });
+
+    it('is scheduled every hour with --report', function () {
+        $events = collect(app(Schedule::class)->events())->filter(fn (Event $e): bool => str_contains((string) $e->command, 'echoledger:preflight'));
+
+        expect($events)->toHaveCount(1)
+            ->and((string) $events->first()->command)->toContain('echoledger:preflight --report')
+            ->and($events->first()->expression)->toBe('45 * * * *');
+    });
+
+    it('tells nothing while every check passes', function () {
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+
+        Http::assertNothingSent();
+        Sleep::assertNeverSlept();
+    });
+
+    it('checks a failing check again a minute later, and tells nothing when it passes then', function () {
+        // A qpdf that is not there at the first look only (a worker or a tool that was starting).
+        app()->instance(PdfTool::class, new class extends PdfTool
+        {
+            private int $asked = 0;
+
+            public function __construct() {}
+
+            public function version(): ?string
+            {
+                return $this->asked++ === 0 ? null : 'qpdf version 12.4.3';
+            }
+        });
+
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+
+        Sleep::assertSleptTimes(1);
+        Sleep::assertSlept(fn (CarbonInterval $duration): bool => (int) $duration->totalSeconds === 60);
+        Http::assertNothingSent();
+    });
+
+    it('tells a failing check off the server with its line only, never a key, and logs only its name', function () {
+        Log::spy();
+        preflightQpdf(null);
+
+        $this->artisan('echoledger:preflight --report')->assertExitCode(1);
+
+        Sleep::assertSleptTimes(1);
+        expect(preflightAlerts())->toBe([['Preflight: 1 check failed on echoledger.test', [
+            'PDF reader (qpdf): not found. Install qpdf, or set ASSIST_QPDF_BINARY to its full path.',
+            'On the server: php artisan echoledger:preflight shows every check.',
+            'Time: '.now()->utc()->format('Y-m-d H:i:s').' UTC',
+        ]]]);
+        Http::assertSent(fn (Request $request): bool => ! str_contains($request->body(), PREFLIGHT_SONIOX_KEY) && ! str_contains($request->body(), 'OK '));
+        Log::shouldHaveReceived('warning')->with('Deploy preflight: checks failing', ['checks' => ['PDF reader (qpdf)']])->once();
+    });
+
+    it('tells the same failure once a day, a change at once, and that it passes again once', function () {
+        preflightQpdf(null);
+        $this->artisan('echoledger:preflight --report');
+        $this->travel(2)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(1);
+
+        // Another check fails too: told at once, with both lines.
+        app(SettingsRepository::class)->set(StreamingStarts::SETTING, 20);
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(2)
+            ->and(preflightAlerts()[1][0])->toBe('Preflight: 2 checks failed on echoledger.test')
+            ->and(preflightAlerts()[1][1][0])->toStartWith('PDF reader (qpdf): not found.')
+            ->and(preflightAlerts()[1][1][1])->toBe('AssemblyAI new live sessions per minute: 20 stored, the AssemblyAI plan allows 5: set it in Admin › Settings › New live sessions per minute.');
+
+        // The same two still fail: told again a day after the last alert, as a reminder.
+        $this->travel(23)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(2);
+        $this->travel(1)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(3);
+
+        // Fixed: "passes again" once, then nothing.
+        preflightQpdf('qpdf version 12.4.3');
+        app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+        $this->travel(1)->hours();
+        preflightBeats();
+        $this->artisan('echoledger:preflight --report')->assertExitCode(0);
+        expect(preflightAlerts())->toHaveCount(4)
+            ->and(preflightAlerts()[3])->toBe(['Preflight passes again on echoledger.test', [
+                'Every check passed: nothing to do.', 'Time: '.now()->subHour()->utc()->format('Y-m-d H:i:s').' UTC',
+            ]]);
+    });
+
+    it('tells nothing without --report or with no alert address, and tells the failure once an address is set', function () {
+        preflightQpdf(null);
+        $this->artisan('echoledger:preflight')->assertExitCode(1);
+        Http::assertNothingSent();
+        Sleep::assertNeverSlept();
+
+        config(['echoledger.alerts.webhook_url' => null]);
+        $this->artisan('echoledger:preflight --report')->assertExitCode(1);
+        Http::assertNothingSent();
+
+        config(['echoledger.alerts.webhook_url' => 'https://alerts.example/hook']);
+        $this->artisan('echoledger:preflight --report');
+        expect(preflightAlerts())->toHaveCount(1)->and(preflightAlerts()[0][0])->toBe('Preflight: 1 check failed on echoledger.test');
+    });
 });

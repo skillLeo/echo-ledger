@@ -281,9 +281,11 @@ final class CaptureSessionsTable
                 ->formatStateUsing(fn (CaptureSession $r): string => ConsoleV2::library()
                     ? $r->started_at->copy()->setTimezone($zone())->locale(app()->getLocale())->translatedFormat('j M Y · '.Shell::timeFormat())
                     : $r->started_at->copy()->setTimezone($zone())->format('M j, Y · '.Shell::timeFormat())),
-            // A status only when it needs the person, as in the list: never "Completed".
+            // A status only when it needs the person, as in the list: never "Completed". An empty cell is no link (a
+            // link needs words, and Tab must not stop on nothing); a status that shows opens the recording as the row.
             TextColumn::make('status')->label(__('Status'))->badge()->toggleable()
                 ->state(fn (CaptureSession $r): ?SessionStatus => $r->status === SessionStatus::Completed ? null : $r->status)
+                ->disabledClick(fn (CaptureSession $record): bool => $record->status === SessionStatus::Completed)
                 ->formatStateUsing(fn (?SessionStatus $state): string => ConsoleV2::library() ? __((string) $state?->getLabel()) : (string) $state?->getLabel()),
             TextColumn::make('labels.label')->label(__('Labels'))->badge()->color('gray')->toggleable(isToggledHiddenByDefault: true),
         ];

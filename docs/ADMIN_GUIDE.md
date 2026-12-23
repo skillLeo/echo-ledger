@@ -44,7 +44,15 @@ never their recordings. A workspace always has one owner, so an owner who wants 
 1. **Email.** Admin panel → Settings → Email: the SMTP server, port, encryption, user, password and sender. **Send a test email**
    tries the values on the page before you save them. Then add the SPF, DKIM and DMARC records in
    [EMAIL_DNS.md](EMAIL_DNS.md) at your domain's DNS host. Invitations, confirmations, password resets and sign-in
-   alerts all need this.
+   alerts all need this. Every sign-in code goes through this server, so:
+   - only the super admin and staff whose role has *Provider keys* can change the server, port, encryption, user,
+     password or From address; other staff with *Server settings* see them locked, and their saves, imported settings
+     files and test emails keep the saved ones;
+   - a change needs **Confirm it's you** (under the email settings) in the 10 minutes before you save;
+   - every super admin gets an email about the change, sent through the server and From address it was before, and
+     the same in their bell;
+   - **Encryption: None** is only for a server on this machine or a private network (localhost, a private IP address
+     such as 10.0.0.5, a name without dots, or a name under .local, .internal or .lan).
 2. **Google sign-in (optional).** One OAuth client of type *Web application*: the steps are in
    [Google sign-in: the OAuth client](#google-sign-in-the-oauth-client) below.
 3. **Who can sign up.** Admin panel → Sign-up → Who can sign up:
@@ -112,13 +120,16 @@ can **Sign out everywhere**. A new device or a console sign-in from a new browse
 
 **Admin panel → Sign-up** (since v1.6 the one page for these; Settings → Privacy & security links there).
 Everyone signs up the same way: their email, a 6-digit code by email,
-their name and the Terms (no password needed; they can set one later with **Forgot password?**).
+their name and the Terms (no password needed; they can set one later with **Forgot password?**). A sign-up with Google
+passes the same checks below (who can sign up, the allowed domains, throwaway addresses, new accounts a day from one
+network) and counts towards them (since 2.2).
 
 - **Who can sign up:** On (anyone), Off (only people you add), or Invite only (an address with an invitation waiting;
   the code proves it is theirs).
 - **Allowed email domains:** empty for any address, or only these domains. Throwaway addresses (the list in
   `web/resources/data/disposable-email-domains.txt`, one domain a line) are always refused.
-- **New accounts a day from one network:** default 5.
+- **New accounts a day from one network:** default 5. A network is an IPv4 address, or an IPv6 address's /64 (a home
+  or a server may take a new IPv6 address inside its /64 for every request; since 2.2).
 - **Free Pro trial for 7 days** (since 2.2): on by default. Every new account's own workspace gets Pro for 7 days
   at sign-up, with no payment details. Once per person: an email address (its `+` part and a Gmail address's dots
   don't count) or Google account that had a trial gets none again, even after deleting the account (only a keyed
@@ -128,6 +139,10 @@ their name and the Terms (no password needed; they can set one later with **Forg
   nothing is deleted then (the plan's own keeping applies, with its warning 3 days before), and the hourly run (`echoledger:end-trials`) tells the
   person in the bell and by email. A plan bought during the trial wins over it. Switching it off here stops new
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
+  While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
+  came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
+- **Free trials a day from one network** (since 2.2): default 3, counted as above. Once that many trials started from one network,
+  its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
   academic zones (`.edu`, `.edu.pk`, `.ac.uk`, `.ac.jp` and about 40 more, `site.student_offer.academic_suffixes` in
   `config/echoledger.php`). Add a university whose addresses end otherwise (for example `university.example`); its
@@ -135,7 +150,9 @@ their name and the Terms (no password needed; they can set one later with **Forg
 - **Anti-bot check (Cloudflare Turnstile)**, Cloudflare's free check against robots, protects the web sign-up once its
   site key and secret are saved in **Admin panel → API Credentials → Turnstile** (dash.cloudflare.com → Turnstile → Add
   widget for the console's domain). Without them it is skipped and its switch on the Sign-up page is greyed out and
-  says why; with them the switch turns it off and on (on by default). The apps do not show it; the limits per address and network protect them.
+  says why; with them the switch turns it off and on (on by default). The apps do not show it; the limits per address and network
+  protect them, and while it is on their email-code sign-ups get no free trial. In production the deploy check
+  (`php artisan echoledger:preflight`, section 7e) fails until it is on.
 - Codes: 10 minutes, 5 tries, a new one after 60 seconds, at most 5 an hour per address and 20 an hour per network.
 - **Tell me when one person records more than … hours a day** (default 6): an email and a notification to you, at
   most once a day per person. Only the lengths are counted.
@@ -242,12 +259,13 @@ reports.
   as long as the practice ran; anything beyond that, or once Practice's budget is used up, counts as dictation. The
   server's monthly limit in US dollars (Settings › Monthly limit) counts it too, and stops it like dictation.
 - **Screen help looks a month** (Live Assist section of each plan): how many pictures of a window each person may send
-  to the Assistant in a month when they use Screen help. Defaults: Free 5, Pro 60, Business 200 per person. A look
+  to the Assistant in a month when they use Screen help. Screen help is off at launch (`ca_screen_help` stays off
+  until you decide), so nobody uses looks yet. Defaults: Free 5, Pro 60, Business 200 per person. A look
   counts when a new picture went to the Assistant and it answered (fully or in part). These don't count: a question
   without the screen, the same picture sent again, and a look that failed, was stopped or was replaced by a newer one
   before any words came. When the looks run out, questions without the screen still work. You (the super admin) have
   no limit. While **Interface flags › Call Assistant: screen help** is on for them, people see "Screen help: 55 of 60
-  looks left" under **Settings › Profile › This month**. The pictures are never saved; each one's cost is in the Live
+  looks left" under **Settings › Account & plan › Plan & billing › This month**. The pictures are never saved; each one's cost is in the Live
   Assist usage like any other answer.
 - **Get ready, Go deeper and the preparing budget** (since 2.3, the **Call Assistant** section of each plan), each person
   their own a month:
@@ -271,7 +289,8 @@ reports.
   modes. You (the super admin) get every model and no counts.
   - **Screen help** and **Project folder** (switches in the same section): screen help is on for every plan by
     default (Free tries it with its 5 looks); the project folder is on for Business and Personal. A plan without
-    screen help has no looks. People see the change the next time their app asks for a call.
+    screen help has no looks. People see the change the next time their app asks for a call. Both switches matter
+    only once the `ca_screen_help` and `ca_project_folder` flags are on; both are off at launch.
   When the live minutes run out during a call, the Assistant answers on for up to 10 more minutes a month per person;
   then captions keep working without answers. Those 10 minutes are set in the server's config only (each plan's
   `grace_seconds` in `config/assist.php`, 10 minutes on every plan), not in Admin › Plans: the plan numbers CA-A10
@@ -291,7 +310,7 @@ reports.
   **Call Assistant: screen help** (`ca_screen_help`) is on for everyone, and the project folder row only while
   `ca_project_folder` is, so no plan offers what people can't use yet. The counts themselves apply either way.
 - **Show on my phone** (since 2.3): **Interface flags › Call Assistant: Show on my phone** (`ca_phone_view`) is off
-  until you turn it on. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
+  until you turn it on, and stays off at launch until you decide. On a person's list (or for everyone), the desktop offers **Show on my phone** during a call and
   the person's signed-in phone follows that call's card, read-only, with no cost of its own. Turning it off stops new
   phones and, within 15 minutes, any phone already following. It works only with the dedicated relay, once the relay
   reports that it supports the phone's view; on shared hosting the desktop doesn't offer it.
@@ -362,7 +381,9 @@ Server settings (`.env`):
   or website using the microphone), `ca_privacy_v2` (every EchoLedger window is private in calls by default, each with
   its own **Show in screen shares** switch, desktop and phone), `ca_card_v2` (the Call Assistant card v2, desktop and
   phone) and `ca_prep_v2` (the desktop Assistant page's three choices and Get ready's new result). People's apps pick
-  up a change the next time they read their settings; "Switch back to classic" leaves these as they are.
+  up a change the next time they read their settings; "Switch back to classic" leaves these as they are. At launch
+  `ca_card_v2` and `ca_prep_v2` are on for everyone, and the other three stay off until you decide
+  (services/assist-relay/DEPLOY.md, "Step 3: the apps and the launch flags").
 - **Their voice on Windows 10** (since 2.3): **Interface flags › Desktop on Windows 10: Their voice recorded from the
   speaker or headphones the call app plays on** (`aud_win10_follow`) is the one flag that is on until you turn it off.
   With it, the desktop on a Windows 10 computer records the other side of the call from the speaker or headphones the
@@ -548,6 +569,12 @@ grant can still report up to that time on two channels, so one account can use u
 **Spend limits (since 2.3).** Each one is a setting you can change at any time; a change applies to the next thing that
 starts, never to one already running.
 
+- **Monthly limit (minutes and US$)** (Settings → Storage → Monthly limit): besides what the usage ledger has counted, it
+  counts the recordings whose final transcript is still being made, on every workspace, at their estimated length and
+  price. A recording that would pass the limit with those sent before it fails with "budget exceeded" (Retry once there
+  is room), and live captions and dictation get only what is left after them, so many uploads at once near the limit
+  cannot together pass it. The usage figures show only what was counted.
+
 - **AI stops at (% of the US$ limit)** (Settings → Storage → Monthly limit, 90 by default, 1 to 100): when this month's
   cost reaches this share of the **Monthly limit (US$)**, new AI work pauses for everyone: views, screen descriptions,
   project AI (notes, briefs, memory, Ask, suggested fixes, reading PDFs), automatic titles (a recording keeps its first words as its title),
@@ -585,6 +612,13 @@ starts, never to one already running.
   edited for this long, so many edits in a row make them once. 0 makes them after every edit. Each run of the views is
   counted in Usage before it asks the model, at its worst case, and set right after, so a run that stopped half way is
   counted too.
+- An AI answer that came but cannot be used (the model declined, stopped at its output limit, or did not answer in the
+  asked form) is paid for all the same, so Usage counts it against the same limits: views, screen descriptions and
+  project AI. Each project AI request asks for no more than its purpose needs, with room for the model's thinking,
+  which counts in the same limit: Ask 5,500 output tokens, suggested fixes 6,000, notes, a brief and a PDF's text
+  16,000. An Ask answer cut at its limit is not shown: the person is asked for a narrower question. Like the views,
+  each one is counted in Usage at its worst case before it is sent, and set right after, so requests made at the same
+  moment cannot together go past a workspace's AI credits; one that was lost on its way counts at its worst case.
 - Plan minutes count the transcripts still being made: when several recordings are uploaded at once near the limit,
   the ones that would pass it stop with "The monthly transcription limit was reached." (Retry once there is room)
   instead of all going through.
@@ -646,8 +680,8 @@ complain:
 
 ### System pages (since v1.6)
 
-- **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts a day from one network,
-  the anti-bot check's switch (it works once its keys are under API Credentials → Turnstile), the plan new accounts get, and the
+- **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts and free trials a day
+  from one network, the anti-bot check's switch (it works once its keys are under API Credentials → Turnstile), the plan new accounts get, and the
   payment instructions shown after **Request upgrade**.
 - **App versions:** the lowest version of the phone, Windows and Mac apps (empty: any). An older app shows "Please
   update" with a link to the downloads page; tick **Refuse older apps** to stop it working until it is updated. The
@@ -708,6 +742,10 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
   the recordings too (see "Backups" below).
 - `php artisan echoledger:heartbeat` every minute: marks the scheduler alive for `/healthz` and pings
   `HEALTHCHECK_PING_URL` when it is set (see "Uptime and error alerts" below).
+- `php artisan echoledger:preflight --report` every hour at :45 (since 2.3): the checks of "Before turning on flags"
+  (section 7e), run as the workers run. A check that still fails a minute later goes to the error alerts with its line:
+  at once when what fails changes, once a day while the same checks fail, and "Preflight passes again" once they all
+  pass. The log gets only the failing checks' names. With no alert address set, nothing is sent.
 
 ## 7b. Retention and storage (since 2.2.0)
 
@@ -842,7 +880,8 @@ Owner steps (UptimeRobot, free: 50 monitors, a check every 5 minutes):
 
 ### Error alerts
 
-An error the app reports (a 500), a queued job that failed for good, and a backup that did not finish go to:
+An error the app reports (a 500), a queued job that failed for good, a backup that did not finish and a preflight check
+that fails (the hourly run, section 7e) go to:
 
 - `ERROR_ALERT_WEBHOOK_URL`: a webhook. Easiest on a phone: install the free **ntfy** app, subscribe to a long random
   topic name (for example `echoledger-` and 20 random letters; anyone who knows the name can read it), and set
@@ -878,7 +917,8 @@ cd /var/www/echoledger/web && sudo -u www-data php artisan echoledger:preflight
 ```
 
 It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready`
-(exit 1), so a deploy script can stop there. It says whether a key is set, never the key itself, and never prints a
+(exit 1), so a deploy script can stop there. The scheduler also runs it every hour with `--report`, which sends a check
+that fails to the error alerts (section 7d), so a server that stops being ready between deploys says so. It says whether a key is set, never the key itself, and never prints a
 file's contents. A check that can't run (the database or the cache not answering) says "could not be checked"; the log
 gets only the kind of error.
 
@@ -890,10 +930,32 @@ gets only the kind of error.
 | Soniox key | Admin › API Credentials › Soniox: the captions fallback. |
 | AssemblyAI new live sessions per minute | Admin › Settings set to what the AssemblyAI plan allows: 5 on the Free plan (`PREFLIGHT_ASSEMBLYAI_STARTS` if the plan changes). |
 | Database migrations | None pending (`php artisan migrate --force`). |
+| Anti-bot check (Turnstile) | In production: its site key and secret in Admin › API Credentials › Turnstile, and its switch on in Admin › Sign-up. Without it a script can sign up, and start free trials, at will. Elsewhere the line only says whether it is on. |
+| Session cookie (Secure) | In production: the session cookie goes over HTTPS only. That is the default there; `SESSION_SECURE_COOKIE=false` in `web/.env` turns it off, so set it to `true`, then `php artisan config:cache`. |
 | Queue retry window | One line for the default queue and one for each queue with a connection of its own. Each gives a job back to another worker only a minute after its longest job could have finished, else a second worker takes the job over while it still runs. The default queue's longest job runs 900 s: `DB_QUEUE_RETRY_AFTER=960` (or `REDIS_QUEUE_RETRY_AFTER=960` on Redis). The others are set in `config/queue.php` (a transcript's views, the longest at 1800 s, are given back after 1860 s). |
 | Scheduler | A heartbeat in the last 10 minutes (the cron entry, section 7). |
 | Queue workers | A heartbeat from a worker of each queue: the default one, `assist-reports`, `assist-prep`, `ai-exports` and `transcript-views` (the cron entry starts one of each; docs/DEPLOY_VPS.md runs one of each). Each worker writes one while it waits for jobs; one busy with a job writes none, so a queue may go 10 minutes without one, or its retry window and a minute when that is longer (17 minutes for the default queue and `ai-exports`, 32 for `transcript-views`). Right after a deploy, wait a minute and run it again. |
 | mpdf/mpdf, filament/filament | The versions `composer.lock` names (`composer install --no-dev`). |
+
+## 7f. After a release: the downloads check (since 2.3)
+
+Each build goes on the server with `php artisan echoledger:publish-release` (desktop/RELEASE.md has the steps for each
+platform). Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
+"up to date". After publishing, run on the server in the app folder:
+
+```bash
+php artisan echoledger:check-downloads --app-version=2.2.0
+```
+
+It prints one line per check, `OK` or `MISSING` with what to do, and ends with `Ready` (exit 0) or `Not ready` (exit 1):
+
+| Check | What it needs |
+|---|---|
+| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. |
+| Desktop updater (desktop.json) | One version offered to Windows and both Macs, with their files there. A desktop build published without `--signature` is on the page but never offered as an update. |
+| The downloads page, the update manifests, the files | Fetched over `APP_URL` as visitors and the apps get them: the page links each newest build, `desktop.json` and `android.json` answer with the newest versions, and every file downloads (no 404). `APP_URL` must reach the server from itself, as for the PHP health check. |
+
+Without `--app-version` it checks each platform's newest build, whatever its version.
 
 ## 8. Claude and ChatGPT
 

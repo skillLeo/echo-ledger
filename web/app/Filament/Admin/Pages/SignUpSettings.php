@@ -72,6 +72,7 @@ class SignUpSettings extends Page
             // Shown off while it cannot run (no keys), whatever the switch says.
             'turnstile' => app(Turnstile::class)->active(),
             'trial' => app(Trials::class)->on(),
+            'trials_per_ip_day' => app(Trials::class)->perIpDay(),
             'student_domains' => app(StudentOffer::class)->extraDomains(),
         ]);
     }
@@ -83,7 +84,8 @@ class SignUpSettings extends Page
                 Select::make('mode')->label('Sign-up')->options(SignUp::SETTING_LABELS)->selectablePlaceholder(false)->required()->helperText(SignUp::SETTING_HELP),
                 TagsInput::make('allowed_domains')->label('Allowed email domains')->placeholder('company.com')
                     ->helperText('Empty: any address (throwaway ones never). Otherwise only addresses at these domains may sign up.'),
-                TextInput::make('per_ip_day')->label('New accounts a day from one network')->integer()->minValue(1)->maxValue(1000)->required(),
+                TextInput::make('per_ip_day')->label('New accounts a day from one network')->integer()->minValue(1)->maxValue(1000)->required()
+                    ->helperText('Email and Google sign-ups alike. A network is an IPv4 address, or an IPv6 address\'s /64.'),
                 // Since v1.6: the anti-bot check on and off; on works once its keys are saved.
                 Toggle::make('turnstile')->label('Anti-bot check (Cloudflare Turnstile)')
                     ->disabled(fn (): bool => ! app(Turnstile::class)->configured())
@@ -99,7 +101,10 @@ class SignUpSettings extends Page
                     ->helperText('Also the plan a workspace goes back to when its plan ends.'),
                 // Since PR-H06: the free trial, once per person (their email address and Google account).
                 Toggle::make('trial')->label(fn (): string => 'Free '.(Trials::plan()->name ?? 'Pro').' trial for '.Trials::days().' days')
-                    ->helperText('New accounts get it at sign-up, with no payment. Once per person: an email address or Google account that had one gets no second trial. When it ends, the account is on the plan above again and keeps its recordings.'),
+                    ->helperText('New accounts get it at sign-up, with no payment. Once per person: an email address or Google account that had one gets no second trial. While the anti-bot check is on, only a sign-up that passed it, or came through Google, gets the trial; one made with no answer (a script, or an app that sends none) starts on the plan above. When it ends, the account is on the plan above again and keeps its recordings.'),
+                // Since the pre-launch audit: trials a day from one network, whatever the check.
+                TextInput::make('trials_per_ip_day')->label('Free trials a day from one network')->integer()->minValue(1)->maxValue(1000)->required()
+                    ->helperText('After that many trials started from one network in a day, new accounts from it start on the plan above.'),
                 // Since PR-H06: the student offer's university addresses beyond .edu, .edu.XX and .ac.XX.
                 TagsInput::make('student_domains')->label('More university email domains')->placeholder('university.example')
                     ->helperText(fn (): string => 'The student offer ('.StudentOffer::percent().'% off '.(StudentOffer::plan()->name ?? 'Pro').') takes addresses in the known academic zones (.edu, .edu.pk, .ac.uk, .ac.jp and others). Add a university whose addresses end otherwise; its subdomains count too.'),
@@ -131,6 +136,7 @@ class SignUpSettings extends Page
             'upgrade.payment_instructions' => $text !== '' ? $text : null,
         ]);
         $settings->set(Trials::SETTING, (bool) ($data['trial'] ?? false));
+        $settings->set(Trials::PER_IP_SETTING, max(1, min(1000, (int) ($data['trials_per_ip_day'] ?? Trials::DEFAULT_PER_IP_DAY))));
         $settings->set(StudentOffer::DOMAINS_SETTING, EmailGate::cleanDomains((array) ($data['student_domains'] ?? [])));
         // The switch is kept only once the keys are there (the field is disabled, and so not sent, without them).
         if (app(Turnstile::class)->configured() && array_key_exists('turnstile', $data)) {
