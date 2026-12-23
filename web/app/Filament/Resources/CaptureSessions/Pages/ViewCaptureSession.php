@@ -175,7 +175,7 @@ class ViewCaptureSession extends ViewRecord
         if (ConsoleV2::library()) {
             return new HtmlString(view('filament.v2.recording-meta', ['row' => V2RecordingRow::for($session), 'session' => $session])->render());
         }
-        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone());
 
         return new HtmlString(view('filament.recording.subheading', [
             'row' => RecordingRow::for($session),
@@ -273,7 +273,7 @@ class ViewCaptureSession extends ViewRecord
         $final = $session->finalTranscript()->first();
         $retryAt = $final !== null ? EngineWait::fields($final)['retry_at'] : null;
         if ($final !== null && $retryAt !== null) {
-            $zone = app(SettingsRepository::class)->displayTimezone();
+            $zone = app(SettingsRepository::class)->consoleTimezone();
             $at = Carbon::parse($retryAt)->setTimezone($zone);
 
             return __('Waiting to transcribe — retrying at :time. This page updates by itself.', [

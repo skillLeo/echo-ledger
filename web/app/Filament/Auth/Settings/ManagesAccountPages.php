@@ -284,7 +284,7 @@ trait ManagesAccountPages
     /** @return array<string, mixed> Devices: every phone, computer and browser, the QR to sign one in, the connected apps */
     public function devicesData(): array
     {
-        $timezone = app(SettingsRepository::class)->displayTimezone();
+        $timezone = app(SettingsRepository::class)->consoleTimezone();
 
         return [
             'devices' => app(AccountSessions::class)->devices($this->account())->map(fn (Device $d): array => [

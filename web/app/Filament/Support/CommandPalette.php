@@ -191,7 +191,7 @@ final class CommandPalette implements GlobalSearchProvider
         } catch (Throwable) {
             return [];
         }
-        $tz = app(SettingsRepository::class)->displayTimezone();
+        $tz = app(SettingsRepository::class)->consoleTimezone();
         $out = [];
         foreach ($found['items'] as $session) {
             $hit = $found['hits'][$session->id]['hits'][0] ?? null;

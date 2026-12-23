@@ -170,7 +170,7 @@ class AssistPrepPage extends Page
             $parts[] = __('with :name', ['name' => $prep->counterpart]);
         }
         if ($prep->scheduled_at !== null) {
-            $parts[] = ConsoleDates::dateTime($prep->scheduled_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone()), Shell::timeFormat());
+            $parts[] = ConsoleDates::dateTime($prep->scheduled_at->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone()), Shell::timeFormat());
         }
 
         return implode(' · ', $parts);
