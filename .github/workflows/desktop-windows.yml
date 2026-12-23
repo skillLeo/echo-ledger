@@ -6,9 +6,10 @@
 # smoke test (--smoke-test, src-tauri/src/smoke.rs) where it is installed, and it is uninstalled again, on every
 # Windows runner GitHub offers: Server 2022 (build 20348, the Windows 10 family; GitHub has no Windows 10 client
 # runner), Server 2025, and Windows 11 on Arm (the x64 app under Windows' own emulation). On a v* tag the installer is
-# attached to that tag's GitHub Release. main, v1.1, v* tags and runs by hand also build a native Arm64 app on the
-# Windows 11 Arm runner, with the same tests, and install and smoke-test it there. It is kept as an artifact and not
-# attached to the release: the server's update list has no windows-aarch64 package yet (desktop/RELEASE.md).
+# attached to that tag's GitHub Release. main, v1.1 and runs by hand on a branch also build a native Arm64 app on the
+# Windows 11 Arm runner, with the same tests, and install and smoke-test it there. It is kept as an artifact and never
+# built on a tag, so it can't hold up the release: the server's update list has no windows-aarch64 package yet
+# (desktop/RELEASE.md).
 name: Desktop (Windows)
 
 on:
@@ -93,14 +94,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Branch pushes build for x64 only, the build every Windows PC runs (Arm PCs under emulation). main, v1.1, v*
-        # tags and runs by hand build natively for Arm64 as well, on the Arm runner, so every merge is built and tested
-        # on both chips, as the Mac does with Intel. (An `include` entry can't be left out by a condition, so the list is
-        # one value.)
+        # Branch pushes build for x64 only, the build every Windows PC runs (Arm PCs under emulation). main, v1.1 and runs
+        # by hand build natively for Arm64 as well, on the Arm runner, so every merge is built and tested on both chips,
+        # as the Mac does with Intel. Never on a tag: the release needs every leg of build and smoke, and Arm64 is not
+        # released, so it can't hold up the x64 installer. (An `include` entry can't be left out by a condition, so the
+        # list is one value.)
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
           '{"target":"x86_64-pc-windows-msvc","runner":"windows-latest","label":"Windows x64","arch":"x64","artifact":"EchoLedger-windows-x64"}',
-          (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v'))
+          (!startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1'))
           && ',{"target":"aarch64-pc-windows-msvc","runner":"windows-11-arm","label":"Windows Arm64","arch":"arm64","artifact":"EchoLedger-windows-arm64"}' || '')) }}
     defaults:
       run:
@@ -298,11 +300,11 @@ jobs:
       fail-fast: false
       matrix:
         # The x64 app on every Windows runner; the native Arm64 app on the Arm runner where the build made it (main,
-        # v1.1, v* tags and runs by hand, as above). Only the Arm runner's Share Check may fail (allow_failure, below).
+        # v1.1 and runs by hand, never a tag, as above). Only the Arm runner's Share Check may fail (allow_failure, below).
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
           '{"runner":"windows-2022","label":"Server 2022 (build 20348)","artifact":"EchoLedger-windows-x64","allow_failure":false},{"runner":"windows-2025","label":"Server 2025","artifact":"EchoLedger-windows-x64","allow_failure":false},{"runner":"windows-11-arm","label":"Windows 11 Arm (x64 app under emulation)","artifact":"EchoLedger-windows-x64","allow_failure":true}',
-          (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v'))
+          (!startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1'))
           && ',{"runner":"windows-11-arm","label":"Windows 11 Arm (native Arm64 app)","artifact":"EchoLedger-windows-arm64","allow_failure":true}' || '')) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

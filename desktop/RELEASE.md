@@ -18,10 +18,10 @@ report fails the job. On a `v*` tag "Desktop (macOS)" attaches both DMGs, and "D
 tag's GitHub Release.
 
 ## Windows on Arm
-Every Windows PC runs the x64 installer (Arm PCs under Windows' emulation), and only it is released. On main, v1.1,
-`v*` tags and runs by hand, "Desktop (Windows)" also builds a native Arm64 app on the Windows 11 Arm runner, with the
-same tests, checks its chip, installs it and smoke-tests it there (artifact `EchoLedger-windows-arm64`). It is not
-attached to the release yet: an installed Arm64 app asks the server for the `windows-aarch64` package
+Every Windows PC runs the x64 installer (Arm PCs under Windows' emulation), and only it is released. On main, v1.1
+and runs by hand on a branch, "Desktop (Windows)" also builds a native Arm64 app on the Windows 11 Arm runner, with the
+same tests, checks its chip, installs it and smoke-tests it there (artifact `EchoLedger-windows-arm64`). A tag never
+builds it, so a failing Arm64 build can't hold up the release. It is not released yet: an installed Arm64 app asks the server for the `windows-aarch64` package
 (`src-tauri/src/updates.rs` `this_target`), and the server's update list has only `windows-x86_64`
 (`web/app/Models/AppRelease.php` `UPDATER_KEYS`), so an Arm64 install would never be updated. Releasing it needs that
 key on the server and its upload first.

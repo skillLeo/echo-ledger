@@ -272,8 +272,12 @@ describe("the workflows run the smoke test", () => {
     const arm64 = "EchoLedger-windows-arm64";
     expect(legs("push", "refs/heads/fix-native/some-fix")).toEqual([[x64], [x64, x64, x64]]);
     expect(legs("push", "refs/heads/v1.10")).toEqual([[x64], [x64, x64, x64]]);
-    for (const ref of ["refs/heads/v1.1", "refs/heads/main", "refs/tags/v2.3.0"]) expect(legs("push", ref), ref).toEqual([[x64, arm64], [x64, x64, x64, arm64]]);
+    for (const ref of ["refs/heads/v1.1", "refs/heads/main"]) expect(legs("push", ref), ref).toEqual([[x64, arm64], [x64, x64, x64, arm64]]);
     expect(legs("workflow_dispatch", "refs/heads/fix-native/some-fix")).toEqual([[x64, arm64], [x64, x64, x64, arm64]]);
+    // Never on a tag, pushed or run by hand: the release needs every build and smoke leg, and Arm64 is not released,
+    // so a failing Arm64 leg can never hold up the x64 installer.
+    for (const event of ["push", "workflow_dispatch"]) expect(legs(event, "refs/tags/v2.3.0"), event).toEqual([[x64], [x64, x64, x64]]);
+    expect(windows.slice(windows.indexOf("\n  release:"))).toContain("needs: [build, smoke]");
     // Each leg is built natively on its own chip (its toolchain, its cache), and the app's PE header is checked.
     const build = macMatrix(windows, "build", { event_name: "push", ref: "refs/heads/v1.1" });
     expect(build.map((leg) => [leg.target, leg.runner, leg.arch])).toEqual([
@@ -295,7 +299,9 @@ describe("the workflows run the smoke test", () => {
     // Kept as an artifact, not released yet: the server has no windows-aarch64 package (desktop/RELEASE.md).
     const release = windows.slice(windows.indexOf("\n  release:"));
     expect(release).not.toContain("arm64");
-    expect(readFileSync(resolve(__dirname, "../RELEASE.md"), "utf8")).toContain("## Windows on Arm");
+    const notes = readFileSync(resolve(__dirname, "../RELEASE.md"), "utf8");
+    expect(notes).toContain("## Windows on Arm");
+    expect(notes).toContain("A tag never\nbuilds it");
   });
 
   it("the Windows script also works outside a runner, and the workflow proves it", () => {
