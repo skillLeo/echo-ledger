@@ -838,6 +838,8 @@ pressing **Sync** in the Library.
 | S-11 | Mac: share the whole screen in Zoom or Teams (not confirmed yet); then hide Chrome's sharing bar in a Meet share; end the meeting. | The floating windows leave within about 0.3 s; with the bar hidden they stay off; about 3 s after the meeting ends they are back. |
 | S-12 | During that share, open EchoLedger from the menu bar or the Dock. | The main window opens with the line that it may be in the screen share; the floating windows stay off. |
 | S-13 | Windows: minimise the main window, press Hide EchoLedger windows, then Show EchoLedger windows. | Every window goes and comes back; the main window stays minimised. |
+| S-14 | Windows (PARITY 34): share the whole screen in Zoom, Teams, Meet (Chrome or Edge), a Slack huddle and WhatsApp desktop; during each, make EchoLedger send a notification (an upload finishing); then end the meeting. | Within about a second the privacy page's status names the share; the notification waits and shows once the share is over; screen help leaves the shared screen out. About 3 s after the meeting ends the status is clear. A tab share (Meet) is named as a tab and holds nothing. |
+| S-15 | Windows: hide Zoom's share toolbar (it hides itself when the mouse is away) during a whole-screen share. | The share stays seen until the meeting ends. Note in docs/SCREEN_SHARE_MATRIX.md any app whose bar was not seen (Windows can only tell a bar by its app and title). |
 
 ## Appendix C — Release day
 
