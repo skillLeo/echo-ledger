@@ -332,6 +332,15 @@ class VendorNamesTest {
     }
 
     @Test
+    fun `a transcript the console turned off for now says so and keeps Retry`() {
+        assertEquals(
+            "Transcription is turned off for now. Your audio is safe: try again later.",
+            failureText(failed("turned_off"))
+        )
+        assertFalse("turned_off" in com.echoledger.mobile.ui.NO_RETRY)
+    }
+
+    @Test
     fun `server text that names an engine or a vendor is replaced by plain words`() {
         assertEquals(
             "The view could not be made.",
