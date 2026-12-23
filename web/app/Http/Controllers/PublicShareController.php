@@ -184,18 +184,21 @@ final class PublicShareController extends Controller
             return $this->gone();
         }
         // Wrong passwords on one link from every address together, so guesses spread over many addresses stop too; right
-        // ones are not counted, so the people it was sent to keep getting in. Checked before the password is.
+        // ones are given back, so the people it was sent to keep getting in. Each try is counted before its password is
+        // checked, so tries sent all at once cannot pass the cap together.
         $wrong = 'share-pw-link:'.hash('sha256', $token);
-        if (RateLimiter::tooManyAttempts($wrong, self::WRONG_PASSWORDS_PER_HOUR)) {
+        if (RateLimiter::hit($wrong, 3600) > self::WRONG_PASSWORDS_PER_HOUR) {
+            RateLimiter::decrement($wrong, 3600);
+
             throw new ThrottleRequestsException('Too Many Attempts.', null, ['Retry-After' => RateLimiter::availableIn($wrong)]);
         }
         $password = (string) $request->input('password', '');
         if (! $this->shares->passwordMatches($link, $password)) {
-            RateLimiter::hit($wrong, 3600);
             $this->shares->log($link, 'wrong_password', $request);
 
             return response()->view('share.password', ['action' => url($base), 'error' => 'That password is not right.', 'project' => $kind === 'project'], 422, self::HEADERS);
         }
+        RateLimiter::decrement($wrong, 3600);
         $request->session()->put('share_unlocked.'.$link->id, true);
 
         return redirect()->to($base)->withHeaders(self::HEADERS);

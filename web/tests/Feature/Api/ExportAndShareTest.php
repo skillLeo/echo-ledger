@@ -12,6 +12,8 @@ use App\Models\Transcript;
 use App\Services\ShareLinks;
 use App\Services\TranscriptExporter;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -228,6 +230,23 @@ describe('share links', function () {
             $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$attempt])->post($link, ['password' => "guess {$attempt}"])->assertStatus(422);
         }
         $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.1'])->post($link, ['password' => 'correct horse'])->assertRedirect($link);
+    });
+
+    it('counts a try before its password is checked, so tries sent at once cannot pass a link\'s cap together', function () {
+        $link = (string) parse_url(makeShare($this, ['password' => 'correct horse'])['url'], PHP_URL_PATH);
+        $key = 'share-pw-link:'.hash('sha256', basename($link));
+        $counted = [];
+        Hash::partialMock()->shouldReceive('check')->andReturnUsing(function (string $password) use (&$counted, $key): bool {
+            $counted[] = RateLimiter::attempts($key);
+
+            return $password === 'correct horse';
+        });
+
+        $this->post($link, ['password' => 'guess'])->assertStatus(422);
+        $this->post($link, ['password' => 'correct horse'])->assertRedirect($link);
+
+        // Each try was already counted while its password was checked; the right one was given back after.
+        expect($counted)->toBe([1, 2])->and(RateLimiter::attempts($key))->toBe(1);
     });
 
     it('stops working when it expires, is revoked, or the recording is deleted', function () {
