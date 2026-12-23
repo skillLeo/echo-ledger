@@ -6121,7 +6121,7 @@ Request link</span>
         </div>
     </template>
 </div>
-<div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
+<script data-browser-timezone>(function(){try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(!z){return;}fetch("https://echoledger.test/account/timezone",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json","X-CSRF-TOKEN":"CSRF"},body:JSON.stringify({zone:z})}).catch(function(){});}catch(e){}})();</script><div wire:offline class="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit">
     <div x-data="{ open: true, unhook: null, init() { this.unhook = window.elSwipe?.(this.$el, { start() {}, end() {}, leave: () => (this.open = false) }) }, destroy() { this.unhook?.() } }"
         x-show="open" x-on:online.window="open = true; $el.style.transform = ''; $el.style.opacity = ''"
         class="el-notice el-notice-box flex items-center gap-2 rounded-xl bg-gray-950 px-4 py-2 text-sm text-white shadow-lg dark:bg-white dark:text-gray-950" style="margin: 0" role="status" data-notice="offline">
