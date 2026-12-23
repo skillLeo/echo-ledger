@@ -338,19 +338,24 @@ const SMALL: [[u8; 5]; 11] = [
     [0b000, 0b010, 0b111, 0b010, 0b000],
 ];
 
-/// The count's picture (pure): a round badge in [`COUNT_COLOUR`] filling `size` (16 or 32), its label ("1" to "99",
-/// "99+") in white in the middle, on clear.
+/// The count's picture (pure): a round badge in [`COUNT_COLOUR`] filling `size` (16 or 32) inside a white ring (1 px
+/// at 16, 2 at 32, so the accent stands off the app's icon and a dark taskbar), its edges smooth (a pixel's alpha is how
+/// much of it the circle covers), its label ("1" to "99", "99+") in white in the middle, on clear.
 pub fn count_rgba(label: &str, size: u32) -> Vec<u8> {
     let n = size as usize;
     let scale = (n / 16).max(1);
     let mut rgba = vec![0u8; n * n * 4];
-    let [r, g, b] = COUNT_COLOUR;
-    let middle = (n as f32 - 1.0) / 2.0;
+    let outer = n as f32 / 2.0;
+    let inner = outer - scale as f32;
     for y in 0..n {
         for x in 0..n {
-            let (dx, dy) = (x as f32 - middle, y as f32 - middle);
-            if (dx * dx + dy * dy).sqrt() <= n as f32 / 2.0 - 0.25 {
-                rgba[(y * n + x) * 4..(y * n + x) * 4 + 4].copy_from_slice(&[r, g, b, 255]);
+            let (covered, accent) = badge_cover(x, y, n, outer, inner);
+            if covered > 0.0 {
+                // The accent's share of what the badge covers here; the rest is the ring's white.
+                let share = accent / covered;
+                let mix = |c: u8| (c as f32 * share + 255.0 * (1.0 - share)).round() as u8;
+                let [r, g, b] = COUNT_COLOUR;
+                rgba[(y * n + x) * 4..(y * n + x) * 4 + 4].copy_from_slice(&[mix(r), mix(g), mix(b), (covered * 255.0).round() as u8]);
             }
         }
     }
@@ -382,6 +387,25 @@ pub fn count_rgba(label: &str, size: u32) -> Vec<u8> {
         }
     }
     rgba
+}
+
+/// How much of pixel (`x`, `y`) of an `n` × `n` picture the badge covers, and how much of it the accent inside the ring
+/// does (pure), from 4 × 4 points in the pixel: circles of `outer` and `inner` around the picture's middle.
+fn badge_cover(x: usize, y: usize, n: usize, outer: f32, inner: f32) -> (f32, f32) {
+    const SAMPLES: usize = 4;
+    let middle = n as f32 / 2.0;
+    let (mut covered, mut accent) = (0u32, 0u32);
+    for sy in 0..SAMPLES {
+        for sx in 0..SAMPLES {
+            let dx = x as f32 + (sx as f32 + 0.5) / SAMPLES as f32 - middle;
+            let dy = y as f32 + (sy as f32 + 0.5) / SAMPLES as f32 - middle;
+            let d = (dx * dx + dy * dy).sqrt();
+            covered += u32::from(d <= outer);
+            accent += u32::from(d <= inner);
+        }
+    }
+    let all = (SAMPLES * SAMPLES) as f32;
+    (covered as f32 / all, accent as f32 / all)
 }
 
 /// The overlay's picture (pure): a 16 × 16 red dot, the recording red the tray uses, on clear.
@@ -897,16 +921,31 @@ mod tests {
                 assert_eq!(rgba.len(), n * n * 4);
                 let pixel = |x: usize, y: usize| <[u8; 4]>::try_from(&rgba[(y * n + x) * 4..(y * n + x) * 4 + 4]).unwrap();
                 assert_eq!(pixel(0, 0)[3], 0, "clear corners: {label}");
-                let white = (0..n * n).filter(|i| rgba[i * 4..i * 4 + 4] == [255, 255, 255, 255]).count();
+                // The digits: what the label adds to the badge alone, all white, in the middle, never on the ring.
+                let badge = count_rgba("", size);
+                let digits: Vec<(usize, usize)> = (0..n * n).filter(|i| rgba[i * 4..i * 4 + 4] != badge[i * 4..i * 4 + 4]).map(|i| (i % n, i / n)).collect();
+                assert!(!digits.is_empty(), "{label} at {size}");
+                for &(x, y) in &digits {
+                    assert_eq!(pixel(x, y), [255, 255, 255, 255], "{label} {size}: ({x}, {y})");
+                    assert!(x >= n / 8 && x < n - n / 8 && y >= n / 8 && y < n - n / 8, "{label} {size}: ({x}, {y})");
+                    assert_eq!(badge[(y * n + x) * 4..(y * n + x) * 4 + 4], [COUNT_COLOUR[0], COUNT_COLOUR[1], COUNT_COLOUR[2], 255], "on the accent");
+                }
                 let accent = (0..n * n).filter(|i| rgba[i * 4..i * 4 + 3] == COUNT_COLOUR && rgba[i * 4 + 3] == 255).count();
-                assert!(white > 0 && accent > white, "{label} at {size}: digits on the badge");
-                // The digits sit in the middle, never touching its edge.
-                for y in 0..n {
-                    for x in 0..n {
-                        if pixel(x, y) == [255, 255, 255, 255] {
-                            assert!(x >= size as usize / 8 && x < n - n / 8 && y >= n / 8 && y < n - n / 8, "{label} {size}: ({x}, {y})");
-                        }
-                    }
+                assert!(accent > digits.len(), "{label} at {size}: digits on the badge");
+            }
+            // The badge alone: a white ring (1 px at 16, 2 at 32) around the accent, its edge smooth, and round.
+            let badge = count_rgba("", size);
+            let pixel = |x: usize, y: usize| <[u8; 4]>::try_from(&badge[(y * n + x) * 4..(y * n + x) * 4 + 4]).unwrap();
+            let ring = n / 16;
+            let top = pixel(n / 2, 0);
+            assert!(top[..3] == [255, 255, 255] && top[3] > 0, "white at the edge: {top:?}");
+            assert_eq!(pixel(n / 2, ring + 1), [COUNT_COLOUR[0], COUNT_COLOUR[1], COUNT_COLOUR[2], 255], "the accent inside the ring");
+            assert_eq!(pixel(n / 2, n / 2), [COUNT_COLOUR[0], COUNT_COLOUR[1], COUNT_COLOUR[2], 255]);
+            assert!((0..n * n).any(|i| (1..255).contains(&badge[i * 4 + 3])), "edge pixels partly covered");
+            for y in 0..n {
+                for x in 0..n {
+                    assert_eq!(pixel(x, y), pixel(n - 1 - x, y), "round: ({x}, {y})");
+                    assert_eq!(pixel(x, y), pixel(x, n - 1 - y), "round: ({x}, {y})");
                 }
             }
             // Each number its own picture; every digit drawn.
