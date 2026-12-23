@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Storage;
 /*
  * Owner decision 3: once the Windows app is in the Microsoft Store, the downloads page's Windows button opens the Store
  * listing (it updates itself, and Windows trusts it), and the installer stays as a smaller "Download the installer"
- * with one line on why. Until the listing's address is set (ECHOLEDGER_storeListingUrl()) the installer keeps the
+ * with one line on why. Until the listing's address is set (ECHOLEDGER_WINDOWS_STORE_URL) the installer keeps the
  * button. The same in the new and the old site, in English and Urdu.
  */
 
