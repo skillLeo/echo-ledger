@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { setNewNames } from "../../i18n/names";
 import { PILL_NOT_RECORDED, PILL_STORAGE } from "../../lib/storage";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type DeviceNote, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { SHARE_LINE_MS, pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU, REMINDER_WORDS } from "../../lib/callChoice";
@@ -9,12 +9,13 @@ import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
+import { CutName } from "../../components/CutName";
 import { ShareLine, ShareToggle, useShareToggle, useShareWindows } from "../../components/ShareVisibility";
 import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
-import { elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
+import { aroundName, elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
 import { BLUETOOTH_NOTE } from "../../lib/microphone";
-import { CaptionsIcon, LucideMonitorOffIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
+import { CaptionsIcon, LucideAudioLinesIcon, LucideMonitorOffIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
 import { useKeptLanguage } from "../../i18n/language";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
@@ -728,6 +729,8 @@ export default function PillApp() {
               // One calm line: a failed control first (Retry), then what the recording is missing right now.
               problem: failed ? { text: failed.line, retry: failed.retry ?? true, click: true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false, kind: deviceNote.device === "mic" ? "mic" : "no_sound" }
                 : farSide && running ? { text: "Not hearing the other side", retry: false, kind: "no_sound" } : null,
+              // Their voice moved to the device the call app plays on (Windows 10): its line under the pill for its 3 s.
+              news: deviceNote && !deviceNote.warning && deviceNote.followed ? { text: deviceNote.text, name: deviceNote.name ?? null } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, share: share.view, shareWindows, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
@@ -879,9 +882,10 @@ export default function PillApp() {
         </div>
       )}
       {tray === "device" && deviceNote && (
-        <div className={`mark-tray ${deviceNote.warning ? "warn" : "note"}`} data-hit data-testid="device-notice" role={deviceNote.warning ? "alert" : "status"} title={deviceNote.text}>
-          {deviceNote.warning ? <WarningIcon size={14} /> : <MicIcon size={14} />}
-          <span className="mark-text">{deviceNote.text}</span>
+        <div className={`mark-tray mark-device ${deviceNote.warning ? "warn" : "note"}`} dir={URDU.test(deviceNote.text) ? "rtl" : undefined} lang={URDU.test(deviceNote.text) ? "ur" : undefined}
+          data-hit data-testid="device-notice" role={deviceNote.warning ? "alert" : "status"} title={deviceNote.text}>
+          {deviceNote.warning ? <WarningIcon size={14} /> : deviceNote.followed ? <LucideAudioLinesIcon size={14} /> : <MicIcon size={14} />}
+          <DeviceLine note={deviceNote} />
         </div>
       )}
       {tray === "missing" && missingRow}
@@ -907,6 +911,25 @@ export default function PillApp() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The core's device line in the tray (its row right to left when the line is Urdu). The follow's news (in the window's
+ * language, words.rs) reads in its own direction, and when it is too long its device's name is cut (CutName), never the
+ * words round it. Every other line as it was.
+ */
+function DeviceLine({ note }: { note: DeviceNote }) {
+  const parts = note.followed ? aroundName(note.text, note.name) : null;
+  if (!parts) return <span className="mark-text">{note.text}</span>;
+  const urdu = URDU.test(note.text);
+  const [before, device, after] = parts;
+  return (
+    <span className="mark-text mark-text--named" dir={urdu ? "rtl" : "ltr"} lang={urdu ? "ur" : undefined}>
+      {before && <span className="mark-words">{before}</span>}
+      <CutName name={device} className="mark-name" hidden="sr-only" />
+      {after && <span className="mark-words">{after}</span>}
+    </span>
   );
 }
 

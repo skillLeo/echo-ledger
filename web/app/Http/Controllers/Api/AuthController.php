@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Services\Accounts\DeviceSignIn;
 use App\Services\Accounts\EmailCodes;
 use App\Services\Accounts\GoogleSignIn;
+use App\Services\Accounts\SignInNetwork;
 use App\Services\Accounts\SignUp;
 use App\Services\DeviceConfigPayload;
 use App\Support\Api\AccountRules;
@@ -52,6 +53,8 @@ final class AuthController extends Controller
     public function start(Request $request, EmailCodes $codes): JsonResponse
     {
         $data = $request->validate(['email' => ['required', 'string', 'email', 'max:255']]);
+        // The network's lookups an hour, shared with the console's Continue (SignInNetwork).
+        SignInNetwork::takeLookup($request->ip());
 
         return response()->json($codes->start($data['email']));
     }
@@ -64,6 +67,8 @@ final class AuthController extends Controller
             'purpose' => ['nullable', 'string', Rule::in([EmailCodes::SIGN_IN, EmailCodes::SIGN_UP])],
             'turnstile' => ['nullable', 'string', 'max:2048'],
         ]);
+        // Its answer also says whether an account exists (sign-up closed): a lookup, as for every address alike.
+        SignInNetwork::takeLookup($request->ip());
 
         return response()->json($codes->send($data['email'], $data['turnstile'] ?? null, $request->ip()), 202);
     }

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorMessage, type Account, type AccountExport, type AppStatus, type Settings } from "../../../lib/ipc";
 import { rowDateWithYear } from "../../../lib/format";
 import { setting } from "../../../lib/settingsRegistry";
-import { EXPORT_POLL_MS, longDate } from "../../../views/main/AccountSettings";
+import { afterDownload, EXPORT_POLL_MS, longDate, openFreshExport } from "../../../views/main/AccountSettings";
 import { ExportProofDialog } from "../../../views/main/AccountFlows";
 import { V2_KIT } from "../accountKit";
 import { ConsentNotice } from "../../../views/main/ConsentNotice";
@@ -58,7 +58,7 @@ export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
       </Group>
       {account && (
         <Group footer={<>
-          <p>{t("One ZIP with every recording's audio, transcripts, screens, project files and notes. The link works for 24 hours and is emailed to you too.")}</p>
+          <p>{t("One ZIP with every recording's audio, transcripts, screens, project files and notes. It is kept for 24 hours, and we email you when it is ready.")}</p>
           {exportError && <p className="el-field__error" role="alert">{exportError}</p>}
           {account.deletes_at
             ? <p>{t("Your account will be deleted on :date.", { date: longDate(account.deletes_at) })} {t("To keep it, sign in on the website and choose Keep my account.")}</p>
@@ -67,7 +67,7 @@ export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
           <ListRow compact anchor="privacy.export" title={setting("privacy.export").title} meta={exporting?.status === "failed" ? exportLabel ?? undefined : undefined}
             control={
               <Button size="sm" disabled={exporting?.status === "making"}
-                onClick={() => (exporting?.status === "ready" && exporting.url ? void api.openExport(exporting.url).catch((e) => setExportError(errorMessage(e))) : startExport())}>
+                onClick={() => (exporting?.status === "ready" ? void openFreshExport(exporting.id).then((f) => setExporting(afterDownload(f)), (e) => setExportError(errorMessage(e))) : void startExport())}>
                 {exporting?.status === "ready" || exporting?.status === "making" ? exportLabel : t("Export my data")}
               </Button>
             } />

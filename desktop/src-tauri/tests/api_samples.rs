@@ -142,6 +142,21 @@ fn the_config_says_no_update_announcement_or_maintenance_when_there_is_none() {
 }
 
 #[test]
+fn windows_10_follows_the_call_app_unless_the_server_turns_it_off() {
+    // The server sends the switch on for everyone unless an admin turns it off, which it sends as false; a server from
+    // before the switch sends nothing, which reads as on too.
+    use desktop_lib::audio::sound_route::FLAG;
+    use desktop_lib::ui_flags::on_unless_off;
+    let config: ServerConfig = serde_json::from_str(&sample("config")).expect("config.json");
+    let flags = config.ui_flags.as_ref();
+    assert_eq!(flags.and_then(|f| f.get(FLAG)), Some(&serde_json::Value::Bool(true)), "the real answer carries it");
+    assert!(on_unless_off(flags, FLAG));
+    assert!(on_unless_off(Some(&serde_json::json!({ "ui_v2.shell": true })), FLAG), "no row of its own: everyone");
+    assert!(on_unless_off(None, FLAG), "no flags at all");
+    assert!(!on_unless_off(Some(&serde_json::json!({ "aud_win10_follow": false })), FLAG), "the admin's off");
+}
+
+#[test]
 fn every_feature_reaches_the_page_in_the_registry_order_the_server_sends() {
     let raw = sample("entitlements");
     let sent: serde_json::Map<String, serde_json::Value> = serde_json::from_str::<serde_json::Value>(&raw).unwrap()["features"]

@@ -18,6 +18,7 @@ use App\Services\Assist\AssistPrepBuild;
 use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\PrepLimits;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -39,7 +40,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * One prep's Get ready page (V23-30, plan CA-B2/B3; docs/API_ASSIST.md "Get ready"): the two boxes of its kind of call,
  * each a column of bubbles (typed or pasted text, files and photos, the saved CV; voice notes come from the apps), the
  * name the person introduces themself with, the tier the plan allows, Get ready, and "Here's what I understood" to read
- * and fix (an answer in the person's own words, "Something wrong? Tell me", the quick questions). The same prep, bubbles
+ * and fix (an answer in the person's own words, "Something wrong? Tell me", the quick questions; while ca_prep_v2 is on,
+ * the opening's Edit and Shorter and "Save this CV for next time?", as the desktop). The same prep, bubbles
  * and preparation the apps read; the limits are PrepLimits', and the server's codes are worded here. Only the person's
  * own prep in this workspace opens; anyone else's id is the same 404 as an unknown one; the small read-only console
  * reads it and changes nothing. While a file is read or Get ready works, the page looks again every 2 seconds.
@@ -81,6 +83,17 @@ class AssistPrepPage extends Page
     /** The mode a call from the prep asks for with each tier, as the desktop saves it when the Quality changes. */
     public const TIER_MODES = ['light' => 'fast', 'standard' => 'balanced', 'best' => 'deep'];
 
+    /**
+     * Get ready's new result, as the desktop's (V23-22, one of InterfaceFlags::CA_APPS): the opening's Edit and Shorter,
+     * and "Save this CV for next time?" after the first CV file.
+     */
+    public const PREP_V2 = 'ca_prep_v2';
+
+    /** The corrections the opening's Save and Shorter send, the desktop's own words (Understood.tsx). */
+    public const OPENING_AS_WRITTEN = "Use this opening, word for word:\n";
+
+    public const OPENING_SHORTER = 'Make the opening shorter.';
+
     #[Locked]
     public string $prepId = '';
 
@@ -98,6 +111,15 @@ class AssistPrepPage extends Page
 
     /** @var array<int|string, string> the answers to the quick questions, by their place */
     public array $quick = [];
+
+    /** The opening is being edited: its field stands in place of it. */
+    public bool $editingOpening = false;
+
+    public string $openingDraft = '';
+
+    /** The CV file just attached to About you, offered to be kept for next time (the page's own, never the browser's). */
+    #[Locked]
+    public ?string $cvOffer = null;
 
     public static function getRelativeRouteName(Panel $panel): string
     {
@@ -230,7 +252,14 @@ class AssistPrepPage extends Page
         }
         try {
             if (self::canChange() && $this->isBox($key) && $this->withinMinute('upload')) {
-                $this->run(fn () => app(AssistPrepWork::class)->addFile($this->prep(), $key, $upload));
+                $item = null;
+                $this->run(function () use ($key, $upload, &$item): void {
+                    $item = app(AssistPrepWork::class)->addFile($this->prep(), $key, $upload);
+                });
+                // As the desktop: the first CV file attached while no CV is saved is offered to be kept.
+                if ($item instanceof AssistPrepItem && $key === 'cv' && $this->cvOffer === null && $this->prepV2() && ! $this->hasSavedCv()) {
+                    $this->cvOffer = $item->id;
+                }
             }
         } finally {
             $upload->delete();
@@ -273,6 +302,25 @@ class AssistPrepPage extends Page
             return;
         }
         $this->run(fn () => app(AssistPrepWork::class)->addSaved($this->prep(), 'cv', $file));
+    }
+
+    /** "Save this CV for next time?": Save. The file attached is kept with its words, never read again. */
+    public function saveCv(): void
+    {
+        $item = $this->item((string) $this->cvOffer);
+        if (! self::canChange() || ! $this->prepV2() || ! $item instanceof AssistPrepItem || $item->status !== 'ready') {
+            return;
+        }
+        if ($this->run(fn () => app(AssistPrepWork::class)->saveItemAsCv($item))) {
+            $this->cvOffer = null;
+            Notification::make()->title(__('Saved for next time'))->success()->send();
+        }
+    }
+
+    /** "Save this CV for next time?": Not now. */
+    public function notNowCv(): void
+    {
+        $this->cvOffer = null;
     }
 
     public function editItemAction(): Action
@@ -335,6 +383,44 @@ class AssistPrepPage extends Page
         if ($this->run(fn () => app(AssistPrepWork::class)->correct($this->prep(), $text))) {
             $this->correction = '';
         }
+    }
+
+    /** The opening's Edit: its words in a field, to change and save. */
+    public function editOpening(): void
+    {
+        $opening = $this->prep()->prep_result['opening'] ?? null;
+        if (! self::canChange() || ! $this->prepV2() || ! is_string($opening)) {
+            return;
+        }
+        $this->openingDraft = trim($opening);
+        $this->editingOpening = true;
+    }
+
+    public function cancelOpening(): void
+    {
+        $this->editingOpening = false;
+        $this->openingDraft = '';
+    }
+
+    /** The opening's Save: the words as written, through a correction (one of the prep's), as on the desktop. */
+    public function saveOpening(): void
+    {
+        $draft = trim(mb_substr($this->openingDraft, 0, 2000 - mb_strlen(self::OPENING_AS_WRITTEN)));
+        if (! self::canChange() || ! $this->prepV2() || $draft === '' || ! $this->withinMinute('build')) {
+            return;
+        }
+        if ($this->run(fn () => app(AssistPrepWork::class)->correct($this->prep(), self::OPENING_AS_WRITTEN.$draft))) {
+            $this->cancelOpening();
+        }
+    }
+
+    /** The opening's Shorter: a correction asking for a shorter one. */
+    public function shorterOpening(): void
+    {
+        if (! self::canChange() || ! $this->prepV2() || ! $this->withinMinute('build')) {
+            return;
+        }
+        $this->run(fn () => app(AssistPrepWork::class)->correct($this->prep(), self::OPENING_SHORTER));
     }
 
     /** A quick question's answer, as a bubble of the notes box (Get ready again uses it). */
@@ -412,8 +498,14 @@ class AssistPrepPage extends Page
             'failure' => $state === 'failed' ? self::problem((string) $prep->prep_error) : null,
             'tiers' => array_intersect_key(array_map(fn (string $t): string => __($t), self::TIERS), array_flip($limits['tiers'])),
             'correctionsLeft' => max(0, $limits['corrections'] - $prep->corrections_used),
-            'savedCvs' => $meeting === 'interview' && ! $prep->items->contains('kind', 'saved_cv') ? $this->savedCvs() : collect(),
+            // A saved CV that is a file already in About you (just kept from here) is not offered again.
+            'savedCvs' => $meeting === 'interview' && ! $prep->items->contains('kind', 'saved_cv')
+                ? $this->savedCvs()->reject(fn (AssistLibraryFile $cv): bool => $prep->items->contains(
+                    fn (AssistPrepItem $i): bool => $i->kind === 'file' && $i->section === 'cv' && $i->name === $cv->name && $i->size_bytes === $cv->size_bytes))->values()
+                : collect(),
             'canChange' => self::canChange(),
+            'prepV2' => $this->prepV2(),
+            'offeredCv' => $this->offeredCv($prep),
         ];
     }
 
@@ -478,6 +570,39 @@ class AssistPrepPage extends Page
     private function limits(): array
     {
         return app(PrepLimits::class)->for((int) CurrentWorkspace::id(), self::personId());
+    }
+
+    /** Whether Get ready's new result is on for the person here (ca_prep_v2, as the desktop reads it). */
+    private function prepV2(): bool
+    {
+        $person = auth()->user();
+
+        return $person instanceof User && app(InterfaceFlags::class)->active(self::PREP_V2, $person, (int) CurrentWorkspace::id());
+    }
+
+    /** Whether the person keeps a saved CV (read or not): then no CV is offered to be kept. */
+    private function hasSavedCv(): bool
+    {
+        return AssistLibraryFile::query()->withoutGlobalScope(WorkspaceScope::class)->where('user_id', self::personId())->exists();
+    }
+
+    /**
+     * The CV file offered to be kept, once it is read: while it is read the offer waits; a file that could not be read,
+     * or was deleted, or a CV saved meanwhile (in an app) ends it.
+     */
+    private function offeredCv(AssistPrep $prep): ?AssistPrepItem
+    {
+        if ($this->cvOffer === null || ! self::canChange() || ! $this->prepV2()) {
+            return null;
+        }
+        $item = $prep->items->firstWhere('id', $this->cvOffer);
+        if (! $item instanceof AssistPrepItem || $item->status === 'failed' || $this->hasSavedCv()) {
+            $this->cvOffer = null;
+
+            return null;
+        }
+
+        return $item->status === 'ready' ? $item : null;
     }
 
     /** @return Collection<int, AssistLibraryFile> the person's saved CVs that were read */

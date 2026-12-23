@@ -227,8 +227,12 @@ pub fn start(streams: Streams, tx: Sender<AudioChunk>) -> Result<Box<dyn Capture
 /// Opens a capture with its system side (`open(true)`), else, for a call, without it (`open(false)`), so the
 /// microphone still records; returns the stream and why the system side could not open (pure over `open`). A recording
 /// never fails, or goes on silently without the other side, because of the system side alone: the reason is the
-/// warning's (`health::system_side_problem`).
+/// warning's (`health::system_side_problem`). A recording without this computer's sound (a voice note of the
+/// microphone) never asks for the system side at all: a tap that is stuck would hold the microphone back with it.
 pub fn open_keeping_mic<S, E: std::fmt::Display>(streams: Streams, mut open: impl FnMut(bool) -> Result<S, E>) -> Result<(S, Option<String>), E> {
+    if !streams.system {
+        return open(false).map(|stream| (stream, None));
+    }
     match open(true) {
         Ok(stream) => Ok((stream, None)),
         Err(error) if streams.mic && streams.system => {
@@ -238,6 +242,17 @@ pub fn open_keeping_mic<S, E: std::fmt::Display>(streams: Streams, mut open: imp
         }
         Err(error) => Err(error),
     }
+}
+
+/// Why a call records the microphone alone once its system tap held the stream back ([`tap_held_back`]).
+pub const TAP_GAVE_NOTHING: &str = "no audio came in while it was in the stream, so the microphone records alone";
+
+/// Whether a call's stream that is being closed shows its system tap held the whole stream back (pure): it had the tap,
+/// and not one packet came in [`super::devices::STALL_AFTER`] or more (the supervisor closes such a stream once
+/// [`super::devices::FIRST_PACKET_WITHIN`] has passed). The streams after it then open without the tap, so the
+/// microphone records and the warning says the other side isn't recorded, instead of nothing being recorded at all.
+pub fn tap_held_back(with_tap: bool, streams: Streams, packets: u64, open_for: std::time::Duration) -> bool {
+    with_tap && streams.mic && streams.system && packets == 0 && open_for >= super::devices::STALL_AFTER
 }
 
 /// Pure gate (unit-tested): WASAPI process loopback needs Windows build ≥ 20348 (all Windows 11).

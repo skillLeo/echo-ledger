@@ -111,7 +111,8 @@ pub struct SharedStream {
     /// The next Terminate is a change of practice's language: its microphone stays on, its audio kept for the new run.
     practice_keep_mic: AtomicBool,
     /// Why practice's microphone is held back ([`PracticeHold`] bits: its card muted or paused, the question read
-    /// aloud): the run stays open and only KeepAlive goes, so nothing is heard while the person isn't answering.
+    /// aloud): the run stays open and only KeepAlive goes, so nothing is heard while the person isn't answering, until
+    /// the hold passes [`super::one_stream::LINGER`] (then the run ends, and a new one opens when it hears again).
     practice_held: AtomicU8,
     /// The language practice's run listens in while it isn't the person's own (V23-23's Say it in Urdu first); none:
     /// the recordings' language.
@@ -299,18 +300,35 @@ impl SharedStream {
     }
 
     /// Holds practice's microphone back for `reason` (`held`), or lets that reason go: it hears again once none is
-    /// left, and its run stays open, so the next answer is heard at once. Nothing changes for a call's stream.
-    pub fn hold_practice(&self, reason: PracticeHold, held: bool) {
-        let _order = lock(&self.order);
-        let bit = reason as u8;
-        if held {
-            self.practice_held.fetch_or(bit, Ordering::SeqCst);
-        } else {
-            self.practice_held.fetch_and(!bit, Ordering::SeqCst);
+    /// left. Its run stays open meanwhile (KeepAlive only), so an answer soon after is heard at once, until the hold
+    /// passes [`super::one_stream::LINGER`]: the run ends then, its microphone with it ([`StreamPlan::hold_practice`]),
+    /// and hearing again opens a new one, the card saying it starts until that hears (as after a change of language).
+    /// Nothing changes for a call's stream.
+    pub fn hold_practice(&self, app: &impl Carrier, reason: PracticeHold, held: bool) {
+        {
+            let _order = lock(&self.order);
+            let bit = reason as u8;
+            if held {
+                self.practice_held.fetch_or(bit, Ordering::SeqCst);
+            } else {
+                self.practice_held.fetch_and(!bit, Ordering::SeqCst);
+            }
+            let (listening, reopened, steps) = {
+                let mut plan = self.plan();
+                let ended = plan.phase() == Phase::Idle;
+                let steps = plan.hold_practice(self.practice_held.load(Ordering::SeqCst) != 0, Instant::now());
+                (plan.listening(), ended && plan.phase() != Phase::Idle, steps)
+            };
+            let open = self.audio_open(listening);
+            lock(&self.audio).store(open, Ordering::SeqCst);
+            if reopened {
+                if !self.assist_starting_told.swap(true, Ordering::SeqCst) {
+                    app.assist_starting();
+                }
+                self.apply(app, steps);
+            }
         }
-        let listening = self.plan().listening();
-        let open = self.audio_open(listening);
-        lock(&self.audio).store(open, Ordering::SeqCst);
+        self.stop_retired();
     }
 
     /// Practice's microphone is held back now.

@@ -7,6 +7,7 @@ namespace App\Filament\Admin\Pages;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\Notice as Notification;
 use App\Services\Accuracy\AccuracyLab as Lab;
+use App\Services\AuditLog;
 use App\Services\Staff\StaffAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use BackedEnum;
@@ -14,6 +15,7 @@ use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
@@ -50,6 +52,8 @@ class AccuracyLab extends Page
     {
         return [
             Action::make('apply_winners')->label('Apply winners')->icon(Heroicon::OutlinedTrophy)
+                // It changes Settings → Engine per language (routing.final): a settings change, not a report.
+                ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
                 ->requiresConfirmation()
                 ->modalDescription('For each category, the engine with the lowest word error rate on the original transcript (the Roman Urdu view breaks ties) becomes the first engine of its list in Settings → Engine per language: Urdu, English, Auto for mixed calls, and Arabic. The other engines keep their order behind it. Engines not scored yet never win, and the list the other languages share is left as it is.')
                 ->visible(fn (): bool => app(Lab::class)->report((int) CurrentWorkspace::id())['languages'] !== [])
@@ -57,6 +61,10 @@ class AccuracyLab extends Page
                 ->action(function (array $data, Schema $schema): void {
                     ConfirmItsYou::confirm($data, $schema);
                     $changed = app(Lab::class)->useWinners((int) CurrentWorkspace::id());
+                    if ($changed !== []) {
+                        app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, Str::limit('Accuracy Lab winners applied: '.implode(', ', array_map(
+                            fn (array $c): string => $c['language'].' → '.$c['provider'], $changed)), 250, '…'), ['keys' => ['routing.final']]);
+                    }
                     Notification::make()->title($changed === [] ? 'Nothing to change yet.' : 'First engine now: '.implode(', ', array_map(
                         fn (array $c): string => $c['language'].' → '.$c['provider'], $changed)))
                         ->url($changed !== [] && Settings::canAccess() ? Settings::getUrl(panel: 'admin') : null)->success()->send();

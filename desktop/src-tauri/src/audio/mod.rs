@@ -17,6 +17,7 @@ pub mod opus;
 pub mod platform;
 pub mod recorder;
 pub mod sleep;
+pub mod sound_route;
 pub mod timeline;
 pub mod types;
 pub mod writer;

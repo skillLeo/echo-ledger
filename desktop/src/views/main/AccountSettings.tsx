@@ -17,6 +17,19 @@ import { t } from "../../i18n";
 /** How often a data export that is being made is asked about. */
 export const EXPORT_POLL_MS = 5000;
 
+/**
+ * Download on a ready export: the server is asked for a new link each time, since a link works for minutes and once.
+ * Answers the export as it is now (no link when it is gone).
+ */
+export async function openFreshExport(id: string): Promise<AccountExport> {
+  const fresh = await api.exportStatus(id);
+  if (fresh.status === "ready" && fresh.url) await api.openExport(fresh.url);
+  return fresh;
+}
+
+/** The export a Download leaves: the same while it can be downloaded again, none once it is gone. */
+export const afterDownload = (fresh: AccountExport): AccountExport | null => (fresh.status === "ready" && fresh.url ? fresh : null);
+
 type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
 
 /** "6 November 2026" for an ISO instant; the text itself when it is not one. */
@@ -261,14 +274,14 @@ export function PrivacyPage({ account, settings, onAccount, onConsent }: {
       </Section>
       {account && (
         <Section footer={<>
-          <p>One ZIP with every recording's audio, transcripts, screens, project files and notes. The link works for 24 hours and is emailed to you too.</p>
+          <p>One ZIP with every recording's audio, transcripts, screens, project files and notes. It is kept for 24 hours, and we email you when it is ready.</p>
           {exportError && <p className="error-text" role="alert">{exportError}</p>}
           {account.deletes_at
             ? <p>Your account will be deleted on {longDate(account.deletes_at)}. To keep it, sign in on the website and choose Keep my account.</p>
             : <p>Your account and everything only you own are deleted after 7 days. Signing in again before then and choosing Keep my account cancels it.</p>}
         </>}>
           <ActionRow id="privacy.export" status={exportValue} disabled={exporting?.status === "making"}
-            onClick={() => (exporting?.status === "ready" && exporting.url ? void api.openExport(exporting.url).catch((e) => setExportError(errorMessage(e))) : startExport())} />
+            onClick={() => (exporting?.status === "ready" ? void openFreshExport(exporting.id).then((f) => setExporting(afterDownload(f)), (e) => setExportError(errorMessage(e))) : void startExport())} />
           {account.deletes_at
             ? <LinkRow id="privacy.cancel_deletion" value={`Deletes on ${rowDateWithYear(account.deletes_at)}`} external onOpen={() => void api.openServerPage("app/profile").catch(() => undefined)} />
             : <DestructiveRow id="privacy.delete_account" onClick={() => setDeleting(true)} />}

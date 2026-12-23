@@ -212,7 +212,7 @@ pub const TOO_MANY_PIXELS: &str = "This picture is too big. Choose one under 819
 /// The picture as the server takes it, the right way up and with no metadata (place, camera): a JPEG, PNG or WebP of
 /// at most 5 MB that needs no turning is sent with its metadata taken out; anything else (another format, a larger
 /// file, a phone photo turned by its EXIF orientation) is made again as a JPEG of at most 2048 px, turned first. HEIC
-/// is turned into a JPEG by the system first (`from_heif`, macOS) and refused where it can't be. A file over 50 MB, or
+/// is turned into a JPEG by the system first (`from_heif`: macOS's sips, Windows' picture readers) and refused where it can't be. A file over 50 MB, or
 /// a picture over 8192 px a side or 256 MiB of pixels, is refused before its pixels are read.
 pub fn prepare_avatar(bytes: Vec<u8>, from_heif: impl FnOnce(&[u8]) -> Option<Vec<u8>>) -> Result<AvatarFile, &'static str> {
     use crate::receipts::{ReceiptKind, sniff, strip_jpeg, strip_png, strip_webp};
@@ -361,8 +361,51 @@ pub fn heif_to_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     answer
 }
 
+/// Windows reads HEIC and AVIF through its own picture readers (Windows.Graphics.Imaging), on a computer with the HEIF
+/// and AV1 extensions (most have them), the right way up; the pixels are made a JPEG here. `None` when it can't.
+#[cfg(windows)]
+pub fn heif_to_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, BitmapTransform, ColorManagementMode, ExifOrientationMode};
+    use windows::Security::Cryptography::CryptographicBuffer;
+    use windows::Storage::Streams::InMemoryRandomAccessStream;
+    let stream = InMemoryRandomAccessStream::new().ok()?;
+    stream.WriteAsync(&CryptographicBuffer::CreateFromByteArray(bytes).ok()?).ok()?.join().ok()?;
+    stream.Seek(0).ok()?;
+    let decoder = BitmapDecoder::CreateAsync(&stream).ok()?.join().ok()?;
+    // Its size is checked before its pixels are read, as for every other picture.
+    let (width, height) = (decoder.OrientedPixelWidth().ok()?, decoder.OrientedPixelHeight().ok()?);
+    within_limits(width, height, 4).ok()?;
+    let pixels = decoder
+        .GetPixelDataTransformedAsync(
+            BitmapPixelFormat::Bgra8,
+            BitmapAlphaMode::Ignore,
+            &BitmapTransform::new().ok()?,
+            ExifOrientationMode::RespectExifOrientation,
+            ColorManagementMode::ColorManageToSRgb,
+        )
+        .ok()?
+        .join()
+        .ok()?
+        .DetachPixelData()
+        .ok()?;
+    bgra_to_jpeg(&pixels, width, height)
+}
+
+/// Packed BGRA pixels (Windows' readers) as a JPEG of the pixels alone (pure); `None` when they are not `width` by
+/// `height`.
+#[cfg(any(windows, test))]
+fn bgra_to_jpeg(bgra: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    if bgra.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+        return None;
+    }
+    let rgb = image::RgbImage::from_raw(width, height, bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect())?;
+    let mut out = Vec::new();
+    rgb.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92)).ok()?;
+    Some(out)
+}
+
 /// Other systems read no HEIC here.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn heif_to_jpeg(_bytes: &[u8]) -> Option<Vec<u8>> {
     None
 }
@@ -691,6 +734,47 @@ mod tests {
             assert_eq!(image::load_from_memory(&ready.bytes).unwrap().width(), 400);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Windows' readers hand over packed BGRA pixels: made a JPEG of the pixels alone, red stays red, blue stays blue,
+    /// and pixels of the wrong size are no picture.
+    #[test]
+    fn windows_pixels_are_made_a_jpeg_in_the_right_colours() {
+        let (red, blue) = ([0u8, 0, 220, 255], [220u8, 0, 0, 255]);
+        let bgra: Vec<u8> = (0..20 * 10).flat_map(|i| if i % 20 < 10 { red } else { blue }).collect();
+        let made = bgra_to_jpeg(&bgra, 20, 10).unwrap();
+        assert_eq!(crate::receipts::sniff(&made), Some(crate::receipts::ReceiptKind::Jpeg));
+        let back = image::load_from_memory(&made).unwrap().to_rgb8();
+        assert_eq!(back.dimensions(), (20, 10));
+        assert!(back.get_pixel(2, 5).0[0] > 180 && back.get_pixel(2, 5).0[2] < 60, "red on the left");
+        assert!(back.get_pixel(17, 5).0[2] > 180 && back.get_pixel(17, 5).0[0] < 60, "blue on the right");
+        assert_eq!(bgra_to_jpeg(&bgra[4..], 20, 10), None);
+        assert_eq!(bgra_to_jpeg(&[], 0, 0).map(|_| ()), None);
+        // Its size is checked before its pixels are read, and the picture is turned as its file says.
+        let win = include_str!("my_account.rs");
+        let win = &win[win.find("#[cfg(windows)]\npub fn heif_to_jpeg").unwrap()..];
+        let win = &win[..win.find("\n}\n").unwrap()];
+        assert!(win.find("within_limits(width, height, 4).ok()?").unwrap() < win.find("GetPixelDataTransformedAsync").unwrap());
+        assert!(win.contains("ExifOrientationMode::RespectExifOrientation") && win.contains("decoder.OrientedPixelWidth()"));
+    }
+
+    /// On Windows its own readers turn a photo into a JPEG the right way up: a PNG and a phone photo stored on its side
+    /// (the readers that take HEIC and AVIF are the same, where their extensions are installed); anything else is none.
+    #[cfg(windows)]
+    #[test]
+    fn windows_readers_turn_a_photo_into_a_jpeg_the_right_way_up() {
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(40, 20, image::Rgb([0, 0, 220])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let made = heif_to_jpeg(&png).unwrap();
+        assert_eq!(image::load_from_memory(&made).unwrap().to_rgb8().dimensions(), (40, 20));
+        let turned = image::load_from_memory(&heif_to_jpeg(&sideways_jpeg(6)).unwrap()).unwrap().to_rgb8();
+        assert_eq!(turned.dimensions(), (20, 40), "orientation 6: turned a quarter clockwise");
+        assert!(turned.get_pixel(10, 2).0[0] > 150, "the left (red) half is now on top");
+        assert_eq!(heif_to_jpeg(b"not a picture at all"), None);
+        let mut heic = vec![0, 0, 0, 24];
+        heic.extend_from_slice(b"ftypheic");
+        heic.extend_from_slice(&[0; 16]);
+        assert_eq!(heif_to_jpeg(&heic), None, "a broken HEIC is refused, never a crash");
     }
 
     #[test]

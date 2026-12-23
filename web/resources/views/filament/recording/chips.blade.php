@@ -6,7 +6,6 @@
     $session = $getRecord();
     $final = $session->finalTranscript;
     $language = \App\Stt\LanguageChoice::label($final->language ?? $session->language);
-    $canRetranscribe = $session->primaryRecording?->isReady() === true && ! $session->hasNoAudio();
     $labels = $session->labelList();
     // Since v1.5: an Urdu or Auto recording written by a lower engine of its list (the first one stayed busy or refused it).
     // Since v1.8.1 (D-129) in plain words: which engine or provider it was is never said here.
@@ -17,6 +16,10 @@
     // slashed while pinned, Delete with plan with the infinity slashed while kept. Classic keeps its pressed chips, Pin
     // drawn as the pin (never the star, which is important's) and lit while pinned.
     $v2 = \App\Filament\Support\ConsoleV2::library();
+    // The language chip transcribes it again: on the new page in Improve's sheet (RTX-01, as the apps' chip), on classic
+    // in Re-transcribe as….
+    $changeLanguage = $v2 ? 'improve' : 'retranscribe_as';
+    $canRetranscribe = $v2 ? $this->improveOffered() : $session->primaryRecording?->isReady() === true && ! $session->hasNoAudio();
     $glyph = fn (string $name) => \App\Filament\Support\V2Glyph::html($name);
     $pin = $v2
         ? ['pressed' => '', 'glyph' => $glyph($session->pinned ? 'pin-off' : 'pin'), 'words' => $session->pinned ? __('Unpin') : __('Pin')]
@@ -44,7 +47,7 @@
                 @svg($session->client !== null ? 'heroicon-s-folder' : 'heroicon-o-folder', ['aria-hidden' => 'true'])<span>{{ $session->client?->name ?? __('No project') }}</span>@svg('heroicon-m-chevron-down', ['aria-hidden' => 'true', 'style' => 'width: 14px; height: 14px'])
             </button>
             @if ($canRetranscribe)
-                <button type="button" class="el-chip" wire:click="mountAction('retranscribe_as')" aria-label="{{ __('Language: :language. Transcribe again in another language', ['language' => __($language)]) }}">
+                <button type="button" class="el-chip" wire:click="mountAction('{{ $changeLanguage }}')" aria-label="{{ __('Language: :language. Transcribe again in another language', ['language' => __($language)]) }}">
                     @svg('heroicon-o-language', ['aria-hidden' => 'true'])<span>{{ __($language) }}</span>@svg('heroicon-m-chevron-down', ['aria-hidden' => 'true', 'style' => 'width: 14px; height: 14px'])
                 </button>
             @else
@@ -81,7 +84,8 @@
                 <button type="button" class="el-text-btn" wire:click="mountAction('retry')">{{ __('Transcribe again') }}</button>
             @endif
         </x-notice>
-    @elseif ($backup !== null && $backup['backup_engine'])
+    {{-- The new page says it as the apps do, in its Improve line (filament.v2.recording-improve). --}}
+    @elseif ($backup !== null && $backup['backup_engine'] && ! $v2)
         <x-notice id="backup-engine-{{ $session->id }}" :state="$final?->id ?? ''" class="el-banner" data-backup-engine>
             @svg('heroicon-o-arrow-path', ['aria-hidden' => 'true'])
             <p class="el-banner-body"><strong>{{ __('Backup engine — Re-transcribe?') }}</strong>

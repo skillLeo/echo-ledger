@@ -697,6 +697,20 @@ it('checks debug mode as in production on any public address, whatever the envir
     expect(preflightChecks()['Debug mode (APP_DEBUG)']['ok'])->toBeTrue();
 })->with(['staging', 'Production', 'prod', 'production ']);
 
+it('checks the anti-bot check and the Secure cookie as in production on any public address, whatever the environment is called', function (string $env) {
+    app()->detectEnvironment(fn (): string => $env);
+    app(CredentialVault::class)->forget('turnstile', 'secret_key');
+    config(['app.url' => 'https://echoledger.example.com', 'session.secure' => false]);
+
+    expect(preflightChecks()['Anti-bot check (Turnstile)']['ok'])->toBeFalse()
+        ->and(preflightChecks()['Session cookie (Secure)']['ok'])->toBeFalse();
+
+    // A machine of one's own goes without them.
+    config(['app.url' => 'http://localhost:8000']);
+    expect(preflightChecks()['Anti-bot check (Turnstile)']['ok'])->toBeTrue()
+        ->and(preflightChecks()['Session cookie (Secure)']['ok'])->toBeTrue();
+})->with(['staging', 'Production', 'prod', 'production ']);
+
 it('is red when production is not spelled as Laravel knows it (SW-10)', function (string $env) {
     app()->detectEnvironment(fn (): string => $env);
     config(['app.url' => 'https://echoledger.example.com']);
