@@ -8,6 +8,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\V2RecordingRow;
 use App\Models\CaptureSession;
+use App\Services\RetentionPolicy;
 use Filament\Widgets\Widget;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -39,7 +40,7 @@ class V2RecentRecordingsWidget extends Widget
     protected function getViewData(): array
     {
         /** @var Collection<int, CaptureSession> $recent */
-        $recent = CaptureSessionResource::getEloquentQuery()->orderByDesc('started_at')->orderByDesc('id')->limit(self::COUNT)->get();
+        $recent = RetentionPolicy::withTranscribing(CaptureSessionResource::getEloquentQuery())->orderByDesc('started_at')->orderByDesc('id')->limit(self::COUNT)->get();
 
         return [
             'rows' => $recent->map(fn (CaptureSession $session): array => V2RecordingRow::for($session) + ['url' => CaptureSessionResource::getUrl('view', ['record' => $session])])->values()->all(),
