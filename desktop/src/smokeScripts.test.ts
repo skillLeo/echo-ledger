@@ -289,6 +289,9 @@ describe("the workflows run the smoke test", () => {
     const runner = windows.split("\n      - ").find((step) => step.startsWith("name: What this runner is")) ?? "";
     expect(runner).toContain('throw "Rust here is not built for $env:TARGET."');
     expect(runner).toContain("$llvm >> $env:GITHUB_PATH");
+    // Each leg tests in UTC, whatever the image's own zone (the Arm image's is behind it).
+    expect(runner).toContain('tzutil /s "UTC"\n          if ($LASTEXITCODE -ne 0) { exit 1 }');
+    expect(windows.indexOf("name: What this runner is")).toBeLessThan(windows.indexOf("name: Front end tests and types"));
     // Kept as an artifact, not released yet: the server has no windows-aarch64 package (desktop/RELEASE.md).
     const release = windows.slice(windows.indexOf("\n  release:"));
     expect(release).not.toContain("arm64");

@@ -128,12 +128,17 @@ jobs:
       - run: npm ci
 
       # Rust builds for this chip, and on Arm64 clang is on the PATH: ring (TLS) needs it there. The Arm image has LLVM.
+      # Every leg tests in UTC: the Arm image's own zone is behind it, and the tests' dates (a plan change's day) are
+      # written for UTC, as windows-latest runs.
       - name: What this runner is
         shell: pwsh
         env:
           TARGET: ${{ matrix.target }}
           ARCH: ${{ matrix.arch }}
         run: |
+          tzutil /s "UTC"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "Time zone: $(tzutil /g)"
           $rustc = rustc -vV
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $rustc
