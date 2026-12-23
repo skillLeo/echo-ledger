@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Filament\Auth\EditProfile;
@@ -15,6 +16,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\SignUp;
 use App\Services\CredentialVault;
+use App\Services\Entitlements\Entitlements;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
 use App\Stt\Audio\AudioPrep;
@@ -149,7 +151,7 @@ describe('a Free recording', function () {
 
         expect($transcript->status)->toBe(TranscriptStatus::Failed)
             ->and($transcript->error_code)->toBe('needs_transcription_key')
-            ->and($transcript->error)->toBe('Add your free Groq key in Account → Transcription key');
+            ->and($transcript->error)->toBe('Add your free Groq key in Settings › Transcription key');
         Http::assertNothingSent();
         $this->asToken($this->token)->getJson("/api/transcripts/{$transcript->id}")->assertOk()->assertJsonPath('error_code', 'needs_transcription_key');
     });
@@ -229,7 +231,7 @@ describe('re-transcribing a Free recording', function () {
         Http::fake(['api.groq.com/openai/v1/audio/transcriptions' => Http::response(['error' => ['message' => 'Invalid API Key', 'type' => 'invalid_request_error']], 401)]);
 
         $failed = startFinal($this);
-        $sentence = 'Groq did not accept your key. Check it in Account → Transcription key, then try again.';
+        $sentence = 'Groq did not accept your key. Check it in Settings › Transcription key, then try again.';
 
         expect($failed->status)->toBe(TranscriptStatus::Failed)->and($failed->error_code)->toBe('own_key_rejected')
             ->and($failed->provider)->toBe('groq');
@@ -238,6 +240,22 @@ describe('re-transcribing a Free recording', function () {
         $item = collect($this->asToken($this->token)->getJson('/api/activity')->assertOk()->json('data'))->firstWhere('kind', 'transcript_failed');
         expect($item['body'])->toEndWith(': '.$sentence)
             ->and(FailedUpload::for($failed->captureSession->fresh()))
-            ->toBe(['title' => 'Groq did not accept your key', 'detail' => 'Check it in Account → Transcription key, then press Retry.', 'retry' => 'transcribe']);
+            ->toBe(['title' => 'Groq did not accept your key', 'detail' => 'Check it in Settings › Transcription key, then press Retry.', 'retry' => 'transcribe']);
     });
+});
+
+it('names the key page as Settings shows it, in English and Urdu, everywhere it sends people there (BW-03)', function () {
+    $lines = [
+        TranscriptErrorCode::NeedsTranscriptionKey->message(),
+        TranscriptErrorCode::plainWords(TranscriptErrorCode::NeedsTranscriptionKey),
+        TranscriptErrorCode::plainWords(TranscriptErrorCode::OwnKeyRejected),
+        Entitlements::LOCKED['platform_transcription'],
+    ];
+    foreach ($lines as $line) {
+        expect($line)->toContain('Settings › Transcription key')->not->toContain('Account');
+    }
+
+    foreach ([TranscriptErrorCode::NeedsTranscriptionKey, TranscriptErrorCode::OwnKeyRejected] as $code) {
+        expect(__(TranscriptErrorCode::plainWords($code), [], 'ur'))->toContain('ترتیبات › ٹرانسکرپشن کی کلید')->not->toContain('اکاؤنٹ');
+    }
 });
