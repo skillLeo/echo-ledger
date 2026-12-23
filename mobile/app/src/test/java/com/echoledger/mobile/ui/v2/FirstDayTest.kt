@@ -126,6 +126,15 @@ class FirstDayTest {
         assertNull(plan("""{"plan":{"key":"free","name":"Free"}}""").trialDaysLeft)
     }
 
+    @Test fun `the trial minutes come from the plan and stay until the entitlements come again`() {
+        fun plan(json: String) = PlanState.withEntitlements(PlanState(), ApiJson.decodeFromString(EntitlementsDto.serializer(), json))
+        val trying = plan("""{"plan":{"key":"free","name":"Free","trial_minutes_left":45}}""")
+        assertEquals(45L, trying.trialMinutesLeft)
+        assertEquals(0L, plan("""{"plan":{"key":"pro","name":"Pro"}}""").trialMinutesLeft)
+        // The config's plan alone doesn't say them: what is known stays.
+        assertEquals(45L, PlanState.from(null, null, keep = trying).trialMinutesLeft)
+    }
+
     private val actions = LibraryTopActions({}, {}, {}, {}, {}, {}, {}, {})
 
     @Test fun `the top of Library asks, opens the sample, and says the trial's days`() {

@@ -11,6 +11,10 @@
         <item quantity="one">Ends in %1$d day, on %2$s.</item>
         <item quantity="other">Ends in %1$d days, on %2$s.</item>
     </plurals>
+    <plurals name="v2_pl_trial_minutes">
+        <item quantity="one">%1$d trial minute left</item>
+        <item quantity="other">%1$d trial minutes left</item>
+    </plurals>
     <string name="v2_pl_paid_until">Paid until %1$s</string>
     <string name="v2_pl_stops_on">Your plan stops on %1$s. Nothing is charged automatically.</string>
     <string name="v2_pl_upgrade">Upgrade</string>

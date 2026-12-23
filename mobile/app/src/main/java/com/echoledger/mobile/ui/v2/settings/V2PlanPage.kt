@@ -376,6 +376,11 @@ private fun CurrentPlan(
                 }
             }
         }
+        // The server's transcription left to try on a plan without it ("45 trial minutes left"), as on the computer.
+        plan.trialMinutesLeft.takeIf { it > 0 }?.let { minutes ->
+            val n = minutes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            Line(pluralStringResource(R.plurals.v2_pl_trial_minutes, n, n))
+        }
         // Since 2.0.0-ap: a change approved and waiting to start ("Your plan moves to Pro on 1 Feb 2027.").
         plan.next?.let { n ->
             val name = n.name.ifBlank { PlanState.planName(n.key) }
