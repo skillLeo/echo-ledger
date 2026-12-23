@@ -13,6 +13,7 @@ use App\Services\AuditLog;
 use App\Services\Entitlements\Trials;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
+use App\Support\EmailAddress;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -123,7 +124,10 @@ final class SignUp
     public function create(array $data, ?WorkspaceInvitation $invitation = null, bool $emailVerified = false, string $via = 'password', bool $acceptedTerms = false,
         bool $humanChecked = false, ?string $ip = null): User
     {
-        $email = Str::lower(trim($data['email']));
+        $email = EmailAddress::normalize($data['email']);
+        if (! EmailAddress::isAscii($email)) {
+            throw new ApiError(422, 'email_not_allowed', 'Use an address with only the letters A to Z, numbers and . _ - + before the @.');
+        }
         if ($invitation === null && $emailVerified) {
             $invitation = $this->invitations->pendingFor($email);
         }

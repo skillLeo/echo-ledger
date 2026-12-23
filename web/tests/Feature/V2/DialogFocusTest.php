@@ -19,7 +19,7 @@ it('keeps the focus in each of the console\'s own dialogs and stops the page beh
 })->with([
     'Help & shortcuts' => ['shell/help.blade.php', '<div class="el-help" role="dialog" aria-modal="true" aria-labelledby="el-help-title" x-trap.noscroll="open">'],
     'Moments viewer' => ['v2/recording-moments.blade.php', '<div class="v2-viewer" role="dialog" aria-modal="true" x-bind:aria-label="items[open].label" x-trap.noscroll="open !== null"'],
-    'transcript screen viewer' => ['infolists/transcript-player.blade.php', '<div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="Screen" x-trap.noscroll="shot !== null"'],
+    'transcript screen viewer' => ['infolists/transcript-player.blade.php', '<div class="el-shot" x-show="shot !== null" x-cloak role="dialog" aria-modal="true" aria-label="{{ __(\'Screen\') }}" x-trap.noscroll="shot !== null"'],
     'project screen viewer' => ['clients/tab-screens.blade.php', 'role="dialog" aria-modal="true" aria-label="{{ __(\'Screen\') }}" x-trap.noscroll="shot !== null"'],
 ]);
 
