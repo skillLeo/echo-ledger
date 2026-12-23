@@ -16,9 +16,9 @@ use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Support\Formats;
+use App\Support\Limits;
 use Filament\Pages\Page;
 use Filament\Panel;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -126,12 +126,11 @@ class GetMoreStorage extends Page
         }
         // The same daily bucket as POST /api/v1/storage/addon-requests and /api/upgrade-requests (throttle:upgrade-request).
         $key = StorageAddons::requestLimiterKey($context->user->id);
-        if (RateLimiter::tooManyAttempts($key, StorageAddons::REQUESTS_A_DAY)) {
+        if (! Limits::take($key, StorageAddons::REQUESTS_A_DAY, 86400)) {
             $this->error = __('Too many tries today. Please try again later.');
 
             return;
         }
-        RateLimiter::hit($key, 86400);
         try {
             $request = app(StorageAddons::class)->request($context->user, $context->workspaceId(), $pack->id, $this->period);
         } catch (ApiError $e) {

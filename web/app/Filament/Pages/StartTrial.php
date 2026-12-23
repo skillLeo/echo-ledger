@@ -8,6 +8,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\User;
 use App\Services\Accounts\Turnstile;
 use App\Services\Entitlements\Trials;
+use App\Support\Limits;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
@@ -71,12 +72,11 @@ class StartTrial extends Page
     {
         $user = $this->account();
         $key = 'trial-page:'.$user->id;
-        if (RateLimiter::tooManyAttempts($key, self::TRIES_PER_HOUR)) {
+        if (! Limits::take($key, self::TRIES_PER_HOUR, 3600)) {
             Notification::make()->title(__('Too many tries. Try again in :seconds seconds.', ['seconds' => RateLimiter::availableIn($key)]))->danger()->send();
 
             return;
         }
-        RateLimiter::hit($key, 3600);
         $answer = $this->data['turnstile'] ?? null;
         $this->data['turnstile'] = null;
 

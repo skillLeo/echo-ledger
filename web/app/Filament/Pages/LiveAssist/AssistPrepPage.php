@@ -25,6 +25,7 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
+use App\Support\Limits;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -32,7 +33,6 @@ use Filament\Pages\Page;
 use Filament\Panel;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -447,12 +447,11 @@ class AssistPrepPage extends Page
     private function withinMinute(string $kind): bool
     {
         $key = 'assist-prep-console-'.$kind.':'.self::personId();
-        if (RateLimiter::tooManyAttempts($key, (int) config('assist_prep.per_minute.'.$kind, 30))) {
+        if (! Limits::take($key, (int) config('assist_prep.per_minute.'.$kind, 30), 60)) {
             Notification::make()->title(__('Too many at once. Wait a minute, then try again.'))->danger()->send();
 
             return false;
         }
-        RateLimiter::hit($key, 60);
 
         return true;
     }

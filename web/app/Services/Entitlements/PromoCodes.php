@@ -8,7 +8,7 @@ use App\Exceptions\ApiError;
 use App\Models\Plan;
 use App\Models\PromoCode;
 use App\Models\User;
-use Illuminate\Support\Facades\RateLimiter;
+use App\Support\Limits;
 
 /**
  * Promo codes (since v1.6.2, docs/API.md "Promo codes"): whether a code may be used by this person for a plan, and the
@@ -62,13 +62,8 @@ final class PromoCodes
     public function countTry(User $user, ?string $ip): void
     {
         $keys = [['promo-check-console:user:'.$user->id, self::PER_MINUTE, 60], ['promo-check-console:ip:'.($ip ?? 'none'), self::PER_HOUR_PER_IP, 3600]];
-        foreach ($keys as [$key, $max]) {
-            if (RateLimiter::tooManyAttempts($key, $max)) {
-                throw new ApiError(429, 'rate_limited', 'Too many tries. Wait a minute and try again.');
-            }
-        }
-        foreach ($keys as [$key, , $decay]) {
-            RateLimiter::hit($key, $decay);
+        if (! Limits::takeAll($keys)) {
+            throw new ApiError(429, 'rate_limited', 'Too many tries. Wait a minute and try again.');
         }
     }
 

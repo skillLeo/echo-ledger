@@ -51,6 +51,7 @@ use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ProviderEndpoints;
 use App\Support\Brand;
+use App\Support\Limits;
 use App\Support\UnsureMarkers;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -739,12 +740,11 @@ class Settings extends Page
      */
     public function sendTestEmail(string $to): void
     {
-        if (RateLimiter::tooManyAttempts('test-email:'.auth()->id(), 5)) {
+        if (! Limits::take('test-email:'.auth()->id(), 5, 60)) {
             Notification::make()->title('Too many test emails')->body('Wait a minute, then try again.')->danger()->send();
 
             return;
         }
-        RateLimiter::hit('test-email:'.auth()->id(), 60);
         $state = $this->form->getRawState();
         $saved = app(SettingsRepository::class)->all();
         // Staff who may not change the server test the saved one, whatever the page holds.
@@ -899,12 +899,11 @@ class Settings extends Page
     public function checkRelay(): void
     {
         $key = 'check-relay:'.auth()->id();
-        if (RateLimiter::tooManyAttempts($key, 6)) {
+        if (! Limits::take($key, 6, 60)) {
             Notification::make()->title('Wait a moment')->body('Check the relay again in '.RateLimiter::availableIn($key).' seconds.')->warning()->send();
 
             return;
         }
-        RateLimiter::hit($key, 60);
         $typed = trim((string) ($this->data['relay_url'] ?? ''));
         $url = RelayToken::url($typed);
         if ($url === null) {

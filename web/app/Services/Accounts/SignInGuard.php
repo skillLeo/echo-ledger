@@ -48,10 +48,15 @@ final class SignInGuard
      */
     public function claim(string $email): void
     {
-        $key = self::key($email);
-        if (RateLimiter::hit($key, self::WINDOW_SECONDS) > self::MAX_FAILURES) {
-            throw new ApiError(429, 'too_many_attempts', 'Too many failed sign-ins. Try again later.', [], ['Retry-After' => (string) max(1, RateLimiter::availableIn($key))]);
+        if (! $this->tryClaim($email)) {
+            throw new ApiError(429, 'too_many_attempts', 'Too many failed sign-ins. Try again later.', [], ['Retry-After' => (string) max(1, RateLimiter::availableIn(self::key($email)))]);
         }
+    }
+
+    /** claim() for a page that answers in its own words: false when the address is locked. */
+    public function tryClaim(string $email): bool
+    {
+        return RateLimiter::hit(self::key($email), self::WINDOW_SECONDS) <= self::MAX_FAILURES;
     }
 
     /** A claimed try that was wrong: already counted, so only the burst goes to the audit log (once). */
