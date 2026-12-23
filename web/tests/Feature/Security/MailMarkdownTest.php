@@ -8,6 +8,8 @@ use App\Mail\PlanChangeRefundMail;
 use App\Mail\SecurityChangeMail;
 use App\Mail\ShareReceivedMail;
 use App\Mail\UnusualUsageMail;
+use App\Mail\UpgradeRequestAlertMail;
+use App\Services\Entitlements\UpgradeRequests;
 
 /*
 | What one person types goes into an email another person gets: a teammate's name, a recording's title and a note
@@ -98,6 +100,15 @@ it('keeps an invisible character by the dot from bringing the link back in the s
     // Cut at 80 characters: "evil.com1" must not become a bare "evil.com".
     'Support at '.str_repeat('a', 60).' evil.com1']);
 
+it('keeps what a customer wrote as text in the upgrade request email to staff', function (string $field) {
+    $values = ['name' => 'Farah', 'payer' => 'Farah Khan', 'transaction' => 'FT1', 'note' => 'Paid today'];
+    $values[$field] = SEC_MD_LINK.' '.SEC_MD_IMAGE;
+
+    $html = (new UpgradeRequestAlertMail(UpgradeRequests::ALERT_RECEIPT, 'Receipt for Pro', $values['name'], 'farah@example.test', 'Pro', 'Rs 2,999', 'EL-1234', $values['transaction'], $values['payer'], null, $values['note'], 'https://app.example.test/admin/upgrade-requests'))->render();
+
+    expect(secForeignTargets($html))->toBe([]);
+})->with(['name', 'payer', 'transaction', 'note']);
+
 it('makes a bare web address in a customer\'s name unlinkable in the staff emails', function (Closure $make) {
     $mail = $make(SEC_BARE);
 
@@ -106,6 +117,7 @@ it('makes a bare web address in a customer\'s name unlinkable in the staff email
 })->with([
     'unusual use' => [fn (string $name) => new UnusualUsageMail($name, 'farah@example.test', 9.5, 8, 'https://app.example.test/admin/customers/1')],
     'refund due' => [fn (string $name) => new PlanChangeRefundMail($name, 'farah@example.test', 'Pro', 'EL-1234', 'PKR 2,000', 'https://app.example.test/admin/upgrade-requests')],
+    'upgrade request' => [fn (string $name) => new UpgradeRequestAlertMail(UpgradeRequests::ALERT_RECEIPT, 'Receipt for Pro', $name, 'farah@example.test', 'Pro', 'Rs 2,999', 'EL-1234', 'FT1', $name, null, $name, 'https://app.example.test/admin/upgrade-requests')],
 ]);
 
 it('says which account sent it in the "sent you" email', function () {
