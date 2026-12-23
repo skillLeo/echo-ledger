@@ -1723,6 +1723,13 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `GET /api/clients/{id}/members` (since 2.0.0-bp): who can open one of the person's projects, the sends and open
+    /// links of the projects it sits in included; `404 not_found` on an older server.
+    pub async fn project_members(&self, id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("clients/{id}/members"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
     /// `POST /api/clients/{id}/rules` (since v1.5): `title`, `app` or `contact`; `409 rule_exists` when another
     /// project has the same one.
     pub async fn add_client_rule(&self, id: &str, kind: &str, value: &str) -> AppResult<serde_json::Value> {

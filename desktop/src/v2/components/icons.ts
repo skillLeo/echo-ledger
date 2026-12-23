@@ -8,6 +8,8 @@ export {
   LucideXIcon as CloseIcon,
   LucideCheckIcon as CheckIcon,
   LucideChevronRightIcon as ChevronEndIcon,
+  // PARITY 46: Windows' menu button (shell/AppMenu.tsx).
+  LucideMenuIcon as MenuIcon,
   LucideChevronLeftIcon as ChevronStartIcon,
   LucideCircleAlertIcon as ErrorIcon,
   LucideCircleCheckIcon as ReadyIcon,

@@ -992,12 +992,16 @@ export interface CheckProgress {
   done: CheckItem[];
 }
 export interface CheckReport {
+  /** `macos` or `windows`: the computer the check ran on (an older core leaves it out). */
+  platform?: "macos" | "windows";
   items: CheckItem[];
   stopped: string | null;
   finishedAt: string;
   appVersion: string;
   osVersion: string;
   model: string;
+  /** Who made the computer ("Apple", "Dell Inc."); empty when the system did not say. */
+  brand?: string;
   sentAt: string | null;
 }
 
@@ -1851,6 +1855,20 @@ export interface ShareLink {
   allow_download?: boolean;
 }
 
+/** Why a person can open a project: sent to them, or named on a link; of this project (`project` null) or of one it sits in. */
+export interface MemberWay {
+  via: "sent" | "link";
+  project: { id: string; name: string } | null;
+}
+
+/** `GET /api/clients/{id}/members` (since 2.0.0-bp): everyone besides the person who can open a project. */
+export interface ProjectMembers {
+  /** One a person (by email, else name); a link's people have only `email`. */
+  people: { name: string | null; email: string | null; avatar_url: string | null; avatar_version: number | null; avatar_color: number | null; ways: MemberWay[] }[];
+  /** The open links that open it, newest first, the projects' it sits in included. */
+  links: (ShareLink & { project: { id: string; name: string } | null })[];
+}
+
 export interface TranscriptRevision {
   id: string;
   source: "original" | "edit" | "replace" | "restore";
@@ -2692,7 +2710,6 @@ export const api = {
   saveRecoveryCodes: (codes: string[], email: string) => invoke<string | null>("account_recovery_codes_save", { codes, email }),
   /** Copy codes: on the clipboard, left out of clipboard history and managers, and taken off it after a minute. */
   copyRecoveryCodes: (codes: string[]) => invoke<void>("account_recovery_codes_copy", { codes }),
-  startExport: () => invoke<AccountExport>("account_export_start"),
   exportStatus: (id: string) => invoke<AccountExport>("account_export_status", { id }),
   openExport: (url: string) => invoke<void>("account_export_open", { url }),
   /** The server's Terms, Privacy, account deletion or downloads page in the browser; `serverUrl` before signing in. */
@@ -2826,6 +2843,9 @@ export const api = {
   createShareLink: (kind: "session" | "project", id: string, options: ShareOptions) => invoke<ShareLink>("share_link_create", { kind, id, options }),
   /** The links of a recording or a project; null on a server older than v1.5 (then `listShares` and `createShare`). */
   sharesOf: (sessionId: string | null, clientId: string | null = null) => invoke<{ data: ShareLink[] } | null>("shares_of", { sessionId, clientId }),
+  /** Who can open one of the person's projects, the projects it sits in counted; null on a server before 2.0.0-bp (then
+   * `sharesOf` and `sentOf`). */
+  projectMembers: (clientId: string) => invoke<ProjectMembers | null>("project_members", { clientId }),
   /** How many people it was sent to. */
   sentOf: (sessionId: string | null, clientId: string | null = null) => invoke<{ data: SentItem[] } | null>("sent_of", { sessionId, clientId }),
   stopSharing: (id: string) => invoke<void>("stop_sharing", { id }),
@@ -2991,6 +3011,8 @@ export const api = {
   permissionRequest: (kind: PermissionKind) => invoke<PermissionsStatus>("permission_request", { kind }),
   /** "Quit & reopen": Screen Recording allowed while EchoLedger ran works once it opens again (refused while recording). */
   quitAndReopen: () => invoke<void>("quit_and_reopen"),
+  /** Windows' menu's Quit (PARITY 46): the tray's Quit, asked first while recording, the recording kept. */
+  appQuit: () => invoke<void>("app_quit"),
   /** The interface flags from the last config read, no request (contract 2.0.0-a); desktop/src/v2/flags.ts reads them. */
   uiFlags: () => invoke<UiFlagsAnswer>("ui_flags"),
   /** How many hours a deleted recording can be restored (contract 2.0.0-b; the server's `trash.keep_hours`). */

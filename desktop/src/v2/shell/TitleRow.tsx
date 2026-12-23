@@ -45,7 +45,7 @@ const NARROW_GAPS = 36;
  */
 function titleBelow(row: HTMLElement, name: HTMLElement, inner: number): boolean {
   const width = (selector: string) => (row.querySelector(selector) as HTMLElement | null)?.getBoundingClientRect().width ?? 0;
-  const room = inner - NARROW_GAPS - [".el-titlerow__toggle", ".el-titlerow__history", ".el-titlerow__count", ".el-titlerow__middle", ".el-titlerow__end"]
+  const room = inner - NARROW_GAPS - [".el-titlerow__menu", ".el-titlerow__toggle", ".el-titlerow__history", ".el-titlerow__count", ".el-titlerow__middle", ".el-titlerow__end"]
     .reduce((sum, selector) => sum + width(selector), 0);
   // The title's whole width on one line and its longest word's, measured on the name itself for a moment.
   const kept = name.style.cssText;
@@ -127,9 +127,11 @@ export type TitleRowProps = {
   scrolled?: boolean;
   /** At the end: the page's own actions, then status items that show only when needed. */
   end?: ReactNode;
+  /** At the start, before everything: Windows' menu (PARITY 46, AppMenu.tsx). */
+  menu?: ReactNode;
 };
 
-export function TitleRow({ place, title, toggle, back, forward, onEverything, findSeq = 0, scrolled = false, end }: TitleRowProps) {
+export function TitleRow({ place, title, toggle, back, forward, onEverything, findSeq = 0, scrolled = false, end, menu }: TitleRowProps) {
   const row = useRef<HTMLElement>(null);
   const start = useRef<HTMLDivElement>(null);
   const tail = useRef<HTMLDivElement>(null);
@@ -255,6 +257,7 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
     <header ref={row} className={`el-titlerow${scrolled ? " el-titlerow--scrolled" : ""}${narrow ? " el-titlerow--narrow" : fits ? "" : " el-titlerow--compact"}${tight && fieldShown ? " el-titlerow--searching" : ""}${tight && below ? " el-titlerow--below" : ""}`}
       data-tauri-drag-region="deep" data-testid="title-row">
       <div ref={start} className="el-titlerow__start">
+        {menu}
         {toggle && (
           <Button size="sm" variant="quiet" icon={Icons.SidebarIcon} className="el-titlerow__toggle" aria-label={toggle.label} aria-expanded={toggle.expanded}
             title={withKeys(toggle.label, MAC ? "⌃⌘S" : "Ctrl+\\")} aria-keyshortcuts={MAC ? "Control+Meta+S Meta+\\" : "Control+\\"}

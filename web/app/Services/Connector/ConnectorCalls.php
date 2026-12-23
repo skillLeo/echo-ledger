@@ -30,6 +30,8 @@ final class ConnectorCalls
 
     public const NOT_IN_PLAN = 'The connector is not in your plan.';
 
+    public const AI_APPS_OFF = 'Your workspace owner turned off AI apps.';
+
     private const FAILED = 'Something went wrong reading that. Try again in a moment.';
 
     /** Arguments that say which thing was asked for; anything else is left out of the audit log. */
@@ -93,6 +95,10 @@ final class ConnectorCalls
         }
         if (! $this->plans->allows($workspace->id, 'connector', $person->id)) {
             throw new ToolError(self::NOT_IN_PLAN);
+        }
+        // Workspace › AI apps: its owner can turn them off for the others, also for connections made before.
+        if (! $this->workspaces->allowsAiApps($person, $workspace)) {
+            throw new ToolError(self::AI_APPS_OFF);
         }
 
         return $workspace->id;

@@ -5,6 +5,8 @@ If implementation and this file disagree, fix one of them in the same change —
 
 **Contract revision: 2.0.0-bw (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
 2.0.0-bw (proposed 2026-12-23, accepted when merged; built on 2.0.0-bv): JazzCash next to bank transfer. `payment.accounts[]` entries gain `method`: `"bank"` (the bank account, as before) or `"jazzcash"`, a JazzCash mobile account set in Admin → Plans → Payment details (`title` its name, `account_number` 03 and 9 digits, `bank` "JazzCash", `branch` and `iban` null), listed after the bank and only once its number is set. A JazzCash-only server lists just that one. `payment_instructions` for v1.6 apps gains its lines. Receipts and approval are the same for both. Additive: apps from before it show the JazzCash entry as a second account to pay into.
+2.0.0-bu (proposed 2026-12-23, accepted when merged; built on 2.0.0-bt): a workspace's owner can turn AI apps off. With Workspace › AI apps off, everyone in that workspace but its owner gets the reason instead of Allow on `GET /oauth/authorize` (`403`), a consent form sent anyway gets `403` and no code, and every `/mcp` tool answers the tool error "Your workspace owner turned off AI apps.", also for apps connected before. The workspace is the person's current one, as for what the tools read; in any other workspace the tools leave out what was sent to the person from it. On for every workspace until its owner turns it off. Device apps: nothing changes.
+2.0.0-bt (proposed 2026-12-23, accepted when merged; built on 2.0.0-bs): the free trial for app sign-ups. While the anti-bot check is on, the apps' email-code sign-ups start without the trial (as before); `GET /api/me/entitlements` gains `plan.trial_offer`: `{"url": "https://<server>/app/trial", "days": 7, "plan": "pro"}` while the person may still start it there, else `null`. The apps show a button that opens `url` in the browser; the person signs in to the console if needed, passes the check and presses Start my free trial. See "Free trial and student offer".
 2.0.0-bs (proposed 2026-12-23, accepted when merged; built on 2.0.0-br): connector tokens are for `/mcp` only (RFC 8707). `GET /oauth/authorize` and `POST /oauth/token` (both grants) take an optional `resource`: the MCP address (`https://<server>/mcp`) or the site, compared without case in scheme and host and without a slash at the end; any other value answers `400` `invalid_target`, before the person is asked and without using the code or refresh token. Leaving it out still gives a token for `/mcp`. Access tokens name `https://<server>/mcp` in `aud` after the app's id, and `/mcp` answers `401` to a token without it, so a token from before this change is refreshed once. Device apps: nothing changes.
 2.0.0-br (proposed 2026-12-23, accepted when merged; built on 2.0.0-bq): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30 when a phone asks; a link past its time answers `403`, and the phone asks for a fresh one then (since its fresh-link fix, again after 30 seconds). A desktop app's links stay 30 minutes until a desktop release asks for a fresh one on every `403` (today it asks once each time a recording is opened); the server's setting then comes down to 10. The connector's `get_recording` picture links are 10 minutes too. No new fields or codes.
 2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): who can open a project. New `GET /api/clients/{id}/members` (`library:read`, one of the person's own projects, else `404 client_not_found`) → `200 {"people": [...], "links": [...]}`: everyone besides the person who can open it, one row a person (by email, else name), each `{"name", "email", "avatar_url", "avatar_version", "avatar_color", "ways": [{"via": "sent" | "link", "project": null | {"id", "name"}}]}` (`project` `null`: this project; else the project it sits in whose send or link holds it, since a send holds its subfolders and a project's link opens them too); a link's people have only `email`. `links`: the open share links that open it, newest first, each a ShareLink with `project` the same way, the links of the projects it sits in included. The console's Members tab counts the same. Additions only. **Clients** (Mac, Windows and Android): read Members from it, so a subfolder never shows fewer people than can open it; on a server before this one the route answers `404 not_found` (a project that is gone is `client_not_found`): read `GET /api/shares?client_id=` and `GET /api/sent` as before.
@@ -671,7 +673,10 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. While the
   server's anti-bot check (Turnstile) is on, only sign-ups that passed it (a code sent with a passing `turnstile`
   answer) or came through Google get it; the apps send no answer, so their email-code sign-ups start on the
-  server's sign-up plan with `plan.trial` `null`. At most 3 trials start a day from one network (Admin → Sign-up;
+  server's sign-up plan with `plan.trial` `null`. Since 2.0.0-bt such an account starts it on the console's trial page
+  (`/app/trial`, which runs the check): `plan.trial_offer` gives `url`, `days` and `plan` while the account was made
+  in the last 7 days (the trial's length), its own workspace never had a trial and pays for nothing, and its address
+  and Google account never had one; else `null`. At most 3 trials start a day from one network (Admin → Sign-up;
   an IPv4 address, or an IPv6 address's /64); later sign-ups from it that day start without one. Clients need no change. The
   workspace keeps its own plan; the trial's plan applies over a plan that costs nothing until `ends_at`, and then
   stops at once. The hourly run closes it and posts `plan_trial`. A plan bought during the trial wins over it. A
@@ -680,7 +685,7 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   {"plan": {"key": "pro", "name": "Pro", "badge": "PRO", "color": "#3e63dd", "expires_at": null,
             "trial_minutes_left": 0,
             "trial": {"ends_at": "2026-12-25T10:00:00+00:00", "days_left": 7, "after": "free"},
-            "next": null},
+            "next": null, "trial_offer": null},
    "…": "…",
    "student_offer": {"status": "none", "active": false, "percent": 30, "plan": "pro", "email": null, "until": null},
    "plans": ["…"]}
@@ -3732,6 +3737,10 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 - **What it sees:** exactly what the person can open in the apps: their own recordings and projects and what was
   shared with them: their own in their current workspace, and what a teammate sent them from any workspace, as in the apps. The plan's `connector` feature must be on; otherwise every tool
   answers "The connector is not in your plan."
+- **Workspace switch (since 2.0.0-bu):** a workspace's owner can turn AI apps off for everyone else in it (console
+  Workspace › AI apps): the consent page gives the reason instead of Allow, and every tool answers "Your workspace
+  owner turned off AI apps.", also for apps connected before; working in another workspace, the tools leave out what
+  was sent to the person from that one.
 - **Limits and records:** 60 tool calls a minute per person; every call goes into the audit log (tool, arguments
   without content, result size).
 

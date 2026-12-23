@@ -274,6 +274,11 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   Keep or Discard, an answer to an upgrade request; **9+** above nine); help; and the menu under your initials:
   **Account**, **Plan & usage**, the **Admin panel** (for our staff only, in the browser), the theme and
   **Sign out**.
+- **Every command in one menu.** On a Mac it is the menu bar at the top of the screen. On Windows, press **☰** at the
+  top left of the window, or press and let go of **Alt** (or press **F10**): **File**, **Edit**, **View**, **Go**,
+  **Recording**, **Call**, **Window** and **Help**, with the same commands and their keys. A command you can't use at
+  the moment is greyed. **Settings**, **Account & plan** and **Quit** are at the end of **File**; **Check for updates**
+  and **About** at the end of **Help**. **Esc** closes it.
 - **The Library** has a column on the left when the window is wide enough: **All**, **Waiting**, **Pinned**, **Failed
   uploads**, the smart folders with their counts, then your projects. Drag recordings onto the Inbox or a project to move
   them. Above the list: search, **Filters**, project and label, **View** (Group by, Sort by, Density), **List** or

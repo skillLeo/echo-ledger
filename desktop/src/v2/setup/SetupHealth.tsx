@@ -38,13 +38,16 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
   const [opened, setOpened] = useState<PermissionKind | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [mac, setMac] = useState<CheckReport | null | undefined>(platform === "macos" ? undefined : null);
+  // The device check: the Mac check on a Mac, the Windows check on Windows (the same commands).
+  const windows = platform === "windows";
+  const hasCheck = platform === "macos" || windows;
+  const [mac, setMac] = useState<CheckReport | null | undefined>(hasCheck ? undefined : null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (platform !== "macos") return;
+    if (!hasCheck) return;
     api.macCheckLast().then((r) => setMac(r ?? null), () => setMac(null));
-  }, [platform]);
+  }, [hasCheck]);
 
   const kinds = permissionKinds(platform);
   const current = currentStep(permissions, kinds);
@@ -142,24 +145,26 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
         </Card>
       </section>
 
-      {platform === "macos" && (
-        <section className="el-group" aria-label={t("Mac check")}>
+      {hasCheck && (
+        <section className="el-group" aria-label={windows ? t("Windows check") : t("Mac check")}>
           <div className="el-group__head">
-            <h2 className="el-caption el-body-strong el-group__title">{t("Mac check")}</h2>
+            <h2 className="el-caption el-body-strong el-group__title">{windows ? t("Windows check") : t("Mac check")}</h2>
             {mac && <span className="el-caption">{t("Last run :time", { time: formatWhen(mac.finishedAt) })}</span>}
           </div>
           <Card>
             {mac === undefined ? (
-              <Loading label={t("Reading the last Mac check")}><div className="el-group__rows"><Skeleton width="long" /></div></Loading>
+              <Loading label={windows ? t("Reading the last Windows check") : t("Reading the last Mac check")}><div className="el-group__rows"><Skeleton width="long" /></div></Loading>
             ) : busy === "mac" ? (
-              <Loading label={t("Running the Mac check")}><div className="el-group__rows"><Skeleton width="long" /><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
+              <Loading label={windows ? t("Running the Windows check") : t("Running the Mac check")}><div className="el-group__rows"><Skeleton width="long" /><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
             ) : mac === null ? (
-              <EmptyState icon={Icons.ReadyIcon} title={t("Run the Mac check")}
-                body={t("It checks the microphone, system audio, screen recording and call detection on this Mac in about a minute.")}
-                action={<Button variant="primary" onClick={() => void doing("mac", async () => setMac(await api.macCheckRun()))}>{t("Run Mac check")}</Button>} />
+              <EmptyState icon={Icons.ReadyIcon} title={windows ? t("Run the Windows check") : t("Run the Mac check")}
+                body={windows
+                  ? t("It checks the microphone, this computer's sound, the captions, screen moments and call detection on this computer in about a minute.")
+                  : t("It checks the microphone, system audio, screen recording and call detection on this Mac in about a minute.")}
+                action={<Button variant="primary" onClick={() => void doing("mac", async () => setMac(await api.macCheckRun()))}>{windows ? t("Run Windows check") : t("Run Mac check")}</Button>} />
             ) : (
               <>
-                <ul className="el-health-list" aria-label={t("Mac check")}>
+                <ul className="el-health-list" aria-label={windows ? t("Windows check") : t("Mac check")}>
                   {mac.items.map((item) => (
                     <HealthCheckRow key={item.key} state={CHECK_STATE[item.state]} stateLabel={checkWords(item.state, t)} title={t(item.title)} detail={item.detail ? coreLine(item.detail, item.sentence) : item.detail}
                       action={item.fix ? <Button size="sm" onClick={() => void api.openPrivacySettings(item.fix!.settings).catch(() => undefined)}>{t(item.fix.label)}</Button> : undefined} />
@@ -168,7 +173,7 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
                 {mac.stopped && <p className="el-caption el-group__note">{t(mac.stopped)}</p>}
                 <div className="el-step__actions el-group__note">
                   <Button onClick={() => void doing("mac", async () => setMac(await api.macCheckRun()))}>{t("Run again")}</Button>
-                  <Button variant="quiet" onClick={() => void doing("copy", () => api.macCheckCopy())}>{t("Copy the Mac check")}</Button>
+                  <Button variant="quiet" onClick={() => void doing("copy", () => api.macCheckCopy())}>{windows ? t("Copy the Windows check") : t("Copy the Mac check")}</Button>
                 </div>
               </>
             )}
