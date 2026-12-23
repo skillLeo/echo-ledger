@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-bn (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-bo (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-bo (proposed 2026-12-23, accepted when merged; built on 2.0.0-bn): an app's upload is looked at as the website's is. `POST /api/recordings/{id}/chunks` answers `422 not_audio` when chunk 0 is not a sound or video file the server can read; the upload is discarded (`failed`, `received_chunks` `[]`). `complete` answers the same when the file put together is not one. The apps show the message and Retry, as for any other refused upload.
 2.0.0-bn (proposed 2026-12-23, accepted when merged; built on 2.0.0-bm): a new password known from a data leak is refused. `PUT /api/account/password` answers `422 validation_failed` with `errors.new` ["This password has appeared in a data leak. Choose a different one."] and `error_codes.new` [{"code": "password_compromised"}], checked last, only for a password that meets every other rule; an app that doesn't know the code shows the words. The console's Settings and reset page refuse the same passwords. Only the first 5 characters of the password's SHA-1 hash leave the server (Have I Been Pwned's range search); when the service is slow (3 seconds) or down, the password is taken. `password_rules` is unchanged. Additions only.
 2.0.0-bm (proposed 2026-12-23, accepted when merged; built on 2.0.0-bl): the switch of the desktop's small windows in calls. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `ui_compact_floating`: while it is `true`, the desktop shows its windows in calls (the captions window and the Call Assistant card) small by default, with S, M and L sizes; `false` keeps today's windows. Off, or everyone, the admin's lists, no `opt_in`, like the v2.1 flags; `false` by default and from an older server, and "Switch back to classic" leaves it as it is. Additions only.
 2.0.0-bl (proposed 2026-12-23, accepted when merged; built on 2.0.0-bh): the sign-in limits count a network, as the sign-ups a day do: an IPv4 address as it is, an IPv6 address by its /64. `POST /api/auth/password`, `auth/start`, `auth/code`, `auth/code/verify` and `auth/sign-up` keep their numbers per network, and the codes an hour (20) count a network too. New, shared with the console's sign-in and sign-up pages: at most 200 addresses looked up an hour per network (`auth/start` and `auth/code`, whose answer also says whether an account exists: `429 rate_limited` with `Retry-After`) and at most 20 wrong passwords in 15 minutes per network, whichever accounts they were for (`auth/password`: `429 too_many_attempts` with `Retry-After`, as after 5 failures for one email). No new fields or codes.
@@ -1502,6 +1503,9 @@ Body: raw bytes. Every chunk except the last is exactly `chunk_size_bytes`.
 `200 {"received_chunks": [0, 1], "total_chunks": 2, "status": "uploading"}`. Re-sending an index with the same
 checksum is a no-op `200`. Chunks are accepted again after a `failed` upload (a fresh start).
 `409 upload_complete` already assembling or ready · `413 too_large` · `422 validation_failed` checksum/size/index invalid.
+`422 {"message": "This is not a sound or video file EchoLedger can read.", "code": "not_audio"}` **(since 2.0.0-bo)**
+when chunk 0's first bytes are not a sound or video container (as the website's uploads are checked): the upload is
+discarded, its `status` is `failed` and `received_chunks` is `[]`, so nothing of it is stored or transcribed.
 
 ### `POST /api/recordings/{id}/complete` — `recordings:upload`
 `202 {"status": "assembling"}` or `202 {"status": "ready"}`. The server verifies chunk set, total size and file
@@ -1523,6 +1527,8 @@ SHA-256, encrypts the file at rest, and starts the final transcript when every r
   whose shared file is no longer stored cannot get a copy: the command lists it and fails; `--forget-missing` marks
   such recordings as having no audio (`failed`, no stored file), so the rollback can go on.
 - `422 {"message": "Upload is incomplete.", "code": "upload_incomplete", "missing_chunks": [3, 4]}` when chunks are missing.
+- `422 not_audio` **(since 2.0.0-bo)** when the file put together from the chunks is not a sound or video file: the
+  upload is discarded as for `POST …/chunks` (a large file, put together later, becomes `failed` with the same message).
 - `422 {"message": "The uploaded file did not match its checksum. Send it again.", "code": "verification_failed"}`
   **(since v1.1)** when the assembled file fails the size or SHA-256 check. The parts are discarded, the upload
   `status` is `failed` and `received_chunks` is `[]`; the same answer is given when `complete` is repeated before
