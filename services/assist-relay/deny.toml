@@ -1,0 +1,39 @@
+# cargo deny for the relay (deploy/relay/HARDENING.md section 2): advisories, licences, bans and sources. Run in
+# services/assist-relay: cargo deny check
+
+[advisories]
+version = 2
+# Every RustSec advisory fails the check; one may only be listed here with the reason it does not apply.
+ignore = []
+
+[licenses]
+version = 2
+# The licences the relay's crates use today, all permissive. A crate under any other licence fails the check until it
+# is looked at; a crate offered under several licences passes when one of them is here.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# The relay itself is never published (publish = false in Cargo.toml), so it has no licence of its own to check.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
