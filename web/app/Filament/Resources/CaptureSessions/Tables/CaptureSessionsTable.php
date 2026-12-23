@@ -214,7 +214,8 @@ final class CaptureSessionsTable
                     ->alpineClickHandler("\$dispatch('el-upload-pick')"),
                 Action::make('pairDevice')->label(__('Sign in a device'))->icon(Heroicon::OutlinedQrCode)->color('gray')
                     ->visible(fn (HasTable $livewire, Table $table): bool => self::emptyState($livewire, $table)['kind'] === 'empty')
-                    ->url(fn (): string => DeviceResource::getUrl('index')),
+                    // Members and viewers can't open the Devices list: their own Devices page in Settings signs one in.
+                    ->url(fn (): string => DeviceResource::canAccess() ? DeviceResource::getUrl('index') : EditProfile::settingsUrl('devices', 'devices.pair')),
             ]);
     }
 

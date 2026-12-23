@@ -29,8 +29,13 @@
     @if ($latest->isEmpty())
         <div class="card"><p class="muted" style="margin: 0;">{{ __('No builds are published yet.') }}</p></div>
     @else
+        @php
+            // The Apple chip build has the card; the Intel build is a small line under it, so nobody takes it by mistake.
+            // Without an Apple chip build, the Intel build keeps a card of its own.
+            $intel = $latest->has(\App\Models\AppRelease::MAC_ARM) ? $latest->get(\App\Models\AppRelease::MAC_INTEL) : null;
+        @endphp
         <div class="grid">
-            @foreach ($latest as $platform => $release)
+            @foreach ($intel ? $latest->except(\App\Models\AppRelease::MAC_INTEL) : $latest as $platform => $release)
                 <section class="card" aria-label="{{ \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform]) }}">
                     <h2>{{ \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform]) }}</h2>
                     <p style="margin: 0 0 4px;"><bdi>{{ __('Version :version', ['version' => $release->version]) }}</bdi> · <bdi>{{ $size($release->bytes) }}</bdi></p>
@@ -41,6 +46,13 @@
                     <p><a class="button" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a></p>
                     <p class="muted" style="margin: 0; font-size: 13px;">SHA-256</p>
                     <p class="mono" style="margin: 0;">{{ $release->sha256 }}</p>
+                    @if ($intel && $platform === \App\Models\AppRelease::MAC_ARM)
+                        <div data-intel-build style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line);">
+                            <p class="muted" style="margin: 0 0 4px; font-size: 14px;">{{ __('Older Intel Mac?') }} <a href="{{ route('downloads.file', ['name' => $intel->file_name]) }}" download>{{ __('Download the Intel version') }}</a></p>
+                            <p class="muted" style="margin: 0; font-size: 13px;"><bdi>{{ __('Version :version', ['version' => $intel->version]) }}</bdi> · <bdi>{{ $size($intel->bytes) }}</bdi> · SHA-256</p>
+                            <p class="mono" style="margin: 0;">{{ $intel->sha256 }}</p>
+                        </div>
+                    @endif
                 </section>
             @endforeach
         </div>

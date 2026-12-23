@@ -146,7 +146,8 @@
                             @endif
                             @if ($voice)
                                 {{-- A voice note: recorded only on this click, heard by the server as the apps' are. --}}
-                                <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="state !== 'idle' || $store.elVoice.on"
+                                {{-- A prep whose voice notes are used up keeps its mic off: Alpine's binding replaces the server's disabled. --}}
+                                <button type="button" class="el-icon-btn el-prep-mic" x-ref="mic" x-on:click="start()" x-bind:disabled="@js($voice['full']) || state !== 'idle' || $store.elVoice.on"
                                     @disabled($voice['full']) aria-label="{{ __('Voice note') }}"
                                     title="{{ $voice['full'] ? AssistPrepPage::problem('limit_reached', ['limit' => 'voice_notes', 'value' => $voice['limit']]) : __('Voice note') }}">
                                     @svg('heroicon-o-microphone', ['aria-hidden' => 'true'])
@@ -401,7 +402,7 @@
         .el-prep { display: flex; flex-direction: column; gap: var(--space-4); max-width: 760px; }
         /* The title, its crumbs and Details · Delete end where the column ends, in both directions. */
         .el-prep-page .fi-header { max-width: 760px; }
-        .el-prep-lead { margin: 0; font-size: 15px; }
+        .el-prep-lead { margin: 0; font-size: 14px; line-height: 20px; }
         .el-prep-box { display: flex; flex-direction: column; gap: var(--space-3); transition: border-color var(--motion-fast, .15s); }
         .el-prep-box[data-over] { border-color: var(--accent); }
         .el-prep-bubbles { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
@@ -412,7 +413,7 @@
         /* A file's or voice note's kind: a plain icon at the line's start, no coloured tile. */
         .el-prep-kind { display: inline-flex; flex: none; padding-block: 5px; color: var(--text-muted); }
         .el-prep-kind > svg { width: 20px; height: 20px; }
-        .el-prep-text { margin: 0; font-size: 15px; line-height: 22px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+        .el-prep-text { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
         .el-prep-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
         .el-prep-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
         .el-prep-composer { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -425,17 +426,17 @@
         .el-prep-label { display: flex; flex-direction: column; gap: var(--space-1); font-size: 14px; font-weight: 600; }
         .el-prep-label > .el-caption { font-weight: 400; }
         .el-prep-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
-        .el-prep-go-btn { min-height: 44px; padding-inline: var(--space-5); font-size: 15px; }
+        .el-prep-go-btn { min-height: 44px; padding-inline: var(--space-5); font-size: 14px; }
         .el-prep-go-btn:disabled { opacity: .55; cursor: not-allowed; }
         .el-prep-go .el-caption { margin: 0; }
         .el-prep-alert { margin: var(--space-3) 0 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background-color: var(--danger-soft); color: var(--danger-strong); font-size: 14px; }
         .el-prep-alert-soft { margin: 0; background-color: var(--warning-fill); color: var(--text); }
         .el-prep-result { display: flex; flex-direction: column; gap: var(--space-3); }
-        .el-prep-summary { margin: 0; font-size: 15px; line-height: 23px; white-space: pre-line; }
+        .el-prep-summary { margin: 0; font-size: 14px; line-height: 20px; white-space: pre-line; }
         .el-prep-part { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
         .el-prep-part > .el-section-header { margin: 0; }
         .el-prep-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
-        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 15px; line-height: 23px; }
+        .el-prep-quote { margin: 0; padding: var(--space-2) var(--space-3); background-color: var(--surface-2); border-radius: var(--radius-sm); font-size: 14px; line-height: 20px; }
         .el-prep-quality { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
         .el-prep-quality > legend { padding: 0; margin-bottom: var(--space-1); font-size: 14px; font-weight: 600; }
         .el-prep-quality-option { display: flex; align-items: flex-start; gap: var(--space-2); font-size: 14px; cursor: pointer; }
@@ -458,7 +459,10 @@
         .el-prep-voice { display: flex; flex-direction: column; gap: var(--space-1); }
         .el-prep-mic > svg { width: 20px; height: 20px; }
         .el-prep-recording { display: flex; align-items: center; gap: var(--space-3); min-height: 36px; }
-        .el-prep-rec-state { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); font-size: 14px; }
+        .el-prep-rec-state { display: inline-flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; font-size: 14px; }
+        /* At 390 px the time stays on one line; the state's words give way first, with an ellipsis. */
+        .el-prep-rec-state > [role='timer'], .el-prep-level, .el-prep-rec-dot { flex: none; white-space: nowrap; }
+        .el-prep-rec-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .el-prep-rec-dot { width: 10px; height: 10px; border-radius: 50%; background-color: var(--danger); animation: el-prep-rec 1.2s ease-in-out infinite; }
         @keyframes el-prep-rec { 50% { opacity: .35; } }
         @media (prefers-reduced-motion: reduce) { .el-prep-rec-dot { animation: none; } }

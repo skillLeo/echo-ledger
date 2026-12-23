@@ -1535,6 +1535,15 @@ thead .fi-ta-selection-cell {
     height: 20px;
 }
 
+/* An icon button that can't be used now looks it, as a disabled text button does: dimmed, no hand, no highlight. */
+.el-icon-btn:disabled,
+.el-icon-btn:disabled:hover {
+    opacity: 0.6;
+    cursor: default;
+    background-color: transparent;
+    color: var(--text-muted);
+}
+
 .el-icon-btn[aria-pressed='true'] {
     color: var(--accent-text);
     background-color: var(--accent-soft);
