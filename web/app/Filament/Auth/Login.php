@@ -113,16 +113,43 @@ class Login extends BaseLogin
         if (User::lookAlikeTaken($email)) {
             $this->throwFailureValidationException();
         }
+        // The count is the account's: its stored address.
+        $account = User::byEmail($email);
+        $key = $account instanceof User ? $account->email : $email;
         $guard = app(SignInGuard::class);
-        $locked = $guard->lockedFor($email);
+        $locked = $guard->lockedFor($key);
         if ($locked > 0) {
             $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), $locked))?->send();
 
             return null;
         }
-        $response = parent::authenticate();
+
+        // A two-step code counts as a try before it is checked, as the apps' codes do (SignInGuard::claim): five in
+        // 15 minutes close the address for the rest of them, however slowly they come, and codes sent at once cannot
+        // all pass the check. A right code starts the count again; a try that checked no code gives its place back.
+        $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        if ($challenged) {
+            try {
+                $guard->claim($key);
+            } catch (ApiError) {
+                $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), max(1, $guard->lockedFor($key))))?->send();
+
+                return null;
+            }
+        }
+        try {
+            $response = parent::authenticate();
+        } catch (ValidationException $e) {
+            if ($challenged) {
+                $guard->claimedFailed($key, $account?->id);
+            }
+
+            throw $e;
+        }
         if ($response !== null) {
-            $guard->clear($email);
+            $guard->clear($key);
+        } elseif ($challenged) {
+            $guard->release($key);
         }
 
         return $response;
