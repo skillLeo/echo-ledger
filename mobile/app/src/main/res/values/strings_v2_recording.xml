@@ -147,7 +147,7 @@
     <string name="v2_rec_fail_timeout">Transcription took too long and was stopped. Tap Retry.</string>
     <string name="v2_rec_fail_interrupted">Transcription was interrupted. Tap Retry.</string>
     <string name="v2_rec_fail_missing">The audio did not fully reach the server, or it is no longer stored.</string>
-    <string name="v2_rec_fail_needs_key">The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Retry.</string>
+    <string name="v2_rec_fail_needs_key">This plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Retry.</string>
     <string name="v2_rec_fail_own_key">Groq did not accept your key. Check it in Transcription key, then try again.</string>
     <string name="v2_rec_fail_turned_off">Transcription is turned off for now. Your audio is safe: try again later.</string>
     <string name="v2_rec_fail_other">The transcript could not be made. Tap Retry.</string>
@@ -190,7 +190,7 @@
     <string name="v2_rec_improve_stopped">Stopped. Your transcript is unchanged.</string>
     <string name="v2_rec_improve_later">Try again in a moment.</string>
     <string name="v2_rec_improve_anyway">Improve anyway</string>
-    <string name="v2_rec_improve_needs_key">The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Try again.</string>
+    <string name="v2_rec_improve_needs_key">This plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Try again.</string>
     <string name="v2_rec_versions_loading">Loading versions…</string>
     <string name="v2_rec_versions_error">Couldn\'t load the versions.</string>
     <string name="v2_rec_versions_use_failed">Couldn\'t switch to this version.</string>

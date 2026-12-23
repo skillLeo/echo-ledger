@@ -147,7 +147,7 @@
     <string name="v2_rec_fail_timeout">ٹرانسکرپشن میں بہت دیر لگی اور روک دی گئی۔ دوبارہ کوشش کریں دبائیں۔</string>
     <string name="v2_rec_fail_interrupted">ٹرانسکرپشن رک گئی۔ دوبارہ کوشش کریں دبائیں۔</string>
     <string name="v2_rec_fail_missing">آڈیو پوری طرح سرور تک نہیں پہنچی، یا اب محفوظ نہیں ہے۔</string>
-    <string name="v2_rec_fail_needs_key">Free پلان آپ کی اپنی مفت Groq کلید سے ٹرانسکرائب کرتا ہے۔ اسے ترتیبات › ٹرانسکرپشن کی کلید میں شامل کریں، پھر “دوبارہ کوشش کریں” دبائیں۔</string>
+    <string name="v2_rec_fail_needs_key">یہ پلان آپ کی اپنی مفت Groq کلید سے ٹرانسکرائب کرتا ہے۔ اسے ترتیبات › ٹرانسکرپشن کی کلید میں شامل کریں، پھر “دوبارہ کوشش کریں” دبائیں۔</string>
     <string name="v2_rec_fail_own_key">Groq نے آپ کی کی قبول نہیں کی۔ ٹرانسکرپشن کی میں اسے چیک کریں، پھر دوبارہ کوشش کریں۔</string>
     <string name="v2_rec_fail_turned_off">ٹرانسکرپشن ابھی بند ہے۔ آپ کی آڈیو محفوظ ہے: بعد میں دوبارہ کوشش کریں۔</string>
     <string name="v2_rec_fail_other">ٹرانسکرپٹ نہیں بن سکا۔ دوبارہ کوشش کریں دبائیں۔</string>
@@ -189,7 +189,7 @@
     <string name="v2_rec_improve_stopped">روک دیا گیا۔ آپ کا ٹرانسکرپٹ وہی ہے۔</string>
     <string name="v2_rec_improve_later">تھوڑی دیر بعد دوبارہ کوشش کریں۔</string>
     <string name="v2_rec_improve_anyway">پھر بھی بہتر بنائیں</string>
-    <string name="v2_rec_improve_needs_key">Free پلان آپ کی اپنی مفت Groq کلید سے ٹرانسکرائب کرتا ہے۔ اسے ترتیبات › ٹرانسکرپشن کی کلید میں شامل کریں، پھر “دوبارہ کوشش کریں” دبائیں۔</string>
+    <string name="v2_rec_improve_needs_key">یہ پلان آپ کی اپنی مفت Groq کلید سے ٹرانسکرائب کرتا ہے۔ اسے ترتیبات › ٹرانسکرپشن کی کلید میں شامل کریں، پھر “دوبارہ کوشش کریں” دبائیں۔</string>
     <string name="v2_rec_versions_loading">ورژن لوڈ ہو رہے ہیں…</string>
     <string name="v2_rec_versions_error">ورژن لوڈ نہیں ہو سکے۔</string>
     <string name="v2_rec_versions_use_failed">اس ورژن پر نہیں جا سکے۔</string>

@@ -61,7 +61,7 @@ data class PlanState(
         )
     }
 
-    /** A Free plan transcribes with the person's own key (or on a computer): true when the platform's engines are not in it. */
+    /** A plan without included transcription uses the person's own key (or a computer): true when the platform's engines are not in it. */
     val needsOwnKey: Boolean get() = features["platform_transcription"]?.enabled == false
 
     data class Lock(
