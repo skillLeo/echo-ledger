@@ -82,6 +82,10 @@ class PayForPlan extends RequestPage
             $note = null;
         }
         $instructions = $accounts === [] ? ($note ?? (string) (UpgradeFlow::payload($request)['payment_instructions'] ?? app(UpgradeRequests::class)->paymentInstructions())) : null;
+        // The server's own sentence when staff saved neither bank details nor instructions: in the console's language.
+        if ($instructions === UpgradeRequests::DEFAULT_INSTRUCTIONS) {
+            $instructions = __(UpgradeRequests::DEFAULT_INSTRUCTIONS);
+        }
         // Pay by card, above the bank details, only where it is offered (CardCheckout::offered()).
         $user = auth()->user();
         $card = $user instanceof User && app(CardCheckout::class)->offered($user, $request)

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSS
 import { createPortal } from "react-dom";
 import { Button, Icon, type ButtonProps, type IconType } from "./Button";
 import { CheckIcon, ChevronDownIcon, ChevronEndIcon, MinusIcon, PlusIcon } from "./icons";
+import { t } from "../../i18n";
 
 /**
  * One action in a menu. `group` puts a small header above the first item of each group (Organise, Export, Danger);
@@ -354,7 +355,7 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
           {item.stepper && (
             <span className="el-menu__stepper">
               {/* The row says its name and value ("Zoom, 110%") and how to change it; these two are for the pointer. */}
-              <span className="el-visually-hidden" id={stepHintId}>Press + or − to change</span>
+              <span className="el-visually-hidden" id={stepHintId}>{t("Press + or − to change")}</span>
               {([["down", MinusIcon], ["up", PlusIcon]] as const).map(([which, glyph], k) => {
                 const step = item.stepper![which];
                 const button = (

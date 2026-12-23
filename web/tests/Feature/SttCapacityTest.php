@@ -144,9 +144,10 @@ it('gives Soniox the same answer shape, with the key in the first frame and neve
     expect($response->json('grants.0.init_messages.0.api_key'))->not->toBe($response->json('grants.1.init_messages.0.api_key'))
         ->and($response->getContent())->not->toContain('soniox_secret')->not->toContain('aai_secret');
     // Each key opens a stream within a minute, the shortest Soniox's key takes for it, and only the real-time stream.
-    $response->assertJsonPath('expires_at', now()->addSeconds(60)->toAtomString())->assertJsonPath('grants.1.redeem_by', now()->addSeconds(60)->toAtomString());
+    $response->assertJsonPath('expires_at', now()->addSeconds(15)->toAtomString())->assertJsonPath('grants.1.redeem_by', now()->addSeconds(15)->toAtomString());
     $keyRequests = Http::recorded(fn (ClientRequest $request): bool => str_contains($request->url(), 'api.soniox.com'))->map(fn (array $sent): array => $sent[0]->data())->values();
-    expect($keyRequests->all())->toBe(array_fill(0, 2, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 60]));
+    // Since 2.0.0-by each key opens one stream, which Soniox ends at the grant's length (15 minutes here) itself.
+    expect($keyRequests->all())->toBe(array_fill(0, 2, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => 15, 'single_use' => true, 'max_session_duration_seconds' => 900]));
     // Soniox's starts never count against AssemblyAI's minute.
     expect(capacityCount())->toBe(4);
 });
@@ -459,12 +460,13 @@ it('moves a practice\'s speech, a Call Assistant stream, to Soniox too, billed t
     $grant = capacityAsk($device, ['use_case' => 'practice', 'session_id' => $practice->id, 'protocols' => ['soniox_rt']]);
     $grant->assertOk()->assertJsonPath('provider', 'soniox')->assertJsonCount(1, 'grants')->assertJsonPath('grants.0.channel', 'me');
 
-    $this->travel(70)->minutes();
+    // Ten minutes under its 15-minute grant (2.0.0-by): 2 cents at US$0.12 an hour.
+    $this->travel(10)->minutes();
     $practice->update(['last_token_at' => now()]);
     $report = $this->postJson('/api/usage', ['report_id' => 'cap-practice-1', 'use_case' => 'practice', 'provider' => 'soniox',
-        'session_id' => $practice->id, 'streamed_ms' => 3_600_000, 'channels' => 1]);
+        'session_id' => $practice->id, 'streamed_ms' => 600_000, 'channels' => 1]);
     $report->assertCreated();
-    $this->assertDatabaseHas('usage_ledger', ['report_id' => 'cap-practice-1', 'provider' => 'soniox', 'use_case' => 'practice', 'billed_ms' => 0, 'cost_usd' => 0.12]);
+    $this->assertDatabaseHas('usage_ledger', ['report_id' => 'cap-practice-1', 'provider' => 'soniox', 'use_case' => 'practice', 'billed_ms' => 0, 'cost_usd' => 0.02]);
 });
 
 it('takes protocols as a list of names and the hint as soniox only', function () {

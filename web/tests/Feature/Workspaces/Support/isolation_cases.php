@@ -86,6 +86,7 @@ const ISO_WEB_BYPASS = [
     'request.files.chunk' => 'public request link: the token is the only key',
     'request.files.complete' => 'public request link: the token is the only key',
     'app-links' => 'Android App Links statement: the app package and signing keys, no workspace data',
+    'passkey-origins' => 'WebAuthn related origins: the names this server answers to, no workspace data',
     'site.home' => 'public landing page: no workspace data',
     'health.php' => 'the web PHP\'s own health check for the deploy (W-INC-1124): ok or not, server-wide, no workspace data',
     'healthz' => 'the outside uptime monitor\'s check (QA-H10): a word per server-wide check, no account or workspace data',

@@ -1,5 +1,5 @@
 // The start-up switches of Settings › Shortcuts & start-up: opening EchoLedger at sign-in, what ✕ does (Windows), and
-// the Mac's menu bar icon, its timer and the Dock's number. They have no page of their own; the group's page has them
+// the Mac's menu bar icon, its timer and the Dock's number (on Windows: the notification area icon and its timer). They have no page of their own; the group's page has them
 // (UX-11), and so does the list of Settings without the panel. Each saves at once; a refused start-up says why under it.
 import { useState } from "react";
 import { api, errorMessage, type Settings } from "../../../lib/ipc";
@@ -8,11 +8,13 @@ import { ListRow, Select, Toggle, type IconType } from "../../components";
 import { t } from "../../../i18n";
 
 /** The switches, in their order on the page. */
-export const STARTUP_IDS = ["app.autostart", "app.on_close", "app.menu_bar_icon", "app.menu_bar_timer", "app.dock_badge"] as const;
+export const STARTUP_IDS = ["app.autostart", "app.on_close", "app.menu_bar_icon", "app.menu_bar_timer", "app.tray_icon", "app.tray_timer", "app.dock_badge"] as const;
 
-// FIX-11: the Mac's menu bar icon, its timer and the Dock's number.
+// FIX-11: the Mac's menu bar icon, its timer and the Dock's number; PARITY 38-39: Windows' notification area icon and its
+// timer are the same two settings.
 const ICON_SWITCHES: Record<string, "menuBarIcon" | "menuBarTimer" | "dockBadge"> = {
-  "app.menu_bar_icon": "menuBarIcon", "app.menu_bar_timer": "menuBarTimer", "app.dock_badge": "dockBadge",
+  "app.menu_bar_icon": "menuBarIcon", "app.menu_bar_timer": "menuBarTimer", "app.tray_icon": "menuBarIcon", "app.tray_timer": "menuBarTimer",
+  "app.dock_badge": "dockBadge",
 };
 
 /** One of them as a row; its control waits for the settings. `icon`: the list of Settings draws its rows with one. */
