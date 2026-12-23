@@ -10,6 +10,7 @@ use App\Services\Accounts\EmailChange;
 use App\Services\ActivityFeed;
 use App\Services\Staff\StaffAccess;
 use App\Support\EmailAddress;
+use App\Support\ServerNames;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthentication;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthenticationRecovery;
@@ -162,7 +163,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     /** The console's confirmation link, as a queued email of our own (Mail::fake() sees it in tests). */
     public function sendEmailVerificationNotification(): void
     {
-        Mail::to($this->email)->queue(new VerifyEmailMail(Filament::getPanel('app')->getVerifyEmailUrl($this)));
+        Mail::to($this->email)->queue(new VerifyEmailMail(ServerNames::onMain(fn (): string => Filament::getPanel('app')->getVerifyEmailUrl($this))));
     }
 
     /**
@@ -209,7 +210,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     /** @param  string  $token */
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
-        Mail::to($this->email)->queue(new ResetPasswordMail(Filament::getPanel('app')->getResetPasswordUrl($token, $this)));
+        Mail::to($this->email)->queue(new ResetPasswordMail(ServerNames::onMain(fn (): string => Filament::getPanel('app')->getResetPasswordUrl($token, $this))));
     }
 
     /** @return BelongsToMany<Workspace, $this> */

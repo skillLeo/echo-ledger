@@ -203,10 +203,12 @@ describe('the server\'s monthly limit (since 2.0.0-bh)', function () {
 
     it('counts nothing on its way for a person\'s own key or an engine on the device', function () {
         Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
+        // 5 minutes a month, so the grant shows them all (a grant holds at most 15, 2.0.0-by).
+        app(PlanLimits::class)->plan($this->device->workspace_id)->forceFill(['monthly_minutes' => 5])->save();
         inFlightRecording($this, 25)->forceFill(['meta' => ['own_key' => true]])->save();
         inFlightRecording($this, 25)->forceFill(['provider' => SttProviderKey::ParakeetLocal->value, 'status' => TranscriptStatus::AwaitingDevice])->save();
 
         expect(app(PlanLimits::class)->inFlight(null))->toBe(['minutes' => 0, 'cost_usd' => 0.0])
-            ->and($this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json('grants.0.max_session_seconds'))->toBe(30 * 60 + 300);
+            ->and($this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->json('grants.0.max_session_seconds'))->toBe(5 * 60 + 300);
     });
 });

@@ -11,9 +11,22 @@ name: Desktop (Windows)
 
 on:
   push:
-    # Branch pushes run only when the desktop app or this file changed (paths are not checked for tags).
-    branches: ['**']
+    # Heavy builds (50-80 min on GitHub's macOS and Windows runners) run only for v1.1 and main, release tags, pull
+    # requests into v1.1, and the lead's combined builds (ci/train-N, started by hand with workflow_dispatch). A push
+    # to a working branch runs only the fast checks (Repository checks, Web, Relay): CI confirms what was checked
+    # locally, and a working branch never waits for the scarce macOS runners (paths are not checked for tags).
+    branches: [v1.1, main]
     tags: ['v*']
+    paths:
+      - 'desktop/**'
+      - 'docs/api-samples/**'
+      # The sharing-bar patterns the app is built with (privacy/bars.rs).
+      - 'web/resources/data/share-bars.json'
+      # The web calling sites the "Record?" prompt names (detect/web_calls.rs).
+      - 'web/resources/data/call-sites.json'
+      - '.github/workflows/desktop-windows.yml'
+  pull_request:
+    branches: [v1.1]
     paths:
       - 'desktop/**'
       - 'docs/api-samples/**'

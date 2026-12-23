@@ -15,6 +15,7 @@ use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Support\EmailAddress;
+use App\Support\ServerNames;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -84,7 +85,7 @@ final class Invitations
     /** The signed page that asks an account to join; the signature ends with the invitation. */
     private function acceptUrl(WorkspaceInvitation $invitation, string $token): string
     {
-        return URL::temporarySignedRoute('invitations.show', $invitation->expires_at, ['token' => $token]);
+        return ServerNames::onMain(fn (): string => URL::temporarySignedRoute('invitations.show', $invitation->expires_at, ['token' => $token]));
     }
 
     /** Tells an existing account it was added to a workspace (no link to accept: it is a member already). */
