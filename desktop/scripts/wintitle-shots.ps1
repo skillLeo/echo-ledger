@@ -114,7 +114,7 @@ public static class ElShots {
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT rect, int size);
-    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetInt(IntPtr hwnd, int attribute, out int value, int size);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -255,18 +255,19 @@ public static class ElShots {
     /// Window snapping on (SPI_SETWINARRANGING), as Windows has it by default.
     public static bool SnapOn() { return SystemParametersInfo(0x0083, 1, IntPtr.Zero, 3); }
 
-    /// The shell's menus that show (the Start menu, search, the action centre: visible, not cloaked, of some size), or "".
+    /// The shell's menus that show (the Start menu, search, the action centre), or "": what lies at points across the
+    /// screen. They sit in the shell's own z-order band, which EnumWindows doesn't list.
     public static string ShellOpen() {
         Aware();
+        int w = GetSystemMetrics(0 /* SM_CXSCREEN */), h = GetSystemMetrics(1 /* SM_CYSCREEN */);
         var found = new List<string>();
-        foreach (var h in TopLevel()) {
-            if (!IsWindowVisible(h)) continue;
-            string name = ProcessName(Pid(h));
-            if (name != "StartMenuExperienceHost" && name != "SearchHost" && name != "SearchApp" && name != "ShellExperienceHost") continue;
-            int cloaked; if (DwmGetInt(h, 14 /* DWMWA_CLOAKED */, out cloaked, 4) == 0 && cloaked != 0) continue;
-            RECT r; GetWindowRect(h, out r);
-            if (r.Right - r.Left < 100 || r.Bottom - r.Top < 100) continue;
-            found.Add(Class(h) + " (" + name + ")");
+        for (int i = 0; i < 9; i++) for (int j = 0; j < 7; j++) {
+            var at = WindowFromPoint(new POINT { X = 8 + (w - 16) * i / 8, Y = 8 + (h - 16) * j / 6 });
+            if (at == IntPtr.Zero) continue;
+            var root = GetAncestor(at, 3 /* GA_ROOTOWNER */);
+            string name = ProcessName(Pid(root == IntPtr.Zero ? at : root));
+            if (name == "StartMenuExperienceHost" || name == "SearchHost" || name == "SearchApp" || name == "ShellExperienceHost")
+                found.Add(Class(root == IntPtr.Zero ? at : root) + " (" + name + ")");
         }
         return string.Join("; ", found.Distinct());
     }
@@ -706,8 +707,12 @@ function Clear-PrivacyScreen {
     Set-ItemProperty -Path $oobe -Name DisablePrivacyExperience -Value 1 -Type DWord
   } catch { Say "The privacy screen's policy could not be set: $($_.Exception.Message)" }
   $hosts | Stop-Process -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 2
   Say "Closed WWAHost ($($hosts.Count) process(es))."
+  # The Start menu may open a moment later, as after a first sign-in: waited for a little, and closed.
+  for ($i = 0; $i -lt 8; $i++) {
+    Start-Sleep -Milliseconds 750
+    if (Close-ShellMenus) { break }
+  }
   return $true
 }
 # The Start menu (or search) open over everything, as Windows 11's image may leave it after its first sign-in: closed
