@@ -55,6 +55,9 @@ final class PlanLimits
     /** Codes v1.5 apps know for a limit, and the limit each stands for; v1.6 apps get `limit_reached` instead. */
     public const LEGACY_CODES = ['budget_exceeded', 'storage_limit_reached', 'device_limit_reached'];
 
+    /** The longest a recording counts on its way (a day, as a session's `duration_ms`). */
+    private const LONGEST_RECORDING_MS = 86_400_000;
+
     public function __construct(private readonly SettingsRepository $settings, private readonly Entitlements $entitlements) {}
 
     /** The plan that applies now (past its end date, the default plan). */
@@ -169,16 +172,18 @@ final class PlanLimits
             ->when($before !== null, fn ($q) => $q->whereKeyNot($before->id)->where(fn ($w) => $w->where('created_at', '<', $before->created_at)
                 ->orWhere(fn ($same) => $same->where('created_at', $before->created_at)->where('id', '<', $before->id))))
             ->with(['captureSession' => fn ($q) => $q->withoutGlobalScopes([WorkspaceScope::class, OwnerScope::class]), 'captureSession.recordings'])
-            ->limit(1000)->get()
-            ->each(function (Transcript $t) use (&$total): void {
-                $provider = $t->providerKey();
-                $session = $t->getRelation('captureSession');
-                if ($provider === null || ! $session instanceof CaptureSession || ! UsageLedger::isBillable($provider) || (bool) (($t->meta ?? [])['own_key'] ?? false)) {
-                    return;
+            // Every one of them, a page at a time: a total cut short would let more through.
+            ->chunkById(500, function ($page) use (&$total): void {
+                foreach ($page as $t) {
+                    $provider = $t->providerKey();
+                    $session = $t->getRelation('captureSession');
+                    if ($provider === null || ! $session instanceof CaptureSession || ! UsageLedger::isBillable($provider) || (bool) (($t->meta ?? [])['own_key'] ?? false)) {
+                        continue;
+                    }
+                    $minutes = self::estimatedMinutes($session, $provider);
+                    $total['minutes'] += $minutes;
+                    $total['cost_usd'] += $this->estimatedCost($session, $provider, $minutes);
                 }
-                $minutes = self::estimatedMinutes($session, $provider);
-                $total['minutes'] += $minutes;
-                $total['cost_usd'] += $this->estimatedCost($session, $provider, $minutes);
             });
 
         return $total;
@@ -190,15 +195,36 @@ final class PlanLimits
         return $minutes / 60 * $this->settings->priceFor($provider, FinalTranscriptCoordinator::useCaseFor($session));
     }
 
-    /** What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one). */
+    /**
+     * What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one). The length is
+     * the one the device declared, kept within what the file can hold: at least what its size plays at the highest
+     * bitrate its type allows (minAudioMs), at most a day, as a session's length.
+     */
     public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
     {
         $primary = $session->relationLoaded('recordings')
             ? $session->recordings->first(fn ($r) => $r->role === RecordingRole::Primary)
             : $session->recordings()->where('role', RecordingRole::Primary->value)->first();
         $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
+        if ($primary instanceof Recording) {
+            $ms = max($ms, self::minAudioMs($primary));
+        }
 
-        return (int) ceil(max(0, $ms) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+        return (int) ceil(min(self::LONGEST_RECORDING_MS, max(0, $ms)) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+    }
+
+    /**
+     * The fewest milliseconds [$recording]'s file can play: its size at the highest bitrate of its type. Uncompressed
+     * and lossless files at their sample rate (the highest accepted when unknown), channels and 32 bits a sample; any
+     * other type at 1 Mbps, above what its codecs use for voice.
+     */
+    private static function minAudioMs(Recording $recording): int
+    {
+        $bytes = max((int) $recording->declared_size_bytes, (int) $recording->stored_size_bytes);
+        $lossless = in_array($recording->mime, ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/flac', 'audio/x-flac'], true);
+        $bytesPerSecond = $lossless ? max(8000, (int) ($recording->sample_rate ?: 192000)) * max(1, (int) $recording->channels) * 4 : 125_000;
+
+        return intdiv(max(0, $bytes) * 1000, $bytesPerSecond);
     }
 
     /** `403 budget_exceeded`: the code devices already handle for the monthly limit, so older builds behave. */

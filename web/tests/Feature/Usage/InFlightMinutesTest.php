@@ -162,6 +162,17 @@ describe('the server\'s monthly limit (since 2.0.0-bh)', function () {
         $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertForbidden()->assertJsonPath('code', 'budget_exceeded');
     });
 
+    it('keeps a declared length within what the file can hold', function () {
+        // Declared as nothing, a file of 75 MB plays at least 10 minutes at 1 Mbps; declared as ten days, it counts a day.
+        $silent = inFlightRecording($this, 0, TranscriptStatus::Submitted);
+        $silent->captureSession->recordings()->update(['duration_ms' => 0, 'declared_size_bytes' => 125_000 * 600]);
+        $endless = inFlightRecording($this, 0, TranscriptStatus::Submitted);
+        $endless->captureSession->recordings()->update(['duration_ms' => 10 * 86_400_000]);
+        $endless->captureSession->forceFill(['duration_ms' => 10 * 86_400_000])->save();
+
+        expect(app(PlanLimits::class)->inFlight(null)['minutes'])->toBe(10 + 1440);
+    });
+
     it('counts nothing on its way for a person\'s own key or an engine on the device', function () {
         Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
         inFlightRecording($this, 25)->forceFill(['meta' => ['own_key' => true]])->save();
