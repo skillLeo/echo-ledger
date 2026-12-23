@@ -201,6 +201,24 @@ describe('the server\'s monthly limit (since 2.0.0-bh)', function () {
             ->and(app(UsageLedger::class)->recordFinal($endless->fresh(), new NormalizedTranscript('Hello.', [], 'en'))?->duration_ms)->toBe(86_400_000);
     });
 
+    it('counts a channel for each channel file an engine is sent, whatever the playback file says', function () {
+        // A one-channel playback file and both channel files: Soniox runs one job per channel file; AssemblyAI is sent
+        // the playback file alone.
+        $split = inFlightRecording($this, 10, TranscriptStatus::Submitted);
+        $split->forceFill(['provider' => SttProviderKey::Soniox->value])->save();
+        $playback = $split->captureSession->recordings()->firstOrFail();
+        foreach (['channel_1', 'channel_2'] as $role) {
+            $playback->replicate()->fill(['role' => $role])->save();
+        }
+        $whole = inFlightRecording($this, 10, TranscriptStatus::Submitted);
+        $whole->captureSession->recordings()->firstOrFail()->replicate()->fill(['role' => 'channel_1'])->save();
+
+        expect(PlanLimits::estimatedMinutes($split->captureSession->fresh(), SttProviderKey::Soniox))->toBe(20)
+            ->and(PlanLimits::estimatedMinutes($whole->captureSession->fresh(), SttProviderKey::Soniox))->toBe(10)
+            ->and(PlanLimits::estimatedMinutes($split->captureSession->fresh(), SttProviderKey::AssemblyAi))->toBe(10)
+            ->and(app(PlanLimits::class)->inFlight(null)['minutes'])->toBe(20 + 10);
+    });
+
     it('counts nothing on its way for a person\'s own key or an engine on the device', function () {
         Http::fake(['streaming.assemblyai.com/v3/token*' => Http::response(['token' => 'tmp_stream_token'], 200)]);
         inFlightRecording($this, 25)->forceFill(['meta' => ['own_key' => true]])->save();

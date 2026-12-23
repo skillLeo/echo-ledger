@@ -144,7 +144,7 @@ final class TranscribeFinalJob implements ShouldQueue
             $channel1 = $recordings->get(RecordingRole::Channel1->value);
             $channel2 = $recordings->get(RecordingRole::Channel2->value);
             $caps = $driver->capabilities();
-            $useChannels = $channel1?->isReady() && $channel2?->isReady() && ($caps->needsChannelArtifacts || $caps->usesChannelArtifacts);
+            $useChannels = $caps->sendsChannelFiles($channel1, $channel2);
             // Since v1.8.1: a stored file that is not there, or that was read in full and does not decrypt, is missing
             // audio, not an interrupted run, so "Transcribe again" does not loop on it. Anything passing (a dropped
             // request, a bucket's 503, a download cut short, a full temp disk) throws: the queue tries again, and the
