@@ -2,8 +2,8 @@
 // Assist's minutes left when the plan limits them, when they start again, and Upgrade on the card; without a limit, only
 // what was used. In English and Urdu.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
-import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeEntitlements } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { rowDate } from "../../lib/format";
@@ -47,6 +47,20 @@ describe("the profile card's meter", () => {
     expect(within(c).getByText("Live Assist: 12 of 30 minutes left")).toBeInTheDocument();
     expect(within(c).getByText(`Resets ${rowDate("2027-01-01")}`)).toBeInTheDocument();
     expect(within(c).getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
+  });
+
+  it("a new account from the app: Start your free trial first, Upgrade beside it, and the trial page opens on its own server", async () => {
+    resetEntitlementsForTests(makeEntitlements({ plan: { ...makeEntitlements().plan!, trial_offer: { url: "https://ledger.example.com/app/trial", days: 7, plan: "pro" } } }));
+    respond("server_page_open", null);
+    const c = await card();
+    expect(within(c).getByTestId("trial-offer")).toHaveTextContent("Everything in Pro for 7 days. No payment needed.");
+    const buttons = within(c).getAllByRole("button").map((b) => b.textContent);
+    expect(buttons.slice(-2)).toEqual(["Start your free trial", "Upgrade"]);
+    expect(within(c).getByRole("button", { name: "Start your free trial" })).toHaveClass("el-button--primary");
+    expect(within(c).getByRole("button", { name: "Upgrade" })).not.toHaveClass("el-button--primary");
+    fireEvent.click(within(c).getByRole("button", { name: "Start your free trial" }));
+    await act(flushAsync);
+    expect(callsOf("server_page_open")).toEqual([{ page: "app/trial", serverUrl: null }]);
   });
 
   it("a paid plan: no word free, and no Live Assist line when it isn't in the plan or the server sends none", async () => {

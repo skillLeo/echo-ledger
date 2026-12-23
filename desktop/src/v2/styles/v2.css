@@ -1752,6 +1752,8 @@ div.el-assist__practice-hold > p { margin: 0; }
 .el-details > dd { margin: 0; }
 .el-profile { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-16); padding: var(--el-space-16); }
 .el-profile__who { flex: 1 1 calc(var(--el-space-64) * 4); display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
+/* Start your free trial beside Upgrade (2.0.0-bt), wrapping under the name in a narrow window. */
+.el-profile__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-profile__email { direction: ltr; unicode-bidi: isolate; align-self: flex-start; }
 .el-profile__plan { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-start: var(--el-space-4); }
 /* The month's minutes on the profile card: what is left, the bar, Live Assist's time and when they start again. */
