@@ -3270,6 +3270,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-titlerow__start { flex: none; }
 .el-titlerow__end { flex: none; justify-content: flex-end; }
 .el-titlerow__history { display: inline-flex; flex: none; }
+/* PARITY 46: Windows' menu (AppMenu.tsx), first in the row: every command of the Mac's menu bar. */
+.el-titlerow__menu { display: inline-flex; flex: none; }
 .el-titlerow__title { display: flex; align-items: baseline; gap: var(--el-space-8); min-inline-size: 0; margin: 0 0 0 var(--el-space-4); }
 .el-titlerow__name {
   white-space: nowrap; color: var(--el-role-text-primary);

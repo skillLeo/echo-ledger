@@ -3938,6 +3938,13 @@ pub async fn quit_and_reopen(app: AppHandle) -> AppResult<()> {
     app.restart()
 }
 
+/// Windows' menu's Quit (PARITY 46, v2/actions/windowsMenu.ts): as the tray's Quit, asked first while recording, the
+/// recording kept, then the app ends.
+#[tauri::command]
+pub async fn app_quit(app: AppHandle) {
+    crate::app_life::quit(&app).await;
+}
+
 /// The interface flags (contract 2.0.0-a) from the last config read, with no request: all off before the first one or
 /// from an older server. `{"ui_flags": {"<name>": bool, …}, "ui_classic": bool}`.
 #[tauri::command]
