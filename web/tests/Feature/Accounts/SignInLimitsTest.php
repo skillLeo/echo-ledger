@@ -9,7 +9,9 @@ use App\Models\User;
 use App\Services\Accounts\SignUp;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
+use Illuminate\Auth\Events\Attempting;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
@@ -136,6 +138,12 @@ it('takes at most so many wrong passwords from one network in 15 minutes, whiche
     foreach (range(1, $last) as $i) {
         $user = Fx::user(['email' => "person{$i}@example.test", 'password' => 'correct-password-123']);
     }
+    // Right passwords take no place: an office signing in together is not held up.
+    foreach (range(1, 5) as $i) {
+        Livewire::test(Login::class)->fillForm(['email' => "person{$i}@example.test", 'password' => 'correct-password-123'])->call('authenticate');
+        expect(Auth::guard('web')->check())->toBeTrue();
+        Auth::guard('web')->logout();
+    }
     foreach (range(1, Login::WRONG_PASSWORDS_PER_NETWORK) as $i) {
         Livewire::test(Login::class)->fillForm(['email' => "person{$i}@example.test", 'password' => 'wrong-password'])->call('authenticate')
             ->assertHasFormErrors(['email']);
@@ -148,6 +156,21 @@ it('takes at most so many wrong passwords from one network in 15 minutes, whiche
     $this->travel(16)->minutes();
     Livewire::test(Login::class)->fillForm(['email' => "person{$last}@example.test", 'password' => 'correct-password-123'])->call('authenticate');
     expect(Auth::guard('web')->id())->toBe($user->id);
+});
+
+it('holds a place among the wrong passwords while a password is checked, so tries sent at once cannot all pass', function () {
+    $user = Fx::user(['email' => 'first.person@example.test', 'password' => 'correct-password-123']);
+    $key = Login::networkKey('wrong-passwords', '127.0.0.1');
+    $during = null;
+    Event::listen(Attempting::class, function () use ($key, &$during): void {
+        $during ??= RateLimiter::attempts($key);
+    });
+
+    Livewire::test(Login::class)->fillForm(['email' => 'first.person@example.test', 'password' => 'correct-password-123'])->call('authenticate');
+
+    expect($during)->toBe(1)
+        ->and(RateLimiter::attempts($key))->toBe(0)
+        ->and(Auth::guard('web')->id())->toBe($user->id);
 });
 
 it('counts an IPv6 network by its /64', function () {

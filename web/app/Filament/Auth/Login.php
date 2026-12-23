@@ -85,6 +85,9 @@ class Login extends BaseLogin
     #[Locked]
     public ?string $confirmedEmail = null;
 
+    /** Whether this request's password try holds a place among the network's wrong passwords (rateLimit). */
+    private bool $wrongPasswordPlace = false;
+
     public function mount(): void
     {
         parent::mount();
@@ -156,6 +159,8 @@ class Login extends BaseLogin
             }
 
             throw $e;
+        } finally {
+            $this->giveBackPasswordPlace();
         }
         if ($response !== null) {
             $guard->clear($key);
@@ -443,26 +448,49 @@ class Login extends BaseLogin
             $limits[] = [self::networkKey('lookups'), self::LOOKUPS_PER_NETWORK_HOUR, 3600];
         }
         if ($method === 'authenticate') {
-            $limits[] = [self::networkKey('wrong-passwords'), self::WRONG_PASSWORDS_PER_NETWORK, 0];
+            // A place among the network's wrong passwords, taken before the password is checked so that tries sent
+            // at once cannot all pass; a try that was not a wrong password gives it back (withPassword).
+            $limits[] = [self::networkKey('wrong-passwords'), self::WRONG_PASSWORDS_PER_NETWORK, 15 * 60];
         }
-        foreach ($limits as [$key, $max]) {
-            if (RateLimiter::tooManyAttempts($key, $max)) {
-                throw new TooManyRequestsException($component, $method, $ip, RateLimiter::availableIn($key));
+        // Each count takes its place first and checks what it came to, so tries sent at once cannot pass together;
+        // a try refused gives back what it took.
+        $taken = [];
+        foreach ($limits as [$key, $max, $decay]) {
+            $over = RateLimiter::tooManyAttempts($key, $max);
+            if (! $over) {
+                $taken[] = [$key, $decay];
+                $over = RateLimiter::hit($key, $decay) > $max;
+            }
+            if ($over) {
+                foreach ($taken as [$back, $backDecay]) {
+                    RateLimiter::decrement($back, $backDecay);
+                }
+
+                throw new TooManyRequestsException($component, $method, $ip, max(1, RateLimiter::availableIn($key)));
             }
         }
-        foreach ($limits as [$key, , $decay]) {
-            if ($decay > 0) {
-                RateLimiter::hit($key, $decay);
-            }
-        }
+        $this->wrongPasswordPlace = $method === 'authenticate';
     }
 
-    /** A wrong email and password counts for the network too (WRONG_PASSWORDS_PER_NETWORK). */
+    /** A wrong email and password counts for the network too (WRONG_PASSWORDS_PER_NETWORK): it keeps its place. */
     protected function throwFailureValidationException(): never
     {
-        RateLimiter::hit(self::networkKey('wrong-passwords'), 15 * 60);
+        if ($this->wrongPasswordPlace) {
+            $this->wrongPasswordPlace = false;
+        } else {
+            RateLimiter::hit(self::networkKey('wrong-passwords'), 15 * 60);
+        }
 
         parent::throwFailureValidationException();
+    }
+
+    /** A password try that was not a wrong password (signed in, the two-step code asked, the form refused) gives its place back. */
+    private function giveBackPasswordPlace(): void
+    {
+        if ($this->wrongPasswordPlace) {
+            $this->wrongPasswordPlace = false;
+            RateLimiter::decrement(self::networkKey('wrong-passwords'), 15 * 60);
+        }
     }
 
     /** A sign-in count of [$what] for the network the request comes from, the same on both pages. */
