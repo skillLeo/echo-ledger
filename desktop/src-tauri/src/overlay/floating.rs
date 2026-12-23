@@ -361,8 +361,13 @@ pub fn pill_frame_for(on: bool, base: (f64, f64)) -> (f64, f64) {
 /// The window the pointer was last over while the keys are held; none before it came over either.
 static LAST_OVER: Mutex<Option<FloatKind>> = Mutex::new(None);
 
-/// Whether the keys are held. Locked while they are held or let go, so one change runs at a time.
-static KEYS_HELD: Mutex<bool> = Mutex::new(false);
+/// Whether the keys are held.
+static KEYS_HELD: AtomicBool = AtomicBool::new(false);
+/// A change of the keys runs now ([`follow_keys_now`]): one at a time, with no lock held while it waits for the main
+/// thread (holding a key does).
+static KEYS_RUNNING: AtomicBool = AtomicBool::new(false);
+/// A change asked for while one runs, for the one running to do next: 1 look again, 2 hold them again (new keys).
+static KEYS_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// The size a key gives (pure).
 pub fn key_size(action: Action) -> Option<FloatSize> {
@@ -427,12 +432,32 @@ pub fn keys_news(wanted: bool, held: bool, again: bool) -> Option<bool> {
     }
 }
 
+/// Asks for a look at the keys; the change running (if any) does it next, else it runs here until nothing more is asked.
 fn follow_keys_now(app: &AppHandle, again: bool) {
-    let mut held = KEYS_HELD.lock().unwrap_or_else(|p| p.into_inner());
+    KEYS_ASKED.fetch_or(if again { 3 } else { 1 }, Ordering::SeqCst);
+    while !KEYS_RUNNING.swap(true, Ordering::SeqCst) {
+        loop {
+            let asked = KEYS_ASKED.swap(0, Ordering::SeqCst);
+            if asked == 0 {
+                break;
+            }
+            change_keys(app, asked & 2 != 0);
+        }
+        KEYS_RUNNING.store(false, Ordering::SeqCst);
+        // Asked for after the last look and before letting go: taken up here (the asker saw this one running).
+        if KEYS_ASKED.load(Ordering::SeqCst) == 0 {
+            break;
+        }
+    }
+}
+
+/// Holds or lets go of the keys as the windows on the screen now want (only ever one run at a time).
+fn change_keys(app: &AppHandle, again: bool) {
+    let held = KEYS_HELD.load(Ordering::SeqCst);
     let wanted = shows(app, FloatKind::Captions) || shows(app, FloatKind::Assist);
-    match keys_news(wanted, *held, again) {
+    match keys_news(wanted, held, again) {
         Some(true) => {
-            if !*held {
+            if !held {
                 // A new stretch on the screen: no window was pointed at yet.
                 *LAST_OVER.lock().unwrap_or_else(|p| p.into_inner()) = None;
             }
@@ -441,13 +466,13 @@ fn follow_keys_now(app: &AppHandle, again: bool) {
                     eprintln!("[echoledger] the keys of \"{}\" are taken", action.title());
                 }
             }
-            *held = true;
+            KEYS_HELD.store(true, Ordering::SeqCst);
         }
         Some(false) => {
             for action in Action::WINDOW_SIZES {
                 crate::shortcuts::unregister_live_only(app, action);
             }
-            *held = false;
+            KEYS_HELD.store(false, Ordering::SeqCst);
         }
         None => {}
     }
