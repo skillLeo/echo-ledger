@@ -214,5 +214,49 @@
         return { x: Math.max(0, Math.min(x, W - w - 4)), y: Math.max(0, Math.min(y, H - h - 4)) };
     }
 
-    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place };
+    /** How far a menu keeps from every edge of the window, and from what it opened on (row_menu_v2, ROW_MENU.md 4). */
+    const MARGIN = 8;
+    const GAP = 4;
+
+    /**
+     * Where a menu of w × h opens inside a window of W × H (window px, as getBoundingClientRect gives them), at least
+     * MARGIN from every edge. From a row's arrow (anchor: its box): just below it, GAP apart, with the menu's end edge on
+     * the arrow's (right; left right to left), else above it. From a right-click (point): at the pointer, growing
+     * towards the line's end and down. A sub-menu (item: its parent item's box): beside the item, overlapping the parent
+     * by GAP, its top level with the item's. Each way first; the other way (flipped, up) where the first would cross the
+     * margin and the other does not; with no room either way, the side that crosses less, kept inside from the margin.
+     * Returns {x, y, up, flipped}.
+     */
+    function position({ w, h, W, H, rtl = false, anchor = null, point = null, item = null }) {
+        const num = (v) => (Number.isFinite(v) ? v : MARGIN);
+        const over = (at, size, total) => Math.max(0, MARGIN - at) + Math.max(0, at + size - (total - MARGIN));
+        // [the first place, the other], along one axis: which one, and whether it is the other.
+        const pick = ([first, other], size, total) => {
+            const turn = over(first, size, total) > 0 && over(other, size, total) < over(first, size, total);
+            return [Math.max(MARGIN, Math.min(turn ? other : first, total - MARGIN - size)), turn];
+        };
+        let xs;
+        let ys;
+        if (anchor || item) {
+            const b = anchor || item;
+            const [left, right, top, bottom] = [num(b.left), num(b.right), num(b.top), num(b.bottom)];
+            if (anchor) {
+                xs = rtl ? [left, right - w] : [right - w, left];
+                ys = [bottom + GAP, top - GAP - h];
+            } else {
+                xs = rtl ? [left - w + GAP, right - GAP] : [right - GAP, left - w + GAP];
+                ys = [top - GAP, bottom + GAP - h];
+            }
+        } else {
+            const [px, py] = [num(point && point.x), num(point && point.y)];
+            xs = rtl ? [px - w, px] : [px, px - w];
+            ys = [py, py - h];
+        }
+        const [x, flipped] = pick(xs, w, W);
+        const [y, up] = pick(ys, h, H);
+
+        return { x, y, up, flipped };
+    }
+
+    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, MARGIN, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position };
 });

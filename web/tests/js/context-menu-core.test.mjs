@@ -62,6 +62,58 @@ test('keys: arrows wrap, Home and End go to the ends; a menu never opens off the
     assert.deepEqual(core.place(1200, 10, 240, 300, 1280, 800), { x: 1036, y: 10 });
 });
 
+// row_menu_v2 (ROW_MENU.md 4): every menu inside the window, 8 px from each edge, in a 1280 × 800 window here.
+const W = 1280;
+const H = 800;
+const chevron = { left: 1200, top: 300, right: 1224, bottom: 324 };
+
+test('from a row\'s arrow: just below it, right edges aligned, 4 px apart', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: chevron }), { x: 984, y: 328, up: false, flipped: false });
+    // Right to left: left edges aligned, the menu grows towards the line's end (left).
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 56, top: 300, right: 80, bottom: 324 }, rtl: true }), { x: 56, y: 328, up: false, flipped: false });
+});
+
+test('from the arrow of the last rows: opens upward, its bottom 4 px above the arrow', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 1200, top: 700, right: 1224, bottom: 724 } }), { x: 984, y: 396, up: true, flipped: false });
+});
+
+test('from an arrow near the start edge: the menu goes the other way, still 8 px inside', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 20, top: 300, right: 44, bottom: 324 } }), { x: 20, y: 328, up: false, flipped: true });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 1240, top: 300, right: 1264, bottom: 324 }, rtl: true }), { x: 1024, y: 328, up: false, flipped: true });
+});
+
+test('from a right-click: at the pointer, flipped left or up where it would cross the 8 px margin', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 600, y: 200 } }), { x: 600, y: 200, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 1100, y: 600 } }), { x: 860, y: 300, up: true, flipped: true });
+    // Exactly at the margin still fits; one pixel more flips.
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 1032, y: 492 } }), { x: 1032, y: 492, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 1033, y: 493 } }), { x: 793, y: 193, up: true, flipped: true });
+    // Right to left it grows towards the left of the pointer, and flips right near the left edge.
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 600, y: 200 }, rtl: true }), { x: 360, y: 200, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 100, y: 200 }, rtl: true }), { x: 100, y: 200, up: false, flipped: true });
+});
+
+test('a sub-menu: beside its item, on the other side or upward where there is no room', () => {
+    const item = { left: 990, top: 400, right: 1222, bottom: 432 };
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item: { left: 600, top: 100, right: 832, bottom: 132 } }), { x: 828, y: 96, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item }), { x: 794, y: 396, up: false, flipped: true });
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item: { left: 600, top: 700, right: 832, bottom: 732 } }), { x: 828, y: 576, up: true, flipped: false });
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item: { left: 600, top: 100, right: 832, bottom: 132 }, rtl: true }), { x: 404, y: 96, up: false, flipped: false });
+});
+
+test('a menu taller or wider than the room it has stays inside, from the 8 px margin', () => {
+    // No room below or above the arrow: the side with more room, kept 8 px from the edges.
+    assert.deepEqual(core.position({ w: 240, h: 700, W, H, anchor: { left: 1200, top: 300, right: 1224, bottom: 324 } }), { x: 984, y: 92, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 900, W, H, point: { x: 600, y: 200 } }), { x: 600, y: 8, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 1400, h: 300, W, H, point: { x: 600, y: 200 } }), { x: 8, y: 200, up: false, flipped: false });
+    // Every answer, any input: inside or at the margin, never NaN.
+    for (const [w, h, x, y] of [[240, 300, -50, -50], [240, 300, 5000, 5000], [10, 10, 0, 0], [240, 300, Number.NaN, 10]]) {
+        const at = core.position({ w, h, W, H, point: { x, y } });
+        assert.ok(Number.isFinite(at.x) && Number.isFinite(at.y), JSON.stringify(at));
+        assert.ok(at.x >= 8 && at.y >= 8 && at.x + w <= W - 8 && at.y + h <= H - 8, JSON.stringify({ w, h, x, y, at }));
+    }
+});
+
 // The menu for rows as the page draws them (data-* on .v2-lib-row) and the page's choices (ListCaptureSessions::menuData).
 const DATA = {
     actions, runnable: ALL.filter((id) => id !== 'recording.unread').concat('label.new'),
