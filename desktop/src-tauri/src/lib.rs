@@ -107,6 +107,9 @@ pub struct AppState {
     pub server_config: Mutex<Option<ServerConfig>>,
     /// The interface flags last announced as `ui:flags` (contract 2.0.0-a).
     pub ui_announced: ui_flags::Announced,
+    /// The start's config read has ended (answered, failed or nobody signed in), or a config came: the flags are heard
+    /// (`ui_flags::UiFlags::heard`).
+    pub flags_heard: AtomicBool,
     /// The Live Assist session that runs, if any.
     pub assist: assist::Registry,
     /// The recording a Live Assist session from a prep saves without the after-call card (its `client_ref`).
@@ -256,6 +259,7 @@ impl AppState {
             token_store,
             server_config: Mutex::new(None),
             ui_announced: ui_flags::Announced::default(),
+            flags_heard: AtomicBool::new(false),
             assist: assist::Registry::default(),
             assist_auto_saved: Mutex::new(None),
             capture: audio::CaptureController::default(),
@@ -558,6 +562,7 @@ impl AppState {
         // Windows 10: whether a recording of their voice follows the call app's device (a switch the server can turn off).
         audio::sound_route::set_allowed(ui_flags::on_unless_off(config.ui_flags.as_ref(), audio::sound_route::FLAG));
         *self.server_config.lock().unwrap_or_else(|p| p.into_inner()) = Some(config);
+        self.flags_heard.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Notes an answer that holds the queue (maintenance, a refused version); true when it was one.
@@ -757,8 +762,13 @@ pub fn run() {
                         // The tray follows the role too: a viewer's menu has no recording lines.
                         actions::emit_status(&startup);
                     }
+                    // Heard however the read went: the window stops waiting for the server's flags (ui_flags::heard).
+                    ui_flags::heard(&startup);
                     let _ = commands::refresh_library_inner(&startup).await;
                     state.upload_notify.notify_one(); // send what is still queued from the last run
+                } else {
+                    // Nobody signed in: no flags to wait for.
+                    ui_flags::heard(&startup);
                 }
             });
 
