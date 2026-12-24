@@ -1508,7 +1508,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sets a project's icon, colour and description (2.0.0-cd, flag projects_v2); false when it failed (said). */
     suspend fun setProjectLook(id: String, edit: com.echoledger.mobile.data.ProjectLookEdit): Boolean = (
-        workspaceCall("The project could not be changed.") { it.setProjectLook(id, edit) } != null
+        workspaceCall("The project could not be updated.") { it.setProjectLook(id, edit) } != null
         ).also { if (it) reloadClients() }
 
     /** Names a recording's speaker ([key]: "Me", "Client", "Speaker 2"); its speakers' names now, null when it failed. */
