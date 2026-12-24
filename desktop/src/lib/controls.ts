@@ -143,7 +143,7 @@ export function missingShort(missing: MissingPermission[] | undefined, mode?: Re
   // A note has one side, so without it nothing is being recorded.
   if ((mode === "mic_note" && kinds.includes("microphone")) || (mode === "voice_note" && kinds.includes("system_audio"))) return "Nothing is being recorded: no permission";
   if (kinds.includes("microphone")) return "No microphone: recording the other side";
-  if (kinds.includes("system_audio")) return "No system audio: recording your voice only";
+  if (kinds.includes("system_audio")) return "No system audio: recording your voice";
   return null;
 }
 

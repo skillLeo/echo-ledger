@@ -304,7 +304,7 @@ describe("recording pill", () => {
   it("closed, the window grows to 132 only for not recorded; a one-row warning that can be dismissed stays at 84", async () => {
     const noSystemAudio = [{ kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." }];
     await renderPill(makeRecordingState({ missing: noSystemAudio }));
-    expect(screen.getByTestId("missing-permission")).toHaveTextContent("No system audio: recording your voice only");
+    expect(screen.getByTestId("missing-permission")).toHaveTextContent("No system audio: recording your voice");
     expect(screen.getByRole("button", { name: "Dismiss warning" })).toBeInTheDocument();
     await flushAsync();
     expect(callsOf("pill_expanded"), "a one-row line: the closed size, nothing asked").toEqual([]);
@@ -829,7 +829,7 @@ describe("Screens button (v1.5, SCR-01)", () => {
       await renderPill(makeRecordingState({ missing: noSystem }));
       await emitEvent("pill:visibility", true);
       const warning = screen.getByTestId("missing-permission");
-      expect(warning).toHaveTextContent("No system audio: recording your voice only");
+      expect(warning).toHaveTextContent("No system audio: recording your voice");
       expect(warning).toHaveAttribute("title", noSystem[0].sentence);
       fireEvent.click(within(warning).getByRole("button", { name: "Dismiss warning" }));
       expect(screen.queryByTestId("missing-permission")).not.toBeInTheDocument();
