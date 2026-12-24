@@ -95,21 +95,22 @@ describe('usage reports', function () {
         $live = app(AssistPlans::class)->left($this->device->workspace_id, $this->device->user_id, false);
         $practice = speechCentsLeft($this->device);
 
-        $this->postJson('/api/usage', speechPracticeReport($session->id))->assertCreated()
+        // Twelve minutes: a grant holds at most 15 (2.0.0-by).
+        $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 720_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'practice')->assertJsonPath('report.session_id', $session->id)
-            ->assertJsonPath('report.streamed_ms', 3_600_000)->assertJsonPath('report.billed_ms', 0)
-            // Priced as dictation: an hour at US$0.45, which the server's monthly spend counts, with no minutes.
-            ->assertJsonPath('report.cost_usd', 0.45)
-            ->assertJsonPath('usage.minutes', 0)->assertJsonPath('usage.cost_usd', 0.45);
+            ->assertJsonPath('report.streamed_ms', 720_000)->assertJsonPath('report.billed_ms', 0)
+            // Priced as dictation: US$0.45 an hour, 9 cents, which the server's monthly spend counts, with no minutes.
+            ->assertJsonPath('report.cost_usd', 0.09)
+            ->assertJsonPath('usage.minutes', 0)->assertJsonPath('usage.cost_usd', 0.09);
 
         $row = UsageLedgerEntry::query()->withoutGlobalScopes()->sole();
         expect($row->only(['use_case', 'provider', 'duration_ms', 'channels', 'billed_ms', 'billable', 'capture_session_id', 'workspace_id']))
-            ->toBe(['use_case' => 'practice', 'provider' => 'assemblyai', 'duration_ms' => 3_600_000, 'channels' => 1, 'billed_ms' => 0, 'billable' => true,
+            ->toBe(['use_case' => 'practice', 'provider' => 'assemblyai', 'duration_ms' => 720_000, 'channels' => 1, 'billed_ms' => 0, 'billable' => true,
                 'capture_session_id' => null, 'workspace_id' => $this->device->workspace_id])
             ->and(speechMinutes($this->device))->toEqual(0.0)
-            ->and(PracticeSpeechGrant::query()->sole()->used_ms)->toBe(3_600_000);
-        // The 45 cents come off Practice's budget; the live one is untouched.
-        expect($practice - speechCentsLeft($this->device))->toBe(45)
+            ->and(PracticeSpeechGrant::query()->sole()->used_ms)->toBe(720_000);
+        // The 9 cents come off Practice's budget; the live one is untouched.
+        expect($practice - speechCentsLeft($this->device))->toBe(9)
             ->and(app(AssistPlans::class)->left($this->device->workspace_id, $this->device->user_id, false))->toBe($live);
     });
 
@@ -170,9 +171,9 @@ describe('usage reports', function () {
         $session = speechPractice($this->device, minutes: 5);
         speechToken($this, $session)->assertOk();
         $grant = PracticeSpeechGrant::query()->sole();
-        // AssemblyAI: a minute to open the socket and three hours of session, plus five minutes for the report.
-        expect($grant->lifetime_ms)->toBe(10_860_000)
-            ->and($grant->open_until->timestamp)->toBe($grant->minted_at->copy()->addSeconds(10_860 + PracticeSpeech::GRACE_SECONDS)->timestamp);
+        // AssemblyAI: 15 seconds to open the socket and 15 minutes of session (2.0.0-by), plus five minutes for the report.
+        expect($grant->lifetime_ms)->toBe(915_000)
+            ->and($grant->open_until->timestamp)->toBe($grant->minted_at->copy()->addSeconds(915 + PracticeSpeech::GRACE_SECONDS)->timestamp);
 
         $this->travelTo($grant->open_until->copy()->addSecond());
         $session->forceFill(['last_token_at' => now()])->save();
@@ -201,20 +202,20 @@ describe('usage reports', function () {
     });
 
     it('bills time past the practice\'s own, or past its grant, as dictation', function () {
-        // Seventy minutes of practice: its reports may add up to that and a minute.
-        $session = speechPractice($this->device);
+        // Ten minutes of practice: its reports may add up to that and a minute (its grant holds 15, 2.0.0-by).
+        $session = speechPractice($this->device, minutes: 10);
         speechToken($this, $session)->assertOk();
-        $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 72 * 60_000]))->assertCreated()
+        $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 12 * 60_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'dictation');
-        $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 70 * 60_000]))->assertCreated()
+        $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 10 * 60_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'practice');
         $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 2 * 60_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'dictation');
 
-        // Three and a half hours: one grant takes three hours and a minute; two minutes more need the next token's too.
-        $long = speechPractice($this->device, minutes: 210);
+        // Forty minutes: one grant takes 15 minutes and 15 seconds; two minutes more need the next token's too.
+        $long = speechPractice($this->device, minutes: 40);
         speechToken($this, $long)->assertOk();
-        $this->postJson('/api/usage', speechPracticeReport($long->id, ['streamed_ms' => 10_800_000]))->assertCreated()
+        $this->postJson('/api/usage', speechPracticeReport($long->id, ['streamed_ms' => 900_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'practice');
         $this->postJson('/api/usage', speechPracticeReport($long->id, ['streamed_ms' => 120_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'dictation');
@@ -224,16 +225,16 @@ describe('usage reports', function () {
         $this->postJson('/api/usage', speechPracticeReport($long->id, ['streamed_ms' => 120_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'practice');
 
-        expect(speechMinutes($this->device))->toEqual(76.0)
-            ->and(PracticeSpeechGrant::query()->where('assist_session_id', $long->id)->orderBy('minted_at')->orderBy('id')->pluck('used_ms')->all())->toBe([10_860_000, 60_000]);
+        expect(speechMinutes($this->device))->toEqual(16.0)
+            ->and(PracticeSpeechGrant::query()->where('assist_session_id', $long->id)->orderBy('minted_at')->orderBy('id')->pluck('used_ms')->all())->toBe([915_000, 105_000]);
     });
 
     it('counts a practice\'s speech on one channel, and its dictation fallback on no fewer than the device\'s last token had', function () {
         $session = speechPractice($this->device);
         speechToken($this, $session)->assertOk();
         // Under its grant: one channel, whatever the report says.
-        $this->postJson('/api/usage', speechPracticeReport($session->id, ['channels' => 2]))->assertCreated()
-            ->assertJsonPath('report.use_case', 'practice')->assertJsonPath('report.channels', 1)->assertJsonPath('report.cost_usd', 0.45);
+        $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 720_000, 'channels' => 2]))->assertCreated()
+            ->assertJsonPath('report.use_case', 'practice')->assertJsonPath('report.channels', 1)->assertJsonPath('report.cost_usd', 0.09);
 
         // The device's last token was a call's captions on both channels: a report naming a practice with no grant, or
         // none, is billed on both, whatever it says.
@@ -284,13 +285,16 @@ describe('usage reports', function () {
         $this->postJson('/api/usage', speechPracticeReport($stale->id, ['streamed_ms' => 600_000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'dictation');
 
-        // Within the grace after it ran out: still the practice's, up to its time until then and a minute.
-        $quiet = speechPractice($this->device, minutes: 30);
+        // Within the grace after it ran out: still the practice's, up to its time until then and a minute (two grants of
+        // 15 minutes hold it, 2.0.0-by).
+        $quiet = speechPractice($this->device, minutes: 10);
+        speechToken($this, $quiet)->assertOk();
+        $this->travel(1)->seconds();
         speechToken($this, $quiet)->assertOk();
         $this->travel($ttl + PracticeSpeech::GRACE_SECONDS - 30)->seconds();
-        $this->postJson('/api/usage', speechPracticeReport($quiet->id, ['streamed_ms' => (30 * 60 + $ttl + 60) * 1000 + 1]))->assertCreated()
+        $this->postJson('/api/usage', speechPracticeReport($quiet->id, ['streamed_ms' => (10 * 60 + $ttl + 60) * 1000 + 1]))->assertCreated()
             ->assertJsonPath('report.use_case', 'dictation');
-        $this->postJson('/api/usage', speechPracticeReport($quiet->id, ['streamed_ms' => (30 * 60 + $ttl + 60) * 1000]))->assertCreated()
+        $this->postJson('/api/usage', speechPracticeReport($quiet->id, ['streamed_ms' => (10 * 60 + $ttl + 60) * 1000]))->assertCreated()
             ->assertJsonPath('report.use_case', 'practice');
     });
 
@@ -310,9 +314,9 @@ describe('usage reports', function () {
     it('counts a practice\'s speech in the admin numbers\' Practice budget', function () {
         $session = speechPractice($this->device);
         speechToken($this, $session)->assertOk();
-        $this->postJson('/api/usage', speechPracticeReport($session->id))->assertCreated();
+        $this->postJson('/api/usage', speechPracticeReport($session->id, ['streamed_ms' => 720_000]))->assertCreated();
 
-        expect(app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay())['budgets'])->toBe(['live' => 0.0, 'practice' => 0.45, 'prep' => 0.0]);
+        expect(app(AssistStats::class)->between(now()->startOfMonth(), now()->addDay())['budgets'])->toBe(['live' => 0.0, 'practice' => 0.09, 'prep' => 0.0]);
     });
 
     it('counts nothing a device that was never given streaming reports', function () {
@@ -338,7 +342,7 @@ describe('speech tokens', function () {
         expect($grant)->toHaveCount(1)->and($grant[0]['channel'])->toBe('me')
             ->and(PracticeSpeechGrant::query()->sole()->only(['user_id', 'device_id', 'assist_session_id', 'provider', 'lifetime_ms', 'used_ms']))
             ->toBe(['user_id' => $this->device->user_id, 'device_id' => $this->device->id, 'assist_session_id' => $session->id, 'provider' => 'assemblyai',
-                'lifetime_ms' => 10_860_000, 'used_ms' => 0]);
+                'lifetime_ms' => 915_000, 'used_ms' => 0]);
         // A session of the person's that is no practice gets dictation's checks.
         $this->postJson('/api/stt/token', ['use_case' => 'practice', 'session_id' => speechPractice($this->device, practice: false)->id])
             ->assertForbidden()->assertJsonPath('code', 'budget_exceeded');

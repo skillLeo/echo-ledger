@@ -94,6 +94,9 @@ final class SttTokenController extends Controller
             'protocols' => ['nullable', 'array', 'max:8'],
             'protocols.*' => ['string', 'max:32'],
             'fallback' => ['nullable', 'string', Rule::in([SonioxFallback::HINT])],
+            // Since 2.0.0-bx: the app reports every grant it is given (0 ms for one it never used, and a run a crash cut
+            // short once it starts again), so a grant with no report from it is charged (SttGrants).
+            'reports_all' => ['sometimes', 'boolean'],
         ]);
 
         $practice = $data['use_case'] === PracticeSpeech::USE_CASE ? $practices->forToken($device, $data['session_id'] ?? null) : null;
@@ -220,10 +223,11 @@ final class SttTokenController extends Controller
 
         // What this device reports with POST /api/usage counts from here on; a practice's reports, under this grant.
         $grants->note($device, count($channels));
+        $kept = null;
         if ($longest !== null && $grant->grants !== []) {
             $lengths = SttGrants::lengthsOf($grant, $longest);
-            $sttGrants->note($device, $kind, $practice !== null ? PracticeSpeech::USE_CASE : $useCase->value, $grant->provider, count($channels),
-                $lengths['session_seconds'], $lengths['redeem_seconds'] + $lengths['session_seconds']);
+            $kept = $sttGrants->note($device, $kind, $practice !== null ? PracticeSpeech::USE_CASE : $useCase->value, $grant->provider, count($channels),
+                $lengths['session_seconds'], $lengths['redeem_seconds'] + $lengths['session_seconds'], $request->boolean('reports_all'));
         }
         if ($practice !== null) {
             $practices->grant($device, $practice, $grant);
@@ -237,7 +241,8 @@ final class SttTokenController extends Controller
             UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);
         }
 
-        return response()->json($grant->toArray())->header('Cache-Control', 'no-store');
+        // Since 2.0.0-bx: the grant kept for it (an engine the server pays for), which its usage report names.
+        return response()->json($kept !== null ? [...$grant->toArray(), 'grant_id' => $kept->id] : $grant->toArray())->header('Cache-Control', 'no-store');
     }
 
     /**

@@ -639,7 +639,7 @@ describe("Storage v2", () => {
     expect(screen.getByText("Trash")).toBeInTheDocument();
   });
 
-  it("says the same facts as today's page (the Bin there, Trash here, both with the server's hours)", async () => {
+  it("says the same facts as today's page (Trash in both, with the server's hours)", async () => {
     resetTrashKeepHoursForTests();
     respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
     respond("trash_keep_hours", 72);
@@ -649,7 +649,7 @@ describe("Storage v2", () => {
     cleanup();
     await show("storage");
     const v2 = document.body.textContent ?? "";
-    for (const fact of ["Your storage", "1 recording", "Keep recordings for", "30 days", "3 days"]) {
+    for (const fact of ["Your storage", "1 recording", "Keep recordings for", "30 days", "3 days", "Trash"]) {
       expect(today, fact).toContain(fact);
       expect(v2, fact).toContain(fact);
     }

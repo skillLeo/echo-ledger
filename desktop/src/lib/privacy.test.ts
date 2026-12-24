@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BADGE_HINT, BADGE_LABEL, checkedWhen, demoLeft, lastCheckLine, resultLine } from "./privacy";
+import type { ShareCheckView } from "./ipc";
+import { BADGE_HINT, BADGE_LABEL, checkedWhen, demoLeft, lastCheckLine, resultLine, summary } from "./privacy";
 import { conflictFor } from "./shortcutConflicts";
 
 const NOW = new Date(2026, 10, 16, 15, 0);
@@ -37,6 +38,17 @@ describe("Share Check words", () => {
     const covered = resultLine("error", "covered", "macOS 27.3", NOW.toISOString(), "macos", NOW);
     expect(covered.text).toBe("Another window covered the test window, so nothing was checked. Move it away and try again.");
     expect(covered.fix).toBe("try_again");
+    const named = resultLine("error", "covered", "macOS 27.3", NOW.toISOString(), "macos", NOW, [], "page", "Finder");
+    expect(named.text).toBe("Finder is in front of the test window, so nothing was checked. Move it away and try again.");
+    expect(named.fix).toBe("try_again");
+    expect(resultLine("error", "covered", "macOS 27.3", NOW.toISOString(), "macos", NOW, [], "page", "  ").text).toBe(covered.text);
+  });
+
+  it("names the app in front of the test window from the run itself", () => {
+    const run: ShareCheckView = { result: "error", reason: "covered", methods: [], system: "macOS 27.3", at: NOW.toISOString(), picture: null, width: 0, height: 0,
+      testArea: null, controlArea: null, coveredBy: "Google Chrome" };
+    expect(summary(run, "macos", NOW).text).toBe("Google Chrome is in front of the test window, so nothing was checked. Move it away and try again.");
+    expect(summary({ ...run, coveredBy: null }, "macos", NOW).text).toMatch(/^Another window covered the test window/);
   });
 
   it("dates older checks and says when nothing was checked", () => {

@@ -5073,7 +5073,7 @@ pub fn after_call_state(app: AppHandle) -> crate::after_call::AfterCallState {
     crate::after_call_card::window_state(&app, crate::actions::after_call_state(&app))
 }
 
-/// Undo on the "Saved" toast: the recording goes, from this computer or (once uploaded) to Recently deleted.
+/// Undo on the "Saved" toast: the recording goes, from this computer or (once uploaded) to Trash.
 #[tauri::command]
 pub async fn saved_undo(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::undo_saved(&app, &id).await?;
