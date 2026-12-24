@@ -837,7 +837,7 @@ thead .fi-ta-selection-cell {
 .el-list .fi-ta-record > .fi-ta-record-checkbox {
     position: absolute;
     top: 8px;
-    left: 4px;
+    inset-inline-start: 4px;
     z-index: 2;
     margin: 0;
     opacity: 0;
@@ -1091,7 +1091,7 @@ thead .fi-ta-selection-cell {
 
 .el-tile-badge {
     position: absolute;
-    right: -4px;
+    inset-inline-end: -4px;
     bottom: -4px;
     display: inline-flex;
     align-items: center;
@@ -1682,6 +1682,57 @@ textarea.el-field-input {
     }
 }
 
+/* A chart widget while it loads (filament.widgets.chart-skeleton): Filament's card stays, with the chart's header (16 / 24
+   padding, a 24px line, a line under it) and its plot (24 padding around the chart's size), so the widgets under it
+   stay where they land. */
+.fi-loading-section:has(.el-csk) {
+    display: block;
+    place-items: stretch;
+    padding: 0;
+}
+
+.fi-loading-section:has(.el-csk) .fi-loading-placeholder-content {
+    display: block;
+    place-items: stretch;
+}
+
+.el-csk {
+    container-type: inline-size;
+}
+
+.el-csk-head {
+    display: flex;
+    align-items: center;
+    box-sizing: content-box;
+    height: 24px;
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--border);
+}
+
+.el-csk-head .el-skeleton {
+    width: 160px;
+    height: 16px;
+}
+
+/* As the chart draws its plot: twice as wide as tall, up to the chart's height (--el-csk-most, set on the element). One
+   bar per day, as thin as the chart's own and spread as its days are. */
+.el-csk-plot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-around;
+    gap: var(--space-4);
+    box-sizing: content-box;
+    height: min(var(--el-csk-most), calc((100cqi - 2 * var(--space-5)) / 2));
+    padding: var(--space-5);
+}
+
+.el-csk-bar {
+    display: block;
+    flex: 1 1 0;
+    max-width: 24px;
+    border-radius: var(--radius-tag) var(--radius-tag) 0 0;
+}
+
 /* A stats widget while it loads (filament.widgets.stats-skeleton): no card around the cards, which take Filament's
    own card, padding and grid (three columns from 36rem wide, as the widget's), so the final numbers land in place. */
 .fi-loading-section:has(.el-wsk) {
@@ -1846,7 +1897,8 @@ html[lang='ur'] .el-waiting-hint {
     gap: var(--space-2);
     max-width: 100%;
     min-height: 34px;
-    padding: 0 var(--space-2) 0 var(--space-3);
+    padding-block: 0;
+    padding-inline: var(--space-3) var(--space-2);
     border-radius: var(--radius-full);
     background-color: var(--accent-soft);
     font-size: 13px;
@@ -2643,7 +2695,7 @@ html[lang='ur'] .el-waiting-hint {
     content: '';
     position: absolute;
     top: 3px;
-    left: 3px;
+    inset-inline-start: 3px;
     width: 20px;
     height: 20px;
     border-radius: var(--radius-full);
@@ -2658,6 +2710,11 @@ html[lang='ur'] .el-waiting-hint {
 
 .el-switch[aria-checked='true']::after {
     transform: translateX(18px);
+}
+
+/* Right to left the knob starts at the right and moves left, as the phone's and the desktop's switches do. */
+[dir='rtl'] .el-switch[aria-checked='true']::after {
+    transform: translateX(-18px);
 }
 
 .el-setting-row {
@@ -2783,7 +2840,7 @@ html[lang='ur'] .el-waiting-hint {
 .el-bottom-nav-badge {
     position: absolute;
     top: 6px;
-    left: calc(50% + 8px);
+    inset-inline-start: calc(50% + 8px);
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
@@ -2993,6 +3050,20 @@ html[lang='ur'] .el-waiting-hint {
     }
 }
 
+/* Right to left the bar starts at the right, so it slides the other way (it would leave its track at once). */
+[dir='rtl'] .el-step-fill[data-indeterminate] {
+    animation-name: el-step-slide-rtl;
+}
+
+@keyframes el-step-slide-rtl {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(-340%);
+    }
+}
+
 .el-steps-compact {
     display: inline-flex;
     flex: none;
@@ -3120,7 +3191,8 @@ html[lang='ur'] .el-waiting-hint {
     .el-step-fill,
     .el-improving-fill,
     .el-steps-dot[data-state='active'],
-    .el-step-fill[data-indeterminate] {
+    .el-step-fill[data-indeterminate],
+    [dir='rtl'] .el-step-fill[data-indeterminate] {
         animation: none;
         transition: none;
     }
@@ -3149,11 +3221,10 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 /*
- * W-209: in the Urdu frame a project's selects (the memory's kind, Recordings' sort, a rule's kind and app) keep their
- * arrow at the end, on the left, with the room for it on that side, so it never sits on their value.
+ * W-209: in the Urdu frame a select keeps its arrow at the end, on the left, where its room for it is (padding-inline-end),
+ * so it never sits on its value. First a project's selects; since BW-49 every one.
  */
-[dir='rtl'] .fi-resource-clients select.el-field-input {
-    padding-inline-end: var(--space-6);
+[dir='rtl'] select.el-field-input {
     background-position: left var(--space-2) center;
 }
 
@@ -3706,7 +3777,8 @@ html[lang='ur'] .el-waiting-hint {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    padding: 2px 0 var(--space-2) var(--space-6);
+    padding-block: 2px var(--space-2);
+    padding-inline: var(--space-6) 0;
 }
 
 .el-sb-subitem {
@@ -4199,7 +4271,8 @@ body.el-resizing {
     align-items: center;
     justify-content: space-between;
     margin-top: var(--space-4);
-    padding: var(--space-2) var(--space-1) var(--space-1) var(--space-3);
+    padding-block: var(--space-2) var(--space-1);
+    padding-inline: var(--space-3) var(--space-1);
 }
 
 .el-col-heading {
@@ -4285,8 +4358,21 @@ body.el-resizing {
     }
 }
 
+/* Right to left the drawer is on the left, so it comes in from there. */
+[dir='rtl'] .el-drawer {
+    animation-name: el-drawer-in-rtl;
+}
+
+@keyframes el-drawer-in-rtl {
+    from {
+        transform: translateX(-24px);
+        opacity: 0;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .el-drawer {
+    .el-drawer,
+    [dir='rtl'] .el-drawer {
         animation: none;
     }
 }
@@ -4296,7 +4382,8 @@ body.el-resizing {
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-4) 0 var(--space-5);
+    padding-block: var(--space-3) 0;
+    padding-inline: var(--space-5) var(--space-4);
 }
 
 .el-drawer-source {

@@ -366,7 +366,6 @@
     <string name="ca_setup_needs_fix">Needs a fix</string>
     <string name="ca_setup_tip">Tip</string>
     <string name="ca_setup_you">You</string>
-    <string name="ca_setup_them">Them</string>
     <string name="ca_setup_level">Your microphone\'s level</string>
     <string name="ca_setup_say">Say a few words while the check runs.</string>
     <string name="ca_setup_you_heard">You: heard</string>

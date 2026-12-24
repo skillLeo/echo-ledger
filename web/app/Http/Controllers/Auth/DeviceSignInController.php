@@ -14,11 +14,11 @@ use App\Services\Accounts\DeviceSignIn;
 use App\Services\Accounts\WebProof;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
+use App\Support\Limits;
 use Filament\Facades\Filament;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -117,7 +117,7 @@ final class DeviceSignInController extends Controller
         if ($kind !== 'email_code') {
             return $back;
         }
-        $sent = RateLimiter::attempt('web-proof-code:'.$user->id, 5, fn () => $this->proof->sendCode($user), 3600);
+        $sent = Limits::attempt('web-proof-code:'.$user->id, 5, fn () => $this->proof->sendCode($user), 3600);
 
         return $sent === false ? $back->withErrors(['proof' => __('Use the last code we sent, or try again in an hour.')]) : $back->with(self::CODE_SENT, true);
     }

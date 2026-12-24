@@ -151,7 +151,7 @@ describe("SplitButton", () => {
     expect(parts.map((b) => b.getAttribute("aria-label"))).toEqual(["متن کاپی کریں", "کاپی کے مزید طریقے"]);
     // The chevron's side follows the direction: the CSS names start and end, never left and right.
     const block = css.slice(css.indexOf("/* ---- SplitButton"), css.indexOf("/* ----", css.indexOf("/* ---- SplitButton") + 10));
-    expect(block).toContain("border-start-start-radius: var(--el-component-button-radius); border-end-start-radius: var(--el-component-button-radius);");
+    expect(block).toContain("border-start-start-radius: var(--el-desktop-control-radius); border-end-start-radius: var(--el-desktop-control-radius);");
     expect(block).toContain("border-start-start-radius: 0; border-end-start-radius: 0;");
     expect(block).not.toMatch(/\b(left|right)\b/);
     expect(block).not.toMatch(/border-(top|bottom)-(left|right)-radius/);

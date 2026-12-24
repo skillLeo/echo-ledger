@@ -405,6 +405,9 @@ describe('AssemblyAI processing', function () {
 
 describe('ElevenLabs verification', function () {
     beforeEach(function () {
+        // One clock for the signer and the check, so the window's edges are exact and a second ticking between them
+        // cannot move a case across an edge.
+        $this->freezeTime();
         app(CredentialVault::class)->put('elevenlabs', 'webhook_secret', ELEVEN_SECRET);
         app(CredentialVault::class)->put('elevenlabs', 'api_key', 'xi_test_key_1234567890');
         $this->transcript = submittedTranscript('elevenlabs', 'req_1');
@@ -417,40 +420,51 @@ describe('ElevenLabs verification', function () {
     });
 
     it('rejects a signature made with another secret', function () {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time(), 'not-the-secret');
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp(), 'not-the-secret');
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertUnauthorized();
     });
 
     it('rejects a body changed after signing', function () {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body.' ', $headers)->assertUnauthorized();
         $this->postRaw('/api/webhooks/stt/elevenlabs', str_replace('req_1', 'req_2', $body), $headers)->assertUnauthorized();
     });
 
     it('rejects a timestamp older than thirty minutes or more than five minutes ahead', function (int $offset) {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time() + $offset);
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp() + $offset);
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertUnauthorized();
         expect(WebhookEvent::query()->count())->toBe(0);
     })->with([-1801, -86400, 301, 3600]);
 
     it('accepts a timestamp at the edge of the tolerance', function (int $offset) {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time() + $offset);
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp() + $offset);
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
-    })->with([-1700, -60, 0, 60, 250]);
+    })->with([-1800, -1700, -60, 0, 60, 250, 300]);
+
+    it('measures the window on the app clock, which a test can freeze, not on the system clock', function () {
+        $this->travelTo(now()->subHour());
+
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp());
+        $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
+
+        // An hour ahead of the app clock, so outside the window, though it is the system clock's time.
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time());
+        $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertUnauthorized();
+    });
 
     it('rejects malformed signature headers', function (string $header) {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp());
         $headers['elevenlabs-signature'] = $header;
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertUnauthorized();
     })->with(['garbage', 't=abc,v0=00', 't=,v0=', 'v0=deadbeef', 't=1700000000', 't=1700000000,v1=abcd', ',,,', 't=-5,v0=ab']);
 
     it('accepts the right signature among several', function () {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), $now = time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), $now = now()->getTimestamp());
         $good = explode(',', $headers['elevenlabs-signature'])[1];
         $headers['elevenlabs-signature'] = "t={$now},v0=".str_repeat('0', 64).",{$good}";
 
@@ -459,14 +473,14 @@ describe('ElevenLabs verification', function () {
 
     it('rejects everything while no webhook secret is configured', function () {
         app(CredentialVault::class)->forget('elevenlabs', 'webhook_secret');
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertUnauthorized();
     });
 
     it('rejects a correctly signed body that is not JSON', function () {
         $body = 'not json at all';
-        $headers = ['elevenlabs-signature' => ElevenLabsSignature::sign($body, ELEVEN_SECRET, time()), 'Content-Type' => 'application/json'];
+        $headers = ['elevenlabs-signature' => ElevenLabsSignature::sign($body, ELEVEN_SECRET, now()->getTimestamp()), 'Content-Type' => 'application/json'];
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertUnauthorized();
     });
@@ -490,7 +504,7 @@ describe('ElevenLabs processing', function () {
     });
 
     it('completes from the payload alone and then deletes the provider copy', function () {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk()->assertJsonPath('received', true);
 
@@ -509,7 +523,7 @@ describe('ElevenLabs processing', function () {
             ['channel_index' => 0, 'words' => [['text' => 'Hello', 'start' => 0.0, 'end' => 0.4, 'type' => 'word'], ['text' => 'there', 'start' => 0.5, 'end' => 0.9, 'type' => 'word']]],
             ['channel_index' => 1, 'words' => [['text' => 'Thanks', 'start' => 2.0, 'end' => 2.4, 'type' => 'word'], ['text' => 'for calling', 'start' => 2.5, 'end' => 3.0, 'type' => 'word']]],
         ]];
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript, 'req_1', $multi), time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript, 'req_1', $multi), now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
 
@@ -520,7 +534,7 @@ describe('ElevenLabs processing', function () {
     });
 
     it('treats a replayed delivery as one event whether or not a delivery id is sent', function (?string $deliveryId) {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time(), ELEVEN_SECRET, $deliveryId);
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp(), ELEVEN_SECRET, $deliveryId);
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
@@ -529,7 +543,7 @@ describe('ElevenLabs processing', function () {
     })->with(['with delivery id' => ['delivery-123'], 'without' => [null]]);
 
     it('treats an exact replay of a signed delivery as one event even when the unsigned delivery id changes', function () {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript), now()->getTimestamp());
 
         foreach (['delivery-1', 'delivery-2', 'delivery-3'] as $id) {
             $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers + ['ElevenLabs-Webhook-Delivery-Id' => $id])->assertOk();
@@ -541,7 +555,7 @@ describe('ElevenLabs processing', function () {
     it('fails the transcript with the provider\'s message on a webhook_error', function () {
         $payload = elevenPayload($this->transcript, 'req_1', [], 'webhook_error');
         $payload['error_message'] = 'The audio file is silent.';
-        [$body, $headers] = elevenSigned($payload, time());
+        [$body, $headers] = elevenSigned($payload, now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
 
@@ -552,7 +566,7 @@ describe('ElevenLabs processing', function () {
     });
 
     it('answers 409 when the request id does not match the submitted job', function () {
-        [$body, $headers] = elevenSigned(elevenPayload($this->transcript, 'req_OTHER'), time());
+        [$body, $headers] = elevenSigned(elevenPayload($this->transcript, 'req_OTHER'), now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertStatus(409);
 
@@ -562,7 +576,7 @@ describe('ElevenLabs processing', function () {
     it('ignores a delivery whose metadata points at no transcript', function () {
         $payload = elevenPayload($this->transcript);
         $payload['data']['webhook_metadata'] = ['transcript_id' => '01ARZ3NDEKTSV4RRFFQ69G5FAV'];
-        [$body, $headers] = elevenSigned($payload, time());
+        [$body, $headers] = elevenSigned($payload, now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk()->assertJsonPath('ignored', 'unknown transcript');
 
@@ -572,7 +586,7 @@ describe('ElevenLabs processing', function () {
     it('ignores a delivery without any metadata', function () {
         $payload = elevenPayload($this->transcript);
         unset($payload['data']['webhook_metadata']);
-        [$body, $headers] = elevenSigned($payload, time());
+        [$body, $headers] = elevenSigned($payload, now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
 
@@ -581,7 +595,7 @@ describe('ElevenLabs processing', function () {
 
     it('ignores a delivery for a transcript owned by another provider', function () {
         $assembly = submittedTranscript('assemblyai', 'job_5');
-        [$body, $headers] = elevenSigned(elevenPayload($assembly, 'job_5'), time());
+        [$body, $headers] = elevenSigned(elevenPayload($assembly, 'job_5'), now()->getTimestamp());
 
         $this->postRaw('/api/webhooks/stt/elevenlabs', $body, $headers)->assertOk();
 

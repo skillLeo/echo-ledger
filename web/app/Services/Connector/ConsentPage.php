@@ -39,11 +39,11 @@ final class ConsentPage
         try {
             $this->signIn->assertCanSignIn($user);
         } catch (ApiError $e) {
-            return response()->view('auth.message', ['title' => 'This account cannot connect an app', 'message' => $e->getMessage(), 'back' => url('/app'), 'backLabel' => 'Open the console'], 403);
+            return self::refusal($e->getMessage());
         }
         $workspace = $this->workspaces->current($user);
         if ($workspace !== null && ! $this->workspaces->allowsAiApps($user, $workspace)) {
-            return response()->view('auth.message', ['title' => 'This account cannot connect an app', 'message' => ConnectorCalls::AI_APPS_OFF, 'back' => url('/app'), 'backLabel' => 'Open the console'], 403);
+            return self::refusal(ConnectorCalls::AI_APPS_OFF);
         }
         // Allow pressed after the proof ran out comes back here (ApproveController), to confirm again and then allow.
         session()->put(self::AUTHORIZE_URL, url(request()->getRequestUri()));
@@ -111,5 +111,12 @@ final class ConsentPage
         }
 
         return array_values(array_unique($origins));
+    }
+
+    /** Why this account cannot connect an app, instead of Allow: in the person's language, as the consent page is. */
+    private static function refusal(string $reason): Response
+    {
+        return response()->view('auth.message', ['title' => __('This account cannot connect an app'), 'message' => __($reason),
+            'back' => url('/app'), 'backLabel' => __('Open the console')], 403);
     }
 }

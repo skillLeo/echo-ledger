@@ -18,12 +18,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.BinItemDto
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
+import com.echoledger.mobile.ui.v2.components.EchoButton
+import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoIcons
@@ -108,6 +111,21 @@ fun V2TrashScreen(vm: MainViewModel, configKeepHours: Int?, onBack: () -> Unit, 
             }
         },
         onErase = { id -> scope.launch { if (vm.eraseNow(id)) reload++ } },
+        // Empty Trash: every recording in it, then how many went (what could not be erased stays).
+        onEmpty = {
+            val all = items.orEmpty().map { it.id }
+            scope.launch {
+                val erased = vm.emptyTrash(all)
+                reload++
+                toasts.show(
+                    if (erased == all.size) {
+                        res.getQuantityString(R.plurals.v2_trash_emptied, erased, erased)
+                    } else {
+                        res.getString(R.string.v2_trash_emptied_part, erased, all.size)
+                    }
+                )
+            }
+        },
         modifier = modifier,
         failed = failed,
         onRetry = {
@@ -127,15 +145,23 @@ fun V2TrashContent(
     onErase: (String) -> Unit,
     modifier: Modifier = Modifier,
     failed: Boolean = false,
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    /** Empty Trash (asks first); none without it. */
+    onEmpty: (() -> Unit)? = null
 ) {
     val c = EchoV2.colors
     val text = v2Text
     val locale = screenLocale()
     var actionsFor by remember { mutableStateOf<BinItemDto?>(null) }
     var confirmErase by remember { mutableStateOf<BinItemDto?>(null) }
+    var confirmEmpty by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(text.trash, onBack = onBack)
+        EchoTopBar(text.trash, onBack = onBack) {
+            // Only while Trash holds something, as on the computer.
+            if (onEmpty != null && !failed && !items.isNullOrEmpty()) {
+                EchoButton(stringResource(R.string.v2_trash_empty), { confirmEmpty = true }, kind = EchoButtonKind.QuietDanger)
+            }
+        }
         when {
             failed -> EchoEmptyState(text.trashError, "", icon = EchoIcons.Delete, actionLabel = text.tryAgain, onAction = onRetry)
 
@@ -183,6 +209,21 @@ fun V2TrashContent(
                 confirmErase = bin
             }
         }
+    }
+    val count = items.orEmpty().size
+    if (confirmEmpty && onEmpty != null && count > 0) {
+        EchoDialog(
+            title = stringResource(R.string.v2_trash_empty_title_ask),
+            text = pluralStringResource(R.plurals.v2_trash_empty_body, count, count),
+            confirmLabel = stringResource(R.string.v2_trash_empty),
+            onConfirm = {
+                confirmEmpty = false
+                onEmpty()
+            },
+            dismissLabel = text.cancel,
+            onDismiss = { confirmEmpty = false },
+            destructive = true
+        )
     }
     confirmErase?.let { bin ->
         DeleteNowDialog(

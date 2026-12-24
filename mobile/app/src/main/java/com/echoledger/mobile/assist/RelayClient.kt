@@ -389,7 +389,7 @@ class RelayClient(
                 val pins = com.echoledger.mobile.net.Pins.normalize(grant.pins)
                 if (pins.isEmpty()) return null
                 builder.certificatePinner(CertificatePinner.Builder().apply { pins.forEach { add(host, it) } }.build())
-            } else if (!allowLocal || host !in setOf("localhost", "127.0.0.1", "10.0.2.2")) {
+            } else if (!(allowLocal && BuildConfig.DEBUG) || host !in setOf("localhost", "127.0.0.1", "10.0.2.2")) {
                 return null
             }
             return builder.build()

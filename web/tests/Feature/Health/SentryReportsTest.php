@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Health\ErrorAlerts;
 use App\Support\SentryScrubber;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -121,6 +122,28 @@ it('keeps only the account id of the person', function () {
         ->and($out->getUser()?->getIpAddress())->toBeNull()
         ->and($out->getUser()?->getUsername())->toBeNull()
         ->and($out->getExtra())->toBe([]);
+});
+
+it('sends only the command tag and the trace context, so a name in another tag or context never goes out', function () {
+    $event = Event::createEvent();
+    $event->setTags(['command' => 'stt:reconcile', 'customer' => 'ali.khan@example.com']);
+    $event->setContext('laravel', ['name' => 'Ali Khan']);
+    $event->setContext('violation', ['model' => 'App\\Models\\User', 'relation' => 'devices']);
+    $event->setContext('trace', ['trace_id' => str_repeat('a', 32), 'span_id' => str_repeat('b', 16)]);
+
+    $out = SentryScrubber::beforeSend($event);
+
+    expect($out->getTags())->toBe(['command' => 'stt:reconcile'])
+        ->and(array_keys($out->getContexts()))->toBe(['trace']);
+});
+
+it('takes IP addresses out of the message, and keeps times and Class::method', function () {
+    expect(ErrorAlerts::clean('Refused 203.0.113.7:443, 2001:db8::1, fe80::a1b2:3c4d and ::1 at 10:15:30 in Cache::add for 2001:0db8:85a3:0000:0000:8a2e:0370:7334'))
+        ->toBe('Refused [ip]:443, [ip], [ip] and [ip] at 10:15:30 in Cache::add for [ip]');
+
+    $event = Event::createEvent();
+    $event->setMessage('Too many tries from 198.51.100.23');
+    expect(SentryScrubber::beforeSend($event)->getMessage())->toBe('Too many tries from [ip]');
 });
 
 it('names the route by its pattern, so a name or an email in the address never goes out', function () {

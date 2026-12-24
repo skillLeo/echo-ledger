@@ -598,6 +598,32 @@ class MainActivityTest : AppTest() {
     }
 
     @Test
+    fun `a link the server takes a moment to answer still opens in the app`() {
+        serve()
+        val answer = server.hold()
+        server.on("GET", "/api/links/resolve") {
+            answer.await()
+            FakeServer.json(200, """{"kind":"shared","shared_id":"01JSHARED00000000000000000"}""")
+        }
+        server.on("GET", "/api/shared-with-me", FakeServer.json(200, """{"data":[]}"""))
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.library.refresh()
+        }
+        val link = "https://ledger.example.com/s/" + "b".repeat(43)
+        val intent = Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_LINK_PREFIX + link)
+        val controller = buildActivity(MainActivity::class.java, intent).create()
+        controller.get().simulateBiometrics(false)
+        controller.start().postCreate(null).resume().visible()
+
+        // The screen redraws while the server is still answering, as it does on a phone; the answer must still count.
+        pumpUntil("the link's question to the server") { server.requestsTo("GET", "/api/links/resolve").isNotEmpty() }
+        compose.waitForIdle()
+        answer.open()
+        awaitText("Nothing shared with you")
+    }
+
+    @Test
     fun `opening with open=pending shows the calls waiting`() {
         serve()
         runBlocking {

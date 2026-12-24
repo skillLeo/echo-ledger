@@ -473,7 +473,7 @@ private fun ShotsLine(words: String, action: String, onAction: () -> Unit, onHid
             .fillMaxWidth()
             .padding(start = EchoTokens.Layout.pagePaddingMobile, end = EchoTokens.Layout.pagePaddingMobile, bottom = EchoTokens.Space.s8)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
         color = c.bgSubtle,
         contentColor = c.textPrimary,
         border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)

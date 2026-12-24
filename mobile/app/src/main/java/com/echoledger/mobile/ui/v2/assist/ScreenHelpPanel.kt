@@ -289,7 +289,7 @@ private fun LookButton(looking: Boolean, enabled: Boolean, onClick: () -> Unit) 
 @Composable
 private fun AskFirst(ask: ScreenLooks.Ask, actions: ScreenHelpActions) {
     val c = EchoV2.colors
-    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    val shape = RoundedCornerShape(EchoTokens.Phone.controlRadius)
     Column(
         Modifier.fillMaxWidth().background(c.accentSoft, shape).padding(EchoTokens.Space.s8).testTag(SCREEN_HELP_ASK_FIRST_TAG),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
@@ -459,7 +459,7 @@ private fun AnswerMore(enabled: Boolean, onUrdu: () -> Unit) {
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+            shape = RoundedCornerShape(EchoTokens.Component.menuRadius),
             containerColor = c.bgOverlay,
             shadowElevation = EchoTokens.Space.s8,
             border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)
@@ -555,7 +555,7 @@ private fun CodeBox(block: CodeBlock, onCopy: (String) -> Unit) {
     var all by rememberSaveable(block.code) { mutableStateOf(false) }
     val (shown, total) = ScreenHelp.codeLines(block.code, all)
     val data = ScreenHelp.changesData(block.code)
-    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    val shape = RoundedCornerShape(EchoTokens.Phone.controlRadius)
     Column(
         Modifier.fillMaxWidth().border(
             EchoTokens.Border.hairline,

@@ -189,6 +189,12 @@ pub mod paths {
         data_dir.join("usage.json")
     }
 
+    /// Checkpoints of the streaming runs still open (API 2.0.0-bx): their reports as they would be sent now, moved to
+    /// `usage.json` at the next start when a crash ended them.
+    pub fn streaming(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("streaming.json")
+    }
+
     /// Server sessions waiting for `DELETE /api/sessions/{id}`.
     pub fn discards(data_dir: &std::path::Path) -> PathBuf {
         data_dir.join("discards.json")

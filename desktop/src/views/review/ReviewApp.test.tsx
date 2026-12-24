@@ -373,7 +373,16 @@ describe("ask chip, its first look (ca_mic_prompt_v2 off)", () => {
     await renderWindow();
     await emitEvent("ask:show", makeAskPayload({ name: "Softphone.exe", app: null, browser: false, site: null }));
     expect(screen.getByTestId("ask-text")).toHaveTextContent("Softphone is using the microphone");
-    expect(button("Always ignore this app")).toBeInTheDocument();
+    // The line names the app, so the button shows "Always ignore"; its name and tip keep which one.
+    expect(button("Always ignore this app")).toHaveTextContent(/^Always ignore$/);
+    expect(button("Always ignore this app")).toHaveAttribute("title", "Always ignore this app");
+  });
+
+  it("says An app for a process the system won't name (BA-09)", async () => {
+    await renderWindow();
+    await emitEvent("ask:show", makeAskPayload({ name: "a protected process", app: null, browser: false, site: null, canRule: false }));
+    expect(screen.getByTestId("ask-text")).toHaveTextContent("An app is using the microphone");
+    expect(askChip()).not.toHaveTextContent("protected");
   });
 
   it("keeps the chip and shows the message when the answer fails", async () => {

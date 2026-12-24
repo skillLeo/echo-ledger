@@ -1,11 +1,12 @@
 {{--
-    Settings › Transcription key: on Free, transcripts use the person's own free Groq key. Three steps, the box and
-    Save (from 20 characters); errors stay under the box. A saved key shows its last four characters, with Remove key.
+    Settings › Transcription key: on a plan without included transcription, transcripts use the person's own free
+    Groq key. Three steps, the box and Save (from 20 characters); errors stay under the box. A saved key shows its
+    last four characters, with Remove key.
 --}}
 @if (! $set)
     <x-el.section>
         <div style="padding:16px">
-            <p class="el-set-title" style="font-weight:400">{{ __('Transcripts on Free use your own free Groq key. It takes about 2 minutes.') }}</p>
+            <p class="el-set-title" style="font-weight:400">{{ __('On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.') }}</p>
             <ol style="margin:12px 0 0;padding-left:20px;list-style:decimal;font-size:14px;line-height:22px;color:var(--text)">
                 <li>{{ __('Open console.groq.com and sign in. Google is fine.') }}</li>
                 <li>{{ __('Open API Keys, choose Create API Key, name it :brand and copy the key.', ['brand' => \App\Support\Brand::name()]) }}</li>

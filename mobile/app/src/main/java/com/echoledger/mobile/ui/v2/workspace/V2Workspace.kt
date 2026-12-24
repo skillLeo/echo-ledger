@@ -282,7 +282,7 @@ fun V2WorkspaceScreen(
                     )
 
                     shown == WorkspaceTab.Ask -> Column(Modifier.fillMaxWidth().height(EchoTokens.Space.s64 * ASK_UNITS)) {
-                        V2AskScreen(vm, onOpenAt, fixedProject = project)
+                        V2AskScreen(vm, onOpenAt, fixedProject = project, onOpenFile = { tab = WorkspaceTab.Files })
                     }
 
                     shown == WorkspaceTab.Members -> MembersTab(

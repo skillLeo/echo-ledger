@@ -17,6 +17,7 @@ use App\Services\Accounts\SignInNetwork;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\Accounts\TwoFactorCodes;
+use App\Services\Accounts\TwoStepGuesses;
 use App\Support\RecordingConsent;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Actions\Action;
@@ -139,24 +140,43 @@ class Login extends BaseLogin
             return null;
         }
 
-        // A two-step code counts as a try before it is checked, as the apps' codes do (SignInGuard::claim): five in
-        // 15 minutes close the address for the rest of them, however slowly they come, and codes sent at once cannot
-        // all pass the check. A right code starts the count again; a try that checked no code gives its place back.
+        // A password or two-step code counts as a try before it is checked, as the apps' do (SignInGuard::claim): five
+        // in 15 minutes close the address for the rest of them, however slowly they come, and tries sent at once cannot
+        // all pass the check. A right one starts the count again; a try that checked nothing gives its place back.
         $challenged = filled($this->userUndertakingMultiFactorAuthentication);
-        if ($challenged) {
-            try {
-                $guard->claim($key);
-            } catch (ApiError) {
-                $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), max(1, $guard->lockedFor($key))))?->send();
+        // The day's wrong codes are the account's whose code is asked (the challenge's own), and only while that is the
+        // account typed: never one named by an address changed in the form.
+        $challenger = $challenged ? $this->getUserUndertakingMultiFactorAuthentication() : null;
+        $coded = $challenger instanceof User && $account instanceof User && $challenger->is($account) ? $account : null;
+        // After a day's share of wrong codes the password no longer leads to the code (TwoStepGuesses): back to the start,
+        // where an email code still signs in. Nothing is checked, so nothing is counted.
+        if ($coded !== null && app(TwoStepGuesses::class)->pausedFor($coded) > 0) {
+            $this->startOver();
+            Notification::make()->title(__(TwoStepGuesses::PAUSED))->danger()->send();
 
-                return null;
-            }
+            return null;
+        }
+        try {
+            $guard->claim($key);
+        } catch (ApiError) {
+            $this->getRateLimitedNotification(new TooManyRequestsException(static::class, 'authenticate', (string) request()->ip(), max(1, $guard->lockedFor($key))))?->send();
+
+            return null;
         }
         try {
             $response = parent::authenticate();
         } catch (ValidationException $e) {
-            if ($challenged) {
-                $guard->claimedFailed($key, $account?->id);
+            // A wrong password's Failed event (AuditLog) settles this try as one failure; a wrong two-step code is one
+            // too, and a try that checked neither gives its place back.
+            if ($guard->holds($key)) {
+                if ($challenged) {
+                    $guard->claimedFailed($key, $account?->id);
+                    if ($coded !== null) {
+                        app(TwoStepGuesses::class)->wrong($coded);
+                    }
+                } else {
+                    $guard->release($key);
+                }
             }
 
             throw $e;
@@ -165,7 +185,7 @@ class Login extends BaseLogin
         }
         if ($response !== null) {
             $guard->clear($key);
-        } elseif ($challenged) {
+        } else {
             $guard->release($key);
         }
 
@@ -270,7 +290,8 @@ class Login extends BaseLogin
             return null;
         }
         $guard = app(SignInGuard::class);
-        if ($guard->lockedFor($this->confirmedEmail) > 0) {
+        // Counted before it is checked (SignInGuard::claim); a try that checked no two-step code gives its place back.
+        if (! $guard->tryClaim($this->confirmedEmail)) {
             Notification::make()->title(__('Too many failed sign-ins. Try again later.'))->danger()->send();
 
             return null;
@@ -279,18 +300,24 @@ class Login extends BaseLogin
         try {
             $row = $codes->check($this->confirmedEmail, (string) ($this->data['code'] ?? ''));
         } catch (ApiError $e) {
+            $guard->release($this->confirmedEmail);
             $this->step = self::STEP_CODE;
 
             throw ValidationException::withMessages(['data.code' => self::codeError($e)]);
         }
         $user = User::byEmail($this->confirmedEmail);
-        abort_unless($user instanceof User, 404);
+        if (! $user instanceof User) {
+            $guard->release($this->confirmedEmail);
+            abort(404);
+        }
         if (! app(TwoFactorCodes::class)->verify($user, trim((string) ($this->data['otp'] ?? '')))) {
-            $guard->fail($this->confirmedEmail, $user->id);
+            $guard->claimedFailed($this->confirmedEmail, $user->id);
+            app(TwoStepGuesses::class)->wrong($user);
 
             throw ValidationException::withMessages(['data.otp' => __('That code is wrong or was used already.')]);
         }
         $codes->useUp($row);
+        $guard->release($this->confirmedEmail);
 
         return $this->signInAs($user);
     }

@@ -98,7 +98,7 @@ internal fun RetentionConfirm(checked: Boolean, onChange: (Boolean) -> Unit, mod
     val c = EchoV2.colors
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
         color = c.warningSoft,
         contentColor = c.textPrimary
     ) {
@@ -206,7 +206,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.Asking(
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
     ) {
         Text(stringResource(R.string.v2_up_you_are_on, plan.displayName), style = EchoV2.type.body, color = c.textSecondary, modifier = pad)
-        EchoCard(pad) {
+        EchoCard(pad, radius = EchoTokens.Radius.group) {
             Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
                 Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary)
                 (PlanFormat.price(offer.priceText, offer.pricePkr, offer.price) ?: offer.description?.takeIf { it.isNotBlank() })

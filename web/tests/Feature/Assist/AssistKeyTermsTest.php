@@ -420,7 +420,8 @@ describe('the session\'s captions block', function () {
         $prep = keytermPrep($device, ['company' => 'Mehran Foods'], [], [KEYTERM_CV]);
 
         $live = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'prep_id' => $prep->id])->assertCreated();
-        expect($live->json('captions'))->toBeNull()->and($live->json('stt.keyterms.0'))->toBe('Mehran Foods')->and($live->json('stt.keyterms'))->toContain('Laravel');
+        // Since 1.10.11 the session has no captions key of its own either (`stt` null).
+        expect($live->json('captions'))->toBeNull()->and($live->json('stt'))->toBeNull();
         $api->postJson('/api/assist/sessions/'.$live->json('session.id').'/end')->assertOk();
 
         $practice = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true, 'prep_id' => $prep->id])->assertCreated();
