@@ -84,8 +84,11 @@ final class RequestLinkPageController extends Controller
                 'size' => ['required', 'integer', 'min:1'],
                 'sha256' => ['required', 'string', 'regex:/^[a-fA-F0-9]{64}$/'],
                 'type' => ['nullable', 'string', 'max:255'],
+                // Since 2.0.0-cc, on a message page only.
+                'part' => ['nullable', 'string', 'in:voice_note,screenshot'],
+                'duration_ms' => ['nullable', 'integer', 'min:0'],
             ], ['size.min' => 'This file is empty.']);
-            /** @var array{name: string, size: int, sha256: string, type?: string|null} $data */
+            /** @var array{name: string, size: int, sha256: string, type?: string|null, part?: string|null, duration_ms?: int|null} $data */
             $upload = $this->links->start($link, $data, $send);
 
             return response()->json($this->links->state($upload), $upload->wasRecentlyCreated ? 201 : 200);
