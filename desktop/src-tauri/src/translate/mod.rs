@@ -1,7 +1,8 @@
 //! Live Translate on the desktop (v1.3, plan B6): one app's sound (WASAPI process loopback that includes the app's
 //! process tree: a game, or a browser with all its tabs) → speech gate → Soniox real-time with a 10-minute key from
 //! the server → the "translate" overlay window (click-through while locked, topmost, never focused). Windows first;
-//! exclusive-fullscreen games hide every overlay, so the UI says borderless or windowed. Nothing is stored.
+//! exclusive-fullscreen games hide every overlay, so the UI says borderless or windowed. Nothing is stored. Every key
+//! gets one usage report, Live Translate's own (API 2.0.0-bx): the time its stream was open, 0 ms for one never used.
 
 pub mod gate;
 pub mod players;
@@ -21,6 +22,8 @@ use tokio_tungstenite::tungstenite::Message;
 use self::gate::FRAME_SAMPLES;
 use self::gate::SpeechGate;
 use self::protocol::{LiveTranslateToken, Speed};
+use crate::net::models::UsageReport;
+use crate::net::uploader::{UsageSink, UsageStep};
 
 /// Overlay window label (main.tsx routes it to the translate view).
 pub const WINDOW: &str = "translate";
@@ -43,6 +46,14 @@ impl Mode {
         match self {
             Mode::Game => "game",
             Mode::Watch => "watch",
+        }
+    }
+
+    /// The use case its usage reports name (`POST /api/usage`).
+    pub fn use_case(self) -> &'static str {
+        match self {
+            Mode::Game => "game_translate",
+            Mode::Watch => "watch_translate",
         }
     }
 }
@@ -488,6 +499,9 @@ async fn unless_stopped<T>(stop: &AtomicBool, wake: &Notify, work: impl std::fut
 /// What Live Translate says when the app's sound ended without a reason given.
 pub const STOPPED_HEARING: &str = "Live Translate stopped hearing this app. Start it again to go on.";
 
+/// A Start that someone signing in or out overtook: it does not go on as the sign-in before.
+pub const SIGNED_IN_SINCE: &str = "You signed in or out while Live Translate started. Start it again to go on.";
+
 /// Why the capture ended on its own (pure): none when the person stopped it; the capture's reason, else
 /// [`STOPPED_HEARING`].
 pub fn ended_reason(stopped_by_person: bool, result: Result<(), String>) -> Option<String> {
@@ -506,14 +520,17 @@ fn end_if_current(stop: &Arc<AtomicBool>) -> Option<u64> {
     }
 }
 
-/// Starts Live Translate for `pid`; `fetch_token` asks the server for a temporary Soniox key.
+/// Starts Live Translate for `pid`; `fetch_token` asks the server for a temporary Soniox key in `sign_in`, the sign-in
+/// read with its API client (and asks none once it ended, [`asking_in`]): every key's report is its account's.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
+#[allow(clippy::too_many_arguments)]
 pub fn start<F, Fut>(
     app: AppHandle,
     pid: u32,
     name: String,
     mode: Mode,
     speed: Speed,
+    sign_in: crate::owner::SignIn,
     fetch_token: F,
 ) -> Result<(), String>
 where
@@ -557,6 +574,9 @@ where
     }
     #[allow(unreachable_code)]
     {
+        // Every key gets its one usage report (API 2.0.0-bx), one that comes after Stop too.
+        let usage = crate::actions::usage_sink(&app);
+        let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), sign_in.clone());
         let emit = move |f: &Feed| {
             let _ = app.emit(FEED_EVENT, f);
         };
@@ -569,13 +589,16 @@ where
             mode,
             speed,
             fetch_token,
+            usage,
+            sign_in,
         ));
         Ok(())
     }
 }
 
 /// The session: frames to Soniox while someone speaks, its replies to the window (`emit`). Ends at once on `stop`, even
-/// mid-connect or in a back-off, and drops the capture's queue as it goes.
+/// mid-connect or in a back-off, and drops the capture's queue as it goes. Each key fetched gets one report to `usage`
+/// ([`KeyUsage`]), checkpointed while its stream is open, as `sign_in`'s (the sign-in its keys are asked for in).
 #[allow(clippy::too_many_arguments)]
 async fn run_session<F, Fut>(
     emit: impl Fn(&Feed) + Send + Sync,
@@ -586,6 +609,8 @@ async fn run_session<F, Fut>(
     mode: Mode,
     speed: Speed,
     fetch_token: F,
+    usage: UsageSink,
+    sign_in: crate::owner::SignIn,
 ) where
     F: Fn() -> Fut + Send + Sync,
     Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
@@ -622,6 +647,8 @@ async fn run_session<F, Fut>(
                 continue;
             }
         };
+        // The key's one report goes when `key` does, however its stream ends (API 2.0.0-bx).
+        let mut key = KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone());
         let connect = tokio_tungstenite::connect_async_tls_with_config(
             token.websocket_url.as_str(),
             None,
@@ -634,6 +661,8 @@ async fn run_session<F, Fut>(
             break 'outer;
         };
         let Ok((ws, _)) = connected else {
+            // Its connect failed: 0 ms, reported before the back-off.
+            drop(key);
             if let Some(mut f) = feed_while_live(&feed, &stop) {
                 if attempt == 0 {
                     f.notice = Some("No connection — retrying".into());
@@ -652,6 +681,8 @@ async fn run_session<F, Fut>(
         if stop.load(Ordering::SeqCst) {
             break 'outer;
         }
+        // Its stream is open: its time counts from here.
+        key.connected();
         let (mut sink, mut stream) = ws.split();
         if sink
             .send(Message::Text(protocol::config(&token, speed).into()))
@@ -673,6 +704,8 @@ async fn run_session<F, Fut>(
         }
         let mut last_audio = Instant::now();
         let mut keepalive = tokio::time::interval(KEEPALIVE_EVERY);
+        // About every 30 s while the stream is open, its report as it would be sent now is kept (API 2.0.0-bx).
+        let mut checkpoint = tokio::time::interval_at(tokio::time::Instant::now() + usage.every, usage.every);
         loop {
             // A stop ends it at once, first: no reply or keepalive after Stop, and no frame but at most the one already
             // being sent when Stop came, which completes.
@@ -715,6 +748,7 @@ async fn run_session<F, Fut>(
                 _ = keepalive.tick() => {
                     if last_audio.elapsed() >= KEEPALIVE_EVERY && sink.send(Message::Text(protocol::KEEPALIVE.into())).await.is_err() { break; }
                 }
+                _ = checkpoint.tick() => key.checkpoint(),
             }
         }
     }
@@ -736,6 +770,129 @@ fn tail(text: &str) -> String {
         text.to_string()
     } else {
         text.chars().skip(count - TAIL_CHARS).collect()
+    }
+}
+
+/// One Live Translate key's usage report (pure, API 2.0.0-bx): Game's or Watch's use case, Soniox on one channel,
+/// `streamed_ms` the time its stream was open (0 for a key no stream used), naming the key's grant.
+pub fn key_report(mode: Mode, report_id: &str, grant_id: Option<String>, streamed_ms: u64, ended_at: &str) -> UsageReport {
+    const MAX_STREAMED_MS: u64 = 86_400_000; // docs/API.md: 0-86 400 000 per channel
+    UsageReport {
+        report_id: report_id.to_string(),
+        use_case: mode.use_case().to_string(),
+        provider: "soniox".to_string(),
+        session_id: None,
+        streamed_ms: streamed_ms.min(MAX_STREAMED_MS),
+        channels: 1,
+        ended_at: ended_at.to_string(),
+        grant_id,
+    }
+}
+
+/// One key while the session holds it (API 2.0.0-bx): its one report goes when it is let go, whatever ended its stream
+/// (a quiet rest, an error, Stop, the capture's end), with the time from its connect to then; 0 ms for a key whose
+/// connect failed or that a Stop cut before it connected. While its stream is open its checkpoints have the same
+/// `report_id`. They are the account's the key was asked for as, whoever is signed in when they are sent.
+struct KeyUsage {
+    mode: Mode,
+    report_id: String,
+    grant_id: Option<String>,
+    sign_in: crate::owner::SignIn,
+    connected: Option<Instant>,
+    usage: UsageSink,
+}
+
+impl KeyUsage {
+    fn new(mode: Mode, grant_id: Option<String>, sign_in: crate::owner::SignIn, usage: UsageSink) -> Self {
+        Self { mode, report_id: uuid::Uuid::new_v4().to_string(), grant_id, sign_in, connected: None, usage }
+    }
+
+    /// Its stream opened: its time counts from now.
+    fn connected(&mut self) {
+        self.connected = Some(Instant::now());
+    }
+
+    /// Its report as it would be sent now.
+    fn report(&self) -> UsageReport {
+        let streamed_ms = self.connected.map_or(0, |at| (at.elapsed().as_millis() as u64).max(1));
+        key_report(self.mode, &self.report_id, self.grant_id.clone(), streamed_ms, &chrono::Utc::now().to_rfc3339())
+    }
+
+    /// Kept while its stream is open, so a crash costs what it streamed up to here.
+    fn checkpoint(&self) {
+        if self.connected.is_some() {
+            self.usage.send(UsageStep::Checkpoint(self.report(), self.sign_in.clone()));
+        }
+    }
+}
+
+impl Drop for KeyUsage {
+    fn drop(&mut self) {
+        self.usage.send(UsageStep::Final(self.report(), self.sign_in.clone()));
+    }
+}
+
+/// `fetch_token` asked only while sign-in `number` lasts (`now` reads the number of the sign-in here): once someone signed
+/// in or out, no key is asked for as the sign-in before; the session hears [`SIGNED_IN_SINCE`] until the stop the sign-in
+/// sends ends it.
+pub fn asking_in<N, F, Fut>(number: u64, now: N, fetch_token: F) -> impl Fn() -> futures_util::future::BoxFuture<'static, Result<LiveTranslateToken, String>> + Send + Sync
+where
+    N: Fn() -> u64 + Send + Sync + 'static,
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
+{
+    move || {
+        if now() != number {
+            return Box::pin(async { Err(SIGNED_IN_SINCE.to_string()) });
+        }
+        Box::pin(fetch_token())
+    }
+}
+
+/// `fetch_token` whose key is reported even when the session no longer waits for it (API 2.0.0-bx): each request runs
+/// on by itself, and a key that comes after Stop (or the capture's end) let the session go gets its 0 ms report. The
+/// session sees the answer it waited for, as before. Every key is `sign_in`'s, the sign-in it is asked for in.
+fn reporting_late_keys<F, Fut>(fetch_token: F, mode: Mode, usage: UsageSink, sign_in: crate::owner::SignIn) -> impl Fn() -> futures_util::future::BoxFuture<'static, Result<LiveTranslateToken, String>> + Send + Sync
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<LiveTranslateToken, String>> + Send + 'static,
+{
+    move || {
+        let asked = AskedKey { request: Some(tokio::spawn(fetch_token())), mode, usage: usage.clone(), sign_in: sign_in.clone() };
+        Box::pin(asked.answer())
+    }
+}
+
+/// A key asked for ([`reporting_late_keys`]): the session's once it takes the answer; let go before that, the key that
+/// comes is reported at 0 ms.
+struct AskedKey {
+    request: Option<tokio::task::JoinHandle<Result<LiveTranslateToken, String>>>,
+    mode: Mode,
+    usage: UsageSink,
+    sign_in: crate::owner::SignIn,
+}
+
+impl AskedKey {
+    async fn answer(mut self) -> Result<LiveTranslateToken, String> {
+        let Some(request) = self.request.as_mut() else { return Err("No connection — retrying".into()) };
+        let answer = request.await;
+        // Taken, with no wait since: the session holds the key now.
+        self.request = None;
+        answer.unwrap_or_else(|_| Err("No connection — retrying".into()))
+    }
+}
+
+impl Drop for AskedKey {
+    fn drop(&mut self) {
+        let Some(request) = self.request.take() else { return };
+        let (mode, usage, sign_in) = (self.mode, self.usage.clone(), std::mem::take(&mut self.sign_in));
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                if let Ok(Ok(token)) = request.await {
+                    drop(KeyUsage::new(mode, token.grant_id, sign_in, usage));
+                }
+            });
+        }
     }
 }
 
@@ -909,9 +1066,10 @@ mod tests {
             })
         });
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
         let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), Mode::Game, Speed::default(), || async {
             Err::<LiveTranslateToken, String>("No server".into())
-        }));
+        }, usage, crate::owner::SignIn::default()));
         // The token fails: the session backs off (2 s) and reads nothing, so the capture's queue fills.
         let until = Instant::now() + Duration::from_secs(5);
         while !(feed.lock().unwrap().status == "reconnecting" && queue.upgrade().is_some_and(|q| q.capacity() == 0)) {
@@ -929,6 +1087,7 @@ mod tests {
         assert!(captured_for < Duration::from_millis(200), "the capture ended {captured_for:?} after Stop");
         assert!(session_for < Duration::from_millis(200), "the session ended {session_for:?} after Stop, not after its back-off");
         assert!(queue.upgrade().is_none(), "the queue is gone");
+        assert!(kept.lock().unwrap().is_empty(), "no key came: nothing to report");
         // In the source: the capture never waits for room, and every wait of the session that reads no frames (the
         // token, the connect, the back-offs) is raced against stop; the capture's own end wakes it too.
         let source = include_str!("mod.rs");
@@ -957,12 +1116,53 @@ mod tests {
         assert!(halt.find("run.stop.store(true") < halt.find("run.wake.notify_one();"), "{halt}");
     }
 
+    /// A usage sink that keeps what it is sent, checkpointing about every `every`.
+    fn kept_usage(every: Duration) -> (UsageSink, Arc<Mutex<Vec<UsageStep>>>) {
+        let kept: Arc<Mutex<Vec<UsageStep>>> = Arc::default();
+        let into = kept.clone();
+        (UsageSink::new(every, move |step| into.lock().unwrap().push(step)), kept)
+    }
+
+    fn finals(kept: &Mutex<Vec<UsageStep>>) -> Vec<UsageReport> {
+        kept.lock().unwrap().iter().filter_map(|step| if let UsageStep::Final(report, _) = step { Some(report.clone()) } else { None }).collect()
+    }
+
+    fn checkpoints(kept: &Mutex<Vec<UsageStep>>) -> Vec<UsageReport> {
+        kept.lock().unwrap().iter().filter_map(|step| if let UsageStep::Checkpoint(report, _) = step { Some(report.clone()) } else { None }).collect()
+    }
+
+    fn key_for(url: &str, grant: &str) -> LiveTranslateToken {
+        LiveTranslateToken {
+            api_key: "test".into(),
+            expires_at: String::new(),
+            websocket_url: url.into(),
+            model: "stt-rt".into(),
+            translation: protocol::TranslationConfig { kind: "one_way".into(), target_language: "en".into() },
+            language_hints: Vec::new(),
+            grant_id: Some(grant.into()),
+        }
+    }
+
+    fn speech() -> Vec<i16> {
+        gate::to_pcm16(&(0..FRAME_SAMPLES).map(|i| 0.5 * (i as f32 * 200.0 * std::f32::consts::TAU / 16_000.0).sin()).collect::<Vec<_>>(), 16_000)
+    }
+
+    /// Waits (at most 5 s) until `done` holds.
+    fn until(what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// A Soniox stand-in on this computer: runs a session against it until Stop, and gives what the session sent it after
-    /// Stop and how long the session took to end after it. `in_handshake`: Stop lands while the connect completes
-    /// (stop set as the session's connect is decided, before its config could go); else once the session is live.
+    /// Stop, how long the session took to end after it, and the usage it reported (checkpoints about every `every`).
+    /// `in_handshake`: Stop lands while the connect completes (stop set as the session's connect is decided, before its
+    /// config could go); else once the session is live, `live_for` after its speech went.
     // The handshake callback's error type is tungstenite's, as it is.
     #[allow(clippy::result_large_err)]
-    fn session_against_a_local_stream(in_handshake: bool) -> (Vec<Message>, Duration) {
+    fn session_against_a_local_stream(in_handshake: bool, live_for: Duration, every: Duration) -> (Vec<Message>, Duration, Vec<UsageStep>) {
         let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
@@ -997,15 +1197,16 @@ mod tests {
             model: "stt-rt".into(),
             translation: protocol::TranslationConfig { kind: "one_way".into(), target_language: "en".into() },
             language_hints: Vec::new(),
+            grant_id: Some("01JGRANT0000000000000000LT".into()),
         };
         let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
-        let speech: Vec<i16> = gate::to_pcm16(&(0..FRAME_SAMPLES).map(|i| 0.5 * (i as f32 * 200.0 * std::f32::consts::TAU / 16_000.0).sin()).collect::<Vec<_>>(), 16_000);
         // One frame of speech: the session's first; the live loop then has nothing to read.
-        tx.try_send(speech).unwrap();
+        tx.try_send(speech()).unwrap();
+        let (usage, kept) = kept_usage(every);
         let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
-        }));
+        }, usage, crate::owner::SignIn::default()));
         let pressed = if in_handshake {
             Instant::now()
         } else {
@@ -1014,6 +1215,7 @@ mod tests {
             assert!(matches!(first, Some(Message::Text(_))), "the config first: {first:?}");
             let audio = runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), got_rx.recv()).await }).expect("the speech arrives");
             assert!(matches!(audio, Some(Message::Binary(_))), "then the speech: {audio:?}");
+            std::thread::sleep(live_for);
             let pressed = Instant::now();
             stop_session();
             pressed
@@ -1027,21 +1229,279 @@ mod tests {
         while let Ok(message) = got_rx.try_recv() {
             after.push(message);
         }
-        (after, ended_after)
+        let usage = kept.lock().unwrap().clone();
+        (after, ended_after, usage)
     }
 
     #[test]
     fn stop_just_after_the_connect_sends_nothing() {
-        let (sent, _) = session_against_a_local_stream(true);
+        let (sent, _, usage) = session_against_a_local_stream(true, Duration::ZERO, Duration::from_secs(30));
         assert!(sent.is_empty(), "nothing goes out after Stop, not even the config: {sent:?}");
+        // Its key is still reported (API 2.0.0-bx): Stop cut it before its stream opened, so 0 ms, naming its grant.
+        let [UsageStep::Final(report, _)] = usage.as_slice() else { panic!("one report for the one key: {usage:?}") };
+        assert_eq!((report.streamed_ms, report.grant_id.as_deref()), (0, Some("01JGRANT0000000000000000LT")));
+        assert_eq!((report.use_case.as_str(), report.provider.as_str(), report.channels), ("game_translate", "soniox", 1));
     }
 
     #[test]
     fn stop_while_live_ends_the_stream_at_once() {
         // Nothing to read, no reply, the keepalive 10 s off: only the stop arm ends it this soon.
-        let (sent, ended_after) = session_against_a_local_stream(false);
+        let (sent, ended_after, usage) = session_against_a_local_stream(false, Duration::ZERO, Duration::from_secs(30));
         assert!(ended_after < Duration::from_millis(200), "the session ended {ended_after:?} after Stop");
         assert!(sent.is_empty(), "nothing goes out after Stop: {sent:?}");
+        // Its key's one report: the time its stream was open (API 2.0.0-bx).
+        let [UsageStep::Final(report, _)] = usage.as_slice() else { panic!("one report for the one key: {usage:?}") };
+        assert!(report.streamed_ms >= 1, "{report:?}");
+        assert_eq!((report.use_case.as_str(), report.grant_id.as_deref()), ("game_translate", Some("01JGRANT0000000000000000LT")));
+    }
+
+    #[test]
+    fn a_live_stream_is_checkpointed_under_the_report_id_of_its_final_report() {
+        // Checkpoints every 100 ms here (30 s in the app) over a stream live for about half a second.
+        let (_, _, usage) = session_against_a_local_stream(false, Duration::from_millis(550), Duration::from_millis(100));
+        let kept = Mutex::new(usage);
+        let (points, last) = (checkpoints(&kept), finals(&kept));
+        let [last] = last.as_slice() else { panic!("one final report: {kept:?}") };
+        assert!(points.len() >= 3, "checkpoints while it streamed: {points:?}");
+        assert!(matches!(kept.lock().unwrap().last(), Some(UsageStep::Final(..))), "the final report comes last");
+        for point in &points {
+            assert_eq!(point.report_id, last.report_id, "never under another report_id");
+            assert_eq!((point.grant_id.as_deref(), point.use_case.as_str(), point.channels), (Some("01JGRANT0000000000000000LT"), "game_translate", 1));
+        }
+        assert!(points.windows(2).all(|w| w[0].streamed_ms <= w[1].streamed_ms), "streamed so far, growing: {points:?}");
+        assert!(points[0].streamed_ms >= 50 && points.last().unwrap().streamed_ms <= last.streamed_ms, "{points:?} then {last:?}");
+        assert!(last.streamed_ms >= 500, "{last:?}");
+    }
+
+    #[test]
+    fn a_key_whose_connect_failed_is_reported_at_0_ms_and_each_key_once() {
+        let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        // Nobody listens there: the connect is refused.
+        let closed = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let url = format!("ws://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new(Notify::new());
+        let feed: Arc<Mutex<Feed>> = Arc::default();
+        *running().lock().unwrap() = Some(Running { stop: stop.clone(), wake: wake.clone(), feed: feed.clone(), window: 1 });
+        let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
+        tx.try_send(speech()).unwrap();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let fetched = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let asked = fetched.clone();
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+            let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
+            let token = key_for(&url, &format!("G{n}"));
+            async move { Ok(token) }
+        }, usage, crate::owner::SignIn::default()));
+        until("the failed key is reported", || !finals(&kept).is_empty());
+        // Reported before the back-off (2 s), not after it.
+        assert_eq!(fetched.load(Ordering::SeqCst), 1);
+        stop_session();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(1), session).await }).expect("the session ended").unwrap();
+        let reports = finals(&kept);
+        let [report] = reports.as_slice() else { panic!("one report for the one key: {reports:?}") };
+        assert_eq!((report.streamed_ms, report.grant_id.as_deref(), report.use_case.as_str()), (0, Some("G1"), "game_translate"));
+        assert!(checkpoints(&kept).is_empty(), "no stream: nothing to checkpoint");
+        *running().lock().unwrap() = None;
+        drop(tx);
+    }
+
+    #[test]
+    fn each_key_a_stream_used_gets_its_own_report_once() {
+        let _one = SESSION.lock().unwrap_or_else(|p| p.into_inner());
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (got_tx, mut got_rx) = mpsc::unbounded_channel::<Message>();
+        // The first key's stream is closed by the far end at once; the second's stays open until Stop.
+        let server = runtime.spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut first = tokio_tungstenite::accept_async(socket).await.unwrap();
+            let _ = first.close(None).await;
+            while first.next().await.is_some() {}
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut second = tokio_tungstenite::accept_async(socket).await.unwrap();
+            while let Some(Ok(message)) = second.next().await {
+                if !matches!(message, Message::Close(_)) {
+                    let _ = got_tx.send(message);
+                }
+            }
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new(Notify::new());
+        let feed: Arc<Mutex<Feed>> = Arc::default();
+        *running().lock().unwrap() = Some(Running { stop: stop.clone(), wake: wake.clone(), feed: feed.clone(), window: 1 });
+        let (tx, rx) = mpsc::channel::<Vec<i16>>(64);
+        tx.try_send(speech()).unwrap();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let fetched = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let asked = fetched.clone();
+        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+            let n = asked.fetch_add(1, Ordering::SeqCst) + 1;
+            let token = key_for(&url, &format!("G{n}"));
+            async move { Ok(token) }
+        }, usage, crate::owner::SignIn::default()));
+        until("the first key's stream ended and was reported", || finals(&kept).len() == 1);
+        // Someone speaks again: a new key, a new stream.
+        tx.try_send(speech()).unwrap();
+        let config = runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), got_rx.recv()).await }).expect("the second stream's config");
+        assert!(matches!(config, Some(Message::Text(_))), "{config:?}");
+        stop_session();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(1), session).await }).expect("the session ended").unwrap();
+        runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), server).await }).expect("the streams closed").unwrap();
+        assert_eq!(fetched.load(Ordering::SeqCst), 2);
+        let reports = finals(&kept);
+        let grants: Vec<Option<&str>> = reports.iter().map(|r| r.grant_id.as_deref()).collect();
+        assert_eq!(grants, [Some("G1"), Some("G2")], "one report per key, each naming its own grant");
+        assert_ne!(reports[0].report_id, reports[1].report_id);
+        assert!(reports.iter().all(|r| r.streamed_ms >= 1 && r.use_case == "game_translate"), "{reports:?}");
+        *running().lock().unwrap() = None;
+        drop(tx);
+    }
+
+    #[test]
+    fn a_key_that_comes_after_stop_is_reported_at_0_ms() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let fetch = reporting_late_keys(
+            || async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                Ok(key_for("wss://example.test", "G9"))
+            },
+            Mode::Watch,
+            usage,
+            crate::owner::SignIn::default(),
+        );
+        let (stop, wake) = (AtomicBool::new(false), Notify::new());
+        runtime.block_on(async {
+            // Stop while the key is asked for: the session goes on without it.
+            let asked = fetch();
+            wake.notify_one();
+            assert!(unless_stopped(&stop, &wake, asked).await.is_none());
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        });
+        let reports = finals(&kept);
+        let [report] = reports.as_slice() else { panic!("the key that came is reported once: {reports:?}") };
+        assert_eq!((report.streamed_ms, report.grant_id.as_deref(), report.use_case.as_str()), (0, Some("G9"), "watch_translate"));
+        // A key the session takes is its own: nothing is reported for it here.
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let fetch = reporting_late_keys(|| async { Ok(key_for("wss://example.test", "G10")) }, Mode::Game, usage, crate::owner::SignIn::default());
+        let token = runtime.block_on(async { fetch().await }).unwrap();
+        assert_eq!(token.grant_id.as_deref(), Some("G10"));
+        runtime.block_on(async { tokio::time::sleep(Duration::from_millis(100)).await });
+        assert!(kept.lock().unwrap().is_empty(), "{:?}", kept.lock().unwrap());
+        // The app's session asks through it.
+        let source = include_str!("mod.rs");
+        let start = &source[source.find("pub fn start<").unwrap()..source.find("/// The session: frames to Soniox").unwrap()];
+        assert!(start.contains("let fetch_token = reporting_late_keys(fetch_token, mode, usage.clone(), sign_in.clone());"), "{start}");
+        let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
+        assert_eq!(session.matches("KeyUsage::new(").count(), 1, "one report per key fetched");
+    }
+
+    #[test]
+    fn a_key_s_reports_are_the_account_s_it_was_asked_for_as() {
+        use crate::owner::{Owner, SignIn};
+        let a = SignIn { number: 1, signed_in: true, owner: Some(Owner::new("https://ledger.example.test", Some("ayesha@example.test"))) };
+        let owners = |kept: &Arc<Mutex<Vec<UsageStep>>>| -> Vec<SignIn> {
+            kept.lock().unwrap().iter().map(|step| match step {
+                UsageStep::Checkpoint(_, sign_in) | UsageStep::Final(_, sign_in) => sign_in.clone(),
+            }).collect()
+        };
+        // The session's sign-in, read with its API client at start: whoever signs in while its stream runs, its
+        // checkpoint and its report stay Ayesha's.
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let mut key = KeyUsage::new(Mode::Game, Some("G1".into()), a.clone(), usage);
+        key.connected();
+        key.checkpoint();
+        drop(key);
+        assert_eq!(owners(&kept), [a.clone(), a.clone()]);
+        // A key that comes after Stop let the session go: Ayesha's too.
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let (usage, kept) = kept_usage(Duration::from_secs(30));
+        let fetch = reporting_late_keys(
+            || async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok(key_for("wss://example.test", "G2"))
+            },
+            Mode::Watch,
+            usage,
+            a.clone(),
+        );
+        runtime.block_on(async {
+            drop(fetch());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        });
+        assert_eq!(owners(&kept), [a]);
+        // In the app: the sign-in is read with the client at start, never when a key comes.
+        let source = include_str!("mod.rs");
+        let session = &source[source.find("async fn run_session<").unwrap()..source.find("fn back_off(").unwrap()];
+        assert!(session.contains("KeyUsage::new(mode, token.grant_id.clone(), sign_in.clone(), usage.clone())"), "{session}");
+        let commands = include_str!("../commands.rs");
+        let begin = &commands[commands.find("pub async fn translate_start(").unwrap()..];
+        let begin = &begin[..begin.find("\n}\n").unwrap()];
+        assert!(begin.contains("let (api, sign_in) = state.api_signed_in()?;"), "{begin}");
+        assert!(begin.contains("crate::translate::start(app.clone(), pid, name, mode, speed, sign_in, fetch)"), "{begin}");
+    }
+
+    #[test]
+    fn a_start_that_someone_signing_in_or_out_overtook_asks_no_key_and_does_not_go_on() {
+        // Security review: the sign-in can change while the window is made; no key is asked for as the one before.
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let here = Arc::new(std::sync::atomic::AtomicU64::new(7));
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fetch = {
+            let (here, asked) = (here.clone(), asked.clone());
+            asking_in(7, move || here.load(Ordering::SeqCst), move || {
+                asked.fetch_add(1, Ordering::SeqCst);
+                async { Ok(key_for("wss://example.test", "G1")) }
+            })
+        };
+        runtime.block_on(async {
+            assert_eq!(fetch().await.unwrap().grant_id.as_deref(), Some("G1"), "the same sign-in: asked");
+            // Someone signs out (or in as anyone): the next key is not asked for.
+            here.store(8, Ordering::SeqCst);
+            assert_eq!(fetch().await.unwrap_err(), SIGNED_IN_SINCE);
+            // Even signing in again: what the start read was the sign-in before.
+            here.store(9, Ordering::SeqCst);
+            assert!(fetch().await.is_err());
+        });
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "one request, in the sign-in it was asked for in");
+        // In the app: the sign-in is read with the client; each key is asked through `asking_in`; the sign-in is read
+        // again once the window is made, before the session registers, and once more after (a stop the sign-in sent
+        // before the session registered found nothing to stop).
+        let commands = include_str!("../commands.rs");
+        let begin = &commands[commands.find("pub async fn translate_start(").unwrap()..];
+        let begin = &begin[..begin.find("\n}\n").unwrap()];
+        let at = |needle: &str| begin.find(needle).unwrap_or_else(|| panic!("{needle}: {begin}"));
+        let read = at("let (api, sign_in) = state.api_signed_in()?;");
+        let fetch = at("crate::translate::asking_in(number,");
+        let window = at("crate::overlay::create_translate_window(&builder, watch)");
+        let before = at("if state.sign_in_number() != number {");
+        let start = at("crate::translate::start(app.clone(), pid, name, mode, speed, sign_in, fetch)");
+        let after = start + begin[start..].find("if state.sign_in_number() != number {").expect("checked after it registered");
+        let hotkeys = at("crate::translate::register_hotkeys(&app);");
+        assert!(read < fetch && fetch < window && window < before && before < start && start < after && after < hotkeys, "{begin}");
+        for check in [&begin[before..start], &begin[after..hotkeys]] {
+            assert!(check.contains("crate::translate::stop(&app);") && check.contains("return Err(AppError::msg(crate::translate::SIGNED_IN_SINCE));"), "{check}");
+        }
+    }
+
+    #[test]
+    fn a_key_s_report_is_live_translate_s_own_on_soniox_and_names_its_grant() {
+        let at = "2026-12-23T04:00:00Z";
+        for (mode, use_case) in [(Mode::Game, "game_translate"), (Mode::Watch, "watch_translate")] {
+            assert_eq!(mode.use_case(), format!("{}_translate", mode.key()));
+            let report = key_report(mode, "k1", Some("G1".into()), 61_000, at);
+            assert_eq!((report.use_case.as_str(), report.provider.as_str(), report.channels, report.streamed_ms), (use_case, "soniox", 1, 61_000));
+            assert_eq!((report.report_id.as_str(), report.grant_id.as_deref(), report.session_id.as_deref(), report.ended_at.as_str()), ("k1", Some("G1"), None, at));
+        }
+        // From a server that keeps no grant: left out of what is sent.
+        let sent = serde_json::to_value(key_report(Mode::Game, "k2", None, 0, at)).unwrap();
+        assert!(sent.get("grant_id").is_none(), "{sent}");
+        assert_eq!(sent["streamed_ms"], 0);
+        assert_eq!(key_report(Mode::Game, "k3", None, u64::MAX, at).streamed_ms, 86_400_000, "at most a day per channel");
     }
 
     #[test]

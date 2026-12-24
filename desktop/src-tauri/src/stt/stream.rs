@@ -80,6 +80,22 @@ impl SessionUsage {
     }
 }
 
+/// When a socket opened (API 2.0.0-bx): set at its successful connect, so its run's checkpoints read how long it has
+/// streamed while it is still open (`super::RunUsage`).
+#[derive(Debug, Default)]
+pub struct OpenClock(std::sync::OnceLock<std::time::Instant>);
+
+impl OpenClock {
+    pub fn opened_at(&self, at: std::time::Instant) {
+        let _ = self.0.set(at);
+    }
+
+    /// The socket's [`SessionUsage::open_ms`] as it would be now; none before it opened.
+    pub fn open_ms(&self) -> Option<u64> {
+        self.0.get().map(|at| (at.elapsed().as_millis() as u64).max(1))
+    }
+}
+
 /// What a session is for, as far as the socket cares.
 #[derive(Clone, Debug)]
 pub struct SessionOptions {
@@ -99,6 +115,8 @@ pub struct SessionOptions {
     /// Soniox: after this long with nothing from it a WebSocket ping goes, and with nothing within half as long again
     /// (not even its pong) the run has dropped ([`SONIOX_QUIET`]).
     pub quiet: Duration,
+    /// Set when the socket opens, for its run's checkpoints (API 2.0.0-bx). None: nobody reads it.
+    pub clock: Option<std::sync::Arc<OpenClock>>,
 }
 
 impl PartialEq for SessionOptions {
@@ -120,15 +138,16 @@ impl PartialEq for SessionOptions {
             && self.quiet == other.quiet
             && same(&self.probe, &other.probe)
             && same(&self.audio, &other.audio)
+            && same(&self.clock, &other.clock)
             && same_terms
     }
 }
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -153,6 +172,11 @@ impl SessionOptions {
     /// The same options listening to a Call Assistant session's names ([`super::terms::AssistTerms::listen`]).
     pub fn with_terms(self, terms: super::terms::TermsListener) -> Self {
         Self { terms: Some(terms), ..self }
+    }
+
+    /// The same options with a clock the socket sets when it opens ([`OpenClock`]).
+    pub fn with_clock(self, clock: std::sync::Arc<OpenClock>) -> Self {
+        Self { clock: Some(clock), ..self }
     }
 
     /// Whether audio may go to the provider now.
@@ -217,6 +241,9 @@ pub async fn run_session_into(
     // Stopped while it opens: nothing opened, nothing to close.
     let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, &stop).await? else { return Ok(()) };
     let connected = std::time::Instant::now();
+    if let Some(clock) = &options.clock {
+        clock.opened_at(connected);
+    }
     let mut provider_seconds: Option<u64> = None;
     // The provider bills open time: the grant's limit counts from here, and ends the socket as a stop does.
     let (stop, limit_hit) = stop_at_limit(stop, session_limit(protocol, grant.max_session_seconds));
