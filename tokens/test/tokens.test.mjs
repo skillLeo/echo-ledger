@@ -24,8 +24,10 @@ for (const theme of ['light', 'dark']) {
     }
   });
   test(`${theme}: every label colour's text reaches 4.5:1 on its fill and the backgrounds, its dot 3:1`, () => {
-    const names = Object.keys(json('global/label.json').label).filter((n) => !n.startsWith('$'));
-    assert.equal(names.length, 8);
+    // Every preset's shades (12 and grey, contract 2.0.0-ce); the values the server stores so far are among them.
+    const names = Object.keys(r.label).filter((n) => !n.startsWith('$'));
+    assert.equal(names.length, 13);
+    for (const n of Object.keys(json('global/label.json').label).filter((k) => !k.startsWith('$'))) assert.ok(names.includes(n), n);
     for (const n of names) {
       const l = r.label[n]; const c = (k) => hex(l[k].$value);
       for (const bg of [c('fill'), v('bg', 'canvas'), v('bg', 'surface'), v('bg', 'subtle')]) {
