@@ -215,8 +215,10 @@ final class CardPaymentEvents
                 $workspaceId = $request->workspace_id;
             }
             // Test payments count only while test mode is on. What Freemius says decides; else the license's own mark once
-            // it is matched, and before that whether its checkout was opened in test mode.
-            $test = $live === false || ($live === null && ($matched ? $row->sandbox : $request->card_sandbox));
+            // it is matched, and before that whether any checkout of theirs for this Freemius plan was opened in test mode
+            // (a test checkout left open can be paid after a later request went to a real one).
+            $test = $live === false || ($live === null && ($matched ? $row->sandbox : ($request->card_sandbox
+                || UpgradeRequest::query()->forPlans()->where('user_id', $customer->id)->where('card_plan_id', $fsPlanId)->where('card_sandbox', true)->exists())));
             if ($test && ! $this->freemius->sandbox()) {
                 if ($live === false || ($matched && $row->sandbox)) {
                     logger()->info('Ignored a test card payment event: test mode is off', ['license' => $licenseId]);
@@ -236,6 +238,15 @@ final class CardPaymentEvents
             }
             if (! $readable) {
                 $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." paid for {$plan->name} by card (license {$licenseId}), but its end date could not be read. Nothing was changed.", $customer);
+
+                return self::STAFF_TOLD;
+            }
+            // Only the plan asked for: plan IDs changed on Admin › Plans since the checkout never give another one. Nothing
+            // is kept of such a license, so it never stands in for another either.
+            if ($request instanceof UpgradeRequest && ! $request->isDecided() && $plan->key !== $request->plan) {
+                $asked = (string) (Plan::query()->where('key', $request->plan)->value('name') ?? $request->plan);
+                $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." paid by card for Freemius plan {$fsPlanId} (license {$licenseId}), which is {$plan->name} on Admin › Plans › Card payments now, but their request was for {$asked}. "
+                    .'It was not switched on by itself: check the Freemius plan IDs, then approve or change it by hand.', $customer);
 
                 return self::STAFF_TOLD;
             }
@@ -259,14 +270,6 @@ final class CardPaymentEvents
     {
         // The first time: the request flow says the workspace waits for this payment, and approving checks the rest.
         if ($request instanceof UpgradeRequest && ! $request->isDecided()) {
-            // Only the plan asked for: plan IDs changed on Admin › Plans since the checkout never give another one.
-            if ($plan->key !== $request->plan) {
-                $asked = (string) (Plan::query()->where('key', $request->plan)->value('name') ?? $request->plan);
-                $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." paid by card for Freemius plan {$row->fs_plan_id} (license {$row->fs_license_id}), which is {$plan->name} on Admin › Plans › Card payments now, but their request was for {$asked}. "
-                    .'It was not switched on by itself: check the Freemius plan IDs, then approve or change it by hand.', $customer);
-
-                return self::STAFF_TOLD;
-            }
             try {
                 $this->requests->approveByCard($request, $plan, $until, Freemius::ACTOR);
             } catch (ApiError $e) {
@@ -417,23 +420,26 @@ final class CardPaymentEvents
      * paid plan the way an expiring bank plan does. A plan staff or a bank transfer gave meanwhile stays. The end of a
      * license not matched yet is kept, so a grant of it delivered late cannot bring it back.
      */
-    private function endLicense(string $licenseId, bool $deleted, Carbon $at): string
+    private function endLicense(string $licenseId, bool $deleted, Carbon $at, bool $paymentTrouble = false): string
     {
-        $done = DB::transaction(function () use ($licenseId, $deleted, $at): string|FreemiusLicense {
+        $done = DB::transaction(function () use ($licenseId, $deleted, $at, $paymentTrouble): string|FreemiusLicense {
             $row = FreemiusLicense::query()->where('fs_license_id', $licenseId)->lockForUpdate()->first();
             if (! $row instanceof FreemiusLicense) {
                 FreemiusLicense::query()->create(['fs_license_id' => $licenseId, 'is_cancelled' => $deleted, 'last_event_at' => $at, 'ended_at' => $at]);
 
                 return self::NOTED;
             }
-            // Older than the newest state: out of order. From the same second as a grant: the end wins.
-            if ($row->last_event_at !== null && $at->lessThan($row->last_event_at)) {
+            // Older than the newest state: out of order. From the same second as a grant: the end wins. A full refund or a
+            // dispute ends it whatever the order (it concerns a payment, not the license's state), at the newest time
+            // known, so no grant already applied comes back.
+            if (! $paymentTrouble && $row->last_event_at !== null && $at->lessThan($row->last_event_at)) {
                 return self::OUT_OF_ORDER;
             }
+            $endAt = $row->last_event_at !== null && $row->last_event_at->greaterThan($at) ? $row->last_event_at : $at;
             $now = now();
             $wasEnded = $row->ended_at !== null;
             // Its expiration stays as it was: a grant comes back only for longer than that (runsLonger()).
-            $row->forceFill(['is_cancelled' => $deleted || $row->is_cancelled, 'last_event_at' => $at, 'ended_at' => $at])->save();
+            $row->forceFill(['is_cancelled' => $deleted || $row->is_cancelled, 'last_event_at' => $endAt, 'ended_at' => $endAt])->save();
             if ($wasEnded || $row->workspace_id === null) {
                 return self::UNCHANGED;
             }
@@ -492,8 +498,10 @@ final class CardPaymentEvents
     private function bestRunning(int $workspaceId, int $exceptId, Carbon $now): ?array
     {
         $best = null;
-        // Still running: not ended, and its expiration not more than the grace ago (a renewal may yet come).
+        // Still running: not ended, and its expiration not more than the grace ago (a renewal may yet come); no test license
+        // while test mode is off.
         $running = FreemiusLicense::query()->where('workspace_id', $workspaceId)->whereKeyNot($exceptId)->whereNull('ended_at')
+            ->when(! $this->freemius->sandbox(), fn ($q) => $q->where('sandbox', false))
             ->where(fn ($q) => $q->whereNull('expiration')->orWhere('expiration', '>', $now->copy()->subHours(self::GRACE_HOURS)))->lockForUpdate()->get();
         foreach ($running as $license) {
             $plan = Plan::query()->where('key', $license->plan_key)->first();
@@ -562,12 +570,13 @@ final class CardPaymentEvents
 
         $outcome = self::STAFF_TOLD;
         if ($full === true && $licenseId !== null) {
-            $ended = $this->endLicense($licenseId, true, $at);
+            $ended = $this->endLicense($licenseId, true, $at, true);
             $outcome = in_array($ended, [self::ENDED, self::MOVED], true) ? $ended : self::STAFF_TOLD;
             $result = match ($ended) {
                 self::ENDED => 'Their card plan ended now.',
                 self::MOVED => 'Their card plan ended now; they are on the plan of their other card license.',
                 self::NOTED => 'No card license of theirs is known here, so no plan changed.',
+                self::OUT_OF_ORDER => 'Their plan is still on: end it on their page.',
                 default => 'Their plan was not given by this card license (or it had already ended), so it is unchanged.',
             };
         } else {

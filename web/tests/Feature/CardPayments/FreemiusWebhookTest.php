@@ -509,7 +509,8 @@ describe('renewals, test payments and the plan asked for', function () {
         fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test'))->assertOk();
 
         expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and($this->request->fresh()->status)->toBe(UpgradeRequest::PENDING)
-            ->and(fsxStaffBell($this->staff))->toContain('Card payment needs a look: Nida Shah');
+            ->and(fsxStaffBell($this->staff))->toContain('Card payment needs a look: Nida Shah')
+            ->and(FreemiusLicense::query()->count())->toBe(0);
         Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'their request was for Pro') && str_contains($m->body, 'check the Freemius plan IDs'));
     });
 
@@ -557,6 +558,50 @@ describe('renewals, test payments and the plan asked for', function () {
         fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', [], ['created' => $sent]))->assertOk();
 
         expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and($this->request->fresh()->status)->toBe(UpgradeRequest::PENDING);
+    });
+
+    it('never falls back on a test license while test mode is off', function () {
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        // A test license that once gave Business still runs.
+        FreemiusLicense::query()->create(['fs_license_id' => '5002', 'user_id' => $this->person->id, 'workspace_id' => $this->workspace->id, 'plan_key' => 'business',
+            'fs_plan_id' => FSX_BUSINESS, 'expiration' => Carbon::parse('2027-06-01 00:00:00', 'UTC'), 'last_event_at' => now(), 'applied_plan_key' => 'business', 'sandbox' => true]);
+
+        Carbon::setTestNow(now()->addMinute());
+        fsxPost($this, fsxEvent('license.deleted', 'nida.shah@example.test', null, ['data' => ['license_id' => '5001']]))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe([Plan::defaultPlan()->key, null]);
+    });
+
+    it('ends the card plan on a full refund that arrives after a newer license event', function () {
+        $user = ['email' => 'nida.shah@example.test'];
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        fsxPost($this, fsxEvent('payment.created', 'nida.shah@example.test', null, ['objects' => ['user' => $user, 'payment' => ['id' => '6100', 'license_id' => '5001', 'gross' => '12.00']]]))->assertOk();
+        $refundSent = now()->addMinute()->format('Y-m-d H:i:s');
+        Carbon::setTestNow(now()->addMinutes(2));
+        fsxPost($this, fsxEvent('license.updated', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00', 'is_cancelled' => true]))->assertOk();
+
+        // The refund, sent before that update, delivered after it.
+        fsxPost($this, fsxEvent('payment.refund', 'nida.shah@example.test', null,
+            ['created' => $refundSent, 'objects' => ['user' => $user, 'payment' => ['id' => '6200', 'license_id' => '5001', 'gross' => '-12.00', 'bound_payment_id' => '6100']]]))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe([Plan::defaultPlan()->key, null]);
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'payment 6200') && str_contains($m->body, 'Their card plan ended now.'));
+    });
+
+    it('treats a payment as a test when any checkout of theirs for that plan was opened in test mode', function () {
+        fsxMapPlans(sandbox: true);
+        app(CardCheckout::class)->start($this->person, $this->request->fresh());
+        fsxMapPlans();
+        // That request was dropped; a new one went to a real checkout. The test checkout, left open, is paid then.
+        $this->request->forceFill(['status' => UpgradeRequest::DECLINED, 'decided_at' => now()])->save();
+        Carbon::setTestNow(now()->addMinute());
+        $real = fsxStartedRequest($this->person);
+        expect($real->card_sandbox)->toBeFalse();
+
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test'))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and($real->fresh()->status)->toBe(UpgradeRequest::PENDING)
+            ->and(fsxStaffBell($this->staff))->toContain('Card payment needs a look: Nida Shah');
     });
 
     it('ignores an event without its time, storing nothing', function () {
