@@ -991,8 +991,8 @@ pub fn icon_shown(setting: bool, recording: bool) -> bool {
 }
 
 /// "Show EchoLedger in the menu bar" and "Show timer in the menu bar" changed (on Windows: in the notification area, on
-/// its icon): the icon shown or not, the time taken off at once when it is off. The Dock's number follows too
-/// (`dock::follow`).
+/// its icon): the icon shown or not, the time taken off at once when it is off. The Dock's number (the taskbar icon's on
+/// Windows) follows too (`dock::follow`).
 pub fn follow_settings(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     let settings = state.settings();
@@ -1009,7 +1009,7 @@ pub fn follow_settings(app: &AppHandle) {
             }
         }
     });
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     crate::dock::follow(app);
 }
 
@@ -1109,7 +1109,7 @@ pub(crate) mod tests {
         assert_eq!(line(true), "Record Now");
         let dock = crate::dock::dock_lines(false, false, true, false, crate::assist::stop::Assistant::Off, false);
         assert!(matches!(&dock[0], crate::dock::DockLine::Item { id: "action:file.newRecording", label } if label == "Record Now"));
-        let jump = crate::taskbar::JUMP_TASKS.iter().find(|(_, _, action)| *action == "file.newRecording").unwrap();
+        let jump = crate::taskbar::jump_tasks(crate::taskbar::JumpMoment::IDLE).into_iter().find(|(arg, _)| *arg == "new-recording").unwrap();
         assert_eq!(jump.1, record);
     }
 
@@ -1824,9 +1824,9 @@ pub(crate) mod tests {
         for (name, assistant, recording) in [("none", A::Off, false), ("card-shown", A::Listening, true)] {
             menus.insert(format!("dock-mac-{name}"), dock(crate::dock::dock_lines(recording, false, true, false, assistant, true)).into());
         }
-        let jump: Vec<serde_json::Value> = crate::taskbar::JUMP_TASKS
-            .iter()
-            .map(|(_, title, _)| serde_json::json!({"kind": "item", "label": crate::taskbar::jump_title(title, true), "enabled": true}))
+        let jump: Vec<serde_json::Value> = crate::taskbar::jump_tasks(crate::taskbar::JumpMoment::IDLE)
+            .into_iter()
+            .map(|(_, title)| serde_json::json!({"kind": "item", "label": crate::taskbar::jump_title(title, true), "enabled": true}))
             .collect();
         menus.insert("jumplist-windows".into(), jump.into());
         // V23-11: Show in Screen Shares › with the card private, the captions shown, the main window closed.

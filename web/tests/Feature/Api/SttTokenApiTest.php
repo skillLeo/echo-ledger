@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\ClientKeyterm;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\Usage\SttGrants;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
@@ -16,6 +17,8 @@ use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 uses(InteractsWithDeviceApi::class);
 
 beforeEach(function () {
+    // Since 2.0.0-bz the 15-minute grants of 2.0.0-by are Admin's streaming.short_grants, off until the release; these tests are written for them on.
+    app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
     [$this->device, $this->token] = $this->enroll();
     $this->asToken($this->token);
     $this->configureAssemblyAi();
@@ -51,10 +54,10 @@ describe('AssemblyAI', function () {
         $grants = $response->json('grants');
         expect(array_column($grants, 'channel'))->toBe(['me', 'client'])
             ->and($grants[0]['ws_url'])->toBe($grants[1]['ws_url'])
-            ->and($grants[0])->toMatchArray(['transport' => 'websocket', 'protocol' => 'assemblyai_v3', 'max_session_seconds' => 10800])
+            ->and($grants[0])->toMatchArray(['transport' => 'websocket', 'protocol' => 'assemblyai_v3', 'max_session_seconds' => 900])
             ->and($grants[0]['audio'])->toBe(['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 50]);
         Http::assertSentCount(1);
-        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://streaming.assemblyai.com/v3/token?expires_in_seconds=60&max_session_duration_seconds=10800');
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://streaming.assemblyai.com/v3/token?expires_in_seconds=15&max_session_duration_seconds=900');
     });
 
     it('builds a ws_url the device can open as is', function () {
@@ -81,8 +84,8 @@ describe('AssemblyAI', function () {
 
         $response = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId])->assertOk();
 
-        expect(strtotime($response->json('expires_at')))->toBe(now()->addSeconds(60)->getTimestamp())
-            ->and(strtotime($response->json('grants.0.redeem_by')))->toBe(now()->addSeconds(60)->getTimestamp());
+        expect(strtotime($response->json('expires_at')))->toBe(now()->addSeconds(15)->getTimestamp())
+            ->and(strtotime($response->json('grants.0.redeem_by')))->toBe(now()->addSeconds(15)->getTimestamp());
     });
 
     it('is never cacheable', function () {
@@ -235,12 +238,30 @@ describe('ElevenLabs', function () {
         expect($response->json('provider'))->toBe('elevenlabs')
             ->and(wsQuery($grants[0]['ws_url'])['token'])->toBe('tok_me')
             ->and(wsQuery($grants[1]['ws_url'])['token'])->toBe('tok_client')
-            // The longest session the person has left (here the 3 hours a session may run): the app ends it there.
-            ->and($grants[0])->toMatchArray(['protocol' => 'elevenlabs_realtime', 'init_messages' => [], 'max_session_seconds' => 10800])
+            // The longest session the person has left (here the 15 minutes a grant may run): the app ends it there.
+            ->and($grants[0])->toMatchArray(['protocol' => 'elevenlabs_realtime', 'init_messages' => [], 'max_session_seconds' => 900])
             // 50 ms frames, as AssemblyAI's (words reach the screen sooner; both apps take 50 to 250).
             ->and($grants[0]['audio'])->toBe(['encoding' => 'pcm_s16le', 'sample_rate' => 16000, 'channels' => 1, 'frame_ms' => 50]);
         Http::assertSentCount(2);
-        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'POST' && $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe' && $r->hasHeader('xi-api-key', 'xi_test_key_1234567890'));
+        // Since 2.0.0-by ElevenLabs ends the token's session at that length itself.
+        Http::assertSent(fn (HttpRequest $r) => $r->method() === 'POST' && $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds=900' && $r->hasHeader('xi-api-key', 'xi_test_key_1234567890'));
+    });
+
+    it('asks ElevenLabs for no session length at a full three hours while short grants are off, and for what is left when less (2.0.0-bz)', function () {
+        app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, false);
+
+        $response = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']])->assertOk();
+
+        expect($response->json('grants.0.max_session_seconds'))->toBe(10800);
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe');
+        Http::assertNotSent(fn (HttpRequest $r) => str_contains($r->url(), 'max_session_duration_seconds'));
+
+        // Fewer minutes left than that: ElevenLabs still ends the session there itself.
+        app(SettingsRepository::class)->set('budget.monthly_minutes', 10);
+        $short = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->sessionId, 'channels' => ['me']])->assertOk();
+        $length = $short->json('grants.0.max_session_seconds');
+        expect($length)->toBeLessThan(10800);
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds='.$length);
     });
 
     it('repeats the keyterms parameter rather than indexing it, and URL-encodes each', function () {

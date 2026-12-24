@@ -11,6 +11,8 @@ import {
   isMicNote,
   isTwoChannel,
   meterLevel,
+  micChanged,
+  micChangedLine,
   missingShort,
   otherSideNotRecorded,
   nextAnchor,
@@ -156,6 +158,9 @@ describe("ask chip copy", () => {
     expect(alwaysIgnoreLabel(tab)).toBeNull();
     expect(askSubject(makeAskPayload({ name: "com.zoiper.zoiper5", app: null, browser: false, site: null }))).toBe("Zoiper5");
     expect(askSubject(makeAskPayload({ site: "meet.google.com", product: "Google Meet" }))).toBe("Google Meet");
+    // BA-09: a process the system won't name is "An app", never "a protected process"; a name the core knows still wins.
+    expect(askSubject(makeAskPayload({ name: "a protected process", app: null, browser: false, site: null }))).toBe("An app");
+    expect(askSubject(makeAskPayload({ name: "a protected process", app: "Softphone", browser: false, site: null }))).toBe("Softphone");
   });
 
   it("stays for the payload's seconds, 8 when missing", () => {
@@ -170,7 +175,7 @@ describe("missingShort", () => {
   it("says in one short line what the recording holds", () => {
     expect(missingShort(undefined)).toBeNull();
     expect(missingShort([])).toBeNull();
-    expect(missingShort([{ kind: "system_audio", sentence: "" }])).toMatch(/your voice only/);
+    expect(missingShort([{ kind: "system_audio", sentence: "" }])).toBe("No system audio: recording your voice");
     // The core's 3-second check (2.0.6): the other side is not being recorded although it was let to.
     const notRecorded = { kind: "system_audio" as const, sentence: "The other side isn't being recorded. Allow System Audio Recording for EchoLedger.", otherSide: "permission" as const };
     expect(missingShort([notRecorded])).toBe("The other side isn't being recorded");
@@ -186,6 +191,30 @@ describe("missingShort", () => {
     expect(missingShort([{ kind: "microphone", sentence: "" }], "call")).toMatch(/recording the other side/);
     expect(missingShort([{ kind: "microphone", sentence: "" }], "mic_note")).toMatch(/Nothing is being recorded/);
     expect(missingShort([{ kind: "system_audio", sentence: "" }], "voice_note")).toMatch(/Nothing is being recorded/);
+  });
+
+  it("each line fits whole in the new pill's warning row (352-px window: 268 px for the words at 14 px, about 40 letters)", () => {
+    // "No system audio: recording your voice only" took 278 px and lost its last word to the ellipsis.
+    const kinds = [[{ kind: "system_audio" as const, sentence: "" }], [{ kind: "microphone" as const, sentence: "" }],
+      [{ kind: "microphone" as const, sentence: "" }, { kind: "system_audio" as const, sentence: "" }],
+      [{ kind: "system_audio" as const, sentence: "", otherSide: "permission" as const }], [{ kind: "system_audio" as const, sentence: "", otherSide: "no_sound" as const }]];
+    for (const missing of kinds) expect(missingShort(missing)!.length, missingShort(missing)!).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("a microphone that changed (the new pill's passing line)", () => {
+  it("knows the core's line and the new microphone's name; any other line is not it", () => {
+    expect(micChanged("Microphone changed to AirPods Pro. Still recording.")).toEqual({ name: "AirPods Pro" });
+    expect(micChanged("Microphone changed to Mic (2- USB Audio). Still recording.")).toEqual({ name: "Mic (2- USB Audio)" });
+    expect(micChanged("Microphone changed. Still recording.")).toEqual({ name: null });
+    expect(micChanged("Sound output changed to Speakers. Still recording."), "the sound output's news").toBeNull();
+    expect(micChanged("No microphone: recording the other side only."), "a warning").toBeNull();
+    expect(micChanged("Now using Headset (Jabra Evolve2) for their voice")).toBeNull();
+  });
+
+  it("says it in the window's language, with or without the name", () => {
+    expect(micChangedLine({ name: "AirPods Pro" })).toBe("Mic changed to AirPods Pro. Still recording.");
+    expect(micChangedLine({ name: null })).toBe("Mic changed. Still recording.");
   });
 });
 

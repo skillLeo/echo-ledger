@@ -158,10 +158,16 @@ final class SettingsRepository
         // the US$ limit, so the rest of the month is kept for transcription (BudgetGuard::aiStopped). 1-100.
         'budget.ai_stop_percent' => 90,
         // Since launch (2.3), live sessions (App\Services\Usage\SttGrants): how many one person may have started whose
-        // usage report has not come (1-50), and whether one whose report never comes is counted at its full length (off
-        // until the apps report a session that never connected, SttGrants::chargesUnreported).
+        // usage report has not come (1-50), and whether one whose report never comes is counted (since 2.0.0-bx: on, at
+        // most 10 minutes, only from apps that report every session, SttGrants::chargesUnreported); since 2.0.0-bx how
+        // many one person may start in any hour, on a free plan and a paid one (10-500).
         'streaming.open_grants' => 6,
-        'streaming.charge_unreported' => false,
+        'streaming.charge_unreported' => true,
+        'streaming.short_grants' => false,
+        // Since 2.0.0-ca: whether a key goes only to an app that reports every grant (SttGrants::reportsRequired).
+        'streaming.require_reports_all' => false,
+        'streaming.grants_per_hour_free' => 20,
+        'streaming.grants_per_hour_paid' => 60,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],

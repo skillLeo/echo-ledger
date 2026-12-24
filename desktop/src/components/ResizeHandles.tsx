@@ -30,7 +30,10 @@ function holdCursor(edge: ResizeEdge, press: Event) {
   release = () => done();
 }
 
-export function ResizeHandles({ onResize }: { onResize: (edge: ResizeEdge) => void }) {
+/** The corners alone: the in-call windows small by default are resized from a corner (RD-1). */
+export const CORNERS = ["ne", "nw", "se", "sw"] as const satisfies readonly ResizeEdge[];
+
+export function ResizeHandles({ onResize, edges = EDGES }: { onResize: (edge: ResizeEdge) => void; edges?: readonly ResizeEdge[] }) {
   const press = (edge: ResizeEdge) => (e: PointerEvent) => {
     if (e.button !== 0) return;
     // Not a press on the card under it (its bar would start a drag) and no text selection.
@@ -41,7 +44,7 @@ export function ResizeHandles({ onResize }: { onResize: (edge: ResizeEdge) => vo
   };
   return (
     <>
-      {EDGES.map((edge) => (
+      {edges.map((edge) => (
         <span key={edge} className={`resize-handle resize-handle--${edge}`} data-edge={edge} data-hit aria-hidden="true" onPointerDown={press(edge)} />
       ))}
     </>

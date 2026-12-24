@@ -19,6 +19,29 @@ final class ActionBadge
 {
     public const UPGRADE_REPLIES = ['upgrade_approved', 'upgrade_declined', 'upgrade_receipt_requested'];
 
+    /** @var array<string, int> count() by "user:workspace", kept while this reader serves one request */
+    private array $counts = [];
+
+    /** Whether this reader serves one request (forRequest()): only then is a number kept between calls. */
+    private bool $forRequest = false;
+
+    /**
+     * Marks this reader as the one a request shares (AppServiceProvider): the bell and Activity's menu item both show
+     * the number, read once until forget(), which a changed notification calls.
+     */
+    public function forRequest(): self
+    {
+        $this->forRequest = true;
+
+        return $this;
+    }
+
+    /** Forgets the numbers read, after a notification changed. */
+    public function forget(): void
+    {
+        $this->counts = [];
+    }
+
     /**
      * A problem the person has to look at: the phone's rule (fail, error, problem), the monthly limit reached and, since
      * v1.8, a call an app saw but did not record (docs/API.md: it needs action in every app).
@@ -43,9 +66,16 @@ final class ActionBadge
         return str_contains($kind, 'fail') || str_contains($kind, 'error');
     }
 
+    /** badge()'s number alone: the bell and Activity's menu item show no tone, so they skip reading it. */
     public function count(User $user, int $workspaceId): int
     {
-        return $this->badge($user, $workspaceId)['count'];
+        $key = $user->getKey().':'.$workspaceId;
+        if ($this->forRequest && isset($this->counts[$key])) {
+            return $this->counts[$key];
+        }
+        $count = $this->unread($user, false)->count() + ($workspaceId > 0 ? app(LibraryOrganiser::class)->waitingCount($workspaceId) : 0);
+
+        return $this->forRequest ? $this->counts[$key] = $count : $count;
     }
 
     /**
@@ -56,7 +86,7 @@ final class ActionBadge
     public function badge(User $user, int $workspaceId): array
     {
         // Counted by the database, so the number is exact however many there are, and no item is read (BE-04 review).
-        $count = $this->unread($user, false)->count() + ($workspaceId > 0 ? app(LibraryOrganiser::class)->waitingCount($workspaceId) : 0);
+        $count = $this->count($user, $workspaceId);
 
         return ['count' => $count, 'label' => self::label($count), 'tone' => $this->unread($user, true)->exists() ? 'danger' : 'accent'];
     }

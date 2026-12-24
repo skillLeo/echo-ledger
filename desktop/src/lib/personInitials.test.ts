@@ -2,7 +2,8 @@
 // (mobile/app/src/test/java/com/echoledger/mobile/core/PersonInitialsTest.kt), case for case, so a person shows the same
 // letters on every platform.
 import { describe, expect, it, vi } from "vitest";
-import { personInitials, ZWNJ } from "./personInitials";
+import { personInitial, personInitials, ZWNJ } from "./personInitials";
+import { speakerInitial } from "../v2/components/media";
 import { initials } from "../v2/settings/initials";
 import { initials as classicInitials } from "./shell";
 import { initialsOf } from "../v2/library/model";
@@ -73,5 +74,48 @@ describe("a person's initials (the phone's PersonInitialsTest vectors)", () => {
     expect(initials(null, null)).toBe("");
     // A Library row titled with a phone number shows a person, never two digits.
     expect(initialsOf("+92 300 1234567")).toBeNull();
+  });
+});
+
+describe("a transcript speaker's one initial (the same rule, one letter)", () => {
+  it("the first word's first letter or number, after any leading punctuation, in upper case", () => {
+    expect(personInitial("Farah Khan")).toBe("F");
+    expect(personInitial("[Ops] Farah")).toBe("O");
+    expect(personInitial("[] Farah")).toBe("F");
+    expect(personInitial("\"Bilal\" (Traders)")).toBe("B");
+    expect(personInitial("— Sara")).toBe("S");
+    expect(personInitial("1st Avenue")).toBe("1");
+    expect(personInitial("ali")).toBe("A");
+  });
+
+  it("no name, or nothing but punctuation, gives none, and the avatar shows the person icon (never a ? or a [)", () => {
+    for (const name of [null, undefined, "", "   ", "— ·", "[]", "?"]) expect(personInitial(name), String(name)).toBe("");
+  });
+
+  it("an Urdu or Arabic name gives its first letter alone, with no joiner", () => {
+    expect(personInitial("عائشہ خان")).toBe("ع");
+    expect(personInitial("«سارہ» (ایکمی)")).toBe("س");
+    expect(personInitial("عائشہ خان")).not.toContain(ZWNJ);
+  });
+
+  it("is the same on every computer and keeps a letter outside the basic plane whole", () => {
+    const own = String.prototype.toLocaleUpperCase;
+    const turkish = vi.spyOn(String.prototype, "toLocaleUpperCase").mockImplementation(function (this: string) {
+      return own.call(this, "tr");
+    });
+    try {
+      expect(personInitial("istanbul")).toBe("I");
+    } finally {
+      turkish.mockRestore();
+    }
+    expect(personInitial("𝐀lpha Bravo")).toBe("𝐀");
+  });
+
+  it("is always the first of the person's initials, and both transcripts' avatars use it", () => {
+    for (const name of ["Farah Khan", "Saif Ali Raza", "[Ops] Farah", "\"Bilal\" (Traders)", "عائشہ خان", "Ayesha خان", "1st Avenue", "", "— ·"]) {
+      expect(personInitials(name).startsWith(personInitial(name)), name).toBe(true);
+      expect([...personInitial(name)].length, name).toBeLessThanOrEqual(1);
+      expect(speakerInitial(name), name).toBe(personInitial(name));
+    }
   });
 });

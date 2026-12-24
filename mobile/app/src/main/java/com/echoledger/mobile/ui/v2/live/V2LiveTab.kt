@@ -222,7 +222,7 @@ private fun NoticeRow(ask: RecordingNoticeAsk, onAnswered: () -> Unit) {
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
             .padding(bottom = EchoTokens.Space.s8)
             .testTag(NOTICE_TAG),
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
         color = c.bgSurface,
         contentColor = c.textPrimary,
         border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)

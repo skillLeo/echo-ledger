@@ -2,8 +2,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on. */
-export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen" | "help_now";
+/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on; `small_window`, `medium_window` and `large_window` (RD-1) are held only while the captions or the card small by default are on the screen. */
+export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen" | "help_now" | "small_window" | "medium_window" | "large_window";
 /** "Hide EchoLedger from screen sharing" (since v1.8.1). */
 export type ShareHiding = "all" | "floating" | "off";
 /** Windows before 10 version 2004: a black box where EchoLedger is, or the window as it is. */
@@ -209,6 +209,15 @@ export interface EntitlementPlan {
   trial?: { days_left: number; after?: string | null } | null;
   /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
   next?: NextPlan | null;
+  /** Since 2.0.0-bt: the free trial an app sign-up may still start on the console's trial page (`/app/trial`, which runs
+   *  the anti-bot check the apps can't), else null or absent. */
+  trial_offer?: TrialOffer | null;
+}
+/** `plan.trial_offer` (2.0.0-bt): where to start the free trial, its length and the plan it gives. */
+export interface TrialOffer {
+  url: string;
+  days: number;
+  plan: string;
 }
 /** A plan change waiting to start (`plan.next`, the preview's `waiting`; since 2.0.0-ap). */
 export interface NextPlan {
@@ -642,6 +651,7 @@ export interface Settings {
   privateCallsNotice: boolean; // the one-time line after that, until closed
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
+  floatingPlaces: FloatingPlaces; // small by default (ui_compact_floating): their place and size on each display (overlay/floating.rs)
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
   browserAutomation: boolean;
   browserAutomationAsked: boolean; // macOS: Automation was asked once, as the "Record?" prompt first named a browser (CA-A6)
@@ -987,12 +997,16 @@ export interface CheckProgress {
   done: CheckItem[];
 }
 export interface CheckReport {
+  /** `macos` or `windows`: the computer the check ran on (an older core leaves it out). */
+  platform?: "macos" | "windows";
   items: CheckItem[];
   stopped: string | null;
   finishedAt: string;
   appVersion: string;
   osVersion: string;
   model: string;
+  /** Who made the computer ("Apple", "Dell Inc."); empty when the system did not say. */
+  brand?: string;
   sentAt: string | null;
 }
 
@@ -1846,6 +1860,20 @@ export interface ShareLink {
   allow_download?: boolean;
 }
 
+/** Why a person can open a project: sent to them, or named on a link; of this project (`project` null) or of one it sits in. */
+export interface MemberWay {
+  via: "sent" | "link";
+  project: { id: string; name: string } | null;
+}
+
+/** `GET /api/clients/{id}/members` (since 2.0.0-bp): everyone besides the person who can open a project. */
+export interface ProjectMembers {
+  /** One a person (by email, else name); a link's people have only `email`. */
+  people: { name: string | null; email: string | null; avatar_url: string | null; avatar_version: number | null; avatar_color: number | null; ways: MemberWay[] }[];
+  /** The open links that open it, newest first, the projects' it sits in included. */
+  links: (ShareLink & { project: { id: string; name: string } | null })[];
+}
+
 export interface TranscriptRevision {
   id: string;
   source: "original" | "edit" | "replace" | "restore";
@@ -1903,6 +1931,27 @@ export interface WindowPlace {
   y: number;
   w: number;
   h: number;
+}
+
+/** Small by default (ui_compact_floating): where the captions and the card were left on each display, the newest first.
+ * `display` is the display's usable area as windows are placed; `body`, what people see, in CSS px from that area's
+ * top-left; `size` S, M or L, null for a dragged size. Kept by the core (overlay/floating.rs); the pages read nothing here. */
+export interface FloatingPlaces {
+  captions: FloatingSpot[];
+  assist: FloatingSpot[];
+}
+
+/** A window small by default: its size (S, M or L; null for a dragged size) and whether its text is Urdu
+ *  (`floating_size`, `floating_state` and the `floating:size` event). */
+export interface FloatingSizeNews {
+  size: "S" | "M" | "L" | null;
+  urdu: boolean;
+}
+
+export interface FloatingSpot {
+  display: [number, number, number, number];
+  body: { x: number; y: number; width: number; height: number };
+  size: "S" | "M" | "L" | null;
 }
 
 /** The edge or corner a floating window is resized from, on the screen's sides whatever the language. */
@@ -2415,6 +2464,10 @@ export interface PrivacyStatus {
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
   "app:status": AppStatus;
+  /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
+  "floating:size": FloatingSizeNews;
+  /** Small by default: the pointer came over the window's body or its tab, or left them (the windows never take focus). */
+  "floating:pointer": { inside: boolean };
   "ui:flags": UiFlagsAnswer;
   "assist:message": AssistMessage;
   /** "Capture screen now" kept the screen (the pill's flash); `count`: the recording's screens so far. */
@@ -2492,7 +2545,7 @@ export type AppEvent = keyof EventPayloads;
 
 /** The server's public pages the app opens in the browser (since v1.5). */
 /** The server's pages the apps open in the browser (v1.6: the console's admin panel, workspace and profile pages). */
-export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys";
+export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys" | "app/trial";
 /** The person's storage level (contract 2.0.0-al): the server decides it, from its own percents. */
 export type StorageLevel = "ok" | "notice" | "warning" | "urgent" | "full";
 /** `GET /api/v1/storage` (contract 2.0.0-al, STO-C), as the core keeps it. Sizes in bytes; `total_bytes` null is Unlimited. */
@@ -2687,7 +2740,6 @@ export const api = {
   saveRecoveryCodes: (codes: string[], email: string) => invoke<string | null>("account_recovery_codes_save", { codes, email }),
   /** Copy codes: on the clipboard, left out of clipboard history and managers, and taken off it after a minute. */
   copyRecoveryCodes: (codes: string[]) => invoke<void>("account_recovery_codes_copy", { codes }),
-  startExport: () => invoke<AccountExport>("account_export_start"),
   exportStatus: (id: string) => invoke<AccountExport>("account_export_status", { id }),
   openExport: (url: string) => invoke<void>("account_export_open", { url }),
   /** The server's Terms, Privacy, account deletion or downloads page in the browser; `serverUrl` before signing in. */
@@ -2821,6 +2873,9 @@ export const api = {
   createShareLink: (kind: "session" | "project", id: string, options: ShareOptions) => invoke<ShareLink>("share_link_create", { kind, id, options }),
   /** The links of a recording or a project; null on a server older than v1.5 (then `listShares` and `createShare`). */
   sharesOf: (sessionId: string | null, clientId: string | null = null) => invoke<{ data: ShareLink[] } | null>("shares_of", { sessionId, clientId }),
+  /** Who can open one of the person's projects, the projects it sits in counted; null on a server before 2.0.0-bp (then
+   * `sharesOf` and `sentOf`). */
+  projectMembers: (clientId: string) => invoke<ProjectMembers | null>("project_members", { clientId }),
   /** How many people it was sent to. */
   sentOf: (sessionId: string | null, clientId: string | null = null) => invoke<{ data: SentItem[] } | null>("sent_of", { sessionId, clientId }),
   stopSharing: (id: string) => invoke<void>("stop_sharing", { id }),
@@ -2878,6 +2933,14 @@ export const api = {
     invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
   /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
+  /** Small by default (ui_compact_floating): the window that asks at S, M or L in its language now (Urdu captions are
+   *  taller at S and M), grown from its nearest corner and kept for its display; refused for a window that isn't
+   *  (overlay/floating.rs). The page also hears the size as `floating:size`. */
+  floatingSize: (size: "S" | "M" | "L", urdu: boolean) => invoke<FloatingSizeNews>("floating_size", { size, urdu }),
+  /** Its size (null: a dragged size) and language; `urdu`, the page's language now, gives an S, M or L its height first. */
+  floatingState: (urdu?: boolean) => invoke<FloatingSizeNews>("floating_state", { urdu }),
+  /** Where the page draws the window's toolbar tab (CSS px in the window; no size: none), for `floating:pointer`. */
+  floatingTabRect: (x: number, y: number, w: number, h: number) => invoke<void>("floating_tab_rect", { x, y, w, h }),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
   resumeRecording: () => invoke<AppStatus>("resume_recording"),
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
@@ -2950,7 +3013,7 @@ export const api = {
   pillMaterial: (shapes: MaterialShape[], viewport: [number, number]) => invoke<Material>("pill_material", { shapes, viewport }),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
-  /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */
+  /** Undo on the Saved toast: the recording goes (to Trash once it is uploaded). */
   savedUndo: (id: string) => invoke<void>("saved_undo", { id }),
   /** Delete on the after-call card (older windows): the files stay until its Undo time is over. */
   afterCallDiscard: (id: string) => invoke<void>("after_call_discard", { id }),
@@ -2986,6 +3049,8 @@ export const api = {
   permissionRequest: (kind: PermissionKind) => invoke<PermissionsStatus>("permission_request", { kind }),
   /** "Quit & reopen": Screen Recording allowed while EchoLedger ran works once it opens again (refused while recording). */
   quitAndReopen: () => invoke<void>("quit_and_reopen"),
+  /** Windows' menu's Quit (PARITY 46): the tray's Quit, asked first while recording, the recording kept. */
+  appQuit: () => invoke<void>("app_quit"),
   /** The interface flags from the last config read, no request (contract 2.0.0-a); desktop/src/v2/flags.ts reads them. */
   uiFlags: () => invoke<UiFlagsAnswer>("ui_flags"),
   /** How many hours a deleted recording can be restored (contract 2.0.0-b; the server's `trash.keep_hours`). */

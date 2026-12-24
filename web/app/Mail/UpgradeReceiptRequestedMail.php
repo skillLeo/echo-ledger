@@ -16,7 +16,7 @@ final class UpgradeReceiptRequestedMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "We need another receipt for {$this->plan}";
+        return __('We need another receipt for :plan', ['plan' => $this->plan]);
     }
 
     protected function template(): string

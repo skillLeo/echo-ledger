@@ -18,7 +18,7 @@
 //! smoke test say so). tao's window delegate and the capture flag (`sharingType`) are tao's and the privacy service's as
 //! for any window.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
@@ -467,15 +467,39 @@ static SEEN_AT_BUILD: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new()
 /// How each floating window came on: by the fallback's time (label → true) or when its page said it drew (false).
 static SHOWN_BY_FALLBACK: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
 
+/// The floating windows that show only something drawn in them now (a dictation, an after-call card, a Record? prompt):
+/// with nothing in them they are off the screen, not only see-through ([`LEFT`]). The pill, the captions and the card
+/// keep their own way.
+pub const OFF_WHEN_EMPTY: [&str; 3] = [super::DICTATION, super::REVIEW, super::MIC_PROMPT];
+
+/// The windows of [`OFF_WHEN_EMPTY`] off the screen now with nothing in them: ordered out when built and when emptied
+/// ([`see_through`]), ordered in only by [`show_drawn`]. A see-through window that stayed ordered in still stood in the
+/// window list over the top right of the screen and took clicks meant for the windows under it (BA-12, BA-13).
+static LEFT: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// How long an emptied window stays ordered in, see-through, before it leaves the screen ([`see_through`]): long enough
+/// for WebKit to draw it empty, so it never comes back showing what it showed last.
+pub const LEAVE_AFTER: Duration = Duration::from_millis(300);
+
+/// Whether `label` is off the screen now with nothing in it ([`LEFT`]).
+pub fn left_empty(label: &str) -> bool {
+    LEFT.lock().unwrap_or_else(|p| p.into_inner()).contains(label)
+}
+
 /// A floating window is see-through (alpha 0) from its build until its page has drawn ([`show_drawn`]). Ordered in
 /// before WebKit drew its page, a window showed as a flat grey box (4 to 6 s on a busy Mac in a smoke run). Called on
 /// the main thread right after the build, before the run loop draws a first frame; whether the window is ordered in or
-/// out stays the builder's and the privacy service's.
+/// out stays the builder's and the privacy service's, but for the windows of [`OFF_WHEN_EMPTY`]: built with nothing in
+/// them, they start off the screen.
 pub fn unseen_until_drawn<R: Runtime>(window: &WebviewWindow<R>) {
     let Ok(pointer) = window.ns_window() else { return };
     // SAFETY: Tauri hands out the window's own NSWindow, alive while `window` is; this runs on the main thread.
     let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
     ns_window.setAlphaValue(0.0);
+    if OFF_WHEN_EMPTY.contains(&window.label()) {
+        LEFT.lock().unwrap_or_else(|p| p.into_inner()).insert(window.label().to_string());
+        ns_window.orderOut(None);
+    }
 }
 
 /// Keeps how a floating window stands at the end of its build (on the main thread, before a first frame): seen when it
@@ -502,11 +526,20 @@ pub fn show_drawn<R: Runtime>(window: &WebviewWindow<R>, by_fallback: bool) {
             ns_window.setAlphaValue(1.0);
             SHOWN_BY_FALLBACK.lock().unwrap_or_else(|p| p.into_inner()).insert(target.label().to_string(), by_fallback);
         }
+        // Off the screen with nothing in it ([`LEFT`]): back on, in front of the other floating windows, unless the
+        // privacy service keeps its kind off now (a whole-screen share, Hide EchoLedger windows); then it comes back with
+        // the rest.
+        let back = LEFT.lock().unwrap_or_else(|p| p.into_inner()).remove(target.label());
+        if back && !crate::privacy::keeps_off(tauri::Manager::app_handle(&target), target.label()) {
+            ns_window.orderFrontRegardless();
+        }
     });
 }
 
-/// The after-call window has nothing drawn in it any more (`overlay::regions_drawn`): see-through again until its page
-/// draws a card, so an empty frame never stands on the screen.
+/// The after-call window or the Record? prompt's has nothing drawn in it any more (`overlay::regions_drawn`), or a
+/// dictation ended (`overlay::set_overlay_visible`): see-through at once, and off the screen [`LEAVE_AFTER`] later
+/// ([`LEFT`]) unless something was drawn in it meanwhile, so an empty frame never stands on the screen or takes a click.
+/// It comes back only through [`show_drawn`].
 pub fn see_through<R: Runtime>(window: &WebviewWindow<R>) {
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
@@ -516,6 +549,25 @@ pub fn see_through<R: Runtime>(window: &WebviewWindow<R>) {
         if ns_window.alphaValue() > 0.0 {
             ns_window.setAlphaValue(0.0);
         }
+        if OFF_WHEN_EMPTY.contains(&target.label()) {
+            LEFT.lock().unwrap_or_else(|p| p.into_inner()).insert(target.label().to_string());
+        }
+    });
+    if !OFF_WHEN_EMPTY.contains(&window.label()) {
+        return;
+    }
+    let later = window.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LEAVE_AFTER).await;
+        let target = later.clone();
+        let _ = later.run_on_main_thread(move || {
+            let Ok(pointer) = target.ns_window() else { return };
+            // SAFETY: as in `keep_above_everything`.
+            let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+            if left_empty(target.label()) && ns_window.alphaValue() == 0.0 {
+                ns_window.orderOut(None);
+            }
+        });
     });
 }
 
@@ -609,13 +661,17 @@ pub fn set_inner_size<R: Runtime>(window: &WebviewWindow<R>, size: (f64, f64)) {
 }
 
 /// Orders a window out (it stays open and keeps its page), or back in front without making it key or bringing
-/// EchoLedger forward (`orderFrontRegardless`): the privacy service's hide and show.
+/// EchoLedger forward (`orderFrontRegardless`): the privacy service's hide and show, and the stack's order. One off the
+/// screen with nothing in it ([`LEFT`]) stays off: only something drawn in it brings it back ([`show_drawn`]).
 pub fn order<R: Runtime>(window: &WebviewWindow<R>, front: bool) {
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
         let Ok(pointer) = target.ns_window() else { return };
         // SAFETY: as in `keep_above_everything`.
         let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        if front && left_empty(target.label()) {
+            return;
+        }
         if front {
             ns_window.orderFrontRegardless();
         } else {
@@ -705,6 +761,50 @@ mod tests {
         assert_eq!(objc2_app_kit::NSEventType::LeftMouseDragged.0, LEFT_MOUSE_DRAGGED);
         assert_eq!(objc2_app_kit::NSEventType::LeftMouseDown.0, LEFT_MOUSE_DOWN);
         assert_eq!(objc2_app_kit::NSEventType::LeftMouseUp.0, LEFT_MOUSE_UP);
+    }
+
+    #[test]
+    fn a_floating_window_with_nothing_in_it_is_off_the_screen_and_takes_no_click() {
+        // A see-through window left ordered in still stood in the window list at the top right (BA-13) and, while it did
+        // not ignore the mouse, took the clicks meant for the main window's title row under it (BA-12): an ordered-in
+        // panel at alpha 0 is the window a press there goes to; an ordered-out one never is.
+        let code = include_str!("macos.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        // The windows that show only something drawn in them now; the pill, the captions and the card keep their own way.
+        assert_eq!(OFF_WHEN_EMPTY, [super::super::DICTATION, super::super::REVIEW, super::super::MIC_PROMPT]);
+        for label in OFF_WHEN_EMPTY {
+            assert!(!super::super::seen_now(label, false), "{label} shows only when something asks for it");
+        }
+        for label in [super::super::PILL, super::super::OVERLAY, super::super::ASSIST] {
+            assert!(!OFF_WHEN_EMPTY.contains(&label), "{label}");
+        }
+        // Built with nothing in it: off the screen from the start.
+        let built = body("pub fn unseen_until_drawn<");
+        assert!(built.contains("if OFF_WHEN_EMPTY.contains(&window.label()) {\n        LEFT.lock().unwrap_or_else(|p| p.into_inner()).insert(window.label().to_string());\n        ns_window.orderOut(None);"), "{built}");
+        // Emptied (the prompt answered or gone, the card closed, a dictation ended): see-through at once, off the screen
+        // a moment later unless something was drawn in it meanwhile.
+        let emptied = body("pub fn see_through<");
+        let clear = emptied.find("ns_window.setAlphaValue(0.0);").expect("see-through at once");
+        let listed = emptied.find("LEFT.lock().unwrap_or_else(|p| p.into_inner()).insert(target.label().to_string());").expect("listed as empty");
+        let wait = emptied.find("tokio::time::sleep(LEAVE_AFTER).await;").expect("then a moment");
+        let out = emptied.find("if left_empty(target.label()) && ns_window.alphaValue() == 0.0 {\n                ns_window.orderOut(None);").expect("then off the screen");
+        assert!(clear < listed && listed < wait && wait < out, "{emptied}");
+        assert!(LEAVE_AFTER >= Duration::from_millis(100) && LEAVE_AFTER <= Duration::from_millis(500), "a moment, not a stay");
+        // Nothing but something drawn in it brings it back: the privacy service's show and the stack's order leave it off.
+        let order = body("pub fn order<");
+        assert!(order.find("if front && left_empty(target.label()) {\n            return;").expect("stays off") < order.find("ns_window.orderFrontRegardless();").unwrap(), "{order}");
+        let shown = body("pub fn show_drawn<");
+        let back = shown.find("let back = LEFT.lock().unwrap_or_else(|p| p.into_inner()).remove(target.label());").expect("out of the list");
+        let asked = shown.find("if back && !crate::privacy::keeps_off(tauri::Manager::app_handle(&target), target.label()) {\n            ns_window.orderFrontRegardless();").expect("on, unless a reason keeps it off");
+        assert!(back < asked, "{shown}");
+        // Every way it empties goes through see_through: the regions its page reports, and a dictation's end.
+        let overlay = include_str!("mod.rs");
+        assert!(overlay.contains("if shown { macos::show_drawn(window, false) } else { macos::see_through(window) }"));
+        let hide = &overlay[overlay.find("pub fn set_overlay_visible(").unwrap()..];
+        assert!(hide[..hide.find("\n}\n").unwrap()].contains("macos::see_through(&window);"));
     }
 
     #[test]

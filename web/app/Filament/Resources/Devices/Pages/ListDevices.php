@@ -15,7 +15,6 @@ use App\Models\Device;
 use App\Models\User;
 use App\Services\PairingService;
 use App\Support\Brand;
-use chillerlan\QRCode\QRCode;
 use Filament\Actions\Action;
 use Filament\Forms\Components\ViewField;
 use Filament\Resources\Pages\ListRecords;
@@ -93,7 +92,7 @@ class ListDevices extends ListRecords
         }
         $this->watchPairing($code);
 
-        return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+        return ['pairing' => $pairing->window($code)];
     }
 
     /**
@@ -130,7 +129,7 @@ class ListDevices extends ListRecords
         }
         $this->watchPairing($code);
 
-        return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render(app(PairingService::class)->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+        return ['pairing' => app(PairingService::class)->window($code)];
     }
 
     /** A list page is the top of its section: no "Sessions > List" trail (C3). */

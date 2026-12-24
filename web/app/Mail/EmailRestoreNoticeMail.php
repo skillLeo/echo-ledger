@@ -22,8 +22,8 @@ final class EmailRestoreNoticeMail extends AccountMail
     protected function subjectLine(): string
     {
         return $this->kind === self::RESTORED
-            ? 'Your '.Brand::name().' account went back to its previous address'
-            : 'Your previous address can undo the change of your '.Brand::name().' account';
+            ? __('Your :app account went back to its previous address', ['app' => Brand::name()])
+            : __('Your previous address can undo the change of your :app account', ['app' => Brand::name()]);
     }
 
     protected function template(): string

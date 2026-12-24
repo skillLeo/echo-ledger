@@ -1189,7 +1189,7 @@ describe("LibraryView delete", () => {
     await renderLibrary();
     await selectItem("Zoom with Acme", "Hello, this is Sam.");
     fireEvent.click(within(detail()).getByRole("button", { name: "Delete" }));
-    expect(confirm).toHaveBeenCalledWith("Delete this recording? It's deleted with its transcript on every device. You can restore it from Recently deleted for 7 days.");
+    expect(confirm).toHaveBeenCalledWith("Delete this recording? It's deleted with its transcript on every device. You can restore it from Trash for 7 days.");
     expect(callsOf("delete_session")).toHaveLength(0);
     expect(within(detail()).getByText("Hello, this is Sam.")).toBeInTheDocument();
   });
@@ -1201,8 +1201,8 @@ describe("LibraryView delete", () => {
     respond("library_list", ITEMS.filter((i) => i.id !== "a"));
     fireEvent.click(within(detail()).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(callsOf("delete_session")).toEqual([{ id: "a" }]));
-    // The toast goes to Recently deleted, where it can be restored (DESIGN_SYSTEM.md "Notices").
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Deleted. Restore it from Recently deleted for 7 days.", false, expect.objectContaining({ kind: "action" })));
+    // The toast goes to Trash, where it can be restored (DESIGN_SYSTEM.md "Notices").
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Moved to Trash · kept there for 7 days", false, expect.objectContaining({ kind: "action" })));
     expect(screen.queryByText("Zoom with Acme")).not.toBeInTheDocument();
     expect(within(detail()).getByText("Select a recording to read its transcript.")).toBeInTheDocument();
   });
@@ -1319,6 +1319,35 @@ describe("transcript tools in the library (B6-B12)", () => {
     const rows = [...detail().querySelectorAll(".segment")];
     expect(rows.map((r) => r.classList.contains("cont"))).toEqual([false, true, false]);
     expect(rows[2].querySelector(".seg-spk")).toHaveTextContent("Jane");
+  });
+
+  it("a speaker block's avatar follows the one initials rule: punctuation skipped, any script, the person icon for no name", async () => {
+    TRANSCRIPTS["tr-a"] = makeTranscript({ id: "tr-a", segments: [
+      { channel: 2, speaker: "", start_ms: 0, end_ms: 1_000, text: "Hello?" },
+      { channel: 1, speaker: "Me", start_ms: 1_000, end_ms: 2_000, text: "Hi there." },
+      { channel: 2, speaker: "Client", start_ms: 2_000, end_ms: 3_000, text: "Yes, loud and clear." },
+      { channel: 2, speaker: "Guest", start_ms: 3_000, end_ms: 4_000, text: "جی، بالکل۔" },
+    ] });
+    await renderLibrary();
+    withSession({ speaker_names: { Me: "ali", Client: "[Acme] Sara", Guest: "«سارہ» (ایکمی)" } });
+    await selectItem("Zoom with Acme", "Yes, loud and clear.");
+    const avatars = [...detail().querySelectorAll(".segment .seg-avatar")];
+    expect(avatars).toHaveLength(4);
+    // No name: the person icon, never a "?".
+    expect(avatars[0].querySelector("svg")).not.toBeNull();
+    expect(avatars[0].textContent).toBe("");
+    expect(avatars.slice(1).map((a) => a.textContent)).toEqual(["A", "A", "س"]);
+    expect(avatars.every((a) => a.getAttribute("aria-hidden") === "true")).toBe(true);
+    // The block with no name has no empty name column: its time follows the person icon (styles.css .nameless).
+    expect([...detail().querySelectorAll(".segment")].map((r) => r.classList.contains("nameless"))).toEqual([true, false, false, false]);
+    // An Urdu name keeps its own direction, so its quotes and brackets stay around its words in the English window.
+    expect(detail().querySelector(".segment:nth-child(4) .seg-spk")).toHaveTextContent("«سارہ» (ایکمی)");
+    expect([...detail().querySelectorAll(".seg-spk")].every((n) => n.getAttribute("dir") === "auto")).toBe(true);
+    // Editing the lines keeps the same avatars.
+    fireEvent.click(within(detail()).getByRole("button", { name: "Edit text" }));
+    const editing = [...detail().querySelectorAll(".segment.editing .seg-avatar")];
+    expect(editing[0].querySelector("svg")).not.toBeNull();
+    expect(editing.slice(1).map((a) => a.textContent)).toEqual(["A", "A", "س"]);
   });
 
   it("a line saved on one recording, answered after another opened, never replaces the open one's transcript (D-157)", async () => {
@@ -2095,7 +2124,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     await renderLibrary([urduCall({ final_status: "pending", final_transcript_id: "tr-w", live_transcript_id: "tr-live", live_available: true }), ...ITEMS]);
     await selectItem("Urdu call", "Assalam o alaikum");
     const line = await within(detail()).findByTestId("retry-line");
-    expect(line).toHaveTextContent("Waiting to transcribe — retrying at 2:05 pm");
+    expect(line).toHaveTextContent("Waiting to transcribe — retrying at 2:05 PM");
     expect(line).toHaveAttribute("title", "The transcription service has reached its limit for now. The transcript waits for it instead of using a less accurate one.");
     expect(line.textContent + (line.getAttribute("title") ?? "")).not.toMatch(/Groq|Gemini|AssemblyAI|ElevenLabs/);
     expect(within(detail()).queryByTestId("backup-engine")).not.toBeInTheDocument();
@@ -2107,7 +2136,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     const call = urduCall({ final_status: "pending", final_transcript_id: "tr-w", live_transcript_id: "tr-live", live_available: true });
     await renderLibrary([call, ...ITEMS]);
     await selectItem("Urdu call", "Assalam o alaikum");
-    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 pm");
+    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 PM");
 
     // The try runs: no retry time while it does.
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], status: "processing", retry_at: null, retry_reason: null };
@@ -2119,7 +2148,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], status: "pending", retry_at: new Date(2026, 9, 24, 14, 13).toISOString(), retry_reason: "unavailable" };
     respond("library_list", [{ ...call, updated_at: "2026-10-24T13:07:00Z" }, ...ITEMS]);
     await emitEvent("library:updated", 1);
-    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:13 pm");
+    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:13 PM");
     expect(within(detail()).getByText("Assalam o alaikum")).toBeInTheDocument();
   });
 
@@ -2128,13 +2157,13 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     const call = urduCall({ final_status: "pending", final_transcript_id: "tr-w" });
     await renderLibrary([call, ...ITEMS]);
     await selectItem("Urdu call");
-    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 pm");
+    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 PM");
     expect(callsOf("transcript_detail").filter((c) => c.id === "tr-w")).toHaveLength(1);
 
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], retry_at: new Date(2026, 9, 24, 14, 13).toISOString() };
     respond("library_list", [{ ...call, updated_at: "2026-10-24T11:07:00Z" }, ...ITEMS]);
     await emitEvent("library:updated", 1);
-    expect(await within(detail()).findByText("Waiting to transcribe — retrying at 2:13 pm")).toBeInTheDocument();
+    expect(await within(detail()).findByText("Waiting to transcribe — retrying at 2:13 PM")).toBeInTheDocument();
     expect(callsOf("transcript_detail").filter((c) => c.id === "tr-w")).toHaveLength(2);
   });
 
@@ -2150,7 +2179,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], retry_at: new Date(2026, 9, 24, 12, 4).toISOString() };
     await act(async () => (minute as () => void)());
     await flushAsync();
-    expect(within(detail()).getByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 12:04 pm");
+    expect(within(detail()).getByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 12:04 PM");
     expect(callsOf("transcript_detail").filter((c) => c.id === "tr-w")).toHaveLength(2);
   });
 

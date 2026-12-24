@@ -13,7 +13,7 @@ final class VerifyEmailMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return 'Confirm your email for '.Brand::name();
+        return __('Confirm your email for :app', ['app' => Brand::name()]);
     }
 
     protected function template(): string

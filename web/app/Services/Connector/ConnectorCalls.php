@@ -9,6 +9,7 @@ use App\Services\AuditLog;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
+use App\Support\Limits;
 use Closure;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -29,6 +30,8 @@ final class ConnectorCalls
     public const PER_MINUTE = 60;
 
     public const NOT_IN_PLAN = 'The connector is not in your plan.';
+
+    public const AI_APPS_OFF = 'Your workspace owner turned off AI apps.';
 
     private const FAILED = 'Something went wrong reading that. Try again in a moment.';
 
@@ -77,10 +80,9 @@ final class ConnectorCalls
     private function admit(User $person): int
     {
         $key = 'mcp-tools:'.$person->id;
-        if (RateLimiter::tooManyAttempts($key, self::PER_MINUTE)) {
+        if (! Limits::take($key, self::PER_MINUTE, 60)) {
             throw new ToolError('Too many requests: at most '.self::PER_MINUTE.' a minute. Try again in '.RateLimiter::availableIn($key).' seconds.');
         }
-        RateLimiter::hit($key, 60);
         if ($person->isSuspended()) {
             throw new ToolError('This account is suspended. Write to the owner of the server to ask why.');
         }
@@ -93,6 +95,10 @@ final class ConnectorCalls
         }
         if (! $this->plans->allows($workspace->id, 'connector', $person->id)) {
             throw new ToolError(self::NOT_IN_PLAN);
+        }
+        // Workspace › AI apps: its owner can turn them off for the others, also for connections made before.
+        if (! $this->workspaces->allowsAiApps($person, $workspace)) {
+            throw new ToolError(self::AI_APPS_OFF);
         }
 
         return $workspace->id;

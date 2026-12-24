@@ -110,7 +110,7 @@ final class AccountProof
         }
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
         Cache::put(self::key($user), ['hash' => self::hash($user, $code), 'tries' => 0], now()->addMinutes(self::CODE_MINUTES));
-        Mail::to($user->email)->queue((new EmailCodeMail($code, $purpose, self::CODE_MINUTES))->onConnection('sync'));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue((new EmailCodeMail($code, $purpose, self::CODE_MINUTES))->onConnection('sync'));
     }
 
     /** @return list<string> the proofs this account can give */

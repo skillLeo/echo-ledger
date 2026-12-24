@@ -8,5 +8,6 @@
     <string name="v2_lib_server_maintenance">سرور پر مرمت کا کام جاری ہے۔ آپ کی ریکارڈنگز اس فون پر محفوظ ہیں اور بعد میں بھیج دی جائیں گی۔</string>
     <string name="v2_lib_server_update_action">اپ ڈیٹ کریں</string>
     <string name="v2_lib_server_close">بند کریں</string>
+    <string name="v2_lib_need_hide">بدلنے تک چھپائیں</string>
     <string name="v2_ws_last_call">آخری کال %1$s</string>
 </resources>

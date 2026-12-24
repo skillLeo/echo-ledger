@@ -17,9 +17,11 @@ use App\Services\Entitlements\PlanChange;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\StudentOffer;
 use App\Services\Entitlements\UpgradeRequests;
+use App\Services\Storage\StorageAddons;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Support\Brand;
 use App\Support\Formats;
+use App\Support\Limits;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Illuminate\Validation\ValidationException;
@@ -201,6 +203,14 @@ class ChoosePlan extends Page
         $plan = $this->selected();
         if ($plan === null) {
             $this->error = __("This plan isn't available right now. Please choose another.");
+
+            return;
+        }
+        // The same daily bucket as POST /api/upgrade-requests and Get more storage (throttle:upgrade-request): each
+        // request reaches the staff by email, so the website must not make more of them than the apps can.
+        $key = StorageAddons::requestLimiterKey($context->user->id);
+        if (! Limits::take($key, StorageAddons::REQUESTS_A_DAY, 86400)) {
+            $this->error = __('Too many tries today. Please try again later.');
 
             return;
         }

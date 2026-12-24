@@ -159,16 +159,36 @@ pub fn quit_answer(pressed: i32) -> bool {
 /// Windows: the question as the system's message box, its buttons named as on the Mac, and left out of screen shares
 /// from before it is first drawn. A hook on this thread catches the box as it is activated (`HCBT_ACTIVATE`, before it
 /// shows), sets its capture flag and its buttons' names, and goes.
+///
+/// Windows: logging out, restarting and shutting down keep a running recording first, as on a Mac. Windows asks every
+/// top-level window whether the session may end (`WM_QUERYENDSESSION`) before it ends it (`WM_ENDSESSION`, where tao
+/// exits the process at once), so a hidden top-level window of EchoLedger's own hears the question. While something
+/// records, it gives Windows a reason ([`SAVING_REASON`]: shown on the screen that lists the apps still closing; a hidden
+/// window with a reason is waited for, not ended after 5 s), keeps the recording within [`SAVE_LIMIT`] while the app's
+/// own messages go on running (the keeping needs the main thread), takes the reason back and says yes, so the log-out
+/// goes on by itself. Nothing is asked. Restart Manager's request (an installer closing EchoLedger) is kept the same
+/// way. Someone who chooses to shut down anyway ends EchoLedger there and then: what was written by then comes back as
+/// a recovered recording at the next start.
 #[cfg(windows)]
-mod win {
+pub mod win {
     use std::cell::RefCell;
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use std::sync::OnceLock;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use tauri::{AppHandle, Manager};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, HCBT_ACTIVATE, HHOOK, IDCANCEL, IDOK, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND, MessageBoxW, SetDlgItemTextW,
-        SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT,
+        CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, HCBT_ACTIVATE, HHOOK, IDCANCEL, IDOK, MB_ICONWARNING, MB_OKCANCEL,
+        MB_SETFOREGROUND, MSG, MessageBoxW, PM_REMOVE, PeekMessageW, PostQuitMessage, RegisterClassW, SetDlgItemTextW, SetWindowsHookExW,
+        TranslateMessage, UnhookWindowsHookEx, WH_CBT, WM_QUERYENDSESSION, WM_QUIT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     };
-    use windows::core::HSTRING;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    use super::{SAVE_LIMIT, SAVING_REASON, TerminatePlan, saving_now, terminate_plan, wait_pumping};
 
     thread_local! {
         /// This thread's hook and the two buttons' names while its question comes up.
@@ -202,6 +222,91 @@ mod win {
         }
         super::quit_answer(pressed.0)
     }
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    /// How long one wait lasts before the messages that came meanwhile run.
+    const SLICE: Duration = Duration::from_millis(15);
+
+    /// Makes the hidden window that hears a session's end. On the main thread (its messages run in tao's loop), after
+    /// the app is built and before it runs. True when the window is there.
+    pub fn answer_session_end(app: &AppHandle) -> bool {
+        let _ = APP.set(app.clone());
+        // SAFETY: plain Win32 calls on this thread; the class name and the title are static wide strings, and the window
+        // procedure lives as long as the program. The window is never shown (no WS_VISIBLE), nor in the taskbar or
+        // Alt+Tab (a tool window).
+        unsafe {
+            let Ok(module) = GetModuleHandleW(PCWSTR::null()) else { return false };
+            let instance = HINSTANCE(module.0);
+            let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance, lpszClassName: w!("EchoLedgerSessionEnd"), ..Default::default() };
+            if RegisterClassW(&raw const class) == 0 {
+                return false;
+            }
+            CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("EchoLedgerSessionEnd"), w!("EchoLedger"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None).is_ok()
+        }
+    }
+
+    unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if message == WM_QUERYENDSESSION {
+            keep_before_session_end(window);
+            // Yes, the session may end: Windows then sends WM_ENDSESSION, and tao exits.
+            return LRESULT(1);
+        }
+        // SAFETY: any other message, as Windows handles it.
+        unsafe { DefWindowProcW(window, message, wparam, lparam) }
+    }
+
+    /// Keeps a running recording (and voice notes still being kept) before the session ends, as a Mac does when it logs
+    /// out: no question, at most [`SAVE_LIMIT`].
+    fn keep_before_session_end(window: HWND) {
+        let Some(app) = APP.get() else { return };
+        let Some(state) = app.try_state::<crate::AppState>() else { return };
+        let recording = state.capture.is_recording();
+        let keeping = !crate::actions::notes_being_kept(&state).is_empty();
+        if terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now {
+            return;
+        }
+        let reason = HSTRING::from(crate::words::tr(SAVING_REASON));
+        // SAFETY: this thread's own top-level window; the system copies the reason.
+        let blocked = unsafe { ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr())) }.is_ok();
+        let (done, ended) = mpsc::channel::<()>();
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            // A task of its own: a panic in the keeping ends it like a finish.
+            let keeping = tauri::async_runtime::spawn(async move { crate::actions::save_before_quit(&app).await });
+            let _ = keeping.await;
+            let _ = done.send(());
+        });
+        let mut quit = None;
+        wait_pumping(SAVE_LIMIT, SLICE, |slice| !matches!(ended.recv_timeout(slice), Err(mpsc::RecvTimeoutError::Timeout)), || pump(&mut quit));
+        if let Some(code) = quit {
+            // SAFETY: gives tao's loop back the quit this wait took from the queue.
+            unsafe { PostQuitMessage(code) };
+        }
+        if blocked {
+            // SAFETY: the reason this window gave above.
+            let _ = unsafe { ShutdownBlockReasonDestroy(window) };
+        }
+    }
+
+    /// Runs the messages waiting on this thread, as a message loop does; a quit is kept for later, and none run after it.
+    fn pump(quit: &mut Option<i32>) {
+        if quit.is_some() {
+            return;
+        }
+        let mut message = MSG::default();
+        // SAFETY: the thread's own queue, read and dispatched as tao's loop would.
+        unsafe {
+            while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                if message.message == WM_QUIT {
+                    *quit = Some(message.wParam.0 as i32);
+                    return;
+                }
+                let _ = TranslateMessage(&raw const message);
+                DispatchMessageW(&raw const message);
+            }
+        }
+    }
 }
 
 /// The app's one [`QuitSave`].
@@ -224,7 +329,7 @@ pub fn terminate_pending() -> bool {
 }
 
 /// The answer to a quit from outside the app on a Mac (pure): the Dock's Quit, logging out, restarting, shutting down.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TerminateReply {
     /// Nothing to keep and no keeping running: quit now.
@@ -237,7 +342,7 @@ pub enum TerminateReply {
 /// a voice note a call took over is still being kept), or the system quits (logging out, restarting, shutting down: the
 /// Apple event's quit reason), the recording is kept first without a question, so a logout never waits for the person;
 /// any other (the Dock's Quit, ⌘Tab then Q, a script) asks first, as ⌘Q does.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TerminatePlan {
     Now,
@@ -245,7 +350,7 @@ pub enum TerminatePlan {
     Ask,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub fn terminate_plan(recording: bool, saving: bool, system_quit: bool) -> TerminatePlan {
     match terminate_reply(recording, saving) {
         TerminateReply::Now => TerminatePlan::Now,
@@ -257,12 +362,12 @@ pub fn terminate_plan(recording: bool, saving: bool, system_quit: bool) -> Termi
 /// Whether a quit from outside finds a keeping under way (pure): a quit already keeping the recording, or voice notes
 /// calls took over still being kept while nothing records. With a call recording the notes count for nothing: the
 /// Dock's Quit asks first, as it does without them (logging out keeps them all).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub fn saving_now(quit_saving: bool, notes_kept: bool, recording: bool) -> bool {
     quit_saving || (notes_kept && !recording)
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 pub fn terminate_reply(recording: bool, saving: bool) -> TerminateReply {
     if recording || saving { TerminateReply::Later } else { TerminateReply::Now }
 }
@@ -274,6 +379,30 @@ pub const SAVE_LIMIT: Duration = Duration::from_secs(20);
 /// The main queue's own timer answers this much later, should the async runtime be stuck.
 #[cfg(any(target_os = "macos", test))]
 pub const SAVE_LIMIT_BACKSTOP: Duration = Duration::from_secs(22);
+
+/// The sentence Windows shows for EchoLedger on the screen that lists the apps still closing, while a log-out, restart
+/// or shutdown waits for the recording to be kept (`win`).
+#[cfg(any(windows, test))]
+pub const SAVING_REASON: &str = "EchoLedger is saving your recording.";
+
+/// Waits for a keeping on a thread that must go on running its messages (pure on what it is given): `ended` waits at
+/// most the slice it is given and says whether the keeping ended, `pump` runs the messages that came meanwhile, and it
+/// gives up once `limit` has passed. True when the keeping ended in time.
+#[cfg(any(windows, test))]
+pub fn wait_pumping(limit: Duration, slice: Duration, mut ended: impl FnMut(Duration) -> bool, mut pump: impl FnMut()) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        let left = limit.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            return false;
+        }
+        if ended(left.min(slice)) {
+            return true;
+        }
+        pump();
+    }
+}
+
 
 /// macOS: the Dock's Quit and the system's quit (logging out, restarting, shutting down) go through the same keeping of a
 /// running recording as the app's own Quit. tao's application delegate does not answer `applicationShouldTerminate:`,
@@ -420,6 +549,79 @@ mod tests {
     fn code(file: &str) -> String {
         let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file)).unwrap();
         text.split("\n#[cfg(test)]\nmod tests").next().unwrap().to_string()
+    }
+
+    #[test]
+    fn logging_out_of_windows_keeps_the_recording_first_behind_a_reason_and_then_lets_the_session_end() {
+        // PARITY 35: a log-out, restart or shutdown of Windows is a system quit: kept without a question, never asked.
+        for (recording, saving) in [(false, false), (true, false), (false, true), (true, true)] {
+            let plan = terminate_plan(recording, saving, true);
+            assert_eq!(plan, if recording || saving { TerminatePlan::Keep } else { TerminatePlan::Now }, "{recording} {saving}");
+        }
+        let all = code("app_life.rs");
+        // One Windows module here (the quit question's and the session end's): only Windows builds it, so a second one
+        // would pass every Mac check and break only the Windows build.
+        assert_eq!(all.matches("mod win {").count(), 1, "one `mod win` in app_life.rs");
+        let win = &all[all.find("pub mod win {").expect("the Windows part")..all.find("pub mod mac {").unwrap()];
+        // The question (WM_QUERYENDSESSION) comes to every top-level window before the end (WM_ENDSESSION, where tao exits
+        // the process): it is answered there, yes once kept.
+        let answer = &win[win.find("unsafe extern \"system\" fn procedure(").unwrap()..];
+        let answer = &answer[..answer.find("\n    }\n").unwrap()];
+        assert!(answer.contains("if message == WM_QUERYENDSESSION {\n            keep_before_session_end(window);"), "{answer}");
+        assert!(answer.contains("return LRESULT(1);"), "the session may end once kept");
+        assert!(!win.contains("WM_ENDSESSION =>") && !win.contains("ExitWindowsEx"), "the end itself is tao's; nothing restarts a log-out");
+        // Kept as every system quit is: no question, the same keeping as Quit, within the 20 s, behind the reason.
+        let keep = &win[win.find("fn keep_before_session_end(").unwrap()..];
+        let keep = &keep[..keep.find("\n    }\n").unwrap()];
+        assert!(keep.contains("terminate_plan(recording, saving_now(super::quit_save().saving(), keeping, recording), true) == TerminatePlan::Now"));
+        let reason = keep.find("ShutdownBlockReasonCreate(window, PCWSTR(reason.as_ptr()))").expect("a reason first");
+        let saved = keep.find("crate::actions::save_before_quit(&app).await").expect("the keeping Quit uses");
+        let waited = keep.find("wait_pumping(SAVE_LIMIT, SLICE,").expect("within the quit's limit, the messages running");
+        let back = keep.find("ShutdownBlockReasonDestroy(window)").expect("the reason taken back");
+        assert!(reason < saved && saved < waited && waited < back, "{keep}");
+        assert!(keep.contains("crate::words::tr(SAVING_REASON)"), "in the window's language");
+        assert!(keep.contains("unsafe { PostQuitMessage(code) };"), "a quit taken from the queue goes back to tao's loop");
+        // Hidden: no WS_VISIBLE, a tool window, never activated; made on the main thread before the app runs.
+        let make = &win[win.find("pub fn answer_session_end(").unwrap()..];
+        let make = make.lines().find(|line| line.contains("CreateWindowExW(")).expect("the window");
+        assert!(make.contains("CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,") && make.contains(", WS_POPUP, 0, 0, 0, 0,") && !make.contains("WS_VISIBLE"), "{make}");
+        let lib = code("lib.rs");
+        let installed = lib.find("if !app_life::win::answer_session_end(app.handle()) {").expect("installed");
+        assert!(lib[..installed].ends_with("#[cfg(windows)]\n    ") && installed < lib.find("app.run(|handle, event| {").unwrap());
+        assert_eq!(SAVING_REASON, "EchoLedger is saving your recording.");
+    }
+
+    #[test]
+    fn the_wait_for_the_keeping_runs_the_messages_between_its_slices_and_gives_up_at_its_limit() {
+        use std::sync::mpsc;
+        use std::time::Instant;
+        let ended = |rx: &mpsc::Receiver<()>, slice: Duration| !matches!(rx.recv_timeout(slice), Err(mpsc::RecvTimeoutError::Timeout));
+        // Kept once the messages have run twice (the keeping finishes only then, so no sleep decides it): true, with the
+        // messages run meanwhile.
+        let (tx, rx) = mpsc::channel();
+        let (tick, ticks) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if ticks.recv().is_ok() && ticks.recv().is_ok() {
+                let _ = tx.send(());
+            }
+        });
+        let mut pumped = 0;
+        let pump = || {
+            pumped += 1;
+            let _ = tick.send(());
+        };
+        assert!(wait_pumping(Duration::from_secs(5), Duration::from_millis(10), |slice| ended(&rx, slice), pump));
+        assert!(pumped >= 2, "messages ran while it waited: {pumped}");
+        // A keeping that panicked drops its sender: over at once, as a finish.
+        let (tx, rx) = mpsc::channel::<()>();
+        drop(tx);
+        assert!(wait_pumping(Duration::from_secs(5), Duration::from_millis(10), |slice| ended(&rx, slice), || {}));
+        // Never kept: false once the limit has passed, and not much later (a loaded runner's slices run long).
+        let (_tx, rx) = mpsc::channel::<()>();
+        let start = Instant::now();
+        assert!(!wait_pumping(Duration::from_millis(120), Duration::from_millis(15), |slice| ended(&rx, slice), || {}));
+        let took = start.elapsed();
+        assert!(took >= Duration::from_millis(120) && took < Duration::from_secs(2), "{took:?}");
     }
 
     #[test]

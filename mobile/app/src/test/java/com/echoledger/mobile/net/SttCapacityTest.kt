@@ -92,6 +92,49 @@ class SttCapacityTest {
         assertEquals(next(5_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Dropped))
     }
 
+    /**
+     * A link that drops right after each start (each start clearing the failures) opened a new provider session every
+     * 5 s for the whole call; now at most 3 reopens in any 5 minutes, the bubble still saying reconnecting meanwhile.
+     */
+    @Test
+    fun `a stream that drops right after each start reopens at most 3 times in any 5 minutes, then waits for the window`() {
+        val plan = plan()
+        plan.opened(0, 1)
+        assertTrue(plan.started(0, 0))
+        val opens = mutableListOf<Long>()
+        var set = 0
+        while (now < 600_000L) {
+            val next = plan.ended(SttCapacity.End.Dropped)
+            assertEquals(SttCapacity.Shown.Reconnecting, next.shown)
+            now += next.waitMs ?: error("a live stream that started again is always tried again")
+            plan.opened(++set, 1)
+            opens += now
+            now += 500
+            assertTrue(plan.started(set, 0))
+        }
+        for (at in opens) {
+            val within = opens.count { it >= at && it < at + 300_000L }
+            assertTrue("at most 3 reopens in the 5 minutes from $at: $opens", within <= 3)
+        }
+        assertEquals(
+            "3 in each 5 minutes of 10, not one every 5.5 s (109)",
+            listOf(5_000L, 10_500L, 16_000L, 305_000L, 310_500L, 316_000L),
+            opens.filter { it < 600_000L }
+        )
+    }
+
+    @Test
+    fun `a long call reopens after 5 s each time its session reaches the time limit`() {
+        val plan = plan()
+        for (set in 0..5) {
+            plan.opened(set, 1)
+            assertTrue(plan.started(set, 0))
+            now += 3 * 60 * 60 * 1_000L
+            assertEquals(next(5_000, SttCapacity.Shown.Reconnecting), plan.ended(SttCapacity.End.Dropped))
+            now += 5_000
+        }
+    }
+
     @Test
     fun `before captions first go live a busy refusal says Starting, a drop Connecting, and a refused stream gives up at once`() {
         val plan = plan()

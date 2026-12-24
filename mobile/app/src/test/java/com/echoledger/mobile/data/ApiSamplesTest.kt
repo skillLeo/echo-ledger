@@ -252,6 +252,10 @@ class ApiSamplesTest {
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
         "activity.data[0].missed_recording_id",
+        // A token's grant (API 2.0.0-bx), until the server's samples carry it; stt/token has it only for an engine the
+        // server pays for, and an older server never.
+        "stt_token.grant_id",
+        "live_translate_token.grant_id",
         // Since 2.2 the plan carries its free trial only while one runs (the sample's plan has none).
         "entitlements.plan.trial",
         // limits.prep is Get ready's settings (files, pages, voice notes, tiers: docs/API_ASSIST.md "Preps"), not a
@@ -265,7 +269,13 @@ class ApiSamplesTest {
         "auth_password.config.call_rules",
         // Call Assistant's part of the entitlements (V23-15, behind ca_tiers) is not in the samples yet; the plan rows
         // leave out what is missing.
-        "entitlements.call_assistant"
+        "entitlements.call_assistant",
+        // A share link's project comes only in a project's Members (2.0.0-bp: the project it sits in whose link it is),
+        // never in the share list or a new link's answer.
+        "client_share_create.project",
+        "share_create.project",
+        "shares_by_client.data[0].project",
+        "shares_list.data[0].project"
     )
 
     /** A limit's count in units comes only when it is not whole (V23-15: "2.5 of 30 used"). */

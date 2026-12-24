@@ -53,7 +53,8 @@ class V2WordsTest {
 
     /**
      * The place a recording goes to is called Trash, as on the computer (go.trash) and in its Urdu (ردی): never
-     * "Recently deleted", in its title or in a line that points to it.
+     * "Recently deleted", in its title or in a line that points to it, in any string file or in text written in the
+     * code (the classic screens too).
      */
     @Test
     fun theTrashHasOneNameAsOnTheComputer() {
@@ -64,10 +65,20 @@ class V2WordsTest {
         assertEquals("ردی", ur["v2_trash"])
         assertEquals("the Library's place and the page are one name", en["v2_trash"], en["v2_lf_trash"])
         val other = listOf("recently deleted", "حال ہی میں حذف شدہ")
-        for ((folder, words) in listOf("values" to en, "values-ur" to ur)) {
-            val said = words.filterValues { line -> other.any { line.contains(it, ignoreCase = true) } }
-            assertTrue("$folder still says Recently deleted: ${said.keys}", said.isEmpty())
+        for (folder in listOf("values", "values-ur")) {
+            val said = resDir.resolve(folder).listFiles { f -> f.name.startsWith("strings") }!!.flatMap { f ->
+                Regex("""<string name="([^"]+)"[^>]*>(.*?)</string>""").findAll(f.readText())
+                    .filter { line -> other.any { line.groupValues[2].contains(it, ignoreCase = true) } }
+                    .map { "${f.name}: ${it.groupValues[1]}" }
+            }
+            assertTrue("$folder still says Recently deleted: $said", said.isEmpty())
         }
+        val written = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.flatMap { f ->
+            Regex(""""[^"\n]*"""").findAll(f.readText())
+                .filter { text -> other.any { text.value.contains(it, ignoreCase = true) } }
+                .map { "${f.name}: ${it.value}" }
+        }.toList()
+        assertTrue("the code still says Recently deleted: $written", written.isEmpty())
     }
 
     @Test

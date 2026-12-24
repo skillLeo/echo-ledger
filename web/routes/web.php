@@ -16,6 +16,7 @@ use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\InvitationController;
 use App\Http\Controllers\Auth\JoinController;
 use App\Http\Controllers\BrowserTimezoneController;
+use App\Http\Controllers\CardCheckoutController;
 use App\Http\Controllers\ConsoleUploadController;
 use App\Http\Controllers\DownloadsController;
 use App\Http\Controllers\LegacyConsoleRedirect;
@@ -35,6 +36,7 @@ use App\Http\Middleware\EnsureConsoleAccess;
 use App\Http\Middleware\EnsureWorkspaceMember;
 use App\Http\Middleware\NoReferrerOnInvites;
 use App\Http\Middleware\VisitorLanguage;
+use App\Services\Passkeys;
 use Filament\Http\Middleware\AuthenticateSession;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -105,6 +107,10 @@ Route::get('/app/settings/security/passkeys', fn () => redirect(EditProfile::set
 
 // Android App Links (v1.5): the phone app opens this server's /s/, /p/ and /r/ links itself when it is installed.
 Route::get('/.well-known/assetlinks.json', AppLinksController::class)->name('app-links');
+// WebAuthn related origins: the names whose pages may use this server's passkeys, asked of the relying party's host
+// when a page on another name signs in with one (Passkeys::origins()).
+Route::get('/.well-known/webauthn', fn () => response()->json(['origins' => Passkeys::origins()], 200,
+    ['Cache-Control' => 'public, max-age=3600'], JSON_UNESCAPED_SLASHES))->name('passkey-origins');
 
 // Decrypted playback for the admin transcript player (HTTP Range supported).
 Route::get('/admin-media/recordings/{recording}', AdminMediaController::class)
@@ -126,6 +132,11 @@ Route::get('/admin-media/screens/{screen}/{variant}', [ScreenMediaController::cl
 Route::get('/account-media/payment-proofs/{proof}/{variant}', PaymentProofMediaController::class)
     ->whereUlid('proof')->whereIn('variant', ['thumb', 'full'])
     ->middleware([...$console, 'throttle:account'])->name('account.payment-proofs');
+
+// Card payments (behind the card_payments flag): Pay by card on the person's own plan request goes to Freemius's checkout;
+// anyone else's request, and every one while the flag is off for them, is 404 (CardCheckoutController).
+Route::post('/app/settings/plan/requests/{request}/card', CardCheckoutController::class)
+    ->whereUlid('request')->middleware([...$console, 'throttle:account'])->name('upgrade.card-checkout');
 
 // Console exports of a transcript (download; `html` opens for printing to PDF).
 Route::get('/admin-export/transcripts/{transcript}/{format}', AdminExportController::class)

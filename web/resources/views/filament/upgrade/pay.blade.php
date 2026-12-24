@@ -1,6 +1,8 @@
 {{--
     Pay for {Pro} (since v1.7): send exactly this amount to this account, with this reference, then add the receipt.
-    Every detail has Copy; nothing important is in a toast.
+    Every detail has Copy; nothing important is in a toast. Where card payments are offered, Pay by card comes first,
+    above the bank details (filament.upgrade._card); the include stands alone at the start of its line, so the page
+    is byte for byte the same without it.
 --}}
 @php
     $copy = fn (string $label, string $value): string => "navigator.clipboard?.writeText(".json_encode($value)."); copied = true; setTimeout(() => copied = false, 2000); new FilamentNotification().title(".\Illuminate\Support\Js::from(__('Copied')).").success().send()";
@@ -24,6 +26,7 @@
             </div>
         </section>
 
+@includeWhen($card !== null, 'filament.upgrade._card', ['card' => $card])
         @foreach ($accounts as $account)
             <x-el.section :title="$loop->count > 1 ? __('Pay to, account :number', ['number' => (string) $loop->iteration]) : __('upgrade_context.pay_to_label')">
                 @foreach ($account['rows'] as [$label, $value, $copies, $mono, $copyLabel])

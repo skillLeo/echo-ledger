@@ -16,4 +16,10 @@
     <string name="v2_screens_previous">Previous screen</string>
     <string name="v2_screens_next">Next screen</string>
     <string name="v2_screens_open">Open the screen</string>
+    <string name="v2_screens_delete">Delete screen</string>
+    <string name="v2_screens_delete_title">Delete screen %1$d?</string>
+    <string name="v2_screens_delete_body">The recording and its transcript stay.</string>
+    <string name="v2_screens_delete_confirm">Delete</string>
+    <string name="v2_screens_delete_keep">Cancel</string>
+    <string name="v2_screens_deleted">Screen %1$d deleted</string>
 </resources>

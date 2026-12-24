@@ -90,7 +90,7 @@ export const NOTIFICATION_CATEGORIES = NOTIFICATION_KINDS as readonly (readonly 
 export const NOT_SHOWN = "The system didn't show it. Allow notifications for EchoLedger in your computer's settings.";
 const isOn = (map: Partial<Record<NotificationCategory, boolean>> | undefined, c: NotificationCategory) => map?.[c] !== false;
 
-/** The value Settings shows for Notifications: "On", "Off" or "Quiet 10 pm–7 am". */
+/** The value Settings shows for Notifications: "On", "Off" or "Quiet 10 PM–7 AM". */
 export function notificationsValue(settings: Pick<Settings, "activityNotifications" | "quietHours" | "quietFrom" | "quietTo">): string {
   if (!settings.activityNotifications) return "Off";
   return settings.quietHours ? `Quiet ${timeRange(settings.quietFrom, settings.quietTo)}` : "On";
@@ -152,11 +152,11 @@ export function storageValue(used: number | null | undefined, limit: number | nu
   return limit ? t(":used of :limit", { used: fileSize(used), limit: fileSize(limit) }) : fileSize(used);
 }
 
-/** App › Storage: what the account stores here, how long recordings are kept, and the Bin. */
+/** App › Storage: what the account stores here, how long recordings are kept, and Trash. */
 export function StoragePage({ limitBytes = null }: { limitBytes?: number | null }) {
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // How long the Bin keeps a deleted recording: the server's hours (lib/trash.ts).
+  // How long Trash keeps a deleted recording: the server's hours (lib/trash.ts).
   const binTime = hoursWords(useTrashKeepHours());
   useEffect(() => {
     api.storage().then(setInfo, (e) => setError(errorMessage(e)));
@@ -164,7 +164,7 @@ export function StoragePage({ limitBytes = null }: { limitBytes?: number | null 
   const percent = info && limitBytes ? Math.min(100, Math.round((info.recordings_bytes / limitBytes) * 100)) : null;
   const tone = percent === null ? "" : percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
   return (
-    <Section footer={<><p>{`Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in the Bin for ${binTime}.`}</p>{error && <p>{error}</p>}</>}>
+    <Section footer={<><p>{`Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in Trash for ${binTime}.`}</p>{error && <p>{error}</p>}</>}>
       <div className="set-row set-meter-row" {...rowAttrs("storage.used")}>
         <span className="set-line"><span className="set-title">Your storage</span><span className={`set-value ${tone}`}>{info ? storageValue(info.recordings_bytes, limitBytes) : "Checking…"}</span></span>
         {percent !== null && (

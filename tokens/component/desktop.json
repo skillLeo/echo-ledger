@@ -113,6 +113,11 @@
       "idle": {
         "opacity": { "$type": "number", "$value": 0.7, "$description": "A window after 4 seconds without the pointer" },
         "after": { "$type": "duration", "$value": "4000ms" }
+      },
+      "captions": {
+        "small": { "$type": "typography", "$value": { "fontFamily": "{font.family.sans}", "fontSize": "16px", "lineHeight": "22px", "fontWeight": 400 }, "$description": "S: two lines in a 76 px body" },
+        "medium": { "$type": "typography", "$value": { "fontFamily": "{font.family.sans}", "fontSize": "18px", "lineHeight": "25px", "fontWeight": 400 }, "$description": "M: three lines in 120 px; L and a dragged size too" },
+        "urdu": { "$type": "typography", "$value": { "fontFamily": "{font.family.urdu}", "fontSize": "18px", "lineHeight": "34px", "fontWeight": 400 }, "$description": "Nastaliq at every size, never cut at the bottom: the core makes S 92 and M 128 tall for it" }
       }
     }
   }

@@ -10,7 +10,7 @@
 You get this email at most once a calendar day while it goes on. Once it is fixed, press "{{ $fixed }}" on the alert in the
 admin console; it comes back with the next refused live session.
 
-<x-mail::button :url="$main['url']" color="error">
+<x-mail::button :url="$main['url']">
 {{ $main['label'] }}
 </x-mail::button>
 

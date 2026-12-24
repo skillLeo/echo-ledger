@@ -45,9 +45,10 @@ pub struct ServerConfig {
     pub providers: HashMap<String, ProviderConfig>,
     #[serde(default)]
     pub captions: CaptionsConfig,
-    /// The server's own public keys (the device security list).
+    /// The server's own public keys (the device security list). Absent or null: the server said nothing about them, and
+    /// the stored pins stay; only a list, even an empty one, is followed (`net::pinning::follow_server`).
     #[serde(default)]
-    pub pins: Vec<String>,
+    pub pins: Option<Vec<String>>,
     /// The Live Assist relay host's public keys, its key and a backup (contract 1.9.0-g): sent while `live_assist` is on
     /// for the person. Empty or missing means Live Assist can't connect yet; never the server's `pins`.
     #[serde(default, deserialize_with = "lenient_list")]
@@ -672,6 +673,10 @@ pub struct Grant {
     pub ws_url: Option<String>,
     #[serde(default)]
     pub max_session_seconds: Option<u64>,
+    /// The latest the socket may open with this grant (RFC 3339; 15 s after the answer since API 2.0.0-by): one that
+    /// fails to open after it asks for a new token once (`stt::stream::run_session_into`).
+    #[serde(default)]
+    pub redeem_by: Option<String>,
     #[serde(default)]
     pub audio: Option<AudioSpec>,
     #[serde(default)]
@@ -686,6 +691,7 @@ impl std::fmt::Debug for Grant {
             .field("protocol", &self.protocol)
             .field("ws_url", &self.ws_url.as_ref().map(|_| "…"))
             .field("max_session_seconds", &self.max_session_seconds)
+            .field("redeem_by", &self.redeem_by)
             .field("audio", &self.audio)
             .field("init_messages", &self.init_messages.len())
             .finish()
@@ -701,6 +707,10 @@ pub struct SttTokenResponse {
     pub keyterms: Vec<String>,
     #[serde(default)]
     pub grants: Vec<Grant>,
+    /// The grant the server keeps for this token (API 2.0.0-bx; only for an engine it pays for), named by every usage
+    /// report of the run it starts, one with nothing used included.
+    #[serde(default)]
+    pub grant_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -830,7 +840,7 @@ pub struct CallerDto {
 pub struct UsageReport {
     /// UUID v4 generated on the device; the server stores each id once.
     pub report_id: String,
-    /// `live_captions` | `dictation`
+    /// `live_captions` | `dictation` | `practice` | `game_translate` | `watch_translate`
     pub use_case: String,
     pub provider: String,
     #[serde(default)]
@@ -839,6 +849,10 @@ pub struct UsageReport {
     /// Provider sockets in the period, 1-2.
     pub channels: u8,
     pub ended_at: String,
+    /// The `grant_id` of the token the period streamed under (API 2.0.0-bx): the report counts against that grant, and
+    /// one of 0 ms settles a token never used. Left out when the token had none (matched by time, as before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_id: Option<String>,
 }
 
 /// The stored report as the server returns it (`201` new, `200` with `duplicate: true` for a repeat).
@@ -985,7 +999,7 @@ pub struct DeviceTranscript {
 pub struct DeviceReport {
     pub platform: &'static str,
     pub app_version: String,
-    pub brand: &'static str,
+    pub brand: Option<String>,
     pub model: String,
     pub os_version: String,
     pub checks: Vec<DeviceReportCheck>,
@@ -999,14 +1013,14 @@ pub struct DeviceReportCheck {
 }
 
 impl DeviceReport {
-    /// The Mac check's report in the server's form, cut to its limits (`brand`, `model`, `os_version` 64 characters,
-    /// `app_version` 32; the details already fit).
-    pub fn of_mac_check(report: &crate::mac_check::CheckReport) -> Self {
+    /// The Mac or Windows check's report in the server's form, cut to its limits (`brand`, `model`, `os_version` 64
+    /// characters, `app_version` 32; the details already fit). A maker the system did not give is null.
+    pub fn of_check(report: &crate::mac_check::CheckReport) -> Self {
         let cut = |text: &str, most: usize| text.chars().take(most).collect::<String>();
         Self {
-            platform: "macos",
+            platform: report.platform,
             app_version: cut(&report.app_version, 32),
-            brand: "Apple",
+            brand: (!report.brand.is_empty()).then(|| cut(&report.brand, 64)),
             model: cut(&report.model, 64),
             os_version: cut(&report.os_version, 64),
             checks: report.items.iter().map(|i| DeviceReportCheck { key: i.key, state: i.state, detail: Some(i.detail.clone()) }).collect(),

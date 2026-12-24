@@ -7,11 +7,13 @@ namespace App\Filament\Auth;
 use App\Filament\Support\Notice as Notification;
 use App\Models\User;
 use App\Support\EmailAddress;
+use App\Support\Limits;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset as BaseRequestPasswordReset;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * "Forgot password?" (since v1.5): Filament's page with our own queued email, and one answer whether or not the
@@ -19,6 +21,25 @@ use Illuminate\Support\Facades\Password;
  */
 class RequestPasswordReset extends BaseRequestPasswordReset
 {
+    /**
+     * Filament's limit on the page's sends (per address and page), counted before it compares (App\Support\Limits), so
+     * sends arriving together cannot pass it together.
+     *
+     * @param  int  $maxAttempts
+     * @param  int  $decaySeconds
+     * @param  string|null  $method
+     * @param  string|null  $component
+     */
+    protected function rateLimit($maxAttempts, $decaySeconds = 60, $method = null, $component = null): void
+    {
+        $method ??= debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, limit: 2)[1]['function'];
+        $component ??= static::class;
+        $key = $this->getRateLimitKey($method, $component);
+        if (! Limits::take($key, (int) $maxAttempts, (int) $decaySeconds)) {
+            throw new TooManyRequestsException($component, $method, (string) request()->ip(), RateLimiter::availableIn($key));
+        }
+    }
+
     public function request(): void
     {
         try {

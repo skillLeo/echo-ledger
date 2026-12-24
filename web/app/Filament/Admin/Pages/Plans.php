@@ -14,6 +14,7 @@ use App\Models\Workspace;
 use App\Services\Assist\AssistPlans;
 use App\Services\Assist\PrepLimits;
 use App\Services\AuditLog;
+use App\Services\CardPayments\Freemius;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentDetails;
@@ -50,6 +51,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Unique;
+use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 /**
@@ -227,6 +229,44 @@ class Plans extends Page implements HasTable
                         app(SettingsRepository::class)->set('upgrade.payment_instructions', $text !== '' ? $text : null);
                         app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, 'Payment instructions changed');
                         Notification::make()->title('Payment instructions saved')->success()->send();
+                    }),
+                // Card payments (Freemius): the test mode and each paid plan's Freemius plan ID. The keys are on API Credentials.
+                Action::make('cardPayments')->label('Card payments')->icon(Heroicon::OutlinedCreditCard)->color('gray')
+                    ->authorize(fn (): bool => StaffAccess::can('settings.manage'))->modalSubmitActionLabel('Save')
+                    ->modalDescription('Pay by card through Freemius, shown only to the people the card_payments interface flag is on for, once the product ID and keys are saved on API Credentials. A plan with no Freemius plan ID is paid by bank transfer only.')
+                    ->fillForm(fn (): array => ['sandbox' => app(Freemius::class)->sandbox(), 'plan_ids' => app(Freemius::class)->planIds()])
+                    ->schema(fn (): array => [
+                        Toggle::make('sandbox')->label('Test mode (Freemius sandbox)')
+                            ->helperText('On: checkout links open Freemius\'s sandbox, for test payments. Turn it off before customers pay.'),
+                        Section::make('Freemius plan IDs')->description('The number of each plan in Freemius (Plans in the Freemius Developer Dashboard). Digits only. Empty: no card button for that plan.')
+                            ->columns(2)->schema(self::cardPlanFields()),
+                        ConfirmItsYou::field(),
+                    ])
+                    ->action(function (array $data, Schema $schema): void {
+                        ConfirmItsYou::confirm($data, $schema);
+                        $ids = [];
+                        foreach (self::paidPlans() as $plan) {
+                            $id = Freemius::id($data['plan_ids'][$plan->key] ?? null);
+                            if ($id === null) {
+                                continue;
+                            }
+                            if (in_array($id, $ids, true)) {
+                                $field = $schema->getComponent('plan_ids.'.$plan->key);
+                                throw ValidationException::withMessages([($field instanceof TextInput ? $field->getStatePath() : 'plan_ids') => 'Another plan has this Freemius plan ID. Each plan needs its own.']);
+                            }
+                            $ids[$plan->key] = $id;
+                        }
+                        $sandbox = ($data['sandbox'] ?? false) === true;
+                        // Turned off (or off with no time noted yet): test checkout links made until now may still be paid
+                        // (Freemius::testModeRecent()). The time goes in first.
+                        $values = [];
+                        if (! $sandbox && (app(Freemius::class)->sandbox() || ! is_string(app(SettingsRepository::class)->get(Freemius::SANDBOX_OFF_SETTING)))) {
+                            $values[Freemius::SANDBOX_OFF_SETTING] = now()->toIso8601String();
+                        }
+                        app(SettingsRepository::class)->setMany([...$values, Freemius::SANDBOX_SETTING => $sandbox, Freemius::PLAN_IDS_SETTING => $ids]);
+                        app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, 'Card payment settings changed',
+                            ['sandbox' => $sandbox, 'plan_ids' => $ids]);
+                        Notification::make()->title('Card payment settings saved')->success()->send();
                     }),
                 // The suspend switch (since v1.6): signs the person in nowhere; their devices are refused on every call.
                 Action::make('suspend')->label('Suspend or restore a person')->icon(Heroicon::OutlinedNoSymbol)->color('gray')
@@ -557,6 +597,29 @@ class Plans extends Page implements HasTable
         'own_groq' => 'The person\'s own Groq key', 'on_device' => 'On the computer (desktop)', 'assemblyai' => 'AssemblyAI', 'groq' => 'Groq (the server\'s key)',
         'soniox' => 'Soniox', 'azure_mai' => 'Azure Speech', 'elevenlabs' => 'ElevenLabs (premium)', 'gemini' => 'Gemini (premium)',
     ];
+
+    /**
+     * The plans card payments can be mapped for: the current ones with a price.
+     *
+     * @return list<Plan>
+     */
+    private static function paidPlans(): array
+    {
+        return Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->get()
+            ->reject(fn (Plan $plan): bool => $plan->costsNothing())->values()->all();
+    }
+
+    /** @return list<TextInput> one Freemius plan ID box per paid plan, digits only */
+    private static function cardPlanFields(): array
+    {
+        $fields = [];
+        foreach (self::paidPlans() as $plan) {
+            $fields[] = TextInput::make('plan_ids.'.$plan->key)->label($plan->name)->inputMode('numeric')->maxLength(20)
+                ->regex(Freemius::ID_PATTERN)->validationMessages(['regex' => 'Digits only, as Freemius shows the plan ID.']);
+        }
+
+        return $fields;
+    }
 
     /** @return array<int, string> workspaces as "Name · owner's email", for the Assign list */
     private static function workspaceOptions(): array

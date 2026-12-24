@@ -9,10 +9,10 @@ identifier = "window-main"
 description = "The main window: library, recordings, settings, pairing (views/main)."
 commands.allow = [
   "account_avatar_choose", "account_avatar_image", "account_call", "account_delete", "account_export_open",
-  "account_export_start", "account_export_status", "account_get", "account_recovery_codes_copy",
+  "account_export_status", "account_get", "account_recovery_codes_copy",
   "account_recovery_codes_save", "account_sign_out_everywhere", "activity_group_list", "activity_groups",
   "activity_list", "activity_read", "activity_retry_all", "after_call_notice_answer", "ai_feedback", "app_feedback",
-  "app_menu_set", "app_status", "assist_answer_language", "assist_answer_language_set", "assist_card_fit",
+  "app_menu_set", "app_quit", "app_status", "assist_answer_language", "assist_answer_language_set", "assist_card_fit",
   "assist_card_hide", "assist_card_show", "assist_end", "assist_feedback", "assist_keep_running", "assist_keyboard",
   "assist_library_list", "assist_library_save", "assist_phone_view", "assist_practice", "assist_practice_language",
   "assist_practice_voice", "assist_prep_add_data", "assist_prep_add_file", "assist_prep_add_saved",
@@ -44,8 +44,9 @@ commands.allow = [
   "privacy_concealed", "privacy_diagnostics", "privacy_hide_again", "privacy_main_hide", "privacy_main_show",
   "privacy_move_to_other_display", "privacy_open_check", "privacy_open_share_settings", "privacy_set_hidden",
   "privacy_share_tip_once", "privacy_share_windows", "privacy_show_in_shares", "privacy_status",
-  "privacy_window_share", "privacy_window_share_set", "private_calls_notice_dismiss", "promo_code_check",
-  "quit_and_reopen", "ready_check", "ready_fix", "ready_last", "record_now", "recovered_sessions",
+  "privacy_window_share", "privacy_window_share_set", "private_calls_notice_dismiss",
+  "project_members", "promo_code_check", "quit_and_reopen", "ready_check", "ready_fix", "ready_last", "record_now",
+  "recovered_sessions",
   "request_link_create", "request_link_revoke", "request_links", "reset_shortcuts", "resume_recording",
   "retention_preview", "save_audio", "screen_delete", "screen_help_again", "screen_help_apply", "screen_help_default",
   "screen_help_default_set", "screen_help_drop_look", "screen_help_folder_connect", "screen_help_folder_forget",
@@ -79,13 +80,14 @@ commands.allow = [
 identifier = "window-overlay"
 description = "The captions window (views/overlay)."
 commands.allow = [
-  "assist_open", "call_undo_hover", "caption_probe_painted", "copy_last_minutes", "get_settings", "hide_captions",
-  "live_translate_status", "overlay_drag", "overlay_reset_place", "overlay_resize", "overlay_set_hit_regions",
-  "privacy_concealed", "privacy_main_hide", "privacy_main_show", "privacy_open_check", "privacy_open_share_settings",
-  "privacy_share_windows", "privacy_status", "privacy_window_share", "privacy_window_share_set", "retry_captions",
-  "set_recording_language", "set_window_theme", "subscribe_captions", "title_double_click", "translate_apps",
-  "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_classic_set", "ui_design_set",
-  "ui_flags", "window_appearance", "window_ready", "window_titlebar",
+  "assist_open", "call_undo_hover", "caption_probe_painted", "copy_last_minutes", "floating_size", "floating_state",
+  "floating_tab_rect", "get_settings", "hide_captions", "live_translate_status", "overlay_drag",
+  "overlay_reset_place", "overlay_resize", "overlay_set_hit_regions", "privacy_concealed", "privacy_main_hide",
+  "privacy_main_show", "privacy_open_check", "privacy_open_share_settings", "privacy_share_windows", "privacy_status",
+  "privacy_window_share", "privacy_window_share_set", "retry_captions", "set_recording_language", "set_window_theme",
+  "subscribe_captions", "title_double_click", "translate_apps", "translate_start", "translate_status",
+  "translate_stop", "translate_toggle_lock", "ui_classic_set", "ui_design_set", "ui_flags", "window_appearance",
+  "window_ready", "window_titlebar",
 ]
 
 [[permission]]
@@ -136,16 +138,17 @@ commands.allow = [
   "assist_practice_voice", "assist_prep_delete", "assist_prep_document_remove", "assist_prep_documents_add",
   "assist_prep_save", "assist_preps_list", "assist_schedule", "assist_send", "assist_set", "assist_shown",
   "assist_start", "assist_start_replacing", "assist_state", "call_undo_hover", "capture_retry_system",
-  "entitlements_get", "live_translate_status", "open_privacy_settings", "overlay_drag", "overlay_reset_place",
-  "overlay_resize", "overlay_set_hit_regions", "privacy_concealed", "privacy_main_hide", "privacy_main_show",
-  "privacy_open_check", "privacy_open_share_settings", "privacy_share_tip_once", "privacy_share_windows",
-  "privacy_status", "privacy_window_share", "privacy_window_share_set", "screen_help_again", "screen_help_apply",
-  "screen_help_default", "screen_help_default_set", "screen_help_drop_look", "screen_help_folder_connect",
-  "screen_help_folder_forget", "screen_help_keep", "screen_help_look", "screen_help_pick", "screen_help_pick_system",
-  "screen_help_pin", "screen_help_plans", "screen_help_preview", "screen_help_search", "screen_help_set",
-  "screen_help_state", "screen_help_undo", "screen_help_windows", "set_window_theme", "title_double_click",
-  "translate_apps", "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_classic_set",
-  "ui_design_set", "ui_flags", "upgrade_request_latest", "window_appearance", "window_ready", "window_titlebar",
+  "entitlements_get", "floating_size", "floating_state", "floating_tab_rect", "get_settings", "live_translate_status",
+  "open_privacy_settings", "overlay_drag", "overlay_reset_place", "overlay_resize", "overlay_set_hit_regions",
+  "privacy_concealed", "privacy_main_hide", "privacy_main_show", "privacy_open_check", "privacy_open_share_settings",
+  "privacy_share_tip_once", "privacy_share_windows", "privacy_status", "privacy_window_share",
+  "privacy_window_share_set", "screen_help_again", "screen_help_apply", "screen_help_default",
+  "screen_help_default_set", "screen_help_drop_look", "screen_help_folder_connect", "screen_help_folder_forget",
+  "screen_help_keep", "screen_help_look", "screen_help_pick", "screen_help_pick_system", "screen_help_pin",
+  "screen_help_plans", "screen_help_preview", "screen_help_search", "screen_help_set", "screen_help_state",
+  "screen_help_undo", "screen_help_windows", "set_window_theme", "title_double_click", "translate_apps",
+  "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_classic_set", "ui_design_set",
+  "ui_flags", "upgrade_request_latest", "window_appearance", "window_ready", "window_titlebar",
 ]
 
 [[permission]]
