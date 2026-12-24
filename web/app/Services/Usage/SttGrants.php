@@ -89,6 +89,7 @@ final class SttGrants
     public function requireReports(bool $reportsAll, string $feature): void
     {
         if (! $reportsAll && $this->reportsRequired()) {
+            LiveTokenAnswers::because(LiveTokenAnswers::REPORTS_ALL);
             throw new ApiError(403, 'not_allowed', 'Update '.Brand::name()." to keep using {$feature}.");
         }
     }
@@ -226,6 +227,7 @@ final class SttGrants
         $started = (clone $hour)->count();
         if ($started + ($asking ? 1 : 0) > $this->perHour($device)) {
             $oldest = Carbon::parse((clone $hour)->min('minted_at'));
+            LiveTokenAnswers::because(LiveTokenAnswers::HOURLY);
             self::refuse(max(15, min(3600, (int) ceil(now()->diffInSeconds($oldest->copy()->addHour())))));
         }
         $groups = SttGrant::query()->where('user_id', $device->user_id)->whereNull('reported_at')->whereNull('charged_at')
@@ -247,6 +249,7 @@ final class SttGrants
             return;
         }
         $first = Carbon::parse($groups->min('first_until'));
+        LiveTokenAnswers::because(LiveTokenAnswers::OPEN);
         self::refuse(max(15, min(600, (int) ceil(now()->diffInSeconds($first)))));
     }
 
