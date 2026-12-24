@@ -113,7 +113,7 @@ final class PlanLimits
 
     /**
      * Recordings the person started in the workspace in the last 24 hours (since v1.6). Since 2.0.0-cc a voice note held
-     * on one of their request links for a message not sent yet counts too: it becomes a recording when the message goes.
+     * on one of their request links counts too, sent or not, until it is filed as a recording.
      */
     public function uploadsToday(int $workspaceId, int $userId): int
     {
@@ -121,7 +121,7 @@ final class PlanLimits
             ->where('created_at', '>', now()->subDay())->count();
         $held = RequestUpload::query()
             ->whereIn('request_link_id', RequestLink::acrossPeople()->where('workspace_id', $workspaceId)->where('user_id', $userId)->select('id'))
-            ->whereNotNull('request_send_id')->whereNull('request_submission_id')->whereNull('recording_id')
+            ->whereNotNull('request_send_id')->whereNull('recording_id')
             ->where('kind', 'recording')->whereIn('status', ['uploading', 'ready'])->where('created_at', '>', now()->subDay())->count();
 
         return $sessions + $held;

@@ -21,6 +21,17 @@ final class RequestSubmissions
     /** How many uploads one submission may name. */
     public const MAX_UPLOADS = 1000;
 
+    /** Submissions a link takes in 24 hours, from everyone together; only those made count. */
+    public const PER_LINK_PER_DAY = 100;
+
+    /** Characters of list markers and link addresses the plain-text copy may have beyond the counted ones. */
+    private const COPY_ALLOWANCE = 10_000;
+
+    /** Bytes of cleaned HTML a counted character may take (tags, a table's cells), and bytes beyond those. */
+    private const HTML_PER_CHAR = 40;
+
+    private const HTML_ALLOWANCE = 100_000;
+
     public function __construct(private readonly RequestMessage $message) {}
 
     /**
@@ -42,6 +53,11 @@ final class RequestSubmissions
                     return [$done, false];
                 }
                 throw new ApiError(409, 'already_sent', 'This message was sent already. Open the page again to send more.');
+            }
+            // Counted on the submissions made, after the send token: a stranger's refused calls never use the link's day.
+            RequestLink::acrossPeople()->whereKey($link->id)->lockForUpdate()->first();
+            if (RequestSubmission::acrossPeople()->where('request_link_id', $link->id)->where('created_at', '>', now()->subDay())->count() >= self::PER_LINK_PER_DAY) {
+                throw new ApiError(429, 'rate_limited', 'This link has taken all the messages it can today. Try again tomorrow.');
             }
             [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
             $uploads = $this->uploads($link, $send, $ids);
@@ -91,11 +107,13 @@ final class RequestSubmissions
         }
         $clean = $this->message->clean($html);
         $length = $this->message->length($clean);
-        if ($length > $limit) {
+        $text = $this->message->plainText($clean);
+        // What is kept is bounded too: markup and link addresses, which the count leaves out, at most so much more.
+        if ($length > $limit || mb_strlen($text) > 2 * $limit + self::COPY_ALLOWANCE || strlen($clean) > self::HTML_PER_CHAR * $limit + self::HTML_ALLOWANCE) {
             throw new ApiError(422, 'message_too_long', 'Messages can have at most '.number_format($limit).' characters.', ['limit' => $limit, 'length' => $length]);
         }
 
-        return [$clean, $this->message->plainText($clean), $length];
+        return [$clean, $text, $length];
     }
 
     /**

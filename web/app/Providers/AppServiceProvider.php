@@ -441,9 +441,6 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip())->response($requestTooMany));
         // Since 2.0.0-cc: the sends of request links' message pages, as many an hour per address as the submissions.
         RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.$request->ip())->response($requestTooMany));
-        // A link takes 100 submissions a day from all addresses together (its token hashed in the counter's name).
-        RateLimiter::for('request-submission', fn (Request $request) => Limit::perDay(100)
-            ->by('request-submission:'.hash('sha256', (string) $request->route('token')))->response($requestTooMany));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,

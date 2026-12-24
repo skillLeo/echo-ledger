@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Models\Plan;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSends;
@@ -155,20 +157,56 @@ it('needs the flag and the send token', function () {
     expect(RequestSubmission::acrossPeople()->count())->toBe(0);
 });
 
-it('takes 10 sends and submissions an hour from one address together, and 100 submissions a day on a link', function () {
+it('takes 10 sends and submissions an hour from one address together', function () {
     // The send of beforeEach was the first of the hour.
     foreach (range(2, 10) as $i) {
         submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden();
     }
     submitPost($this, ['message_html' => '<p>Hi</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
     $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.1']);
-    submitPost($this, ['message_html' => '<p>Hi</p>'], 'not-a-send-token')->assertForbidden();
+    submitPost($this, ['message_html' => '<p>Hi</p>'])->assertCreated();
+});
 
-    // Ten of the link's day so far (nine refused tokens and the other address's); the 429 above never reached it.
-    foreach (range(11, 100) as $i) {
+it('takes 100 submissions a day on a link, counting only those it made', function () {
+    // Refused calls from many addresses never use the link's day.
+    foreach (range(1, 120) as $i) {
         $this->withServerVariables(['REMOTE_ADDR' => '10.2.'.intdiv($i, 250).'.'.($i % 250 + 1)]);
         submitPost($this, [], 'not-a-send-token')->assertForbidden();
     }
+    $link = RequestLink::acrossPeople()->sole();
+    foreach (range(1, 99) as $i) {
+        RequestSubmission::acrossPeople()->create(['request_link_id' => $link->id, 'workspace_id' => $link->workspace_id, 'user_id' => $link->user_id, 'message_chars' => 1]);
+    }
     $this->withServerVariables(['REMOTE_ADDR' => '10.3.0.1']);
-    submitPost($this, ['message_html' => '<p>Hi</p>'])->assertStatus(429);
+    submitPost($this, ['message_html' => '<p>The hundredth</p>'])->assertCreated();
+
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, ['message_html' => '<p>One more</p>'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
+    $this->travel(1)->days();
+    $this->travel(1)->minutes();
+    $this->sendToken = submitNewSend($this);
+    submitPost($this, ['message_html' => '<p>Tomorrow</p>'])->assertCreated();
+});
+
+it('bounds what it keeps: link addresses and markup the count leaves out', function () {
+    $words = str_repeat('a', 990);
+    submitPost($this, ['message_html' => '<p><a href="https://example.com/'.str_repeat('x', 15_000).'">'.$words.'</a></p>'])->assertStatus(422)
+        ->assertJsonPath('code', 'message_too_long')->assertJsonPath('length', 990);
+    submitPost($this, ['message_html' => '<p><a href="https://example.com/'.str_repeat('x', 500).'">'.$words.'</a></p>'])->assertCreated();
+});
+
+it('keeps counting a sent voice note in the maker\'s recordings a day until it is filed', function () {
+    $plan = Plan::query()->create(['key' => 'submit-one-a-day', 'name' => 'One a day', 'badge' => 'ONE', 'color' => '#7c3aed', 'on_offer' => true,
+        'sort_order' => 0, 'features' => array_fill_keys(Plan::FEATURES, true), 'uploads_per_day' => 1]);
+    Workspace::query()->findOrFail($this->device->workspace_id)->forceFill(['plan_id' => $plan->id])->save();
+    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => [0, 'time=00:00:12.00']));
+    $note = submitUpload($this, WavFile::header(1, 16000, 16, 300_000).random_bytes(300_000), 'note.wav', ['part' => 'voice_note']);
+    submitPost($this, ['upload_ids' => [$note]])->assertCreated();
+
+    $this->sendToken = submitNewSend($this);
+    $bytes = WavFile::header(1, 16000, 16, 200_000).random_bytes(200_000);
+    app('auth')->forgetGuards();
+    $this->withHeaders(['Authorization' => '', RequestSends::HEADER => $this->sendToken])
+        ->postJson($this->path.'/files', ['name' => 'again.wav', 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), 'part' => 'voice_note'])
+        ->assertForbidden()->assertJsonPath('limit', 'uploads_per_day');
 });
