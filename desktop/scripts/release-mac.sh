@@ -114,5 +114,5 @@ codesign --verify --deep --strict "$work/fresh/EchoLedger.app" || fail "the fres
 [ -s "$fresh.sig" ] || fail "no signature was written for $fresh"
 
 echo
-echo "release-mac: $platform $version checked and signed. Publish $(basename "$dmg"), release/EchoLedger.app.tar.gz and release/EchoLedger.app.tar.gz.sig from $folder; on the server:"
+echo "release-mac: $platform $version checked and signed. From $folder, copy ${dmg#"$folder"/}, release/EchoLedger.app.tar.gz and release/EchoLedger.app.tar.gz.sig into one folder on the server; there:"
 echo "  php artisan echoledger:publish-release $(basename "$dmg") --platform=$platform --app-version=$version --updater-file=EchoLedger.app.tar.gz --signature=EchoLedger.app.tar.gz.sig"
