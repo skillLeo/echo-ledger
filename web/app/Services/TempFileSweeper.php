@@ -100,13 +100,28 @@ final class TempFileSweeper
 
         $files = app(RecordingFiles::class);
         $disk = $files->disk();
-        if (! $disk->directoryExists('request-parts')) {
-            return $removed;
+        if ($disk->directoryExists('request-parts')) {
+            foreach ($disk->directories('request-parts') as $relative) {
+                $upload = RequestUpload::query()->find(basename($relative), ['id', 'status']);
+                if (($upload === null || $upload->status !== 'uploading') && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
+                    $removed++;
+                }
+            }
         }
-        foreach ($disk->directories('request-parts') as $relative) {
-            $upload = RequestUpload::query()->find(basename($relative), ['id', 'status']);
-            if (($upload === null || $upload->status !== 'uploading') && $files->newestChange($relative) < $cutoff->getTimestamp() && $files->eraseFolder($relative)) {
-                $removed++;
+        // A held file no upload row points to any more (its link went some other way): the row is written just after
+        // the file, so only files older than the cut-off go.
+        if ($disk->directoryExists('request-held')) {
+            foreach ($disk->directories('request-held') as $folder) {
+                foreach ($disk->files($folder) as $relative) {
+                    $kept = RequestUpload::query()->whereKey(basename($relative, '.elr'))->where('path', $relative)->exists();
+                    if (! $kept && $disk->lastModified($relative) < $cutoff->getTimestamp()) {
+                        $files->erase($relative);
+                        $removed++;
+                    }
+                }
+                if ($disk->files($folder) === [] && $files->newestChange($folder) < $cutoff->getTimestamp()) {
+                    $files->eraseFolder($folder);
+                }
             }
         }
 

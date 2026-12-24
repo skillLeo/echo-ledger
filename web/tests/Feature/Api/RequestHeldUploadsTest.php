@@ -5,16 +5,24 @@ declare(strict_types=1);
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientFile;
+use App\Models\Plan;
 use App\Models\Recording;
+use App\Models\RequestLink;
 use App\Models\RequestUpload;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\Accounts\AccountEraser;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSends;
 use App\Services\Storage\RecordingFiles;
 use App\Services\TempFileSweeper;
+use App\Services\Workspaces\WorkspaceEraser;
+use App\Services\Workspaces\Workspaces;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Support\WavFile;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -37,11 +45,14 @@ beforeEach(function () {
     $this->sendToken = $this->withHeaders(['Authorization' => ''])->postJson($this->path.'/sends')->assertCreated()->json('data.send_token');
 });
 
-/** ffmpeg as the server would run it, answering [$log] (null: it cannot read the file). */
-function heldFfmpeg(?string $log): void
+/** ffmpeg as the server would run it, answering [$log] (null: it cannot read the file); [$calls] gets each call's arguments. */
+function heldFfmpeg(?string $log, ?ArrayObject $calls = null): void
 {
-    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => $log === null
-        ? throw new RuntimeException('ffmpeg failed') : [0, $log]));
+    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), function (array $args) use ($log, $calls): array {
+        $calls?->append($args);
+
+        return $log === null ? throw new RuntimeException('ffmpeg failed') : [0, $log];
+    }));
 }
 
 function heldStart(object $test, string $bytes, string $name, array $extra = []): TestResponse
@@ -96,9 +107,14 @@ it('keeps sound on its upload: no recording until the send is sent', function ()
 });
 
 it('reads a voice note\'s length itself and keeps it within the link\'s minutes and 5 seconds', function () {
-    heldFfmpeg('size=N/A time=00:02:04.50 bitrate=N/A speed=900x');
+    heldFfmpeg('size=N/A time=00:02:04.50 bitrate=N/A speed=900x', $calls = new ArrayObject);
     heldSend($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertOk();
     expect(RequestUpload::query()->sole()->part)->toBe('voice_note');
+    // Only sound and video containers, from local files: a playlist cannot make ffmpeg read other files.
+    $args = $calls[0];
+    expect($args[array_search('-format_whitelist', $args, true) + 1])->toBe('ogg,flac,wav,mp3,mov,aac,matroska,amr')
+        ->and($args[array_search('-protocol_whitelist', $args, true) + 1])->toBe('file')
+        ->and(array_search('-format_whitelist', $args, true))->toBeLessThan(array_search('-i', $args, true));
 
     heldFfmpeg('size=N/A time=00:02:05.60 bitrate=N/A');
     heldSend($this, heldWav(200_000), 'long.wav', ['part' => 'voice_note'])->assertStatus(422)
@@ -162,4 +178,54 @@ it('counts a held file in the link\'s files and leaves the files page of a link 
     $this->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($this->path.'/files', ['name' => 'more.txt', 'size' => 4, 'sha256' => hash('sha256', 'more')])
         ->assertStatus(422)->assertJsonPath('code', 'unsupported_type');
     expect(Client::query()->withoutGlobalScopes()->count())->toBe(0);
+});
+
+it('erases the files held on a link with the account or the workspace it belongs to', function (string $by) {
+    heldSend($this, 'Scope of work', 'scope.txt')->assertOk();
+    $path = RequestUpload::query()->sole()->path;
+    $files = app(RecordingFiles::class);
+    expect($files->exists($path))->toBeTrue();
+
+    $user = User::query()->findOrFail($this->device->user_id);
+    if ($by === 'account') {
+        app(AccountEraser::class)->erase($user);
+    } else {
+        app(Workspaces::class)->createFor($user, 'Another workspace');
+        app(WorkspaceEraser::class)->erase(Workspace::query()->findOrFail($this->device->workspace_id), $user->fresh());
+    }
+
+    expect(RequestLink::query()->withoutGlobalScopes()->count())->toBe(0)
+        ->and($files->exists($path))->toBeFalse()
+        ->and($files->disk()->directoryExists(dirname($path)))->toBeFalse();
+})->with(['account', 'workspace']);
+
+it('sweeps a held file no upload points to once it is older than a day, never one still held', function () {
+    heldSend($this, 'Scope of work', 'scope.txt')->assertOk();
+    $kept = RequestUpload::query()->sole()->path;
+    $files = app(RecordingFiles::class);
+    $stray = dirname($kept).'/'.Str::ulid()->toBase32().'.elr';
+    $files->disk()->put($stray, 'left behind');
+
+    app(TempFileSweeper::class)->sweep();
+    expect($files->exists($stray))->toBeTrue();
+
+    // Both files two days old; the held one's send is still open.
+    touch($files->disk()->path($stray), now()->subDays(2)->getTimestamp());
+    touch($files->disk()->path($kept), now()->subDays(2)->getTimestamp());
+    app(TempFileSweeper::class)->sweep();
+    expect($files->exists($stray))->toBeFalse()->and($files->exists($kept))->toBeTrue();
+});
+
+it('counts a held voice note in the link owner\'s recordings a day, before the message is sent', function () {
+    $plan = Plan::query()->create(['key' => 'held-one-a-day', 'name' => 'One a day', 'badge' => 'ONE', 'color' => '#7c3aed', 'on_offer' => true,
+        'sort_order' => 0, 'features' => array_fill_keys(Plan::FEATURES, true), 'uploads_per_day' => 1]);
+    Workspace::query()->findOrFail($this->device->workspace_id)->forceFill(['plan_id' => $plan->id])->save();
+    heldFfmpeg('time=00:00:10.00');
+
+    heldSend($this, heldWav(), 'note.wav', ['part' => 'voice_note'])->assertOk();
+    heldStart($this, heldWav(200_000), 'second.wav', ['part' => 'voice_note'])->assertForbidden()
+        ->assertJsonPath('code', 'storage_limit_reached')->assertJsonPath('limit', 'uploads_per_day');
+    expect(RequestUpload::query()->count())->toBe(1)->and(CaptureSession::acrossPeople()->count())->toBe(0);
+    // Files and screenshots are not recordings.
+    heldSend($this, heldPng(), 'shot.png', ['part' => 'screenshot'])->assertOk();
 });

@@ -221,6 +221,9 @@ final class RequestLinks
                 : $this->newUpload($link, $project, $audioMime, $name, $size, $sha);
             $this->assertFilesLeft($link, 1);
             $this->assertRoom($link, 0);
+            if ($audioMime !== null) {
+                app(PlanLimits::class)->assertUploadsToday($link->workspace_id, $link->user_id, 1);
+            }
 
             return $upload;
         });
@@ -402,6 +405,13 @@ final class RequestLinks
         }
 
         return $mime;
+    }
+
+    /** Every file still held on [$link], before the link goes (an erased account or workspace). */
+    public function eraseHeld(RequestLink $link): void
+    {
+        $link->uploads()->whereNotNull('path')->get()->each(fn (RequestUpload $upload) => $this->forgetUnsent($upload));
+        app(RecordingFiles::class)->eraseFolder('request-held/'.$link->id);
     }
 
     /** Erases a finished upload whose send was never sent (TempFileSweeper, once the send token ended). */
