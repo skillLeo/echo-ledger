@@ -87,8 +87,9 @@
             @endif
         </button>
     @endunless
-    @if ($rowMenu)
-        <span class="v2-row-value">
+    {{-- One value span either way, the row's last child, so the row ends the same with either menu. --}}
+    <span class="v2-row-value">
+        @if ($rowMenu)
             <span class="v2-row-when">
                 @if ($row['pinned'])
                     <span class="v2-row-pinned" role="img" aria-label="{{ __('Pinned') }}" title="{{ __('Pinned') }}" data-pinned-mark><x-el.v2.icon name="pin" /></span>
@@ -101,11 +102,9 @@
                 <button type="button" class="v2-row-more" aria-label="{{ __('More for :name', ['name' => $row['title']]) }}" title="{{ __('More') }}" aria-haspopup="menu" aria-expanded="false"
                     x-on:click.prevent.stop="window.elV2ContextMenu && window.elV2ContextMenu.openFromButton($el, $event)" data-row-more><x-el.v2.icon name="chevron-down" /></button>
             </span>
-        </span>
-    @else
-        <span class="v2-row-value">
+        @else
             <time datetime="{{ $row['iso'] }}" title="{{ $row['full_time'] }}">{{ $row['time'] }}</time>
             <span class="v2-row-length">{{ $row['length'] }}</span>
-        </span>
-    @endif
+        @endif
+    </span>
 </div>
