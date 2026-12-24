@@ -61,7 +61,7 @@ it('writes a date and a time in the person\'s language, clock and time zone, the
 })->with([
     'English' => ['en', '12h', 'Dec 24, 2026', 'Dec 24, 2026 at 9:05 PM PKT'],
     'English, 24-hour clock' => ['en', '24h', 'Dec 24, 2026', 'Dec 24, 2026 at 21:05 PKT'],
-    'Urdu' => ['ur', '12h', '24 دسمبر 2026', '24 دسمبر 2026 · 9:05 شام PKT'],
+    'Urdu' => ['ur', '12h', '24 دسمبر 2026', '24 دسمبر 2026 · رات 9:05 PKT'],
     'Urdu, 24-hour clock' => ['ur', '24h', '24 دسمبر 2026', '24 دسمبر 2026 · 21:05 PKT'],
     'nothing chosen' => [null, '12h', 'Dec 24, 2026', 'Dec 24, 2026 at 9:05 PM PKT'],
 ]);
@@ -88,7 +88,7 @@ it('dates the new sign-in, the deletion and the invitation in the person\'s lang
     // The account's own record keeps its English date.
     expect(AuditEvent::query()->where('event', 'account_deletion_requested')->sole()->summary)->toContain('erased on Dec 31, 2026');
 })->with([
-    'Urdu' => ['ur', '31 دسمبر 2026', '24 دسمبر 2026 · 9:05 شام PKT'],
+    'Urdu' => ['ur', '31 دسمبر 2026', '24 دسمبر 2026 · رات 9:05 PKT'],
     'English' => ['en', 'Dec 31, 2026', 'Dec 24, 2026 at 9:05 PM PKT'],
 ]);
 
@@ -110,7 +110,7 @@ it('dates the export\'s end in the person\'s language and clock', function (stri
     Mail::assertQueued(ExportReadyMail::class, fn (ExportReadyMail $mail): bool => $mail->expires === $expires);
     Fx::cleanupDisks();
 })->with([
-    'Urdu' => ['ur', '12h', '25 دسمبر 2026 · 9:05 شام PKT'],
+    'Urdu' => ['ur', '12h', '25 دسمبر 2026 · رات 9:05 PKT'],
     'Urdu, 24-hour clock' => ['ur', '24h', '25 دسمبر 2026 · 21:05 PKT'],
     'English' => ['en', '12h', 'Dec 25, 2026 at 9:05 PM PKT'],
 ]);

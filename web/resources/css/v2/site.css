@@ -970,3 +970,89 @@ a {
         transition: none;
     }
 }
+
+/* A page written for the classic site, in this frame (site/frame.blade.php: About, Contact, Security, Refund, the
+   legal pages, Delete your account): its colour names point at the same tokens, and its few shared classes take this
+   site's type, buttons and cards, so it reads as one site with Home, Pricing and Download. :where() keeps each rule
+   as weak as the classic one, so the page's own styles still win. */
+.s-classic {
+    --text: var(--el-role-text-primary);
+    --muted: var(--el-role-text-secondary);
+    --line: var(--el-role-border-default);
+    --bg: var(--el-role-bg-canvas);
+    --card: var(--el-role-bg-surface);
+    --brand: var(--el-role-accent-default);
+    --accent: var(--el-role-accent-text);
+    --accent-soft: var(--el-role-accent-soft);
+    --on-accent: var(--el-role-text-on-accent);
+}
+
+:where(.s-classic .s-main) a {
+    color: var(--el-role-accent-text);
+}
+
+:where(.s-classic .s-main) h1 {
+    margin: 0 0 var(--el-space-12);
+    font-size: var(--el-text-display-size);
+    font-weight: var(--el-text-display-weight);
+    line-height: var(--el-text-display-line);
+}
+
+:where(.s-classic .s-main) h2 {
+    margin: 0 0 var(--el-space-8);
+    font-size: var(--el-text-title-m-size);
+    font-weight: var(--el-text-title-m-weight);
+    line-height: var(--el-text-title-m-line);
+}
+
+html[lang='ur'] :where(.s-classic .s-main) :is(h1, h2, h3) {
+    line-height: 1.9;
+}
+
+:where(.s-classic .s-main) .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--el-layout-control-touch-min);
+    padding-inline: var(--el-space-20);
+    border: var(--el-border-hairline) solid transparent;
+    border-radius: var(--el-component-button-radius);
+    background-color: var(--el-role-accent-default);
+    color: var(--el-role-text-on-accent);
+    font-size: var(--el-text-body-strong-size);
+    font-weight: var(--el-text-body-strong-weight);
+    text-decoration: none;
+}
+
+:where(.s-classic .s-main) .button:hover {
+    background-color: var(--el-role-accent-hover);
+}
+
+:where(.s-classic .s-main) .button.secondary {
+    border-color: var(--el-role-border-strong);
+    background-color: var(--el-role-bg-surface);
+    color: var(--el-role-text-primary);
+}
+
+:where(.s-classic .s-main) .card {
+    padding: var(--el-space-20);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-component-card-radius);
+    background-color: var(--el-role-bg-surface);
+}
+
+:where(.s-classic .s-main) .muted {
+    color: var(--el-role-text-secondary);
+}
+
+:where(.s-classic .s-main) .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-48) * 5), 1fr));
+    gap: var(--el-space-16);
+}
+
+:where(.s-classic .s-main) :is(code, .mono) {
+    font-family: var(--el-font-family-mono);
+    font-size: var(--el-text-mono-size);
+    overflow-wrap: anywhere;
+}
