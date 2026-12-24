@@ -3785,3 +3785,58 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status__action[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; text-decoration: none; }
 /* Shared › By me: your links, then your request links, each under its title. */
 .el-shared-by-me { display: flex; flex-direction: column; gap: var(--el-space-24); }
+
+/* Request link submissions (flag request_messages): one card per submission, its message drawn from the server's
+   cleaned HTML (lib/messageHtml.tsx), then its voice notes and files. Compact: the rows sit tight under small titles. */
+.el-submissions { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-submissions__more { display: flex; justify-content: center; padding-block: var(--el-space-4); }
+.el-submission { display: flex; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); }
+.el-submission__head { display: flex; align-items: flex-start; gap: var(--el-space-12); }
+.el-submission__who { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
+.el-submission__who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-submission__group { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-submission__group > h4 { display: flex; align-items: center; gap: var(--el-space-8); margin: 0; }
+.el-submission__parts {
+  list-style: none; margin: 0; padding: 0;
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-radius-md);
+}
+.el-submission__part { display: flex; align-items: center; gap: var(--el-space-8); min-block-size: var(--el-space-40); padding-inline: var(--el-space-12) var(--el-space-4); }
+.el-submission__part + .el-submission__part { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-submission__part-main {
+  display: inline-flex; align-items: center; gap: var(--el-space-8);
+  flex: 1; min-inline-size: 0;
+  font: inherit; color: var(--el-role-text-primary); text-align: start;
+  background: none; border: 0; padding: 0;
+}
+button.el-submission__part-main { cursor: pointer; }
+button.el-submission__part-main:hover .el-submission__part-name { text-decoration: underline; }
+.el-submission__part-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-submission__part-meta { flex: none; }
+.el-submission__part.is-removed .el-submission__part-main { color: var(--el-role-text-secondary); }
+.el-submission__part.is-removed .el-submission__part-name { text-decoration: line-through; }
+
+/* The message itself: the sender's paragraphs, lists, quotes and small tables, at body size. */
+.el-message { display: flex; flex-direction: column; gap: var(--el-space-8); overflow-wrap: anywhere; color: var(--el-role-text-primary); }
+.el-message :where(p, h2, h3, ul, ol, blockquote, table) { margin: 0; }
+.el-message :where(h2) { font-size: var(--el-text-title-s-size); font-weight: var(--el-text-title-s-weight); }
+.el-message :where(h3) { font-size: var(--el-text-body-strong-size); font-weight: var(--el-text-body-strong-weight); }
+.el-message ul { padding-inline-start: var(--el-space-20); list-style: disc; }
+.el-message ol { padding-inline-start: var(--el-space-20); list-style: decimal; }
+.el-message :where(blockquote) { padding-inline-start: var(--el-space-12); border-inline-start: var(--el-space-2) solid var(--el-role-border-strong); color: var(--el-role-text-secondary); }
+.el-message :where(table) { border-collapse: collapse; }
+.el-message :where(th, td) { padding: var(--el-space-4) var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); text-align: start; }
+.el-message :where(th) { background: var(--el-role-bg-subtle); }
+.msg-link { color: var(--el-role-accent-text); text-decoration: underline; cursor: pointer; }
+.msg-size-small { font-size: var(--el-text-caption-size); }
+.msg-size-large { font-size: var(--el-text-title-s-size); }
+/* An Urdu window's text is a step bigger, so small and large keep a step either side of it. */
+:lang(ur) .msg-size-small { font-size: var(--el-text-urdu-caption-size); }
+:lang(ur) .msg-size-large { font-size: var(--el-text-urdu-title-m-size); }
+.msg-colour-gray { color: var(--el-role-label-grey-text); }
+.msg-colour-red { color: var(--el-role-label-red-text); }
+.msg-colour-amber { color: var(--el-role-label-amber-text); }
+.msg-colour-green { color: var(--el-role-label-green-text); }
+.msg-colour-blue { color: var(--el-role-label-blue-text); }
+/* The sixth colour a sender may pick is drawn in the pink label's words (lib/messageHtml.tsx says why). */
+.msg-colour-pink { color: var(--el-role-label-pink-text); }
