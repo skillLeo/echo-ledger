@@ -99,6 +99,12 @@ html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-l
     line-height: var(--el-text-urdu-caption-line);
 }
 
+/* A toast's title and lines (Filament's notifications, in the caption size) wrap in Urdu too: the Urdu caption's line
+   keeps Nastaliq's letters from touching the line under them. */
+html[lang='ur'] :is(.fi-no-notification-title, .fi-no-notification-body) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 html[lang='ur'] .fi-body :is(.fi-section-header-heading, .text-lg, .text-xl) {
     line-height: calc(var(--el-text-urdu-body-line) * 1.3);
 }

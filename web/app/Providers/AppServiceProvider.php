@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\Notice;
+use App\Http\Middleware\ThrottleCountFirst;
 use App\Http\Requests\BlockEmailChangeRequest;
 use App\Http\Requests\ConfirmEmailChangeRequest;
 use App\Mail\SecurityChangeMail;
@@ -103,6 +104,7 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Routing\Events\RouteMatched;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
@@ -127,6 +129,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        // Every route's `throttle` counts a request before it compares, so a burst gets 429 from the request past the limit on.
+        $this->app->bind(ThrottleRequests::class, ThrottleCountFirst::class);
         // Since v1.9 (L0) the product's name has one place (config/echoledger.php `brand`): what reads `app.name` (Laravel
         // and its packages) reads it too. Cookie and cache names come from APP_NAME in the .env file and do not change.
         config(['app.name' => Brand::name()]);
@@ -311,7 +315,7 @@ class AppServiceProvider extends ServiceProvider
                 app(AccountSessions::class)->signOutEverywhere($event->user);
                 // Since the security review of 2.0.0-l: the reset after "Put my address back" ends its lock (at 24 hours).
                 EmailChange::resetCompleted($event->user);
-                Mail::to($event->user->email)->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '',
+                Mail::to($event->user->email)->locale($event->user->preferredLocale())->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_RESET, '',
                     EditProfile::settingsUrl('security'), removedPasskeys: $removed, googleUnlinked: $googleUnlinked));
             }
         });

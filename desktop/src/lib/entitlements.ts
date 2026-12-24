@@ -67,6 +67,16 @@ export function refreshUpgradeRequest(): Promise<void> {
   }, () => undefined);
 }
 
+/**
+ * The free trial this account may still start (`plan.trial_offer`, 2.0.0-bt): its days and the plan's name, from the
+ * plans on offer. None while a trial runs, after one, or on an older server.
+ */
+export function trialOffer(e: Entitlements | null | undefined): { days: number; plan: string } | null {
+  const offer = e?.plan?.trial_offer;
+  if (!offer || !offer.plan || !Number.isFinite(offer.days) || offer.days <= 0 || e?.plan?.trial) return null;
+  return { days: Math.round(offer.days), plan: planName(e?.plans?.find((p) => p.key === offer.plan) ?? { key: offer.plan, name: "" }) };
+}
+
 /** Tests start from nothing. */
 export function resetEntitlementsForTests(value: Entitlements | null | undefined = undefined): void {
   reading = null;

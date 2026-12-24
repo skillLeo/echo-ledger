@@ -93,7 +93,7 @@ final class EmailChange
             'blockVerificationUrl' => ServerNames::onMain(fn (): string => $panel->getBlockEmailChangeVerificationUrl($user, $email, $signature)),
             'newEmail' => $email,
         ]));
-        Mail::to($email)->queue(new EmailCodeMail($code, 'email_change', self::MINUTES, $url));
+        Mail::to($email)->locale($user->preferredLocale())->queue(new EmailCodeMail($code, 'email_change', self::MINUTES, $url));
         $this->audit->record('email_change_requested', $user->id, $user, 'Email change asked for: '.AccountRules::maskEmail($email));
 
         return ['pending_email' => $email, 'pending_email_expires_at' => $expires->toAtomString()];
@@ -208,7 +208,7 @@ final class EmailChange
     {
         $window = self::window($user);
         if ($window === null && $byTwoStep) {
-            Mail::to($old)->queue(new EmailChangedMail(AccountRules::maskEmail($user->email), null, self::RESTORE_DAYS));
+            Mail::to($old)->locale($user->preferredLocale())->queue(new EmailChangedMail(AccountRules::maskEmail($user->email), null, self::RESTORE_DAYS));
 
             return;
         }
@@ -219,8 +219,8 @@ final class EmailChange
         }
         $until = Carbon::createFromTimestamp($window['until']);
         $url = ServerNames::onMain(fn (): string => URL::temporarySignedRoute('account.email.restore', $until, ['user' => $user->id, 'n' => $window['nonce']]));
-        Mail::to($window['to'])->queue(new EmailChangedMail(AccountRules::maskEmail($user->email), $url, self::RESTORE_DAYS));
-        Mail::to($user->email)->queue(new EmailRestoreNoticeMail(EmailRestoreNoticeMail::LINK_SENT, AccountRules::maskEmail($window['to'])));
+        Mail::to($window['to'])->locale($user->preferredLocale())->queue(new EmailChangedMail(AccountRules::maskEmail($user->email), $url, self::RESTORE_DAYS));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new EmailRestoreNoticeMail(EmailRestoreNoticeMail::LINK_SENT, AccountRules::maskEmail($window['to'])));
     }
 
     /**
@@ -339,7 +339,7 @@ final class EmailChange
         if ($broker instanceof PasswordBroker) {
             $fresh->sendPasswordResetNotification($broker->createToken($fresh));
         }
-        Mail::to($was)->queue(new EmailRestoreNoticeMail(EmailRestoreNoticeMail::RESTORED, AccountRules::maskEmail($window['to'])));
+        Mail::to($was)->locale($fresh->preferredLocale())->queue(new EmailRestoreNoticeMail(EmailRestoreNoticeMail::RESTORED, AccountRules::maskEmail($window['to'])));
         $this->audit->record('email_change_reverted', $fresh->id, $fresh, 'Email put back to '.AccountRules::maskEmail($window['to']));
         $user->setRawAttributes($fresh->getAttributes(), true);
 

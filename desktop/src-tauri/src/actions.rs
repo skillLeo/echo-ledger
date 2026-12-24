@@ -89,6 +89,11 @@ async fn shortcut_action(app: AppHandle, action: Action, pressed: bool) {
             Ok(())
         }
         (Action::HelpNow, true) => crate::assist::live::send(&app, "help_now"),
+        (Action::SmallWindow | Action::MediumWindow | Action::LargeWindow, true) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::overlay::floating::size_key(&app, action));
+            Ok(())
+        }
         (Action::LookAtScreen, true) => {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::hotkey_pressed(&app));
@@ -3748,9 +3753,17 @@ async fn poll_activity(app: &AppHandle) -> AppResult<()> {
     if let Some(id) = shown.iter().rev().find_map(|i| i.session_id.clone()) {
         *state.notified.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, Instant::now()));
     }
-    let category = crate::activity::category_of(&shown);
-    for (title, body) in crate::activity::notification_text(&shown, state.lock.is_locked()) {
-        crate::notifications::show(app, &settings, category, &title, &body);
+    // Shown only to the account they were read for: nothing once it signed out or another signed in meanwhile.
+    if crate::notifications::signed_in(&state) != asked_for {
+        return Ok(());
+    }
+    // Account and security items go on their own (they never wait for a call), the rest together.
+    let locked = state.lock.is_locked();
+    for group in crate::activity::account_apart(shown) {
+        let category = crate::activity::category_of(&group);
+        for (title, body) in crate::activity::notification_text(&group, locked) {
+            crate::notifications::show(app, &settings, category, &title, &body);
+        }
     }
     Ok(())
 }

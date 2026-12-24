@@ -8,7 +8,7 @@ use App\Filament\Auth\EditProfile;
 use App\Mail\LoginAlertMail;
 use App\Models\Device;
 use App\Models\User;
-use App\Services\SettingsRepository;
+use App\Support\MailDates;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -17,8 +17,6 @@ use Illuminate\Support\Facades\Mail;
  */
 final class LoginAlerts
 {
-    public function __construct(private readonly SettingsRepository $settings) {}
-
     public function deviceSignedIn(Device $device): void
     {
         $user = User::query()->find($device->user_id);
@@ -34,8 +32,8 @@ final class LoginAlerts
 
     private function send(User $user, string $what, ?string $ip, ?string $country): void
     {
-        $when = now()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y \a\t g:i A T');
+        $when = MailDates::dateTime(now(), $user);
         $devices = EditProfile::settingsUrl('devices');
-        Mail::to($user->email)->queue(new LoginAlertMail($what, $when, $ip, $country, $devices));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new LoginAlertMail($what, $when, $ip, $country, $devices));
     }
 }

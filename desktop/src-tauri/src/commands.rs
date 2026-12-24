@@ -894,8 +894,9 @@ fn recovery_codes_ok(codes: &[String], refusal: &str) -> AppResult<()> {
 /// The server's pages the apps open in the browser (v1.6): the staff's admin panel (`admin`, the avatar menu, only for
 /// the super admin) and the customer app's workspace and profile pages (`app/…`, the workspace switcher and Account →
 /// Password & sign-in methods; the console moved them from `/admin` to `/app`, and old links redirect), and since
-/// 2.0.0-l the passkeys page (the desktop adds passkeys on the website).
-const SERVER_PAGES: [&str; 8] = ["terms", "privacy", "account/delete", "downloads", "admin", "app/workspace", "app/profile", "app/settings/security/passkeys"];
+/// 2.0.0-l the passkeys page (the desktop adds passkeys on the website), and since 2.0.0-bt the free trial's page (an app
+/// sign-up starts its trial there, where the anti-bot check runs).
+const SERVER_PAGES: [&str; 9] = ["terms", "privacy", "account/delete", "downloads", "admin", "app/workspace", "app/profile", "app/settings/security/passkeys", "app/trial"];
 
 /// `server_url` is the server the sign-in screen talks to (Terms and Privacy before signing in, v1.6); without it the
 /// signed-in server.
@@ -1420,6 +1421,10 @@ pub fn set_shortcut(app: AppHandle, action: Action, accelerator: String) -> AppR
     if Action::DURING_CALLS.contains(&action) {
         crate::assist::screen_help::keys_changed(&app);
     }
+    // The window sizes' keys: held again with the new ones while the captions or the card small by default show.
+    if Action::WINDOW_SIZES.contains(&action) {
+        crate::overlay::floating::keys_changed(&app);
+    }
     Ok(settings)
 }
 
@@ -1430,6 +1435,7 @@ pub fn reset_shortcuts(app: AppHandle) -> AppResult<Settings> {
     *state.shortcut_errors.lock().unwrap() = shortcuts::register_all(&app, &settings.shortcuts);
     let _ = app.emit("settings:changed", &settings);
     crate::assist::screen_help::keys_changed(&app);
+    crate::overlay::floating::keys_changed(&app);
     Ok(settings)
 }
 
@@ -1495,6 +1501,28 @@ pub async fn overlay_resize(app: AppHandle, window: WebviewWindow, edge: crate::
 #[tauri::command]
 pub async fn overlay_reset_place(app: AppHandle, window: WebviewWindow) {
     crate::overlay::place::reset(&app, window.label());
+}
+
+/// RD-1: the captions or the Call Assistant card (the window that asks) at S, M or L in its language now: grown from its
+/// nearest corner, kept for its display, and its page hears the size back (`floating:size`). Refused for a window that
+/// isn't small by default.
+#[tauri::command]
+pub async fn floating_size(window: WebviewWindow, size: crate::overlay::compact::FloatSize, urdu: bool) -> Result<crate::overlay::floating::SizeNews, String> {
+    crate::overlay::floating::set_size(&window, size, urdu)
+}
+
+/// RD-1: the size the window that asks has (none for a dragged size) and its language; `urdu`, the page's language now,
+/// gives an S, M or L that language's height first.
+#[tauri::command]
+pub async fn floating_state(window: WebviewWindow, urdu: Option<bool>) -> Result<crate::overlay::floating::SizeNews, String> {
+    crate::overlay::floating::state(&window, urdu)
+}
+
+/// RD-1: where the window that asks draws its toolbar tab (CSS px in the window; no size: none), so the pointer over it
+/// counts as over the window (`floating:pointer`).
+#[tauri::command]
+pub fn floating_tab_rect(window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
+    crate::overlay::floating::set_tab(&window, crate::overlay::floating::tab_rect(x, y, w, h))
 }
 
 #[tauri::command]

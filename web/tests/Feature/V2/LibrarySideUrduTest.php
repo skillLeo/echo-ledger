@@ -251,7 +251,7 @@ it('keeps the search filters working with their choices named in Urdu', function
 /* Recently deleted: its page, its line with the bin's hours, its columns and actions, its empty state. */
 dataset('recently deleted states', [
     'with a recording' => [null, [
-        'حال ہی میں حذف شدہ</h1>', 'Recently deleted</h1>',
+        'ردی</h1>', 'Trash</h1>',
         'حذف شدہ ریکارڈنگز یہاں 7 دن رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس ہمیشہ کے لیے مٹا دیے جاتے ہیں۔',
         'Deleted recordings stay here for 7 days, then their audio and transcripts are erased for good.',
         '>عنوان<', '>Title<', '>ریکارڈ ہوئی<', '>Recorded<', '>حذف ہوئی<', '>Deleted<', '>مٹ جائے گی<', '>Erased<',
@@ -265,17 +265,17 @@ dataset('recently deleted states', [
     ]],
 ]);
 
-it('words Recently deleted in Urdu in the new frame', function (?string $world, array $checks) {
+it('words Trash in Urdu in the new frame', function (?string $world, array $checks) {
     if ($world === 'empty') {
         librarySideEmptyBin();
     }
     librarySideAs($this, 'ur');
     $html = librarySideTight(librarySidePage($this, '/app/recently-deleted'));
     librarySideExpect($html, $checks, 'ur');
-    expect($html)->toMatch('~<title>حال ہی میں حذف شدہ\s+-~u')->not->toMatch('~<title>Recently deleted\s+-~');
+    expect($html)->toMatch('~<title>ردی\s+-~u')->not->toMatch('~<title>Trash\s+-~');
 })->with('recently deleted states');
 
-it('keeps Recently deleted in English exactly as it was', function (?string $world, array $checks) {
+it('keeps Trash in English exactly as it was', function (?string $world, array $checks) {
     if ($world === 'empty') {
         librarySideEmptyBin();
     }
@@ -283,7 +283,7 @@ it('keeps Recently deleted in English exactly as it was', function (?string $wor
         librarySideAs($this, 'en', $v2);
         $html = librarySideTight(librarySidePage($this, '/app/recently-deleted'));
         librarySideExpect($html, $checks, 'en');
-        expect($html)->toMatch('~<title>Recently deleted\s+-~');
+        expect($html)->toMatch('~<title>Trash\s+-~');
     }
 })->with('recently deleted states');
 
@@ -415,7 +415,7 @@ it('words classic\'s top bar and avatar menu in Urdu with the locale set, and ke
 it('keeps classic in English on a page even when the person chose Urdu', function () {
     librarySideAs($this, 'ur', v2: false);
     $html = librarySideTight(librarySidePage($this, '/app/recently-deleted'));
-    expect($html)->toContain('>No page matches.<')->toContain('>Restore<')->toContain('Recently deleted</h1>')
+    expect($html)->toContain('>No page matches.<')->toContain('>Restore<')->toContain('Trash</h1>')
         ->not->toContain('کوئی صفحہ نہیں ملا')->not->toContain('واپس لائیں');
 });
 

@@ -387,5 +387,9 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     // A job that never got a runner is re-run (at most twice), not reported.
     expect(alert).toMatch(/\[ "\$ATTEMPT" -lt 3 \]/);
     expect(alert).toContain('gh run rerun "$RUN_ID" -R "$REPO" --failed');
+    // Only the newest push run of that workflow on the ref: re-running an older one would cancel a newer waiting run.
+    expect(alert).toContain("WF_ID: ${{ github.event.workflow_run.workflow_id }}");
+    expect(alert).toContain('newest=$(gh run list -R "$REPO" --workflow "$WF_ID" --branch "$REF" --event push --limit 1');
+    expect(alert).toMatch(/if \[ "\$newest" = "\$RUN_ID" \] && \[ "\$other" = cancelled \] && gh run rerun "\$RUN_ID"/);
   });
 });

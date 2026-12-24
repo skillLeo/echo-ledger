@@ -19,7 +19,7 @@ final class TranscriptFailedMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "The transcript could not be made: {$this->title}";
+        return __('The transcript could not be made: :title', ['title' => $this->title]);
     }
 
     protected function template(): string

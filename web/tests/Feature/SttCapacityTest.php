@@ -13,6 +13,7 @@ use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\FallbackStarts;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
+use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\StreamingGrant;
@@ -40,6 +41,8 @@ use Laravel\Sanctum\Sanctum;
  * opens its stream within 60 seconds.
  */
 beforeEach(function () {
+    // Since 2.0.0-bz the 15-minute grants of 2.0.0-by are Admin's streaming.short_grants, off until the release; these tests are written for them on.
+    app(SettingsRepository::class)->set(SttGrants::SHORT_SETTING, true);
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_secret');
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_secret');
     // The launch account: AssemblyAI's Free plan, as the setting stays.

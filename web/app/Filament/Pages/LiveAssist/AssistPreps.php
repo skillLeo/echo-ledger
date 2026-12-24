@@ -172,7 +172,11 @@ class AssistPreps extends Page implements HasTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedClipboardDocumentList)
             ->emptyStateHeading(__('No preps yet'))
-            ->emptyStateDescription(AssistName::t('A prep tells Call Assistant about a meeting: who it is with, your goals and what to discuss.'));
+            ->emptyStateDescription(AssistName::t('A prep tells Call Assistant about a meeting: who it is with, your goals and what to discuss.'))
+            // One main button (C10 item 3): the page's own New prep.
+            ->emptyStateActions([Action::make('createFirst')->label(__('New prep'))->icon(Heroicon::OutlinedPlus)
+                ->visible(fn (): bool => self::canChange())
+                ->alpineClickHandler("\$wire.mountAction('create')")]);
     }
 
     /**

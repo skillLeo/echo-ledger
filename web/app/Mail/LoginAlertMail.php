@@ -29,7 +29,7 @@ final class LoginAlertMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "New sign-in: {$this->what}";
+        return __('New sign-in: :what', ['what' => $this->what]);
     }
 
     protected function template(): string

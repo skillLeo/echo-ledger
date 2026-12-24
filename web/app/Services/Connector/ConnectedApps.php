@@ -52,7 +52,7 @@ final class ConnectedApps
         // Since the QA-H03 follow-up the account holder hears of it, as of any new way into the account.
         $user = User::query()->find((int) $event->userId);
         if ($user instanceof User) {
-            Mail::to($user->email)->queue(new SecurityChangeMail(SecurityChangeMail::APP_CONNECTED, $name, EditProfile::settingsUrl('devices')));
+            Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail(SecurityChangeMail::APP_CONNECTED, $name, EditProfile::settingsUrl('devices')));
         }
     }
 

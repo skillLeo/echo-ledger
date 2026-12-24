@@ -363,7 +363,7 @@ final class Shell
             ['sent-by-me', 'Sent to people', 'Shared', SentByMe::getUrl(panel: 'app'), 'sent by me teammates stop sharing', SentByMe::canAccess()],
             ['links', 'My links', 'Shared', Shares::getUrl(panel: 'app'), 'share links public', Shares::canAccess()],
             ['request-links', 'Request links', 'Shared', RequestLinksPage::getUrl(panel: 'app'), 'ask files upload link', RequestLinksPage::canAccess()],
-            ['recently-deleted', 'Recently deleted', 'Library', RecentlyDeleted::getUrl(panel: 'app'), 'trash restore bin', RecentlyDeleted::canAccess()],
+            ['recently-deleted', 'Trash', 'Library', RecentlyDeleted::getUrl(panel: 'app'), 'restore bin recently deleted', RecentlyDeleted::canAccess()],
             // The assistant's name as the ca_names flag says for the person; both names find it.
             ['assist-sessions', 'Sessions', AssistName::key('Call Assistant'), AssistSessions::getUrl(panel: 'app'), 'call assistant live assist practice reports coach interview', AssistSessions::canAccess()],
             ['assist-preps', 'Preps', AssistName::key('Call Assistant'), AssistPreps::getUrl(panel: 'app'), 'call assistant live assist prepare meeting interview schedule', AssistPreps::canAccess()],
