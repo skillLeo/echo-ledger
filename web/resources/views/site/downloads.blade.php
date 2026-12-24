@@ -57,7 +57,7 @@
                             <p class="muted" style="margin: 8px 0 0; font-size: 14px;">{{ __('Windows may warn about the installer; the Store version updates itself.') }}</p>
                         </div>
                     @else
-                        <p><a class="button" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a></p>
+                        <p><a class="button" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download aria-label="{{ __('Download for :platform', ['platform' => \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform])]) }}">{{ __('Download') }}</a></p>
                         <p class="muted" style="margin: 0; font-size: 13px;">SHA-256</p>
                         <p class="mono" style="margin: 0;">{{ $release->sha256 }}</p>
                     @endif

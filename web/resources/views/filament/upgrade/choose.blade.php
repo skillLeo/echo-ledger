@@ -69,6 +69,7 @@
                         <label for="el-promo">{{ __('Promo code') }}</label>
                         <div class="el-form-inline">
                             <input id="el-promo" type="text" wire:model="promo" maxlength="24" autocomplete="off" spellcheck="false" autocapitalize="characters"
+                                @if (blank($this->promo)) x-init="$nextTick(() => $el.focus())" @endif
                                 style="text-transform:uppercase" x-on:input="$event.target.value = $event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '')"
                                 @if ($this->promoError) aria-invalid="true" aria-describedby="el-promo-error" @endif>
                             @if ($promoOk)

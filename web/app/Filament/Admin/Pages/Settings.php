@@ -38,6 +38,7 @@ use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
 use App\Services\Usage\AiOff;
+use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Services\Views\TranscriptViews;
@@ -73,6 +74,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Log;
@@ -597,6 +599,12 @@ class Settings extends Page
                             // Since 2.0.0-ca: only apps that report every live session get one (SttGrants::reportsRequired).
                             Toggle::make('require_reports_all')->label('Only apps that report every live session')->columnSpanFull()
                                 ->helperText('Off (the default): every app gets live captions, dictation and Live Translate. On: only apps that send the usage of every session do; older apps are asked to update. Turn it on with "End each live session after 15 minutes", once that release is out.'),
+                            // Since 2.0.0-ca: what the apps were answered when they asked for a live session (LiveTokenAnswers), so a
+                            // release-day switch that turns people away shows within minutes. Read-only, counts only.
+                            Section::make(__('Live sessions given and refused'))
+                                ->description(__('Each time an app asked to start captions, dictation, a practice or Live Translate. Counts only, no names. Refreshes when the page is opened.'))
+                                ->columnSpanFull()
+                                ->schema([View::make('filament.admin.live-token-answers')->viewData(fn (): array => app(LiveTokenAnswers::class)->summary())]),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
