@@ -1773,6 +1773,14 @@ pub async fn library_list(state: State<'_, AppState>) -> AppResult<Vec<crate::ne
 }
 
 pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
+    refresh_library(app, true).await
+}
+
+/// Syncs the Library with the server and tells the window (library:updated) with how many recordings changed.
+/// `say_unchanged`: tell it even when none did, as every sync always has; an open page's quiet check (every 10 s while
+/// the window is in front, and when it comes back) tells it only a change, so the pages that read the server again on
+/// the event (the projects, the lists, the account) don't each time.
+async fn refresh_library(app: &AppHandle, say_unchanged: bool) -> AppResult<usize> {
     let state = app.state::<AppState>();
     let api = state.api()?;
     let mut cache = state.library.lock().await;
@@ -1788,14 +1796,17 @@ pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
     cache.save(&paths::library(&state.data_dir))?;
     // FIX-12 S4: the Jump List's recent recordings follow (Windows; only when they changed).
     crate::taskbar::recent_maybe_changed(app, &cache.items);
-    let _ = app.emit("library:updated", changed);
+    if say_unchanged || changed > 0 {
+        let _ = app.emit("library:updated", changed);
+    }
     Ok(changed)
 }
 
+/// `quiet`: an open page's check, which tells the window only a change (refresh_library).
 #[tauri::command]
-pub async fn library_refresh(app: AppHandle) -> AppResult<Vec<crate::net::models::LibraryItem>> {
+pub async fn library_refresh(app: AppHandle, quiet: Option<bool>) -> AppResult<Vec<crate::net::models::LibraryItem>> {
     ensure_unlocked(&app.state::<AppState>())?;
-    refresh_library_inner(&app).await?;
+    refresh_library(&app, !quiet.unwrap_or(false)).await?;
     Ok(app.state::<AppState>().library.lock().await.items.clone())
 }
 
