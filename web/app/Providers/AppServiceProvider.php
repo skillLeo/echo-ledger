@@ -511,6 +511,8 @@ class AppServiceProvider extends ServiceProvider
             : ($u instanceof User ? 'u'.$u->id : $request->ip()))));
         // Since 2.0.0-w (B5): changes to a person's call rules, from all their devices together.
         RateLimiter::for('call-rules', fn (Request $request) => Limit::perMinute(60)->by('call-rules:'.$person($request)));
+        // Since 2.0.0-cg: changes to a person's sidebar, from all their devices together.
+        RateLimiter::for('sidebar', fn (Request $request) => Limit::perMinute(60)->by('sidebar:'.$person($request)));
         // Sign in with Google (since v1.5): the redirect, Google's answer and the "confirm it is you" step.
         RateLimiter::for('google', fn (Request $request) => Limit::perMinute(20)->by('google:'.$request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(300)->by('hook:'.$request->ip()));

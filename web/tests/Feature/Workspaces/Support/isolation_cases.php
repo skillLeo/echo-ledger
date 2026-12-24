@@ -227,6 +227,9 @@ function isoWorld(bool $sameWorkspace = false): array
         'created_by' => $bob->id, 'expires_at' => now()->addDay()]);
     // Since 2.0.0-l: a passkey of Bob's (account and security from the apps).
     $bobPasskey = Passkey::query()->create(['user_id' => $bob->id, 'name' => 'BOB-SECRET-DEVICE passkey', 'credential_id' => 'bob-credential', 'credential' => '{}']);
+    // Since 2.0.0-cg: the sidebar's own routes on for everyone, and Bob's layout (Help hidden), his alone.
+    app(InterfaceFlags::class)->set(InterfaceFlags::SIDEBAR_CUSTOM, true, 0, [], []);
+    $bob->forceFill(['sidebar' => json_encode(['hidden' => ['help']]), 'sidebar_version' => 1])->save();
     // Since 2.0.0-w: call rules on for everyone, and a rule of Bob's naming a person he calls.
     app(InterfaceFlags::class)->set(InterfaceFlags::CALL_RULES, true, 0, [], []);
     $bobRule = CallRule::query()->create(['user_id' => $bob->id, 'kind' => 'contact', 'match_key' => '+923009990001', 'number' => '+923009990001',
@@ -471,6 +474,9 @@ function isoApiCases(array $b): array
         'api.settings.retention' => ['GET', '/api/settings/retention', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === null],
         'api.settings.retention.preview' => ['GET', '/api/settings/retention/preview?days=1&scope=all', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings') === 0],
         'api.settings.retention.update' => ['PUT', '/api/settings/retention', ['days' => 7], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === 7],
+        // Since 2.0.0-cg: the asking person's own sidebar, never Bob's (his hides Help).
+        'api.settings.sidebar' => ['GET', '/api/settings/sidebar', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('hidden') === []],
+        'api.settings.sidebar.update' => ['PUT', '/api/settings/sidebar', ['names' => false], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('names') === false && $r->json('hidden') === []],
         // Since 2.0.0-w: call rules are the calling person's own, account-wide. Bob's rule is never listed, changed or
         // removed; a rule for the same number is the caller's own new one.
         'api.call-rules' => ['GET', '/api/call-rules', [], 'list'],

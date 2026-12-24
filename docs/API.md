@@ -1173,10 +1173,11 @@ step.
 5. A kept row the server cannot read (broken JSON, a wrong shape) answers the default layout, writes one warning line
    to the server log (the person's id, never the row), and is replaced at the next `PUT`.
 
-`422 validation_failed` (fields `order`, `hidden`, `names`, `seen`, `phone_tabs`, `reset`; code `invalid`) for a body
-of the wrong shape: a list that is not a list of strings, more than 50 ids in a list, an id longer than 40 characters,
-`names` or `reset` that is not `true` or `false`, or none of the fields. Unknown ids are never an error, so an older
-app keeps working when items are added.
+`422 validation_failed` for a body of the wrong shape, naming the field (`order`, `hidden`, `names`, `seen`,
+`phone_tabs`, `reset`, or a list's item as `hidden.1`): code `invalid` for a list that is not a list or an item that is
+not a string, and for `names` or `reset` that is not `true` or `false`; `too_long` with `max` for more than 50 ids in a
+list or an id longer than 40 characters; `required` on every field when the body has none of them. Unknown ids are
+never an error, so an older app keeps working when items are added.
 
 ### `GET /api/config`
 Gains, only while the flag is on: `"sidebar": {"version": 4}`. An app that holds an older `version` reads
