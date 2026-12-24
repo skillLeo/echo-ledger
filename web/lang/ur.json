@@ -3683,5 +3683,11 @@
     "Paying accounts refused": "رد ہونے والے ادائیگی کرنے والے اکاؤنٹس",
     "By app and version, last 24 hours": "ایپ اور ورژن کے لحاظ سے، پچھلے 24 گھنٹے",
     "No app asked for a live session in the last 24 hours.": "پچھلے 24 گھنٹوں میں کسی ایپ نے لائیو سیشن نہیں مانگا۔",
-    "Version": "ورژن"
+    "Version": "ورژن",
+    "New message and :count file from :name|New message and :count files from :name": ":name کی طرف سے نیا پیغام اور :count فائل|:name کی طرف سے نیا پیغام اور :count فائلیں",
+    "New message from :name": ":name کی طرف سے نیا پیغام",
+    ":count file from :name|:count files from :name": ":name کی طرف سے :count فائل|:name کی طرف سے :count فائلیں",
+    "someone": "کسی",
+    "Sent to your project **:where**.": "آپ کے پروجیکٹ **:where** میں بھیجا گیا۔",
+    "Sent with your request link **:where**.": "آپ کے درخواست کے لنک **:where** سے بھیجا گیا۔"
 }
