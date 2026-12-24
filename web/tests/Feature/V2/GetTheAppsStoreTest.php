@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Support\SettingsContext;
 use App\Models\AppRelease;
+use App\Support\ApkCheck;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
@@ -20,6 +21,14 @@ require_once __DIR__.'/Support/parity_world.php';
 
 beforeEach(function () {
     Storage::fake('downloads');
+    // These tests publish stand-in files; what the APK check refuses is in PublishReleaseApkCheckTest.
+    app()->instance(ApkCheck::class, new class extends ApkCheck
+    {
+        public function check(string $path): array
+        {
+            return [];
+        }
+    });
     Filament::setCurrentPanel('app');
     $this->person = Fx::user();
 });
