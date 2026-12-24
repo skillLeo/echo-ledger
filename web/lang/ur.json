@@ -3473,6 +3473,8 @@
     "I understand and will get consent where required": "مجھے سمجھ آ گئی، جہاں ضروری ہو وہاں اجازت لی جائے گی",
     "I understand": "مجھے سمجھ آ گئی",
     "Too many tries. Try again in :seconds seconds.": "بہت زیادہ کوششیں۔ :seconds سیکنڈ بعد دوبارہ کوشش کریں۔",
+    "Too many tries. Try again in :count minute.|Too many tries. Try again in :count minutes.": "بہت زیادہ کوششیں۔ :count منٹ بعد دوبارہ کوشش کریں۔|بہت زیادہ کوششیں۔ :count منٹ بعد دوبارہ کوشش کریں۔",
+    "Too many failed sign-ins. Try again in :count minute.|Too many failed sign-ins. Try again in :count minutes.": "بہت زیادہ ناکام سائن اِن۔ :count منٹ بعد دوبارہ کوشش کریں۔|بہت زیادہ ناکام سائن اِن۔ :count منٹ بعد دوبارہ کوشش کریں۔",
     "Ask about “:q”": "“:q” کے بارے میں پوچھیں",
     "Hide or show the sidebar": "سائیڈ بار چھپائیں یا دکھائیں",
     "Time zone": "ٹائم زون",

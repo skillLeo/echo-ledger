@@ -152,7 +152,7 @@ test.describe('sign-up tries', () => {
 
     // One customer on their own makes six tries: Continue, two mistyped codes, the right one, Create my account without
     // the tick and with it. The page counts them all together, per network address, and allows five a minute on the
-    // last step, so the account is refused with "Too many login attempts". Other projects signing up from the same
+    // last step, so the account is refused with "Too many tries". Other projects signing up from the same
     // address at the moment add to the count, so this runs in one project only (it is about the server, not the screen).
     test('BW-36: two mistyped codes and a forgotten tick still end in a new account', async ({ page }, testInfo) => {
         test.skip(testInfo.project.name !== 'desktop-light-en', 'one project is enough');
