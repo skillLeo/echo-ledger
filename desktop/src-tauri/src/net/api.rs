@@ -1198,9 +1198,9 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// `POST /api/live-translate/token` (since v1.3): a 10-minute Soniox key for Live Translate.
+    /// `POST /api/live-translate/token` (since v1.3): a 10-minute Soniox key for Live Translate ([`live_translate_token_body`]).
     pub async fn live_translate_token(&self, mode: &str, target_language: &str, language_hints: &[String]) -> AppResult<crate::translate::protocol::LiveTranslateToken> {
-        let body = json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints });
+        let body = live_translate_token_body(mode, target_language, language_hints);
         let resp = self.authed(self.http.post(self.url("live-translate/token")))?.json(&body).send().await?;
         Self::parse(resp).await
     }
@@ -2579,9 +2579,11 @@ pub fn teammate_request_text(body: &serde_json::Value) -> String {
 pub const STT_PROTOCOLS: [&str; 1] = ["soniox_rt"];
 
 /// `POST /api/stt/token`'s body (pure): the use, the channels, this computer's id, 16 kHz, the open session and the
-/// language when known, the protocols it streams ([`STT_PROTOCOLS`]), and `fallback: "soniox"` when asked.
+/// language when known, the protocols it streams ([`STT_PROTOCOLS`]), and `fallback: "soniox"` when asked. Always
+/// `reports_all: true` (API 2.0.0-bx): every grant this app is given gets a usage report, 0 ms for one it never used, and
+/// a run a crash cut short is reported once the app starts again (`crate::actions::recover_usage_checkpoints`).
 pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>, session_id: Option<&str>, language: Option<&str>, fallback: bool) -> serde_json::Value {
-    let mut body = json!({ "use_case": use_case, "channels": channels, "client_id": client_id, "sample_rate": 16000, "protocols": STT_PROTOCOLS });
+    let mut body = json!({ "use_case": use_case, "channels": channels, "client_id": client_id, "sample_rate": 16000, "protocols": STT_PROTOCOLS, "reports_all": true });
     if let Some(id) = session_id {
         body["session_id"] = json!(id);
     }
@@ -2592,4 +2594,10 @@ pub fn stt_token_body(use_case: &str, channels: &[&str], client_id: Option<&str>
         body["fallback"] = json!("soniox");
     }
     body
+}
+
+/// `POST /api/live-translate/token`'s body (pure): Game or Watch, the language to write in, the languages people speak,
+/// and `reports_all: true` (API 2.0.0-bx): every key gets a usage report (`crate::translate`), as captions' grants do.
+pub fn live_translate_token_body(mode: &str, target_language: &str, language_hints: &[String]) -> serde_json::Value {
+    json!({ "mode": mode, "target_language": target_language, "language_hints": language_hints, "reports_all": true })
 }
