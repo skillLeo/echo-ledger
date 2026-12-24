@@ -23,7 +23,7 @@
         };
         const rowOf = (el) => ({
             id: el.dataset.recording, pinned: el.dataset.pinned === '1', important: el.dataset.important === '1', opened: el.dataset.opened !== '0',
-            state: el.dataset.state || 'ready', project: el.dataset.project || null, audio: el.dataset.audio !== '0',
+            state: el.dataset.state || 'ready', project: el.dataset.project || null, audio: el.dataset.audio !== '0', ai: el.dataset.ai === '1',
             labels: (() => { try { return JSON.parse(el.dataset.labels || '[]'); } catch (e) { return []; } })(),
         });
         // The menu now open: its lists (the menu, then its open sub-menu), what it was opened on, and where focus goes back.
@@ -178,12 +178,28 @@
             close(true);
             const ids = was.targets;
             if (was.send) { was.send(item); return; }
+            // row_menu_v2: Select ticks the row (selection mode, its bar); For AI, with screens › opens the recording
+            // page's own export in a new tab, where a long recording's waits while it is made.
+            if (item.action === 'recording.select') { selectRow(ids[0]); return; }
+            if (item.action === 'recording.exportForAi') {
+                const url = String((dataOf() || {}).aiExport || '');
+                if (url) window.open(url.replace('__session__', encodeURIComponent(ids[0])).replace('__format__', encodeURIComponent(item.choice)), '_blank', 'noopener');
+                return;
+            }
             if (item.action === 'recording.open') {
                 if (window.matchMedia('(min-width: 1024px)').matches && typeof was.wire.selectRecording === 'function') was.wire.selectRecording(ids[0]);
                 else window.location.href = window.location.pathname.replace(/\/$/, '') + '/' + encodeURIComponent(ids[0]);
                 return;
             }
             was.wire.menuAction(item.action, ids, item.choice === undefined ? null : item.choice, was.selection);
+        }
+
+        /** Ticks the row of recording [id] through its own box, as a click on it, so Filament's selection and its bar follow. */
+        function selectRow(id) {
+            const el = document.querySelector('.v2-library [data-recording="' + CSS.escape(String(id)) + '"]');
+            const box = el ? el.closest('.fi-ta-record, .fi-ta-row')?.querySelector('input.fi-ta-record-checkbox') : null;
+            if (box && ! box.checked) box.click();
+            if (box) box.focus({ preventScroll: true });
         }
 
         function onKey(e) {

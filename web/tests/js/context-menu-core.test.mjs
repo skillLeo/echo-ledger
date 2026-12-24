@@ -291,3 +291,42 @@ test('Trash: a recording there Restore | Delete immediately…; Trash itself Emp
     // A read-only console runs none of them.
     assert.deepEqual(core.objectMenu({ ...objects, runnable: {} }, 'view', { id: 'v1' }).items, []);
 });
+
+// Since 2.0.0-cf (row_menu_v2, ROW_MENU.md 5 and RM5): the rows' one menu, in the apps' order (desktop contextMenus.ts).
+const ROW = {
+    ...DATA, rowMenu: true,
+    runnable: ALL.concat('label.new', 'recording.select', 'recording.exportForAi'),
+    aiFormats: [{ value: 'zip', label: 'ZIP (.zip)' }, { value: 'pdf', label: 'PDF (.pdf)' }],
+    say: { 'Remove important': 'اہم سے ہٹائیں' },
+};
+
+test('row_menu_v2: one row\'s menu in the apps\' order, Select before Rename…, For AI only with a finished transcript', () => {
+    const { items } = core.recordingMenu(ROW, [rowOf('a', { state: 'audio_only', opened: true, ai: true })]);
+    assert.deepEqual(words(items), ['Open', 'Transcribe', '| Pin', 'Mark as important', 'Mark as unread', 'Labels', 'Move to project',
+        '| Select', 'Rename…', 'Share', 'Export', 'For AI, with screens', '| Move to Trash']);
+    assert.deepEqual(items.find((i) => i.label === 'For AI, with screens').items.map((i) => [i.action, i.choice, i.label]),
+        [['recording.exportForAi', 'zip', 'ZIP (.zip)'], ['recording.exportForAi', 'pdf', 'PDF (.pdf)']]);
+    // Without a finished transcript, or while not Audio only, they go.
+    const plain = core.recordingMenu(ROW, [rowOf('a', { opened: true })]).items.map((i) => i.label);
+    assert.ok(! plain.includes('Transcribe') && ! plain.includes('For AI, with screens') && plain.includes('Select'), plain.join(', '));
+    // Off, the old list: no Select, no For AI.
+    const off = core.recordingMenu({ ...ROW, rowMenu: false }, [rowOf('a', { ai: true })]).items.map((i) => i.label);
+    assert.ok(! off.includes('Select') && ! off.includes('For AI, with screens'), off.join(', '));
+});
+
+test('row_menu_v2: several rows get Pin · Important · Unread · Labels › · Move › | Export › | Move to Trash, titled with their count', () => {
+    const { items, title } = core.recordingMenu(ROW, [rowOf('a', { state: 'audio_only', ai: true }), rowOf('b', { ai: true })]);
+    assert.equal(title, '2 recordings');
+    assert.deepEqual(words(items), ['Pin', 'Mark as important', 'Mark as unread', 'Labels', 'Move to project', '| Export', '| Move to Trash']);
+});
+
+test('row_menu_v2: Mark as important while any is not, Remove important while any is, both for a mix, each saying which', () => {
+    const pickOf = (rows) => core.recordingMenu(ROW, rows).items.filter((i) => i.action === 'recording.important').map((i) => [i.label, i.choice, i.icon]);
+    assert.deepEqual(pickOf([rowOf('a')]), [['Mark as important', 'on', 'StarIcon']]);
+    assert.deepEqual(pickOf([rowOf('a', { important: true })]), [['اہم سے ہٹائیں', 'off', 'StarOffIcon']]);
+    assert.deepEqual(pickOf([rowOf('a'), rowOf('b', { important: true })]), [['Mark as important', 'on', 'StarIcon'], ['اہم سے ہٹائیں', 'off', 'StarOffIcon']]);
+    // Several rows: the group's first keeps the hairline above it only when it starts a group (it does not here).
+    const many = core.recordingMenu(ROW, [rowOf('a'), rowOf('b', { important: true })]).items;
+    assert.ok(! many.some((i) => i.action === 'recording.important' && i.separator));
+    assert.ok(core.recordingMenu(ROW, [rowOf('a', { important: true })]).items.find((i) => i.choice === 'off').separator === undefined);
+});

@@ -87,6 +87,8 @@
         'thumb-down' => '<path d="M17 14V3"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z" fill="'.$fill.'"/>',
         'flag' => '<path d="M5.5 20.5V4.5M5.5 4.5h11l-2.2 4 2.2 4h-11" fill="'.$fill.'"/>',
         'list' => '<path d="M9 6.5h11M9 12h11M9 17.5h11"/>'.$dot(4.8, 6.5).$dot(4.8, 12).$dot(4.8, 17.5),
+        // A row menu's Select (row_menu_v2): the desktop's (Lucide "list-checks").
+        'list-checks' => '<path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>',
         'table' => '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/>',
         'columns' => '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.2 4.5v15M14.8 4.5v15"/>',
         'group' => '<path d="M4 5.5h16M4 12.5h16"/><path d="M7 8.5h10M7 15.5h10M7 18.5h7"/>',

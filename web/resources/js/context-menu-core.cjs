@@ -34,6 +34,24 @@
         '-', 'recording.moveToTrash',
     ];
 
+    /**
+     * Since 2.0.0-cf (row_menu_v2, ROW_MENU.md 5 and RM5), a row's one menu, as the apps' (desktop contextMenus.ts
+     * ROW_MENU_ONE): Open · Transcribe (Audio only) | Pin · Important · Unread · Labels › · Move to project › | Select ·
+     * Rename… · Share › · Export › · For AI, with screens › | Move to Trash.
+     */
+    const ROW_MENU_ONE = [
+        'recording.open', 'recording.transcribe',
+        '-', 'recording.pin', 'recording.important', 'recording.unread', 'recording.labels', 'recording.moveToProject',
+        '-', 'recording.select', 'file.rename', 'file.share', 'recording.exportAs', 'recording.exportForAi',
+        '-', 'recording.moveToTrash',
+    ];
+    /** The same for several rows (titled "3 recordings"): Pin · Important · Unread · Labels › · Move › | Export › | Move to Trash. */
+    const ROW_MENU_MANY = [
+        'recording.pin', 'recording.important', 'recording.unread', 'recording.labels', 'recording.moveToProject',
+        '-', 'recording.exportAs',
+        '-', 'recording.moveToTrash',
+    ];
+
     /** UX-22 3b, the other objects (desktop: contextMenus.ts, ProjectMenu.tsx, ActivityV2.tsx). An Activity item: Open · Mark as read | Retry (an upload that failed). */
     const ACTIVITY_ITEM = ['place.open', 'activity.markRead', '-', 'activity.retry'];
     /** A project: Open · Pin | Rename… · Instructions & memory… · Request files… · Members… | Archive | Delete project…. */
@@ -146,7 +164,9 @@
      * is so; Transcribe is there while one of them is Audio only; Labels › ticks each label every one has, then New
      * label…; Move to project › ticks where every one is (No project when none is in one); Share › is one recording's;
      * Export › lists the formats. Several are titled with their count; more than the console takes at a time
-     * (data.max) get one greyed line saying how many to unselect, and nothing to pick. Returns {items, title, targets}.
+     * (data.max) get one greyed line saying how many to unselect, and nothing to pick. With row_menu_v2 (data.rowMenu)
+     * the lists are ROW_MENU_ONE and ROW_MENU_MANY: Select, and For AI, with screens › (data.aiFormats) for one row with a
+     * finished transcript (ai), and Mark as important and Remove important by bothImportant. Returns {items, title, targets}.
      */
     function recordingMenu(data, rows) {
         const n = rows.length;
@@ -159,8 +179,9 @@
             return { items: [{ label: limit, disabled: true }], title: many, targets };
         }
         const silent = rows.some((r) => r.audio === false);
+        const v2 = !! data.rowMenu;
         const runnable = (data.runnable || []).filter((id) => (id !== 'recording.transcribe' || rows.some((r) => r.state === 'audio_only'))
-            && ! (silent && NEEDS_AUDIO.includes(id)));
+            && ! (silent && NEEDS_AUDIO.includes(id)) && (id !== 'recording.exportForAi' || (n === 1 && rows[0].ai === true)));
         const ctx = { targets, runnable, say: data.say };
         const has = (r, value) => (r.labels || []).includes(String(value).toLowerCase());
         const labels = choices('recording.labels', (data.labels || []).map((l) => ({ value: l.value, label: l.label, checked: every((r) => has(r, l.value)) })));
@@ -173,11 +194,28 @@
                 ...(data.projects || []).map((p) => ({ value: p.value, label: p.label, checked: every((r) => String(r.project) === String(p.value)) })),
             ]),
             'recording.exportAs': choices('recording.exportAs', data.formats || []),
+            'recording.exportForAi': choices('recording.exportForAi', data.aiFormats || []),
         };
         const state = { pinned: every((r) => r.pinned), important: every((r) => r.important), unread: every((r) => r.opened === false) };
-        const items = menu(data.actions, n > 1 ? RECORDING_MANY : RECORDING_ONE, { ...ctx, state, children });
+        const items = menu(data.actions, v2 ? (n > 1 ? ROW_MENU_MANY : ROW_MENU_ONE) : (n > 1 ? RECORDING_MANY : RECORDING_ONE), { ...ctx, state, children });
 
-        return { items, title: many, targets };
+        return { items: v2 ? bothImportant(items, data, rows) : items, title: many, targets };
+    }
+
+    /**
+     * row_menu_v2, as the apps': Mark as important while any of the rows is not, Remove important while any is, both for
+     * a mix; each says which it is (choice "on" or "off"), so a mix is never toggled the wrong way.
+     */
+    function bothImportant(items, data, rows) {
+        const at = items.findIndex((item) => item.action === 'recording.important');
+        const a = (data.actions || []).find((x) => x.id === 'recording.important');
+        if (at < 0 || ! a) return items;
+        const both = [
+            ...(rows.some((r) => ! r.important) ? [{ action: a.id, choice: 'on', label: said(a.label, data.say), icon: a.icon || null, danger: false }] : []),
+            ...(rows.some((r) => r.important) ? [{ action: a.id, choice: 'off', label: said('Remove important', data.say), icon: (a.state && a.state.onIcon) || a.icon || null, danger: false }] : []),
+        ];
+        if (items[at].separator && both.length) both[0] = { ...both[0], separator: true };
+        return [...items.slice(0, at), ...both, ...items.slice(at + 1)];
     }
 
     /**
@@ -258,5 +296,5 @@
         return { x, y, up, flipped };
     }
 
-    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, MARGIN, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position };
+    return { RECORDING_ONE, RECORDING_MANY, ROW_MENU_ONE, ROW_MENU_MANY, SHARE, OBJECTS, MARGIN, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place, position };
 });

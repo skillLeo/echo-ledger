@@ -5,7 +5,7 @@
     a pinned row shows the pin at rest, and on hover or focus Unpin with the pin slashed, what a press does);
     at the end the time above the length. From 1024 px a plain click opens the recording beside the list, as in the
     classic Library (Ctrl, Cmd, Shift and middle clicks open its page). data-important, data-pinned and data-kept feed
-    which of the selection's Mark as important / Not important, Pin / Unpin and Keep forever / Delete with plan show; with data-opened, data-state, data-project, data-labels and data-audio it is what the row's right-click menu
+    which of the selection's Mark as important / Not important, Pin / Unpin and Keep forever / Delete with plan show; with data-opened, data-state, data-project, data-labels, data-audio and data-ai it is what the row's right-click menu
     shows (UX-22, filament.v2.context-menu). Since 2.0.0-p a click on the source's mark or a label's dot filters the Library by it (another
     click takes it away), and the select box has its own place before the mark, shown on the row's hover.
     Since 2.0.0-cf (row_menu_v2, ROW_MENU.md): no hover pin or box; the state is drawn (the pin beside the time, the
@@ -18,7 +18,7 @@
 @php($moreLabels = $rowMenu ? $row['more_labels'] : [])
 <div class="v2-lib-row" data-recording="{{ $row['id'] }}" data-important="{{ $row['important'] ? '1' : '0' }}" data-pinned="{{ $row['pinned'] ? '1' : '0' }}" data-kept="{{ $row['kept'] ? '1' : '0' }}" data-opened="{{ $row['unread'] ? '0' : '1' }}"
     @if (! \App\Services\Workspaces\ConsoleAccess::readOnly()) draggable="true" @endif
-    data-state="{{ $row['state'] }}" data-project="{{ $row['project'] ?? '' }}" data-labels="{{ json_encode($row['label_keys'], JSON_UNESCAPED_UNICODE) }}" data-audio="{{ $row['audio'] ? '1' : '0' }}"
+    data-state="{{ $row['state'] }}" data-project="{{ $row['project'] ?? '' }}" data-labels="{{ json_encode($row['label_keys'], JSON_UNESCAPED_UNICODE) }}" data-audio="{{ $row['audio'] ? '1' : '0' }}" data-ai="{{ $row['ai'] ? '1' : '0' }}"
     x-on:click="if (window.matchMedia('(min-width: 1024px)').matches && ! ($event.ctrlKey || $event.metaKey || $event.shiftKey || $event.button !== 0) && typeof $wire.selectRecording === 'function') { $event.preventDefault(); $wire.selectRecording('{{ $row['id'] }}') }">
     {{-- The app's own mark and the device badge (the design's source-logo); a click shows only that source's recordings. --}}
     <button type="button" class="v2-row-tile" title="{{ __('Show only :source recordings', ['source' => $row['quick_source_words']]) }}" style="background-color: transparent"

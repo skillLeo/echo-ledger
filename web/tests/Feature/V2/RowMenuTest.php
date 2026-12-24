@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Models\SessionOpen;
 use App\Services\InterfaceFlags;
@@ -102,4 +104,55 @@ it('runs the row to its end while on, so a right-click at its end opens its menu
     $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(resource_path('css/v2/console.css')));
 
     expect($css)->toMatch('~\.v2-library\.is-row-menu \.fi-ta-record \.fi-ta-actions\s*\{\s*display:\s*none;\s*\}~');
+});
+
+it('lists the rows\' one menu while on: Select and For AI, with screens › the browser\'s, Remove important in Urdu too', function () {
+    rowMenuConsole(true);
+    app()->setLocale('ur');
+    $data = Livewire::test(ListCaptureSessions::class)->instance()->menuData();
+
+    expect($data['rowMenu'] ?? null)->toBeTrue()
+        ->and($data['runnable'])->toContain('recording.select')->toContain('recording.exportForAi')
+        ->and(array_column($data['actions'], 'id'))->toContain('recording.select')->toContain('recording.exportForAi')
+        ->and(array_column($data['aiFormats'], 'value'))->toBe(['zip', 'pdf'])
+        ->and($data['aiExport'])->toEndWith('/admin-export/sessions/__session__/ai/__format__')
+        ->and($data['say']['Remove important'] ?? null)->toBe('اہم سے ہٹائیں')
+        ->and($data['say']['Select'] ?? null)->toBe('منتخب کریں');
+
+    rowMenuConsole(false);
+    $off = Livewire::test(ListCaptureSessions::class)->instance()->menuData();
+    expect($off)->not->toHaveKey('rowMenu')->not->toHaveKey('aiExport')
+        ->and($off['runnable'])->toBe(ListCaptureSessions::MENU_ACTIONS);
+});
+
+it('marks or removes important as the pick says, so a mix is never toggled the wrong way', function () {
+    rowMenuConsole(true);
+    $this->pinned->forceFill(['important' => true])->save();
+    $ids = [$this->pinned->id, $this->read->id];
+    $page = Livewire::test(ListCaptureSessions::class);
+
+    $page->call('menuAction', 'recording.important', $ids, 'on');
+    expect($this->pinned->fresh()->important)->toBeTrue()->and($this->read->fresh()->important)->toBeTrue();
+
+    $this->read->forceFill(['important' => false])->save();
+    $page->call('menuAction', 'recording.important', $ids, 'off');
+    expect($this->pinned->fresh()->important)->toBeFalse()->and($this->read->fresh()->important)->toBeFalse();
+
+    // Without a word it is the old toggle: on for all unless every one is.
+    $page->call('menuAction', 'recording.important', $ids);
+    expect($this->pinned->fresh()->important)->toBeTrue()->and($this->read->fresh()->important)->toBeTrue();
+});
+
+it('marks a row with a finished transcript for For AI, with screens ›', function () {
+    rowMenuConsole(true);
+    $this->read->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Completed,
+        'text' => 'The proforma is ready.', 'segments' => [['speaker' => 'A', 'start_ms' => 0, 'end_ms' => 1000, 'text' => 'The proforma is ready.', 'words' => []]]]);
+    $this->labelled->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Failed, 'error_code' => 'engine_error']);
+    $html = Livewire::test(ListCaptureSessions::class)->html();
+
+    expect(rowMenuRow($html, $this->read->id))->toContain('data-ai="1"')
+        ->and(rowMenuRow($html, $this->labelled->id))->toContain('data-ai="0"')
+        ->and(rowMenuRow($html, $this->pinned->id))->toContain('data-ai="0"')
+        // Select's glyph is the apps' (list-checks).
+        ->and($html)->toContain('<template data-icon="SelectIcon">');
 });
