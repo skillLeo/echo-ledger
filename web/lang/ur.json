@@ -2561,7 +2561,6 @@
     "On :day, around :time, the audio of :count recording moves to Trash. Its transcript and notes stay.|On :day, around :time, the audio of :count recordings moves to Trash. Their transcripts and notes stay.": ":day کو تقریباً :time، :count ریکارڈنگ کی آڈیو ردی میں چلی جائے گی۔ اس کی ٹرانسکرپٹ اور نوٹس رہیں گے۔|:day کو تقریباً :time، :count ریکارڈنگز کی آڈیو ردی میں چلی جائے گی۔ ان کی ٹرانسکرپٹس اور نوٹس رہیں گے۔",
     "Trash keeps them for :trash, so you can still bring them back. After that they are erased for good.": "ردی انہیں :trash رکھتی ہے، اس دوران آپ انہیں واپس لا سکتے ہیں۔ اس کے بعد وہ ہمیشہ کے لیے مٹ جاتی ہیں۔",
     "Open recordings": "ریکارڈنگز کھولیں",
-    "Change Keep recordings for": "ریکارڈنگز کتنے دن رکھیں، بدلیں",
     "You get this email because recordings of yours are about to be deleted. It comes even when usage emails are off, so nothing is lost without a warning.": "یہ ای میل اس لیے آئی ہے کہ آپ کی ریکارڈنگز جلد حذف ہونے والی ہیں۔ یہ استعمال کی ای میلز بند ہونے پر بھی آتی ہے، تاکہ بغیر خبردار کیے کچھ ضائع نہ ہو۔",
     "Number of days": "دنوں کی تعداد",
     "Deleted recordings stay here for :time, then their audio and transcripts are erased for good.": "حذف شدہ ریکارڈنگز یہاں :time رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس ہمیشہ کے لیے مٹا دیے جاتے ہیں۔",
