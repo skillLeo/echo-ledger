@@ -86,7 +86,9 @@ class ProjectRowMenuTest : ScreenTest() {
         .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { t -> t.startsWith(ACTION_TAG) }?.removePrefix(ACTION_TAG) }
         .filter { it.startsWith("recording.") || it.startsWith("file.") }
 
-    private fun bulk(op: String) = server.requestsTo("POST", "/api/sessions/bulk").any { it.bodyText().contains("\"$op\"") && it.bodyText().contains("s1") }
+    private fun bulk(op: String) = server.requestsTo("POST", "/api/sessions/bulk").any {
+        it.bodyText().contains("\"$op\"") && it.bodyText().contains("s1")
+    }
 
     @Test
     fun aLongPressOpensTheLibrarysMenuWithoutSelect() {
