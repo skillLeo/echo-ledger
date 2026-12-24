@@ -17,4 +17,8 @@
     <string name="v2_ask_lang_roman_urdu">Roman Urdu</string>
     <string name="v2_ask_empty_title">Ask your recordings</string>
     <string name="v2_ask_empty_body">Pick a project, then ask in your own words. Answers say which recording they come from.</string>
+    <string name="v2_ask_copy">Copy answer</string>
+    <string name="v2_ask_copied">Copied</string>
+    <string name="v2_ask_clear">Clear the answer</string>
+    <string name="v2_ask_page">Page %1$d</string>
 </resources>

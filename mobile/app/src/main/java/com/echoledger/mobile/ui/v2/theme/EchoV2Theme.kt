@@ -505,19 +505,19 @@ fun ProvidePageLook(look: PageLook, content: @Composable () -> Unit) = Compositi
     content = content
 )
 
-/** Dialogs on the phone share the sheet radius (16), so the phone uses three radii. */
-val PhoneDialogRadius = EchoTokens.Component.sheetRadius
+/** Dialogs on the phone share the sheet radius (16), as its cards do (RD-0). */
+val PhoneDialogRadius = EchoTokens.Phone.sheetRadius
 
 /**
- * Material shape classes on the phone's three radii: 4 (buttons, fields), 8 (cards, menus) and 16 (sheets and
- * dialogs). The pill (chips, avatars) does not count.
+ * Material shape classes on the phone's RD-0 corners: 8 (buttons, fields, menus) and 16 (cards, sheets and dialogs).
+ * Rows inside a card take 12 and settings groups 24; the pill (chips, avatars) does not count.
  */
 private val EchoV2Shapes = Shapes(
-    extraSmall = RoundedCornerShape(EchoTokens.Component.fieldRadius),
-    small = RoundedCornerShape(EchoTokens.Component.buttonRadius),
+    extraSmall = RoundedCornerShape(EchoTokens.Phone.controlRadius),
+    small = RoundedCornerShape(EchoTokens.Phone.controlRadius),
     medium = RoundedCornerShape(EchoTokens.Component.menuRadius),
     large = RoundedCornerShape(PhoneDialogRadius),
-    extraLarge = RoundedCornerShape(EchoTokens.Component.sheetRadius)
+    extraLarge = RoundedCornerShape(EchoTokens.Phone.sheetRadius)
 )
 
 /** The screen's locale, read from the (observable) configuration so dates and numbers follow a language change. */

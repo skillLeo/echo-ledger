@@ -32,44 +32,50 @@ by reflection:
 
 ## Signing
 
-1. Create an upload keystore once. Keep it offline and back it up: if it is lost, existing installs cannot be
-   updated.
+Every build people install is signed with the release key; a debug key never signs one, and no signing history
+(v3 rotation proof) names one: with a debug key in the history, `PackageManager.checkSignatures` would match any
+debug-signed APK to the release app, so a debug-signed test APK could run its code inside the app.
 
-   ```bash
-   keytool -genkeypair -v -keystore echoledger-release.jks -alias echoledger \
-     -keyalg RSA -keysize 4096 -validity 10000
-   ```
+- **Website build:** `assembleFullRelease` with no keystore configured gives
+  `app/build/outputs/apk/full/release/app-full-release-unsigned.apk`. The person who holds the release key aligns and
+  signs it with that key alone (APK Signature Scheme v3), then runs the check below.
+- **Google Play build:** `bundlePlayRelease` gives `app/build/outputs/bundle/playRelease/app-play-release.aab`, signed
+  with the upload key. Play App Signing signs what people install with our release key, which is handed to Play once
+  with Play's PEPK tool (an encrypted export), so the Play and website builds carry the same certificate.
+- **Version code:** always higher than every build installed anywhere (2.2.0 was 42; the highest installed is 43). The
+  release branch sets it.
 
-2. Give Gradle the credentials in one of two ways. Both are ignored by git (`*.jks`, `keystore.properties`).
-   - **`mobile/keystore.properties`:**
+Gradle can also sign the website build itself, from `mobile/keystore.properties` (`storeFile`, `storePassword`,
+`keyAlias`, `keyPassword`) or the environment variables `ECHOLEDGER_KEYSTORE`, `ECHOLEDGER_KEYSTORE_PASSWORD`,
+`ECHOLEDGER_KEY_ALIAS` and `ECHOLEDGER_KEY_PASSWORD`. Neither is committed (`*.jks` and `keystore.properties` are
+ignored); without them the release APK is unsigned, which Android will not install.
 
-     ```properties
-     storeFile=C:/secure/echoledger-release.jks
-     storePassword=…
-     keyAlias=echoledger
-     keyPassword=…
-     ```
+### Before publishing
 
-   - **Environment variables (CI):** `ECHOLEDGER_KEYSTORE`, `ECHOLEDGER_KEYSTORE_PASSWORD`,
-     `ECHOLEDGER_KEY_ALIAS`, `ECHOLEDGER_KEY_PASSWORD`.
+```bash
+bash scripts/check-release-apk.sh app-full-release.apk
+apksigner verify --print-certs app-full-release.apk     # publish the certificate digest next to the download
+```
 
-3. Run `.\gradlew.bat assembleFullRelease`. The output is `app/build/outputs/apk/full/release/app-full-release.apk`. If no
-   keystore is configured, the build produces an unsigned APK, which Android will not install.
+The check refuses a debuggable or test-only APK, one that R8 did not minify in release mode, one that carries
+kotlinx-coroutines' debug agent or the emulator's host address (a debug-only path left in), and one signed with a
+debug key or with a debug key in its signing history. CI runs it when `mobile/` changes on v1.1 or main, and on any
+branch by hand (the unsigned APK, `.github/workflows/android-release.yml`), and `php artisan echoledger:publish-release`
+refuses the same APKs on the server.
 
-4. Verify the signature and record the certificate digest. Publish the digest next to the download so users can
-   check it:
+Always sign updates with the same key: Android refuses an update whose certificate does not match the installed app.
+2.2.0 and earlier were signed with a debug key, so they cannot update to a release-signed build: they are uninstalled
+once (after checking that every recording shows as uploaded) and the new build installed. The downloads page says so.
 
-   ```bash
-   apksigner verify --print-certs app-full-release.apk
-   ```
+### Testing beside the release app
 
-Always sign updates with the same key. Android refuses an update whose signing certificate does not match the
-installed app.
-
-The same holds for debug builds: they are signed with the computer's own debug key, so a phone that has a debug build
-from one computer refuses an update built on another. Build on the second computer with the first one's debug
-keystore: `-Pecholedger.debugKeystore=<path to that debug.keystore>` (or the same line in your user
-`~/.gradle/gradle.properties`; never in the repository).
+Debug builds are another app, `com.echoledger.mobile.debug`, named "EchoLedger Debug": they install beside the release
+app, never over it, each with its own data, sign-in, helper hand-off (`com.echoledger.mobile.debug.handoff`) and
+Shizuku permission. Instrumented tests target the debug app, and their `clearPackageData` clears only its data; Android
+refuses a debug-signed test APK against the release app ("Permission Denial … does not have a signature matching the
+target"). For App Links and phone passkeys against a local server, that server's `.env` sets
+`ECHOLEDGER_ANDROID_PACKAGE=com.echoledger.mobile.debug` and the debug key's SHA-256 in
+`ECHOLEDGER_ANDROID_FINGERPRINTS`.
 
 ## Sideloading
 
@@ -99,7 +105,8 @@ need to pair again.
 
 **Option B: ADB from a computer**
 
-Run the command shown in Setup once after every reboot:
+Run the command shown in Setup once after every reboot (it names the app it is for: a debug build's says
+`com.echoledger.mobile.debug`):
 
 ```bash
 adb shell "CLASSPATH=$(pm path com.echoledger.mobile | cut -d: -f2) nohup app_process /system/bin \

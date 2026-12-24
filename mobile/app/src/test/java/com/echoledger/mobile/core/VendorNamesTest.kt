@@ -22,22 +22,25 @@ class VendorNamesTest {
             "chat ?gpt|gpt-?\\d\\S*|sonnet|haiku|llama|mistral|cohere|azure|parakeet|stt-rt\\S*|nova-\\d)\\b"
     )
 
-    /** The Free plan's Groq key step: the only texts allowed to name a vendor (Groq), each exactly as written. */
+    /**
+     * The own Groq key step (a plan without included transcription): the only texts allowed to name a vendor (Groq),
+     * each exactly as written.
+     */
     private val groqKeyStep = setOf(
         "Transcripts use your own free Groq key.",
         "Your Groq key",
         // A template's value reads as "{}".
         "Your Groq key ending in {} is saved. New recordings are transcribed with it.",
-        "The Free plan transcribes with your own free Groq key. It takes two minutes:",
+        "On a plan without included transcription, transcripts use your own free Groq key. It takes two minutes:",
         "1. Open console.groq.com and sign in (free).",
         "Open console.groq.com",
         "https://console.groq.com/keys",
         "Groq API key",
         "Groq did not accept that key. Copy it again from console.groq.com.",
         // The same line in Urdu is allowed by its key, below (groqKeyStepKeys).
-        "The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Retry.",
-        // The Free plan's Groq key step (Improve): v2_rec_improve_needs_key, its Urdu allowed by its key below.
-        "The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Try again.",
+        "This plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Retry.",
+        // The own Groq key step (Improve): v2_rec_improve_needs_key, its Urdu allowed by its key below.
+        "This plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Try again.",
         "Groq did not accept your key. Check it in Transcription key, then try again.",
         // The settings search finds the key step by its vendor's name too (search words, never shown).
         "groq key free own transcription",
@@ -309,6 +312,24 @@ class VendorNamesTest {
         """{"id":"t1","session_id":"s1","kind":"final","provider":"x","status":"failed",
             "error_code":${code?.let { "\"$it\"" } ?: "null"},"error":"The provider said something."}"""
     )
+
+    @Test
+    fun `the key step ties the own key to a plan without included transcription, never to Free, which includes minutes`() {
+        assertEquals(
+            "This plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Retry.",
+            failureText(failed("needs_transcription_key"))
+        )
+        val keys = listOf("v2_rec_fail_needs_key", "v2_rec_improve_needs_key", "v2_tr_key_intro")
+        listOf("values" to "Free plan", "values-ur" to "Free پلان").forEach { (folder, free) ->
+            val xml = listOf("strings_v2_recording.xml", "strings_v2_settings_transcription.xml")
+                .joinToString("\n") { File("src/main/res/$folder/$it").readText() }
+            keys.forEach { key ->
+                val text = Regex("<string name=\"$key\">([^<]*)</string>").find(xml)?.groupValues?.get(1)
+                assertTrue("$folder/$key: $text", text != null && free !in text)
+            }
+        }
+        assertFalse(groqKeyStep.any { "Free plan" in it })
+    }
 
     @Test
     fun `every error_code of the contract gets its own plain sentence on the phone`() {

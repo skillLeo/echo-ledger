@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The classic screens' Trash lines; %1$s / %2$s is the server's Trash time in words ("1 day", "7 days", "36 hours"). -->
-    <string name="trash_delete_confirm">Delete this recording on every device? You can restore it from Recently deleted for %1$s.</string>
+    <string name="trash_delete_confirm">Delete this recording on every device? You can restore it from Trash for %1$s.</string>
     <string name="trash_nothing_deleted">Nothing deleted in the last %1$s.</string>
     <string name="trash_delete_count">Delete %1$d (restorable for %2$s)</string>
 </resources>

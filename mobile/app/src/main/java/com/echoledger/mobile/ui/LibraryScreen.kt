@@ -286,7 +286,7 @@ fun LibraryScreen(
                                 menuOpen = false
                                 vm.refresh()
                             })
-                            DropdownMenuItem(text = { Text("Recently deleted") }, onClick = {
+                            DropdownMenuItem(text = { Text("Trash") }, onClick = {
                                 menuOpen = false
                                 binOpen = !binOpen
                             })

@@ -16,4 +16,10 @@
     <string name="v2_screens_previous">پچھلی اسکرین</string>
     <string name="v2_screens_next">اگلی اسکرین</string>
     <string name="v2_screens_open">اسکرین کھولیں</string>
+    <string name="v2_screens_delete">اسکرین حذف کریں</string>
+    <string name="v2_screens_delete_title">اسکرین %1$d حذف کریں؟</string>
+    <string name="v2_screens_delete_body">ریکارڈنگ اور اس کا ٹرانسکرپٹ رہیں گے۔</string>
+    <string name="v2_screens_delete_confirm">حذف کریں</string>
+    <string name="v2_screens_delete_keep">منسوخ کریں</string>
+    <string name="v2_screens_deleted">اسکرین %1$d حذف ہو گئی</string>
 </resources>
