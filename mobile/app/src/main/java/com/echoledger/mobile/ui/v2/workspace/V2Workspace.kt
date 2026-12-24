@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.CallNotesDto
 import com.echoledger.mobile.data.ClientDto
@@ -175,7 +176,9 @@ fun V2WorkspaceScreen(
     var workspace by remember(projectId) { mutableStateOf<WorkspaceDto?>(null) }
     var failed by remember(projectId) { mutableStateOf(false) }
     var reload by remember(projectId) { mutableIntStateOf(0) }
-    LaunchedEffect(projectId, reload) {
+    // Read again to stay live (ProjectLive): the Files tab's files with the workspace, and its screens.
+    var fresh by remember(projectId) { mutableIntStateOf(0) }
+    LaunchedEffect(projectId, reload, fresh) {
         val loaded = vm.workspace(projectId)
         if (loaded != null) workspace = loaded
         failed = loaded == null && workspace == null
@@ -220,6 +223,32 @@ fun V2WorkspaceScreen(
     // with every folder's below it, archived ones too (2.0.0-ai's nested count).
     val folders = ProjectTree.children(if (archived) archivedProjects else live, projectId)
     val recordings = ProjectTree.recordings(all, library, projectId, nested)
+    // Live like the Recordings tab (ProjectLive): read again when its recordings change (a new one, one moved in or out,
+    // one further along), once a burst settles; on every return to the app; every 10 s while the Files tab is open.
+    val recordingsKey = remember(recordings) { ProjectLive.key(recordings) }
+    var readFor by remember(projectId) { mutableStateOf(recordingsKey) }
+    LaunchedEffect(recordingsKey) {
+        if (recordingsKey == readFor) return@LaunchedEffect
+        delay(ProjectLive.SETTLE_MS)
+        readFor = recordingsKey
+        fresh++
+    }
+    var resumes by remember(projectId) { mutableIntStateOf(0) }
+    var inFront by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(projectId) {
+        resumes++
+        inFront = true
+        onPauseOrDispose { inFront = false }
+    }
+    // The first resume is the page opening, read already.
+    LaunchedEffect(resumes) { if (resumes > 1) fresh++ }
+    val filesOpen = shown == WorkspaceTab.Files
+    LaunchedEffect(filesOpen, inFront) {
+        while (filesOpen && inFront) {
+            delay(ProjectLive.OPEN_POLL_MS)
+            fresh++
+        }
+    }
     // The menu's pickers: never into an archived project (409 project_archived), its own folders kept for the checks.
     val menuProjects = remember(live, archivedProjects, projectId) {
         val mine = ProjectTree.descendants(all, projectId) + projectId
@@ -306,7 +335,7 @@ fun V2WorkspaceScreen(
                         FilesTab(vm, project, w, onChanged = { reload++ })
                         // The screens kept in its meetings (once a tab of their own).
                         EchoSectionHeader(stringResource(R.string.v2_ws_tab_screens))
-                        ScreensTab(vm, project, nested) { list, i -> viewing = list to i }
+                        ScreensTab(vm, project, nested, fresh) { list, i -> viewing = list to i }
                     }
 
                     else -> {
@@ -1036,17 +1065,34 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
 }
 
 @Composable
-private fun ScreensTab(vm: MainViewModel, project: ClientDto, nested: Boolean, onOpen: (List<ProjectScreenDto>, Int) -> Unit) {
+private fun ScreensTab(
+    vm: MainViewModel,
+    project: ClientDto,
+    nested: Boolean,
+    /** Changes when the page reads its files again (ProjectLive): the first page is read again too, quietly. */
+    fresh: Int,
+    onOpen: (List<ProjectScreenDto>, Int) -> Unit
+) {
     val scope = rememberCoroutineScope()
     var list by remember(project.id, nested) { mutableStateOf<List<ProjectScreenDto>?>(null) }
     var cursor by remember(project.id, nested) { mutableStateOf<String?>(null) }
     var failed by remember(project.id, nested) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(project.id, nested, attempt) {
+    // How many screens the last first page had: what "Show more" added after them stays through a new read.
+    var firstPage by remember(project.id, nested) { mutableIntStateOf(0) }
+    LaunchedEffect(project.id, nested, attempt, fresh) {
         val page = vm.projectScreens(project.id, nested, null)
-        failed = page == null
-        list = page?.data.orEmpty()
-        cursor = page?.nextCursor
+        // A new read that fails keeps what is shown; the error is for a list that never came.
+        if (page == null) {
+            failed = list == null
+            return@LaunchedEffect
+        }
+        val before = list
+        val more = before != null && before.size > firstPage
+        list = ProjectLive.screens(before, firstPage, page.data)
+        if (!more) cursor = page.nextCursor
+        firstPage = page.data.size
+        failed = false
     }
     val shown = list
     when {
