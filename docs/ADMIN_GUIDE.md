@@ -1092,7 +1092,10 @@ gets only the kind of error.
 ## 7f. After a release: the downloads check (since 2.3)
 
 Each build goes on the server with `php artisan echoledger:publish-release` (desktop/RELEASE.md has the steps for each
-platform). Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
+platform). It stores only what installed apps will take: an APK signed with the release key (set
+`ECHOLEDGER_ANDROID_FINGERPRINTS` to the release key's SHA-256 first; App Links and phone passkeys need it too), with
+the version code and name the APK itself carries, and a desktop updater signature made with the apps' key for that
+file and version. Anything else is refused with the reason, and nothing is stored. Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
 "up to date". After publishing, run on the server in the app folder:
 
 ```bash
