@@ -689,8 +689,8 @@ starts, never to one already running.
   already on its way finishes. A screen shared during the pause is not described later: it keeps the text the device
   read on it. People see "… is paused for now: this month's AI limit is reached. Try again later."
   (during a call: "Suggestions are paused for now … Captions continue."). Raise the limit or the share to resume at
-  once. 100 stops AI with transcription. Live Translate has its own budget and is not paused. Without a limit in US$
-  nothing pauses.
+  once. 100 stops AI with transcription. Live Translate pauses too: its cost counts in the US$ limit (not in the
+  minutes), on top of each workspace's own Live Translate budget. Without a limit in US$ nothing pauses.
 - **Turn off now** (Settings → Storage → Monthly limit, nothing ticked by default): stops any of transcription,
   dictation, Live Translate, project AI, views and automatic titles at once for everyone, whatever the limits say. Use
   it when a cost jumps or a provider has a problem. New work is refused when it starts and what is on its way finishes;

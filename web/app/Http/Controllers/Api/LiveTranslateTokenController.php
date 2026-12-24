@@ -13,6 +13,8 @@ use App\Services\CredentialVault;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiOff;
+use App\Services\Usage\AiPause;
+use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
@@ -30,9 +32,10 @@ use Illuminate\Validation\Rule;
  * no audio passes through this server and the account key never leaves it. The phone asks again before the key
  * expires.
  *
- * Live Translate has its own monthly budget (LiveTranslateBudget, apart from the transcription limit): at 100 % no key
- * is given, unless an owner or admin of the workspace chose "Continue this month anyway" on the phone
- * (`continue_over_budget`), and past twice the budget to nobody.
+ * Live Translate has its own monthly budget in each workspace (LiveTranslateBudget): at 100 % no key is given, unless
+ * an owner or admin of the workspace chose "Continue this month anyway" on the phone (`continue_over_budget`), and
+ * past twice the budget to nobody. Since 2.0.0-cb it also counts in the server's US$ limit and stops at AI stops at
+ * (AiPause), as the other AI features do.
  *
  * Since launch (2.3): each key is kept (App\Services\Usage\SttGrants): it is redeemable at most what the budget leaves
  * plus 5 minutes (EXPIRES_IN_SECONDS at most), no key is given while too many of the person's live sessions have no
@@ -70,6 +73,14 @@ final class LiveTranslateTokenController extends Controller
         app(PlanLimits::class)->assertFeature($device->workspace_id, 'live_translate', $device->user_id);
         // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
         AiOff::refuse(AiOff::LIVE_TRANSLATE);
+        // Since 2.0.0-cb: the server's AI stop (AiPause), as the other AI features, now that the server's US$ limit counts
+        // Live Translate; the limit itself with what is on its way (as live captions stop); and nothing left before AI
+        // stops at once what is on its way is counted. Its own code and status, so the phones out there stop and say the
+        // budget is used up; `reason` tells the two apart. "Continue this month anyway" is for the workspace's budget only.
+        $serverLeft = $sttGrants->translateLeftUsd();
+        if (AiPause::on() || app(BudgetGuard::class)->limitReached() || ($serverLeft !== null && $serverLeft <= 0)) {
+            throw new ApiError(403, 'budget_exceeded', __(AiPause::LIVE_TRANSLATE), ['reason' => AiPause::REASON]);
+        }
         $spending = $budget->state($device->workspace_id);
         if ($spending['reached']) {
             $this->assertMayContinue($device, (float) $spending['used_usd'], (float) $spending['limit_usd'], $request->boolean('continue_over_budget'));
@@ -88,7 +99,7 @@ final class LiveTranslateTokenController extends Controller
         // What the month's budget leaves (twice it once someone chose to continue), plus 5 minutes.
         $useCase = $data['mode'] === 'game' ? SttUseCase::GameTranslate : SttUseCase::WatchTranslate;
         $limit = $spending['limit_usd'];
-        $lengths = $sttGrants->translateSeconds((float) $spending['used_usd'], $limit === null ? null : ($spending['reached'] ? $limit * self::OVER_BUDGET_CAP : $limit), $useCase);
+        $lengths = $sttGrants->translateSeconds((float) $spending['used_usd'], $limit === null ? null : ($spending['reached'] ? $limit * self::OVER_BUDGET_CAP : $limit), $useCase, $serverLeft);
         try {
             $answer = Http::withToken($key)->acceptJson()->connectTimeout(10)->timeout(15)
                 // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (the key opens more than

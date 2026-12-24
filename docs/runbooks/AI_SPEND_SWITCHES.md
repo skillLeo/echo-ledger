@@ -27,7 +27,7 @@ needs a deploy or a restart.
 | **Summaries: views** (Roman Urdu, translations and the other views of a transcript) | **Turn off now** › Views | **Views budget per workspace (US$ a month)** and **Longest transcript for views** (Settings › Recording › Engine per language); **AI stops at**. | "Views are turned off for now. Try again later." The transcript itself is always there. |
 | **Summaries: automatic titles** | **Turn off now** › Automatic titles | **AI stops at** | A recording is titled with its first words. Nothing is shown as an error. |
 | **Summaries: screen descriptions** (screens shared in a recording) | Settings › Recording › Screen moments › **Describe screens** | **Screens described per workspace (a month)**; **AI stops at**. | The screen keeps the text the device read on it. |
-| **Translation: Live Translate** (game and watch) | **Turn off now** › Live Translate | **Monthly Live Translate budget (US$)** per workspace (Settings › Game translate); the plan's `live_translate` feature; **Live sessions open per person**; each key lasts at most 10 minutes. | "Live Translate is turned off for now. Try again later." (`403 turned_off`) |
+| **Translation: Live Translate** (game and watch) | **Turn off now** › Live Translate | **Monthly Live Translate budget (US$)** per workspace (Settings › Game translate); the plan's `live_translate` feature; **Live sessions open per person**; each key lasts at most 10 minutes; the server's **Monthly limit (US$)**, which counts its cost (not its minutes); **AI stops at**. | "Live Translate is turned off for now. Try again later." (`403 turned_off`). At AI stops at: "Live Translate is paused for now" (`403 budget_exceeded`, `reason: ai_paused`); phones show "Live Translate's budget for this month is used up." |
 | **Transcription**: final transcripts, retries, re-transcribes, voice notes | **Turn off now** › Transcription | **Monthly limit (minutes)** and **(US$)** for the whole server, counting transcripts on their way; the plan's minutes a month. | The recording waits in Failed uploads: "Transcription is turned off for now". The audio is kept; Retry once it is back on. |
 | **Second-engine checks** (unsure lines, short notes, projects) | **Turn off now** › Transcription stops them too. Each also has its own switch in Settings › Recording › Engine per language: **Double-check unsure lines with a second engine**, **Double-check short notes**, **Always double-check recordings filed under a project**. | As transcription. | Nothing: the first engine's transcript stays. |
 | **Live captions** | Settings › Captions › **Live caption channels**: Off | **Monthly limit** (minutes and US$); the plan's minutes; **Live sessions open per person**; a session lasts at most what the month has left. | Captions are not offered; recording goes on. At the limit: "Monthly transcription limit reached". |
@@ -48,9 +48,6 @@ not as a plan setting: it applies to everyone on the server. Turning a feature o
 
 ## Known gaps
 
-- **Live Translate is not counted in the server's monthly limit or in AI stops at.** It has only its per-workspace
-  budget. To stop it server-wide, use Turn off now › Live Translate. Counting it in the server's limit would change
-  the limits, so it is left for the owner to decide.
 - **The apps show a generic line for `turned_off`** until their next release names it. The transcript's message already
   says the right words, and the console shows them.
 
