@@ -48,10 +48,11 @@ export type PillModel = {
   problem?: { text: string; retry: boolean; detail?: string; click?: boolean; kind?: "no_sound" | "mic" } | null;
   /** A word from the core in place of the name for a moment ("Voice note saved"). */
   notice?: string | null;
-  /** Their voice moved to the device the call app plays on (Windows 10): the core's line in the window's language and the
-   * device's name as it says it, under the pill for its 3 s while nothing else is there. Never a warning; nothing to
-   * press. Too long for the row, the name is cut, never the sentence. */
-  news?: { text: string; name?: string | null } | null;
+  /** A passing line under the closed pill while nothing else is there, never a warning and nothing to press: their voice
+   * moved to the device the call app plays on (Windows 10; the core's line in the window's language and the device's name
+   * as it says it, for its 3 s), or, with `mic`, a microphone that changed or a Bluetooth one (beside the microphone).
+   * Too long for the row, the name is cut, never the sentence. */
+  news?: { text: string; name?: string | null; mic?: boolean } | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
   call?: boolean;
   /** Chosen on the menu during this call. */
@@ -756,12 +757,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </div>
       ) : shareSaid && model.share && !model.warning ? (
         <ShareLine view={model.share} className="el-pill-share" />
-      ) : model.news && !model.warning && !belowText ? (
+      ) : model.news && !model.warning && !model.problem ? (
         // One quiet row inside the closed window (it never grows for a line that lasts seconds), passed through by the
         // pointer: the window behind it stays where a click lands.
         <div className="el-pill-news" dir={urduText(model.news.text) ? "rtl" : undefined} lang={urduText(model.news.text) ? "ur" : undefined}
           data-material role="status" data-testid="pill-news">
-          <Icons.WaveIcon aria-hidden="true" />
+          {model.news.mic ? <Icons.MicIcon aria-hidden="true" /> : <Icons.WaveIcon aria-hidden="true" />}
           <NewsLine text={model.news.text} name={model.news.name} />
         </div>
       ) : null}
@@ -777,7 +778,9 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
 function NewsLine({ text, name }: { text: string; name?: string | null }) {
   const urdu = urduText(text);
   const parts = aroundName(text, name);
-  if (!parts) return <span className="el-pill-news__text" dir="auto" lang={urdu ? "ur" : undefined}>{text}</span>;
+  // An Urdu line reads right to left even when it starts with a Latin word ("Bluetooth …"), which "auto" would take for
+  // a left-to-right line.
+  if (!parts) return <span className="el-pill-news__text" dir={urdu ? "rtl" : "auto"} lang={urdu ? "ur" : undefined}>{text}</span>;
   const [before, device, after] = parts;
   return (
     <span className="el-pill-news__text el-pill-news__text--named" dir={urdu ? "rtl" : "ltr"} lang={urdu ? "ur" : undefined}>

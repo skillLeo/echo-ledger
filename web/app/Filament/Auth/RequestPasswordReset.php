@@ -11,6 +11,7 @@ use App\Support\Limits;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset as BaseRequestPasswordReset;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
@@ -38,6 +39,17 @@ class RequestPasswordReset extends BaseRequestPasswordReset
         if (! Limits::take($key, (int) $maxAttempts, (int) $decaySeconds)) {
             throw new TooManyRequestsException($component, $method, (string) request()->ip(), RateLimiter::availableIn($key));
         }
+    }
+
+    /**
+     * Too many sends, in the page's own words rather than Filament's "Too many requests · Please try again in 54
+     * seconds.", with the wait in whole minutes, rounded up (as the sign-in page says it).
+     */
+    protected function getRateLimitedNotification(TooManyRequestsException $exception): ?FilamentNotification
+    {
+        $minutes = max(1, (int) ceil((int) $exception->secondsUntilAvailable / 60));
+
+        return Notification::make()->title(trans_choice('Too many requests for a link. Try again in :count minute.|Too many requests for a link. Try again in :count minutes.', $minutes))->danger();
     }
 
     public function request(): void

@@ -22,6 +22,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.account.AccountProblem
 import com.echoledger.mobile.account.AccountResult
+import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.data.AccountSecurityDto
 import com.echoledger.mobile.data.PasswordRulesDto
@@ -262,7 +263,9 @@ fun AccountAndPlanPage(
     everywhere: @Composable () -> Unit = {},
     /** A search for Sign-in & security lights its title. */
     signInLit: Boolean = false,
-    devices: @Composable () -> Unit = {}
+    devices: @Composable () -> Unit = {},
+    /** The plan, for Profile's team workspace line. */
+    planState: PlanState? = null
 ) {
     val actions = accountActions()
     var route by rememberSaveable { mutableStateOf(AccountRoute.Hub) }
@@ -354,7 +357,8 @@ fun AccountAndPlanPage(
                     onEmail = { open(AccountRoute.Email) },
                     onBack = onBack,
                     highlight = highlight,
-                    emailFocused = opener == AccountRoute.Email
+                    emailFocused = opener == AccountRoute.Email,
+                    plan = planState
                 )
             }
         }

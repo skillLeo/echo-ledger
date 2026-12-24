@@ -541,7 +541,10 @@ final class CardPaymentEvents
         $licenseId = self::licenseIdOf($event, $payment);
         $paymentId = Freemius::id($payment['id'] ?? null);
         $gross = self::amount($payment['gross'] ?? null);
-        if ($licenseId === null || $paymentId === null || $gross === null || $gross <= 0) {
+        // Only a payment (Freemius's type "payment", or none given) is the license's last payment: never a refund, a
+        // dispute or a chargeback, which are payments of their own.
+        $type = $payment['type'] ?? null;
+        if ($licenseId === null || $paymentId === null || $gross === null || $gross <= 0 || (is_string($type) && $type !== '' && $type !== 'payment')) {
             return self::IGNORED;
         }
         DB::transaction(function () use ($licenseId, $paymentId, $gross): void {
@@ -604,16 +607,18 @@ final class CardPaymentEvents
     }
 
     /**
-     * Whether a refund event's payment refunds the license's last payment in full; null when that cannot be told (the
-     * refund is not a negative amount, no payment of the license is known, or it refunds an earlier one).
+     * Whether a refund event's payment refunds the license's last payment in full; null when that cannot be told (no
+     * refund amount, no payment of the license is known, or it refunds an earlier one).
      *
      * @param  array<string, mixed>  $payment
      */
     private static function fullRefund(array $payment, ?FreemiusLicense $row): ?bool
     {
-        // The refund itself: Freemius keeps it as a payment of its own, of a negative amount, bound to the one it refunds.
+        // The refund itself: Freemius keeps it as a payment of its own (type "refund"), bound to the one it refunds. Its
+        // amount is read either way: negative, or positive with that type (Freemius's API names no sign).
         $gross = self::amount($payment['gross'] ?? null);
-        if ($gross === null || $gross >= 0 || ! $row instanceof FreemiusLicense || $row->last_payment_gross === null || $row->last_payment_id === null) {
+        $refund = ($payment['type'] ?? null) === 'refund' || ($gross !== null && $gross < 0);
+        if ($gross === null || abs($gross) < 0.005 || ! $refund || ! $row instanceof FreemiusLicense || $row->last_payment_gross === null || $row->last_payment_id === null) {
             return null;
         }
         $bound = Freemius::id($payment['bound_payment_id'] ?? null);

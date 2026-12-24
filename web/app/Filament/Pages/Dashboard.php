@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Filament\Resources\CaptureSessions\Widgets\PlanLimitWidget;
+use App\Filament\Support\ConsoleV2;
 use App\Filament\Widgets\V2RecentRecordingsWidget;
 use BackedEnum;
 use Filament\Pages\Dashboard as FilamentDashboard;
@@ -36,5 +38,15 @@ class Dashboard extends FilamentDashboard
     public function getWidgets(): array
     {
         return array_values(array_filter(parent::getWidgets(), fn (mixed $widget): bool => $widget !== V2RecentRecordingsWidget::class || V2RecentRecordingsWidget::canView()));
+    }
+
+    /**
+     * While the month's minutes are used up, the new Home says so above its widgets, with Plan & billing, as the Library
+     * does (not only "120 min of 120 min" in red). In the header's row of its own: in the widgets' grid the notices'
+     * side-by-side row would take the whole grid with it. The classic Home stays as it was.
+     */
+    protected function getHeaderWidgets(): array
+    {
+        return ConsoleV2::library() && PlanLimitWidget::reached() === 'minutes' ? [PlanLimitWidget::class] : [];
     }
 }

@@ -135,7 +135,7 @@ export function rowDuration(ms?: number | null): string {
 /**
  * When a row's recording happened (UX-06): in a date group (Today, Yesterday, This week) only the time; elsewhere
  * (Pinned, other groupings, search) today the time, yesterday "Yesterday", earlier "12 Nov", another year "12 Nov 2025".
- * The time is formatTime's: "7:10 am"; in Urdu the time every date line says ("صبح 7:10").
+ * The time is formatTime's: "7:10 AM"; in Urdu the time every date line says ("صبح 7:10").
  */
 export function rowWhen(iso: string | null | undefined, now: Date = new Date(), timeOnly = false): string {
   const at = iso ? new Date(iso) : null;

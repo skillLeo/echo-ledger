@@ -59,6 +59,8 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     // M draws the newest four (three show, the one above is clipped at the top edge); the newest is at the bottom.
     expect(lines.map((l) => l.textContent)).toEqual(["ClientLine 3", "MeLine 4", "ClientLine 5", "MeLine 6"]);
     expect(lines[2]).toHaveAttribute("data-channel", "them");
+    // The words in their own direction, apart from the speaker's name: in an Urdu window an English line keeps its "?".
+    expect(lines.map((l) => l.querySelector(".el-fcap__words")?.getAttribute("dir"))).toEqual(["auto", "auto", "auto", "auto"]);
     expect(container.querySelector(".el-fcap__time")).toBeNull();
   });
 
