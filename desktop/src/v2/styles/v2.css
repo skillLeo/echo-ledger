@@ -3671,3 +3671,44 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-pv2-rec__all { color: var(--el-role-accent-default); }
 .el-pv2-rec .el-source--sm { inline-size: var(--el-space-20); block-size: var(--el-space-20); }
 .el-shell .el-pv2-row.drop-over { background: var(--el-role-accent-soft); outline: var(--el-focus-width) solid var(--el-role-accent-focus); }
+
+/* ---- All projects in the redesigned Projects (flag projects_v2) ---------------------------------------------------- */
+/* Grid: cards of at least 256 px, the mark on top, the name, one line of description, the counts; List: 56 px rows,
+   the mark, name and description, the counts at the end. The chevron (the project menu) shows on hover and focus. */
+.el-pv2-page__line { margin: 0; }
+.el-pv2-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-16); }
+.el-pv2-toolbar__search { flex: 1 1 calc(var(--el-space-64) * 4); max-inline-size: calc(var(--el-space-64) * 6); }
+.el-pv2-tiles { list-style: none; margin: 0; padding: 0; }
+.el-pv2-tiles--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--el-space-64) * 4), 1fr)); gap: var(--el-space-12); }
+.el-pv2-tiles--list {
+  display: flex; flex-direction: column; background: var(--el-role-bg-surface);
+  border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-md); overflow: hidden;
+}
+.el-pv2-tile { position: relative; min-inline-size: 0; }
+.el-pv2-tile__main {
+  all: unset; box-sizing: border-box; display: flex; inline-size: 100%; min-inline-size: 0; cursor: pointer; color: var(--el-role-text-primary);
+}
+.el-pv2-tile__text { display: flex; flex-direction: column; gap: var(--el-space-2); flex: 1; min-inline-size: 0; }
+.el-pv2-tile__head { display: flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; }
+.el-pv2-tile__name, .el-pv2-tile__context, .el-pv2-tile__description, .el-pv2-tile__line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+.el-pv2-tile__pin { display: inline-flex; flex: none; color: var(--el-role-text-secondary); }
+.el-pv2-tile__more {
+  all: unset; box-sizing: border-box; position: absolute; inset-block-start: var(--el-space-8); inset-inline-end: var(--el-space-8);
+  display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-24); block-size: var(--el-space-24);
+  border-radius: var(--el-desktop-control-radius); color: var(--el-role-text-secondary); cursor: pointer; visibility: hidden;
+}
+.el-pv2-tile:hover .el-pv2-tile__more, .el-pv2-tile:focus-within .el-pv2-tile__more { visibility: visible; }
+.el-pv2-tile__more:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.el-pv2-tile__main:focus-visible, .el-pv2-tile__more:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
+.el-pv2-tile--grid .el-pv2-tile__main {
+  flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); min-block-size: 100%;
+  background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-md);
+}
+.el-pv2-tile--grid .el-pv2-tile__main:hover { border-color: var(--el-role-border-strong); background: var(--el-role-state-hover); }
+.el-pv2-tile--grid .el-pv2-tile__main:focus-visible { border-radius: var(--el-radius-md); }
+.el-pv2-tile--grid .el-pv2-tile__head { padding-inline-end: var(--el-space-24); }
+.el-pv2-tile--grid .el-pv2-tile__more { inset-block-start: calc(var(--el-space-16) + var(--el-space-4)); inset-inline-end: var(--el-space-12); }
+.el-pv2-tile--list + .el-pv2-tile--list { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-pv2-tile--list .el-pv2-tile__main { align-items: center; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-8)); padding-block: var(--el-space-8); padding-inline: var(--el-space-12) calc(var(--el-space-12) + var(--el-space-24) + var(--el-space-8)); }
+.el-pv2-tile--list .el-pv2-tile__main:hover { background: var(--el-role-state-hover); }
+.el-pv2-tile--list .el-pv2-tile__more { inset-block: 0; margin-block: auto; }

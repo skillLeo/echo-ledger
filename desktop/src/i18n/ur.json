@@ -4015,5 +4015,13 @@
   "Send error reports": "خرابی کی رپورٹیں بھیجیں",
   "When something in EchoLedger fails, it sends the kind of error and where in the app it happened. Never your recordings, transcripts, names or files.": "جب EchoLedger میں کچھ ناکام ہو تو یہ خرابی کی قسم اور ایپ میں اس کی جگہ بھیجتا ہے۔ آپ کی ریکارڈنگز، ٹرانسکرپٹ، نام یا فائلیں کبھی نہیں۔",
   "Mic changed to :device. Still recording.": "مائیک اب :device ہے۔ ریکارڈنگ جاری ہے۔",
-  "Mic changed. Still recording.": "مائیک بدل گیا۔ ریکارڈنگ جاری ہے۔"
+  "Mic changed. Still recording.": "مائیک بدل گیا۔ ریکارڈنگ جاری ہے۔",
+  "Keep each client's calls, voice notes and files in one place.": "ہر کلائنٹ کی کالز، وائس نوٹس اور فائلیں ایک جگہ رکھیں۔",
+  "Your projects": "آپ کے پروجیکٹس",
+  "Last activity": "آخری سرگرمی",
+  "Date created": "بنانے کی تاریخ",
+  "Grid": "گرڈ",
+  "In :name": ":name میں",
+  "No archived projects": "کوئی آرکائیو شدہ پروجیکٹ نہیں",
+  "Archived projects show here.": "آرکائیو شدہ پروجیکٹس یہاں نظر آتے ہیں۔"
 }

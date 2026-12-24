@@ -138,6 +138,7 @@ const ImportSheetV2 = lazy(() => v2().then((m) => ({ default: m.ImportSheetV2 })
 const DropHintV2 = lazy(() => v2().then((m) => ({ default: m.DropHintV2 })));
 const ProjectsListV2 = lazy(() => v2().then((m) => ({ default: m.ProjectsListV2 })));
 const NameDialogV2 = lazy(() => v2().then((m) => ({ default: m.NameDialogV2 })));
+const AllProjectsV2 = lazy(() => v2().then((m) => ({ default: m.AllProjectsV2 })));
 const AppToastV2 = lazy(() => v2().then((m) => ({ default: m.AppToastV2 })));
 const OnboardingV2 = lazy(() => v2().then((m) => ({ default: m.OnboardingV2 })));
 const WorkspaceV2 = lazy(() => v2().then((m) => ({ default: m.WorkspaceV2 })));
@@ -1422,8 +1423,13 @@ export default function MainApp() {
           renderList={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>
               <div className="el-root el-embedded">
-                <ProjectsListV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} expanded={ctx.expanded} onToggle={ctx.onToggle}
-                  onOpen={ctx.onOpenProject} onNew={ctx.onNew} onRequest={ctx.onRequest} overview={ui.flags["ui_v2.library"]} />
+                {ui.flags.projects_v2 ? (
+                  <AllProjectsV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} onOpen={ctx.onOpenProject} onNew={ctx.onNew}
+                    onRequest={ctx.onRequest} onOpenShared={ui.flags["ui_v2.shell"] ? (id) => { openShared("with-me"); setSharedFocus(id); } : null} />
+                ) : (
+                  <ProjectsListV2 projects={ctx.projects} error={ctx.error} onRetry={ctx.onReload} items={ctx.items} expanded={ctx.expanded} onToggle={ctx.onToggle}
+                    onOpen={ctx.onOpenProject} onNew={ctx.onNew} onRequest={ctx.onRequest} overview={ui.flags["ui_v2.library"]} />
+                )}
               </div>
             </Suspense>
           ) : null}
