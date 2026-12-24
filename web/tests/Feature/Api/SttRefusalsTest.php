@@ -70,12 +70,25 @@ function adminHome(object $test, ?User $as = null): string
     return (string) $test->actingAs($as ?? Fx::superAdmin(), 'web')->get('/admin')->assertOk()->getContent();
 }
 
-/** The banner's own HTML in [$page] (the menu names API Credentials too). */
+/** The banner's own element in [$page], as served (the menu names API Credentials too, and the overview lists every owner). */
 function bannerOf(string $page): string
 {
-    $start = strpos($page, 'data-stt-refusals');
+    $at = strpos($page, 'data-stt-refusals');
+    if ($at === false) {
+        return '';
+    }
+    $start = (int) strrpos(substr($page, 0, $at), '<');
+    preg_match('~<([a-z][a-z0-9-]*)~A', $page, $open, 0, $start);
+    preg_match_all('~<(/?)'.$open[1].'\b[^>]*>~', $page, $tags, PREG_OFFSET_CAPTURE | PREG_SET_ORDER, $start);
+    $depth = 0;
+    foreach ($tags as $tag) {
+        $depth += $tag[1][0] === '' ? 1 : -1;
+        if ($depth === 0) {
+            return substr($page, $start, $tag[0][1] + strlen($tag[0][0]) - $start);
+        }
+    }
 
-    return $start === false ? '' : substr($page, $start);
+    return substr($page, $start);
 }
 
 /** Staff with only [$permissions] (two-step sign-in on, as /admin needs). */
@@ -478,21 +491,21 @@ describe('the admin\'s banner', function () {
         // Too many at once is not this alert's: its account is not counted.
         $this->api(Fx::token(streamed(Fx::device())))->postJson('/api/v1/stt/refusals', ['kind' => 'too_many', 'source' => 'phone'])->assertNoContent();
 
-        $html = adminHome($this);
+        $html = bannerOf(adminHome($this));
         expect($html)->toContain('Reported by 2 accounts.')
             ->toContain('ana@example.test')->toContain('omar@example.test')
             ->toContain(e(CustomerResource::getUrl('view', ['record' => $ana], panel: 'admin')))
             ->toContain(e(CustomerResource::getUrl('view', ['record' => $omar], panel: 'admin')));
 
         // Staff who manage settings but are not super admins see the count, not who.
-        expect(adminHome($this, refusalStaffWith(['settings.manage', 'customers.view'])))->toContain('Reported by 2 accounts.')
+        expect(bannerOf(adminHome($this, refusalStaffWith(['settings.manage', 'customers.view']))))->toContain('Reported by 2 accounts.')
             ->not->toContain('ana@example.test')->not->toContain('omar@example.test');
 
         // Hidden, then one more: only that account counts.
         app(SttRefusals::class)->clear();
         $this->travel(1)->minutes();
         $this->api(Fx::token(streamed(Fx::device($ana))))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'phone'])->assertNoContent();
-        expect(adminHome($this))->toContain('Reported by 1 account.')->toContain('ana@example.test')->not->toContain('omar@example.test');
+        expect(bannerOf(adminHome($this)))->toContain('Reported by 1 account.')->toContain('ana@example.test')->not->toContain('omar@example.test');
 
         // The list is kept two days, in the cache only.
         expect(Cache::get('stt-refusals:reporters:'.now()->toDateString()))->toHaveKeys([$ana->id, $omar->id]);
