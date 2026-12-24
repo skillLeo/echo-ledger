@@ -34,6 +34,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\App;
@@ -449,7 +450,9 @@ class Login extends BaseLogin
             throw ValidationException::withMessages(['data.code' => __('This account cannot use the console. Ask a workspace owner to add you.')]);
         }
         if (! $user->hasVerifiedEmail()) {
+            // The code proves the address, as the confirmation link does (and the welcome follows it).
             $user->markEmailAsVerified();
+            event(new Verified($user));
         }
         app(SignInGuard::class)->clear((string) $this->confirmedEmail);
         Filament::auth()->login($user, (bool) ($this->data['remember'] ?? false));

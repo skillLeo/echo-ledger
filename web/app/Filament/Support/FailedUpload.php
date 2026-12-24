@@ -60,6 +60,8 @@ final class FailedUpload
                 'detail' => 'Check it in Settings › Transcription key, then press Retry.', 'retry' => self::RETRY_TRANSCRIBE],
             TranscriptErrorCode::BudgetExceeded => ['title' => 'The monthly transcription limit was reached',
                 'detail' => 'Press Retry once the limit is raised or the new month starts.', 'retry' => self::RETRY_TRANSCRIBE],
+            TranscriptErrorCode::TurnedOff => ['title' => 'Transcription is turned off for now',
+                'detail' => 'The person who runs this server turned it off. Your audio is safe: press Retry once it is back on.', 'retry' => self::RETRY_TRANSCRIBE],
             TranscriptErrorCode::RecordingMissing => ['title' => 'The audio is missing',
                 'detail' => 'The recording did not fully reach the server, or it is no longer stored. The device that recorded it sends it again if it still has it; otherwise delete it.', 'retry' => null],
             TranscriptErrorCode::ProviderNotConfigured => ['title' => 'Transcription is not set up',

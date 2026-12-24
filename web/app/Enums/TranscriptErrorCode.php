@@ -22,6 +22,8 @@ enum TranscriptErrorCode: string
     case NeedsTranscriptionKey = 'needs_transcription_key';
     /** Since v1.8.1: Groq refused the person's own key (401/403); another try with the same key cannot work. */
     case OwnKeyRejected = 'own_key_rejected';
+    /** Since 2.0.0-bv: the admin turned transcription off for now (AiOff, Admin › Settings › Turn off now). */
+    case TurnedOff = 'turned_off';
 
     /** Longest provider reason quoted in a `provider_rejected` message. */
     public const MAX_REASON_CHARS = 200;
@@ -43,6 +45,7 @@ enum TranscriptErrorCode: string
             self::RecordingMissing => 'The recording is missing or not ready.',
             self::NeedsTranscriptionKey => 'Add your free Groq key in Settings › Transcription key',
             self::OwnKeyRejected => "Groq did not accept the person's own key.",
+            self::TurnedOff => 'Transcription is turned off on this server (Admin › Settings › Turn off now).',
         };
     }
 
@@ -63,6 +66,7 @@ enum TranscriptErrorCode: string
             self::NeedsTranscriptionKey => 'Add your free Groq key in Settings › Transcription key.',
             self::OwnKeyRejected => 'Groq did not accept your key. Check it in Settings › Transcription key, then try again.',
             self::Interrupted => 'Transcription was interrupted. Your audio is safe: try again.',
+            self::TurnedOff => 'Transcription is turned off for now. Your audio is safe: try again later.',
             default => 'The speech engines could not transcribe it this time. Your audio is safe: try again.',
         };
     }

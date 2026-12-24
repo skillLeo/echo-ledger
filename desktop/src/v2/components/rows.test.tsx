@@ -25,6 +25,11 @@ describe("ListRow options for lists whose rows act only through ⋮ (Shared)", (
     expect(row({ metaLines: 2 })).toHaveClass("el-row--meta-2");
   });
 
+  it("lets a title that is a sentence take two lines with titleLines={2}", () => {
+    expect(row({})).not.toHaveClass("el-row--title-2");
+    expect(row({ titleLines: 2 })).toHaveClass("el-row--title-2");
+  });
+
   it("never marks a row without actions as always showing them", () => {
     const { container } = render(<List label="x"><ListRow title="Plain" actionsShown="always" /></List>);
     expect(container.querySelector(".el-row")).not.toHaveClass("el-row--actions-always");

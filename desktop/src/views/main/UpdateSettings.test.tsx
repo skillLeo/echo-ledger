@@ -4,6 +4,7 @@ import { UpdateBanner, UpdatesPanel, updateLine } from "./UpdateSettings";
 import type { UpdateStatus } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeRecording, makeStatus, anyTarget } from "../../test/fixtures";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -74,6 +75,16 @@ describe("Settings → About: updates", () => {
   it("describes every phase", () => {
     expect(updateLine(update({ phase: "downloading", version: "1.5.1" }))).toBe("Downloading EchoLedger 1.5.1…");
     expect(updateLine(update({ phase: "unavailable", message: "Updates work in the installed app only." }))).toBe("Updates work in the installed app only.");
+  });
+
+  it("says the core's sentence in Urdu in an Urdu window; one with the updater's own words stays as it came", async () => {
+    await setLanguage("ur", { root: false });
+    try {
+      expect(updateLine(update({ phase: "up_to_date", message: "You have the latest version." }))).toBe("آپ کے پاس تازہ ترین ورژن ہے۔");
+      expect(updateLine(update({ phase: "failed", message: "The update failed: disk I/O" }))).toBe("The update failed: disk I/O");
+    } finally {
+      resetLanguageForTests();
+    }
   });
 });
 

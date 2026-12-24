@@ -148,6 +148,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     assistThinking: null,
     assistScreenHelp: false,
     assistPhoneActions: true,
+    errorReports: true,
     screenHelpTarget: "auto",
     assistStyleReset: false,
     assistHeadphonesTip: false,
