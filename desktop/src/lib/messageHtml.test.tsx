@@ -72,17 +72,18 @@ describe("messageNodes", () => {
     expect(box.textContent).toContain("moving");
   });
 
-  it("opens only http, https and mailto links, through the app, never by following them", () => {
+  it("opens only http, https and mailto links, through the app, with nothing the webview could follow", () => {
     const onLink = vi.fn();
     const box = show('<p><a href="https://example.com/a" target="_top">site</a> <a href="mailto:a@example.com">mail</a> <a href="ftp://x">ftp</a> <a href="/rel">rel</a></p>', null, onLink);
-    const links = box.querySelectorAll("a");
+    expect(box.querySelector("a, [href], [target]")).toBeNull();
+    const links = box.querySelectorAll('[role="link"]');
     expect(links).toHaveLength(2);
-    expect(links[0].getAttribute("target")).toBeNull();
-    expect(links[0].getAttribute("rel")).toContain("noopener");
+    expect(links[0].getAttribute("tabindex")).toBe("0");
     const click = new MouseEvent("click", { bubbles: true, cancelable: true });
     links[0].dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
-    fireEvent.click(links[1]);
+    fireEvent.keyDown(links[1], { key: "Enter" });
+    fireEvent.keyDown(links[1], { key: "a" });
     expect(onLink.mock.calls).toEqual([["https://example.com/a"], ["mailto:a@example.com"]]);
     expect(box.textContent).toContain("ftp");
     expect(box.textContent).toContain("rel");

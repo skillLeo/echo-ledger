@@ -1,12 +1,14 @@
 // A request submission's message (docs/API.md "Request messages"): the server's cleaned HTML, shown as React elements
 // built from an allow-list. Never innerHTML: the server already cleaned it, and this page reads it as if it had not.
 // DOMParser's document is inert (no script runs, no picture loads); each node is kept only when its tag is on the list
-// below, with only the attributes named there, so anything else keeps its words and loses its tag. Links open outside
-// the app only for http, https and mailto (the core checks the same); any other link is its words alone.
+// below, with only the attributes named there, so anything else keeps its words and loses its tag. A link has no href:
+// it opens outside the app, through the core, only for http, https and mailto (the core checks the same); any other
+// link is its words alone.
 import { createElement, type ReactNode } from "react";
 
 /** Tags kept as themselves. */
 const SAME = new Set(["p", "h2", "h3", "ul", "ol", "li", "blockquote", "strong", "em", "u", "s", "br", "table", "thead", "tbody", "tr", "th", "td", "span", "a"]);
+// (An "a" is drawn as a span with the link role: see below.)
 /** Tags the editors write for the same thing, kept as the one above. */
 const ALIAS: Record<string, string> = { b: "strong", i: "em", del: "s", strike: "s", h1: "h2", h4: "h3", h5: "h3", h6: "h3" };
 /** Tags dropped with everything in them (their words are not part of the message). */
@@ -83,14 +85,22 @@ function element(node: Node, walk: Walk, depth: number): ReactNode {
   if (tag === "a") {
     const url = openableLink(el.getAttribute("href"));
     if (!url) return inner.length ? createElement("span", props, ...inner) : null;
-    // A link drawn as one, opened by the core in the browser or mail app; the webview itself never follows it.
-    props.href = url;
-    props.rel = "noopener noreferrer nofollow";
+    // A link with no href, so nothing in the webview can follow it (a click, a middle-click, a drag): opened only by
+    // the core, in the browser or the mail app, on a click or Enter.
+    props.role = "link";
+    props.tabIndex = 0;
+    props.className = "msg-link";
     props.title = walk.linkTitle(url);
     props.onClick = (e: { preventDefault: () => void }) => {
       e.preventDefault();
       walk.onLink(url);
     };
+    props.onKeyDown = (e: { key: string; preventDefault: () => void }) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      walk.onLink(url);
+    };
+    return createElement("span", props, ...inner);
   }
   return createElement(tag, props, ...inner);
 }
