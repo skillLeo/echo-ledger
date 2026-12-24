@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
-use App\Services\TranscriptExporter;
+use App\Support\MailText;
 use App\Support\WebAddresses;
 
 /**
  * To each member of staff who answers upgrade requests, with the bell notice that says the same (card payments: a
  * refund, a dispute, or a card payment that could not be applied by itself). The title and the line are ours, but may
- * hold a customer's name or an address a payment came with: those never become a link, a heading or a list item.
+ * hold a customer's name or an address a payment came with: those never become a link, emphasis, a heading or a list
+ * item, and read as typed.
  */
 final class StaffNoticeMail extends AccountMail
 {
@@ -43,6 +44,7 @@ final class StaffNoticeMail extends AccountMail
     protected function data(): array
     {
         // Under their own key: Mailable hands each public property to the view by its name, over anything given here.
-        return ['notice' => ['title' => TranscriptExporter::mdEscape($this->title), 'body' => TranscriptExporter::mdEscape($this->body), 'button' => $this->button]];
+        // As typed (MailText: escaped once), so a name or a payment's address shows no stray backslash.
+        return ['notice' => ['title' => MailText::of($this->title), 'body' => MailText::of($this->body), 'button' => $this->button]];
     }
 }

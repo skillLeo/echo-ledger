@@ -685,3 +685,21 @@ it('changes only the paying account\'s workspace, never another person\'s with a
         ->and($theirs->fresh()->status)->toBe(UpgradeRequest::PENDING)
         ->and(FreemiusLicense::query()->sole()->user_id)->toBe($this->person->id);
 });
+
+it('shows a name in the card staff email as typed, with no stray backslash and nothing made from it', function () {
+    $typed = 'Farah_K *x* [y](z) <b>hi</b> # 5001';
+    $notice = fn (string $name): StaffNoticeMail => new StaffNoticeMail("Card payment refunded: $name", "$name (farah_k@example.test) was refunded. Their card plan ended now.", 'https://app.example.test/admin/customers/1', 'Open their page');
+    $markup = fn (string $html): array => array_map(fn (string $tag): int => preg_match_all("~<{$tag}[\\s>]~i", $html), ['a', 'strong', 'em', 'b', 'code', 'img', 'h2']);
+    $mail = $notice($typed);
+    $html = $mail->render();
+    $views = (new ReflectionMethod($mail, 'buildView'))->invoke($mail);
+    $seen = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5);
+    $text = (string) $views['text']($mail->buildViewData());
+
+    foreach ([$seen, $text] as $part) {
+        expect($part)->toContain("Card payment refunded: $typed")->toContain("$typed (".WebAddresses::unlinked('farah_k@example.test').') was refunded.')
+            ->not->toContain('\_')->not->toContain('\*')->not->toContain('\[')->not->toContain('\#');
+    }
+    // The same links, emphasis and headings as with a plain name: nothing is made from what was typed.
+    expect($markup($html))->toBe($markup($notice('Farah Khan')->render()));
+});
