@@ -74,7 +74,9 @@ it('draws the sidebar as it comes with Help among the items, Settings and the ac
     $rail = ($this->rail)();
     $foot = (string) preg_replace('~^.*?<div class="v2-rail-foot">~s', '', $rail);
 
-    expect(array_keys(sidebarRailItems($rail)))->toBe(['library', 'projects', 'live', 'ask', 'activity', 'help'])
+    // The default order is the server's: with the Call Assistant's names (ca_names) Ask comes before the Assistant.
+    $default = app(SidebarLayout::class)->payload($this->admin->fresh(), $this->admin->current_workspace_id)['default']['order'];
+    expect(array_keys(sidebarRailItems($rail)))->toBe(array_values(array_intersect($default, ['library', 'projects', 'live', 'ask', 'activity', 'help'])))
         ->and(array_filter(sidebarRailItems($rail)))->toBe([])
         ->and($rail)->toContain('data-sidebar-custom')->toContain('data-sidebar-config')->toContain('data-sidebar-bar')->toContain('Customize sidebar…')
         ->not->toContain('data-sidebar-more')
@@ -149,8 +151,10 @@ it('changes the sidebar from Settings › Appearance › Sidebar one step at a t
     $page = fn () => $this->panelComponent(EditProfile::class, ['subpage' => 'appearance']);
 
     $page()->call('sidebarMove', 'ask', -1)->assertDispatched('el-sidebar-changed');
-    // Coach isn't drawn on the console: it keeps its slot, as in the apps.
-    expect(array_slice($layout()['order'], 1, 5))->toBe(['library', 'projects', 'ask', 'coach', 'live']);
+    // Coach isn't drawn on the console: it keeps its slot, as in the apps. Ask goes above the Assistant, or above
+    // Projects in the order with the Call Assistant's names (Ask already before the Assistant there).
+    $named = $layout()['default']['order'] === SidebarLayout::NAMED_IDS;
+    expect(array_slice($layout()['order'], 1, 5))->toBe($named ? ['library', 'ask', 'coach', 'projects', 'live'] : ['library', 'projects', 'ask', 'coach', 'live']);
     $page()->call('sidebarShow', 'activity', false);
     expect($layout()['hidden'])->toBe(['activity']);
     $page()->call('sidebarShow', 'activity', true);
@@ -159,7 +163,8 @@ it('changes the sidebar from Settings › Appearance › Sidebar one step at a t
     expect($layout()['names'])->toBeFalse();
     // Dragged by its handle: the whole list of what the console draws, in its new order.
     $page()->call('sidebarOrder', ['help', 'library', 'projects', 'ask', 'live', 'activity']);
-    expect(array_slice($layout()['order'], 0, 4))->toBe(['record', 'help', 'library', 'projects']);
+    expect(array_slice($layout()['order'], 0, 3))->toBe(['record', 'help', 'library'])
+        ->and(array_values(array_diff($layout()['order'], ['record', 'coach', 'settings', 'account'])))->toBe(['help', 'library', 'projects', 'ask', 'live', 'activity']);
     // A list that isn't the console's items is ignored.
     $page()->call('sidebarOrder', ['help', 'library']);
     expect($layout()['order'][1])->toBe('help');

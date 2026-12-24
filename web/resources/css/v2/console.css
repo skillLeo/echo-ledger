@@ -3940,10 +3940,15 @@ button.v2-row-tile:focus-visible,
 }
 
 .v2-rail.is-customizing {
+    /* The drop line is placed from the rail's top. */
+    position: relative;
     background-color: color-mix(in srgb, var(--el-role-accent-default) 6%, var(--el-role-bg-subtle));
 }
 
-.v2-rail.is-customizing [data-sidebar-more] {
+.v2-rail.is-customizing [data-sidebar-more],
+.v2-rail.is-customizing [data-sidebar-item] .v2-rail-badge,
+.v2-rail.is-customizing [data-sidebar-item] .v2-rail-new {
+    /* More and the counts come back after Done; the eye takes the corner meanwhile. */
     display: none;
 }
 
@@ -3957,6 +3962,8 @@ button.v2-row-tile:focus-visible,
 .v2-rail.is-customizing [data-sidebar-item] .v2-rail-item {
     outline: var(--el-border-hairline) dashed color-mix(in srgb, var(--el-role-accent-default) 45%, transparent);
     outline-offset: calc(var(--el-border-hairline) * -1);
+    -webkit-user-drag: none;
+    user-select: none;
 }
 
 .v2-rail.is-customizing [data-sidebar-item].is-chosen .v2-rail-item {

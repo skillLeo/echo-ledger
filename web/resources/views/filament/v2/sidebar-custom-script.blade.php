@@ -10,7 +10,10 @@
         // A dialog kept in the page while closed has no box, so only one on screen counts.
         const dialogOpen = () => Array.from(document.querySelectorAll('.fi-modal-open[aria-modal="true"], [role="dialog"][aria-modal="true"]'))
             .some((el) => el.getClientRects().length > 0);
-        const register = () => window.Alpine.data('elSidebarCustom', () => ({
+        const register = () => window.Alpine.data('elSidebarCustom', () => {
+            // The rail. The menu and the bar are teleported out of it, and there `root` is the button pressed.
+            let root = null;
+            return {
             on: false,
             menu: null,
             config: null,
@@ -23,15 +26,21 @@
             skipClick: false,
 
             init() {
+                root = this.$el;
                 // Right-click on the rail: its menu, Customize sidebar….
-                this.$el.addEventListener('contextmenu', (e) => {
+                root.addEventListener('contextmenu', (e) => {
                     if (this.on || e.defaultPrevented) return;
                     e.preventDefault();
                     this.menu = { x: e.clientX, y: e.clientY };
-                    this.$nextTick(() => document.querySelector('[data-sidebar-start]')?.focus());
+                    this.$nextTick(() => {
+                        // Kept inside the window: moved up above the window's foot.
+                        const box = document.querySelector('[data-sidebar-menu]')?.getBoundingClientRect();
+                        if (box && box.bottom > window.innerHeight - 8) this.menu = { x: this.menu.x, y: Math.max(8, window.innerHeight - 8 - box.height) };
+                        document.querySelector('[data-sidebar-start]')?.focus();
+                    });
                 });
                 // In Customize mode nothing in the rail opens a page: an item is chosen, its eye shows or hides it.
-                this.$el.addEventListener('click', (e) => {
+                root.addEventListener('click', (e) => {
                     if (! this.on) return;
                     e.preventDefault();
                     e.stopPropagation();
@@ -44,7 +53,7 @@
                     const item = e.target.closest('[data-sidebar-item]');
                     if (item) this.choose(item.dataset.sidebarItem);
                 }, true);
-                this.$el.addEventListener('keydown', (e) => {
+                root.addEventListener('keydown', (e) => {
                     if (! this.on) return;
                     const item = e.target.closest?.('[data-sidebar-item]');
                     if (! item) return;
@@ -60,11 +69,13 @@
                         this.toggle(id);
                     }
                 }, true);
-                this.$el.addEventListener('pointerdown', (e) => this.down(e));
+                root.addEventListener('pointerdown', (e) => this.down(e));
+                // The items are links: the browser's own drag of a link would take the pointer away from ours.
+                root.addEventListener('dragstart', (e) => { if (this.on) e.preventDefault(); });
                 // Done on Esc and on a press outside the rail and the bar (Reset's question and the menus are their own).
                 this.away = (e) => {
                     const t = e.target instanceof Element ? e.target : null;
-                    if (! t || this.$el.contains(t) || t.closest('[data-sidebar-bar], [data-sidebar-menu], .fi-modal, [role="dialog"], [role="menu"], .fi-dropdown-panel')) return;
+                    if (! t || root.contains(t) || t.closest('[data-sidebar-bar], [data-sidebar-menu], .fi-modal, [role="dialog"], [role="menu"], .fi-dropdown-panel')) return;
                     this.done();
                 };
                 this.esc = (e) => {
@@ -78,19 +89,23 @@
 
             read() {
                 try {
-                    return JSON.parse(this.$el.querySelector('[data-sidebar-config]')?.textContent || 'null');
+                    return JSON.parse(root.querySelector('[data-sidebar-config]')?.textContent || 'null');
                 } catch (e) {
                     return null;
                 }
             },
-            item(id) { return this.$el.querySelector('[data-sidebar-item="' + id + '"]'); },
+            item(id) { return root.querySelector('[data-sidebar-item="' + id + '"]'); },
             link(id) { return this.item(id)?.querySelector('.v2-rail-item'); },
             name(id) { return this.config?.names?.[id] ?? id; },
-            // From the pointer, which counts from the left either way.
-            menuAt() { return this.menu === null ? '' : 'left: ' + this.menu.x + 'px; top: ' + this.menu.y + 'px'; },
+            // From the pointer (which counts from the left either way) toward the page: right to left, it ends there.
+            menuAt() {
+                if (this.menu === null) return '';
+                const across = document.documentElement.dir === 'rtl' ? 'right: ' + (window.innerWidth - this.menu.x) : 'left: ' + this.menu.x;
+                return across + 'px; top: ' + this.menu.y + 'px';
+            },
             closeMenu() {
                 this.menu = null;
-                this.$el.querySelector('.v2-rail-item[tabindex="0"]')?.focus();
+                root.querySelector('.v2-rail-item[tabindex="0"]')?.focus();
             },
 
             start() {
@@ -133,11 +148,11 @@
                     link?.setAttribute('aria-label', core.editName(words, this.name(id), off, at, this.drawn.length));
                     link?.setAttribute('aria-description', words.hint);
                 });
-                this.lock(this.$el.querySelector('.v2-rail-rec'), words.locked);
-                this.lock(this.$el.querySelector('.v2-rail-foot [data-rail="settings"]'), words.bottom);
+                this.lock(root.querySelector('.v2-rail-rec'), words.locked);
+                this.lock(root.querySelector('.v2-rail-foot [data-rail="settings"]'), words.bottom);
             },
             unpaint() {
-                this.$el.querySelectorAll('[data-sidebar-item]').forEach((li) => {
+                root.querySelectorAll('[data-sidebar-item]').forEach((li) => {
                     const id = li.dataset.sidebarItem;
                     li.classList.remove('is-off', 'is-chosen', 'is-lifted');
                     li.style.transform = '';
@@ -146,7 +161,7 @@
                     li.querySelector('.v2-rail-item')?.removeAttribute('aria-label');
                     li.querySelector('.v2-rail-item')?.removeAttribute('aria-description');
                 });
-                this.$el.querySelectorAll('[data-sb-label]').forEach((el) => {
+                root.querySelectorAll('[data-sb-label]').forEach((el) => {
                     if (el.dataset.sbLabel === '') el.removeAttribute('aria-label');
                     else el.setAttribute('aria-label', el.dataset.sbLabel);
                     delete el.dataset.sbLabel;
@@ -191,7 +206,7 @@
             },
             /** The items in the draft's order, in place (More stays last). */
             arrange() {
-                const list = this.$el.querySelector('.v2-rail-list');
+                const list = root.querySelector('.v2-rail-list');
                 const more = list?.querySelector('[data-sidebar-more]') ?? null;
                 this.drawn.forEach((id) => { const li = this.item(id); if (li && list) list.insertBefore(li, more); });
                 this.paint();
@@ -224,8 +239,8 @@
                     li.style.transform = 'translateY(' + dy + 'px)';
                     to = core.dropIndex(rects.filter((r, j) => j !== from).map((r) => r.top + r.height / 2), ev.clientY);
                     items.forEach((el, j) => { if (j !== from) el.style.transform = 'translateY(' + (core.shiftOf(j, from, to) * step) + 'px)'; });
-                    const box = this.$el.getBoundingClientRect();
-                    this.line = Math.round(rects[to].top - gap / 2 - box.top + this.$el.scrollTop);
+                    const box = root.getBoundingClientRect();
+                    this.line = Math.round(rects[to].top - gap / 2 - box.top + root.scrollTop);
                 };
                 const end = () => {
                     document.removeEventListener('pointermove', follow);
@@ -235,7 +250,9 @@
                     li.classList.remove('is-lifted');
                     this.line = null;
                     if (! moved) return;
+                    // The click that ends the drag chooses nothing; let go outside the rail, there is none to skip.
                     this.skipClick = true;
+                    setTimeout(() => { this.skipClick = false; }, 0);
                     this.drawn = core.movedTo(this.drawn, id, to);
                     this.arrange();
                     this.said = core.movedWords(this.config.words, this.name(id), this.drawn.indexOf(id), this.drawn.length);
@@ -262,7 +279,8 @@
             reset() {
                 this.$wire.mountAction('resetSidebar');
             },
-        }));
+            };
+        });
         // Settings › Appearance › Sidebar: a row dragged by its handle (the others make room, a line shows where it
         // goes), one change on release (sidebarOrder); Move up and Move down are the keyboard's way.
         const registerList = () => window.Alpine.data('elSidebarList', () => ({
