@@ -141,7 +141,7 @@ internal fun ProjectRowMenu(
             }
             EchoDivider()
             MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_row_rename), { step = MenuStep.Rename })
-            MenuRow(EchoIcons.Palette, stringResource(R.string.v2_pc_change_icon), { step = MenuStep.Look })
+            MenuRow(EchoIcons.Palette, stringResource(R.string.v2_pj_change_icon), { step = MenuStep.Look })
             more.request?.takeIf { project.archivedAt == null }?.let { request ->
                 MenuRow(EchoIcons.RequestFiles, stringResource(R.string.v2_req_title), { then { request(project) } })
             }
@@ -200,7 +200,7 @@ internal fun ProjectLookSheet(project: ClientDto, onSave: (ProjectLookEdit) -> U
     var description by remember(project.id) { mutableStateOf(project.description.orEmpty()) }
     val c = EchoV2.colors
     val preview = project.copy(icon = icon, colorToken = colour ?: ProjectLook.defaultColour(project.name), description = description)
-    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_pc_change_icon)) {
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_pj_change_icon)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
@@ -209,24 +209,24 @@ internal fun ProjectLookSheet(project: ClientDto, onSave: (ProjectLookEdit) -> U
                 ProjectTile(preview, size = 56.dp)
                 Text(project.name, style = EchoV2.type.content(project.name, EchoV2.type.bodyStrong), color = c.textPrimary)
             }
-            Text(stringResource(R.string.v2_pc_colour), style = EchoV2.type.label, color = c.textSecondary)
+            Text(stringResource(R.string.v2_pj_colour), style = EchoV2.type.label, color = c.textSecondary)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
             ) {
-                Swatch(ProjectLook.defaultColour(project.name), stringResource(R.string.v2_pc_colour_auto), "auto", colour == null) {
+                Swatch(ProjectLook.defaultColour(project.name), stringResource(R.string.v2_pj_colour_auto), "auto", colour == null) {
                     colour = null
                 }
                 ProjectLook.COLOURS.forEach { name ->
                     Swatch(name, stringResource(colourWords(name)), name, colour == name) { colour = name }
                 }
             }
-            Text(stringResource(R.string.v2_pc_icon), style = EchoV2.type.label, color = c.textSecondary)
+            Text(stringResource(R.string.v2_pj_icon), style = EchoV2.type.label, color = c.textSecondary)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
             ) {
-                IconChoice(null, stringResource(R.string.v2_pc_icon_initials), icon == null) { icon = null }
+                IconChoice(null, stringResource(R.string.v2_pj_icon_initials), icon == null) { icon = null }
                 ProjectLook.ICONS.keys.forEach { name ->
                     IconChoice(name, name.replace('-', ' '), icon == name) { icon = name }
                 }
@@ -234,7 +234,7 @@ internal fun ProjectLookSheet(project: ClientDto, onSave: (ProjectLookEdit) -> U
             EchoTextField(
                 description,
                 { description = it.replace('\n', ' ').take(ProjectLook.DESCRIPTION_MAX) },
-                stringResource(R.string.v2_pc_description)
+                stringResource(R.string.v2_pj_description)
             )
             EchoButton(
                 stringResource(R.string.v2_rec_save),
@@ -295,8 +295,8 @@ private fun IconChoice(name: String?, words: String, selected: Boolean, onPick: 
 private fun colourWords(name: String): Int = when (name) {
     "teal" -> R.string.v2_colour_teal
     "blue" -> R.string.v2_colour_blue
-    "indigo" -> R.string.v2_pc_c_indigo
-    "purple" -> R.string.v2_pc_c_purple
+    "indigo" -> R.string.v2_pj_c_indigo
+    "purple" -> R.string.v2_pj_c_purple
     "pink" -> R.string.v2_colour_pink
     "red" -> R.string.v2_colour_red
     "amber" -> R.string.v2_colour_amber

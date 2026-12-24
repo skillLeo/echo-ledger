@@ -66,16 +66,16 @@ import java.util.Locale
 
 /** The tabs of All projects (projects_v2): the person's projects, the archived ones, and what teammates sent. */
 enum class CardsTab(val label: Int) {
-    Yours(R.string.v2_pc_tab_yours),
+    Yours(R.string.v2_pj_tab_yours),
     Archived(R.string.v2_ws_archived),
-    Shared(R.string.v2_pc_tab_shared)
+    Shared(R.string.v2_pj_tab_shared)
 }
 
 /** How the cards are ordered, pinned first in each: Last activity (the default), Name, or Created (newest first). */
 enum class CardSort(val label: Int) {
-    Activity(R.string.v2_pc_sort_activity),
+    Activity(R.string.v2_pj_sort_activity),
     Name(R.string.v2_ws_sort_name),
-    Created(R.string.v2_pc_sort_created)
+    Created(R.string.v2_pj_sort_created)
 }
 
 /** The cards' rules, pure: which projects a tab shows, the search, the order and when each was last busy. */
@@ -172,12 +172,12 @@ fun V2ProjectCards(
     val margin = LocalPageMargin.current
     val press = rememberRowPress()
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_pc_title), onBack = onBack, large = onBack == null) {
+        EchoTopBar(stringResource(R.string.v2_pj_title), onBack = onBack, large = onBack == null) {
             if (onBack == null) AccountButton()
         }
         Column(Modifier.weight(1f).then(press.modifier).verticalScroll(rememberScrollState())) {
             Text(
-                stringResource(R.string.v2_pc_intro),
+                stringResource(R.string.v2_pj_intro),
                 style = EchoV2.type.body,
                 color = EchoV2.colors.textSecondary,
                 modifier = Modifier.padding(horizontal = margin)
@@ -221,8 +221,8 @@ fun V2ProjectCards(
                         source.isEmpty() && tab == CardsTab.Yours -> FirstProject(actions.onNew)
 
                         source.isEmpty() -> EchoEmptyState(
-                            stringResource(R.string.v2_pc_archived_empty_title),
-                            stringResource(R.string.v2_pc_archived_empty_body),
+                            stringResource(R.string.v2_pj_archived_empty_title),
+                            stringResource(R.string.v2_pj_archived_empty_body),
                             icon = EchoIcons.Folder
                         )
 
@@ -278,8 +278,8 @@ fun ProjectCard(project: ClientDto, recordings: Int, lastWords: String?, onOpen:
     val menuLabel = stringResource(R.string.v2_row_menu, project.name)
     val stats = listOfNotNull(
         recordingsCount(recordings),
-        project.fileCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.v2_pc_files, it, it) },
-        lastWords?.let { stringResource(R.string.v2_pc_last, it) }
+        project.fileCount.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.v2_pj_files, it, it) },
+        lastWords?.let { stringResource(R.string.v2_pj_last, it) }
     ).joinToString(" · ")
     Row(
         Modifier
@@ -344,14 +344,14 @@ private fun FirstProject(onNew: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = margin, vertical = EchoTokens.Space.s24),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
     ) {
-        Text(stringResource(R.string.v2_pc_first_title), style = EchoV2.type.titleM, color = EchoV2.colors.textPrimary)
-        listOf(R.string.v2_pc_first_1, R.string.v2_pc_first_2, R.string.v2_pc_first_3).forEach { line ->
+        Text(stringResource(R.string.v2_pj_first_title), style = EchoV2.type.titleM, color = EchoV2.colors.textPrimary)
+        listOf(R.string.v2_pj_first_1, R.string.v2_pj_first_2, R.string.v2_pj_first_3).forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
                 Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.md), tint = EchoV2.colors.accentText)
                 Text(stringResource(line), style = EchoV2.type.body, color = EchoV2.colors.textSecondary)
             }
         }
-        EchoButton(stringResource(R.string.v2_pc_first_make), onNew, icon = EchoIcons.Add)
+        EchoButton(stringResource(R.string.v2_pj_first_make), onNew, icon = EchoIcons.Add)
     }
 }
 
