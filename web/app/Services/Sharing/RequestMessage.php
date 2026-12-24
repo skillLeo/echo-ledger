@@ -7,6 +7,7 @@ namespace App\Services\Sharing;
 use Dom\Element;
 use Dom\HTMLDocument;
 use Dom\Node;
+use Dom\Text;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerAction;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
@@ -136,20 +137,28 @@ final class RequestMessage implements AttributeSanitizerInterface
     }
 
     /**
-     * The cleaned message as plain text: a line per paragraph, heading, list item and table row (cells split by a tab),
-     * `- ` or `1. ` before list items and a link's address after its words. Without $markers, those two are left out:
-     * what length() counts.
+     * The cleaned message as plain text, in the lines the page's editor counts (message-core.js countedText): one per
+     * paragraph and heading, a table row's cells on one line split by tabs (a cell's own lines by line breaks), lists
+     * and quotes as the paragraphs in them. With $markers (the copy people read): `- ` or `1. ` before a list item's
+     * first line, a nested item two spaces further in, a link's address after its words, and at most one blank line in
+     * a row. Without them, exactly what length() counts.
      */
     public function plainText(string $clean, bool $markers = true): string
     {
         if (trim($clean) === '') {
             return '';
         }
-        $lines = [''];
-        $this->walk(self::body($clean), $lines, $markers);
-        $text = implode("\n", array_map(static fn (string $line): string => trim((string) preg_replace('/[ \t]+$/', '', $line), ' '), $lines));
+        $lines = $this->lines(self::body($clean), $markers);
+        // The editor leaves out empty paragraphs at the start and the end.
+        while ($lines !== [] && $lines[0] === '') {
+            array_shift($lines);
+        }
+        while ($lines !== [] && $lines[count($lines) - 1] === '') {
+            array_pop($lines);
+        }
+        $text = implode("\n", $lines);
 
-        return trim((string) preg_replace("/\n{3,}/", "\n\n", $text));
+        return $markers ? trim((string) preg_replace("/\n{3,}/", "\n\n", $text)) : $text;
     }
 
     /** The message's characters, as the page counts them: code points of its text, one for each line break. */
@@ -158,58 +167,100 @@ final class RequestMessage implements AttributeSanitizerInterface
         return mb_strlen($this->plainText($clean, false));
     }
 
-    /** @param  array<int, string>  $lines */
-    private function walk(Node $node, array &$lines, bool $markers): void
+    /**
+     * The lines of what is in [$box]. Text and inline elements outside a paragraph make one, as the editor reads them;
+     * white space between blocks makes none.
+     *
+     * @return list<string>
+     */
+    private function lines(Node $box, bool $markers): array
     {
-        foreach ($node->childNodes as $child) {
-            if (! $child instanceof Element) {
-                // The page's spaces as a browser shows them: a run of white space is one space.
-                $lines[count($lines) - 1] .= (string) preg_replace('/[ \t\n\r\f]+/', ' ', (string) $child->textContent);
+        $lines = [];
+        $inline = '';
+        foreach ($box->childNodes as $child) {
+            $name = $child instanceof Element ? strtolower($child->localName) : null;
+            if ($name === null || ! in_array($name, self::BLOCKS, true)) {
+                $inline .= $this->inline($child, $markers);
 
                 continue;
             }
-            $name = strtolower($child->localName);
-            if ($name === 'br') {
-                $lines[] = '';
-
-                continue;
+            if (trim($inline) !== '') {
+                $lines[] = self::tidy($inline);
             }
-            if (in_array($name, self::BLOCKS, true)) {
-                self::newLine($lines);
-            }
-            if ($name === 'li' && $markers) {
-                $list = $child->parentElement;
-                $lines[count($lines) - 1] .= $list !== null && strtolower($list->localName) === 'ol'
-                    ? (self::position($child).'. ') : '- ';
-            }
-            if (in_array($name, ['td', 'th'], true) && $child->previousElementSibling !== null) {
-                $lines[count($lines) - 1] .= "\t";
-            }
-            $this->walk($child, $lines, $markers);
-            if ($name === 'a' && $markers) {
-                $href = (string) $child->getAttribute('href');
-                $address = str_starts_with(strtolower($href), 'mailto:') ? substr($href, 7) : $href;
-                if ($address !== '' && trim((string) $child->textContent) !== $address) {
-                    $lines[count($lines) - 1] .= ' ('.$address.')';
-                }
-            }
-            if (in_array($name, self::BLOCKS, true)) {
-                // An empty paragraph is the blank line the sender left.
-                if ($name === 'p' && trim((string) $child->textContent) === '' && $child->getElementsByTagName('br')->length === 0) {
-                    $lines[] = '';
-                } else {
-                    self::newLine($lines);
-                }
-            }
+            $inline = '';
+            array_push($lines, ...$this->blockLines($child, $name, $markers));
         }
+        if (trim($inline) !== '') {
+            $lines[] = self::tidy($inline);
+        }
+
+        return $lines;
     }
 
-    /** @param  array<int, string>  $lines */
-    private static function newLine(array &$lines): void
+    /** @return list<string> */
+    private function blockLines(Element $block, string $name, bool $markers): array
     {
-        if (trim($lines[count($lines) - 1]) !== '') {
-            $lines[] = '';
+        if (in_array($name, ['p', 'h2', 'h3'], true)) {
+            $text = '';
+            foreach ($block->childNodes as $child) {
+                $text .= $this->inline($child, $markers);
+            }
+
+            return [self::tidy($text)];
         }
+        if ($name === 'tr') {
+            $cells = [];
+            for ($cell = $block->firstElementChild; $cell !== null; $cell = $cell->nextElementSibling) {
+                if (in_array(strtolower($cell->localName), ['td', 'th'], true)) {
+                    $cells[] = implode("\n", $this->lines($cell, $markers));
+                }
+            }
+
+            return [implode("\t", $cells)];
+        }
+        $lines = $this->lines($block, $markers);
+        if ($name === 'li' && $markers && $lines !== []) {
+            $list = $block->parentElement;
+            $marker = $list !== null && strtolower($list->localName) === 'ol' ? self::position($block).'. ' : '- ';
+            foreach ($lines as $i => $line) {
+                $lines[$i] = ($i === 0 ? $marker : '  ').$line;
+            }
+        }
+
+        return $lines;
+    }
+
+    /** The text of an inline node: a run of white space as one space (as a browser shows it), a line break as one. */
+    private function inline(Node $node, bool $markers): string
+    {
+        if ($node instanceof Text) {
+            return (string) preg_replace('/[ \t\n\r\f]+/', ' ', $node->data);
+        }
+        if (! $node instanceof Element) {
+            return '';
+        }
+        if (strtolower($node->localName) === 'br') {
+            return "\n";
+        }
+        $text = '';
+        foreach ($node->childNodes as $child) {
+            $text .= $this->inline($child, $markers);
+        }
+        if ($markers && strtolower($node->localName) === 'a') {
+            $href = (string) $node->getAttribute('href');
+            $address = str_starts_with(strtolower($href), 'mailto:') ? substr($href, 7) : $href;
+            if ($address !== '' && trim($text) !== $address) {
+                $text .= ' ('.$address.')';
+            }
+        }
+
+        return $text;
+    }
+
+    /** A line without the spaces HTML leaves around its words and line breaks (never more than the page counts). */
+    private static function tidy(string $line): string
+    {
+        return implode("\n", array_map(static fn (string $part): string => trim((string) preg_replace('/ {2,}/', ' ', $part), ' '), explode("\n", $line)));
     }
 
     private static function position(Element $item): int

@@ -121,6 +121,36 @@ describe('the plain-text copy and the count', function () {
     it('reads white space as a browser shows it', function () {
         expect($this->message->plainText($this->message->clean("<p>one\n   two\t three</p>")))->toBe('one two three');
     });
+
+    it('counts the editor\'s own HTML as the page counts its document (tests/js/request-message-core.test.mjs)', function () {
+        // The page test's document, as the editor writes it: list items and table cells hold paragraphs.
+        $clean = $this->message->clean('<p></p><h2>Invoices</h2><p>Here are <strong>three</strong> files.</p>'
+            .'<ul><li><p>March</p></li><li><p>April</p><ul><li><p>late</p></li></ul></li></ul><ol start="3"><li><p>Pay</p></li><li><p>File</p></li></ol>'
+            .'<blockquote><p>As agreed</p></blockquote><table><tbody><tr><th><p>Month</p></th><th><p>Total</p></th></tr>'
+            .'<tr><td><p>May</p></td><td><p>12</p></td></tr></tbody></table><p></p><p>Line one<br>line two</p><p></p><p></p>');
+        $page = implode("\n", ['Invoices', 'Here are three files.', 'March', 'April', 'late', 'Pay', 'File', 'As agreed', "Month\tTotal", "May\t12", '', "Line one\nline two"]);
+
+        expect($this->message->plainText($clean, false))->toBe($page)
+            ->and($this->message->length($clean))->toBe(mb_strlen($page))
+            ->and($this->message->plainText($clean))->toBe(implode("\n", ['Invoices', 'Here are three files.', '- March', '- April', '  - late', '1. Pay', '2. File',
+                'As agreed', "Month\tTotal", "May\t12", '', "Line one\nline two"]));
+    });
+
+    it('puts a list item\'s marker on its words and a row\'s cells on one line when they hold paragraphs', function () {
+        $list = $this->message->clean('<ul><li><p>one</p></li><li><p>two</p><p>more</p></li></ul>');
+        $row = $this->message->clean('<table><tr><td><p>Rent</p></td><td><p>500</p></td><td><p>due</p><p>May</p></td></tr></table>');
+
+        expect($this->message->plainText($list))->toBe("- one\n- two\n  more")
+            ->and($this->message->length($list))->toBe(mb_strlen("one\ntwo\nmore"))
+            ->and($this->message->plainText($row))->toBe("Rent\t500\tdue\nMay")
+            ->and($this->message->length($row))->toBe(mb_strlen("Rent\t500\tdue\nMay"));
+    });
+
+    it('counts each blank line the sender left, as the page does, and shows at most one', function () {
+        $clean = $this->message->clean('<p>a</p><p></p><p></p><p>b</p>');
+
+        expect($this->message->length($clean))->toBe(5)->and($this->message->plainText($clean))->toBe("a\n\nb");
+    });
 });
 
 describe('the size it reads at all', function () {
