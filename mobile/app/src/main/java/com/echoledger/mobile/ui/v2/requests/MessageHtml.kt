@@ -75,23 +75,30 @@ internal object MessageHtml {
         fun text(): AnnotatedString = words(runs, look)
 
         fun flush() {
-            val t = text()
+            val all = text()
             runs.clear()
-            if (t.isBlank()) return
-            blocks += when {
-                kind == "h2" -> MessageBlock.Heading(2, t, dir)
-                kind == "h3" -> MessageBlock.Heading(3, t, dir)
-                kind == "li" -> {
-                    val (ordered, n) = lists.lastOrNull() ?: (false to 0)
-                    MessageBlock.Item(if (ordered) "$n." else "•", (lists.size - 1).coerceAtLeast(0), t, dir)
+            pieces(all).forEachIndexed { i, t ->
+                blocks += when {
+                    kind == "h2" -> MessageBlock.Heading(2, t, dir)
+                    kind == "h3" -> MessageBlock.Heading(3, t, dir)
+                    kind == "li" -> {
+                        val (ordered, n) = lists.lastOrNull() ?: (false to 0)
+                        // A long item's further pieces go on under it, without a second marker.
+                        val marker = when {
+                            i > 0 -> ""
+                            ordered -> "$n."
+                            else -> "•"
+                        }
+                        MessageBlock.Item(marker, (lists.size - 1).coerceAtLeast(0), t, dir)
+                    }
+                    quotes > 0 -> MessageBlock.Quote(t, dir)
+                    else -> MessageBlock.Paragraph(t, dir)
                 }
-                quotes > 0 -> MessageBlock.Quote(t, dir)
-                else -> MessageBlock.Paragraph(t, dir)
             }
         }
 
         fun cell() {
-            row?.add(text())
+            row?.add(capped(text()))
             runs.clear()
         }
 
@@ -182,6 +189,36 @@ internal object MessageHtml {
         flush()
         return blocks
     }
+
+    /**
+     * [text] in pieces of at most [MAX_LINES] lines, each drawn as its own block: a stranger's message of thousands of
+     * line breaks never becomes one huge layout. Pieces of nothing but breaks go.
+     */
+    private fun pieces(text: AnnotatedString): List<AnnotatedString> {
+        val breaks = text.text.indices.filter { text.text[it] == '\n' }
+        if (breaks.size < MAX_LINES) return listOf(text).filter { it.isNotBlank() }
+        val out = mutableListOf<AnnotatedString>()
+        var start = 0
+        for (i in MAX_LINES - 1 until breaks.size step MAX_LINES) {
+            out += text.subSequence(start, breaks[i])
+            start = breaks[i] + 1
+        }
+        if (start < text.length) out += text.subSequence(start, text.length)
+        return out.filter { it.isNotBlank() }
+    }
+
+    /** A table cell of at most [MAX_LINES] lines, "…" after them (the plain-text copy and the ZIP keep every line). */
+    private fun capped(text: AnnotatedString): AnnotatedString {
+        val breaks = text.text.indices.filter { text.text[it] == '\n' }
+        if (breaks.size < MAX_LINES) return text
+        return buildAnnotatedString {
+            append(text.subSequence(0, breaks[MAX_LINES - 1]))
+            append("…")
+        }
+    }
+
+    /** The most lines one block or table cell is drawn with. */
+    const val MAX_LINES = 100
 
     /** An inline element's look on top of the one around it; null for one that changes nothing. */
     private fun mark(tag: String, attrs: Map<String, String>, outer: Mark?, look: MessageLook): Mark? {

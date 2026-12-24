@@ -1,17 +1,11 @@
 package com.echoledger.mobile.ui.v2.requests
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -19,10 +13,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.ui.v2.components.labelLook
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -79,21 +77,26 @@ private fun MessageBlockView(block: MessageBlock) {
             Text(block.text, style = type.body.copy(textDirection = direction), color = c.textPrimary)
         }
 
-        // A quote: a bar at its start, its words in the secondary colour.
-        is MessageBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().background(c.borderStrong))
+        // A quote: a bar drawn at its start (never measured from its words), its words in the secondary colour.
+        is MessageBlock.Quote -> {
+            val bar = c.borderStrong
             Text(
                 block.text,
                 style = type.body.copy(textDirection = direction),
                 color = c.textSecondary,
-                modifier = Modifier.padding(start = EchoTokens.Space.s12)
+                modifier = Modifier
+                    .drawBehind {
+                        val w = 3.dp.toPx()
+                        drawRect(bar, Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, 0f), Size(w, size.height))
+                    }
+                    .padding(start = EchoTokens.Space.s12 + 3.dp)
             )
         }
 
         // A table scrolls sideways when wider than the screen; its header rows in the strong weight.
         is MessageBlock.Table -> Column(Modifier.horizontalScroll(rememberScrollState()).border(1.dp, c.borderDefault)) {
             block.rows.forEachIndexed { i, cells ->
-                Row(Modifier.height(IntrinsicSize.Min)) {
+                Row {
                     cells.forEach { cell ->
                         Text(
                             cell,
@@ -101,7 +104,6 @@ private fun MessageBlockView(block: MessageBlock) {
                             color = c.textPrimary,
                             modifier = Modifier
                                 .widthIn(min = 96.dp, max = 240.dp)
-                                .fillMaxHeight()
                                 .border(0.5.dp, c.borderDefault)
                                 .padding(EchoTokens.Space.s8)
                         )
