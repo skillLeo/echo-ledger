@@ -29,21 +29,21 @@ commands.allow = [
   "client_instructions_add", "client_memory_add", "client_memory_delete", "client_memory_update", "client_rule_add",
   "client_rule_delete", "client_rules", "client_screens", "client_update", "client_workspace", "copy_last_minutes",
   "core_words_set", "delete_session", "device_rename", "device_revoke", "diagnostic_report_copy", "dictation_history",
-  "dictation_history_clear", "dock_activity_set", "entitlements_get", "export_for_ai", "export_transcript",
-  "get_settings", "groq_console_open", "help_guide", "help_guides", "help_whats_new", "import_pick",
-  "import_voice_notes", "input_devices", "last_device_report", "library_folder", "library_list", "library_refresh",
-  "library_views", "library_views_version", "link_open", "links_resolve", "list_clients", "list_create", "list_delete",
-  "list_update", "lists_get", "lists_order", "live_translate_status", "lock_now", "lock_set_pin", "lock_status",
-  "lock_touch", "lock_unlock_os", "lock_unlock_pin", "mac_check_copy", "mac_check_last", "mac_check_run",
-  "mac_check_send", "main_view_get", "main_view_set", "mark_moment", "meeting_pack", "mic_last_not_recorded",
-  "mic_users", "native_menu_popup", "notification_send", "notification_test", "notify_when_ready",
-  "open_privacy_settings", "overlay_drag", "overlay_reset_place", "overlay_resize", "pair_device", "pause_recording",
-  "pending_assign_client", "pending_delete", "pending_delete_undo", "pending_keep", "pending_keep_audio",
-  "pending_list", "pending_rename", "pending_set_language", "permission_notice_dismiss", "permission_request",
-  "permissions_status", "plan_change_cancel", "plan_change_preview", "plan_change_request", "playable_audio",
-  "privacy_concealed", "privacy_diagnostics", "privacy_hide_again", "privacy_main_hide", "privacy_main_show",
-  "privacy_move_to_other_display", "privacy_open_check", "privacy_open_share_settings", "privacy_set_hidden",
-  "privacy_share_tip_once", "privacy_share_windows", "privacy_show_in_shares", "privacy_status",
+  "dictation_history_clear", "dock_activity_set", "entitlements_get", "error_report", "export_for_ai",
+  "export_transcript", "get_settings", "groq_console_open", "help_guide", "help_guides", "help_whats_new",
+  "import_pick", "import_voice_notes", "input_devices", "last_device_report", "library_folder", "library_list",
+  "library_refresh", "library_views", "library_views_version", "link_open", "links_resolve", "list_clients",
+  "list_create", "list_delete", "list_update", "lists_get", "lists_order", "live_translate_status", "lock_now",
+  "lock_set_pin", "lock_status", "lock_touch", "lock_unlock_os", "lock_unlock_pin", "mac_check_copy", "mac_check_last",
+  "mac_check_run", "mac_check_send", "main_view_get", "main_view_set", "mark_moment", "meeting_pack",
+  "mic_last_not_recorded", "mic_users", "native_menu_popup", "notification_send", "notification_test",
+  "notify_when_ready", "open_privacy_settings", "overlay_drag", "overlay_reset_place", "overlay_resize", "pair_device",
+  "pause_recording", "pending_assign_client", "pending_delete", "pending_delete_undo", "pending_keep",
+  "pending_keep_audio", "pending_list", "pending_rename", "pending_set_language", "permission_notice_dismiss",
+  "permission_request", "permissions_status", "plan_change_cancel", "plan_change_preview", "plan_change_request",
+  "playable_audio", "privacy_concealed", "privacy_diagnostics", "privacy_hide_again", "privacy_main_hide",
+  "privacy_main_show", "privacy_move_to_other_display", "privacy_open_check", "privacy_open_share_settings",
+  "privacy_set_hidden", "privacy_share_tip_once", "privacy_share_windows", "privacy_show_in_shares", "privacy_status",
   "privacy_window_share", "privacy_window_share_set", "private_calls_notice_dismiss",
   "project_members", "promo_code_check", "quit_and_reopen", "ready_check", "ready_fix", "ready_last", "record_now",
   "recovered_sessions",
@@ -80,8 +80,8 @@ commands.allow = [
 identifier = "window-overlay"
 description = "The captions window (views/overlay)."
 commands.allow = [
-  "assist_open", "call_undo_hover", "caption_probe_painted", "copy_last_minutes", "floating_size", "floating_state",
-  "floating_tab_rect", "get_settings", "hide_captions", "live_translate_status", "overlay_drag",
+  "assist_open", "call_undo_hover", "caption_probe_painted", "copy_last_minutes", "error_report", "floating_size",
+  "floating_state", "floating_tab_rect", "get_settings", "hide_captions", "live_translate_status", "overlay_drag",
   "overlay_reset_place", "overlay_resize", "overlay_set_hit_regions", "privacy_concealed", "privacy_main_hide",
   "privacy_main_show", "privacy_open_check", "privacy_open_share_settings", "privacy_share_windows", "privacy_status",
   "privacy_window_share", "privacy_window_share_set", "retry_captions", "set_recording_language", "set_window_theme",
@@ -94,10 +94,11 @@ commands.allow = [
 identifier = "window-dictation"
 description = "The dictation box (views/dictation)."
 commands.allow = [
-  "call_undo_hover", "dictation_cancel", "live_translate_status", "open_privacy_settings", "overlay_drag",
-  "overlay_reset_place", "overlay_set_hit_regions", "privacy_concealed", "privacy_status", "set_window_theme",
-  "subscribe_captions", "title_double_click", "translate_apps", "translate_start", "translate_status",
-  "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
+  "call_undo_hover", "dictation_cancel", "error_report", "live_translate_status", "open_privacy_settings",
+  "overlay_drag", "overlay_reset_place", "overlay_set_hit_regions", "privacy_concealed", "privacy_status",
+  "set_window_theme", "subscribe_captions", "title_double_click", "translate_apps", "translate_start",
+  "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready",
+  "window_titlebar",
 ]
 
 [[permission]]
@@ -105,7 +106,7 @@ identifier = "window-pill"
 description = "The recording pill (views/pill)."
 commands.allow = [
   "app_status", "assist_card_show", "assist_open", "call_choice", "call_undo_hover", "capture_retry_system",
-  "get_settings", "live_translate_status", "mark_moment", "marker_tags", "open_privacy_settings",
+  "error_report", "get_settings", "live_translate_status", "mark_moment", "marker_tags", "open_privacy_settings",
   "overlay_set_hit_regions", "pause_recording", "pending_keep_audio", "pill_anchor", "pill_check", "pill_controls",
   "pill_drag", "pill_expanded", "pill_hide_from_shares", "pill_material", "pill_share_window", "privacy_concealed",
   "privacy_main_hide", "privacy_main_show", "privacy_open_check", "privacy_open_share_settings",
@@ -123,10 +124,10 @@ description = "The after-call review card (views/review)."
 commands.allow = [
   "after_call_refused", "after_call_state", "app_status", "ask_answer", "call_always", "call_card_answer",
   "call_card_fit", "call_card_hover", "call_done_transcribe", "call_group_close", "call_rule_offer", "call_undo",
-  "call_undo_hover", "live_translate_status", "overlay_set_hit_regions", "pending_open", "privacy_concealed",
-  "privacy_status", "set_window_theme", "storage_info", "storage_space", "title_double_click", "translate_apps",
-  "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_classic_set", "ui_design_set",
-  "ui_flags", "window_appearance", "window_ready", "window_titlebar",
+  "call_undo_hover", "error_report", "live_translate_status", "overlay_set_hit_regions", "pending_open",
+  "privacy_concealed", "privacy_status", "set_window_theme", "storage_info", "storage_space", "title_double_click",
+  "translate_apps", "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_classic_set",
+  "ui_design_set", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
 ]
 
 [[permission]]
@@ -138,11 +139,11 @@ commands.allow = [
   "assist_practice_voice", "assist_prep_delete", "assist_prep_document_remove", "assist_prep_documents_add",
   "assist_prep_save", "assist_preps_list", "assist_schedule", "assist_send", "assist_set", "assist_shown",
   "assist_start", "assist_start_replacing", "assist_state", "call_undo_hover", "capture_retry_system",
-  "entitlements_get", "floating_size", "floating_state", "floating_tab_rect", "get_settings", "live_translate_status",
-  "open_privacy_settings", "overlay_drag", "overlay_reset_place", "overlay_resize", "overlay_set_hit_regions",
-  "privacy_concealed", "privacy_main_hide", "privacy_main_show", "privacy_open_check", "privacy_open_share_settings",
-  "privacy_share_tip_once", "privacy_share_windows", "privacy_status", "privacy_window_share",
-  "privacy_window_share_set", "screen_help_again", "screen_help_apply", "screen_help_default",
+  "entitlements_get", "error_report", "floating_size", "floating_state", "floating_tab_rect", "get_settings",
+  "live_translate_status", "open_privacy_settings", "overlay_drag", "overlay_reset_place", "overlay_resize",
+  "overlay_set_hit_regions", "privacy_concealed", "privacy_main_hide", "privacy_main_show", "privacy_open_check",
+  "privacy_open_share_settings", "privacy_share_tip_once", "privacy_share_windows", "privacy_status",
+  "privacy_window_share", "privacy_window_share_set", "screen_help_again", "screen_help_apply", "screen_help_default",
   "screen_help_default_set", "screen_help_drop_look", "screen_help_folder_connect", "screen_help_folder_forget",
   "screen_help_keep", "screen_help_look", "screen_help_pick", "screen_help_pick_system", "screen_help_pin",
   "screen_help_plans", "screen_help_preview", "screen_help_search", "screen_help_set", "screen_help_state",
@@ -155,18 +156,18 @@ commands.allow = [
 identifier = "window-mic-prompt"
 description = 'The "Record?" prompt (views/micprompt).'
 commands.allow = [
-  "ask_answer", "ask_hold", "ask_undo", "call_undo_hover", "live_translate_status", "overlay_set_hit_regions",
-  "privacy_concealed", "privacy_status", "set_window_theme", "title_double_click", "translate_apps", "translate_start",
-  "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready",
-  "window_titlebar",
+  "ask_answer", "ask_hold", "ask_undo", "call_undo_hover", "error_report", "live_translate_status",
+  "overlay_set_hit_regions", "privacy_concealed", "privacy_status", "set_window_theme", "title_double_click",
+  "translate_apps", "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags",
+  "window_appearance", "window_ready", "window_titlebar",
 ]
 
 [[permission]]
 identifier = "window-translate"
 description = "The Live Translate window (views/translate)."
 commands.allow = [
-  "live_translate_status", "privacy_concealed", "privacy_open_check", "privacy_status", "set_window_theme",
-  "title_double_click", "translate_apps", "translate_start", "translate_status", "translate_stop",
+  "error_report", "live_translate_status", "privacy_concealed", "privacy_open_check", "privacy_status",
+  "set_window_theme", "title_double_click", "translate_apps", "translate_start", "translate_status", "translate_stop",
   "translate_toggle_lock", "ui_flags", "window_appearance", "window_ready", "window_titlebar",
 ]
 
@@ -174,7 +175,7 @@ commands.allow = [
 identifier = "window-share-check"
 description = "The three Share Check windows: test, control and guided card (views/sharecheck)."
 commands.allow = [
-  "live_translate_status", "set_window_theme", "share_check_drawn", "title_double_click", "translate_apps",
-  "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags", "window_appearance",
-  "window_ready", "window_titlebar",
+  "error_report", "live_translate_status", "set_window_theme", "share_check_drawn", "title_double_click",
+  "translate_apps", "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags",
+  "window_appearance", "window_ready", "window_titlebar",
 ]

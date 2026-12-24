@@ -115,7 +115,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "transcription.language": return <LanguagePageV2 settings={settings} patch={patch} />;
       case "words": return <WordsPageV2 settings={settings} patch={patch} />;
       case "key": return entitlements === undefined ? <PageLoading /> : entitlements ? <KeyPageV2 e={entitlements} /> : <NoPlans />;
-      case "privacy": return account === undefined ? <PageLoading /> : <PrivacyPageV2 account={account} settings={settings} onAccount={setAccount} onConsent={() => open("privacy.consent")} />;
+      case "privacy": return account === undefined ? <PageLoading /> : <PrivacyPageV2 account={account} settings={settings} patch={patch} onAccount={setAccount} onConsent={() => open("privacy.consent")} />;
       case "privacy.consent": return <ConsentPageV2 status={status} settings={settings} patch={patch} />;
       case "lock": return <LockPageV2 settings={settings} patch={patch} run={run} platform={platform} />;
       case "security": return account ? <SecurityPageV2 account={account} run={run} onSignedOut={onUnpaired} onActivity={() => open("security.activity")} /> : <PageLoading />;
