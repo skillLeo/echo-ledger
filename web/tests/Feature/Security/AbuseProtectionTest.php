@@ -83,8 +83,8 @@ describe('the suspend switch', function () {
         $person = Fx::user(['email' => 'farah@example.test', 'password' => 'a-good-password-42']);
         $person->forceFill(['suspended_at' => now(), 'consent_seen_at' => now()])->save();
 
-        Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test'])->call('authenticate')
-            ->assertHasFormErrors(['email' => EnsureNotSuspended::message()])->assertSet('step', Login::STEP_EMAIL);
+        Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test'])->call('authenticate')->assertHasNoFormErrors()->assertSet('step', Login::STEP_PASSWORD)
+            ->fillForm(['password' => 'a-good-password-42'])->call('authenticate')->assertHasFormErrors(['email' => EnsureNotSuspended::message()]);
         Livewire::test(Login::class)->fillForm(['email' => 'farah@example.test', 'password' => 'a-good-password-42'])->call('authenticate')
             ->assertHasFormErrors(['email']);
         $this->assertGuest('web');
