@@ -1,0 +1,153 @@
+# The long-recording soak test: the Windows app records a two-sided call for an hour on a GitHub runner, and its
+# memory, CPU, handles and recording files are sampled every minute. Long calls are the app's core use: this shows a
+# leak, a stall or a broken file before a person's hour-long call does. Nothing is built: the installer of the newest
+# successful Desktop (Windows) run on v1.1, or on the branch named when it is started, is installed silently as the
+# smoke test there installs it. VB-Cable (desktop/scripts/install-test-audio.ps1, as the MSIX check installs it) gives
+# the runner a sound card; desktop/scripts/soak-windows.ps1 plays a made-up two-voice call into it, signs the app in
+# against a stand-in server on the runner (desktop/scripts/soak-stand-in.mjs), starts the recording with its shortcut,
+# stops it after the minutes asked, and checks that the file is finished, uploaded whole and as long as the recording.
+# Pass or fail by the bounds in that script. Kept for 14 days as the artifact soak-<runner>: soak.csv (one row a
+# minute), the summary, the app's own output and the stand-in's logs. Never any audio.
+#
+# Runs only by hand, never on a push (heavy Windows runs start by hand), and only once this file is on the default
+# branch: gh workflow run desktop-soak.yml --ref v1.1 [-f installer_branch=<branch>] [-f minutes=60]
+name: Desktop (long-recording soak)
+
+on:
+  workflow_dispatch:
+    inputs:
+      installer_branch:
+        description: The branch whose newest successful Desktop (Windows) build is installed
+        required: false
+        default: v1.1
+      minutes:
+        description: How long the recording runs, in minutes (5 to 180)
+        required: false
+        default: "60"
+
+permissions:
+  contents: read
+  # To read the installer artifact of a Desktop (Windows) run.
+  actions: read
+
+concurrency:
+  group: desktop-soak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: The newest Windows build of ${{ inputs.installer_branch || 'v1.1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run-id: ${{ steps.find.outputs.run-id }}
+      minutes: ${{ steps.find.outputs.minutes }}
+    steps:
+      - name: Find the newest successful Desktop (Windows) run on the installer branch
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Read from the environment, never written into the script: a branch name is not trusted text.
+          FROM: ${{ inputs.installer_branch || 'v1.1' }}
+          MINUTES: ${{ inputs.minutes || '60' }}
+        run: |
+          case "$MINUTES" in
+            ''|*[!0-9]*) echo "::error::minutes must be a whole number"; exit 1 ;;
+          esac
+          if [ "$MINUTES" -lt 5 ] || [ "$MINUTES" -gt 180 ]; then
+            echo "::error::minutes must be 5 to 180"
+            exit 1
+          fi
+          # Only a run of this repository's own branch, pushed or started by hand: never a pull request's, whose branch
+          # may come from a fork under the same name.
+          run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/desktop-windows.yml/runs" -f branch="$FROM" -f status=success -f per_page=50 \
+            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))][0] // empty | "\(.id) \(.head_sha)"')
+          if [ -z "$run" ]; then
+            echo "::error::No successful Desktop (Windows) run of this repository's $FROM"
+            exit 1
+          fi
+          run_id=${run%% *}
+          sha=${run#* }
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "minutes=$MINUTES" >> "$GITHUB_OUTPUT"
+          echo "The installer of Desktop (Windows) run $run_id ($FROM at ${sha:0:9}), recording for $MINUTES minutes." >> "$GITHUB_STEP_SUMMARY"
+
+  soak:
+    name: Long recording, ${{ matrix.label }}
+    needs: installer
+    runs-on: ${{ matrix.runner }}
+    # The recording, an hour by default (at most 180 minutes), and about 30 minutes around it.
+    timeout-minutes: 220
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            label: Server 2025 (Windows 11 family)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            desktop/scripts
+            docs/api-samples
+          persist-credentials: false
+
+      # The stand-in server and the call's sound are plain Node with no packages.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64
+          path: installer
+          run-id: ${{ needs.installer.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      # Without a device after the install (the vendor asks for a restart, which a hosted runner can't do) there is
+      # nothing to record: the job stops here and says so.
+      - name: A virtual sound card (VB-Cable)
+        id: sound
+        shell: pwsh
+        run: ./desktop/scripts/install-test-audio.ps1
+
+      - name: No sound card, no soak test
+        if: steps.sound.outputs.sound != 'true'
+        shell: pwsh
+        run: |
+          "::error::VB-Cable did not install on this runner: nothing could be recorded."
+          exit 1
+
+      # As the smoke test in desktop-windows.yml: silently for this user (/S), the app found from its uninstall entry.
+      - name: Install it as a person would
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse | Where-Object { $_.Name -like '*-setup.exe' } | Select-Object -First 1
+          if (-not $installer) { throw 'No installer in the artifact.' }
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
+          $null = $process.Handle # keeps the exit code readable after it ended
+          if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'The installer was still running after 300 s.' }
+          if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)." }
+          $entry = Get-ItemProperty -ErrorAction SilentlyContinue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EchoLedger'
+          $dir = if ($entry.InstallLocation) { $entry.InstallLocation.Trim('"') } else { Join-Path $env:LOCALAPPDATA 'EchoLedger' }
+          if (-not (Test-Path (Join-Path $dir 'uninstall.exe'))) { throw "No uninstall.exe in $dir." }
+          $exe = Get-ChildItem $dir -Filter '*.exe' | Where-Object { $_.Name -ne 'uninstall.exe' } | Select-Object -First 1
+          if (-not $exe) { throw "No installed app in $dir." }
+          if (Get-Process -Name $exe.BaseName -ErrorAction SilentlyContinue) { throw 'The silent install started the app.' }
+          "Installed $($installer.Name): $($exe.FullName)"
+          "INSTALLED_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+
+      - name: Record for ${{ needs.installer.outputs.minutes }} minutes and check
+        shell: pwsh
+        env:
+          MINUTES: ${{ needs.installer.outputs.minutes }}
+        run: ./desktop/scripts/soak-windows.ps1 -Exe $env:INSTALLED_EXE -Minutes ([int]$env:MINUTES) -Out "$env:RUNNER_TEMP/soak"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: soak-${{ matrix.runner }}
+          path: ${{ runner.temp }}/soak
+          if-no-files-found: warn
+          retention-days: 14
