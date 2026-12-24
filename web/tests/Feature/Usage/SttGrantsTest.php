@@ -754,26 +754,52 @@ describe('the server\'s monthly US$ limit', function () {
         sgDictation($this->asToken($other))->assertOk();
     });
 
-    it('counts open Live Translate keys too, since 2.0.0-cb, at the longest their streams may run, until reported', function () {
+    it('refuses a Live Translate key once the open speech grants reach the limit itself (2.0.0-cb)', function () {
         $this->freezeTime();
-        // A stream may start at the key's last second (600) and run what the budget leaves (300 minutes): 5 h 10 min at
-        // $0.18 an hour.
+        // AI stops with transcription, and the ledger is empty: only what is on its way reaches the 25 cents.
+        app(SettingsRepository::class)->set('budget.monthly_usd', 0.25);
+        app(SettingsRepository::class)->set('budget.ai_stop_percent', 100);
+        sgDictation($this)->assertOk();
+        sgDictation($this)->assertOk();
+        [, $laptop] = $this->enroll($this->device->user, platform: 'windows');
+        sgDictation($this->asToken($laptop))->assertOk();
+
+        sgTranslate($this->asToken($this->token))->assertStatus(403)->assertJsonPath('code', 'budget_exceeded')->assertJsonPath('reason', 'ai_paused');
+        expect(sgGrants($this)->where('kind', 'translate')->count())->toBe(0);
+    });
+
+    it('counts open Live Translate keys against AI stops at, since 2.0.0-cb, at the longest their streams may run, never in transcription\'s', function () {
+        $this->freezeTime();
+        $hours = fn (int $seconds): float => $seconds / 3600 * 0.18;
+        // A stream may start at the key's last second (600) and run what the budget leaves (300 minutes): 5 h 10 min.
         sgTranslate($this, all: true)->assertOk();
-        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(18600 / 3600 * 0.18, 1e-6);
-        // The next key, fetched while the stream runs, overlaps it: the phone's time counts once, 510 seconds longer.
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600), 1e-6)
+            ->and(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
+        // The next key, fetched while the stream runs (late in the first key's window), hands over: 510 seconds longer.
         $this->travel(510)->seconds();
         sgTranslate($this, all: true)->assertOk();
-        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(19110 / 3600 * 0.18, 1e-6);
-        // Another phone's key is its own time.
-        [, $other] = $this->enroll(platform: 'android');
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(19110), 1e-6);
+        // One more at once from the same phone could open a second stream: in full.
+        sgTranslate($this, all: true)->assertOk();
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(19110 + 18600), 1e-6);
+        // Two other phones' keys are their own, also once both phones are removed (as one phone's, the second would
+        // hand over: 400 seconds after the first, late in its window).
+        [$phone, $other] = $this->enroll(platform: 'android');
         sgTranslate($this->asToken($other), 'watch', all: true)->assertOk();
-        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta((19110 + 18600) / 3600 * 0.18, 1e-6);
+        $this->travel(400)->seconds();
+        [$third, $thirdToken] = $this->enroll(platform: 'android');
+        sgTranslate($this->asToken($thirdToken), 'watch', all: true)->assertOk();
+        $phone->delete();
+        $third->delete();
+        expect(SttGrant::query()->whereNull('device_id')->count())->toBe(2)
+            ->and(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(19110 + 18600 * 3), 1e-6);
 
-        // The stream's report settles both keys of the first phone.
+        // A stream's report settles the keys it came under.
         $this->asToken($this->token);
         $this->travel(5)->minutes();
         sgReport($this, ['use_case' => 'game_translate', 'provider' => 'soniox', 'streamed_ms' => 10 * 60_000, 'ended_at' => now()->toIso8601String()])->assertCreated();
-        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(18600 / 3600 * 0.18, 1e-6);
+        expect(app(SttGrants::class)->translateInFlightUsd())->toBeLessThan($hours(19110 + 18600 * 3) - 0.01)
+            ->and(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
     });
 });
 

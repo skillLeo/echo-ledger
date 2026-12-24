@@ -259,12 +259,13 @@ final class SttGrants
     /**
      * What the open grants on the whole server may still cost (since 2.0.0-bx): each grant with no report that has not
      * run out, at its full length on each channel and its price. The server's monthly US$ limit counts it (BudgetGuard,
-     * sessionSeconds()), so sessions that never report cannot pass the limit. Live Translate keys too since 2.0.0-cb,
-     * when the server's US$ limit started counting Live Translate (translateInFlightUsd()).
+     * sessionSeconds()), so sessions that never report cannot pass the limit. Not Live Translate's keys: since
+     * 2.0.0-cb they count against what is left before AI stops at (translateInFlightUsd()), and a key's streams end
+     * there, so they never take what is kept for transcription.
      */
     public function inFlightUsd(): float
     {
-        $total = $this->translateInFlightUsd();
+        $total = 0.0;
         SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', '!=', self::KIND_TRANSLATE)
             ->groupBy('provider', 'use_case', 'kind')->selectRaw('provider, use_case, kind, sum(length_seconds * channels) as seconds')->get()
             ->each(function (SttGrant $row) use (&$total): void {
@@ -281,34 +282,35 @@ final class SttGrants
 
     /**
      * The open Live Translate keys (since 2.0.0-cb), at the longest their streams may run: a key's stream may start at
-     * its last second and run its full length, so from when the key was given to its open_until less GRACE_SECONDS. A
-     * phone streams with one key at a time and fetches the next while it streams, so the times of one device's keys
-     * that overlap count once, at the dearer mode's price.
+     * its last second and run its full length, so from when the key was given to its open_until less GRACE_SECONDS.
+     * Each key counts in full, except the one a phone fetches while it streams, in the second half of its key's
+     * redeem window (length_seconds): that hand-over overlaps the key before it, and the time they share counts once.
+     * A key whose device was removed is its own.
      */
-    private function translateInFlightUsd(): float
+    public function translateInFlightUsd(): float
     {
         $total = 0.0;
         $keys = SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', self::KIND_TRANSLATE)
-            ->orderBy('minted_at')->get(['device_id', 'use_case', 'channels', 'minted_at', 'open_until']);
-        foreach ($keys->groupBy('device_id') as $ofDevice) {
+            ->orderBy('minted_at')->orderBy('id')->get(['id', 'device_id', 'use_case', 'channels', 'length_seconds', 'minted_at', 'open_until']);
+        foreach ($keys->groupBy(fn (SttGrant $key): string => (string) ($key->device_id ?? $key->id)) as $ofDevice) {
+            /** @var array{from: int, to: int, price: float, last: SttGrant}|null $run */
             $run = null;
             foreach ($ofDevice as $key) {
                 $from = $key->minted_at->getTimestamp();
                 $to = $key->open_until->getTimestamp() - self::GRACE_SECONDS;
                 $price = $this->settings->priceFor(SttProviderKey::Soniox, SttUseCase::tryFrom((string) $key->use_case) ?? SttUseCase::GameTranslate) * max(1, (int) $key->channels);
-                if ($run !== null && $from <= $run[1]) {
-                    $run = [$run[0], max($run[1], $to), max($run[2], $price)];
-
-                    continue;
+                $handOver = $run !== null && $from <= $run['to'] && $from >= $run['last']->minted_at->getTimestamp() + intdiv((int) $run['last']->length_seconds, 2);
+                if ($handOver) {
+                    $run = ['from' => $run['from'], 'to' => max($run['to'], $to), 'price' => max($run['price'], $price), 'last' => $key];
+                } elseif ($run !== null && $from <= $run['to']) {
+                    // Fetched while the phone's other key could still open a stream: a second stream at once, in full.
+                    $total += max(0, $to - $from) / 3600 * $price;
+                } else {
+                    $total += $run === null ? 0.0 : max(0, $run['to'] - $run['from']) / 3600 * $run['price'];
+                    $run = ['from' => $from, 'to' => $to, 'price' => $price, 'last' => $key];
                 }
-                if ($run !== null) {
-                    $total += max(0, $run[1] - $run[0]) / 3600 * $run[2];
-                }
-                $run = [$from, $to, $price];
             }
-            if ($run !== null) {
-                $total += max(0, $run[1] - $run[0]) / 3600 * $run[2];
-            }
+            $total += $run === null ? 0.0 : max(0, $run['to'] - $run['from']) / 3600 * $run['price'];
         }
 
         return $total;
@@ -358,7 +360,8 @@ final class SttGrants
      * Live Translate's key (since launch, 2.3): how long it is redeemable and how long a stream opened with it may run
      * at most, from what the month's Live Translate budget has left ([$limitUsd]: the budget, or twice it once someone
      * chose to continue past it), plus SLACK_SECONDS. Since 2.0.0-cb also from what the server's US$ limit has left
-     * before AI stops at, with the open grants at their full cost (inFlightUsd()), as a live caption session's length.
+     * before AI stops at, less what is on its way as for a live caption session (the final transcripts, the open speech
+     * grants) and the open Live Translate keys (translateInFlightUsd()).
      *
      * @return array{key_seconds: int, stream_seconds: int}
      */
@@ -368,7 +371,8 @@ final class SttGrants
         $left = $limitUsd !== null && $price > 0 ? [($limitUsd - $usedUsd) / $price * 3600] : [];
         $server = app(UsageSummary::class)->toArray();
         if ($server['limit_usd'] !== null && $price > 0) {
-            $left[] = ($server['limit_usd'] * $this->settings->aiStopPercent() / 100 - $server['cost_usd'] - $this->inFlightUsd()) / $price * 3600;
+            $ahead = app(PlanLimits::class)->inFlight(null)['cost_usd'] + $this->inFlightUsd() + $this->translateInFlightUsd();
+            $left[] = ($server['limit_usd'] * $this->settings->aiStopPercent() / 100 - $server['cost_usd'] - $ahead) / $price * 3600;
         }
 
         return ['key_seconds' => self::capped($left, self::TRANSLATE_KEY_SECONDS), 'stream_seconds' => self::capped($left, self::TRANSLATE_STREAM_SECONDS)];

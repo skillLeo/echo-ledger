@@ -14,6 +14,7 @@ use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
+use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
@@ -73,9 +74,10 @@ final class LiveTranslateTokenController extends Controller
         // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
         AiOff::refuse(AiOff::LIVE_TRANSLATE);
         // Since 2.0.0-cb: the server's AI stop (AiPause), as the other AI features, now that the server's US$ limit counts
-        // Live Translate. Its own code and status, so the phones out there stop and say the budget is used up; `reason`
-        // tells the two apart. "Continue this month anyway" is for the workspace's budget only.
-        if (AiPause::on()) {
+        // Live Translate, and the limit itself with what is on its way (as live captions stop). Its own code and status,
+        // so the phones out there stop and say the budget is used up; `reason` tells the two apart. "Continue this month
+        // anyway" is for the workspace's budget only.
+        if (AiPause::on() || app(BudgetGuard::class)->limitReached()) {
             throw new ApiError(403, 'budget_exceeded', __(AiPause::LIVE_TRANSLATE), ['reason' => AiPause::REASON]);
         }
         $spending = $budget->state($device->workspace_id);
