@@ -74,6 +74,7 @@
     <string name="v2_set_item_about_version">ورژن اور اپ ڈیٹس</string>
     <string name="v2_set_item_about_transfer">ترتیبات ایکسپورٹ اور امپورٹ</string>
     <string name="v2_set_item_about_phone">یہ فون</string>
+    <string name="v2_set_item_about_legal">پرائیویسی پالیسی اور شرائط</string>
     <string name="v2_set_item_setup_helper">کیپچر ہیلپر</string>
     <string name="v2_set_item_setup_checks">صحت کی جانچ</string>
     <string name="v2_set_value_on">آن</string>

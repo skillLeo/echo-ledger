@@ -53,7 +53,7 @@ fun <T> EchoSelect(
     val type = EchoV2.type
     val openLabel = EchoV2.strings.openMenu
     var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(EchoTokens.Component.fieldRadius)
+    val shape = RoundedCornerShape(EchoTokens.Phone.controlRadius)
     Box(modifier.fillMaxWidth()) {
         Column(
             Modifier

@@ -193,6 +193,37 @@ class ScreensTest {
     }
 
     @Test
+    fun theOwnerDeletesAScreenAfterSayingSoAndTheRecordingStays() {
+        val deleted = mutableListOf<String>()
+        var canDelete by mutableStateOf(true)
+        show {
+            V2ScreenViewer(ScreenAssets.moments(screens, lines), 1, {}, {}, onDelete = if (canDelete) ({ deleted += it.id }) else null)
+        }
+        compose.onNodeWithText("Delete screen").performScrollTo().performClick()
+        compose.onNodeWithText("Delete screen 2?").assertExists()
+        compose.onNodeWithText("The recording and its transcript stay.").assertExists()
+        // Cancel keeps it.
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Delete screen 2?").assertDoesNotExist()
+        assertEquals(emptyList<String>(), deleted)
+        compose.onNodeWithText("Delete screen").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        assertEquals(listOf("01JS2"), deleted)
+        // Where screens can't be deleted (another's recording, a project's screens) there is no button.
+        canDelete = false
+        compose.waitForIdle()
+        compose.onNodeWithText("Delete screen").assertDoesNotExist()
+    }
+
+    @Test
+    fun inUrduDeleteScreenAsksInUrdu() {
+        show(EchoLanguage.Urdu) { V2ScreenViewer(ScreenAssets.moments(screens, lines), 0, {}, {}, onDelete = {}) }
+        compose.onNodeWithText("اسکرین حذف کریں").performScrollTo().performClick()
+        compose.onNodeWithText("حذف کریں؟", substring = true).assertExists()
+        compose.onNodeWithText("ریکارڈنگ اور اس کا ٹرانسکرپٹ رہیں گے۔").assertExists()
+    }
+
+    @Test
     fun aScreenWithNothingSaidAroundItSaysSo() {
         val alone = listOf(screen("01JS9", 1, 600_000, "A slide"))
         show { V2ScreenViewer(ScreenAssets.moments(alone, lines), 0, {}, {}) }

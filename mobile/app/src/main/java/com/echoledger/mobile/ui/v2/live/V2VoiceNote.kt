@@ -288,7 +288,7 @@ internal fun VoiceStage(live: LiveRecording, discarding: Boolean, onAction: (Str
 private fun StageControl(icon: ImageVector, label: String, size: Dp, fill: Color, tint: Color, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clip(RoundedCornerShape(EchoTokens.Component.buttonRadius))
+        modifier = Modifier.clip(RoundedCornerShape(EchoTokens.Phone.controlRadius))
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .padding(EchoTokens.Space.s4)
     ) {

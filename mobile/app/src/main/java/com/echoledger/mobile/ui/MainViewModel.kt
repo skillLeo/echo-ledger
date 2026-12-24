@@ -1068,6 +1068,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Save audio, as on the computer: the recording's voice into Downloads/EchoLedger, named after [title]; true once it
+     * is there, else false and the message (the download's own when that failed).
+     */
+    suspend fun saveAudio(sessionId: String, title: String): Boolean {
+        val file = downloadAudio(sessionId, title) ?: return false
+        val saved = withContext(Dispatchers.IO) {
+            try {
+                com.echoledger.mobile.share.AudioDownloads.save(getApplication<Application>().contentResolver, file)
+            } finally {
+                file.delete()
+            }
+        }
+        if (!saved) _message.value = "The audio could not be saved."
+        return saved
+    }
+
     suspend fun createShare(sessionId: String, expiresIn: Long, password: String?, includeAudio: Boolean): ShareLinkDto? =
         withContext(Dispatchers.IO) {
             runCatching { graph.api()?.createShare(sessionId, expiresIn, password, includeAudio) }
@@ -1615,6 +1632,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.screens(sessionId) }.getOrNull().orEmpty()
     }
 
+    /** Deletes one screen moment of a recording (the recording and its transcript stay); false, and the message, if not. */
+    suspend fun deleteScreen(sessionId: String, screenId: String): Boolean =
+        workspaceCall("The screen could not be deleted.") { it.deleteScreen(sessionId, screenId) } != null
+
     /**
      * A screen's picture from its signed link; null when it could not be loaded. A link that ran out (403) is asked for
      * again once with [fresh], and the picture loaded from the new one.
@@ -2127,6 +2148,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _message.value = "Erased"
             }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be erased.") }.isSuccess
+    }
+
+    /**
+     * Empty Trash: erases each of [ids] for good (and what the phone kept about its call's pictures), as the computer
+     * does one by one; how many went. One that could not be erased stays in Trash.
+     */
+    suspend fun emptyTrash(ids: List<String>): Int = withContext(Dispatchers.IO) {
+        val api = graph.api() ?: return@withContext 0
+        ids.count { id ->
+            runCatching { api.eraseFromBin(id) }
+                .onSuccess { com.echoledger.mobile.calls.CallShotsStore.forget(getApplication(), null, id) }
+                .isSuccess
+        }
     }
 
     /** The storage meter; null when offline. */

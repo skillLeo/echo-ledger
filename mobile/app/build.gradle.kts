@@ -34,6 +34,7 @@ android {
         // Since v1.5: the server whose /s/, /p/ and /r/ links open in the app (App Links). From the gradle property
         // echoledger.appLinkHost (in the user's gradle.properties or -P, never in the repository); the reserved
         // "applinks.invalid" (RFC 2606: never resolves) matches nothing and is still a domain lint accepts.
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["appLinkHost"] =
             (project.findProperty("echoledger.appLinkHost") as String?)?.takeIf { it.isNotBlank() } ?: "applinks.invalid"
         // Since v1.6: the server the sign-in screen uses without asking (the production one), from the gradle property
@@ -76,17 +77,6 @@ android {
     }
 
     signingConfigs {
-        // Debug builds normally use this computer's own debug key. A phone that already has EchoLedger takes an update
-        // only when it is signed with the same key, so another computer can sign with the first one's debug keystore:
-        // gradle property echoledger.debugKeystore (user gradle.properties or -P, never in the repository).
-        getByName("debug") {
-            (project.findProperty("echoledger.debugKeystore") as String?)?.takeIf { it.isNotBlank() }?.let { path ->
-                storeFile = file(path)
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
-        }
         create("release") {
             signingValue("storeFile", "ECHOLEDGER_KEYSTORE")?.let { path ->
                 storeFile = file(path)
@@ -98,6 +88,12 @@ android {
     }
 
     buildTypes {
+        // After 2.2.0 the website build is signed with the release key (mobile/RELEASE.md): a debug build is another app,
+        // "EchoLedger Debug", that installs beside it with its own data, sign-in and helper, and never over it.
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "@string/app_name_debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -127,7 +123,8 @@ android {
     }
 
     packaging {
-        resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/LICENSE*", "META-INF/NOTICE*")
+        // DebugProbesKt.bin is kotlinx-coroutines' debugger agent: never wanted in an app.
+        resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/LICENSE*", "META-INF/NOTICE*", "DebugProbesKt.bin")
     }
 }
 
