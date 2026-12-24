@@ -175,7 +175,7 @@ class Plans extends Page implements HasTable
                 // Since v1.7: the account customers pay into, shown with each upgrade request's reference and amount.
                 Action::make('paymentDetails')->label('Payment details')->icon(Heroicon::OutlinedBuildingLibrary)->color('gray')
                     ->authorize(fn (): bool => StaffAccess::can('settings.manage'))
-                    ->modalDescription('The account customers pay into by bank transfer. The apps and the console show it with each request\'s reference code and amount. While all of it is empty they show the payment instructions text instead.')
+                    ->modalDescription('The accounts customers pay into: by bank transfer and, when its number is set, JazzCash. The apps and the console show them with each request\'s reference code and amount. While all of it is empty they show the payment instructions text instead.')
                     ->fillForm(fn (): array => collect(PaymentDetails::FIELDS)->mapWithKeys(fn (string $key): array => [Str::after($key, 'payment.') => app(SettingsRepository::class)->get($key)])->all())
                     ->schema([
                         Grid::make(['default' => 2])->schema([
@@ -191,6 +191,20 @@ class Plans extends Page implements HasTable
                                     $fail('Write a Pakistani IBAN: PK and 22 letters and digits (24 in all). Check it against the bank\'s letter.');
                                 }
                             }),
+                        // Since 2.0.0-bw: a JazzCash account next to the bank, on the Pay screens only once its number is set.
+                        Section::make('JazzCash (optional)')->description('Leave it empty and customers see only the bank account.')->compact()->schema([
+                            Grid::make(['default' => 2])->schema([
+                                TextInput::make('jazzcash_title')->label('Account name')->maxLength(120)
+                                    ->requiredWith('jazzcash_number')->validationMessages(['required_with' => 'Write the name JazzCash shows for this number.'])
+                                    ->helperText('Exactly as JazzCash shows it to the person paying.'),
+                                TextInput::make('jazzcash_number')->label('JazzCash number')->maxLength(20)->placeholder('0300 1234567')
+                                    ->rule(fn (): \Closure => function (string $attribute, mixed $value, \Closure $fail): void {
+                                        if (filled($value) && PaymentDetails::normalizeJazzCash((string) $value) === null) {
+                                            $fail('Write a JazzCash mobile number: 03 and 9 more digits (11 in all).');
+                                        }
+                                    }),
+                            ]),
+                        ]),
                         Textarea::make('note')->label('Note for the customer (optional)')->rows(2)->maxLength(500)
                             ->placeholder("Put {reference} in the transfer's note.")
                             ->helperText('{reference} becomes the request\'s code, e.g. EL-7K2Q9M. Empty: "Put EL-… in the transfer\'s note."'),
@@ -200,18 +214,23 @@ class Plans extends Page implements HasTable
                         ConfirmItsYou::confirm($data, $schema);
                         $settings = app(SettingsRepository::class);
                         $before = (string) $settings->get('payment.iban');
+                        $jazzBefore = (string) $settings->get('payment.jazzcash_number');
                         $values = [];
                         foreach (PaymentDetails::FIELDS as $key) {
                             $value = trim((string) ($data[Str::after($key, 'payment.')] ?? ''));
                             if ($key === 'payment.iban' && $value !== '') {
                                 $value = PaymentDetails::normalizeIban($value);
                             }
+                            if ($key === 'payment.jazzcash_number' && $value !== '') {
+                                $value = (string) PaymentDetails::normalizeJazzCash($value);
+                            }
                             $values[$key] = $value !== '' ? $value : null;
                         }
                         $settings->setMany($values);
                         $mask = fn (?string $v): ?string => filled($v) ? '••••'.substr((string) $v, -4) : null;
                         app(AuditLog::class)->record('payment_details_changed', (int) auth()->id(), null, 'Payment details changed',
-                            ['account_title' => $values['payment.account_title'], 'iban_before' => $mask($before), 'iban_after' => $mask($values['payment.iban'])]);
+                            ['account_title' => $values['payment.account_title'], 'iban_before' => $mask($before), 'iban_after' => $mask($values['payment.iban']),
+                                'jazzcash_title' => $values['payment.jazzcash_title'], 'jazzcash_before' => $mask($jazzBefore), 'jazzcash_after' => $mask($values['payment.jazzcash_number'])]);
                         Notification::make()->title('Payment details saved')->success()->send();
                     }),
                 // Since v1.6: what people read after "Request upgrade" (bank or JazzCash details, what to write).
