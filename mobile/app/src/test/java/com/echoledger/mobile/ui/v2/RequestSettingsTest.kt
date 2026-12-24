@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
@@ -13,6 +14,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.UiFlags
@@ -52,8 +54,12 @@ class RequestSettingsTest : ScreenTest() {
         pumpUntil("the flag") { vm.settings.value.uiFlags[UiFlags.REQUEST_MESSAGES] == messages }
         show {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
-                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
-                    V2RequestsPage(vm, onBack = {}, startNew = startNew)
+                val toasts = rememberEchoToastState()
+                CompositionLocalProvider(LocalEchoToasts provides toasts) {
+                    Box {
+                        V2RequestsPage(vm, onBack = {}, startNew = startNew)
+                        EchoToastHost(toasts)
+                    }
                 }
             }
         }
