@@ -291,7 +291,7 @@ it('words Send receipt in Urdu, with its tiles, its answers and its notice, and 
         // A receipt's number in a sentence.
         'aria-label="رسید '.upgradeUrduIsolated('1').'، تصویر، پورے سائز میں کھولیں"', 'aria-label="رسید '.upgradeUrduIsolated('1').' ہٹائیں"',
         '<span>اسکرین شاٹ یا PDF یہاں چھوڑیں، یا <strong>فائل چنیں</strong></span>',
-        'JPEG، PNG، WebP یا PDF، زیادہ سے زیادہ 5 MB۔ اس بار '.upgradeUrduIsolated('2').' اور فائلیں۔',
+        'JPEG، PNG، WebP یا PDF، زیادہ سے زیادہ 5'."\u{00A0}".'MB۔ اس بار '.upgradeUrduIsolated('2').' اور فائلیں۔',
         '<label for="el-tid">ٹرانزیکشن ID (اختیاری)</label>', 'آپ کی رسید پر Transaction ID، TID یا Reference no. کے نام سے۔',
         '<label for="el-payer">ادا کرنے والے کا نام (اختیاری)</label>', 'آپ کی رسید صرف ہماری ادائیگیوں کی ٹیم دیکھتی ہے۔',
         '>ادائیگی کی تفصیل</a>',
@@ -632,4 +632,16 @@ it('names the second bank account as "account 2" in Urdu', function () {
     expect(__('Pay to, account :number', ['number' => '2']))->toBe('اکاؤنٹ '.upgradeUrduIsolated('2').' میں ادائیگی');
     app()->setLocale('en');
     expect(__('Pay to, account :number', ['number' => '2']))->toBe('Pay to, account 2');
+});
+
+it('words JazzCash next to the bank in Urdu, with the number kept whole', function () {
+    upgradeUrduAs($this, 'ur');
+    $waiting = upgradeUrduRequest($this->owner);
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
+    SettingsContext::forget();
+    expect(upgradeUrduPage($this, UpgradeFlow::payUrl($waiting)))
+        ->toContain('بینک ٹرانسفر سے ادائیگی')->toContain('JazzCash سے ادائیگی')->toContain('JazzCash نمبر')->toContain('اکاؤنٹ کا نام')
+        ->toContain('0300 1234567');
+    app()->setLocale('ur');
+    expect(__("You'll see our JazzCash details on the next screen."))->toBe('ہماری JazzCash تفصیلات اگلی اسکرین پر نظر آئیں گی۔');
 });

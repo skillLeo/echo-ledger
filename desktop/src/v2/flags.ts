@@ -8,9 +8,11 @@
 // `can_try` and `can_switch_back` say. An older core or server has no `ui_design`: the choice is then kept on this
 // computer. Until one is made the server's flags stand (its rollout); classic then shows no v2 screen and the new
 // design all the desktop's, while a feature flag (live_assist) stays the server's.
-//   ui_flags                      → { ui_flags: { "<name>": bool, … }, ui_classic: bool }   (cached; no request)
+//   ui_flags                      → { ui_flags: { "<name>": bool, … }, ui_classic: bool, ui_heard: bool }   (cached; no request)
 //   ui_classic_set { classic }    → PUT /api/account/ui {"classic": bool}, the same shape from its answer
 //   event ui:flags                → the same shape, whenever the core's cached flags change
+// `ui_heard` (a newer core) is false only at start, until the core's first config read has ended: the main window then
+// waits for the server's flags instead of drawing the classic look first (useUiFlags' fourth value, FLAGS_WAIT_MS).
 import { api, errorMessage, listenTo } from "../lib/ipc";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { caFlagsOnInTests } from "./caFlagsSwitch";
@@ -184,24 +186,42 @@ function shownFrom(server: UiState): UiState {
   return withTestFlags(server.design ? server : applyDesign(server, readDesign()));
 }
 
+/** Whether the core says its first config read has ended (`ui_heard`); null from an older core, which doesn't say. */
+function saysHeard(raw: unknown): boolean | null {
+  const said = raw && typeof raw === "object" ? (raw as { ui_heard?: unknown }).ui_heard : undefined;
+  return typeof said === "boolean" ? said : null;
+}
+
 /**
- * readUiState, whether the read failed, and whether the answer is the server's. It is not when the read failed, or
- * before the core's first `GET /api/config` answer, when it says everything off with no design (as an older server with
+ * readUiState, whether the read failed, whether the answer is the server's, and whether the core says its first config
+ * read is still on its way (`notYet`: `ui_heard` false). The answer is not the server's when the read failed, or before
+ * the core's first `GET /api/config` answer, when it says everything off with no design (as an older server with
  * nothing on does, which is taken the same way).
  */
-async function readFromCore(): Promise<{ state: UiState; heard: boolean; failed: boolean }> {
+async function readFromCore(): Promise<{ state: UiState; heard: boolean; failed: boolean; notYet: boolean }> {
   const forced = forcedFlags();
-  if (forced) return { state: forced, heard: true, failed: false };
+  if (forced) return { state: forced, heard: true, failed: false, notYet: false };
   let server = ALL_OFF;
   let failed = false;
+  let notYet = false;
   try {
-    server = parseUiState(await api.uiFlags());
+    const raw = await api.uiFlags();
+    server = parseUiState(raw);
+    notYet = saysHeard(raw) === false;
   } catch {
     // An older core: no feature flags; the design still decides the screens.
     failed = true;
   }
-  return { state: shownFrom(server), heard: !same(server, ALL_OFF), failed };
+  return { state: shownFrom(server), heard: !notYet && !same(server, ALL_OFF), failed, notYet };
 }
+
+/**
+ * At most this long (ms) a window waits at start for the server's flags while the core says its first config read is
+ * on its way (`ui_heard` false). That read may take the connection's 10 s or more on a slow network; nobody watches
+ * "Starting EchoLedger…" that long. After it the window draws with what it has, and the core's `ui:flags` then applies
+ * at once (as before the core said `ui_heard`).
+ */
+export const FLAGS_WAIT_MS = 4000;
 
 /**
  * A window that hears `ui:flags` and whose read failed before it had any answer tries again after these waits (ms),
@@ -234,8 +254,14 @@ export async function setClassic(classic: boolean): Promise<UiState> {
  * an effect of a render that is not recording, never straight from the event or the read. `atOnce: false` (the pill
  * and the after-call card, which read again before each thing they show) leaves `ui:flags` alone: what they show never
  * changes under the person.
+ *
+ * The fourth value: whether the window should wait to draw at all (the main window keeps "Starting EchoLedger…"). True
+ * while signed in and not recording, until its first read has come back, and then while the core says its first config
+ * read is on its way (`ui_heard` false), until the core's `ui:flags` or FLAGS_WAIT_MS: so the window never draws the
+ * classic look of everything off on its way to the person's design. A failed read (an older core) never keeps it
+ * waiting, nor does a core that doesn't say `ui_heard`; nor are the pill and the after-call card (`atOnce: false`) kept.
  */
-export function useUiFlags(enabled: boolean, screen: string, recording: boolean, options: { atOnce?: boolean } = {}): [UiState, (next: UiState) => void, string | null] {
+export function useUiFlags(enabled: boolean, screen: string, recording: boolean, options: { atOnce?: boolean } = {}): [UiState, (next: UiState) => void, string | null, boolean] {
   const atOnce = options.atOnce !== false;
   const [state, setState] = useState<UiState>(() => withTestFlags(ALL_OFF));
   const [readFor, setReadFor] = useState<string | null>(null);
@@ -254,6 +280,12 @@ export function useUiFlags(enabled: boolean, screen: string, recording: boolean,
   const announced = useRef<UiState | null>(null);
   const announcements = useRef(0);
   const [listening, setListening] = useState(!atOnce);
+  // Past the start: a first answer applied, a read failed, or the wait over. Until then the window waits (`waiting`).
+  const [settled, setSettled] = useState(!atOnce);
+  // A read's all-off answer while the core says its first config read is on its way: shown only if the wait ends first.
+  const held = useRef<Answer | null>(null);
+  // When this window's wait ends (FLAGS_WAIT_MS after it is signed in), however many reads it makes meanwhile.
+  const waitEnds = useRef<number | null>(null);
   // A design chosen in this window or another is read again at once (not while recording: then at the next screen).
   const [chosen, setChosen] = useState(0);
   useEffect(() => {
@@ -291,6 +323,8 @@ export function useUiFlags(enabled: boolean, screen: string, recording: boolean,
     const since = announcements.current;
     const read = () => void readFromCore().then((got) => {
       if (!live) return;
+      // A core that cannot say keeps nobody waiting: the window draws as it did before `ui_heard`.
+      if (got.failed) setSettled(true);
       if (atOnce && got.failed && !heard.current && retries.current < READ_RETRY_MS.length) {
         timer = window.setTimeout(() => { if (!heard.current) read(); }, READ_RETRY_MS[retries.current]);
         retries.current += 1;
@@ -300,6 +334,11 @@ export function useUiFlags(enabled: boolean, screen: string, recording: boolean,
       // the server's (it failed, or the core said everything off).
       const latest = announced.current;
       const take = latest !== null && (announcements.current !== since || !got.heard);
+      // The core has not heard from the server yet: its `ui:flags` will say when it has (core ui_flags::heard).
+      if (atOnce && got.notYet && !take && !heard.current) {
+        held.current = { state: got.state, heard: false, screen };
+        return;
+      }
       setAnswer({ state: take ? shownFrom(latest) : got.state, heard: take || got.heard, screen });
     });
     read();
@@ -309,9 +348,22 @@ export function useUiFlags(enabled: boolean, screen: string, recording: boolean,
     };
   }, [atOnce, enabled, listening, screen, chosen, recording]);
   useEffect(() => {
+    if (settled || !enabled) return;
+    waitEnds.current ??= Date.now() + FLAGS_WAIT_MS;
+    const timer = window.setTimeout(() => {
+      // Waited long enough: what the read had stands, and the core's `ui:flags` applies at once when it comes.
+      setSettled(true);
+      if (held.current) setAnswer(held.current);
+      held.current = null;
+    }, Math.max(0, waitEnds.current - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [settled, enabled]);
+  useEffect(() => {
     if (!answer || recording) return;
     // Only this answer is done: one set after it was drawn (React runs this effect before that update) stays for next.
     setAnswer((current) => (current === answer ? null : current));
+    held.current = null;
+    setSettled(true);
     // The core's first `ui:flags` comes second to a read that has had the server's answer meanwhile.
     if (answer.screen === null && heard.current) return;
     heard.current = answer.heard;
@@ -323,7 +375,7 @@ export function useUiFlags(enabled: boolean, screen: string, recording: boolean,
     heard.current = true;
     setState(next);
   }, []);
-  return [state, set, readFor];
+  return [state, set, readFor, atOnce && enabled && !recording && !settled];
 }
 
 /** An answer waiting to be shown: the flags, whether they are the server's, and the screen read for (null: `ui:flags`). */

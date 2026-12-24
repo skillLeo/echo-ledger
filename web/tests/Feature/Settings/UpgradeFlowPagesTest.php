@@ -95,6 +95,46 @@ it('shows how to pay: the exact amount, each detail with Copy, the IBAN in fours
         ->toContain('Put '.$request->fresh()->reference_code.' in the transfer')->toContain('Add payment receipt');
 });
 
+it('shows JazzCash under the bank once its number is set, each with Copy, and alone when no bank is set', function () {
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
+    SettingsContext::forget();
+    expect(Livewire::test(ChoosePlan::class)->html())->toContain(htmlspecialchars("You'll see our JazzCash details on the next screen.", ENT_NOQUOTES))
+        ->not->toContain('bank details on the next screen');
+    $request = flowRequest($this->person);
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('0300 1234567')->toContain('JazzCash number')->toContain('aria-label="Copy JazzCash number"')
+        ->toContain('aria-label="Copy account name"')->not->toContain('Pay by JazzCash')->not->toContain('IBAN')
+        ->toContain('Put '.$request->fresh()->reference_code.' in the transfer');
+
+    flowBankDetails();
+    SettingsContext::forget();
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('Pay by bank transfer')->toContain('Pay by JazzCash')->toContain('PK36 SCBL 0000 0011 2345 6702')->toContain('0300 1234567')
+        ->and(strpos($html, 'Pay by bank transfer'))->toBeLessThan((int) strpos($html, 'Pay by JazzCash'));
+});
+
+it('says how to send to JazzCash and checks its account name when only JazzCash is set, as the apps do', function () {
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'AYESHA KHAN', 'payment.jazzcash_number' => '03001234567']);
+    SettingsContext::forget();
+    $request = flowRequest($this->person);
+    $nameCheck = htmlspecialchars("Your app shows the account name before you confirm. It should say AYESHA KHAN. If it doesn't, stop and contact us.", ENT_NOQUOTES);
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('Send to this JazzCash number from JazzCash or any app that sends to JazzCash.')->toContain($nameCheck)
+        ->not->toContain('Pay from any bank app')->not->toContain('account title before you confirm');
+
+    // With a bank too: the any-bank line, the bank's title check, and the JazzCash name check only when it is a different name.
+    flowBankDetails();
+    SettingsContext::forget();
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.')->not->toContain('Send to this JazzCash number')
+        ->toContain('It should say EXAMPLE PRIVATE LIMITED.')->toContain($nameCheck);
+
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'Example Private Limited']);
+    SettingsContext::forget();
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('It should say EXAMPLE PRIVATE LIMITED.')->not->toContain('account name before you confirm');
+});
+
 it('shows the instructions text when no bank details are set', function () {
     $request = flowRequest($this->person);
     $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();

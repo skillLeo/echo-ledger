@@ -493,6 +493,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
+        // PARITY 95: each console tab asks every 30 seconds while browser notifications are on; per person, a few tabs' worth.
+        RateLimiter::for('browser-notify', fn (Request $request) => Limit::perMinute(20)->by('browser-notify:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // Every console and admin action is a POST to Livewire's update route: counted per person when signed in, per
         // network for guests (the sign-in pages), so a script cannot run actions at will (echoledger.livewire_*).
         RateLimiter::for('livewire', fn (Request $request) => ($id = $request->user()?->getAuthIdentifier()) !== null
