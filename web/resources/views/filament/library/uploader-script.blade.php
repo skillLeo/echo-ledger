@@ -90,7 +90,8 @@
         return (config) => ({
             cfg: config,
             files: [],
-            clientId: '',
+            // A project's Record here (projects_v2) comes with its project chosen.
+            clientId: config.project || '',
             // Since v1.6 (P4.5): the language chosen in Account → Preferences, else Automatic.
             language: config.language || '',
             dragging: false,

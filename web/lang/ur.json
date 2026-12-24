@@ -3721,5 +3721,19 @@
     "In :name": ":name میں",
     "From :name": "منجانب :name",
     "Request files": "فائلیں منگوائیں",
-    "A link anyone can use to send you voice notes and files": "ایسا لنک جس سے کوئی بھی آپ کو وائس نوٹس اور فائلیں بھیج سکے"
+    "A link anyone can use to send you voice notes and files": "ایسا لنک جس سے کوئی بھی آپ کو وائس نوٹس اور فائلیں بھیج سکے",
+    "Memory & instructions": "یادداشت اور ہدایات",
+    "Record here": "یہاں ریکارڈ کریں",
+    "A call or meeting you record goes straight into :name.": "آپ جو کال یا میٹنگ ریکارڈ کریں وہ سیدھی :name میں جائے گی۔",
+    "Send a link; voice notes and files people send land here.": "لنک بھیجیں؛ لوگ جو وائس نوٹس اور فائلیں بھیجیں وہ یہاں آئیں گی۔",
+    "Add a filing rule": "رکھنے کا قاعدہ شامل کریں",
+    "Calls that match a rule go into this project by themselves.": "جو کالز کسی قاعدے سے ملیں وہ خود اس پروجیکٹ میں چلی جاتی ہیں۔",
+    "Ask anything about this project": "اس پروجیکٹ کے بارے میں کچھ بھی پوچھیں",
+    "Filing rules": "رکھنے کے قواعد",
+    "It goes back to Projects with its folders.": "یہ اپنے فولڈرز کے ساتھ پروجیکٹس میں واپس چلا جائے گا۔",
+    "It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.": "یہ اپنے فولڈرز کے ساتھ پروجیکٹس سے ہٹ جائے گا، اور اس میں کچھ نہیں بدلے گا۔ اس کی ریکارڈنگز لائبریری میں رہیں گی۔",
+    "Its files, brief, notes, memory and filing rules are deleted with it.": "اس کی فائلیں، بریف، نوٹس، یادداشت اور فائلنگ کے قاعدے بھی ساتھ حذف ہو جاتے ہیں۔",
+    "A voice note or a file that goes into this project": "اس پروجیکٹ میں جانے والا وائس نوٹ یا فائل",
+    "More settings": "مزید ترتیبات",
+    "Language, how long its recordings are kept, screen moments, notes and corrections.": "زبان، ریکارڈنگز کتنے دن رکھی جائیں، اسکرین کے لمحات، نوٹس اور درستیاں۔"
 }

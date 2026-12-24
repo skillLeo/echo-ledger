@@ -3273,6 +3273,272 @@ html[lang='ur'] .v2-ap-tile-meta {
     line-height: var(--el-text-urdu-caption-line);
 }
 
+/* projects_v2: a project's page (the apps' ProjectOverview and ProjectSettings): its mark before its name, the name a
+   button that renames it; the Overview's cards (first steps, summary, the Ask box, the newest recordings) and Settings. */
+.v2-pp-head {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-12);
+    min-inline-size: 0;
+}
+
+.v2-pp-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-radius: var(--el-radius-sm);
+    color: inherit;
+    font: inherit;
+    text-align: start;
+}
+
+button.v2-pp-name:hover {
+    background-color: var(--el-role-state-hover);
+}
+
+button.v2-pp-name:focus-visible,
+.v2-po-step-link:focus-visible,
+.v2-po-all:focus-visible,
+.v2-po-rec:focus-visible,
+.v2-po-ask-btn:focus-visible,
+.v2-ps-btn:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: var(--el-focus-width);
+}
+
+.v2-po,
+.v2-ps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-16);
+    /* As wide as the filing rules it holds (tab-rules), so their card lines up with the others. */
+    max-inline-size: calc(var(--el-space-16) * 55);
+}
+
+.v2-ps-rules {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-8);
+}
+
+.v2-po-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-8);
+    padding: var(--el-space-16);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-md);
+    background-color: var(--el-role-bg-surface);
+}
+
+.v2-po-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--el-space-8);
+}
+
+.v2-po-title {
+    margin: 0;
+    font-size: var(--el-text-body-strong-size);
+    font-weight: var(--el-text-body-strong-weight);
+    color: var(--el-role-text-primary);
+}
+
+.v2-po-subtitle {
+    margin: var(--el-space-8) 0 0;
+    font-size: var(--el-text-caption-size);
+    font-weight: var(--el-text-body-strong-weight);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-po-muted {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-po-what {
+    margin: 0;
+    color: var(--el-role-text-primary);
+}
+
+.v2-po-lines {
+    margin: 0;
+    padding-inline-start: var(--el-space-16);
+    color: var(--el-role-text-primary);
+}
+
+.v2-po-steps,
+.v2-po-recent {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.v2-po-steps {
+    gap: var(--el-space-12);
+}
+
+.v2-po-step {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--el-space-12);
+}
+
+.v2-po-step > .v2-icon,
+.v2-po-rec > .v2-icon,
+.v2-po-ask > .v2-icon {
+    flex: none;
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+    margin-block-start: var(--el-space-2);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-po-step-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-inline-size: 0;
+}
+
+.v2-po-step-link,
+.v2-po-all {
+    align-self: flex-start;
+    color: var(--el-role-accent-text);
+    font-weight: var(--el-text-body-strong-weight);
+    text-align: start;
+}
+
+.v2-po-step-link:hover,
+.v2-po-all:hover {
+    text-decoration: underline;
+}
+
+.v2-po-ask {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    padding-inline: var(--el-space-12) var(--el-space-4);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-md);
+    background-color: var(--el-role-bg-surface);
+}
+
+.v2-po-ask:focus-within {
+    border-color: var(--el-role-accent-focus);
+}
+
+.v2-po-ask > .v2-icon {
+    margin-block-start: 0;
+}
+
+.v2-po-ask-input {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: calc(var(--el-component-field-height) + var(--el-space-8));
+    border: 0;
+    background: transparent;
+    color: var(--el-role-text-primary);
+    font-size: var(--el-text-body-size);
+}
+
+.v2-po-ask-input:focus {
+    outline: none;
+}
+
+.v2-po-ask-btn,
+.v2-ps-btn {
+    flex: none;
+    min-block-size: var(--el-component-field-height);
+    padding-inline: var(--el-space-12);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-md);
+    background-color: var(--el-role-bg-surface);
+    color: var(--el-role-text-primary);
+    font-weight: var(--el-text-body-strong-weight);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+.v2-po-ask-btn:hover,
+.v2-ps-btn:hover {
+    background-color: var(--el-role-state-hover);
+}
+
+.v2-ps-btn--danger {
+    color: var(--el-role-danger-default);
+}
+
+.v2-po-rec {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-12);
+    min-block-size: calc(var(--el-space-32) + var(--el-space-4));
+    padding-inline: var(--el-space-8);
+    border-radius: var(--el-radius-sm);
+    color: var(--el-role-text-primary);
+    text-decoration: none;
+}
+
+.v2-po-rec:hover {
+    background-color: var(--el-role-state-hover);
+}
+
+.v2-po-rec > .v2-icon {
+    margin-block-start: 0;
+}
+
+.v2-po-rec-title {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.v2-ps-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--el-space-16);
+    padding-block: var(--el-space-8);
+}
+
+.v2-ps-row + .v2-ps-row {
+    border-block-start: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+
+.v2-ps-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-2);
+    min-inline-size: 0;
+}
+
+.v2-ps-label {
+    color: var(--el-role-text-primary);
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-ps-value {
+    color: var(--el-role-text-secondary);
+}
+
+html[lang='ur'] :is(.v2-po-muted, .v2-po-subtitle) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+html[lang='ur'] :is(.v2-po-what, .v2-po-lines, .v2-po-title, .v2-ps-label, .v2-ps-value, .v2-po-rec-title) {
+    line-height: var(--el-text-urdu-body-line);
+}
+
 /* Selection on the Library list (U9): a selected row is tinted, never marked with a coloured start bar (anti-template
    rule 4), and Filament's red "Clear" link goes: the selection bar's × already clears it, and red is for deleting. */
 .v2-library .fi-ta-record.fi-selected::before {

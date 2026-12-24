@@ -1,0 +1,152 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\SourceApp;
+use App\Filament\Resources\Clients\Pages\ViewClient;
+use App\Filament\Support\ProjectPageV2;
+use App\Filament\Support\SettingsContext;
+use App\Filament\Support\Shell;
+use App\Models\ClientBrief;
+use App\Models\ClientFile;
+use App\Models\ClientMemoryItem;
+use App\Services\InterfaceFlags;
+use Filament\Facades\Filament;
+use Illuminate\Support\Carbon;
+use Livewire\Livewire;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+/*
+ * A project's page in the redesigned Projects (projects_v2, PROJECTS_REDESIGN.md 3; the apps' ProjectOverview and
+ * ProjectSettings) on the web console: its mark and name (a button that renames it), the card's line, Request files,
+ * Share and Record here; the tabs Overview, Recordings, Screens, Files, Ask, Memory & instructions, Members and
+ * Settings, where the filing rules and keeping now are. The Overview lists its newest recordings with View all, an Ask
+ * box, its summary while its AI is on, and three first steps while it holds nothing.
+ */
+
+beforeEach(function () {
+    Carbon::setTestNow(Carbon::parse('2026-12-24 15:00:00', 'UTC'));
+    Fx::fakeRecordingsDisk();
+    $this->owner = Fx::user(['name' => 'Bilal Qureshi']);
+    $this->device = Fx::device($this->owner, ['name' => 'Galaxy S25']);
+    $this->acme = Fx::client($this->owner, 'Acme Holdings');
+    $this->folder = Fx::client($this->owner, 'Invoices');
+    $this->folder->forceFill(['parent_id' => $this->acme->id])->save();
+    $this->empty = Fx::client($this->owner, 'Fresh start');
+    foreach (range(1, 6) as $n) {
+        Fx::session($this->owner, $this->device, ['title' => "Acme call {$n}", 'source_app' => SourceApp::WhatsApp, 'client_id' => $this->acme->id, 'started_at' => now()->subDays($n)]);
+    }
+    Fx::session($this->owner, $this->device, ['title' => 'Invoice call', 'source_app' => SourceApp::PhoneCall, 'client_id' => $this->folder->id, 'started_at' => now()->subHour()]);
+    ClientFile::query()->create(['workspace_id' => $this->acme->workspace_id, 'user_id' => $this->owner->id, 'client_id' => $this->acme->id, 'name' => 'Scope.pdf',
+        'mime' => 'application/pdf', 'size_bytes' => 10, 'status' => 'ready']);
+    Filament::setCurrentPanel('app');
+    foreach ([...InterfaceFlags::UI_V2, InterfaceFlags::PROJECTS_V2] as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $this->page = function (string $url): string {
+        app('auth')->forgetGuards();
+        SettingsContext::forget();
+
+        return projectPageRead((string) $this->actingAs($this->owner->fresh(), 'web')->get($url)->assertOk()->getContent());
+    };
+});
+
+/** A page as read: without Livewire's block markers and the direction marks around names, its entities decoded. */
+function projectPageRead(string $html): string
+{
+    return html_entity_decode((string) preg_replace(['/<!--\[if (?:END)?BLOCK\]><!\[endif\]-->/', '/[\x{2066}-\x{2069}]/u'], '', $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+}
+
+/** The tabs' names, in order. */
+function projectPageTabs(string $html): array
+{
+    preg_match_all('~<button type="button" role="tab" id="tab-([a-z]+)"~', $html, $m);
+
+    return $m[1];
+}
+
+it('draws the mark, the name to rename, the card\'s line and Request files, Share and Record here', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+
+    expect($html)->toContain('class="v2-pp-head"')->toMatch('~v2-project-icon v2-project-icon--lg~')
+        ->toMatch('~<button type="button" class="v2-pp-name" wire:click="mountAction\(\'renameProject\'\)" title="Rename" data-project-rename><bdi dir="auto">Acme Holdings</bdi></button>~')
+        // Its folder's call and its file counted, as on its card.
+        ->toContain('7 recordings · 1 file · Last call Dec 24')
+        ->toContain('data-project-request')->toContain('data-project-record')
+        ->toContain('/app/upload?record=1&project='.$this->acme->id);
+});
+
+it('has Overview, Recordings, Screens, Files, Ask, Memory & instructions, Members and Settings; Rules opens Settings', function () {
+    expect(projectPageTabs(($this->page)('/app/clients/'.$this->acme->id)))
+        ->toBe(['overview', 'recordings', 'screens', 'files', 'ask', 'memory', 'members', 'settings'])
+        ->and(($this->page)('/app/clients/'.$this->acme->id.'?tab=rules'))->toContain('data-project-settings')->toContain('Filing rules')
+        ->and(($this->page)('/app/clients/'.$this->acme->id.'?tab=memory'))->toContain('AI notes')->toContain('Copy for AI');
+});
+
+it('lists the five newest recordings, its folder\'s included, with View all, and the Ask box', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+
+    preg_match_all('~data-recent="[^"]+">.*?<bdi>(.*?)</bdi>~s', $html, $m);
+    expect($m[1])->toBe(['Invoice call', 'Acme call 1', 'Acme call 2', 'Acme call 3', 'Acme call 4'])
+        ->and($html)->toContain('View all 7')->toContain('data-project-ask')->toContain('placeholder="Ask anything about this project"')
+        ->not->toContain('data-project-steps')
+        // No AI set up here: no summary.
+        ->not->toContain('data-project-summary');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])
+        ->call('viewAllRecordings')->assertSet('tab', 'recordings')->assertSet('withFolders', true)
+        ->set('tab', 'overview')->set('question', 'x')->call('askFromOverview')->assertSet('tab', 'ask');
+});
+
+it('shows three first steps while a project holds nothing', function () {
+    $html = ($this->page)('/app/clients/'.$this->empty->id);
+
+    expect($html)->toContain('data-project-steps')->toContain('data-step="record"')->toContain('data-step="rule"')
+        ->toContain('A call or meeting you record goes straight into Fresh start.')
+        ->not->toContain('data-project-recent')->not->toContain('data-project-ask');
+});
+
+it('makes the summary from the brief\'s goal and the memory\'s open questions and decisions', function () {
+    $brief = new ClientBrief(['sections' => ['goal' => '  Launch the shop in March  '] + ClientBrief::emptySections()]);
+    $memory = collect([
+        new ClientMemoryItem(['kind' => 'question', 'text' => 'Who signs the contract?', 'happened_on' => '2026-12-20', 'pinned' => false]),
+        new ClientMemoryItem(['kind' => 'question', 'text' => 'Which courier?', 'happened_on' => '2026-12-10', 'pinned' => true]),
+        new ClientMemoryItem(['kind' => 'decision', 'text' => 'Pay in two parts', 'happened_on' => '2026-12-22', 'pinned' => false]),
+        new ClientMemoryItem(['kind' => 'scope', 'text' => 'Not shown', 'happened_on' => '2026-12-22', 'pinned' => false]),
+    ]);
+
+    expect(ProjectPageV2::summary($brief, $memory))->toBe(['what' => 'Launch the shop in March', 'open' => ['Which courier?', 'Who signs the contract?'], 'decisions' => ['Pay in two parts']])
+        ->and(ProjectPageV2::summary(null, collect()))->toBeNull();
+});
+
+it('keeps the recordings forever from Settings, with the filing rules there', function () {
+    $html = ($this->page)('/app/clients/'.$this->acme->id.'?tab=settings');
+    expect($html)->toContain('data-settings-forever')->toContain('aria-checked="false"')->toContain('Add a rule')->toContain('data-settings-delete');
+
+    Livewire::actingAs($this->owner)->test(ViewClient::class, ['record' => $this->acme->id])->call('toggleKeepForever');
+    expect($this->acme->fresh()->keep_forever)->toBeTrue();
+});
+
+it('chooses the project on the Record page that Record here opens, only the person\'s own', function () {
+    $html = ($this->page)('/app/upload?record=1&project='.$this->acme->id);
+    // The uploader's settings, as @js writes them.
+    expect($html)->toContain('\\u0022project\\u0022:\\u0022'.$this->acme->id.'\\u0022');
+
+    $stranger = Fx::client(Fx::user(), 'Not mine');
+    expect(($this->page)('/app/upload?record=1&project='.$stranger->id))->toContain('\\u0022project\\u0022:\\u0022\\u0022');
+});
+
+it('keeps the page as it was with the flag off', function () {
+    app(InterfaceFlags::class)->set(InterfaceFlags::PROJECTS_V2, false, 0, [], [], 'off');
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+
+    expect(projectPageTabs($html))->toBe(['overview', 'recordings', 'screens', 'files', 'ask', 'rules', 'members'])
+        ->and($html)->not->toContain('v2-pp-head')->not->toContain('data-project-record');
+});
+
+it('says the tabs and the Overview in Urdu', function () {
+    Shell::remember($this->owner, 'app_language', 'ur');
+    $html = ($this->page)('/app/clients/'.$this->acme->id);
+
+    expect($html)->toContain('یادداشت اور ہدایات')->toContain('یہاں ریکارڈ کریں')->toContain('اس پروجیکٹ کے بارے میں کچھ بھی پوچھیں')->toContain('تمام 7 دیکھیں');
+});
