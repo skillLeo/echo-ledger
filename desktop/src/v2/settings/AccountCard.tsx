@@ -67,12 +67,17 @@ function Meter({ entitlements }: { entitlements: Entitlements | null | undefined
     );
   }
   const left = minutesLeftLine(used, minutes.limit!, entitlements?.plan?.key === "free");
+  // As Account & plan's meter says it: amber from 80 %, red with transcription paused once the minutes are used up.
+  const share = used / minutes.limit!;
+  const tone = share >= 1 ? "full" : share >= 0.8 ? "warn" : undefined;
   return (
     <span className="el-profile__meter" data-testid="profile-meter">
       <span className="el-caption el-body-strong">{left}</span>
-      <Progress label={t("Minutes used this month")} value={Math.min(used, minutes.limit!)} max={minutes.limit!} valueText={left} />
+      <Progress label={t("Minutes used this month")} value={Math.min(used, minutes.limit!)} max={minutes.limit!} valueText={left} tone={tone} />
       {assistLine && <span className="el-caption">{assistLine}</span>}
-      {resets && <span className="el-caption el-secondary">{t("Resets :date", { date: rowDate(resets) })}</span>}
+      {tone === "full"
+        ? <span className="el-caption el-profile__paused">{resets ? t("Transcription is paused until :date.", { date: rowDate(resets) }) : t("Transcription is paused.")}</span>
+        : resets && <span className="el-caption el-secondary">{t("Resets :date", { date: rowDate(resets) })}</span>}
     </span>
   );
 }

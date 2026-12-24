@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Http\Middleware\EnsureFreshStaffSignIn;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
@@ -97,6 +98,10 @@ class Login extends BaseLogin
         parent::mount();
         if (session()->pull('account.suspended') === true) {
             Notification::make()->title(__('This account is suspended'))->body(self::suspended())->danger()->persistent()->send();
+        }
+        if (session()->pull(EnsureFreshStaffSignIn::AGAIN) === true) {
+            Notification::make()->title(__('Sign in again to open the admin panel'))
+                ->body(__('The admin panel needs a sign-in with your two-step code from the last :hours hours.', ['hours' => EnsureFreshStaffSignIn::HOURS]))->warning()->persistent()->send();
         }
     }
 

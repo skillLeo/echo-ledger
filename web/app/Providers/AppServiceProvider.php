@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\Notice;
+use App\Http\Middleware\EnsureFreshStaffSignIn;
 use App\Http\Middleware\ThrottleCountFirst;
 use App\Http\Requests\BlockEmailChangeRequest;
 use App\Http\Requests\ConfirmEmailChangeRequest;
@@ -301,6 +302,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
         Event::listen(Login::class, [KnownBrowsers::class, 'handle']);
+        // When and how this session signed in: the admin panel opens on a recent sign-in only.
+        Event::listen(Login::class, [EnsureFreshStaffSignIn::class, 'signedIn']);
         // Since the security review of 2.0.0-l: signing in again after "Put my address back" ends its lock at 24 hours.
         Event::listen(Login::class, fn (Login $event) => $event->user instanceof User ? EmailChange::resetCompleted($event->user) : null);
         // "Forgot password?" is how someone takes an account back (Filament's reset page fires this): whoever else was in

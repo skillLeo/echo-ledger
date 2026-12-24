@@ -47,6 +47,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Filament\PanelProvider;
+use Filament\Support\Facades\FilamentAsset;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
@@ -109,6 +110,21 @@ class AppPanelProvider extends PanelProvider
         // reading them in Urdu (VisitorLanguage).
         FilamentView::registerRenderHook(PanelsRenderHook::SIMPLE_LAYOUT_END, fn (): View => view('filament.visitor.language-picker'), scopes: [Login::class, Register::class]);
         FilamentView::registerRenderHook(PanelsRenderHook::HEAD_END, fn (): View|string => ! auth()->check() && app()->isLocale('ur') && Filament::getCurrentPanel()?->getId() === 'app' ? view('filament.visitor.urdu-face') : '');
+        self::echoOnlyWhenBroadcasting();
+    }
+
+    /**
+     * Filament's Laravel Echo client (echo.js, about 90 KB) serves only broadcast notifications. With broadcasting off
+     * ('log' or 'null') the bell polls instead, so no page of either panel loads it; a real driver brings it back.
+     */
+    public static function echoOnlyWhenBroadcasting(): void
+    {
+        $off = in_array(config('broadcasting.default'), [null, '', 'log', 'null'], true);
+        foreach (FilamentAsset::getScripts(['filament/filament']) as $script) {
+            if ($script->getId() === 'echo') {
+                $script->loadedOnRequest($off);
+            }
+        }
     }
 
     /** The trail or the subtitle the app's page draws no copy of itself (the page being rendered decides). */

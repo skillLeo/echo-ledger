@@ -179,16 +179,20 @@ final class EmailCodes
     public function check(string $email, string $code): EmailCode
     {
         $email = self::normalize($email);
+        $account = User::byEmail($email);
         // An account's code is kept under its stored address (send()).
-        $email = User::byEmail($email)->email ?? $email;
+        $email = $account->email ?? $email;
+        // A code counts only for what it was sent for, as send() decided it: an account's sign-in, a new address's
+        // sign-up. One sent before the account was made, or before it was deleted, has expired.
+        $purpose = $account instanceof User ? self::SIGN_IN : self::SIGN_UP;
         $code = (string) preg_replace('/\D/', '', $code);
 
         // The wrong try is counted in the transaction and the answer given after it, so the count is kept.
-        [$row, $left] = DB::transaction(function () use ($email, $code): array {
+        [$row, $left] = DB::transaction(function () use ($email, $code, $purpose): array {
             // The database may take another spelling for the address: only a row kept under this one counts.
             $row = EmailCode::query()->where('email', $email)->whereNull('used_at')->latest('id')->lockForUpdate()->get()
                 ->first(fn (EmailCode $row): bool => $row->email === $email);
-            if (! $row instanceof EmailCode || $row->expires_at->isPast() || $row->attempts >= self::MAX_ATTEMPTS) {
+            if (! $row instanceof EmailCode || $row->expires_at->isPast() || $row->attempts >= self::MAX_ATTEMPTS || $row->purpose !== $purpose) {
                 return [null, null];
             }
             if (strlen($code) !== 6 || ! hash_equals($row->code_hash, self::hash($email, $code))) {

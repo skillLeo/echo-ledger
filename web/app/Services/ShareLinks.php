@@ -140,14 +140,24 @@ final class ShareLinks
         }
     }
 
+    /** The apps that fetch a link pasted into a chat to draw its preview (iMessage says facebookexternalhit). */
+    private const PREVIEW_AGENTS = '/\b(WhatsApp|facebookexternalhit|Facebot|Slackbot-LinkExpanding|TelegramBot|Twitterbot|Discordbot|LinkedInBot|SkypeUriPreview|MicrosoftPreview|redditbot|Embedly)\b/i';
+
     public function passwordMatches(ShareLink $link, string $password): bool
     {
         return $link->password_hash !== null && Hash::check($password, $link->password_hash);
     }
 
-    /** Logs one access (`viewed`, `opened`, `wrong_password`, `audio`, `download`); `viewed` also counts as a view. */
+    /**
+     * Logs one access (`viewed`, `preview`, `opened`, `wrong_password`, `audio`, `download`); `viewed` also counts as a
+     * view. A chat app drawing the preview of a public link is logged as `preview` and counts as no view: nobody has
+     * opened it yet. Its row stays in the log, as anyone can send such a name.
+     */
     public function log(ShareLink $link, string $outcome, Request $request): void
     {
+        if ($outcome === 'viewed' && $link->audience === 'public' && preg_match(self::PREVIEW_AGENTS, (string) $request->userAgent()) === 1) {
+            $outcome = 'preview';
+        }
         $link->views()->create([
             'outcome' => $outcome,
             'ip_hash' => $request->ip() !== null ? hash_hmac('sha256', (string) $request->ip(), (string) config('app.key')) : null,
