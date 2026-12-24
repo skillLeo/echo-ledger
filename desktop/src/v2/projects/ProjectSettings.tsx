@@ -8,38 +8,35 @@ import { t, useLanguage } from "../../i18n";
 import { Banner, Button, Card, Icons, TextField } from "../components";
 import { ProjectIcon } from "./ProjectIcon";
 import { colorOf, type ColorToken } from "./looks";
-import { drawnAs, type DrawnColour } from "../../lib/projectColours";
+import { COLOR_TOKENS } from "../../lib/projectColours";
+import { PRESET_ORDER, dataColourWords } from "../../lib/dataColours";
 
-/**
- * The colours offered: the 6 the app draws (lib/projectColours), so no two choices look the same; a project with one of
- * the other two keeps it until another is picked.
- */
-export const PICKABLE_COLOURS: readonly { value: DrawnColour; label: string }[] = [
-  { value: "teal", label: "Teal" }, { value: "blue", label: "Blue" }, { value: "green", label: "Green" },
-  { value: "amber", label: "Amber" }, { value: "red", label: "Red" }, { value: "pink", label: "Pink" },
-];
+/** The 8 colours, in the label picker's order (red to pink), each with its name in the window's language. */
+export function pickableColours(): readonly { value: ColorToken; label: string }[] {
+  const words = dataColourWords();
+  return PRESET_ORDER.filter((c): c is ColorToken => (COLOR_TOKENS as readonly string[]).includes(c)).map((value) => ({ value, label: words[value] }));
+}
 export const NAME_MAX = 120;
 export const DESCRIPTION_MAX = 140;
 
-/** The swatch a colour is drawn as (lib/projectColours). */
-export const shownAs = drawnAs;
-
-/** The 6 colours as one choice (arrow keys move it), each a swatch with the project's initials. */
+/** The 8 colours as one choice (arrow keys move it), each a swatch with the project's initials. */
 export function ColourChoice({ name, value, onChange }: { name: string; value: ColorToken; onChange: (value: ColorToken) => void }) {
-  const at = Math.max(0, PICKABLE_COLOURS.findIndex((c) => c.value === shownAs(value)));
+  useLanguage();
+  const colours = pickableColours();
+  const at = Math.max(0, colours.findIndex((c) => c.value === value));
   const keyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
     const step = e.key === "ArrowDown" || e.key === (rtl ? "ArrowLeft" : "ArrowRight") ? 1 : e.key === "ArrowUp" || e.key === (rtl ? "ArrowRight" : "ArrowLeft") ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const next = (at + step + PICKABLE_COLOURS.length) % PICKABLE_COLOURS.length;
-    onChange(PICKABLE_COLOURS[next].value);
+    const next = (at + step + colours.length) % colours.length;
+    onChange(colours[next].value);
     e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
   };
   return (
     <div className="el-pv2-colours" role="radiogroup" aria-label={t("Colour")} onKeyDown={keyDown}>
-      {PICKABLE_COLOURS.map((c, i) => (
-        <button key={c.value} type="button" role="radio" className="el-pv2-colours__item" aria-checked={c.value === shownAs(value)} aria-label={t(c.label)} title={t(c.label)}
+      {colours.map((c, i) => (
+        <button key={c.value} type="button" role="radio" className="el-pv2-colours__item" aria-checked={c.value === value} aria-label={c.label} title={c.label}
           tabIndex={i === at ? 0 : -1} onClick={() => onChange(c.value)}>
           <ProjectIcon project={{ name, color_token: c.value }} size="md" />
         </button>

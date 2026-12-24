@@ -10,7 +10,12 @@ import { makeItem } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { WorkspaceV2 } from "../workspace/WorkspaceV2";
 import { overviewSummary } from "./ProjectOverview";
-import { PICKABLE_COLOURS, shownAs } from "./ProjectSettings";
+import { pickableColours } from "./ProjectSettings";
+import { ProjectIcon } from "./ProjectIcon";
+import { COLOR_TOKENS } from "../../lib/projectColours";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -157,8 +162,8 @@ describe("a project's page with projects_v2", () => {
   it("Settings saves the name, the line and the colour in one change; an empty name says so; Delete opens the dialog", async () => {
     const p = await show();
     await openTab("Settings");
-    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(PICKABLE_COLOURS.map((c) => c.label));
-    // Qureshi Textiles' default is red; a project drawn in a colour that isn't offered shows the swatch it looks like.
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["Red", "Amber", "Green", "Teal", "Blue", "Indigo", "Purple", "Pink"]);
+    // Qureshi Textiles' default is red.
     expect(screen.getByRole("radio", { name: "Red" })).toHaveAttribute("aria-checked", "true");
     const save = screen.getByRole("button", { name: "Save changes" });
     expect(save).toBeDisabled();
@@ -192,10 +197,14 @@ describe("a project's page with projects_v2", () => {
     expect(within(screen.getByRole("region", { name: "Unarchive" })).getByRole("button", { name: "Unarchive" })).toBeInTheDocument();
   });
 
-  it("indigo and purple, drawn as blue and pink, show those swatches as chosen", () => {
-    expect(shownAs("indigo")).toBe("blue");
-    expect(shownAs("purple")).toBe("pink");
-    expect(shownAs("teal")).toBe("teal");
+  it("all 8 colours are offered and drawn as stored, indigo and purple too, with the labels' shades", () => {
+    expect(pickableColours().map((c) => c.value).sort()).toEqual([...COLOR_TOKENS].sort());
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    for (const c of COLOR_TOKENS) {
+      expect(css, c).toContain(`.el-project-icon--${c} { background: var(--el-role-label-${c}-fill); color: var(--el-role-label-${c}-text); }`);
+    }
+    render(<ProjectIcon project={{ name: "Acme Holdings", color_token: "purple" }} size="md" />);
+    expect(document.querySelector(".el-project-icon")).toHaveClass("el-project-icon--purple");
   });
 
   it("without the flag the page is as before: Recordings first, Copy for AI a button, no Overview, Settings or Record here", async () => {

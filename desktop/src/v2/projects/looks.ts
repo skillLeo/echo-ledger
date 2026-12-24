@@ -2,7 +2,7 @@
 // looks and Overview"): its icon, or its initials on its colour. The server answers `color_token` (never null) and
 // `icon`; until it does, the app works out the same default here, so a project looks the same before and after.
 import type { ClientFolder } from "../../lib/ipc";
-import { COLOR_TOKENS, defaultColorToken, drawnAs, type ColorToken, type DrawnColour } from "../../lib/projectColours";
+import { COLOR_TOKENS, defaultColorToken, type ColorToken } from "../../lib/projectColours";
 
 export { COLOR_TOKENS, crc32, defaultColorToken, type ColorToken } from "../../lib/projectColours";
 
@@ -15,8 +15,6 @@ export function colorOf(project: ProjectLooks): ColorToken {
   return sent && (COLOR_TOKENS as readonly string[]).includes(sent) ? (sent as ColorToken) : defaultColorToken(project.name);
 }
 
-/** The colour the project's mark is drawn in (lib/projectColours). */
-export const drawnColourOf = (project: ProjectLooks): DrawnColour => drawnAs(colorOf(project));
 
 /** The letters as a reader sees them (an accented or Urdu letter with its marks is one). */
 function letters(text: string): string[] {

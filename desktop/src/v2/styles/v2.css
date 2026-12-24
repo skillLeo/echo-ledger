@@ -3743,6 +3743,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-project-icon--teal { background: var(--el-role-label-teal-fill); color: var(--el-role-label-teal-text); }
 .el-project-icon--blue { background: var(--el-role-label-blue-fill); color: var(--el-role-label-blue-text); }
 .el-project-icon--pink { background: var(--el-role-label-pink-fill); color: var(--el-role-label-pink-text); }
+.el-project-icon--indigo { background: var(--el-role-label-indigo-fill); color: var(--el-role-label-indigo-text); }
+.el-project-icon--purple { background: var(--el-role-label-purple-fill); color: var(--el-role-label-purple-text); }
 .el-project-icon--red { background: var(--el-role-label-red-fill); color: var(--el-role-label-red-text); }
 .el-project-icon--amber { background: var(--el-role-label-amber-fill); color: var(--el-role-label-amber-text); }
 .el-project-icon--green { background: var(--el-role-label-green-fill); color: var(--el-role-label-green-text); }

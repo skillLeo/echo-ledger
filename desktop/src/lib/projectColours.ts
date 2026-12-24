@@ -1,19 +1,10 @@
 // A project's colour as the server keeps it (contract 2.0.0-cd "Project looks and Overview"): one of 8 names, the
-// labels' of the same name. The app draws 6 of them; the two in the hues the design keeps out of marks (225–300
-// degrees) are drawn as their nearest, blue and pink, until the labels' 12 presets bring their own (LABELS.md LB6).
+// labels' presets of the same name (lib/dataColours), each drawn as stored with the labels' shades for both themes.
+import type { DataColour } from "./dataColours";
 
 /** The 8 colours a project can have, in the contract's order. */
-export const COLOR_TOKENS = ["teal", "blue", "indigo", "purple", "pink", "red", "amber", "green"] as const;
+export const COLOR_TOKENS = ["teal", "blue", "indigo", "purple", "pink", "red", "amber", "green"] as const satisfies readonly DataColour[];
 export type ColorToken = (typeof COLOR_TOKENS)[number];
-
-/** The 6 colours the app draws, and offers in its pickers. */
-export const DRAWN_COLOURS = ["teal", "blue", "green", "amber", "red", "pink"] as const;
-export type DrawnColour = (typeof DRAWN_COLOURS)[number];
-
-/** The colour a project's mark is drawn in: its own, or the nearest drawn one (indigo as blue, purple as pink). */
-export function drawnAs(token: ColorToken): DrawnColour {
-  return token === "indigo" ? "blue" : token === "purple" ? "pink" : token;
-}
 
 let table: Uint32Array | null = null;
 /** CRC-32 (IEEE, as PHP's crc32 and zlib's) of some bytes. */
