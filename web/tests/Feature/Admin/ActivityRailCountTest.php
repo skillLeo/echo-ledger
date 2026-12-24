@@ -82,6 +82,26 @@ it('takes the rail\'s number away when everything is marked as read, without ano
     'Urdu, new frame' => ['ur', true],
 ]);
 
+it('lowers the rail\'s number from an item\'s right-click Mark as read too', function () {
+    [$ids, $rail] = railCountStart($this, 'en', true);
+    expect(railCount($rail))->toBe(2);
+
+    Livewire::test(Activity::class)->call('objectAction', 'activity', 'activity.markRead', $ids[0])->assertDispatched('refresh-sidebar');
+    $rail->dispatch('refresh-sidebar');
+
+    expect(railCount($rail))->toBe(1);
+});
+
+it('lowers the rail\'s number when an item is opened, whether it leads somewhere or not', function () {
+    [$ids, $rail] = railCountStart($this, 'en', true);
+    expect(railCount($rail))->toBe(2);
+
+    Livewire::test(Activity::class)->call('open', $ids[0])->assertDispatched('refresh-sidebar');
+    $rail->dispatch('refresh-sidebar');
+
+    expect(railCount($rail))->toBe(1);
+});
+
 it('leaves the rail alone when the item is not the person\'s own', function () {
     [, $rail] = railCountStart($this, 'en', false);
     $other = Fx::user();

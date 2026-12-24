@@ -122,6 +122,7 @@ class Activity extends Page
             return;
         }
         $notification->markAsRead();
+        $this->readChanged();
         $target = NoticeTargets::forNotification($notification, $user);
         if ($target !== null) {
             $this->redirect($target, navigate: ! str_contains($target, '/admin'));
@@ -172,7 +173,7 @@ class Activity extends Page
         }
         match ($action) {
             'place.open' => $this->open($id),
-            'activity.markRead' => $notification->markAsRead(),
+            'activity.markRead' => $this->markRead($id),
             // The devices hold the files: Retry asks them for every upload that failed, as Retry all uploads does.
             'activity.retry' => ActivityFeed::payload($notification)['kind'] === 'upload_failed'
                 ? Notification::make()->title(trans_choice('Your devices will send 1 recording again.|Your devices will send :count recordings again.',
