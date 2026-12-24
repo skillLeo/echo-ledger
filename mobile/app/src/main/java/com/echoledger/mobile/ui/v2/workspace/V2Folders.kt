@@ -470,12 +470,14 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = fa
                                     onClick = {
                                         saving = true
                                         scope.launch {
-                                            if (vm.updateRequestLink(id, settings) != null) {
+                                            val done = vm.updateRequestLink(id, settings) != null
+                                            // Before the toast: it waits until it is gone.
+                                            saving = false
+                                            if (done) {
                                                 editing = null
                                                 reload++
                                                 toasts.show(saved)
                                             }
-                                            saving = false
                                         }
                                     },
                                     loading = saving,
