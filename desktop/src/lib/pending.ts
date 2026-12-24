@@ -177,6 +177,28 @@ export function heldLine(account: string, count: number, lang?: Lang): string {
   );
 }
 
+/** The recordings the claim row offers (the claim step): made here before anyone's account on this server was known. */
+export function claimableUploads(items: readonly UploadItem[]): UploadItem[] {
+  return items.filter((item) => item.claimable === true);
+}
+
+/** The claim row's title: "3 recordings made on this computer before you signed in". */
+export function claimTitle(count: number, lang?: Lang): string {
+  return wordsIn(lang).tc(":count recording made on this computer before you signed in|:count recordings made on this computer before you signed in", count);
+}
+
+/** The question before the claim row's Delete: they are only on this computer, and it can't be undone. */
+export function claimDeleteQuestion(count: number, lang?: Lang): ConfirmQuestion {
+  if (count === 1) return heldDeleteQuestion(lang);
+  const { t, tc } = wordsIn(lang);
+  return { title: tc("Delete all :count recordings?", count), body: t("It can't be undone."), confirm: t("Delete all"), tone: "danger" };
+}
+
+/** The notice after Add: "Added 3 recordings to ayesha@example.com". */
+export function claimedNotice(count: number, account: string, lang?: Lang): string {
+  return wordsIn(lang).tc("Added :count recording to :account|Added :count recordings to :account", count, { account });
+}
+
 /** Where one import is: waiting its turn, or how much of it the server has. */
 export function importProgressText(item: UploadItem, lang?: Lang): string {
   const { t } = wordsIn(lang);

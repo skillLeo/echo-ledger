@@ -250,7 +250,6 @@ test.describe('admin', () => {
     });
 
     test('BW-24: a customer page\'s table headings have enough contrast', async ({ page }) => {
-        test.fail(true, 'BW-24 open');
         await page.goto('/admin/customers');
         await settle(page);
         await page.goto((await page.locator('.fi-main a[href*="/admin/customers/"]').first().getAttribute('href'))!);

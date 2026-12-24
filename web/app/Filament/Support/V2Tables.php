@@ -29,7 +29,7 @@ final class V2Tables
         $column->formatStateUsing(fn (mixed $state): ?string => $at($state)?->translatedFormat('j M Y'));
 
         return $withTime
-            ? $column->description(fn (mixed $state): ?string => $at($state)?->translatedFormat(Shell::timeFormat()))
+            ? $column->description(fn (mixed $state): ?string => ($date = $at($state)) === null ? null : ConsoleDates::time($date, Shell::timeFormat()))
             : $column;
     }
 

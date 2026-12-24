@@ -28,6 +28,7 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
@@ -138,6 +139,8 @@ final class ClientWorkspace
         if (! $this->configured()) {
             throw new ApiError(409, 'ai_unavailable', self::NOT_SET_UP);
         }
+        // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
+        AiOff::refuse(AiOff::PROJECT_AI);
         // Since launch (2.3): nothing new while the month's AI spend is at its stop (AiPause).
         if (AiPause::on()) {
             throw new ApiError(403, 'ai_budget_reached', __(AiPause::AI));

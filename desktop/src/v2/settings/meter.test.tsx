@@ -34,6 +34,29 @@ const card = async () => {
 };
 
 describe("the profile card's meter", () => {
+  it("speaks as Account & plan's meter does: amber from 80 %, red with transcription paused once used up (and over)", async () => {
+    const at = async (used: number) => {
+      cleanup();
+      resetEntitlementsForTests(makeEntitlements({ limits: { monthly_minutes: { limit: 120, used, resets_at: "2027-01-01" } } }));
+      const c = await card();
+      return { c, bar: within(c).getByRole("progressbar", { name: "Minutes used this month" }) };
+    };
+    let { c, bar } = await at(60);
+    expect(bar).toHaveClass("el-progress");
+    expect(bar).not.toHaveClass("el-progress--warn");
+    expect(within(c).getByText(`Resets ${rowDate("2027-01-01")}`)).toBeInTheDocument();
+    ({ c, bar } = await at(96));
+    expect(bar).toHaveClass("el-progress--warn");
+    expect(within(c).getByText("24 of 120 free minutes left this month")).toBeInTheDocument();
+    for (const used of [120, 135]) {
+      ({ c, bar } = await at(used));
+      expect(bar).toHaveClass("el-progress--full");
+      expect(within(c).getByText("0 of 120 free minutes left this month")).toBeInTheDocument();
+      expect(within(c).getByText(`Transcription is paused until ${rowDate("2027-01-01")}.`)).toBeInTheDocument();
+      expect(within(c).queryByText(/^Resets /)).toBeNull();
+    }
+  });
+
   it("Free: minutes left of the free 120 with the bar, Live Assist's minutes left, when they start again, and Upgrade", async () => {
     resetEntitlementsForTests(makeEntitlements({ limits: {
       monthly_minutes: { limit: 120, used: 68, resets_at: "2027-01-01" },

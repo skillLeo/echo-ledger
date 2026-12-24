@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { SignInView } from "./SignInView";
 import { callsOf, emitEvent, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeStatus, anyTarget } from "../../test/fixtures";
+import { PairingView } from "./PairingView";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -31,6 +33,76 @@ async function continueWith(address: string) {
   fireEvent.change(email(), { target: { value: ` ${address} ` } });
   fireEvent.click(button("Continue"));
 }
+
+describe("SignInView in an Urdu window (signed out, the window keeps the language it had)", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    respond("auth_options", OPTIONS);
+    respond("server_page_open", undefined);
+  });
+  const urdu = async () => setLanguage("ur", { root: false });
+  /** The screen's words with no English left but names: EchoLedger, Google, QR, Free, the address typed. */
+  const noEnglish = () => {
+    const text = (document.body.textContent ?? "").replace(/EchoLedger|Google|QR|Free|[\w.+-]+@[\w.-]+/g, "");
+    expect(text).not.toMatch(/[A-Za-z]{3,}/);
+  };
+
+  it("every step in Urdu: email, a new account's code, name and Terms, the address in its own place", async () => {
+    await urdu();
+    try {
+      respond("auth_start", { account: "new", methods: ["code", "google"], signUp: true });
+      respond("auth_code_send", { resendAfter: 60, expiresIn: 600, sent: true });
+      respond("auth_code_verify", { result: "profile", status: null });
+      setup();
+      expect(screen.getByRole("heading", { name: "EchoLedger میں سائن اِن کریں" })).toBeInTheDocument();
+      fireEvent.click(button("مزید اختیارات"));
+      expect(await screen.findByRole("button", { name: "Google کے ساتھ جاری رکھیں" })).toBeInTheDocument();
+      noEnglish();
+      fireEvent.change(screen.getByLabelText(/^ای میل/), { target: { value: "new@example.test" } });
+      fireEvent.click(button("جاری رکھیں"));
+      expect(await screen.findByRole("heading", { name: "اپنی ای میل دیکھیں" })).toBeInTheDocument();
+      expect(screen.getByText(/6 ہندسوں کا کوڈ/)).toHaveTextContent("new@example.test");
+      noEnglish();
+      fireEvent.change(screen.getByLabelText(/ای میل والا کوڈ/), { target: { value: "123456" } });
+      fireEvent.click(button("جاری رکھیں"));
+      expect(await screen.findByRole("heading", { name: "اپنا اکاؤنٹ بنائیں" })).toBeInTheDocument();
+      // "مجھے شرائط اور رازداری منظور ہیں": Terms and Privacy where Urdu puts them, the words toggling the box.
+      const accept = document.querySelector(".sign-in-accept") as HTMLElement;
+      expect([...accept.children].filter((el) => el.tagName !== "INPUT").map((el) => el.textContent)).toEqual(["مجھے", "شرائط", "اور", "رازداری", "منظور ہیں"]);
+      fireEvent.click(within(accept).getByText("مجھے"));
+      expect(screen.getByRole("checkbox", { name: "مجھے شرائط اور رازداری منظور ہیں" })).toBeChecked();
+      expect(document.querySelector(".sign-in-email")).toHaveTextContent("new@example.test کے لیے نیا اکاؤنٹ");
+      noEnglish();
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
+  it("a password, two-step sign-in and the sign-in with a code in Urdu", async () => {
+    await urdu();
+    try {
+      respond("auth_start", { account: "existing", methods: ["password", "code", "google"], signUp: true });
+      respond("sign_in_password", { result: "otp_required", status: null });
+      setup();
+      fireEvent.change(screen.getByLabelText(/^ای میل/), { target: { value: "sam@example.test" } });
+      fireEvent.click(button("جاری رکھیں"));
+      expect(await screen.findByRole("heading", { name: "خوش آمدید" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "پاس ورڈ بھول گئے؟" })).toBeInTheDocument();
+      noEnglish();
+      fireEvent.change(screen.getByLabelText(/^پاس ورڈ/), { target: { value: "pass" } });
+      fireEvent.click(button("سائن اِن"));
+      expect(await screen.findByRole("heading", { name: "دو مرحلوں والا سائن اِن" })).toBeInTheDocument();
+      noEnglish();
+      cleanup();
+      render(<PairingView onPaired={vi.fn()} notify={vi.fn()} onUseAccount={() => undefined} serverUrl={BUILT_IN} defaultServer={BUILT_IN} />);
+      expect(screen.getByRole("heading", { name: "کوڈ سے سائن اِن کریں" })).toBeInTheDocument();
+      expect(document.body.textContent).toContain("پروفائل › ڈیوائسز › ڈیوائس سائن اِن کریں");
+      expect((document.body.textContent ?? "").replace(/EchoLedger|QR|ledger\.example\.com/g, "")).not.toMatch(/[A-Za-z]{3,}/);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+});
 
 describe("SignInView: one flow, the email first (v1.6)", () => {
   beforeEach(() => {

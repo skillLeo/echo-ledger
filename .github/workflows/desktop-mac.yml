@@ -262,6 +262,10 @@ jobs:
           # The server the sign-in uses (v1.6), built into the page by vite.config.ts; a repository variable, never in
           # the sources. Unset: the app asks for the server address.
           ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+          # Error reports (error_reports.rs): the desktop's Sentry project, a repository variable (not a secret) built
+          # into the app; unset, the app sends none. A v* tag's build reports as production, any other as staging.
+          SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}
+          SENTRY_ENVIRONMENT_DESKTOP: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging' }}
         with:
           projectPath: desktop
           args: --target ${{ matrix.target }} --bundles app,dmg ${{ env.UPDATER_CONFIG }}
@@ -282,6 +286,10 @@ jobs:
           # The server the sign-in uses (v1.6), built into the page by vite.config.ts; a repository variable, never in
           # the sources. Unset: the app asks for the server address.
           ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+          # Error reports (error_reports.rs): the desktop's Sentry project, a repository variable (not a secret) built
+          # into the app; unset, the app sends none. A v* tag's build reports as production, any other as staging.
+          SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}
+          SENTRY_ENVIRONMENT_DESKTOP: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging' }}
         with:
           projectPath: desktop
           args: --target ${{ matrix.target }} --bundles app,dmg ${{ env.UPDATER_CONFIG }}

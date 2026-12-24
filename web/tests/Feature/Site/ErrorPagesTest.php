@@ -50,6 +50,16 @@ it('gives each error its own sentence and main button', function (int $code, str
     '503' => [503, 'We&#039;ll be back in a few minutes', '>Try again</a>'],
 ]);
 
+it('says on 403 that the page is another account\'s or outside the person\'s role, in English and Urdu, not only "share it again"', function () {
+    $sentence = 'It belongs to another account or workspace, or your role here doesn\'t include it. Sign in with the account it was shared with, or ask the workspace\'s owner.';
+    $en = $this->get('/__error-page/403')->assertForbidden()->getContent();
+    expect($en)->toContain(e($sentence))->not->toContain('share it again');
+
+    $ur = $this->get('/__error-page/403', ['Accept-Language' => 'ur'])->assertForbidden()->getContent();
+    expect($ur)->toContain('<html lang="ur" dir="rtl">')->toContain(e(__($sentence, [], 'ur')))
+        ->and(__($sentence, [], 'ur'))->not->toBe($sentence)->toContain('رول');
+});
+
 it('tries the same address again after a crash, and never shows what went wrong inside', function () {
     $body = $this->get('/__error-page/crash?x=1')->assertStatus(500)->getContent();
 
@@ -84,3 +94,30 @@ it('draws with the tokens, light or dark as the system is', function () {
         ->toContain('background-color: var(--el-role-bg-canvas);')
         ->toContain('.err-btn-primary { border-color: var(--el-role-accent-default); background-color: var(--el-role-accent-default);');
 });
+
+it('opens a page again by itself after a deploy, in English and Urdu, but not a button\'s request', function () {
+    $wait = 'We\'re making the service better. Your recordings are safe, and this page opens by itself as soon as we\'re back.';
+    $later = 'We\'re making the service better. Your recordings are safe; try again shortly.';
+    Route::post('/__error-page/503', fn () => abort(503));
+
+    $en = $this->get('/__error-page/503?x=1')->assertStatus(503)->getContent();
+    $post = $this->post('/__error-page/503', [], ['Referer' => url('/app/sessions')])->assertStatus(503)->getContent();
+    $crash = $this->get('/__error-page/500')->getContent();
+    $ur = $this->get('/__error-page/503', ['Accept-Language' => 'ur'])->assertStatus(503)->getContent();
+
+    expect($en)->toContain('<meta http-equiv="refresh" content="10;url='.e(url('/__error-page/503?x=1')).'">')->toContain(e($wait))
+        ->and($ur)->toContain('<meta http-equiv="refresh" content="10;url='.url('/__error-page/503').'">')->toContain(e(__($wait, [], 'ur')))
+        ->and(__($wait, [], 'ur'))->not->toBe($wait)->toContain('خود')
+        ->and($post)->not->toContain('http-equiv="refresh"')->toContain(e($later))->not->toContain(e($wait))
+        ->toContain('<a class="err-btn err-btn-primary" href="'.url('/app/sessions').'">Try again</a>')
+        ->and($crash)->not->toContain('http-equiv="refresh"');
+});
+
+it('shows the mark beside the name, drawn into the page so it needs nothing loaded', function (string $address) {
+    $body = $this->get($address)->getContent();
+
+    expect(preg_match('/<a class="err-brand" href="[^"]*" dir="ltr"><svg class="err-mark" [^>]*aria-hidden="true"[^>]*>(.*?)<\/svg>EchoLedger<\/a>/s', $body, $m))->toBe(1)
+        ->and($m[1])->toContain('<rect width="64" height="64"')->toContain('fill="#3E63DD"')
+        ->and($body)->toContain('.err-mark { flex: none; width: var(--el-space-24); height: var(--el-space-24); }')
+        ->not->toContain('<img');
+})->with(['404' => ['/no-such-page-here'], '503' => ['/__error-page/503']]);

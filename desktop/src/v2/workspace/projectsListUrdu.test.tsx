@@ -177,10 +177,11 @@ describe("All projects in Urdu", () => {
   it("the message regions: پیغامات and مسائل, and back", async () => {
     render(<AppToastV2 message={{ id: 1, text: "Saved", error: false }} onClose={() => undefined} duration={() => 0} />);
     await urdu();
-    expect(screen.getByRole("status", { name: "پیغامات" })).toHaveTextContent("Saved");
+    // The words too, when the catalogue has them (a core sentence comes in English).
+    expect(screen.getByRole("status", { name: "پیغامات" })).toHaveTextContent("محفوظ کیا");
     expect(screen.getByRole("alert", { name: "مسائل" })).toBeInTheDocument();
     await act(() => setLanguage("en", { root: false }));
-    expect(screen.getByRole("status", { name: "Messages" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Messages" })).toHaveTextContent("Saved");
     expect(screen.getByRole("alert", { name: "Problems" })).toBeInTheDocument();
   });
 });

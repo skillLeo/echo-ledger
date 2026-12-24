@@ -13,6 +13,7 @@ import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { errorMessage } from "../../lib/ipc";
 import { HomeV2 } from "./HomeV2";
 import { levelPercent, recordingLine, type Run } from "./RecordSection";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -49,6 +50,7 @@ const now = () => within(screen.getByRole("region", { name: "Recording now" }));
 
 beforeEach(() => {
   resetTauriMock();
+  resetLanguageForTests();
   said = [];
   answerConfirmForTests(null);
   resetEntitlementsForTests(makeEntitlements());
@@ -156,6 +158,18 @@ describe("the Record page's recording section", () => {
     fireEvent.click(within(banner).getByRole("button", { name: "Open System Settings" }));
     await act(flushAsync);
     expect(callsOf("open_privacy_settings")).toEqual([{ kind: "microphone" }]);
+  });
+
+  it("the permission banner says the core's sentence in Urdu in an Urdu window", async () => {
+    await setLanguage("ur", { root: false });
+    respond("permissions_status", { microphone: "denied", systemAudio: "allowed", screen: "allowed", browserAutomation: true, platform: "macos",
+      missing: [{ kind: "microphone", sentence: "The microphone is off for EchoLedger: a recording will have the other side of the call, not your voice." }] });
+    await show();
+    const banner = screen.getByTestId("permission-microphone");
+    expect(banner).toHaveTextContent("EchoLedger کے لیے مائیکروفون بند ہے: ریکارڈنگ میں کال کی دوسری طرف ہوگی، آپ کی آواز نہیں۔");
+    expect(banner.textContent).not.toMatch(/microphone is off/);
+    // It starts with "EchoLedger" and still reads right to left, the name on the right.
+    expect(banner.querySelector(".el-banner__text")).toHaveAttribute("dir", "rtl");
   });
 
   it("DT-HOME-015: the Live captions switch turns captions on (which starts a recording) and shows their state", async () => {
