@@ -9,16 +9,17 @@ use App\Services\Assist\AssistPlans;
 use App\Services\InterfaceFlags;
 
 /**
- * Call Assistant's rows on Change plan (the apps' Change plan sheet, behind ca_tiers): Get ready and Go deeper as the
- * plan in use counts them this month; Screen help, Best model and Project folder for the plan being looked at, under
- * its name when it is not the plan in use, so nobody reads another plan's as their own. Screen help and Project folder
- * only while their own flags are on for everyone, as Settings › Plan's comparison has them. Another plan's group starts
- * with its own Get ready and Go deeper a month (the apps put them under the plan in use's counts): with Screen help
- * and Project folder not shown yet, its Best model alone would read as no Call Assistant on that plan.
+ * Call Assistant's rows on Change plan (the apps' Change plan sheet, behind ca_tiers): Get ready, Go deeper and Screen
+ * help's looks as the plan in use counts them this month; Best model and Project folder for the plan being looked at,
+ * under its name when it is not the plan in use, so nobody reads another plan's as their own. Screen help and Project
+ * folder only while their own flags are on for everyone, as Settings › Plan's comparison has them. Another plan's group
+ * starts with its own counts a month (the apps put them under the plan in use's counts): with Screen help and Project
+ * folder not shown yet, its Best model alone would read as no Call Assistant on that plan. Every plan has Screen help,
+ * with more looks on a higher one (as the pricing page says), so it is counted, never only "Included".
  */
 final class AssistantPlanRows
 {
-    private const COUNTED = ['get_ready' => ['prep_builds', 'Get ready'], 'go_deeper' => ['deeper_units', 'Go deeper']];
+    private const COUNTED = ['get_ready' => ['prep_builds', 'Get ready'], 'go_deeper' => ['deeper_units', 'Go deeper'], 'screen_help' => ['screen_looks', 'Screen help']];
 
     /**
      * The groups to show, none while ca_tiers is off for the person.
@@ -40,7 +41,11 @@ final class AssistantPlanRows
         $counted = [];
         $chosenCounted = [];
         foreach (self::COUNTED as $id => [$counter, $title]) {
-            $meter = $plans->counterMeter($workspaceId, $userId, $counter);
+            // A plan without Screen help has 0 looks (AssistPlans::config): "Not in your plan" or "Not included".
+            if ($counter === 'screen_looks' && ! $flags->forEveryone(InterfaceFlags::CA_SCREEN_HELP)) {
+                continue;
+            }
+            $meter = $counter === 'screen_looks' ? $plans->screenMeter($workspaceId, $userId) : $plans->counterMeter($workspaceId, $userId, $counter);
             $sub = $chosen === null || $another ? null : ($theirs[$counter] > 0
                 ? __('On :plan: :count a month', ['plan' => $chosen->name, 'count' => number_format($theirs[$counter])])
                 : __('On :plan: not included', ['plan' => $chosen->name]));
@@ -55,7 +60,6 @@ final class AssistantPlanRows
         $features = $another ? $theirs['features'] : $plans->features($workspaceId, $userId);
         $included = [];
         foreach ([
-            'screen_help' => [__('Screen help'), $flags->forEveryone(InterfaceFlags::CA_SCREEN_HELP), in_array('screen_help', $features, true)],
             'best' => [__('Best model'), true, in_array('best', $tiers, true)],
             'project_folder' => [__('Project folder'), $flags->forEveryone('ca_project_folder'), in_array('project_folder', $features, true)],
         ] as $id => [$title, $shown, $has]) {

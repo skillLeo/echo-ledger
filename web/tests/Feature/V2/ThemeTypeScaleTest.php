@@ -101,17 +101,11 @@ it('sizes the text the console\'s views set themselves from the type scale too',
         };
     // The wordmark is the logo, drawn as it is everywhere, not text in the scale.
     $wordmarks = ['brand.blade.php', 'admin/brand.blade.php'];
-    // Staff pages and the console's own tables still on rem steps between the scale's: moved with the colours of the
-    // hand-made tables (ui-web/admin-table-lines), then taken off this list.
-    $later = ['admin/customer.blade.php', 'admin/storage-report.blade.php', 'admin/permissions-matrix.blade.php', 'admin/plans-matrix.blade.php',
-        'pages/live-assist-stats.blade.php', 'pages/live-assist-now.blade.php', 'pages/live-assist-hedge.blade.php', 'pages/usage.blade.php',
-        'pages/usage-trend.blade.php', 'pages/usage-people.blade.php', 'pages/server-usage.blade.php', 'pages/accuracy-lab.blade.php',
-        'pages/workspace-invitations.blade.php', 'pages/workspace-roles-matrix.blade.php', 'pages/workspaces-overview.blade.php', 'pair-device.blade.php'];
 
     $off = [];
     foreach (viewFontSizes() as [$view, $selector, $size]) {
         $ok = in_array($size, $scale, true) || str_starts_with($size, 'var(') || $size === 'inherit'
-            || $transcript($view, $selector, $size) || in_array($view, [...$wordmarks, ...$later], true);
+            || $transcript($view, $selector, $size) || in_array($view, $wordmarks, true);
         if (! $ok) {
             $off[] = "{$view} {$selector}: {$size}";
         }
@@ -126,4 +120,26 @@ it('reads the recording page\'s transcript at the drawer\'s size, 15 on 24, with
     expect($player)->toContain('font-size: 15px; line-height: 24px; padding: 2px 8px;')
         ->toContain('.el-player .el-spk { font-weight: 600; font-size: 14px; }')
         ->not->toContain('.el-player .el-line { font-size: 16px; line-height: 26px; }');
+});
+
+it('uses the weights 400, 500 and 600 only in the console\'s views too, the wordmark aside', function () {
+    $off = [];
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(resource_path('views/filament')));
+    foreach ($files as $file) {
+        $view = str_replace(resource_path('views/filament/'), '', (string) $file);
+        if (! str_ends_with($view, '.blade.php') || in_array($view, ['brand.blade.php', 'admin/brand.blade.php'], true)) {
+            continue;
+        }
+        preg_match_all('/font-weight:\s*([^;"\'}]+)/', (string) file_get_contents((string) $file), $weights);
+        foreach ($weights[1] as $weight) {
+            // A token's weight, or the range an @font-face covers ("400 700"), is not a weight set on text.
+            $weight = trim($weight);
+            if (! in_array($weight, ['400', '500', '600', 'inherit', 'normal'], true) && ! str_starts_with($weight, 'var(')
+                && preg_match('/^\d+ \d+$/', $weight) !== 1) {
+                $off[] = "{$view}: {$weight}";
+            }
+        }
+    }
+
+    expect($off)->toBe([]);
 });
