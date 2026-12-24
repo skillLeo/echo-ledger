@@ -412,6 +412,11 @@ Server settings (`.env`):
   With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
   keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
   it is.
+- **Rows with one menu** (since 2.3): **Interface flags › Desktop: rows with one menu (an arrow and a right-click), kept
+  inside the window, and selection mode** (`row_menu_v2`) is off until you turn it on. With it, the desktop's rows lose
+  their hover buttons and tick box: an arrow under the time and a right-click open one menu that always stays inside
+  the window, the row shows when it is pinned, unread, important or labelled, and Select ticks several rows. Off keeps
+  today's rows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as it is.
 - **Customize the sidebar**: **Interface flags › Apps and console: hide, show and reorder the sidebar's items and
   choose the phone's bottom-bar tabs, kept for the person** (`sidebar_custom`) is off until you turn it on. With it,
   people can hide, show and reorder the sidebar of the Mac and Windows apps and the web console, show it as icons only,
