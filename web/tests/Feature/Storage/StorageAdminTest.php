@@ -146,6 +146,15 @@ it('saves the Storage alerts settings and refuses levels out of order', function
     Livewire::test(StorageAlertsSettings::class)->fillForm(['quiet_start' => '25:00'])->call('save')->assertHasFormErrors(['quiet_start']);
 });
 
+it('stacks the Storage alerts fields on a phone and puts four in a row only on a wide screen (BW-72)', function () {
+    stoStaff();
+
+    // Levels, each level's How often and Quiet hours: one column on a phone, two from 640 px, four from 1024 px.
+    $html = Livewire::test(StorageAlertsSettings::class)->html();
+    expect($html)->not->toContain('--cols-default: repeat(4, minmax(0, 1fr))')
+        ->and(substr_count($html, '--cols-lg: repeat(4, minmax(0, 1fr))'))->toBe(2 + count(\App\Services\Storage\StorageAlertSettings::LEVELS));
+});
+
 it('reports who is above each level and the disk, sizes only', function () {
     stoStaff();
     $near = Fx::user(['name' => 'Near Full']);

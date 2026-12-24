@@ -238,7 +238,9 @@ it('says in plain words that the AI could not write a project\'s notes, keeping 
 
 it('never sends or shows a reason the AI\'s work failed for that names a provider, even one kept from before', function () {
     $device = Fx::device();
+    // A fixed name: a random one may be "Claude …", and the page shows the signed-in person's name.
     $owner = $device->user;
+    $owner->forceFill(['name' => 'Sam Rivera'])->save();
     $project = Fx::client($owner);
     $session = Fx::session($owner, $device, ['client_id' => $project->id]);
     $transcript = Fx::transcript($session, 'Send the invoice.');
@@ -314,7 +316,7 @@ describe('the console\'s recording page', function () {
     afterEach(fn () => Fx::cleanupDisks());
 
     it('says why a transcript failed in plain words, never the engine\'s own text', function () {
-        $person = Fx::user();
+        $person = Fx::user(['name' => 'Sam Rivera']);
         $session = plainWordsRecording($person, ['provider' => 'gemini', 'status' => TranscriptStatus::Failed,
             'error' => 'The speech provider could not transcribe this recording: Gemini could not read the audio.', 'error_code' => 'provider_rejected']);
         $this->actingAs($person, 'web');
@@ -328,7 +330,7 @@ describe('the console\'s recording page', function () {
     });
 
     it('says a backup engine wrote it, with the second engine\'s words and the view, and names neither engine nor model', function () {
-        $person = Fx::user();
+        $person = Fx::user(['name' => 'Sam Rivera']);
         $session = plainWordsRecording($person, ['provider' => 'assemblyai', 'status' => TranscriptStatus::Completed, 'completed_at' => now(), 'text' => 'Kal invoice bhejun ga',
             'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1000, 'text' => 'Kal invoice bhejun ga', 'uncertain' => true,
                 'check' => ['provider' => 'groq', 'label' => 'Groq Whisper large-v3', 'text' => 'Kal invoice bhej dun ga']]],
@@ -351,7 +353,7 @@ describe('the console\'s recording page', function () {
     });
 
     it('says a transcript waits for its engine without naming it', function () {
-        $person = Fx::user();
+        $person = Fx::user(['name' => 'Sam Rivera']);
         $session = plainWordsRecording($person, ['provider' => 'groq', 'status' => TranscriptStatus::Pending,
             'meta' => ['route' => ['used' => 'groq', 'retry_at' => now()->addHour()->toAtomString(), 'retry_reason' => 'rate_limited', 'wait_started_at' => now()->toAtomString()]]]);
         $session->update(['status' => 'processing']);
@@ -394,7 +396,7 @@ describe('the console\'s Library side panel', function () {
     }
 
     it('says why a recording failed in plain words to someone who is not the server\'s operator', function () {
-        $owner = Fx::user();
+        $owner = Fx::user(['name' => 'Sam Rivera']);
         $session = plainWordsFailedRecording($owner);
         $this->actingAs($owner, 'web');
 
