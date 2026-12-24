@@ -44,7 +44,12 @@ class VendorNamesTest {
         "Groq did not accept your key. Check it in Transcription key, then try again.",
         // The settings search finds the key step by its vendor's name too (search words, never shown).
         "groq key free own transcription",
-        "groq api key free own key transcribe"
+        "groq api key free own key transcribe",
+        // Settings search's Help answer about the same key (the computer's "When do transcripts use my own Groq key?").
+        "When do transcripts use my own Groq key?",
+        "On a plan without included transcription, transcripts use your own free Groq key. Create one at console.groq.com " +
+            "and paste it in Settings › Transcription key.",
+        "when do transcripts use my own groq key transcription free plan"
     )
 
     /**
@@ -201,7 +206,10 @@ class VendorNamesTest {
         "v2_rec_improve_needs_key",
         // Settings v2's Plan & usage: the Free plan's line and its key row (classic's "Your Groq key", above).
         "v2_pl_free_key",
-        "v2_pl_your_key"
+        "v2_pl_your_key",
+        // Settings search's Help answer about the key (its question and answer).
+        "v2_set_help_q_key",
+        "v2_set_help_a_key"
     )
 
     /** Every text of the app's resources (strings, labels, descriptions) and manifests. */
