@@ -77,8 +77,12 @@ private const val DAYS_IN_YEAR = 365L
 /** A limit's words in the screen's language: "120 of 300 min", "1.2 GB of 5.0 GB", "No limit". */
 fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): String {
     fun number(v: Long) = "%,d".format(Locale.ENGLISH, v)
+    // A size such as "1.1 GB" stays left to right inside an Urdu line ("4.7 GB میں سے 1.1 GB", not "GB 4.7"), as on the
+    // storage pages; an English line is left as it is.
+    val rtl = res.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
+    fun size(v: Long) = com.echoledger.mobile.core.StorageRules.size(v).let { if (rtl) "\u2066$it\u2069" else it }
     fun value(v: Long): String = when (key) {
-        "storage_bytes" -> com.echoledger.mobile.core.StorageRules.size(v)
+        "storage_bytes" -> size(v)
         "monthly_minutes" -> res.getString(R.string.v2_pl_min, number(v))
         "retention_days" -> planKept(res, v)
         "max_file_minutes" -> planHours(res, v)

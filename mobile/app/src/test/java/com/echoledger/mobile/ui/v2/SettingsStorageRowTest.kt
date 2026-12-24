@@ -212,6 +212,8 @@ class SettingsStorageRowTest : ScreenTest() {
         // Plan & usage's storage meter: "286.1 MB of 5 GB", as the storage line counts.
         assertEquals("286.1 MB of 5 GB", planLimitWords(en, "storage_bytes", 300_000_000, 5 * gb))
         assertEquals(StorageRules.size(5 * gb), planLimitWords(en, "storage_bytes", null, 5 * gb))
+        // In Urdu each size stays left to right inside the line, so its unit stays after its number.
+        assertEquals("\u20665 GB\u2069 میں سے \u2066286.1 MB\u2069", planLimitWords(ur, "storage_bytes", 300_000_000, 5 * gb))
 
         StorageWatch.take(app, info("ok"))
         show {
