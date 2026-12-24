@@ -167,7 +167,7 @@ final class ConsoleV2Nav
             $places[] = ['key' => 'requests', 'label' => __('Request links'), 'url' => RequestLinksPage::getUrl(), 'active' => $is('filament.app.pages.request-links')];
         }
         if (RecentlyDeleted::canAccess()) {
-            $places[] = ['key' => 'trash', 'label' => __('Recently deleted'), 'url' => RecentlyDeleted::getUrl(), 'active' => $is('filament.app.pages.recently-deleted')];
+            $places[] = ['key' => 'trash', 'label' => __('Trash'), 'url' => RecentlyDeleted::getUrl(), 'active' => $is('filament.app.pages.recently-deleted')];
         }
 
         return $places;

@@ -2530,6 +2530,7 @@
     "Deleted recordings stay here for :time, then their audio and transcripts are erased for good.": "حذف شدہ ریکارڈنگز یہاں :time رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس ہمیشہ کے لیے مٹا دیے جاتے ہیں۔",
     "Nothing deleted in the last :time": "پچھلے :time میں کچھ حذف نہیں ہوا",
     "Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.": "ریکارڈنگ اور ٹرانسکرپٹ ہر ڈیوائس سے حذف ہو جاتے ہیں۔ آپ اسے :time تک حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔",
+    "Deletes the recording and transcript on every device. You can restore it from Trash for :time.": "ریکارڈنگ اور ٹرانسکرپٹ ہر ڈیوائس سے حذف ہو جاتے ہیں۔ آپ اسے :time تک ردی سے واپس لا سکتے ہیں۔",
     "For AI, with screens": "‏AI کے لیے، اسکرینز کے ساتھ",
     "ZIP (.zip)": "ZIP (.zip)",
     "PDF (.pdf)": "PDF (.pdf)",

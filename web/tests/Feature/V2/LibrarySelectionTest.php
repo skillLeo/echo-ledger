@@ -96,14 +96,14 @@ function selectionNotices(): string
     return (string) json_encode($notices->notifications->toArray(), JSON_UNESCAPED_UNICODE);
 }
 
-it('moves the selected recordings to Recently deleted at once, offers Undo, and brings them back', function () {
+it('moves the selected recordings to Trash at once, offers Undo, and brings them back', function () {
     $ids = $this->recordings->take(2)->pluck('id')->all();
 
     Livewire::test(ListCaptureSessions::class)->callTableBulkAction('trash', $ids)->assertHasNoTableBulkActionErrors();
     $notices = selectionNotices();
     preg_match('/"token":"([A-Za-z0-9]{32})"/', $notices, $m);
     $token = $m[1] ?? '';
-    expect($notices)->toContain('2 recordings moved to Recently deleted');
+    expect($notices)->toContain('2 recordings moved to Trash');
     expect(CaptureSession::query()->whereIn('id', $ids)->count())->toBe(0)
         ->and(CaptureSession::onlyTrashed()->whereIn('id', $ids)->count())->toBe(2);
     expect($token)->not->toBe('');
@@ -147,7 +147,7 @@ it('leaves a recording that is still recording or uploading where it is, and say
     $ids = [$this->recordings[0]->id, $busy->id];
 
     Livewire::test(ListCaptureSessions::class)->callTableBulkAction('trash', $ids);
-    expect(selectionNotices())->toContain('1 recording moved to Recently deleted')->toContain('1 recording is still recording or uploading and was left alone.');
+    expect(selectionNotices())->toContain('1 recording moved to Trash')->toContain('1 recording is still recording or uploading and was left alone.');
     expect(CaptureSession::query()->find($busy->id))->not->toBeNull()
         ->and(CaptureSession::query()->find($this->recordings[0]->id))->toBeNull();
 });
