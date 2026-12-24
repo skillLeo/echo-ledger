@@ -31,7 +31,7 @@ use Throwable;
  *   per channel, plus SLACK_SECONDS, and never more than longestSession() (since 2.0.0-bz 15 minutes while
  *   streaming.short_grants is on, else 3 hours; sessionSeconds()); the provider ends a session at that length itself
  *   (AssemblyAI; since 2.0.0-by Soniox too, and ElevenLabs while short grants are on, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
- *   SLACK_SECONDS (translateSeconds());
+ *   SLACK_SECONDS, and since 2.0.0-cb what the server's limit leaves before AI stops at (translateSeconds());
  * - a person with open_max live sessions or more that no report came under yet gets no new one (`429
  *   live_sessions_open`, assertRoom()) until one is reported or runs out. A device's grants of one kind are one session
  *   for the first RETRIES_FREE (a start and a retry that never connected); since 2.0.0-bx each one more counts as one
@@ -260,12 +260,12 @@ final class SttGrants
      * What the open grants on the whole server may still cost (since 2.0.0-bx): each grant with no report that has not
      * run out, at its full length on each channel and its price. The server's monthly US$ limit counts it (BudgetGuard,
      * sessionSeconds()), so sessions that never report cannot pass the limit. Live Translate keys too since 2.0.0-cb,
-     * when the server's US$ limit started counting Live Translate.
+     * when the server's US$ limit started counting Live Translate (translateInFlightUsd()).
      */
     public function inFlightUsd(): float
     {
-        $total = 0.0;
-        SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())
+        $total = $this->translateInFlightUsd();
+        SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', '!=', self::KIND_TRANSLATE)
             ->groupBy('provider', 'use_case', 'kind')->selectRaw('provider, use_case, kind, sum(length_seconds * channels) as seconds')->get()
             ->each(function (SttGrant $row) use (&$total): void {
                 $provider = SttProviderKey::tryFrom((string) $row->getAttribute('provider'));
@@ -275,6 +275,41 @@ final class SttGrants
                 $useCase = $row->getAttribute('kind') === self::KIND_PRACTICE ? SttUseCase::Dictation : (SttUseCase::tryFrom((string) $row->getAttribute('use_case')) ?? SttUseCase::Dictation);
                 $total += (int) $row->getAttribute('seconds') / 3600 * $this->settings->priceFor($provider, $useCase);
             });
+
+        return $total;
+    }
+
+    /**
+     * The open Live Translate keys (since 2.0.0-cb), at the longest their streams may run: a key's stream may start at
+     * its last second and run its full length, so from when the key was given to its open_until less GRACE_SECONDS. A
+     * phone streams with one key at a time and fetches the next while it streams, so the times of one device's keys
+     * that overlap count once, at the dearer mode's price.
+     */
+    private function translateInFlightUsd(): float
+    {
+        $total = 0.0;
+        $keys = SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', self::KIND_TRANSLATE)
+            ->orderBy('minted_at')->get(['device_id', 'use_case', 'channels', 'minted_at', 'open_until']);
+        foreach ($keys->groupBy('device_id') as $ofDevice) {
+            $run = null;
+            foreach ($ofDevice as $key) {
+                $from = $key->minted_at->getTimestamp();
+                $to = $key->open_until->getTimestamp() - self::GRACE_SECONDS;
+                $price = $this->settings->priceFor(SttProviderKey::Soniox, SttUseCase::tryFrom((string) $key->use_case) ?? SttUseCase::GameTranslate) * max(1, (int) $key->channels);
+                if ($run !== null && $from <= $run[1]) {
+                    $run = [$run[0], max($run[1], $to), max($run[2], $price)];
+
+                    continue;
+                }
+                if ($run !== null) {
+                    $total += max(0, $run[1] - $run[0]) / 3600 * $run[2];
+                }
+                $run = [$from, $to, $price];
+            }
+            if ($run !== null) {
+                $total += max(0, $run[1] - $run[0]) / 3600 * $run[2];
+            }
+        }
 
         return $total;
     }
@@ -322,7 +357,8 @@ final class SttGrants
     /**
      * Live Translate's key (since launch, 2.3): how long it is redeemable and how long a stream opened with it may run
      * at most, from what the month's Live Translate budget has left ([$limitUsd]: the budget, or twice it once someone
-     * chose to continue past it), plus SLACK_SECONDS.
+     * chose to continue past it), plus SLACK_SECONDS. Since 2.0.0-cb also from what the server's US$ limit has left
+     * before AI stops at, with the open grants at their full cost (inFlightUsd()), as a live caption session's length.
      *
      * @return array{key_seconds: int, stream_seconds: int}
      */
@@ -330,6 +366,10 @@ final class SttGrants
     {
         $price = $this->settings->priceFor(SttProviderKey::Soniox, $useCase);
         $left = $limitUsd !== null && $price > 0 ? [($limitUsd - $usedUsd) / $price * 3600] : [];
+        $server = app(UsageSummary::class)->toArray();
+        if ($server['limit_usd'] !== null && $price > 0) {
+            $left[] = ($server['limit_usd'] * $this->settings->aiStopPercent() / 100 - $server['cost_usd'] - $this->inFlightUsd()) / $price * 3600;
+        }
 
         return ['key_seconds' => self::capped($left, self::TRANSLATE_KEY_SECONDS), 'stream_seconds' => self::capped($left, self::TRANSLATE_STREAM_SECONDS)];
     }

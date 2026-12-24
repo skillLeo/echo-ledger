@@ -754,14 +754,26 @@ describe('the server\'s monthly US$ limit', function () {
         sgDictation($this->asToken($other))->assertOk();
     });
 
-    it('counts an open Live Translate key too, since 2.0.0-cb, until it is reported', function () {
+    it('counts open Live Translate keys too, since 2.0.0-cb, at the longest their streams may run, until reported', function () {
         $this->freezeTime();
-        // Ten minutes at $0.18 an hour.
+        // A stream may start at the key's last second (600) and run what the budget leaves (300 minutes): 5 h 10 min at
+        // $0.18 an hour.
         sgTranslate($this, all: true)->assertOk();
-        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(0.03, 1e-6);
+        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(18600 / 3600 * 0.18, 1e-6);
+        // The next key, fetched while the stream runs, overlaps it: the phone's time counts once, 510 seconds longer.
+        $this->travel(510)->seconds();
+        sgTranslate($this, all: true)->assertOk();
+        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(19110 / 3600 * 0.18, 1e-6);
+        // Another phone's key is its own time.
+        [, $other] = $this->enroll(platform: 'android');
+        sgTranslate($this->asToken($other), 'watch', all: true)->assertOk();
+        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta((19110 + 18600) / 3600 * 0.18, 1e-6);
 
-        sgReport($this, ['use_case' => 'game_translate', 'provider' => 'soniox', 'streamed_ms' => 60_000, 'ended_at' => now()->toIso8601String()])->assertCreated();
-        expect(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
+        // The stream's report settles both keys of the first phone.
+        $this->asToken($this->token);
+        $this->travel(5)->minutes();
+        sgReport($this, ['use_case' => 'game_translate', 'provider' => 'soniox', 'streamed_ms' => 10 * 60_000, 'ended_at' => now()->toIso8601String()])->assertCreated();
+        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(18600 / 3600 * 0.18, 1e-6);
     });
 });
 
