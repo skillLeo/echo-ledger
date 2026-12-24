@@ -310,6 +310,21 @@ describe("where Change plan opens from", () => {
     expect(upgradeSheet).toMatchObject({ plan: "pro" });
   });
 
+  it("a lower Free with minutes included says them on its card and in Change plan, not the own key", async () => {
+    const free = { ...plan("free", "Free", "lower", 0), features: ["platform_transcription"], limits: { monthly_minutes: 120 } };
+    const e = onBusiness({ plans: [free, plan("pro", "Pro", "lower", 2999), plan("business", "Business", "current", 12499), plan("enterprise", "Enterprise", "higher", 24999)] });
+    act(() => resetEntitlementsForTests(e));
+    render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} />);
+    expect(within(screen.getByRole("region", { name: "Lower plans" })).getByText("120 transcription minutes a month, free\u2060.")).toBeInTheDocument();
+    cleanup();
+    respondWith("plan_change_preview", ({ plan: key }) => preview(String(key), { allowed: false }));
+    show(e, "pro");
+    expect(await screen.findByText("Only the owner or an admin can change this workspace's plan.")).toBeInTheDocument();
+    const row = within(screen.getByRole("dialog", { name: "Change plan" })).getByTestId("plan-row-free");
+    expect(row).toHaveTextContent("Free120 transcription minutes a month, free.");
+    expect(row).not.toHaveTextContent("Groq");
+  });
+
   it("Plan & usage lists the lower plans; Choose opens Change plan on that plan", () => {
     const e = onBusiness();
     act(() => resetEntitlementsForTests(e));

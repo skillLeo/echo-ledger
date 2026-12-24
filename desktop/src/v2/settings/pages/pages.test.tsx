@@ -940,6 +940,16 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
   });
 
+  it("Free with minutes included (the launch's plan): its minutes where the own key's line was", async () => {
+    const e = sampleEntitlements("free");
+    e.features.platform_transcription = { ...e.features.platform_transcription, enabled: true };
+    e.limits.monthly_minutes = { limit: 120, used: 0, resets_at: "2027-01-01" };
+    await showPlan(e);
+    expect(screen.getByText("Free plan")).toBeInTheDocument();
+    expect(screen.getByText("120 transcription minutes a month, free.")).toBeInTheDocument();
+    expect(screen.queryByText("Transcripts use your own free Groq key.")).toBeNull();
+  });
+
   it("Pro: minutes as a meter with their reset, amber from 80 % and red with what stops when storage is full", async () => {
     const e = sampleEntitlements("pro");
     e.limits.monthly_minutes = { limit: 600, used: 510, resets_at: "2026-12-01" };
