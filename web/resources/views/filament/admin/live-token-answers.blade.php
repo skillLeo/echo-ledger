@@ -25,7 +25,7 @@
         </span></div>
     @endif
 
-    <div style="overflow-x:auto">
+    <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('Live sessions given and refused') }}">
         <table style="width:100%;border-collapse:collapse;font-size:.875rem" data-live-token-windows>
             <thead>
                 <tr style="{{ $line }}">
@@ -71,7 +71,7 @@
         @if ($apps === [])
             <p style="font-size:.875rem;color:var(--text-muted)">{{ __('No app asked for a live session in the last 24 hours.') }}</p>
         @else
-            <div style="overflow-x:auto">
+            <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('By app and version, last 24 hours') }}">
                 <table style="width:100%;border-collapse:collapse;font-size:.875rem" data-live-token-apps>
                     <thead>
                         <tr style="{{ $line }}">
