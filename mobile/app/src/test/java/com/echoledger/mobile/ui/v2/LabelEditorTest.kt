@@ -119,7 +119,8 @@ class LabelEditorTest : ScreenTest() {
 
     private fun tap(tag: String) = compose.onNode(hasTestTag(tag)).performScrollTo().performClick()
 
-    private fun button(words: String) = compose.onNode(hasText(words) and hasClickAction() and !hasAnyAncestor(isDialog()))
+    /** The sheet's button (a bottom sheet is a dialog window too). */
+    private fun button(words: String) = compose.onNode(hasText(words) and hasClickAction())
 
     private fun awaitText(words: String) =
         pumpUntil("\"$words\"") { compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty() }
