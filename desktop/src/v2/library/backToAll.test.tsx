@@ -98,6 +98,8 @@ describe("the way back to all recordings", () => {
     expect(document.body).not.toHaveTextContent(/Inbox/);
   });
 
+  // Seven places, each twice with a filter and a search: about 26 s with every Call Assistant flag on, so the default
+  // 30 s ran out under load.
   it("from every view, the panel's All recordings goes back to All recordings, filters and search cleared", async () => {
     render(<App />);
     await settle();
@@ -134,7 +136,7 @@ describe("the way back to all recordings", () => {
         atAll();
       }
     }
-  });
+  }, 90_000);
 
   it("a built-in view's menu (UX-22): Open; Unread's Mark all as read; Audio only's Transcribe all…", async () => {
     respond("session_opened", null);

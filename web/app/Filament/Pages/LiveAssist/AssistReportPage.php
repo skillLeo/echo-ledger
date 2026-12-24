@@ -18,13 +18,13 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
+use App\Support\Limits;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -92,12 +92,11 @@ class AssistReportPage extends Page
                 ->modalSubmitActionLabel(__('Ask'))
                 ->action(function (array $data): void {
                     $key = 'ask:'.self::personId();
-                    if (RateLimiter::tooManyAttempts($key, 20)) {
+                    if (! Limits::take($key, 20, 60)) {
                         Notification::make()->title(__('Too many questions. Try again in a minute.'))->danger()->send();
 
                         throw new Halt;
                     }
-                    RateLimiter::hit($key, 60);
                     try {
                         $session = $this->session();
                         $answer = AskOnce::answer(['call', $session->user_id, $session->workspace_id, $session->id], (string) $data['question'], null,
@@ -113,7 +112,7 @@ class AssistReportPage extends Page
                 ->visible(fn (): bool => $this->session()->report !== null)
                 ->action(function (): StreamedResponse {
                     $session = $this->session();
-                    $markdown = AssistRecords::markdown(['session_id' => $session->id, ...(array) $session->report], app(SettingsRepository::class)->displayTimezone());
+                    $markdown = AssistRecords::markdown(['session_id' => $session->id, ...(array) $session->report], app(SettingsRepository::class)->consoleTimezone());
 
                     return response()->streamDownload(fn () => print ($markdown), 'live-assist-report-'.$session->started_at->format('Y-m-d').'.md', ['Content-Type' => 'text/markdown; charset=UTF-8']);
                 }),
@@ -173,7 +172,7 @@ class AssistReportPage extends Page
             'report' => $session->report,
             'making' => $session->ended() && $session->report_status === 'queued',
             'meetingType' => __(AssistRecords::MEETING_TYPES[$prep instanceof AssistPrep ? $prep->meeting_type : 'general']),
-            'tz' => app(SettingsRepository::class)->displayTimezone(),
+            'tz' => app(SettingsRepository::class)->consoleTimezone(),
             'answers' => $this->answers,
             'canUseAgain' => $session->report !== null && $own instanceof AssistPrep,
             // The prep the call used, named and linked under From your prep (the person's own, while it is there).

@@ -6,12 +6,12 @@ import { api, errorMessage, type Account, type AccountExport, type AppStatus, ty
 import { ROLE_LABEL } from "../../lib/plan";
 import { rowDateWithYear, sentenceDate } from "../../lib/format";
 import { ConsentNotice } from "./ConsentNotice";
-import { AccountFlow, choosePicture, offers, ROWS, useAvatar, useFlows, useSecurityInfo } from "./AccountFlows";
+import { AccountFlow, choosePicture, ExportProofDialog, offers, ROWS, useAvatar, useFlows, useSecurityInfo } from "./AccountFlows";
 import { CLASSIC_KIT } from "./accountKit";
 import { initials } from "../../v2/settings/initials";
 import { LucideUserIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
-import { ActionRow, DestructiveRow, InfoRow, LinkRow, Section } from "./SettingsControls";
+import { ActionRow, DestructiveRow, InfoRow, LinkRow, Section, SwitchRow } from "./SettingsControls";
 import { t } from "../../i18n";
 
 /** How often a data export that is being made is asked about. */
@@ -229,16 +229,18 @@ export function ConsentPage({ status, settings, patch }: { status: AppStatus; se
   );
 }
 
-/** Account › Privacy & data: recording consent, Export my data and Delete my account. */
-export function PrivacyPage({ account, settings, onAccount, onConsent }: {
+/** Account › Privacy & data: recording consent, Export my data (after "Confirm it's you") and Delete my account. */
+export function PrivacyPage({ account, settings, patch, onAccount, onConsent }: {
   account: Account | null;
   settings: Settings;
+  patch: (p: SettingsPatch) => Promise<boolean>;
   onAccount: (a: Account) => void;
   onConsent: () => void;
 }) {
   const [exporting, setExporting] = useState<AccountExport | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [proving, setProving] = useState(false);
   const opened = useRef<string | null>(null);
 
   // A making export is asked about every 5 seconds; a ready one opens its link once. An error stops the asking.
@@ -259,13 +261,10 @@ export function PrivacyPage({ account, settings, onAccount, onConsent }: {
     api.openExport(exporting.url).catch((e) => setExportError(errorMessage(e)));
   }, [exporting]);
 
-  const startExport = async () => {
+  // Since 2.0.0-bq the export asks for the proof first, as deleting the account does.
+  const startExport = () => {
     setExportError(null);
-    try {
-      setExporting(await api.startExport());
-    } catch (e) {
-      setExportError(errorMessage(e));
-    }
+    setProving(true);
   };
   const exportValue = exporting?.status === "making" ? "Making your export…" : exporting?.status === "ready" ? "Download your export" : exporting?.status === "failed" ? "Couldn't make the export. Try again" : undefined;
 
@@ -273,6 +272,10 @@ export function PrivacyPage({ account, settings, onAccount, onConsent }: {
     <>
       <Section>
         <LinkRow id="privacy.consent" value={settings.consentAcknowledged ? "Acknowledged" : "Not yet"} onOpen={onConsent} chevron />
+      </Section>
+      {/* Error reports (src-tauri/src/error_reports.rs): on by default, this computer only; off, nothing is sent. */}
+      <Section footer={<p>{t("When something in EchoLedger fails, it sends the kind of error and where in the app it happened. Never your recordings, transcripts, names or files.")}</p>}>
+        <SwitchRow id="privacy.error_reports" on={settings.errorReports} onChange={(v) => void patch({ errorReports: v })} />
       </Section>
       {account && (
         <Section footer={<>
@@ -290,6 +293,8 @@ export function PrivacyPage({ account, settings, onAccount, onConsent }: {
         </Section>
       )}
       {deleting && account && <DeleteAccountDialog account={account} onAccount={onAccount} onClose={() => setDeleting(false)} />}
+      {proving && account && <ExportProofDialog kit={CLASSIC_KIT} account={account} onClose={() => setProving(false)}
+        onExport={(started) => { setProving(false); setExporting(started); }} />}
     </>
   );
 }

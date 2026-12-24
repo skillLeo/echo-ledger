@@ -170,6 +170,7 @@ final class SettingsRegistry
             $e('profile', 'Profile', 'profile', 'page', ['section' => 'Account', 'keywords' => ['name', 'email', 'account', 'me'], 'ru' => ['naam', 'mera account'], 'ur' => ['پروفائل', 'نام']]),
             $e('profile.name', 'Name', 'profile', 'action', ['keywords' => ['change name'], 'ru' => ['naam'], 'ur' => ['نام']]),
             $e('profile.email', 'Email', 'profile', 'action', ['keywords' => ['change email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
+            $e('profile.timezone', 'Time zone', 'profile', 'choice', ['keywords' => ['timezone', 'zone', 'time', 'clock'], 'ru' => ['waqt'], 'ur' => ['ٹائم زون', 'وقت']]),
             // BE-06 (contract 2.0.0-r §6): the apps' profile in the console. The month's use (PR-H02) is under Plan & billing.
             $e('profile.photo', 'Photo', 'profile', 'action', ['keywords' => ['picture', 'avatar', 'profile picture', 'photo'], 'ru' => ['tasveer', 'photo'], 'ur' => ['تصویر']]),
             $e('profile.color', 'Colour', 'profile', 'choice', ['requires' => ['v2' => true], 'keywords' => ['color', 'colour', 'initials', 'avatar colour'],
@@ -265,7 +266,7 @@ final class SettingsRegistry
         'help.article.pay' => ['How do I pay for Pro or Business?', 'Choose Upgrade, pick a plan and send the amount to our bank account. Then add a screenshot of the receipt.', 'plan.upgrade', ['buyer' => true]],
         'help.article.approval_time' => ['How long does approval take?', 'We check receipts every day. Most are done within a few hours.', 'plan.request', ['buyer' => true]],
         'help.article.receipt' => ['How do I send my payment screenshot?', 'Open Settings › Plan & usage, open your request and choose Add receipt.', 'plan.receipt', ['buyer' => true]],
-        'help.article.free_key' => ['How do transcripts work on Free?', 'On Free, transcripts use your own free Groq key. Create one at console.groq.com and paste it in Settings › Transcription key. It takes about 2 minutes.', 'key', ['free_or_key' => true]],
+        'help.article.free_key' => ['When do transcripts use my own Groq key?', 'On a plan without included transcription, transcripts use your own free Groq key. Create one at console.groq.com and paste it in Settings › Transcription key. It takes about 2 minutes.', 'key', ['free_or_key' => true]],
         'help.article.minutes_reset' => ['When do my minutes reset?', "Your minutes reset on the 1st of each month. Unused minutes don't carry over.", 'plan.usage.minutes', []],
         'help.article.dark_mode' => ['How do I turn on dark mode?', 'Go to Settings › Appearance › Theme and choose Dark.', 'appearance.theme', []],
         'help.article.delete' => ['How do I delete my account?', 'Go to Settings › Privacy & data › Delete my account. We erase your recordings and data.', 'privacy.delete_account', []],

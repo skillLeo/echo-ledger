@@ -95,6 +95,10 @@ final class SettingsTransfer
         'budget.ai_stop_percent',
         'streaming.open_grants',
         'streaming.charge_unreported',
+        'streaming.short_grants',
+        'streaming.require_reports_all',
+        'streaming.grants_per_hour_free',
+        'streaming.grants_per_hour_paid',
         'budget.prices',
         'live_translate.game_target',
         'live_translate.game_spoken',
@@ -104,6 +108,7 @@ final class SettingsTransfer
         'live_translate.watch_speed',
         'assist.connection',
         'relay.url',
+        'assist.hedge_after_ms',
     ];
 
     public function __construct(private readonly SettingsRepository $settings) {}

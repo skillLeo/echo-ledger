@@ -29,6 +29,17 @@
     <string name="v2_cancel">Cancel</string>
     <string name="v2_restore">Restore</string>
     <string name="v2_trash_empty_title">Trash is empty</string>
+    <string name="v2_trash_empty">Empty Trash</string>
+    <string name="v2_trash_empty_title_ask">Empty the Trash?</string>
+    <plurals name="v2_trash_empty_body">
+        <item quantity="one">%1$d recording and its transcript are erased from the server. This can\'t be undone.</item>
+        <item quantity="other">%1$d recordings and their transcripts are erased from the server. This can\'t be undone.</item>
+    </plurals>
+    <plurals name="v2_trash_emptied">
+        <item quantity="one">Trash emptied · %1$d recording</item>
+        <item quantity="other">Trash emptied · %1$d recordings</item>
+    </plurals>
+    <string name="v2_trash_emptied_part">Erased %1$d of %2$d; the rest stay in Trash</string>
     <string name="v2_trash_error">Couldn\'t load the Trash. Check the internet connection.</string>
     <string name="v2_trash_keeps">Deleted recordings stay here for %1$s, then their audio and transcripts are erased.</string>
     <string name="v2_erases_on">Erased on %1$s</string>
@@ -155,7 +166,6 @@
     <string name="v2_vm_ws_the_brief_could_not_be_made_again">The brief could not be made again.</string>
     <string name="v2_vm_ws_the_brief_could_not_be_saved">The brief could not be saved.</string>
     <string name="v2_vm_ws_the_export_could_not_be_checked">The export could not be checked.</string>
-    <string name="v2_vm_ws_the_export_could_not_be_started">The export could not be started.</string>
     <string name="v2_vm_ws_the_file_could_not_be_removed">The file could not be removed.</string>
     <string name="v2_vm_ws_the_files_could_not_be_added">The files could not be added.</string>
     <string name="v2_vm_ws_the_filing_rules_could_not_be_loaded">The filing rules could not be loaded.</string>
@@ -166,6 +176,8 @@
     <string name="v2_vm_ws_the_links_could_not_be_loaded">The links could not be loaded.</string>
     <string name="v2_vm_ws_the_notes_could_not_be_started">The notes could not be started.</string>
     <string name="v2_vm_ws_the_project_could_not_be_deleted">The project could not be deleted.</string>
+    <string name="v2_vm_ws_the_screen_could_not_be_deleted">The screen could not be deleted.</string>
+    <string name="v2_vm_the_audio_could_not_be_saved">The audio could not be saved.</string>
     <string name="v2_vm_ws_the_project_could_not_be_moved">The project could not be moved.</string>
     <string name="v2_vm_ws_the_project_could_not_be_pinned">The project could not be pinned.</string>
     <string name="v2_vm_ws_the_project_could_not_be_renamed">The project could not be renamed.</string>

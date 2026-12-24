@@ -75,7 +75,7 @@ final class V2CopyForAi
      */
     public static function header(CaptureSession $session, array $people, ?string $view = null): string
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $at = $session->started_at->copy()->setTimezone($zone);
         $final = $session->relationLoaded('finalTranscript') ? $session->finalTranscript : $session->finalTranscript()->first();
         $chip = LanguageChoice::chip($final->language ?? $session->language);
@@ -83,7 +83,7 @@ final class V2CopyForAi
         return implode("\n", array_filter([
             '# '.(trim($session->displayTitle()) !== '' ? trim($session->displayTitle()) : 'Recording'),
             implode(' · ', array_filter([
-                $at->format('j F Y').', '.$at->format(Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a'),
+                $at->format('j F Y').', '.$at->format(Shell::timeFormat()),
                 (string) $session->source_app->getLabel(),
                 self::length($session->duration_ms),
             ], fn (?string $part): bool => $part !== null && $part !== '')),

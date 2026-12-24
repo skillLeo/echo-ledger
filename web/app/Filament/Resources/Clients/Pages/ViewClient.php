@@ -134,6 +134,14 @@ class ViewClient extends ViewRecord
 
     public ?string $askError = null;
 
+    /**
+     * depth() as this request read it, by project and the folder it is in: Filament asks for each action it draws, and
+     * a private property is read afresh at every request.
+     *
+     * @var array<string, int>
+     */
+    private array $depths = [];
+
     public function mount(int|string $record): void
     {
         parent::mount($record);
@@ -151,7 +159,7 @@ class ViewClient extends ViewRecord
     {
         $count = $this->client()->captureSessions()->count();
         $last = $this->client()->captureSessions()->max('started_at');
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
 
         return match (true) {
             $count === 0 => __('No recordings yet'),
@@ -326,7 +334,7 @@ class ViewClient extends ViewRecord
             'client_id' => $client->id,
             'kind' => $this->memoryKind,
             'text' => trim($this->memoryText),
-            'happened_on' => now(app(SettingsRepository::class)->displayTimezone())->toDateString(),
+            'happened_on' => now(app(SettingsRepository::class)->consoleTimezone())->toDateString(),
             'pinned' => false,
             'source_type' => 'user',
         ]);
@@ -482,7 +490,7 @@ class ViewClient extends ViewRecord
     {
         $client = $this->client();
         $service = app(ClientWorkspace::class);
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $data = [
             'client' => $client,
             'tab' => $this->tab,
@@ -620,7 +628,9 @@ class ViewClient extends ViewRecord
     /** Levels from the top down to this project: 1 at the top. */
     private function depth(): int
     {
-        return ProjectTree::depth($this->client()->id, app(ProjectTree::class)->parents($this->client()->workspace_id, $this->client()->user_id));
+        $client = $this->client();
+
+        return $this->depths[$client->id.':'.$client->parent_id] ??= ProjectTree::depth($client->id, app(ProjectTree::class)->parents($client->workspace_id, $client->user_id));
     }
 
     /** "Projects > Acme > Website > Name": the folders above it, each a link. */

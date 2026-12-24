@@ -16,6 +16,9 @@ import { devanagariToUrdu } from "../../lib/devanagari";
 import { missingShort } from "../../lib/controls";
 import { useT } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
+import { CompactCaptions, retryCaptions } from "./CompactCaptions";
+import type { FloatSize } from "../../v2/floating/compactFloating";
+import { floatingPlatform, sizeKeysOf } from "../../v2/floating/coreBridge";
 
 /** Urdu words in the header get the Urdu face (`lang="ur"`); the rest none. */
 const urdu = (words: string) => (/[\u0600-\u06FF]/.test(words) ? "ur" : undefined);
@@ -32,6 +35,8 @@ export interface CaptionLine {
   channel: number;
   speaker: string;
   text: string;
+  /** When it was said, in milliseconds from the recording's start (the captions small by default show it at L). */
+  at?: number;
 }
 
 export interface CaptionState {
@@ -60,7 +65,7 @@ export function captionsReducer(state: CaptionState, event: CaptionEvent): Capti
       return { ...state, partial };
     }
     case "final": {
-      const line = { id: state.nextId, channel: event.channel, speaker: event.speaker, text: devanagariToUrdu(event.text) };
+      const line = { id: state.nextId, channel: event.channel, speaker: event.speaker, text: devanagariToUrdu(event.text), at: event.startMs };
       const lines = [...state.lines, line].slice(-MAX_CAPTION_LINES);
       const partial = { ...state.partial };
       delete partial[event.channel];
@@ -169,6 +174,8 @@ export default function OverlayApp() {
   /** The person sized the window (kept by the core), or is resizing it now: the card fills it. */
   const [placed, setPlaced] = useState(false);
   const [resizing, setResizing] = useState(false);
+  /** Small by default (RD-1): the size keys as the person has them, for the S, M and L buttons' tips. */
+  const [sizeKeys, setSizeKeys] = useState<Partial<Record<FloatSize, string>>>({});
   const bodyRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
   const choosingRef = useRef(false);
@@ -215,6 +222,7 @@ export default function OverlayApp() {
           setLines(visibleLines(s.captionLines));
           setStyle(s.captionStyle ?? null);
           setPlaced(!!s.captionPlace);
+          setSizeKeys(sizeKeysOf(s.shortcuts));
         }
       })
       .catch(() => undefined);
@@ -223,6 +231,7 @@ export default function OverlayApp() {
       setLines(visibleLines(s.captionLines));
       setStyle(s.captionStyle ?? null);
       setPlaced(!!s.captionPlace);
+      setSizeKeys(sizeKeysOf(s.shortcuts));
       setResizing(false);
     });
     return () => {
@@ -394,6 +403,22 @@ export default function OverlayApp() {
   const hit = (!idle && !concealed) || undefined;
   // The captions' own screen-share toggle (in their header), their line (at their foot) and their frame.
   const share = useShareToggle(null);
+  // Small by default (RD-1, ui_compact_floating): the tab and the body in place of the header and the card. Esc, the
+  // pill's Show captions and its More keep hiding them, choosing the language and opening Live Assist.
+  if (ui.flags.ui_compact_floating) {
+    const captions = [
+      ...state.lines.map((line) => ({ key: `l${line.id}`, channel: line.channel === 2 ? 2 : 1, text: line.text, at: line.at })),
+      ...partials.map(([channel, text]) => ({ key: `p${channel}`, channel: channel === "2" ? 2 : 1, text, partial: true })),
+    ];
+    const notes = [languageError, assistError, missing].filter((note): note is string => !!note);
+    // Auto-hide fades it out as it does the full window, and its clicks go through meanwhile.
+    return (
+      <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}${idle ? " el-fcap-root--idle" : ""}`} data-testid="caption-card">
+        <CompactCaptions captions={captions} notes={notes} warning={share.problem} stream={state.message} retry={state.retry} onRetry={retryCaptions} whoSays={whoSays}
+          shown={shown} share={share.view} onShare={share.toggle} keys={sizeKeys} platform={floatingPlatform()} onDrag={drag} onResize={resize} />
+      </div>
+    );
+  }
   return (
     <div className={`overlay-root ${visible && !concealed ? "" : "overlay-hidden"}${idle ? " overlay-idle" : ""}${compact ? " compact" : ""}${sized ? " sized" : ""}`} style={captionStyleVars(style)}>
       <div className={`overlay-card${share.view?.v2 ? ` el-share-frame el-share-frame--${frameOf(share.view)}` : ""}`} data-testid="caption-card">
@@ -457,11 +482,13 @@ export default function OverlayApp() {
           {assistError && <div className="caption-line small caption-message" role="alert" data-testid="caption-assist" dir="auto">{assistError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">{t("Listening…")}</div>}
+          {/* The words in their own direction (dir="auto"): an English line in an Urdu window ends with its own "?", on the
+              right, and an Urdu line in an English one reads right to left; the speaker stays where the window puts it. */}
           {state.lines.map((line) => (
-            <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{whoSays(line.channel)}</span>{line.text}</div>
+            <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{whoSays(line.channel)}</span><span className="caption-words" dir="auto">{line.text}</span></div>
           ))}
           {partials.map(([channel, text]) => (
-            <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{whoSays(channel)}</span>{text}</div>
+            <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{whoSays(channel)}</span><span className="caption-words" dir="auto">{text}</span></div>
           ))}
           {/* Where the live stream stands, below the newest words: the window follows them, so it is always in view. */}
           {state.message && (

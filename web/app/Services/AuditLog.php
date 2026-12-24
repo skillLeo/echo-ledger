@@ -61,12 +61,14 @@ final class AuditLog
         'credentials_changed' => 'Provider credentials changed',
         // Since v1.5: accounts, sign-in from the apps, teams and the settings.
         'account_created' => 'Account made',
+        'welcome_sent' => 'Welcome email sent',
         'google_login' => 'Signed in with Google',
         'google_linked' => 'Google account linked',
         'google_unlinked' => 'Google account unlinked',
         'google_confirmed' => 'Confirmed with Google',
         'device_signed_in' => 'Device signed in',
         'sign_in_locked' => 'Sign-in locked after failures',
+        'two_step_paused' => 'Password sign-in paused after wrong two-step codes',
         'signed_out_everywhere' => 'Signed out everywhere',
         'account_deletion_requested' => 'Account deletion asked for',
         'account_deletion_cancelled' => 'Account kept',
@@ -78,6 +80,7 @@ final class AuditLog
         'member_removed' => 'Member removed',
         'role_changed' => 'Role changed',
         'workspace_renamed' => 'Workspace renamed',
+        'workspace_ai_apps' => 'AI apps turned on or off',
         'settings_changed' => 'Settings changed',
         'assist_connection_changed' => 'Call Assistant connection changed',
         // Since V23-15.

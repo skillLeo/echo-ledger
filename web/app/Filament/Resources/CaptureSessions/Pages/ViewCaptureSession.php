@@ -67,6 +67,7 @@ use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
+use App\Support\Limits;
 use App\Support\Translation\IsolatingTranslator;
 use App\Support\UnsureMarkers;
 use Filament\Actions\Action;
@@ -90,7 +91,6 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
@@ -175,7 +175,7 @@ class ViewCaptureSession extends ViewRecord
         if (ConsoleV2::library()) {
             return new HtmlString(view('filament.v2.recording-meta', ['row' => V2RecordingRow::for($session), 'session' => $session])->render());
         }
-        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        $at = $session->started_at->copy()->setTimezone(app(SettingsRepository::class)->consoleTimezone());
 
         return new HtmlString(view('filament.recording.subheading', [
             'row' => RecordingRow::for($session),
@@ -239,12 +239,11 @@ class ViewCaptureSession extends ViewRecord
             return;
         }
         $key = 'notify-ready:'.$user->getAuthIdentifier();
-        if (RateLimiter::tooManyAttempts($key, 20)) {
+        if (! Limits::take($key, 20, 60)) {
             Notification::make()->title(__('Too many requests. Try again in a minute.'))->warning()->send();
 
             return;
         }
-        RateLimiter::hit($key, 60);
         if (! CaptureSessionsTable::isPending($this->session())) {
             Notification::make()->title(__('It is ready already'))->success()->send();
 
@@ -273,7 +272,7 @@ class ViewCaptureSession extends ViewRecord
         $final = $session->finalTranscript()->first();
         $retryAt = $final !== null ? EngineWait::fields($final)['retry_at'] : null;
         if ($final !== null && $retryAt !== null) {
-            $zone = app(SettingsRepository::class)->displayTimezone();
+            $zone = app(SettingsRepository::class)->consoleTimezone();
             $at = Carbon::parse($retryAt)->setTimezone($zone);
 
             return __('Waiting to transcribe — retrying at :time. This page updates by itself.', [
@@ -584,9 +583,9 @@ class ViewCaptureSession extends ViewRecord
     private function deleteAction(): DeleteAction
     {
         return DeleteAction::make()
-            ->modalDescription(fn (): string => __('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()]))
+            ->modalDescription(fn (): string => __('Deletes the recording and transcript on every device. You can restore it from Trash for :time.', ['time' => CaptureSession::binWords()]))
             ->successNotification(function (CaptureSession $record): Notification {
-                $notice = Notification::make()->title(__('1 recording moved to Recently deleted'))->success();
+                $notice = Notification::make()->title(__('1 recording moved to Trash'))->success();
                 // A recording still being made or uploaded gets no Undo: it would race its upload (the Library's rule).
                 if (ConsoleV2::library() && ! in_array($record->status, [SessionStatus::Recording, SessionStatus::Uploading], true)) {
                     $token = Str::random(32);

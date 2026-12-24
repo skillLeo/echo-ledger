@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { render } from '../build.mjs';
+import { render, OUTPUTS } from '../build.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const json = (p) => JSON.parse(readFileSync(resolve(here, '..', p), 'utf8'));
@@ -137,6 +137,14 @@ test('RD-0 corners and motion: on the desktop 8 px for controls, 12 px for rows 
     const ms = parseInt(m[k].$value, 10);
     assert.ok(ms >= 150 && ms <= 350, `motion.${k} ${ms}ms is outside 150-350`);
   }
+});
+
+test('RD-0 corners on the phone: 8 for controls, 12 for rows, 16 for cards and sheets; Compose only', async () => {
+  const p = json('component/phone.json').phone;
+  assert.deepEqual(['control-radius', 'row-radius', 'card-radius', 'sheet-radius'].map((k) => p[k].$value), ['{radius.md}', '{radius.lg}', '{radius.sheet}', '{radius.sheet}']);
+  const out = await render();
+  for (const k of ['controlRadius = 8.dp', 'rowRadius = 12.dp', 'cardRadius = 16.dp', 'sheetRadius = 16.dp']) assert.match(out[OUTPUTS.android], new RegExp(`object Phone \\{[^}]*val ${k}`), k);
+  for (const rel of [OUTPUTS.web, OUTPUTS.desktop]) assert.doesNotMatch(out[rel], /--el-phone-/, rel);
 });
 
 test('the four text styles of the premium layouts have their sizes, line heights and weights', () => {

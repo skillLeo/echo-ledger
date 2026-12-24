@@ -127,6 +127,15 @@ const opened = screen === "library-backup" ? "r2" : "r5";
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
 const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Usmani", number: null, source: "window_title" } } : i)) : UNTITLED;
+// `&speakers=odd`: the kick-off's transcript with a speaker who has no name (its second and third lines: the person icon
+// in the avatar), a name that starts with punctuation, "[Ops] Farah" (its first letter, O, never a "["), and a third
+// speaker with the same initial, "Olivia (Acme)" (the seventh line: another colour, from her whole name);
+// `&speakers=odd-ur`: the same with Urdu names, "فرح احمد", "«سارہ» (ایکمی)" and "سلمان (ایکمی)".
+const speakersParam = params.get("speakers");
+const oddSpeakers = speakersParam === "odd" || speakersParam === "odd-ur";
+const SPEAKER_NAMES = !oddSpeakers ? { Me: "You", Client: "Sara (Acme)" }
+  : speakersParam === "odd-ur" ? { Me: "فرح احمد", Client: "«سارہ» (ایکمی)", "Client 2": "سلمان (ایکمی)" }
+    : { Me: "You", Client: "[Ops] Farah", "Client 2": "Olivia (Acme)" };
 // `&inperson=1` (REC-02): Record now's recording in the room is in the list (Source other: the Recordings tab), and one
 // records once `window.startInPerson()` is called ("Recording · in person · 1:40"): after the window has its design, which
 // a recording at the start would hold back (useUiFlags).
@@ -537,10 +546,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   shares_of: () => ({ data: SHARES }),
   shared_with_me: () => ({ data: SHARED }),
   request_links: () => ({ data: REQUESTS }),
-  session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: { Me: "You", Client: "Sara (Acme)" } }),
+  session_detail: ({ id }) => ({ id, playback_url: audioUrl, markers: id === "r5" ? [{ id: "mk1", at_ms: 95_000, tag: "Budget", note: "Phase one estimate" }] : [], speaker_names: SPEAKER_NAMES }),
   // `&failure=<error_code>`: the failed call fails for that reason instead (D-130: Try again only where it can help).
   // `&check=1`: a second transcription disagreed on the "la ravel" line (D-132: said without the engine's name).
   transcript_detail: ({ id }) => (id === "t-r4" && params.get("failure") ? { ...TRANSCRIPTS["t-r4"], error_code: params.get("failure") }
+    : id === "t-r5" && oddSpeakers ? { ...TRANSCRIPTS["t-r5"], segments: TRANSCRIPTS["t-r5"].segments.map((s, i) => (i === 1 || i === 2 ? { ...s, speaker: "" } : i === 6 ? { ...s, speaker: "Client 2" } : s)) }
     : id === "t-r5" && params.get("check") === "1" ? { ...TRANSCRIPTS["t-r5"], segments: TRANSCRIPTS["t-r5"].segments.map((s, i) => (i === 3
       ? { ...s, check: { provider: "groq", label: "Groq Whisper large-v3", text: "We will build it on Laravel with a Vue front end." } } : s)) }
     : TRANSCRIPTS[id as string] ?? { ...TRANSCRIPTS["t-r5"], id, suggestions: [], views: null }),
@@ -886,6 +896,20 @@ if (params.get("uploads") === "held") {
     { id: "u-full1", sourceApp: "zoom", title: "Client onboarding call", startedAt: since, durationMs: 2_820_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: since },
     { id: "u-full2", sourceApp: "whatsapp", title: null, startedAt: new Date(Date.now() - 3_600_000).toISOString(), durationMs: 540_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: new Date(Date.now() - 3_600_000).toISOString() },
   ] satisfies UploadItem[];
+}
+// The claim step: `&uploads=claim`, three recordings made on this computer before this sign-in (no account on this server
+// was known then), on the Library's row in Waiting for another account with Add to the account signed in, Keep waiting
+// and Delete; Add, Keep waiting and Delete are answered as the core does.
+if (params.get("uploads") === "claim") {
+  const at = (days: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(hour, 15, 0, 0); return d.toISOString(); };
+  const made = (id: string, sourceApp: string, startedAt: string, durationMs: number): UploadItem => (
+    { id, sourceApp, title: null, startedAt, durationMs, state: "queued", lastError: null, attempts: 0, imported: false, progress: null, heldFor: "server.example.test", claimable: true });
+  let claimed = false;
+  commands.upload_list = () => (claimed ? [] : [made("u-before1", "whatsapp", at(3, 10), 420_000), made("u-before2", "zoom", at(1, 16), 1_860_000), made("u-before3", "phone_call", at(0, 9), 240_000)]);
+  commands.upload_claim_state = () => (claimed ? null : { addTo: ACCOUNT.email, hidden: false, account: `fixture-sign-in ${ACCOUNT.email}`, ids: ["u-before1", "u-before2", "u-before3"] });
+  commands.upload_claim = () => { claimed = true; return 3; };
+  commands.upload_claim_keep_waiting = () => null;
+  commands.upload_discard = () => null;
 }
 if (params.get("audiotrash") === "1") {
   const binned = (list: unknown) => (list as { id: string }[]).map((i) => (i.id === opened ? { ...i, audio_deleted_at: new Date(Date.now() - 86_400_000).toISOString() } : i));

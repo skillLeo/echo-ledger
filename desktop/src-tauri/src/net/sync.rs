@@ -189,6 +189,12 @@ pub mod paths {
         data_dir.join("usage.json")
     }
 
+    /// Checkpoints of the streaming runs still open (API 2.0.0-bx): their reports as they would be sent now, moved to
+    /// `usage.json` at the next start when a crash ended them.
+    pub fn streaming(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("streaming.json")
+    }
+
     /// Server sessions waiting for `DELETE /api/sessions/{id}`.
     pub fn discards(data_dir: &std::path::Path) -> PathBuf {
         data_dir.join("discards.json")
@@ -207,5 +213,15 @@ pub mod paths {
     /// Usage reports and server deletions set aside for an account while another one is signed in (v1.5).
     pub fn held(data_dir: &std::path::Path) -> PathBuf {
         data_dir.join("held.json")
+    }
+
+    /// A sign-in being taken over: there from before its token is kept until its queue is handed over (`owner`).
+    pub fn signing_in(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("signing_in.json")
+    }
+
+    /// The sign-in in which Keep waiting hid the Library's row for the recordings made here before it (the claim step).
+    pub fn claim_waiting(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("claim_waiting.json")
     }
 }

@@ -76,7 +76,7 @@ final class SharingActions
                 Select::make('expires')->label(__('Expires'))->required()->default('604800')->selectablePlaceholder(false)->live()
                     ->options(array_map(fn (string $label): string => __($label), self::EXPIRIES)),
                 DateTimePicker::make('expires_at')->label(__('Expires on'))->seconds(false)->minDate(now())
-                    ->timezone(app(SettingsRepository::class)->displayTimezone())
+                    ->timezone(app(SettingsRepository::class)->consoleTimezone())
                     ->required(fn (Get $get): bool => $get('expires') === 'date')
                     ->visible(fn (Get $get): bool => $get('expires') === 'date'),
                 Toggle::make('allow_download')->label(__('Allow downloading the audio and transcript'))

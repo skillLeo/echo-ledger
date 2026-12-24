@@ -3,7 +3,7 @@
 // Downloads page), the admin's announcement (closed per text, remembered on this computer) and maintenance, a quiet
 // line: recordings and uploads wait, nothing failed.
 import { useState } from "react";
-import { api, errorMessage, MAINTENANCE_TEXT, UPDATE_REQUIRED_TEXT, type AnnouncementNotice, type ServerNotices } from "../../lib/ipc";
+import { api, errorMessage, MAINTENANCE_TEXT, UPDATE_REQUIRED_TEXT, type AnnouncementNotice, type AppUpdateNotice, type ServerNotices } from "../../lib/ipc";
 import { clockTime } from "../../lib/format";
 import { AlertIcon, BellIcon, RefreshIcon } from "../../components/Icons";
 import { Notice } from "../../components/Notice";
@@ -11,6 +11,7 @@ import { StateBanner } from "../../components/StateBanner";
 import { LearnMore } from "../../components/LearnMore";
 import { useBannerTurn } from "../../components/BannerSlot";
 import { NO_TARGET, type Notify } from "../../lib/notice";
+import { dateLocale, isRtl, t } from "../../i18n";
 
 const CLOSED_KEY = "echoledger-announcements-closed";
 /** How many closed announcements are remembered (the oldest are forgotten first). */
@@ -40,13 +41,24 @@ export function showsAnnouncement(a: AnnouncementNotice | null | undefined, clos
   return !closed.includes(a.text);
 }
 
-/** "Back about 11:00." for maintenance that says when it ends (today's time, else the day too). */
+/** "Back about 11:00." for maintenance that says when it ends (today's time, else the day too), in the window's language. */
 export function backAbout(until: string | null | undefined, now: Date = new Date()): string {
   if (!until) return "";
   const at = new Date(until);
   if (Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) return "";
   const sameDay = at.toDateString() === now.toDateString();
-  return `Back about ${sameDay ? "" : `${at.toLocaleDateString([], { month: "short", day: "numeric" })}, `}${clockTime(at, "en")}.`;
+  return sameDay
+    ? t("Back about :time.", { time: clockTime(at) })
+    : t("Back about :date, :time.", { date: at.toLocaleDateString(isRtl() ? dateLocale() : [], { month: "short", day: "numeric" }), time: clockTime(at) });
+}
+
+/**
+ * The update banner's line in the window's language: the server's own sentence ("Please update EchoLedger to 1.6.0 or
+ * later.", its default) is the app's, and an admin's message is shown as it was written.
+ */
+export function updateBannerLine(update: Pick<AppUpdateNotice, "minimum" | "message">): string {
+  if (update.message && update.message !== `Please update EchoLedger to ${update.minimum} or later.`) return update.message;
+  return update.minimum ? t("Please update EchoLedger to :version or later.", { version: update.minimum }) : t("Please update EchoLedger.");
 }
 
 /** A message the core says while the server holds the work: shown as news, never as a failure. */
@@ -68,12 +80,12 @@ export function ServerBanners({ server, notify }: { server: ServerNotices | null
     try {
       const status = await api.checkForUpdates().catch(() => null);
       if (status && (status.phase === "downloading" || status.phase === "ready")) {
-        notify(status.phase === "ready" ? "The update is ready: choose Restart to install it." : "Downloading the update. EchoLedger says when it is ready to restart.", false,
+        notify(status.phase === "ready" ? t("The update is ready: choose Restart to install it.") : t("Downloading the update. EchoLedger says when it is ready to restart."), false,
           { kind: "account", section: "about" });
         return;
       }
       await api.openServerPage("downloads");
-      notify("The Downloads page opened in your browser", false, NO_TARGET);
+      notify(t("The Downloads page opened in your browser"), false, NO_TARGET);
     } catch (e) {
       notify(errorMessage(e), true);
     } finally {
@@ -88,18 +100,18 @@ export function ServerBanners({ server, notify }: { server: ServerNotices | null
       {update && (
         <StateBanner id="app-update" slot="app-update" state={`${update.minimum}|${update.refused}`} tone={update.refused ? "danger" : "warn"} testId="app-update" icon={<AlertIcon size={16} />}
           onOpen={() => void runUpdate()}
-          details={update.refused ? <LearnMore>The server no longer accepts this version: your recordings wait on this computer and upload after the update.</LearnMore> : undefined}
-          actions={<button type="button" className="btn compact" disabled={checking} onClick={() => void runUpdate()}><RefreshIcon size={14} />{checking ? "Looking…" : "Update"}</button>}>
+          details={update.refused ? <LearnMore>{t("The server no longer accepts this version: your recordings wait on this computer and upload after the update.")}</LearnMore> : undefined}
+          actions={<button type="button" className="btn compact" disabled={checking} onClick={() => void runUpdate()}><RefreshIcon size={14} />{checking ? t("Looking…") : t("Update")}</button>}>
           <span className="banner-text">
-            <b>{update.message || (update.minimum ? `Please update EchoLedger to ${update.minimum} or later.` : "Please update EchoLedger.")}</b>
+            <b dir="auto">{updateBannerLine(update)}</b>
           </span>
         </StateBanner>
       )}
       {server.maintenance && (
         <StateBanner id="maintenance" slot="maintenance" remember={!!server.maintenance.until} state={`${server.maintenance.message}|${server.maintenance.until ?? ""}`} tone="quiet" testId="maintenance" icon={<RefreshIcon size={16} />}
-          details={<LearnMore>{backAbout(server.maintenance.until)} Recordings and uploads wait on this computer and go when it is back.</LearnMore>}>
+          details={<LearnMore>{[backAbout(server.maintenance.until), t("Recordings and uploads wait on this computer and go when it is back.")].filter(Boolean).join(" ")}</LearnMore>}>
           <span className="banner-text">
-            <b>{server.maintenance.message && server.maintenance.message !== MAINTENANCE_TEXT ? server.maintenance.message : "The server is in maintenance."}</b>
+            <b dir="auto">{server.maintenance.message && server.maintenance.message !== MAINTENANCE_TEXT ? t(server.maintenance.message) : t("The server is in maintenance.")}</b>
           </span>
         </StateBanner>
       )}

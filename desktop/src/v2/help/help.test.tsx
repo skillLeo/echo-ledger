@@ -186,9 +186,14 @@ describe("Help v2", () => {
     expect(onMacCheck).toHaveBeenCalled();
   });
 
-  it("no Mac check on Windows", async () => {
-    await show("windows");
+  it("the Windows check on Windows, and no check on another system", async () => {
+    const { onMacCheck } = await show("windows");
     expect(screen.queryByRole("button", { name: "Mac check" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Windows check" }));
+    expect(onMacCheck).toHaveBeenCalled();
+    document.body.innerHTML = "";
+    await show("other");
+    expect(screen.queryByRole("list", { name: "Checks" })).toBeNull();
   });
 
   it("What's new: this platform's releases, newest first, each with its date and notes", async () => {
@@ -222,7 +227,7 @@ describe("Help v2", () => {
     await act(flushAsync);
     const attach = screen.getByRole("checkbox", { name: "Include a report from this computer" });
     expect(attach).not.toBeChecked();
-    expect(attach).toHaveAccessibleDescription("Your last device check report, from 16 November 2026: the app version, the system and what it allows EchoLedger. Never your recordings or transcripts.");
+    expect(attach).toHaveAccessibleDescription("Your last Windows check report, from 16 November 2026: the app version, the system and what it allows EchoLedger. Never your recordings or transcripts.");
     fireEvent.click(send);
     await act(flushAsync);
     expect(callsOf("support_send")).toEqual([{ subject: "Screens missing", message: "The strip is empty after a Zoom call.", includeDeviceReport: false }]);
@@ -256,14 +261,17 @@ describe("Contact support says exactly which report goes with it", () => {
     expect(onMacCheck).toHaveBeenCalled();
   });
 
-  it("no report yet: says so, and there is nothing to tick; Windows has no Mac check", async () => {
+  it("no report yet: says so, and there is nothing to tick; Windows offers its own check first", async () => {
     respond("last_device_report", { sentAt: null });
     respond("support_send", null);
-    await contact("windows");
+    const onMacCheck = await contact("windows");
     const box = screen.getByRole("checkbox", { name: "Include a report from this computer" });
     expect(box).toBeDisabled();
     expect(box).toHaveAccessibleDescription("No report from this computer yet.");
     expect(screen.queryByRole("button", { name: "Run the Mac check first" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run the Windows check first" }));
+    expect(onMacCheck).toHaveBeenCalled();
+    expect(reportLine("other", "2026-11-16T10:00:00Z")).toMatch(/^Your last device check report, from /);
   });
 
   it("a core without the command yet counts as no report", async () => {
@@ -377,6 +385,25 @@ describe("Help › Shortcuts and Settings › Keyboard shortcuts follow the layo
     expect(off.map(([, what]) => what)).not.toContain("Help me now");
     expect(off.map(([, what]) => what)).not.toContain("Look at screen");
     expect(off.length).toBe(mac.length - 2);
+  });
+
+  it("with the captions and the card small by default, their size keys, each saying when it works", async () => {
+    const anywhere = async (compactFloating: boolean) => {
+      respond("get_settings", { ...makeSettings(), shortcuts: { ...makeSettings().shortcuts, small_window: "CommandOrControl+Alt+Shift+1", medium_window: "CommandOrControl+Alt+Shift+2", large_window: "" } });
+      const { unmount } = render(<div className="el-root"><HelpV2 platform="windows" onBack={() => undefined} start={{ tab: "shortcuts", seq: 1 }} compactFloating={compactFloating} /></div>);
+      await act(flushAsync);
+      const rows = [...document.querySelectorAll('dl[aria-label="Anywhere on this computer"] .el-keys__row')].map((row) => [
+        row.querySelector("kbd")!.textContent, row.querySelector("dd")!.firstChild!.textContent, row.querySelector(".el-keys__note")?.textContent ?? null,
+      ]);
+      unmount();
+      return rows;
+    };
+    const on = await anywhere(true);
+    const line = "Works while the captions or the Assistant show";
+    expect(on.slice(-3)).toEqual([["Ctrl + Alt + Shift + 1", "Small window", line], ["Ctrl + Alt + Shift + 2", "Medium window", line], ["Not set", "Large window", line]]);
+    const off = await anywhere(false);
+    expect(off.map(([, what]) => what)).not.toContain("Small window");
+    expect(off.length).toBe(on.length - 3);
   });
 });
 

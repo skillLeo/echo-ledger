@@ -211,16 +211,21 @@ Your plan decides what you can use; locked things show a small badge (**PRO ✦*
 that has them. **Free** records, organises, searches, shares and exports, and checks your phone or computer is
 ready. It has 2 devices, 1 GB and keeps recordings 30 days.
 
-**Transcripts on Free** are made with your own free Groq key (or by the computer app itself):
+**Transcripts on Free.** Free includes 120 transcription minutes a month, made for you with no key of your own;
+**Account → Plan & usage** shows how many are left. When they run out, new recordings are still kept and uploaded,
+and **Retry** makes their transcripts once the minutes reset on the 1st of the month or after an upgrade. **Pro** and
+**Business** include more minutes.
+
+**Your own Groq key.** A plan without included transcription uses your own free Groq key instead. Only on such a
+plan does **Account → Transcription key** (on the phone **You → Transcription key**) appear:
 
 1. Open **console.groq.com** and sign in (with Google is fine).
 2. Open **API Keys**, press **Create API Key**, and copy the key.
-3. In EchoLedger open **Account → Transcription key** (on the phone **You → Transcription key**), paste it and press
-   **Save**.
+3. In EchoLedger open **Account → Transcription key**, paste it and press **Save**.
 
 We check the key with Groq once, keep it locked, never show it again (only its last four characters), and use it for
-your own recordings only. Without a key a new recording says "Add your free Groq key in Account → Transcription
-key". **Pro** and **Business** transcribe for you, with no key of your own.
+your own recordings only. On such a plan, a new recording without a key says "Add your free Groq key in Account →
+Transcription key".
 
 **Upgrading.** Tap a badge (or **Account → Plan & usage → Compare plans**; on the phone **You → Plan & usage → See
 plans**): you see what the feature does and the plans
@@ -274,6 +279,11 @@ transcripts, and every look shows in your activity log. **Stop now** ends it at 
   Keep or Discard, an answer to an upgrade request; **9+** above nine); help; and the menu under your initials:
   **Account**, **Plan & usage**, the **Admin panel** (for our staff only, in the browser), the theme and
   **Sign out**.
+- **Every command in one menu.** On a Mac it is the menu bar at the top of the screen. On Windows, press **☰** at the
+  top left of the window, or press and let go of **Alt** (or press **F10**): **File**, **Edit**, **View**, **Go**,
+  **Recording**, **Call**, **Window** and **Help**, with the same commands and their keys. A command you can't use at
+  the moment is greyed. **Settings**, **Account & plan** and **Quit** are at the end of **File**; **Check for updates**
+  and **About** at the end of **Help**. **Esc** closes it.
 - **The Library** has a column on the left when the window is wide enough: **All**, **Waiting**, **Pinned**, **Failed
   uploads**, the smart folders with their counts, then your projects. Drag recordings onto the Inbox or a project to move
   them. Above the list: search, **Filters**, project and label, **View** (Group by, Sort by, Density), **List** or
@@ -356,6 +366,13 @@ The console in the browser has the computer app's frame.
   while the pointer or a finger is on it. **Esc** closes the newest. A line about something still true (failed
   uploads, calls waiting, a used-up plan) has no timer and stays closed until it changes or your next visit. In the
   bell, a click opens a notification and marks it read; **×** or a swipe removes it.
+- **Get started** shows above the Library on your first day, as it does in the apps (only for someone with no
+  recording and no signed-in device yet). It asks once **What will you use EchoLedger for?**: **Calls**, **Meetings**
+  or **Interviews** (or **Not now**). Then it lists the steps: **Practice an interview** (if you chose Interviews; it
+  opens **Get the apps**, as practice runs in the computer and phone apps), **Sign in your first device**, **Make a
+  test recording** (**Upload** a file) and **Explore a sample recording**, a short made-up call that shows the summary,
+  action items and transcript you get after each call (it isn't in your library). Each step ticks itself when it is
+  done, and the card goes once every step is. **×** hides it for good.
 - **On a phone** the console has five tabs at the bottom: **Home**, **Library**, **Record**, **Activity** and **More**
   (the whole sidebar). **Record → Record a voice note** opens the phone's own recorder; the note is uploaded when you
   stop.
@@ -586,17 +603,20 @@ account). It is the same prep the computer and phone apps use.
   or a photo. Any language is fine. Each item shows as a message; the pencil edits a typed one, the bin deletes it.
   A saved CV shows as **Use my saved CV** under About you. With no CV saved yet, the first CV you attach there asks
   **Save this CV for next time?**: **Save** keeps it for your next preps (it is not read again), **Not now** leaves it
-  in this prep only. Voice notes are added from the apps.
+  in this prep only. The microphone adds a voice note, in any language: your browser asks once to let the page use
+  it, **Stop** sends the note (it stops by itself at the plan's longest) and **Cancel** drops it. The server turns it
+  into words; the audio isn't kept. Each prep and each month take a number of voice notes (the page says how many).
 - Your plan sets how many files a prep takes; the page shows **2 of 10 files**, and says so when the limit is reached.
 - Check **Your name** (how you introduce yourself) and, on a plan with a choice, pick the **Quality**: **Light**
   (fastest, good for most calls), **Standard** (smarter on "why" and "how" questions) or **Best** (strongest for hard
   technical rounds). Then press **Get ready**. It takes about 20 seconds; you can leave the page.
-- **Here's what I understood** shows the summary, up to three quick questions (answer them, then press **Get ready
-  again**), and for an interview your 60-second intro, the likely questions with what you can say, what the job asks
-  that you haven't shown yet, your stories and questions to ask them. A client or boss call gets **Your opening** (shown
-  on the card when the call starts), what is done and not done, the likely questions and what to ask. **Edit** puts an
-  answer in your own words (marked **Your words**, kept when you get ready again). **Something wrong? Tell me** fixes
-  the preparation, five times per Get ready; the opening's **Edit** and **Shorter** each use one of those five too.
+- **Here's what I understood** shows the summary, up to three quick questions (type or speak an answer, read it, then
+  press **Get ready again**), and for an interview your 60-second intro, the likely questions with what you can say,
+  what the job asks that you haven't shown yet, your stories and questions to ask them. A client or boss call gets
+  **Your opening** (shown on the card when the call starts), what is done and not done, the likely questions and what
+  to ask. **Edit** puts an answer in your own words (marked **Your words**, kept when you get ready again).
+  **Something wrong? Tell me** fixes the preparation, five times per Get ready; the opening's **Edit** and **Shorter**
+  each use one of those five too.
 - Start the call from the computer or phone app; the assistant uses this preparation.
 
 **After the call**, the report (Call Assistant → Sessions, then the call) adds:
@@ -722,6 +742,12 @@ Library says **Failed uploads (2) · See why**, in amber beside any calls waitin
 says what went wrong and what happens next, in plain words: an upload from a phone or computer is sent again by that
 device the next time EchoLedger is open there and online; **Retry** carries on an upload from this browser (choose the same file again) or transcribes a recording again
 (after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in Recently deleted, where it waits 7 days before it is erased.
+
+**Recordings made before you signed in (computer).** Recordings made on a computer while it was not yet signed in to
+an account wait there. The Library's **Needs you** shows one row for them, such as "3 recordings made on this computer
+before you signed in", with their dates. **Add to** your email adds them to the account signed in now: they upload, and
+their minutes count for that account. **Keep waiting** hides the row until you next sign in. **Delete** asks first, then
+deletes them from this computer; this cannot be undone.
 
 ## 10. Import, rename, export and share
 
@@ -1161,13 +1187,15 @@ If you paid for it, write to us and we refund it.
   screen moments** switch, **Double-check**, **Screens**, **Ask an AI assistant** and **Premium engines** on a
   recording, **Invite people** in the workspace menu and the command palette, and **Live Translate**. Clicking one opens
   the plans for that feature, never the feature itself.
-- **Free plan: your own Groq key.** Free accounts transcribe with their own free Groq key. Open **Account →
-  Transcription key** and follow the three steps: open console.groq.com and sign in, choose **API Keys → Create API
-  key** and copy it, paste it and press **Save**. We check it once and keep it encrypted, only for your
-  recordings. A recording made before you added a key says so, with **Add my Groq key**; after adding it, use
-  **Re-transcribe** on that recording.
-- The computer app has no transcription engine of its own: on the Free plan, transcripts come from your Groq key.
-  Live captions during a call use EchoLedger's speech service and follow your plan.
+- **Your own Groq key, on a plan without included transcription.** Free includes 120 transcription minutes a month,
+  so it needs no key. A plan without included transcription uses your own free Groq key: open **Account →
+  Transcription key** (shown only on such a plan) and follow the three steps: open console.groq.com and sign in,
+  choose **API Keys → Create API key** and copy it, paste it and press **Save**. We check it once and keep it
+  encrypted, only for your recordings. A recording made before you added a key says so, with **Add my Groq key**;
+  after adding it, use **Re-transcribe** on that recording.
+- The computer app has no transcription engine of its own: its transcripts come from your plan's minutes, or from your
+  Groq key on a plan without included transcription. Live captions during a call use EchoLedger's speech service and
+  follow your plan.
 
 ## 15b. Screen moments: what was on the screen (since v1.5)
 

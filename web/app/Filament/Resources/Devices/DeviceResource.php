@@ -31,6 +31,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
 use UnitEnum;
 
 /**
@@ -100,7 +101,7 @@ class DeviceResource extends Resource
                 TextColumn::make('capture_sessions_count')->label(__('Recordings'))->badge()->color('gray'),
                 TextColumn::make('last_seen_at')->label(__('Last seen'))->since()->placeholder(__('never')),
                 TextColumn::make('created_at')->label(__('Signed in'))->date()
-                    ->when($v2, fn (TextColumn $column): TextColumn => V2Tables::date($column, app(SettingsRepository::class)->displayTimezone(), withTime: false))
+                    ->when($v2, fn (TextColumn $column): TextColumn => V2Tables::date($column, app(SettingsRepository::class)->consoleTimezone(), withTime: false))
                     ->tap($wide),
             ])
             ->filters([
@@ -117,7 +118,12 @@ class DeviceResource extends Resource
             ->recordActions(self::rowActions())
             ->emptyStateIcon(Heroicon::OutlinedDevicePhoneMobile)
             ->emptyStateHeading('No devices signed in')
-            ->emptyStateDescription('Use "Sign in a device" to connect the '.Brand::name().' phone or desktop app.');
+            ->emptyStateDescription('Use "Sign in a device" to connect the '.Brand::name().' phone or desktop app.')
+            // One main button (C10 item 3): the Devices page's own Sign in a device.
+            ->emptyStateActions([Action::make('pairFirst')->label(ConsoleV2::shell() ? __('Sign in a device') : 'Sign in a device')->icon(Heroicon::OutlinedQrCode)
+                ->visible(fn (mixed $livewire): bool => $livewire instanceof ListDevices)
+                // The action's name on its own: words people read never say pair (ConsoleWordingTest).
+                ->alpineClickHandler('$wire.mountAction('.Js::from('pair').')')]);
     }
 
     /**

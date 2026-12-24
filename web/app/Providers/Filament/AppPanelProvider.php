@@ -34,6 +34,7 @@ use App\Services\BrowserNotifications;
 use App\Services\Staff\StaffAccess;
 use App\Support\AssistName;
 use App\Support\Brand;
+use App\Support\BrowserTimezone;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Enums\ThemeMode;
@@ -80,6 +81,8 @@ class AppPanelProvider extends PanelProvider
         // Since v1.6.1: the notices' behaviour (toasts, banners), on every page of both panels, the sign-in pages too.
         FilamentView::registerRenderHook(PanelsRenderHook::HEAD_END, fn (): View|string => in_array(Filament::getCurrentPanel()?->getId(), ['app', 'admin'], true) ? view('filament.shell.notices') : '');
         FilamentView::registerRenderHook(PanelsRenderHook::BODY_END, $shell(fn (): View => view('filament.shell.help')));
+        // A person with no time zone yet: their browser's, sent once from the customer console (BrowserTimezone).
+        FilamentView::registerRenderHook(PanelsRenderHook::BODY_END, fn (): string => Filament::getCurrentPanel()?->getId() === 'app' ? BrowserTimezone::script(auth('web')->user()) : '');
         // Since v2.0: the design values (tokens/) and the new frame's script, only while a v2.0 part is on for the
         // person; nothing at all otherwise, so the classic console stays as it was.
         // The admin panel takes the same values under ui_v2.admin (admin.css: no markup change, the page's HTML stays as it is).

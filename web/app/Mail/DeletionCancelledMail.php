@@ -11,7 +11,7 @@ final class DeletionCancelledMail extends AccountMail
 {
     protected function subjectLine(): string
     {
-        return 'Your '.Brand::name().' account is kept';
+        return __('Your :app account is kept', ['app' => Brand::name()]);
     }
 
     protected function template(): string

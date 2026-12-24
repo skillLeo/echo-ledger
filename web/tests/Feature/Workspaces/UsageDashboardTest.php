@@ -113,12 +113,12 @@ it('shows the month, the plan meter and the chart to a member, and the server ca
     Livewire::test(Usage::class)
         ->assertSee('Billable minutes')->assertSee('85')
         ->assertSee('Server cap: minutes (all workspaces)')
-        ->assertSee('88.0 of 100 min')
+        ->assertSee('88 of 100 min')
         ->assertSee('aria-valuenow="88"', false)
         ->set('filters.month', '2026-09')->assertSee('No usage in September 2026');
 
     $this->actingAs($member, 'web');
-    Livewire::test(Usage::class)->assertSee('Plan &quot;Personal&quot;: minutes', false)->assertSee('3.0 of 30,000 min')->assertDontSee('Server cap');
+    Livewire::test(Usage::class)->assertSee('Personal plan minutes')->assertSee('3.0 of 30,000 min')->assertDontSee('Server cap');
     $this->get(Usage::getUrl())->assertOk();
 });
 
@@ -153,4 +153,21 @@ it('shows Game and Watch translate per mode, and keeps them out of the transcrip
     ])
         ->and(app(UsageSummary::class)->toArray($owner->current_workspace_id)['limit_reached'])->toBeFalse()
         ->and(app(LiveTranslateBudget::class)->spentUsd($owner->current_workspace_id))->toEqualWithDelta(0.27, 1e-9);
+});
+
+it('writes the month over its limit in whole minutes as the tiles do, names the plan plainly and keeps a number on one line', function () {
+    $owner = Fx::user();
+    usageReportRow($owner, ['billed_ms' => 150 * 60000]);
+    Plan::personal()->update(['monthly_minutes' => 120]);
+    Filament::setCurrentPanel('app');
+    $this->actingAs($owner, 'web');
+
+    $html = Livewire::test(Usage::class)->html();
+    expect($html)->toContain('Personal plan minutes')->toContain('150 of 120 min')->toContain('Streaming 0 · final 150')
+        ->not->toContain('150.0')->not->toContain('0.0 min')->not->toContain('Plan &quot;')
+        ->toContain('text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;')
+        // By person and Last six months the same way (staff's Server usage keeps its decimals: admin-server-usage golden).
+        ->toContain('>150</td>')->toContain('>125%</td>')->toContain('Oct 2026: 150 minutes')->toContain('>150 min</td>');
+    expect(json_decode((string) file_get_contents(lang_path('ur.json')), true))->toHaveKey(':plan plan minutes')
+        ->not->toHaveKey('Plan ":plan": minutes');
 });

@@ -82,13 +82,26 @@ html[lang='ur'] .v2-row-meta {
 
 /* the classic pages' text sizes, with Nastaliq's room above and below */
 html[lang='ur'] .fi-body :is(.text-xs, .text-sm, .text-base, .fi-section-header-description, .fi-wi-stats-overview-stat-description,
-    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title) {
+    .fi-wi-stats-overview-stat-label, .el-muted, .el-note-item, .el-card-title, .el-prose) {
     line-height: var(--el-text-urdu-body-line);
+}
+
+/* The file picker (FilePond) lays a file's row out left to right: each of its lines takes its direction from its own
+   first letter, so an Urdu status or size ("179 بائٹس") reads right to left and a file name left to right. */
+html[dir='rtl'] .fi-body .filepond--root :is(.filepond--file-status-main, .filepond--file-status-sub, .filepond--file-info-main,
+    .filepond--file-info-sub) {
+    unicode-bidi: plaintext;
 }
 
 /* Notes and hints in the caption sizes wrap in Urdu: the Urdu caption's line keeps Nastaliq's lines from touching, and
    the settings panel's note (two lines, the rest hidden) from cutting its letters off. */
 html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-line, .el-drop-hint, .el-sugg-row) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
+/* A toast's title and lines (Filament's notifications, in the caption size) wrap in Urdu too: the Urdu caption's line
+   keeps Nastaliq's letters from touching the line under them. */
+html[lang='ur'] :is(.fi-no-notification-title, .fi-no-notification-body) {
     line-height: var(--el-text-urdu-caption-line);
 }
 
@@ -2487,8 +2500,10 @@ html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
 }
 
 /* Right to left: a row's title keeps the list's right edge even when its words are English (dir="auto" on the title
-   makes it left to right, so its ellipsis falls at the end of its own words). D4 6. */
-html[dir='rtl'] .v2-row-title {
+   makes it left to right, so its ellipsis falls at the end of its own words). D4 6. A Library row's second and third
+   lines do the same, so "WhatsApp · Galaxy S25 · …" keeps the app's name on a phone. */
+html[dir='rtl'] .v2-row-title,
+html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     text-align: right;
 }
 

@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, freeLine, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
 import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
@@ -16,7 +16,7 @@ import { setting } from "../../../lib/settingsRegistry";
 import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, planMoveCancelled, planMoveWaiting, requestShown, usageText } from "../../../views/main/Upgrade";
 import { Badge, Button, Card, Dialog, Icons, ListRow } from "../../components";
 import { Group, SectionTitle, type Run } from "./rows";
-import { dateLocale, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
+import { dateLocale, isolate, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
 
 /** The meters under Transcription: the limit, its name in the window's language, the row's id. */
 const meters = (): readonly (readonly [string, string, string])[] => [
@@ -138,6 +138,10 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
     ? t("Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.", { amount: amount ?? t("the amount") })
     : t("Send :amount to our bank account, then add a screenshot of the receipt.", { amount: amount ?? t("the amount") });
   const received = paidAt ? `${t("We got your receipt on :date at :time.", { date: rowDate(paidAt), time: formatTime(new Date(paidAt)) })} ` : "";
+  // The server's sentence about when receipts are checked, in the window's language when known, else in its own isolate so
+  // an English sentence after the Urdu one keeps its full stop where it belongs.
+  const hours = request.payment?.review_hours;
+  const review = hours ? (t(hours) === hours && isRtl() ? isolate(hours) : t(hours)) : t("We check receipts every day.");
   const thanks = until ? t("Thank you. :plan is on until :date.", { plan: name, date: sentenceDate(until) }) : t("Thank you. :plan is on.", { plan: name });
   type Shape = { title: string; tag: string; tone?: "warning" | "success"; body: ReactNode; primary?: [string, () => void]; secondary?: [string, () => void, boolean?] };
   const cards: Record<string, Shape> = {
@@ -148,7 +152,7 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
     },
     in_review: {
       title: t("Checking your payment"), tag: t("In review"),
-      body: <p dir={lineDir(`${received}${request.payment?.review_hours ?? t("We check receipts every day.")}`)}>{received}{request.payment?.review_hours ?? t("We check receipts every day.")}</p>,
+      body: <p dir={lineDir(`${received}${review}`)}>{received}{review}</p>,
       primary: [t("View request"), onOpen],
     },
     needs_receipt: {
@@ -315,7 +319,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
               {!allowed && workspace && <Line text={name !== null ? t(":workspace is on :plan. Its owner manages the plan.", { workspace, plan: name })
                 // No plan known (D-230): who manages it.
                 : t(":workspace's plan is managed by its owner.", { workspace })} />}
-              {isFree && allowed && <Line text={t("Transcripts use your own free Groq key.")} />}
+              {isFree && allowed && <Line text={freeLine(!isLocked(e, "platform_transcription"), minutes?.limit)} />}
               {!isFree && price && <Line className="el-tabular" text={price} />}
               {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
               {plan?.trial_minutes_left ? <Line text={tc(":minutes trial minutes left", plan.trial_minutes_left, { minutes: count(plan.trial_minutes_left) })} /> : null}
@@ -397,7 +401,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
               <div className="el-plan-card" data-testid={`plan-${p.key}`}>
                 <div className="el-plan-card__head"><span className="el-title-s">{planName(p)}</span>{planPrice(p) && <span className="el-secondary el-tabular">{planPrice(p)}</span>}</div>
                 {/* Free says how transcripts are made (the web's line); another plan its description, the server's Urdu when sent. */}
-                {(p.key === "free" || planDescription(p)) && <div className="el-plan-card__body el-secondary"><Line className="el-plan-card__about" text={keepStop(p.key === "free" ? t("Transcripts use your own free Groq key.") : planDescription(p)!)} /></div>}
+                {(p.key === "free" || planDescription(p)) && <div className="el-plan-card__body el-secondary"><Line className="el-plan-card__about" text={keepStop(p.key === "free" ? offeredFreeLine(p) : planDescription(p)!)} /></div>}
                 {/* What changes is said in Change plan, before anything is asked; nothing more while a change waits to start. */}
                 {!open && <div className="el-plan-card__actions"><Button onClick={() => openChangePlan(p.key)}>{t("Choose :plan", { plan: planName(p) })}</Button></div>}
               </div>

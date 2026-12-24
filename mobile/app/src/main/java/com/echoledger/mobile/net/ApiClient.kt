@@ -23,6 +23,7 @@ import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryResponse
 import com.echoledger.mobile.data.LiveTranslateToken
 import com.echoledger.mobile.data.OpenSessionRequest
+import com.echoledger.mobile.data.ProjectMembersResponse
 import com.echoledger.mobile.data.RecordingUpload
 import com.echoledger.mobile.data.RegisterResponse
 import com.echoledger.mobile.data.RequestLinkDto
@@ -136,7 +137,14 @@ class ApiException(
 /**
  * Typed client for docs/API.md over a pinned OkHttp client (pins apply to the server host only).
  */
-class ApiClient(baseUrl: String, pins: List<String>, private val token: String?, client: OkHttpClient? = null) {
+class ApiClient(
+    baseUrl: String,
+    pins: List<String>,
+    private val token: String?,
+    client: OkHttpClient? = null,
+    /** The pairing this client speaks for: its speech tokens and keys carry it, and only its own usage reports go. */
+    val account: com.echoledger.mobile.data.UsageAccount? = null
+) {
     private val base = baseUrl.trimEnd('/')
 
     val http: OkHttpClient = (
@@ -321,7 +329,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("account").delete(body).build(), com.echoledger.mobile.data.AccountDeletionDto.serializer())?.deletesAt
     }
 
-    /** `POST /api/account/export {…proof}`: Export my data asks who it is first, as deleting the account does (2.0.0-bk). */
+    /** `POST /api/account/export {…proof}`: Export my data asks who it is first, as deleting the account does (2.0.0-bq). */
     suspend fun startExport(proof: com.echoledger.mobile.data.Proof): com.echoledger.mobile.data.AccountExportDto = call(
         request("account/export").post(jsonBody { proof.into(this) }).build(),
         com.echoledger.mobile.data.AccountExportDto.serializer()
@@ -585,8 +593,11 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             // CA-A9 (2.0.0-ba): the phone speaks Soniox's stream, and asks for it after a busy AssemblyAI.
             put("protocols", buildJsonArray { SttCapacity.PROTOCOLS.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
             if (fallback) put("fallback", SttCapacity.FALLBACK)
+            // API 2.0.0-bx: the phone reports every grant it is given (0 ms for one it never used, a run a crash cut short
+            // once the app starts again), so the server may count a grant with no report.
+            put("reports_all", true)
         }.toString().toRequestBody(jsonType)
-        return call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!
+        return call(request("stt/token").post(body).build(), SttTokenResponse.serializer())!!.copy(account = account)
     }
 
     /** `POST /api/live-translate/token` (since v1.3, Phase B): a short-lived Soniox key for Live Translate. */
@@ -601,8 +612,10 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             if (continueOverBudget) put("continue_over_budget", true)
             put("target_language", targetLanguage)
             put("language_hints", buildJsonArray { languageHints.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            // API 2.0.0-bx: every key is reported, as every speech token's grant is (sttToken).
+            put("reports_all", true)
         }.toString().toRequestBody(jsonType)
-        return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!
+        return call(request("live-translate/token").post(body).build(), LiveTranslateToken.serializer())!!.copy(account = account)
     }
 
     suspend fun createSession(req: CreateSessionRequest): CreateSessionResponse {
@@ -640,9 +653,10 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("sessions/$id/finish").post(body).build(), CreateSessionResponse.serializer())!!
     }
 
-    /** Reports one streaming period (idempotent on `report_id`; since v1.1). */
+    /** Reports one streaming period (idempotent on `report_id`; since v1.1), under its token's grant since API 2.0.0-bx. */
     suspend fun reportUsage(report: UsageReport) {
-        val body = ApiJson.encodeToString(UsageReport.serializer(), report).toRequestBody(jsonType)
+        // Whose report it is stays on the phone.
+        val body = ApiJson.encodeToString(UsageReport.serializer(), report.copy(account = null)).toRequestBody(jsonType)
         call(request("usage").post(body).build(), null as KSerializer<Unit>?)
     }
 
@@ -1218,6 +1232,13 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         val path = if (clientId != null) "clients/$clientId/shares" else "sessions/$sessionId/shares"
         return call(request(path).post(body).build(), ShareLinkDto.serializer())!!
     }
+
+    /**
+     * `GET /api/clients/{id}/members` (since 2.0.0-bp): who can open one of your projects, the sends and open links of
+     * the projects it sits in counted; `404 not_found` on an older server.
+     */
+    suspend fun projectMembers(clientId: String): ProjectMembersResponse =
+        call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
     /** `GET /api/shares?client_id=`: a project's links. */
     suspend fun projectShares(clientId: String): ShareListResponse =

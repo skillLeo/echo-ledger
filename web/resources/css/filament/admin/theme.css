@@ -187,7 +187,7 @@ time,
 }
 
 .fi-logo {
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.3px;
     color: var(--text);
 }
@@ -334,7 +334,7 @@ time,
 
 .fi-input,
 .fi-select-input {
-    font-size: 15px;
+    font-size: 14px;
 }
 
 .fi-fo-field-label-content,
@@ -448,8 +448,8 @@ time,
 }
 
 .fi-section-header-heading {
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 600;
     color: var(--text);
 }
@@ -616,7 +616,7 @@ thead .fi-ta-selection-cell {
 
 .fi-ta-empty-state-heading,
 .fi-empty-state-heading {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 600;
     color: var(--text);
 }
@@ -837,7 +837,7 @@ thead .fi-ta-selection-cell {
 .el-list .fi-ta-record > .fi-ta-record-checkbox {
     position: absolute;
     top: 8px;
-    left: 4px;
+    inset-inline-start: 4px;
     z-index: 2;
     margin: 0;
     opacity: 0;
@@ -997,6 +997,12 @@ thead .fi-ta-selection-cell {
     font-weight: 600;
 }
 
+/* Right to left: an English title (dir="auto") still keeps the list's right edge, and its "…" falls at the end of its
+   own words, not over its first ones. */
+html[dir='rtl'] .el-row-title[dir='auto'] {
+    text-align: right;
+}
+
 .el-row-title.el-unread::before {
     content: '';
     display: inline-block;
@@ -1091,7 +1097,7 @@ thead .fi-ta-selection-cell {
 
 .el-tile-badge {
     position: absolute;
-    right: -4px;
+    inset-inline-end: -4px;
     bottom: -4px;
     display: inline-flex;
     align-items: center;
@@ -1162,7 +1168,7 @@ thead .fi-ta-selection-cell {
     width: 52px;
     height: 52px;
     border-radius: var(--radius-full);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     /* The project's own colour, darker on light and lighter on dark: at least 4.5 to 1 on its tint for any colour the
        picker allows, from white to black (WCAG 1.4.3). */
@@ -1289,8 +1295,8 @@ thead .fi-ta-selection-cell {
 }
 
 .el-card-title {
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 600;
     color: var(--text);
 }
@@ -1535,6 +1541,15 @@ thead .fi-ta-selection-cell {
     height: 20px;
 }
 
+/* An icon button that can't be used now looks it, as a disabled text button does: dimmed, no hand, no highlight. */
+.el-icon-btn:disabled,
+.el-icon-btn:disabled:hover {
+    opacity: 0.6;
+    cursor: default;
+    background-color: transparent;
+    color: var(--text-muted);
+}
+
 .el-icon-btn[aria-pressed='true'] {
     color: var(--accent-text);
     background-color: var(--accent-soft);
@@ -1548,8 +1563,8 @@ thead .fi-ta-selection-cell {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-field);
     background-color: var(--surface);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -1647,16 +1662,16 @@ textarea.el-field-input {
 }
 
 .el-empty-title {
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 600;
     color: var(--text);
 }
 
 .el-empty-text {
     max-width: 28rem;
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text-muted);
 }
 
@@ -1671,6 +1686,57 @@ textarea.el-field-input {
     50% {
         opacity: 0.55;
     }
+}
+
+/* A chart widget while it loads (filament.widgets.chart-skeleton): Filament's card stays, with the chart's header (16 / 24
+   padding, a 24px line, a line under it) and its plot (24 padding around the chart's size), so the widgets under it
+   stay where they land. */
+.fi-loading-section:has(.el-csk) {
+    display: block;
+    place-items: stretch;
+    padding: 0;
+}
+
+.fi-loading-section:has(.el-csk) .fi-loading-placeholder-content {
+    display: block;
+    place-items: stretch;
+}
+
+.el-csk {
+    container-type: inline-size;
+}
+
+.el-csk-head {
+    display: flex;
+    align-items: center;
+    box-sizing: content-box;
+    height: 24px;
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--border);
+}
+
+.el-csk-head .el-skeleton {
+    width: 160px;
+    height: 16px;
+}
+
+/* As the chart draws its plot: twice as wide as tall, up to the chart's height (--el-csk-most, set on the element). One
+   bar per day, as thin as the chart's own and spread as its days are. */
+.el-csk-plot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-around;
+    gap: var(--space-4);
+    box-sizing: content-box;
+    height: min(var(--el-csk-most), calc((100cqi - 2 * var(--space-5)) / 2));
+    padding: var(--space-5);
+}
+
+.el-csk-bar {
+    display: block;
+    flex: 1 1 0;
+    max-width: 24px;
+    border-radius: var(--radius-tag) var(--radius-tag) 0 0;
 }
 
 /* A stats widget while it loads (filament.widgets.stats-skeleton): no card around the cards, which take Filament's
@@ -1796,8 +1862,8 @@ textarea.el-field-input {
 
 .el-waiting-title {
     grid-area: title;
-    font-size: 17px;
-    line-height: 22px;
+    font-size: 16px;
+    line-height: 24px;
     font-weight: 500;
     color: var(--text);
 }
@@ -1837,7 +1903,8 @@ html[lang='ur'] .el-waiting-hint {
     gap: var(--space-2);
     max-width: 100%;
     min-height: 34px;
-    padding: 0 var(--space-2) 0 var(--space-3);
+    padding-block: 0;
+    padding-inline: var(--space-3) var(--space-2);
     border-radius: var(--radius-full);
     background-color: var(--accent-soft);
     font-size: 13px;
@@ -1959,7 +2026,7 @@ html[lang='ur'] .el-waiting-hint {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
 }
 
@@ -1971,8 +2038,8 @@ html[lang='ur'] .el-waiting-hint {
 
 .el-turn-text {
     grid-column: 2;
-    font-size: 17px;
-    line-height: 28px;
+    font-size: 15px;
+    line-height: 24px;
     color: var(--text);
     overflow-wrap: anywhere;
     unicode-bidi: plaintext;
@@ -2079,7 +2146,7 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 .el-batch-title {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--text);
 }
@@ -2129,7 +2196,7 @@ html[lang='ur'] .el-waiting-hint {
 .el-file-name {
     min-width: 0;
     overflow-wrap: anywhere;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--text);
 }
@@ -2361,8 +2428,8 @@ html[lang='ur'] .el-waiting-hint {
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -2433,7 +2500,7 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 .el-download-heading {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     color: var(--text);
 }
@@ -2491,7 +2558,7 @@ html[lang='ur'] .el-waiting-hint {
     gap: var(--space-2);
     min-height: 44px;
     padding: 0 var(--space-3);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--text-muted);
     white-space: nowrap;
@@ -2559,8 +2626,8 @@ html[lang='ur'] .el-waiting-hint {
 
 .el-brief dd {
     margin-top: var(--space-1);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -2595,8 +2662,8 @@ html[lang='ur'] .el-waiting-hint {
 .el-memory-text {
     flex: 1;
     min-width: 0;
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
     color: var(--text);
 }
 
@@ -2634,7 +2701,7 @@ html[lang='ur'] .el-waiting-hint {
     content: '';
     position: absolute;
     top: 3px;
-    left: 3px;
+    inset-inline-start: 3px;
     width: 20px;
     height: 20px;
     border-radius: var(--radius-full);
@@ -2649,6 +2716,11 @@ html[lang='ur'] .el-waiting-hint {
 
 .el-switch[aria-checked='true']::after {
     transform: translateX(18px);
+}
+
+/* Right to left the knob starts at the right and moves left, as the phone's and the desktop's switches do. */
+[dir='rtl'] .el-switch[aria-checked='true']::after {
+    transform: translateX(-18px);
 }
 
 .el-setting-row {
@@ -2774,13 +2846,13 @@ html[lang='ur'] .el-waiting-hint {
 .el-bottom-nav-badge {
     position: absolute;
     top: 6px;
-    left: calc(50% + 8px);
+    inset-inline-start: calc(50% + 8px);
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
     border-radius: var(--radius-full);
     background-color: var(--danger-strong);
-    font-size: 10px;
+    font-size: 11px;
     line-height: 16px;
     font-weight: 600;
     color: #fff;
@@ -2984,6 +3056,20 @@ html[lang='ur'] .el-waiting-hint {
     }
 }
 
+/* Right to left the bar starts at the right, so it slides the other way (it would leave its track at once). */
+[dir='rtl'] .el-step-fill[data-indeterminate] {
+    animation-name: el-step-slide-rtl;
+}
+
+@keyframes el-step-slide-rtl {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(-340%);
+    }
+}
+
 .el-steps-compact {
     display: inline-flex;
     flex: none;
@@ -3111,7 +3197,8 @@ html[lang='ur'] .el-waiting-hint {
     .el-step-fill,
     .el-improving-fill,
     .el-steps-dot[data-state='active'],
-    .el-step-fill[data-indeterminate] {
+    .el-step-fill[data-indeterminate],
+    [dir='rtl'] .el-step-fill[data-indeterminate] {
         animation: none;
         transition: none;
     }
@@ -3140,11 +3227,10 @@ html[lang='ur'] .el-waiting-hint {
 }
 
 /*
- * W-209: in the Urdu frame a project's selects (the memory's kind, Recordings' sort, a rule's kind and app) keep their
- * arrow at the end, on the left, with the room for it on that side, so it never sits on their value.
+ * W-209: in the Urdu frame a select keeps its arrow at the end, on the left, where its room for it is (padding-inline-end),
+ * so it never sits on its value. First a project's selects; since BW-49 every one.
  */
-[dir='rtl'] .fi-resource-clients select.el-field-input {
-    padding-inline-end: var(--space-6);
+[dir='rtl'] select.el-field-input {
     background-position: left var(--space-2) center;
 }
 
@@ -3697,7 +3783,8 @@ html[lang='ur'] .el-waiting-hint {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    padding: 2px 0 var(--space-2) var(--space-6);
+    padding-block: 2px var(--space-2);
+    padding-inline: var(--space-6) 0;
 }
 
 .el-sb-subitem {
@@ -3932,7 +4019,7 @@ body.el-resizing {
     border-radius: var(--radius-sm);
     background-color: var(--accent-soft);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--accent-text);
 }
 
@@ -4035,7 +4122,8 @@ body.el-resizing {
 }
 
 .el-help-head h2 {
-    font-size: 18px;
+    font-size: 20px;
+    line-height: 28px;
     font-weight: 600;
 }
 
@@ -4189,7 +4277,8 @@ body.el-resizing {
     align-items: center;
     justify-content: space-between;
     margin-top: var(--space-4);
-    padding: var(--space-2) var(--space-1) var(--space-1) var(--space-3);
+    padding-block: var(--space-2) var(--space-1);
+    padding-inline: var(--space-3) var(--space-1);
 }
 
 .el-col-heading {
@@ -4275,8 +4364,21 @@ body.el-resizing {
     }
 }
 
+/* Right to left the drawer is on the left, so it comes in from there. */
+[dir='rtl'] .el-drawer {
+    animation-name: el-drawer-in-rtl;
+}
+
+@keyframes el-drawer-in-rtl {
+    from {
+        transform: translateX(-24px);
+        opacity: 0;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .el-drawer {
+    .el-drawer,
+    [dir='rtl'] .el-drawer {
         animation: none;
     }
 }
@@ -4286,7 +4388,8 @@ body.el-resizing {
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-4) 0 var(--space-5);
+    padding-block: var(--space-3) 0;
+    padding-inline: var(--space-5) var(--space-4);
 }
 
 .el-drawer-source {
@@ -4521,7 +4624,7 @@ html[data-density='compact'] .el-library .fi-ta-cell {
 }
 
 .el-pref-label {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--text);
 }
@@ -4784,7 +4887,7 @@ html[data-density='compact'] .el-library .fi-ta-cell {
     margin: 0 0 1rem;
     padding: 0.6rem 0.9rem;
     border-radius: 0.6rem;
-    font-size: 0.9rem;
+    font-size: 14px;
 }
 
 .el-notice-box > .el-notice-text {

@@ -9,8 +9,10 @@ use App\Models\AssistRelayCheck;
 use App\Models\User;
 use App\Services\Assist\AssistMonitor;
 use App\Services\Assist\AssistStats;
+use App\Services\Assist\HedgeTiming;
 use App\Services\Assist\RelayHealth;
 use App\Services\SettingsRepository;
+use App\Support\Limits;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -88,12 +90,11 @@ class LiveAssistStats extends Page
                 ->visible(fn (): bool => app(RelayHealth::class)->host() !== null)
                 ->action(function (): void {
                     $key = 'check-relay:'.auth()->id();
-                    if (RateLimiter::tooManyAttempts($key, 6)) {
+                    if (! Limits::take($key, 6, 60)) {
                         Notification::make()->title('Wait a moment')->body('Check the relay again in '.RateLimiter::availableIn($key).' seconds.')->warning()->send();
 
                         return;
                     }
-                    RateLimiter::hit($key, 60);
                     $result = app(AssistMonitor::class)->checkNow(AssistRelayCheck::MANUAL);
                     if ($result === null) {
                         return;
@@ -120,6 +121,8 @@ class LiveAssistStats extends Page
                 DatePicker::make('to')->label('To')->native()->required()->live()->afterStateUpdated(fn () => $this->filters['preset'] = 'custom'),
             ]),
             View::make('filament.pages.live-assist-stats')->viewData(fn (): array => ['stats' => app(AssistStats::class)->between(...$this->range()), 'stages' => AssistStats::STAGES]),
+            // Since launch: when the relay asks the answer's backup model too, and where that value comes from.
+            View::make('filament.pages.live-assist-hedge')->viewData(fn (): array => ['hedge' => app(HedgeTiming::class)->current()]),
         ])->statePath('filters');
     }
 

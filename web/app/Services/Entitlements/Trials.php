@@ -48,6 +48,13 @@ final class Trials
 
     public const DEFAULT_PER_IP_DAY = 3;
 
+    /** What the trial page's button did (startFromPage). */
+    public const PAGE_STARTED = 'started';
+
+    public const PAGE_CHECK_FAILED = 'check_failed';
+
+    public const PAGE_NOT_STARTED = 'not_started';
+
     public function __construct(private readonly SettingsRepository $settings, private readonly AuditLog $audit, private readonly Turnstile $turnstile) {}
 
     /** The trials that may start a day from one network (IP address): Admin › Sign-up, 3 unless set. */
@@ -173,6 +180,49 @@ final class Trials
             ActivityFeed::line('Everything in :plan is on until :date. No payment needed.', ['plan' => $plan->name, 'date' => self::day($workspace->trial_ends_at)]), null, 'heroicon-o-sparkles');
 
         return true;
+    }
+
+    /**
+     * The person's own workspace when they may still start the trial from the console's trial page (StartTrial), else
+     * null: an account made in the last trial-length days whose sign-up went without it (while the anti-bot check is on,
+     * the apps cannot show it), whose workspace never had one and pays for nothing, and whose address and Google account
+     * never had one. The page runs the check; `plan.trial_offer` in GET /api/me/entitlements sends the apps there.
+     */
+    public function offerFor(User $user): ?Workspace
+    {
+        $workspace = $this->ownWorkspace($user);
+        if (! $workspace instanceof Workspace || $workspace->trial_started_at !== null || ! $this->on() || ! self::plan() instanceof Plan
+            || $user->created_at === null || $user->created_at->lt(now()->subDays(self::days()))
+            || ! app(Entitlements::class)->paidPlan($workspace->id)->costsNothing() || $this->claimed($user->email, $user->google_id)) {
+            return null;
+        }
+
+        return $workspace;
+    }
+
+    /** The first workspace the person owns: the one their own trial is for. */
+    public function ownWorkspace(User $user): ?Workspace
+    {
+        $workspaceId = DB::table('workspace_user')->where('user_id', $user->id)->where('role', 'owner')->orderBy('workspace_id')->value('workspace_id');
+
+        return $workspaceId !== null ? Workspace::query()->find($workspaceId) : null;
+    }
+
+    /**
+     * The trial page's button: the check's [$answer] must pass (while the check is on), then the trial starts as at
+     * sign-up, with the network's daily count. One of the PAGE_ constants.
+     */
+    public function startFromPage(User $user, ?string $answer, ?string $ip): string
+    {
+        $workspace = $this->offerFor($user);
+        if ($workspace === null) {
+            return self::PAGE_NOT_STARTED;
+        }
+        if (! $this->turnstile->verify($answer, $ip)) {
+            return self::PAGE_CHECK_FAILED;
+        }
+
+        return DB::transaction(fn (): bool => $this->startFor($user, $workspace, checked: true, ip: $ip)) ? self::PAGE_STARTED : self::PAGE_NOT_STARTED;
     }
 
     /** The day's count of trials started from [$ip]'s network (IpNetwork: an IPv6 address by its /64), under a hash of it. */

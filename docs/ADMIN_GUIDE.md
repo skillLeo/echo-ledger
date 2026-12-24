@@ -141,6 +141,8 @@ network) and counts towards them (since 2.2).
   trials; trials already running go on. The days and the plan are `site.trial` in `config/echoledger.php`.
   While the anti-bot check below is on, the trial starts only for sign-ups that passed it (the web sign-up page) or
   came through Google; a sign-up in the apps by email code starts on the plan above, without the trial (since 2.2).
+  Such an account can start it within the trial's length on the console's trial page (`/app/trial`), which runs the
+  check; the apps show it a button for that page. The daily count per network applies there too.
 - **Free trials a day from one network** (since 2.2): default 3, counted as above. Once that many trials started from one network,
   its further sign-ups start on the plan above, without the trial, until a day has passed since the first of them.
 - **More university email domains** (since 2.2): the student offer (30% off Pro) takes addresses in the known
@@ -217,6 +219,14 @@ them), sign out every device, suspend or restore, and delete the account (as if 
 with a recording turns on **Support access** in their profile for 1 hour, 1 day or 7 days; until then their page lists
 their recordings and **Open** shows a transcript. Every look is in the activity log (theirs too), and it ends by itself
 or when they press **Stop now**.
+
+### Time zones
+
+Each person reads times in their own time zone. The console takes it from their browser on their first visit (only
+while they have none), and they can change it in **Settings → Profile → Time zone**. Their tables, recording pages,
+date filters, emails and exports use it; exports name the zone. Admin panel → Settings → **Time zone** is the site's:
+people who have no zone of their own see it, and plan months, usage limits and staff statistics count in it.
+Timestamps stay stored in UTC.
 
 ## 4. Plans (super admin)
 
@@ -419,9 +429,9 @@ time: only opening the link claims it, so whoever opens theirs first gets it, an
 use. Asking for a link holds nothing. The percent, the plan and
 the months are `site.student_offer` in `config/echoledger.php`.
 
-**Card payments (Paddle), when they come:** `App\Services\Entitlements\StudentOffer::checkout($user, $plan)` gives
-the percent and the Paddle discount id (`PADDLE_STUDENT_DISCOUNT_ID` in `.env`; make a 30% discount in Paddle for it).
-Pass that discount to Paddle's checkout, and check `percentFor()` again when Paddle's webhook arrives.
+**Card payments and the student offer:** card checkout (Freemius, see Card payments below) sells only the full price.
+A request priced with the student offer or a promo code shows no card button and is paid by bank transfer or JazzCash
+at its lower amount, as before. `PADDLE_STUDENT_DISCOUNT_ID` is not used.
 
 ### Promo codes (since v1.6.2)
 **Admin panel → Promo codes** (staff who can see plans; making and changing them needs the Plans permission). Customers
@@ -491,7 +501,9 @@ date"). A free plan needs no end date.
 **Receipts (since v1.7).** Each request has a reference code (EL-7K2Q9M) the customer writes in the bank transfer's
 note, and the amount due in rupees (the plan's **Price by bank transfer**, after a promo code). After paying, the
 customer adds up to 3 screenshots or PDFs of the receipt and/or the bank's transaction ID and presses Send; the request
-is then **In review** and staff with the upgrade-requests permission get a notice in the bell. Requests in review are at
+is then **In review**. Staff with the upgrade-requests permission hear of each step at once, by a notice in the bell
+and an email to their address: a new upgrade or storage request, its receipt (and a new one after you asked), and a
+plan a 100% promo code switched on by itself. Requests in review are at
 the top of the list, the oldest receipt first, with the reference, the amount, the transaction ID, the name the money
 came from and the receipts as small pictures: a picture opens full size in a new tab, a PDF always downloads (opening
 a receipt in full is written in the activity log). Pictures are stored again without their metadata, a PDF with a
@@ -531,6 +543,81 @@ the bank, branch, account title (exactly as the bank shows it), account number, 
 checked) and an optional note, where `{reference}` becomes the request's code. The apps and the console show them with
 each request; apps older than v1.7 get the same as text. While all of them are empty, the older **Payment
 instructions** text is shown instead, as before.
+
+### Card payments (Freemius)
+
+People can pay for a plan by card through **Freemius**, which sells as the merchant of record: Freemius charges the
+card, handles the tax and sends the receipt, and pays the money out to the company. It is behind the **card_payments**
+interface flag, off for everyone; while it is off nothing changes anywhere, and the apps never read it.
+
+**Setting it up (super admin, once):**
+1. In the Freemius Developer Dashboard, make the product and one plan for each paid plan sold by card, priced in US
+   dollars: **Pro** at US$ 12 a month (US$ 108 a year; EchoLedger's checkout sells the month). **Business** has no card
+   price at launch: give it no Freemius plan ID, so it stays bank transfer and JazzCash. Give these plans **no free
+   trial** in Freemius: a trial license would switch a plan on before anything is paid (EchoLedger's own free trial is
+   separate). The card price lives only in Freemius; the rupee price on **Plans** stays the bank transfer price.
+2. **Admin panel → API Credentials → Freemius (card payments, optional):** **Product ID**, **Public key** and
+   **Secret key**, from the product's settings in the Freemius dashboard. They are stored encrypted and never shown
+   again; card payments count as set up only with all three.
+3. **Admin panel → Plans → Card payments** (staff who may change server settings): the **Freemius plan ID** of each
+   paid plan (digits, as Freemius shows it; two plans cannot share one), and **Test mode (Freemius sandbox)** while you
+   try it with Freemius's test cards. A plan with no ID is paid by bank transfer only. A checkout opened in test mode
+   stays a test one: its payments give a plan only while test mode is on. Turn test mode off here before customers
+   pay (saving notes when). For 30 days after that, and always for someone who opened a test checkout, a card payment
+   Freemius does not mark as live waits for you instead of switching a plan on (you are told), and so do that
+   license's later payments until one is marked live.
+4. In the Freemius dashboard's webhooks, add the address shown on **API Credentials → Webhook URLs** under "Freemius
+   webhook (card payments)" (it ends in `/api/webhooks/freemius`) and send these events: `license.created`,
+   `license.updated`, `license.extended`, `license.shortened`, `license.plan.changed`, `license.cancelled`,
+   `license.expired`, `license.deleted`, `payment.created`, `payment.refund` and `payment.dispute.created`.
+5. In the Freemius checkout's settings, set the address people go back to after paying to the one shown under it,
+   "Freemius return address after checkout" (it ends in `/app/settings/plan/card-payment`).
+6. **Admin panel → Interface flags → card_payments:** opt in yourself or a few people first; **Everyone** when a test
+   purchase has gone through from start to end (the steps and checks: docs/runbooks/CARD_SANDBOX_TEST.md).
+
+**What people see.** On **Pay for Pro** (the step after asking), **Pay by card** comes above the bank details: only
+for a plan with a Freemius plan ID, and not for a lower plan nor a price with a promo code or the student offer (those
+are paid by bank transfer). It opens Freemius's checkout with the account's email filled in and locked; the price
+there is in US dollars. After paying they come back to **Payment received**, which turns into **You're on Pro** when
+the payment is confirmed (usually within seconds). That page never switches a plan on by itself; only the signed
+webhook does.
+
+**What a card payment does.** The first payment approves the request exactly as **Approve** does for a bank transfer,
+until the end date Freemius gives the license and one day more, so a renewal whose news comes a little late never
+drops anyone: the person gets the same email and notice, and the activity log says "approved … by Card payment
+(Freemius)". It always gives the plan the request asked for: if the Freemius plan IDs were changed after the checkout,
+you are told instead. Then the plan follows the license: a renewal moves the end date (no email from us; Freemius sends
+the receipt), even one that comes after the plan ended (a charge Freemius tried again); a plan change at Freemius moves
+the plan, a cancelled renewal keeps the plan until its end, and an expired or deleted license ends it at once, the way
+an expiring bank plan ends. If another card license of the same workspace still runs, the workspace goes on that one's
+plan until its end instead.
+
+**Refunds and disputes.** Refunds are made by staff in the Freemius dashboard (the policy: 14 days on the first
+payment), never by this server. A **full refund** of the last payment, or a **dispute** with the bank, ends the card plan
+at once, as a deleted license does; a plan paid since by bank transfer or JazzCash stays. A **partial refund** keeps the
+plan running. You are told each time.
+
+**When you are told** (a notice in the bell and an email to each member of staff who answers upgrade requests). In
+each case below nothing changes until you change it by hand:
+- a card payment for an email with no account here, for a Freemius plan with no plan ID here, or by someone with no
+  request that went to card checkout for that plan;
+- a card payment that was not applied because the plan was changed since the license last set it (by staff, a bank
+  transfer or another license), its request was already decided another way, or a plan change waits to start;
+- a card payment for another plan than the request asked for (the Freemius plan IDs changed since the checkout);
+- a card payment from a checkout opened in test mode, after test mode was turned off: check in Freemius whether it was
+  a real payment;
+- a refund whose amount could not be matched to the license's last payment: end the plan on their page if it was a
+  full refund (full refunds and disputes are told too, but those end the card plan by themselves);
+- a card payment event that could not be applied after five tries: check the person's plan against Freemius.
+
+**Safety.** Every event must carry Freemius's signature, made with the secret key over the exact body; one without it
+or with a wrong one is refused and kept nowhere, and one for another product too. Each event is applied once, however
+often it is sent, and only in the order Freemius sent them: an older event never undoes a newer one, and an ended
+license comes back only with a newer event that grants it for longer than it ran (a renewal). An event without its
+time, or older than **Settings → Delete recordings & transcripts after** (the days webhook events are kept), is
+refused, so an old event sent again cannot change anything. The keys, and what an event holds, are never written to
+the log. Never roll back the card licenses migration once card payments are live: it drops each license's link to
+its account, and every renewal after that would come to you.
 
 ## 5. Usage and costs
 
@@ -583,6 +670,11 @@ grant can still report up to that time on two channels, so one account can use u
 **Spend limits (since 2.3).** Each one is a setting you can change at any time; a change applies to the next thing that
 starts, never to one already running.
 
+- **Ask the backup model after (ms)** (Settings → Call Assistant connection, empty by default): when the answer model
+  has said nothing after this long during a call, the backup model is asked too and the first to answer is used; both
+  are paid for. Empty, it is worked out each hour from the answer model's first words over the last 7 days, so about
+  1 answer in 20 asks both, between 800 and 2,200 ms (1,200 until 200 answers are counted). 0 never asks the backup
+  early. **Call Assistant stats** shows the value in use and where it comes from.
 - **Monthly limit (minutes and US$)** (Settings → Storage → Monthly limit): besides what the usage ledger has counted, it
   counts the recordings whose final transcript is still being made, on every workspace, at their estimated length and
   price. A recording that would pass the limit with those sent before it fails with "budget exceeded" (Retry once there
@@ -604,19 +696,33 @@ starts, never to one already running.
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
   original's description and does not count.
 - **Live sessions open per person** (same section, 6 by default, 1 to 50): captions, dictation and Live Translate one
-  person may have started whose usage report has not come yet, counted once per device and kind (an app's retries
-  that never connected count as one, so a dropped network never locks anyone out). One more is refused until a report
-  comes or one runs out (its longest length and 5 minutes); the computer app asks again by itself. Each live session is also given
+  person may have started whose usage report has not come yet. A device's first two of one kind count as one (a start
+  and a retry); each one more counts (since 2.0.0-bx). The apps send a report for every start that never connected, so
+  a dropped network locks nobody out. One more is refused until a report comes or one runs out (its longest length and
+  5 minutes); the computer app asks again by itself.
+- **Live sessions started per hour, free plan** and **paid plans** (same section, 20 and 60 by default, 10 to 500;
+  since 2.0.0-bx): the live sessions one person may start in any hour, on all their devices. One more waits until the
+  oldest of them is an hour old. You get an alert (the error alert's webhook or email) when someone reaches 80% of it:
+  look them up in **Customers**. Each live session is also given
   at most what the person has left this month (minutes, or Practice's budget for a practice) and what the server's
-  monthly limit has left, plus 5 minutes, never more than 3 hours: AssemblyAI ends it there.
-- **Count a live session that never sends its usage at its full length** (same section, off by default): a live session
-  whose app never reported how long it streamed counts, 30 minutes after it ran out, as the longest it could have lasted
-  (Usage shows it as "unreported session"; a Live Translate key counts at most its 10 minutes). When the app's report
-  comes later, only what goes beyond that is added. A later report from the same device for the same kind of session
-  clears the older ones that never streamed. Today's apps send no report when a start was stopped before it connected,
-  or when the provider could not be reached; such a start counts at its full length unless the same device streams
-  again within about three hours, so it stays off until the apps report such starts. While it is off those sessions
-  count nothing, and turning it on later does not count the ones in between.
+  monthly limit has left, plus 5 minutes, never more than 3 hours, or 15 minutes with **End each live session after 15
+  minutes** on (same section, since 2.0.0-bz; off by default): the engine ends it there. With it on, the apps move to the
+  next session without losing words; apps built before that release reconnect, so their captions pause a few seconds
+  every 15 minutes. Turn it on on release day, once the Mac, Windows and phone apps that switch without a pause are out,
+  together with **Only apps that report every live session** (below). The steps are in docs/runbooks/RELEASE_DAY_COSTS.md.
+- **Only apps that report every live session** (same section, since 2.0.0-ca; off by default): on, live captions,
+  dictation, a practice's speech and Live Translate start only in apps that send the usage of every session. An older
+  app is told "Update EchoLedger to keep using live captions" (or dictation, Live Translate); recording and uploading go
+  on as before. This closes the way an old app could stream without ever being counted. Turn it on with **End each live
+  session after 15 minutes**, once the new apps are out; turn it off again if many people are still on an older app.
+- **Count a live session that never sends its usage** (same section, on by default since 2.0.0-bx): a live session whose
+  app never reported how long it streamed counts, 30 minutes after it ran out, as 10 minutes on each channel (less if it
+  could last less; Usage shows it as "unreported session"). Only apps that report every session count this way: they
+  report a start that never connected, and a session a crash cut short when they open again, so a crash costs what was
+  streamed. Older apps' sessions never count. When the app's report comes later, only what goes beyond the 10 minutes is
+  added. Off: those sessions count nothing, and turning it on later does not count the ones in between. Whatever this
+  says, each open session counts in the server's **Monthly limit (US$)** at the most it could cost until it reports or
+  runs out, so sessions that never report cannot pass the limit; nobody is charged for that.
 - **Views budget per workspace (US$ a month)** (Settings → Recording → Engine per language, beside Show as; US$15 by
   default, empty for none): a workspace's views stop for the month when they cost this much. People see "This month's
   views are used up for this workspace. They start again next month; the transcript is here in its own words."
@@ -715,7 +821,8 @@ complain:
 
 - A person deletes their account in the app, in the console or on the public page `/account/delete`. They have
   7 days to change their mind (sign in, **Keep my account**). After that the server erases everything only they own.
-  An owner of a team with other people hands the team over first.
+  An owner of a team with other people hands the team over first. Their own entries in the security log stay 90 days
+  with only the event, its time and a random id (no name, email, address or device), then `model:prune` deletes them.
 - **Export my data** makes a ZIP of everything the person owns. The download link is valid for 24 hours.
 - Both need the hourly commands below.
 
@@ -742,8 +849,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan storage:expire-addons` hourly at :20 (since 2.2.0): reminds people 3 days before an add-on ends (with
   **Renew**), marks the ones whose period is over as ended, and tells them. Nothing stored is deleted.
 - `php artisan stt:charge-unreported` every 5 minutes (since 2.3): counts each live session whose app never sent its
-  usage at its full length, 30 minutes after it ran out (see "Spend limits"). Prints how many it counted; with **Count a
-  live session that never sends its usage at its full length** off it only closes them.
+  usage (at most 10 minutes, from apps that report every session), 30 minutes after it ran out (see "Spend limits").
+  Prints how many it counted; with **Count a live session that never sends its usage** off it only closes them.
 - `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
   while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
@@ -968,7 +1075,7 @@ It prints one line per check, `OK` or `MISSING` with what to do, and ends with `
 
 | Check | What it needs |
 |---|---|
-| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. |
+| Android phone, Windows, Mac (Apple silicon), Mac (Intel) | The newest build of each is on the Downloads page with its file there; with `--app-version`, it is that release. The page names the Macs "Mac with Apple chip, M1 or newer" and "Mac with Intel chip". |
 | Desktop updater (desktop.json) | One version offered to Windows and both Macs, with their files there. A desktop build published without `--signature` is on the page but never offered as an update. |
 | The downloads page, the update manifests, the files | Fetched over `APP_URL` as visitors and the apps get them: the page links each newest build, `desktop.json` and `android.json` answer with the newest versions, and every file downloads (no 404). `APP_URL` must reach the server from itself, as for the PHP health check. |
 
@@ -987,6 +1094,10 @@ reads, and sees only what that person can open in the apps.
   emailed when an app connects.
 - **What a person controls:** Account → Devices → Connected apps lists each app with its last use and Disconnect. **Sign out
   everywhere** disconnects them too.
+- **What a workspace owner controls:** Workspace → **AI apps** turns them off for everyone else in that workspace: Allow
+  is refused and the tools answer "Your workspace owner turned off AI apps.", also for apps connected before, and leave
+  out what was sent from that workspace when the person works in another. On unless the owner turns it off; each change
+  is in **Security**.
 - **What you can see:** every tool call is in **Security** (the tool, the arguments without content, the size of the
   answer). "App disconnected: used token came back" means a sign-in token was used twice, so the connection was ended; the
   person connects again. If it keeps happening with one app, check that app first.

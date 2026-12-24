@@ -342,7 +342,9 @@ describe('the engine that hears the prep\'s names', function () {
         $recording = keytermRecording($device);
         $project = keytermProject($device, $recording);
         keytermNamedSession($device, $recording);
-        // AssemblyAI's minute is used up: an app that speaks Soniox's stream streams from Soniox.
+        // AssemblyAI's minute is used up: an app that speaks Soniox's stream streams from Soniox. The count is per clock
+        // minute, so the clock is held: one that moved on to the next minute would find AssemblyAI free again.
+        $this->freezeTime();
         Cache::put(AdmittedStart::accountKey('assemblyai', intdiv(now()->getTimestamp(), 60)), (int) app(SettingsRepository::class)->get(StreamingStarts::SETTING), 120);
 
         $soniox = $api->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id, 'client_id' => $project->id,
@@ -368,6 +370,8 @@ describe('the engine that hears the prep\'s names', function () {
         $tokens['elevenlabs'] = $ask();
         $tokens['elevenlabs, Urdu'] = $ask(['language' => 'ur']);
         app(SettingsRepository::class)->set('provider.live_captions', 'assemblyai');
+        // AssemblyAI's minute used up, on a held clock (the count is per clock minute).
+        $this->freezeTime();
         Cache::put(AdmittedStart::accountKey('assemblyai', intdiv(now()->getTimestamp(), 60)), (int) app(SettingsRepository::class)->get(StreamingStarts::SETTING), 120);
         $tokens['soniox'] = $ask(['protocols' => ['soniox_rt']]);
         foreach ($tokens as $engine => $response) {
@@ -420,7 +424,8 @@ describe('the session\'s captions block', function () {
         $prep = keytermPrep($device, ['company' => 'Mehran Foods'], [], [KEYTERM_CV]);
 
         $live = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'prep_id' => $prep->id])->assertCreated();
-        expect($live->json('captions'))->toBeNull()->and($live->json('stt.keyterms.0'))->toBe('Mehran Foods')->and($live->json('stt.keyterms'))->toContain('Laravel');
+        // Since 1.10.11 the session has no captions key of its own either (`stt` null).
+        expect($live->json('captions'))->toBeNull()->and($live->json('stt'))->toBeNull();
         $api->postJson('/api/assist/sessions/'.$live->json('session.id').'/end')->assertOk();
 
         $practice = $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'practice' => true, 'prep_id' => $prep->id])->assertCreated();

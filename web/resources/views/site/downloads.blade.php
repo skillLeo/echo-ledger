@@ -29,18 +29,48 @@
     @if ($latest->isEmpty())
         <div class="card"><p class="muted" style="margin: 0;">{{ __('No builds are published yet.') }}</p></div>
     @else
+        @php
+            // The Apple chip build has the card; the Intel build is a small line under it, so nobody takes it by mistake.
+            // Without an Apple chip build, the Intel build keeps a card of its own.
+            $intel = $latest->has(\App\Models\AppRelease::MAC_ARM) ? $latest->get(\App\Models\AppRelease::MAC_INTEL) : null;
+            // Owner decision 3: with the Store listing's address set, Windows opens the Store; the installer is a quiet
+            // second way with its SHA-256. Unset, the installer keeps the button.
+            $store = config('downloads.windows_store_url');
+            $viaStore = fn (string $platform): bool => $store !== null && $platform === \App\Models\AppRelease::WINDOWS;
+            // Phone builds before 24 December can't be installed over (another signing key): a line by the Android build.
+            $reinstall = (bool) config('downloads.android_reinstall_note');
+        @endphp
         <div class="grid">
-            @foreach ($latest as $platform => $release)
+            @foreach ($intel ? $latest->except(\App\Models\AppRelease::MAC_INTEL) : $latest as $platform => $release)
                 <section class="card" aria-label="{{ \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform]) }}">
                     <h2>{{ \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform]) }}</h2>
-                    <p style="margin: 0 0 4px;"><bdi>{{ __('Version :version', ['version' => $release->version]) }}</bdi> · <bdi>{{ $size($release->bytes) }}</bdi></p>
+                    <p style="margin: 0 0 4px;"><bdi>{{ __('Version :version', ['version' => $release->version]) }}</bdi>@unless ($viaStore($platform)) · <bdi>{{ $size($release->bytes) }}</bdi>@endunless</p>
                     <p class="muted" style="margin: 0 0 12px; font-size: 14px;">{{ $release->published_at->locale(app()->getLocale())->translatedFormat('j M Y') }}</p>
                     @if ($release->notes)
                         <p style="margin: 0 0 12px; font-size: 15px;">{{ $release->notes }}</p>
                     @endif
-                    <p><a class="button" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a></p>
-                    <p class="muted" style="margin: 0; font-size: 13px;">SHA-256</p>
-                    <p class="mono" style="margin: 0;">{{ $release->sha256 }}</p>
+                    @if ($viaStore($platform))
+                        <p><a class="button" href="{{ $store }}" rel="noopener">{{ __('Get it from Microsoft Store') }}</a></p>
+                        <div data-windows-installer style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line);">
+                            <p class="muted" style="margin: 0 0 4px; font-size: 14px;"><a href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download the installer') }}</a> · <bdi>{{ $size($release->bytes) }}</bdi> · SHA-256</p>
+                            <p class="mono" style="margin: 0;">{{ $release->sha256 }}</p>
+                            <p class="muted" style="margin: 8px 0 0; font-size: 14px;">{{ __('Windows may warn about the installer; the Store version updates itself.') }}</p>
+                        </div>
+                    @else
+                        <p><a class="button" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a></p>
+                        <p class="muted" style="margin: 0; font-size: 13px;">SHA-256</p>
+                        <p class="mono" style="margin: 0;">{{ $release->sha256 }}</p>
+                    @endif
+                    @if ($reinstall && $platform === \App\Models\AppRelease::ANDROID)
+                        <p class="muted" data-android-reinstall style="margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px;">{{ __('Installed :app on Android before 24 December? Let its recordings finish uploading, then uninstall it and install this one. Uploaded recordings stay safe on the server.', ['app' => \App\Support\Brand::name()]) }}</p>
+                    @endif
+                    @if ($intel && $platform === \App\Models\AppRelease::MAC_ARM)
+                        <div data-intel-build style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line);">
+                            <p class="muted" style="margin: 0 0 4px; font-size: 14px;">{{ __('Older Intel Mac?') }} <a href="{{ route('downloads.file', ['name' => $intel->file_name]) }}" download>{{ __('Download the Intel version') }}</a></p>
+                            <p class="muted" style="margin: 0; font-size: 13px;"><bdi>{{ __('Version :version', ['version' => $intel->version]) }}</bdi> · <bdi>{{ $size($intel->bytes) }}</bdi> · SHA-256</p>
+                            <p class="mono" style="margin: 0;">{{ $intel->sha256 }}</p>
+                        </div>
+                    @endif
                 </section>
             @endforeach
         </div>

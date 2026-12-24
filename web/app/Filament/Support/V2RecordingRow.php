@@ -48,11 +48,14 @@ final class V2RecordingRow
      */
     public static function for(CaptureSession $session): array
     {
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $at = $session->started_at->copy()->setTimezone($zone);
         $labels = $session->relationLoaded('labels') ? $session->labels->map(fn (SessionLabel $l): string => $l->label)->all() : [];
         $with = $session->client->name ?? (filled($session->caller_name) ? $session->caller_name : null);
-        $source = self::source($session->source_app);
+        // A file that came in as a file reads Imported, with the file glyph and no app's mark, as the desktop's row.
+        $quick = LibraryFilters::source($session->source_app->value, $session->origin);
+        $imported = $quick === 'imported';
+        $source = $imported ? __('Imported') : self::source($session->source_app);
         // The device it came from, as the classic row says it ("WhatsApp · Galaxy S25"); a web upload says so.
         $device = $session->device !== null ? $session->device->name : ($session->source_device === SourceDevice::Web ? __('Web upload') : null);
         $status = self::status($session);
@@ -60,13 +63,13 @@ final class V2RecordingRow
         return [
             'id' => (string) $session->id,
             'title' => $session->displayTitle(),
-            'icon' => self::glyph($session->source_app),
+            'icon' => $imported ? 'file' : self::glyph($session->source_app),
             // Since U9b (WEB-LIB-020): the app's own mark with the device it came from, named as the desktop names it.
-            'app' => $session->source_app->value,
+            'app' => $imported ? null : $session->source_app->value,
             'device_kind' => self::deviceKind($session->source_device),
-            'source_words' => self::sourceWords($session->source_app, $session->source_device),
+            'source_words' => self::sourceWords($session->source_app, $session->source_device, $imported ? $source : null),
             // Since 2.0.0-p: the Source a click on the mark filters by (LibraryFilters::source), and its name.
-            'quick_source' => $quick = LibraryFilters::source($session->source_app->value, $session->origin),
+            'quick_source' => $quick,
             'quick_source_words' => LibraryFilterBar::optionLabel('source', $quick),
             'source' => $source,
             'line' => implode(' · ', array_filter([$source, $device, $with, $labels[0] ?? null])),
@@ -75,7 +78,7 @@ final class V2RecordingRow
             // PIN-01: kept forever, so the selection's ⋮ offers Delete with plan (data-kept).
             'kept' => (bool) $session->keep_forever,
             'time' => self::time($at, $zone),
-            'full_time' => $at->locale(app()->getLocale())->translatedFormat('j F Y, '.Shell::timeFormat()),
+            'full_time' => ConsoleDates::format($at, 'j F Y, '.Shell::timeFormat(), 'j F Y, '.Shell::timeFormat()),
             'iso' => $session->started_at->toIso8601ZuluString(),
             'length' => CaptureSessionsTable::duration($session->duration_ms),
             'status' => $status,
@@ -191,12 +194,11 @@ final class V2RecordingRow
     public static function time(Carbon $at, string $zone): string
     {
         $now = Carbon::now($zone);
-        $local = $at->copy()->locale(app()->getLocale());
         if ($at->isSameDay($now)) {
-            return $local->translatedFormat(Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a');
+            return ConsoleDates::time($at, Shell::timeFormat());
         }
 
-        return $local->translatedFormat($at->year === $now->year ? 'j M' : 'j M Y');
+        return $at->copy()->locale(app()->getLocale())->translatedFormat($at->year === $now->year ? 'j M' : 'j M Y');
     }
 
     /**
@@ -250,10 +252,10 @@ final class V2RecordingRow
         };
     }
 
-    /** "WhatsApp, on a phone": what the mark stands for, in the console's language (desktop sourceWords). */
-    public static function sourceWords(SourceApp $app, ?SourceDevice $device): string
+    /** "WhatsApp, on a phone": what the mark stands for, in the console's language (desktop sourceWords); [$name] in place of the app's. */
+    public static function sourceWords(SourceApp $app, ?SourceDevice $device, ?string $name = null): string
     {
-        $name = self::source($app);
+        $name ??= self::source($app);
 
         return match ($device) {
             SourceDevice::Phone => __(':app, on a phone', ['app' => $name]),

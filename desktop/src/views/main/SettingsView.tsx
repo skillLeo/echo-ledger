@@ -23,7 +23,7 @@ import { ConsentPage, PrivacyPage, ProfilePage, SecurityPage, roleOf, useAccount
 import { AboutPage, AppearancePage, HelpPage, LanguagePage, ShortcutsPage, TechnicalPage, WordsPage, languageValue, useVersion } from "./AppSettings";
 import { PlanUsagePage, ThisMonth, TranscriptionKeyPage, canUpgrade } from "./Upgrade";
 import { AccountHeader, StateRow, stateRow } from "./ProfileCard";
-import { MacCheckCard } from "./MacCheck";
+import { MacCheckCard, deviceCheckSection } from "./MacCheck";
 import { ShareCheckPage, SharePrivacyPage, sharePrivacyValue } from "./PrivacySettings";
 import { afterEachCallOf } from "../../lib/callChoice";
 import { tc } from "../../i18n";
@@ -62,6 +62,8 @@ export interface SettingsContext {
   screenHelp?: boolean;
   /** Show on my phone (the ca_phone_view flag, V23-33). */
   phoneView?: boolean;
+  /** The captions and the card small by default (the ui_compact_floating flag, RD-1): their size keys. */
+  compactFloating?: boolean;
 }
 
 /** Whether an entry is offered here and now (Settings' search, the list and the window's search use the same). */
@@ -81,6 +83,7 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.privacyV2 && !ctx.privacyV2) return false;
     if (r?.screenHelp && !ctx.screenHelp) return false;
     if (r?.phoneView && !ctx.phoneView) return false;
+    if (r?.compactFloating && !ctx.compactFloating) return false;
     switch (entry.id) {
       // Settings › Call Assistant: with screen help or Show on my phone.
       case "assistant":
@@ -492,10 +495,11 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
     security: () => (account ? <SecurityPage account={account} run={run} onSignedOut={onUnpaired} onActivity={() => open("security.activity")} /> : null),
     "security.activity": () => <SignInActivityPage />,
     devices: () => <DevicesPage run={run} />,
-    privacy: () => needSettings((s) => <PrivacyPage account={account ?? null} settings={s} onAccount={setAccount} onConsent={() => open("privacy.consent")} />),
+    privacy: () => needSettings((s) => <PrivacyPage account={account ?? null} settings={s} patch={patch} onAccount={setAccount} onConsent={() => open("privacy.consent")} />),
     "privacy.consent": () => needSettings((s) => <ConsentPage status={status} settings={s} patch={patch} />),
-    help: () => <HelpPage platform={status.platform} available={available} article={article} onArticle={setArticle} onTarget={goId} onMacCheck={() => open("help.mac_check")} />,
+    help: () => <HelpPage platform={status.platform} available={available} article={article} onArticle={setArticle} onTarget={goId} onMacCheck={() => open(deviceCheckSection(status.platform))} />,
     "help.mac_check": () => <MacCheckCard status={status} />,
+    "help.windows_check": () => <MacCheckCard status={status} />,
     about: () => <AboutPage status={status} run={run} onImported={setSettings} onDevices={() => open("devices")} onTechnical={() => open("about.technical")} />,
     "about.technical": () => <TechnicalPage status={status} />,
   };

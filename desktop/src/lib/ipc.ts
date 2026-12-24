@@ -2,8 +2,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on. */
-export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen" | "help_now";
+/** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on; `small_window`, `medium_window` and `large_window` (RD-1) are held only while the captions or the card small by default are on the screen. */
+export type ShortcutAction = "record_now" | "toggle_captions" | "toggle_saving" | "copy_last2_min" | "dictation" | "voice_note" | "mark" | "hide_all" | "capture_screen" | "translate_lock" | "translate_hide" | "look_at_screen" | "help_now" | "small_window" | "medium_window" | "large_window";
 /** "Hide EchoLedger from screen sharing" (since v1.8.1). */
 export type ShareHiding = "all" | "floating" | "off";
 /** Windows before 10 version 2004: a black box where EchoLedger is, or the window as it is. */
@@ -209,6 +209,15 @@ export interface EntitlementPlan {
   trial?: { days_left: number; after?: string | null } | null;
   /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
   next?: NextPlan | null;
+  /** Since 2.0.0-bt: the free trial an app sign-up may still start on the console's trial page (`/app/trial`, which runs
+   *  the anti-bot check the apps can't), else null or absent. */
+  trial_offer?: TrialOffer | null;
+}
+/** `plan.trial_offer` (2.0.0-bt): where to start the free trial, its length and the plan it gives. */
+export interface TrialOffer {
+  url: string;
+  days: number;
+  plan: string;
 }
 /** A plan change waiting to start (`plan.next`, the preview's `waiting`; since 2.0.0-ap). */
 export interface NextPlan {
@@ -633,6 +642,7 @@ export interface Settings {
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
+  errorReports: boolean; // Settings › Privacy › Send error reports (error_reports.rs); on by default, this computer only
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   assistHeadphonesTip: boolean; // the card suggested headphones once, when the microphone heard the other side (V23-27)
@@ -642,6 +652,7 @@ export interface Settings {
   privateCallsNotice: boolean; // the one-time line after that, until closed
   captionPlace: WindowPlace | null; // where the person dragged or resized the captions to, and their size (overlay/place.rs)
   assistCardPlace: WindowPlace | null; // the same for the Live Assist card
+  floatingPlaces: FloatingPlaces; // small by default (ui_compact_floating): their place and size on each display (overlay/floating.rs)
   dictationPlace: WindowPlace | null; // where the person dragged the dictation capsule to (moved only, never resized)
   browserAutomation: boolean;
   browserAutomationAsked: boolean; // macOS: Automation was asked once, as the "Record?" prompt first named a browser (CA-A6)
@@ -868,6 +879,7 @@ export interface SettingsPatch {
   screensDuring?: ScreensDuring;
   screenHelpTarget?: Settings["screenHelpTarget"];
   assistPhoneActions?: boolean;
+  errorReports?: boolean;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -987,12 +999,16 @@ export interface CheckProgress {
   done: CheckItem[];
 }
 export interface CheckReport {
+  /** `macos` or `windows`: the computer the check ran on (an older core leaves it out). */
+  platform?: "macos" | "windows";
   items: CheckItem[];
   stopped: string | null;
   finishedAt: string;
   appVersion: string;
   osVersion: string;
   model: string;
+  /** Who made the computer ("Apple", "Dell Inc."); empty when the system did not say. */
+  brand?: string;
   sentAt: string | null;
 }
 
@@ -1846,6 +1862,20 @@ export interface ShareLink {
   allow_download?: boolean;
 }
 
+/** Why a person can open a project: sent to them, or named on a link; of this project (`project` null) or of one it sits in. */
+export interface MemberWay {
+  via: "sent" | "link";
+  project: { id: string; name: string } | null;
+}
+
+/** `GET /api/clients/{id}/members` (since 2.0.0-bp): everyone besides the person who can open a project. */
+export interface ProjectMembers {
+  /** One a person (by email, else name); a link's people have only `email`. */
+  people: { name: string | null; email: string | null; avatar_url: string | null; avatar_version: number | null; avatar_color: number | null; ways: MemberWay[] }[];
+  /** The open links that open it, newest first, the projects' it sits in included. */
+  links: (ShareLink & { project: { id: string; name: string } | null })[];
+}
+
 export interface TranscriptRevision {
   id: string;
   source: "original" | "edit" | "replace" | "restore";
@@ -1905,6 +1935,27 @@ export interface WindowPlace {
   h: number;
 }
 
+/** Small by default (ui_compact_floating): where the captions and the card were left on each display, the newest first.
+ * `display` is the display's usable area as windows are placed; `body`, what people see, in CSS px from that area's
+ * top-left; `size` S, M or L, null for a dragged size. Kept by the core (overlay/floating.rs); the pages read nothing here. */
+export interface FloatingPlaces {
+  captions: FloatingSpot[];
+  assist: FloatingSpot[];
+}
+
+/** A window small by default: its size (S, M or L; null for a dragged size) and whether its text is Urdu
+ *  (`floating_size`, `floating_state` and the `floating:size` event). */
+export interface FloatingSizeNews {
+  size: "S" | "M" | "L" | null;
+  urdu: boolean;
+}
+
+export interface FloatingSpot {
+  display: [number, number, number, number];
+  body: { x: number; y: number; width: number; height: number };
+  size: "S" | "M" | "L" | null;
+}
+
 /** The edge or corner a floating window is resized from, on the screen's sides whatever the language. */
 export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
@@ -1955,12 +2006,26 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** Made here before anyone's account was known on this server: the claim row can add it to the account signed in. */
+  claimable?: boolean;
   /** When the storage was first full for it (STO-C): it waits on this computer since then. */
   storageFullAt?: string | null;
   /** The plan's days the server said when it refused it (the 507's `full_device_days`): how long it waits here. */
   storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
+}
+
+/** The claim row in Waiting for another account: the account its recordings can be added to, whether Keep waiting hid
+ * it for this sign-in, the sign-in it is drawn in and the recordings it lists (Add sends both back). None unless a known
+ * account of this server is signed in and something waits that it can take. */
+export interface ClaimState {
+  addTo: string;
+  hidden: boolean;
+  /** The sign-in the row is drawn in, as the core names it: Add is refused once another is here. */
+  account: string;
+  /** The uploads the row lists: Add takes these and nothing else. */
+  ids: string[];
 }
 
 /** What one import did: files queued, already in the queue, of a type that cannot be imported, or unreadable. */
@@ -2290,6 +2355,9 @@ export interface ShareCheckView {
   /** Fractions of the picture: [x, y, w, h]. */
   testArea: [number, number, number, number] | null;
   controlArea: [number, number, number, number] | null;
+  /** The app whose window stood in front of the test window at every place the check tried (reason "covered"; a Mac
+   *  names it); null otherwise. */
+  coveredBy?: string | null;
 }
 
 export interface MeetingAppRow {
@@ -2412,6 +2480,10 @@ export interface PrivacyStatus {
 /** Events the core emits to the webviews and the payload each one carries (none = `null`). */
 export interface EventPayloads {
   "app:status": AppStatus;
+  /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
+  "floating:size": FloatingSizeNews;
+  /** Small by default: the pointer came over the window's body or its tab, or left them (the windows never take focus). */
+  "floating:pointer": { inside: boolean };
   "ui:flags": UiFlagsAnswer;
   "assist:message": AssistMessage;
   /** "Capture screen now" kept the screen (the pill's flash); `count`: the recording's screens so far. */
@@ -2489,7 +2561,7 @@ export type AppEvent = keyof EventPayloads;
 
 /** The server's public pages the app opens in the browser (since v1.5). */
 /** The server's pages the apps open in the browser (v1.6: the console's admin panel, workspace and profile pages). */
-export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys";
+export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys" | "app/trial";
 /** The person's storage level (contract 2.0.0-al): the server decides it, from its own percents. */
 export type StorageLevel = "ok" | "notice" | "warning" | "urgent" | "full";
 /** `GET /api/v1/storage` (contract 2.0.0-al, STO-C), as the core keeps it. Sizes in bytes; `total_bytes` null is Unlimited. */
@@ -2684,7 +2756,6 @@ export const api = {
   saveRecoveryCodes: (codes: string[], email: string) => invoke<string | null>("account_recovery_codes_save", { codes, email }),
   /** Copy codes: on the clipboard, left out of clipboard history and managers, and taken off it after a minute. */
   copyRecoveryCodes: (codes: string[]) => invoke<void>("account_recovery_codes_copy", { codes }),
-  startExport: () => invoke<AccountExport>("account_export_start"),
   exportStatus: (id: string) => invoke<AccountExport>("account_export_status", { id }),
   openExport: (url: string) => invoke<void>("account_export_open", { url }),
   /** The server's Terms, Privacy, account deletion or downloads page in the browser; `serverUrl` before signing in. */
@@ -2818,6 +2889,9 @@ export const api = {
   createShareLink: (kind: "session" | "project", id: string, options: ShareOptions) => invoke<ShareLink>("share_link_create", { kind, id, options }),
   /** The links of a recording or a project; null on a server older than v1.5 (then `listShares` and `createShare`). */
   sharesOf: (sessionId: string | null, clientId: string | null = null) => invoke<{ data: ShareLink[] } | null>("shares_of", { sessionId, clientId }),
+  /** Who can open one of the person's projects, the projects it sits in counted; null on a server before 2.0.0-bp (then
+   * `sharesOf` and `sentOf`). */
+  projectMembers: (clientId: string) => invoke<ProjectMembers | null>("project_members", { clientId }),
   /** How many people it was sent to. */
   sentOf: (sessionId: string | null, clientId: string | null = null) => invoke<{ data: SentItem[] } | null>("sent_of", { sessionId, clientId }),
   stopSharing: (id: string) => invoke<void>("stop_sharing", { id }),
@@ -2875,6 +2949,14 @@ export const api = {
     invoke<void>("assist_card_fit", { needed, menu, view, session, screenAnswer }),
   /** "Reset position": the captions or the card go back to their own place and size, the dictation capsule beside the pill. */
   resetOverlayPlace: () => invoke<void>("overlay_reset_place"),
+  /** Small by default (ui_compact_floating): the window that asks at S, M or L in its language now (Urdu captions are
+   *  taller at S and M), grown from its nearest corner and kept for its display; refused for a window that isn't
+   *  (overlay/floating.rs). The page also hears the size as `floating:size`. */
+  floatingSize: (size: "S" | "M" | "L", urdu: boolean) => invoke<FloatingSizeNews>("floating_size", { size, urdu }),
+  /** Its size (null: a dragged size) and language; `urdu`, the page's language now, gives an S, M or L its height first. */
+  floatingState: (urdu?: boolean) => invoke<FloatingSizeNews>("floating_state", { urdu }),
+  /** Where the page draws the window's toolbar tab (CSS px in the window; no size: none), for `floating:pointer`. */
+  floatingTabRect: (x: number, y: number, w: number, h: number) => invoke<void>("floating_tab_rect", { x, y, w, h }),
   pauseRecording: () => invoke<AppStatus>("pause_recording"),
   resumeRecording: () => invoke<AppStatus>("resume_recording"),
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
@@ -2947,7 +3029,7 @@ export const api = {
   pillMaterial: (shapes: MaterialShape[], viewport: [number, number]) => invoke<Material>("pill_material", { shapes, viewport }),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
-  /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */
+  /** Undo on the Saved toast: the recording goes (to Trash once it is uploaded). */
   savedUndo: (id: string) => invoke<void>("saved_undo", { id }),
   /** Delete on the after-call card (older windows): the files stay until its Undo time is over. */
   afterCallDiscard: (id: string) => invoke<void>("after_call_discard", { id }),
@@ -2962,6 +3044,13 @@ export const api = {
   uploadList: () => invoke<UploadItem[]>("upload_list"),
   uploadRetry: (id: string) => invoke<void>("upload_retry", { id }),
   uploadDiscard: (id: string) => invoke<void>("upload_discard", { id }),
+  /** The claim row's state (null: no row). */
+  uploadClaimState: () => invoke<ClaimState | null>("upload_claim_state"),
+  /** Add to <account>: the recordings the row listed become the account's and upload with it, only in the sign-in the
+   * row was drawn in (`account`, `ids`: as uploadClaimState gave them). How many it added. */
+  uploadClaim: (account: string, ids: string[]) => invoke<number>("upload_claim", { account, ids }),
+  /** Keep waiting: the claim row is hidden until the next sign-in. */
+  uploadClaimKeepWaiting: () => invoke<void>("upload_claim_keep_waiting"),
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
   /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
   askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),
@@ -2983,6 +3072,8 @@ export const api = {
   permissionRequest: (kind: PermissionKind) => invoke<PermissionsStatus>("permission_request", { kind }),
   /** "Quit & reopen": Screen Recording allowed while EchoLedger ran works once it opens again (refused while recording). */
   quitAndReopen: () => invoke<void>("quit_and_reopen"),
+  /** Windows' menu's Quit (PARITY 46): the tray's Quit, asked first while recording, the recording kept. */
+  appQuit: () => invoke<void>("app_quit"),
   /** The interface flags from the last config read, no request (contract 2.0.0-a); desktop/src/v2/flags.ts reads them. */
   uiFlags: () => invoke<UiFlagsAnswer>("ui_flags"),
   /** How many hours a deleted recording can be restored (contract 2.0.0-b; the server's `trash.keep_hours`). */
@@ -3133,6 +3224,8 @@ export const api = {
   macCheckRun: () => invoke<CheckReport>("mac_check_run"),
   macCheckLast: () => invoke<CheckReport | null>("mac_check_last"),
   macCheckCopy: () => invoke<void>("mac_check_copy"),
+  /** A window's uncaught error, without its text (lib/errorReports.ts); the core sends it only while reports are on. */
+  errorReport: (kind: "error" | "rejection" | "render", name: string, stack: string) => invoke<void>("error_report", { kind, name, stack }),
   macCheckSend: () => invoke<string>("mac_check_send"),
   searchLibrary: (query: SearchQuery) => invoke<SearchResult>("search_library", { query }),
   /** The edited transcript; for a client's recording `learn` lists words to offer "Always write X as Y" for (v1.4). */

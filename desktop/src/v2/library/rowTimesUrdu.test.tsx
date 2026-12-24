@@ -3,6 +3,7 @@
 // ("صبح 7:10", as a Mac's WebKit already wrote it), kept whole; the 24-hour clock as before ("07:10"). The length has
 // its units' words ("2 منٹ 38 سیکنڈ"), as one right-to-left run. English is unchanged, and the lines that stay English
 // in every language (Copy for AI's header, the classic pages' times and Quiet hours) keep their English in Urdu too.
+// The server's maintenance banner, shown in the new look as well, says its time in Urdu.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
@@ -49,10 +50,10 @@ afterEach(async () => {
 const urdu = () => act(() => setLanguage("ur", { root: false }));
 
 describe("a row's time", () => {
-  it("English as it always was: 7:10 am, 12-hour by default, 07:10 with the 24-hour clock", () => {
+  it("English as it always was: 7:10 AM, 12-hour by default, 07:10 with the 24-hour clock", () => {
     expect([on(7, 10), on(12, 5), on(14, 5), on(16, 30), on(19, 5), on(21, 5), on(0, 15)].map((d) => formatTime(d)))
-      .toEqual(["7:10 am", "12:05 pm", "2:05 pm", "4:30 pm", "7:05 pm", "9:05 pm", "12:15 am"]);
-    expect(rowWhen(at(7, 10), NOW)).toBe("7:10 am");
+      .toEqual(["7:10 AM", "12:05 PM", "2:05 PM", "4:30 PM", "7:05 PM", "9:05 PM", "12:15 AM"]);
+    expect(rowWhen(at(7, 10), NOW)).toBe("7:10 AM");
     expect(rowWhen(at(7, 10, 25), NOW)).toBe("Yesterday");
     expect(rowWhen(at(7, 10, 12), NOW)).toBe("12 Nov");
     expect(clockTime(on(14, 5))).toMatch(/^2:05\sPM$/);
@@ -101,12 +102,18 @@ describe("a row's time", () => {
         expect(formatTime(d)).toBe(own.format(d).replace(/\s/g, NBSP));
       }
       expect(spy).toHaveBeenCalled();
-      // English doesn't ask for the parts: "7:10 am" as always.
+      // English doesn't ask for the parts: "7:10 AM" as always.
       await act(() => setLanguage("en", { root: false }));
-      expect(formatTime(on(7, 10))).toBe("7:10 am");
+      expect(formatTime(on(7, 10))).toBe("7:10 AM");
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("the server's maintenance banner, in the new look too, says when it is back in Urdu", async () => {
+    await urdu();
+    expect(backAbout(at(23, 50), NOW)).toBe(`تقریباً ${iso(clockTime(on(23, 50)))} تک واپس آ جائے گا۔`);
+    expect(clockTime(on(23, 50))).not.toMatch(/PM/);
   });
 
   it("Urdu with the 24-hour clock: 07:10 and 21:05, as before", async () => {
@@ -119,10 +126,9 @@ describe("a row's time", () => {
 
   it("the lines that stay English keep their English time in Urdu: Copy for AI's header, the classic pages, Quiet hours", async () => {
     await urdu();
-    expect(formatTime(on(15, 42), "en")).toBe("3:42 pm");
-    expect(aiHeader(makeItem("x", { title: "Call", started_at: at(15, 42), duration_ms: 60_000 }), [])).toMatch(/, 3:42 pm( · |$)/m);
-    expect(timeRange("22:00", "07:00")).toBe("10 pm–7 am");
-    expect(backAbout(at(23, 50), NOW)).toMatch(/^Back about 11:50\sPM\.$/);
+    expect(formatTime(on(15, 42), "en")).toBe("3:42 PM");
+    expect(aiHeader(makeItem("x", { title: "Call", started_at: at(15, 42), duration_ms: 60_000 }), [])).toMatch(/, 3:42 PM( · |$)/m);
+    expect(timeRange("22:00", "07:00")).toBe("10 PM–7 AM");
     expect(clockTime(on(23, 50), "en")).toMatch(/^11:50\sPM$/);
     setClock24(true);
     expect([formatTime(on(15, 42), "en"), timeRange("22:00", "07:00")]).toEqual(["15:42", "22:00–07:00"]);
@@ -153,11 +159,11 @@ describe("a row's length", () => {
 
   it("the row model carries both, in the window's language and back", async () => {
     const item = ITEMS[0];
-    expect([rowModel(item, NOW).when, rowModel(item, NOW).duration]).toEqual(["7:10 am", "12m 22s"]);
+    expect([rowModel(item, NOW).when, rowModel(item, NOW).duration]).toEqual(["7:10 AM", "12m 22s"]);
     await urdu();
     expect([rowModel(item, NOW).when, rowModel(item, NOW).duration]).toEqual([`صبح${NBSP}7:10`, run(`${iso(12)} منٹ ${iso(22)} سیکنڈ`)]);
     await act(() => setLanguage("en", { root: false }));
-    expect([rowModel(item, NOW).when, rowModel(item, NOW).duration]).toEqual(["7:10 am", "12m 22s"]);
+    expect([rowModel(item, NOW).when, rowModel(item, NOW).duration]).toEqual(["7:10 AM", "12m 22s"]);
   });
 });
 
@@ -178,10 +184,10 @@ describe("in the Library", () => {
     return [...row.querySelectorAll(".el-rec__end")].map((el) => el.textContent);
   };
 
-  it("English: today's rows 7:10 am and 9:05 pm, an older one 12 Nov, the lengths 12m 22s, 44s and 1h 04m", async () => {
+  it("English: today's rows 7:10 AM and 9:05 PM, an older one 12 Nov, the lengths 12m 22s, 44s and 1h 04m", async () => {
     await show();
-    expect(ends("Bilal")).toEqual(["7:10 am", "12m 22s"]);
-    expect(ends("Sana")).toEqual(["9:05 pm", "44s"]);
+    expect(ends("Bilal")).toEqual(["7:10 AM", "12m 22s"]);
+    expect(ends("Sana")).toEqual(["9:05 PM", "44s"]);
     expect(ends("Imran")).toEqual(["12 Nov", "1h 04m"]);
   });
 

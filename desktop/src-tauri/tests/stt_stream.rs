@@ -19,7 +19,8 @@ use tokio_tungstenite::tungstenite::Message;
 
 use desktop_lib::net::models::{AudioSpec, Grant};
 use desktop_lib::stt::protocol::SttEvent;
-use desktop_lib::stt::stream::{SessionOptions, run_session, run_session_with};
+use desktop_lib::stt::one_stream::{Ended, classify};
+use desktop_lib::stt::stream::{Fresh, SessionOptions, TOKEN_RAN_OUT_ERROR, run_session, run_session_with};
 use desktop_lib::stt::terms::{AskNames, AssistTerms};
 
 type Ws = WebSocketStream<tokio::net::TcpStream>;
@@ -119,6 +120,7 @@ fn grant(protocol: &str, port: u16, frame_ms: u32, init: Vec<Value>) -> Grant {
         protocol: Some(protocol.into()),
         ws_url: Some(format!("ws://127.0.0.1:{port}/stream?token=short-lived")),
         max_session_seconds: Some(10_800),
+        redeem_by: None,
         audio: Some(AudioSpec {
             encoding: "pcm_s16le".into(),
             sample_rate: 16_000,
@@ -2098,4 +2100,94 @@ async fn dictation_on_soniox_sends_its_configuration_and_its_last_words_come_wit
     let events = events.lock().unwrap().clone();
     assert!(events.contains(&SttEvent::Final { text: "Send the invoice today.".into(), start_ms: Some(0), end_ms: Some(1400) }), "{events:?}");
     assert_eq!(events.last(), Some(&SttEvent::Terminated));
+}
+
+// ---- A token that ran out before its stream opened (API 2.0.0-by) --------------------------------------------------
+
+/// A port nothing listens on: a socket to it fails to open.
+fn dead_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// `grant` whose time to open is over (`over`) or still to come.
+fn opening_by(grant: Grant, over: bool) -> Grant {
+    Grant { redeem_by: Some(if over { "2000-01-01T00:00:00Z" } else { "2999-01-01T00:00:00Z" }.into()), ..grant }
+}
+
+/// A new grant from `next`, counting the asks in `asked`.
+fn fresh_from(next: Grant, asked: &Arc<std::sync::atomic::AtomicUsize>) -> Fresh {
+    let asked = asked.clone();
+    Fresh::new(move || {
+        asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let next = next.clone();
+        Box::pin(async move { Some(next) })
+    })
+}
+
+#[tokio::test]
+async fn a_token_that_ran_out_before_its_stream_opened_is_asked_for_again_once_before_anything_is_said() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (port, server) = serve(|mut ws| async move {
+        ws.send(Message::text(BEGIN)).await.unwrap();
+        while let Some(Ok(message)) = ws.next().await {
+            if let Message::Text(text) = &message
+                && text.as_str().contains("Terminate")
+            {
+                ws.send(Message::text(TERMINATION)).await.unwrap();
+                break;
+            }
+        }
+    })
+    .await;
+    // The slow network let the first token's 15 s pass: a new one opens the stream; nothing went to the caller first.
+    let asked = Arc::new(AtomicUsize::new(0));
+    let first = opening_by(grant("assemblyai_v3", dead_port(), 50, vec![]), true);
+    let (_pcm, pcm_rx) = unbounded_channel::<Vec<u8>>();
+    let (stop, stop_rx) = watch::channel(false);
+    let events: Arc<Mutex<Vec<SttEvent>>> = Arc::default();
+    let heard = events.clone();
+    let options = SessionOptions::LIVE.with_fresh(fresh_from(opening_by(grant("assemblyai_v3", port, 50, vec![]), false), &asked));
+    let session = tokio::spawn(run_session_with(first, pcm_rx, stop_rx, move |event| heard.lock().unwrap().push(event), options));
+    wait_for("the new token's stream starts", Duration::from_secs(5), || events.lock().unwrap().contains(&SttEvent::Started)).await;
+    assert_eq!(events.lock().unwrap()[0], SttEvent::Started, "nothing before it");
+    stop.send(true).unwrap();
+    assert_eq!(session.await.unwrap(), Ok(()));
+    server.await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+
+    // Once: the new token's time ran out too; no third, and the end reads as a dropped connection (a new token later).
+    let asked = Arc::new(AtomicUsize::new(0));
+    let again = opening_by(grant("assemblyai_v3", dead_port(), 50, vec![]), true);
+    let (_pcm, pcm_rx) = unbounded_channel::<Vec<u8>>();
+    let (_stop, stop_rx) = watch::channel(false);
+    let options = SessionOptions::LIVE.with_fresh(fresh_from(again.clone(), &asked));
+    let ended = run_session_with(again, pcm_rx, stop_rx, |_| {}, options).await.expect_err("it never opened");
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert_eq!(classify(&ended), Ended::Dropped, "{ended}");
+
+    // A token whose time has not run out: its own failure, no new token.
+    let asked = Arc::new(AtomicUsize::new(0));
+    for not_yet in [opening_by(grant("assemblyai_v3", dead_port(), 50, vec![]), false), grant("assemblyai_v3", dead_port(), 50, vec![])] {
+        let (_pcm, pcm_rx) = unbounded_channel::<Vec<u8>>();
+        let (_stop, stop_rx) = watch::channel(false);
+        let options = SessionOptions::LIVE.with_fresh(fresh_from(grant("assemblyai_v3", port, 50, vec![]), &asked));
+        assert!(run_session_with(not_yet, pcm_rx, stop_rx, |_| {}, options).await.is_err());
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_token_refused_once_its_time_ran_out_reads_as_a_dropped_stream_not_a_refusal_for_good() {
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+    use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+    // An engine that refuses a token whose time is over (a 1008 at the start) and no new token to be had.
+    let (port, _server) = serve(|mut ws| async move {
+        let _ = ws.close(Some(CloseFrame { code: CloseCode::Policy, reason: "Unauthorized connection: token expired".into() })).await;
+    })
+    .await;
+    let (_pcm, pcm_rx) = unbounded_channel::<Vec<u8>>();
+    let (_stop, stop_rx) = watch::channel(false);
+    let ended = run_session_with(opening_by(grant("assemblyai_v3", port, 50, vec![]), true), pcm_rx, stop_rx, |_| {}, SessionOptions::LIVE).await.expect_err("refused");
+    assert_eq!(ended, TOKEN_RAN_OUT_ERROR);
+    assert_eq!(classify(&ended), Ended::Dropped);
 }

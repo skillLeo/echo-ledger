@@ -51,12 +51,12 @@ class RecentlyDeleted extends Page implements HasTable
 
     protected static ?int $navigationSort = 5;
 
-    protected static ?string $title = 'Recently deleted';
+    protected static ?string $title = 'Trash';
 
     /** In the console's language (the same English words in classic). */
     public function getTitle(): string|Htmlable
     {
-        return __('Recently deleted');
+        return __('Trash');
     }
 
     public function content(Schema $schema): Schema

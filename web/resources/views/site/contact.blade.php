@@ -1,7 +1,8 @@
 {{-- Contact (since v2.1): the support address, WhatsApp and the company's registered address. --}}
-@extends('site.layout')
+@extends('site.frame')
 
 @section('title', __('Contact us').' · '.\App\Support\Brand::name())
+@section('description', __('Questions about the app, a plan, a payment or your data: write or message us, and a person from our team answers.'))
 @section('languages', 'en ur')
 
 @php

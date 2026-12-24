@@ -8,8 +8,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PendingItem, UploadItem } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
-import { formatDuration, formatWhen, sourceAppLabel } from "../../lib/format";
-import { heldLine, importProgressText, pendingTitle, queueSource, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
+import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
+import { claimTitle, heldLine, importProgressText, pendingTitle, queueSource, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, Progress, Status, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -40,6 +40,40 @@ const metaLines = (): 1 | 2 => (isRtl() ? 2 : 1);
 
 const avatar = (item: { sourceApp: string }) => <SourceAvatar size="sm" item={{ source_app: item.sourceApp, source_app_label: sourceAppLabel(item.sourceApp), source_device: undefined }} />;
 
+/**
+ * The claim row's line: the days its recordings were made, oldest first ("21 Dec · Yesterday · Today"); more than four
+ * days, the first and the last ("2 Dec – Today"). In Urdu each day in its own isolate, read right to left.
+ */
+function claimDays(items: readonly UploadItem[]): ReactNode {
+  const days: string[] = [];
+  for (const item of [...items].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))) {
+    const day = whenParts(item.startedAt)?.day;
+    if (day && !days.includes(day)) days.push(day);
+  }
+  const [parts, between] = days.length > 4 ? [[days[0], days[days.length - 1]], " – "] : [days, " · "];
+  if (!isRtl()) return parts.join(between);
+  return <span dir="rtl">{parts.map((part, i) => <Fragment key={i}>{i > 0 && between}<bdi>{part}</bdi></Fragment>)}</span>;
+}
+
+/**
+ * The groups of recordings waiting for another account the list shows: the claim row's (shown, or hidden by Keep
+ * waiting for this sign-in) are its own, not a group's.
+ */
+export function heldGroups(q: LibraryQueueState): [string, UploadItem[]][] {
+  if (!q.claim) return q.held;
+  const claimed = new Set(q.claim.items.map((i) => i.id));
+  return q.held.map(([account, items]): [string, UploadItem[]] => [account, items.filter((i) => !claimed.has(i.id))]).filter(([, items]) => items.length > 0);
+}
+
+/** The claim row while it shows: none, or hidden by Keep waiting until the next sign-in. */
+export const claimShown = (q: LibraryQueueState) => (q.claim && !q.claim.hidden ? q.claim : null);
+
+/** How many recordings Needs you lists from the queue: the calls waiting, the uploads that need you, those waiting for
+ * another account, and the claim row's. */
+export function queueNeedsCount(q: LibraryQueueState): number {
+  return q.pending.length + q.failed.length + heldGroups(q).reduce((n, [, list]) => n + list.length, 0) + (claimShown(q)?.items.length ?? 0);
+}
+
 /** Review requests already answered: a list that mounts again (after Trash, a selection, another page) keeps the
  * request it was given, and must not open again for it. */
 const answered = new WeakSet<object>();
@@ -68,7 +102,9 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
    */
   parts?: "all" | "needs" | "progress";
 }) {
-  const { pending, failed, verifying, importing, held, clients, busy, bulkBusy, learn } = q;
+  const { pending, failed, verifying, importing, clients, busy, bulkBusy, learn } = q;
+  const held = heldGroups(q);
+  const claim = claimShown(q);
   // Recordings kept here while the account's storage is full (STO-C), and how long the plan keeps them here.
   const storageFull = q.storageFull ?? [];
   const storageDays = useKnownStorage()?.full_device_days ?? null;
@@ -108,7 +144,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   const needs = parts !== "progress";
   const progress = parts !== "needs";
   // Recordings kept here for full storage show in every part: on their way, and waiting on the person to free up space.
-  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0)) && (!progress || (verifying.length === 0 && importing.length === 0)) && storageFull.length === 0) return null;
+  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0 && !claim)) && (!progress || (verifying.length === 0 && importing.length === 0)) && storageFull.length === 0) return null;
   const shown = open && pending.length > 0;
 
   const review = () => {
@@ -238,6 +274,16 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
               </>} />
             );
           })}
+        </Section>
+      )}
+      {needs && claim && (
+        <Section title={t("Waiting for another account")} heading={tc("Waiting for another account · :count", claim.items.length)} testId="claim-uploads">
+          <ListRow title={claimTitle(claim.items.length)} strong icon={Icons.LaptopIcon} meta={claimDays(claim.items)} metaLines={metaLines()} titleLines={2}
+            control={<span className="el-page__actions" role="group" aria-label={claimTitle(claim.items.length)} data-testid="claim-row">
+              <Button size="sm" variant="quiet" disabled={bulkBusy} onClick={() => void q.claimDelete()}>{t("Delete")}</Button>
+              <Button size="sm" disabled={bulkBusy} onClick={() => void q.claimKeepWaiting()}>{t("Keep waiting")}</Button>
+              <Button size="sm" variant="primary" disabled={bulkBusy} onClick={() => void q.claimAdd()}>{t("Add to :account", { account: claim.addTo })}</Button>
+            </span>} />
         </Section>
       )}
       {needs && held.map(([account, items]) => (

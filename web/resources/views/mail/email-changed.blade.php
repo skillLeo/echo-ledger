@@ -1,15 +1,15 @@
 <x-mail::message>
-# Your email address was changed
+# {{ __('Your email address was changed') }}
 
-The email address of your @brand account is now **{{ $newAddress }}**. This address no longer signs you in or gets the account's emails.
+{{ __('The email address of your :app account is now **:address**. This address no longer signs you in or gets the account\'s emails.', ['app' => \App\Support\Brand::name(), 'address' => $newAddress]) }}
 
 @if ($url)
-If this wasn't you, put your address back. It needs no sign-in and works for {{ $linkDays }} days from the change. It signs out every phone, computer and browser, removes every passkey, Google and two-step sign-in, and stops the password: we then email you a link to choose a new one. Until then the address cannot be changed again from the apps:
+{{ __('If this wasn\'t you, put your address back. It needs no sign-in and works for :days days from the change. It signs out every phone, computer and browser, removes every passkey, Google and two-step sign-in, and stops the password: we then email you a link to choose a new one. Until then the address cannot be changed again from the apps:', ['days' => $linkDays]) }}
 
 <x-mail::button :url="$url">
-Put my address back
+{{ __('Put my address back') }}
 </x-mail::button>
 @else
-The change was confirmed with the account's two-step sign-in. If this wasn't you, contact support: reply to this email, or use Help → Contact support on the @brand website, and say which address the account had.
+{{ __('The change was confirmed with the account\'s two-step sign-in. If this wasn\'t you, contact support: reply to this email, or use Help → Contact support on the :app website, and say which address the account had.', ['app' => \App\Support\Brand::name()]) }}
 @endif
 </x-mail::message>

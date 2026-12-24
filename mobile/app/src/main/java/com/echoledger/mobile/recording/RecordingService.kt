@@ -51,6 +51,7 @@ import com.echoledger.mobile.data.UsageReport
 import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.CaptionTokens
 import com.echoledger.mobile.net.DiscardWorker
+import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.net.UploadWorker
@@ -1691,7 +1692,11 @@ class RecordingService : LifecycleService() {
             graph.settings.update { it.copy(clientId = null) }
         }
         session.serverSessionId = outcome.sessionId
-        if (!stillWanted()) return
+        if (!stillWanted()) {
+            // A token that came after the stop opens nothing: 0 ms, so the server closes its grant at nothing.
+            (outcome as? CaptionTokens.Outcome.Token)?.let { session.reportUnopened(it.token) }
+            return
+        }
         if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
         val token = when (outcome) {
             is CaptionTokens.Outcome.Token -> {
@@ -1711,27 +1716,41 @@ class RecordingService : LifecycleService() {
 
             is CaptionTokens.Outcome.Abandoned -> return
         }
-        if (token.mode != "cloud") return
-        if (run != session.captionsRun || !session.captionsStarted) return
+        // A token with no stream for this phone opens nothing; one that names a grant is reported at 0 ms (API 2.0.0-bx).
+        if (token.mode != "cloud") {
+            session.reportUnopened(token)
+            return
+        }
+        if (run != session.captionsRun || !session.captionsStarted) {
+            session.reportUnopened(token)
+            return
+        }
         session.capacity.granted(token.provider)
-        val earlierProvider = session.provider
         session.provider = token.provider
         val set = ++session.streamSet
         val grants = token.grants.filter { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
         // The refusals are over only once every stream of this set has started (CA-A9).
         session.capacity.opened(set, grants.size)
-        val replaced = mutableListOf<SttStreamer>()
-        for (grant in grants) {
+        if (grants.isEmpty()) {
+            session.reportUnopened(token)
+            return
+        }
+        val made = grants.map { grant ->
             val channel = if (grant.channel == "client") 2 else 1
             // Only AssemblyAI streams hear the session's names (never ElevenLabs, nor Soniox in a busy AssemblyAI's place).
             val names = (outcome as? CaptionTokens.Outcome.Token)?.names?.takeIf { grant.protocol == "assemblyai_v3" }?.forSocket()
-            val streamer = SttStreamer(
+            channel to SttStreamer(
                 grant,
                 { event -> onCaption(session, channel, event, set) },
                 wsClient,
                 terms = names,
                 onEnd = { end -> captionStreamEnded(session, set, end) }
             )
+        }
+        // One report for the token's streams, under its grant, checkpointed from before they open (API 2.0.0-bx).
+        session.track(token, made.map { it.second })
+        val replaced = mutableListOf<SttStreamer>()
+        for ((channel, streamer) in made) {
             // A stream a busy provider ended hands the audio it held to this one, which sends it first (CA-A9).
             session.streamers.put(channel, streamer)?.let { earlier ->
                 streamer.carry(earlier.handOver())
@@ -1740,7 +1759,7 @@ class RecordingService : LifecycleService() {
             }
             streamer.start()
         }
-        if (replaced.isNotEmpty()) thread(name = "el-captions-busy") { session.reportUsage(replaced, earlierProvider) }
+        if (replaced.isNotEmpty()) thread(name = "el-captions-busy") { session.reportUsage(replaced) }
     }
 
     /**
@@ -2726,25 +2745,63 @@ class RecordingService : LifecycleService() {
         }
 
         /**
-         * One usage report per captions run (A5.4), as [streamProvider]'s (a run a busy provider ended is its own
-         * engine's); a v1 server has no usage endpoint, so nothing is queued.
+         * Each caption token's streams' usage while they run (API 2.0.0-bx): one run a token, checkpointed until it is
+         * reported. Two channels from one token are one grant; a new start's token is another.
          */
-        fun reportUsage(run: Collection<SttStreamer> = streamers.values, streamProvider: String? = provider) {
-            val opened = run.filter { it.opened() }
-            if (opened.isEmpty() || !settings.serverIsV1_1) return
+        private val usageRuns = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<SttStreamer, LiveUsage.Run>())
+
+        /**
+         * [token]'s streams [made] start: their one report (as the token's engine's, under its grant) is checkpointed from
+         * now on until [reportUsage]; a v1 server has no usage endpoint, so nothing is kept.
+         */
+        fun track(token: com.echoledger.mobile.data.SttTokenResponse, made: List<SttStreamer>) {
+            if (!settings.serverIsV1_1 || made.isEmpty()) return
+            val run = graph.liveUsage.start { id ->
+                val opened = made.filter { it.opened() }
+                usage(id, token, opened.maxOfOrNull { it.streamedMs() } ?: 0L, opened.ifEmpty { made }.size)
+            }
+            made.forEach { usageRuns[it] = run }
+        }
+
+        /**
+         * One usage report per captions run (A5.4): each token's streams among [run] as their own token's engine's and
+         * under its grant (API 2.0.0-bx; a run a busy provider ended is its own engine's). A run whose streams never
+         * opened reports 0 ms on its channels, so the server closes its token's grant at nothing (API 2.0.0-bf); a v1
+         * server has no usage endpoint, so nothing is queued.
+         */
+        fun reportUsage(run: Collection<SttStreamer> = streamers.values) {
+            if (run.isEmpty()) return
+            run.toList().mapNotNull { usageRuns.remove(it) }.distinct().forEach { it.end() }
+        }
+
+        /**
+         * A captions token no stream was made for (its captions stopped meanwhile): 0 ms on its channels. One with no
+         * stream this phone opens is reported too when it names a grant (API 2.0.0-bx), so the server settles it.
+         */
+        fun reportUnopened(token: com.echoledger.mobile.data.SttTokenResponse) {
+            val usable = token.grants.count { it.protocol in com.echoledger.mobile.net.SttCapacity.STREAMS }
+            val streams = if (token.mode == "cloud") usable else 0
+            if (streams == 0 && token.grantId == null) return
+            if (!settings.serverIsV1_1) return
             UsageWorker.report(
                 this@RecordingService,
-                UsageReport(
-                    reportId = UUID.randomUUID().toString(),
-                    useCase = "live_captions",
-                    provider = streamProvider ?: "assemblyai",
-                    sessionId = serverSessionId,
-                    streamedMs = opened.maxOf { it.streamedMs() }.coerceAtMost(86_400_000),
-                    channels = opened.size.coerceIn(1, 2),
-                    endedAt = Instant.now().toString()
-                )
+                usage(UUID.randomUUID().toString(), token, 0L, if (streams > 0) streams else token.grants.size)
             )
         }
+
+        /** [token]'s report: its engine, its grant, and the pairing that got it. */
+        private fun usage(reportId: String, token: com.echoledger.mobile.data.SttTokenResponse, streamedMs: Long, channels: Int) =
+            UsageReport(
+                reportId = reportId,
+                useCase = "live_captions",
+                provider = token.provider ?: "assemblyai",
+                sessionId = serverSessionId,
+                streamedMs = streamedMs.coerceIn(0, 86_400_000),
+                channels = channels.coerceIn(1, 2),
+                endedAt = Instant.now().toString(),
+                grantId = token.grantId,
+                account = token.account
+            )
 
         fun cancel() {
             active = false

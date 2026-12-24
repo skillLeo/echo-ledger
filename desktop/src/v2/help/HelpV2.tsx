@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type FeedbackKind, type HelpGuide, type HelpGuideHit, type Settings, type ShortcutAction, type SupportContact, type WhatsNewRelease } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { GLOBAL_SHORTCUTS, captureHelp, windowKeys } from "../../views/main/HelpDialog";
-import { DURING_CALLS, DURING_CALLS_LINE, SHORTCUT_ACTIONS } from "../../lib/settingsRegistry";
+import { DURING_CALLS, SHORTCUT_ACTIONS, WINDOW_SIZE_KEYS, shortcutWhen } from "../../lib/settingsRegistry";
 import { usePrivacyMode } from "../../components/ShareVisibility";
 import { rowDate, sentenceDate } from "../../lib/format";
 import { Button, Card, Checkbox, Chip, EmptyState, Icons, List, ListRow, Loading, SearchField, Sheet, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
@@ -31,7 +31,7 @@ export const FEEDBACK_MAX = 2000;
 export type HelpV2Props = {
   platform: string;
   onBack: () => void;
-  /** The Mac check (today's page), on a Mac. */
+  /** This computer's device check (today's page): the Mac check on a Mac, the Windows check on Windows. */
   onMacCheck?: () => void;
   /** Open on a tab ("?" opens Shortcuts); `seq` opens it again. */
   start?: { tab: HelpTab; seq: number } | null;
@@ -41,13 +41,15 @@ export type HelpV2Props = {
   backLabel?: string;
 };
 
-export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings, backLabel, threeLevels = false, zoom = false, screenHelp = false }: HelpV2Props & {
+export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings, backLabel, threeLevels = false, zoom = false, screenHelp = false, compactFloating = false }: HelpV2Props & {
   /** The rail · panel · page layout: its keys in place of the sidebar's "[". */
   threeLevels?: boolean;
   /** Zoom is on (UX-07): its keys are listed. */
   zoom?: boolean;
   /** The Call Assistant's screen help is on (`ca_screen_help`): its keys, Help me now and Look at screen, are listed. */
   screenHelp?: boolean;
+  /** The captions and the card are small by default (`ui_compact_floating`): their size keys are listed. */
+  compactFloating?: boolean;
 }) {
   const { t } = useT();
   const [tab, setTab] = useState<Tab>(start?.tab ?? "guides");
@@ -61,7 +63,7 @@ export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings,
       <Tabs label={t("Help")} value={tab} onChange={setTab}
         tabs={[{ value: "guides", label: t("Guides") }, { value: "shortcuts", label: t("Shortcuts") }, { value: "whats_new", label: t("What's new") }, { value: "contact", label: t("Contact support") }]}>
         {tab === "guides" ? <Guides platform={platform} onMacCheck={onMacCheck} />
-          : tab === "shortcuts" ? <Shortcuts platform={platform} onSettings={onSettings} threeLevels={threeLevels} zoom={zoom} screenHelp={screenHelp} />
+          : tab === "shortcuts" ? <Shortcuts platform={platform} onSettings={onSettings} threeLevels={threeLevels} zoom={zoom} screenHelp={screenHelp} compactFloating={compactFloating} />
           : tab === "whats_new" ? <WhatsNew /> : <ContactSupport platform={platform} onMacCheck={onMacCheck} />}
       </Tabs>
     </div>
@@ -73,7 +75,9 @@ export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings,
  * Settings (with screen help, the Call Assistant's too, each saying it works during calls only, as Settings does), and
  * how to get a screenshot of EchoLedger and what to send for support.
  */
-function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, screenHelp = false }: { platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean; screenHelp?: boolean }) {
+function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, screenHelp = false, compactFloating = false }: {
+  platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean; screenHelp?: boolean; compactFloating?: boolean;
+}) {
   const privacyMode = usePrivacyMode();
   const { t } = useT();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -91,8 +95,9 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
       ))}
     </dl>
   );
-  // The Call Assistant's keys (Settings' order and names), only while screen help is on, as Settings lists them.
-  const anywhere = [...GLOBAL_SHORTCUTS, ...(screenHelp ? SHORTCUT_ACTIONS.filter(([action]) => DURING_CALLS.has(action)) : [])];
+  // The Call Assistant's keys (Settings' order and names), only while screen help is on, and the window sizes' while the
+  // captions and the card are small by default, as Settings lists them.
+  const anywhere = [...GLOBAL_SHORTCUTS, ...SHORTCUT_ACTIONS.filter(([action]) => (screenHelp && DURING_CALLS.has(action)) || (compactFloating && WINDOW_SIZE_KEYS.has(action)))];
   return (
     <div className="el-help-keys">
       <h2 className="el-title-s">{t("In this window")}</h2>
@@ -103,7 +108,7 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false, sc
       {unread && <p className="el-caption el-row__error" role="status" data-testid="shortcuts-unread">{t("Your shortcuts couldn't be read. See them in Keyboard shortcuts.")}</p>}
       {keyList(t("Anywhere on this computer"), anywhere.map(([action, what]) => [
         unread || !settings ? "…" : settings.shortcuts[action as ShortcutAction] ? prettyShortcut(settings.shortcuts[action as ShortcutAction], platform) : t("Not set"), what,
-        DURING_CALLS.has(action) ? DURING_CALLS_LINE : undefined,
+        shortcutWhen(action) ?? undefined,
       ] as const))}
       {onSettings && <Button size="sm" variant="quiet" onClick={() => onSettings("shortcuts")}>{t("Change them in Keyboard shortcuts")}</Button>}
       <Card className="el-help-keys__tip">
@@ -161,10 +166,12 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
           </List>
         </Card>
       )}
-      {platform === "macos" && onMacCheck && (
+      {(platform === "macos" || platform === "windows") && onMacCheck && (
         <Card>
           <List label={t("Checks")} className="el-group__rows">
-            <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title={t("Mac check")} meta={t("What macOS allows EchoLedger, and how to fix the rest")} chevron onClick={onMacCheck} />
+            {platform === "windows"
+              ? <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title={t("Windows check")} meta={t("What Windows allows EchoLedger, and how to fix the rest")} chevron onClick={onMacCheck} />
+              : <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title={t("Mac check")} meta={t("What macOS allows EchoLedger, and how to fix the rest")} chevron onClick={onMacCheck} />}
           </List>
         </Card>
       )}
@@ -252,12 +259,13 @@ function WhatsNew() {
 }
 
 /** Exactly what "Include a report from this computer" attaches (undefined: still asking the core), in the window's
- * language: "Mac check" on a Mac, where the report comes from; "device check" elsewhere. */
+ * language: "Mac check" on a Mac and "Windows check" on Windows, where the report comes from; "device check" elsewhere. */
 export function reportLine(platform: string, sentAt: string | null | undefined): string {
   if (sentAt === undefined) return tNow("Looking for this computer's last report…");
   if (!sentAt) return tNow("No report from this computer yet");
   const date = sentenceDate(sentAt) || sentAt;
-  return platform === "macos" ? tNow("Your last Mac check report, from :date", { date }) : tNow("Your last device check report, from :date", { date });
+  if (platform === "macos") return tNow("Your last Mac check report, from :date", { date });
+  return platform === "windows" ? tNow("Your last Windows check report, from :date", { date }) : tNow("Your last device check report, from :date", { date });
 }
 
 /** WhatsApp support and Send feedback above the message to support. */
@@ -426,6 +434,7 @@ function EmailSupport({ platform, onMacCheck }: { platform: string; onMacCheck?:
             hint={sentAt ? t(":line: the app version, the system and what it allows EchoLedger. Never your recordings or transcripts.", { line: reportLine(platform, sentAt) })
               : t(":line.", { line: reportLine(platform, sentAt) })} />
           {platform === "macos" && onMacCheck && <Button variant="quiet" size="sm" onClick={onMacCheck}>{t("Run the Mac check first")}</Button>}
+          {platform === "windows" && onMacCheck && <Button variant="quiet" size="sm" onClick={onMacCheck}>{t("Run the Windows check first")}</Button>}
         </div>
         {error && <p className="el-field__error" role="alert">{error}</p>}
         <div className="el-page__actions">

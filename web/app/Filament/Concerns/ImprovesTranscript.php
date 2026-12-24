@@ -19,6 +19,7 @@ use App\Services\TranscriptImprover;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Stt\ChannelLanguage;
 use App\Stt\LanguageChoice;
+use App\Support\Limits;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
@@ -27,7 +28,6 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
 use RuntimeException;
 
@@ -277,7 +277,7 @@ trait ImprovesTranscript
         if (! $this->canImprove()) {
             return [];
         }
-        $zone = app(SettingsRepository::class)->displayTimezone();
+        $zone = app(SettingsRepository::class)->consoleTimezone();
         $day = fn (?string $at): ?string => $at !== null ? ConsoleDates::day(Carbon::parse($at)->setTimezone($zone)) : null;
 
         return $this->versionsRead = array_map(fn (array $v): array => [
@@ -313,12 +313,11 @@ trait ImprovesTranscript
         $person = auth()->user();
         // As many starts a minute as the apps' API allows (throttle:transcribe): Cancel and start again is no way round it.
         $key = 'improve:'.auth()->id();
-        if (RateLimiter::tooManyAttempts($key, self::STARTS_PER_MINUTE)) {
+        if (! Limits::take($key, self::STARTS_PER_MINUTE, 60)) {
             $this->improveRefusal = 'rate_limited';
 
             return;
         }
-        RateLimiter::hit($key, 60);
         try {
             app(TranscriptImprover::class)->start($this->session(), $choice, $person instanceof User ? $person : null);
             $this->improveWatched = true;

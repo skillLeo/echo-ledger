@@ -31,4 +31,4 @@
         @endforeach
     @endif
 </x-el.section>
-<p class="el-set-foot">{{ __('AI assistants you allowed to read your recordings. They can only read.') }}</p>
+<p class="el-set-foot">{{ $aiAppsOff ? __('Your workspace owner turned off AI apps.') : __('AI assistants you allowed to read your recordings. They can only read.') }}</p>

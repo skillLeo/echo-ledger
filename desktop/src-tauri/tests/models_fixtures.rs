@@ -57,7 +57,7 @@ fn config_parses_every_documented_field() {
     assert_eq!(config.upload.max_recording_bytes, 2_147_483_648);
     assert_eq!(config.upload.accepted_mimes.len(), 10);
     assert_eq!(config.captions.channels, "both");
-    assert_eq!(config.pins.len(), 2);
+    assert_eq!(config.pins.as_ref().map(Vec::len), Some(2));
     assert_eq!(config.providers.len(), 4);
     let live = &config.providers["live_captions"];
     assert_eq!(
@@ -90,7 +90,7 @@ fn config_for_a_provider_that_needs_channel_artifacts() {
         "null preferred_primary"
     );
     assert_eq!(config.captions.channels, "client_only");
-    assert!(config.pins.is_empty());
+    assert_eq!(config.pins, Some(vec![]), "an empty list, said");
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn config_tolerates_missing_optional_sections() {
     let config: ServerConfig = serde_json::from_value(v).expect("optional sections may be absent");
     assert!(
         config.providers.is_empty()
-            && config.pins.is_empty()
+            && config.pins.is_none()
             && config.upload.accepted_mimes.is_empty()
     );
     assert_eq!(config.captions.channels, "");
@@ -169,7 +169,7 @@ fn register_response_parses_the_token_and_embedded_config() {
     assert_eq!(r.device.name, "Work laptop");
     assert_eq!(
         r.config.pins,
-        ["sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="]
+        Some(vec!["sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string()])
     );
     assert_eq!(r.config.upload.chunk_size_bytes, 5_242_880);
 }
@@ -783,10 +783,18 @@ fn usage_reports_serialise_with_the_documented_keys() {
         streamed_ms: 4_200,
         channels: 1,
         ended_at: "2026-10-24T09:43:00Z".into(),
+        grant_id: None,
     };
     assert_eq!(
         serde_json::to_value(&report).unwrap(),
         json!({"report_id": "6c0d0b2e-2a4e-4c8e-9a9f-0c3f1f5b7d11", "use_case": "dictation", "provider": "elevenlabs", "session_id": null, "streamed_ms": 4200, "channels": 1, "ended_at": "2026-10-24T09:43:00Z"})
+    );
+    // API 2.0.0-bx: the token's grant, when it had one.
+    let named = UsageReport { grant_id: Some("01JGRANT00000000000000000A".into()), ..report };
+    assert_eq!(
+        serde_json::to_value(&named).unwrap(),
+        json!({"report_id": "6c0d0b2e-2a4e-4c8e-9a9f-0c3f1f5b7d11", "use_case": "dictation", "provider": "elevenlabs", "session_id": null, "streamed_ms": 4200, "channels": 1, "ended_at": "2026-10-24T09:43:00Z",
+               "grant_id": "01JGRANT00000000000000000A"})
     );
 }
 

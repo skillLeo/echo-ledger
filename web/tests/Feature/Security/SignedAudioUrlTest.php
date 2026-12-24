@@ -55,12 +55,12 @@ it('serves the decrypted bytes from a valid signed URL without a bearer token', 
     expect(ob_get_clean())->toBe($bytes);
 });
 
-it('expires a playback link about thirty minutes after issue', function () {
+it('expires a playback link about ten minutes after issue', function () {
     [$url] = secPlayback();
 
     $expires = (int) secQuery($url)['expires'];
 
-    expect($expires)->toBeGreaterThan(now()->addMinutes(29)->timestamp)->toBeLessThanOrEqual(now()->addMinutes(31)->timestamp);
+    expect($expires)->toBeGreaterThan(now()->addMinutes(9)->timestamp)->toBeLessThanOrEqual(now()->addMinutes(11)->timestamp);
 });
 
 it('rejects a tampered signature', function () {
@@ -112,12 +112,15 @@ it('rejects a signature produced for another host', function () {
 it('rejects an expired link', function () {
     [$url] = secPlayback();
 
-    $this->travel(31)->minutes();
+    $this->travel(11)->minutes();
 
     $this->api(null, false)->get($url)->assertForbidden();
 });
 
 it('accepts the link right up to the expiry boundary and not after', function () {
+    // The clock held at a whole second: the link's expiry is a whole second, so on a running clock "59 seconds later"
+    // could already be past it.
+    $this->freezeSecond();
     $session = Fx::session(Fx::user());
     $recording = Fx::readyRecording($session, 'x');
     $url = URL::temporarySignedRoute('api.recordings.audio', now()->addSeconds(60), ['recording' => $recording->id]);

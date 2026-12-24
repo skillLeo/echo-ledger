@@ -146,7 +146,27 @@ class DictationTest : ScreenTest() {
         val body = server.requestsTo("POST", "/api/stt/token").single().bodyText()
         assertTrue(body.contains("\"use_case\":\"dictation\"") && body.contains("[\"me\"]"))
         assertFalse(body.contains("session_id"))
+        // API 2.0.0-bx: the phone reports every grant it gets.
+        assertTrue(body, body.contains("\"reports_all\":true"))
         assertTrue(server.requestsTo("POST", "/api/sessions").isEmpty())
+    }
+
+    /** API 2.0.0-bx: a token no stream of the phone can use is refused, and handed back when it names a grant to settle. */
+    @Test
+    fun `a dictation token with no stream the phone opens is refused, its grant handed back to be settled`() {
+        runBlocking { app.pairLocally(server) }
+        val azure = """{"provider":"azure_mai","mode":"cloud","grants":[{"channel":"me","transport":"azure_speech_sdk"}]"""
+        server.on("POST", "/api/stt/token", FakeServer.json(200, "$azure,\"grant_id\":\"01kxsamplegrant0000000000a\"}"))
+
+        val named = runBlocking { DictationTokens(app.graph.api()!!).fetch(null) {} }
+
+        assertEquals(DictationTokens.UNAVAILABLE, (named as DictationTokens.Outcome.Refused).message)
+        assertEquals("01kxsamplegrant0000000000a", named.unused?.grantId)
+
+        // An older server's (no grant kept): nothing to settle.
+        server.on("POST", "/api/stt/token", FakeServer.json(200, "$azure}"))
+        val unnamed = runBlocking { DictationTokens(app.graph.api()!!).fetch(null) {} }
+        assertEquals(DictationTokens.Outcome.Refused(DictationTokens.UNAVAILABLE), unnamed)
     }
 
     @Test
@@ -159,6 +179,18 @@ class DictationTest : ScreenTest() {
         )
         assertEquals(
             DictationTokens.Outcome.Refused(DictationTokens.BUDGET),
+            runBlocking {
+                DictationTokens(app.graph.api()!!).fetch(null) {}
+            }
+        )
+        // The console's Turn off now (2.0.0-bv): off for a while, said as such, not as broken.
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(403, """{"message":"Dictation is turned off for now. Try again later.","code":"turned_off"}""")
+        )
+        assertEquals(
+            DictationTokens.Outcome.Refused(DictationTokens.TURNED_OFF),
             runBlocking {
                 DictationTokens(app.graph.api()!!).fetch(null) {}
             }

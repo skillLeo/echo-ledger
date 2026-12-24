@@ -47,14 +47,14 @@ function recordingPageNotices(): string
     return (string) json_encode($notices->notifications->toArray(), JSON_UNESCAPED_UNICODE);
 }
 
-it('says Delete moves the recording to Recently deleted, never that it cannot be undone, and brings it back with Undo', function () {
+it('says Delete moves the recording to Trash, never that it cannot be undone, and brings it back with Undo', function () {
     $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->session->id])
-        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript on every device. You can restore it from Recently deleted for '.CaptureSession::binWords().'.');
+        ->assertActionExists('delete', fn (Action $a): bool => $a->getModalDescription() === 'Deletes the recording and transcript on every device. You can restore it from Trash for '.CaptureSession::binWords().'.');
 
     $page->callAction('delete')->assertRedirect();
     $notices = recordingPageNotices();
     preg_match('/"token":"([A-Za-z0-9]{32})"/', $notices, $m);
-    expect($notices)->toContain('1 recording moved to Recently deleted')->toContain('el-library-undo-delete')
+    expect($notices)->toContain('1 recording moved to Trash')->toContain('el-library-undo-delete')
         ->and(CaptureSession::onlyTrashed()->whereKey($this->session->id)->exists())->toBeTrue();
 
     Livewire::test(ListCaptureSessions::class)->dispatch('el-library-undo-delete', token: $m[1] ?? '')->assertNotified('1 recording is back');
@@ -64,13 +64,13 @@ it('says Delete moves the recording to Recently deleted, never that it cannot be
 it('offers no Undo for a recording still uploading, and none on the classic page', function () {
     $uploading = Fx::session($this->owner, $this->device, ['status' => SessionStatus::Uploading]);
     Livewire::test(ViewCaptureSession::class, ['record' => $uploading->id])->callAction('delete');
-    expect(recordingPageNotices())->toContain('1 recording moved to Recently deleted')->not->toContain('el-library-undo-delete');
+    expect(recordingPageNotices())->toContain('1 recording moved to Trash')->not->toContain('el-library-undo-delete');
 
     app(InterfaceFlags::class)->set('ui_v2.library', false, 0, [], [], 'off');
     Livewire::test(ViewCaptureSession::class, ['record' => $this->session->id])
         ->assertActionExists('delete', fn (Action $a): bool => ! str_contains((string) $a->getModalDescription(), 'cannot be undone'))
         ->callAction('delete');
-    expect(recordingPageNotices())->toContain('1 recording moved to Recently deleted')->not->toContain('el-library-undo-delete');
+    expect(recordingPageNotices())->toContain('1 recording moved to Trash')->not->toContain('el-library-undo-delete');
 });
 
 it('marks the open recording unread, and read again, for this person only', function () {

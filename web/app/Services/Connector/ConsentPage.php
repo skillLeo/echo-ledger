@@ -19,7 +19,8 @@ use Symfony\Component\HttpFoundation\Response;
  * "Allow Claude to read your EchoLedger recordings?" (since v1.5): Passport's authorization view, shown after the
  * person signed in on the console (with two-step sign-in when it is on). It names the app as it registered, says in
  * plain words what it may read and where the browser goes next. An account that could not sign in a device (email not
- * confirmed, being deleted, in no workspace) gets the reason instead of the question.
+ * confirmed, being deleted, in no workspace) gets the reason instead of the question, as does a member of a workspace
+ * whose owner turned AI apps off.
  */
 final class ConsentPage
 {
@@ -38,7 +39,11 @@ final class ConsentPage
         try {
             $this->signIn->assertCanSignIn($user);
         } catch (ApiError $e) {
-            return response()->view('auth.message', ['title' => 'This account cannot connect an app', 'message' => $e->getMessage(), 'back' => url('/app'), 'backLabel' => 'Open the console'], 403);
+            return self::refusal($e->getMessage());
+        }
+        $workspace = $this->workspaces->current($user);
+        if ($workspace !== null && ! $this->workspaces->allowsAiApps($user, $workspace)) {
+            return self::refusal(ConnectorCalls::AI_APPS_OFF);
         }
         // Allow pressed after the proof ran out comes back here (ApproveController), to confirm again and then allow.
         session()->put(self::AUTHORIZE_URL, url(request()->getRequestUri()));
@@ -106,5 +111,12 @@ final class ConsentPage
         }
 
         return array_values(array_unique($origins));
+    }
+
+    /** Why this account cannot connect an app, instead of Allow: in the person's language, as the consent page is. */
+    private static function refusal(string $reason): Response
+    {
+        return response()->view('auth.message', ['title' => __('This account cannot connect an app'), 'message' => __($reason),
+            'back' => url('/app'), 'backLabel' => __('Open the console')], 403);
     }
 }

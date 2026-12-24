@@ -50,7 +50,7 @@ import { changePreferences, DENSITIES, loadPreferences, PREFERENCES_EVENT, type 
 import { RecordingPage, type PaneHandle } from "./RecordingPage";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
-import { QueueV2 } from "./QueueV2";
+import { QueueV2, queueNeedsCount } from "./QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { addToListMenu, listKey, NewLabelFor, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
@@ -1945,7 +1945,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const title = scopeName(scope, { saved: (id) => myViews.find((v) => isView(v, id))?.name, label: labelName });
   // Needs you lists the calls waiting and the uploads that failed here too (the queue above the recordings).
   const needsHere = baseView === "needs" && !filtersOn && !query.trim() && queue.loaded
-    ? queue.pending.length + queue.failed.length + queue.held.reduce((n, [, list]) => n + list.length, 0) : 0;
+    ? queueNeedsCount(queue) : 0;
   const count = trash ? bin?.length ?? null : items ? matching + needsHere : null;
   // The window's title row (UX-20) shows the list's place, its count and the search; a recording opened as its own
   // page shows none of them. Without a title row the page keeps its own header (inTitleRow false).
@@ -2237,7 +2237,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                     <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
                       labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: labelColour(item, l) }))}
                       onLabel={(key) => quick("labels", key)}
-                      recovered={recovered.has(item.id) ? <Badge tone="accent">{RECOVERED_CHIP}</Badge> : null}
+                      recovered={recovered.has(item.id) ? <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge> : null}
                       onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
                       onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
                       current={paneOn && paneId === item.id && !choosing}

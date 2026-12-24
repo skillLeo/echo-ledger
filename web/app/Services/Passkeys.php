@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\Passkey;
 use App\Models\User;
 use App\Support\Brand;
+use App\Support\ServerNames;
 use Cose\Algorithms;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -44,7 +45,8 @@ final class Passkeys
 
     private const REGISTER_KEY = 'passkeys.register';
 
-    private const LOGIN_KEY = 'passkeys.login';
+    /** Each sign-in challenge is kept under its own key with the browser session it was made for, until answered. */
+    private const LOGIN_KEY = 'passkeys.login:';
 
     private const TIMEOUT_MS = 120_000;
 
@@ -55,19 +57,40 @@ final class Passkeys
 
     public function __construct(private readonly AuditLog $audit) {}
 
-    /** The relying party id: the host of APP_URL. */
+    /**
+     * The relying party id: ECHOLEDGER_PASSKEY_RP_ID, else the host of APP_URL. It stays put when the main name
+     * changes, as every passkey made so far works only under the id it was made for.
+     */
     public static function rpId(): string
     {
-        return (string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'localhost');
+        $configured = mb_strtolower(trim((string) config('echoledger.passkey_rp_id')));
+
+        return $configured !== '' ? $configured : (string) (parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'localhost');
     }
 
-    /** scheme://host[:port] of APP_URL, the only origin a passkey answer may come from. */
+    /** scheme://host[:port] of APP_URL. */
     public static function origin(): string
     {
-        $url = parse_url((string) config('app.url'));
-        $origin = ($url['scheme'] ?? 'https').'://'.($url['host'] ?? 'localhost');
+        return self::originOf((string) config('app.url'));
+    }
 
-        return isset($url['port']) ? "{$origin}:{$url['port']}" : $origin;
+    /**
+     * The origins a passkey answer may come from: each name the server answers to (ServerNames). A page on a name
+     * other than the relying party's uses its passkeys once the browser finds that name in /.well-known/webauthn.
+     *
+     * @return list<string>
+     */
+    public static function origins(): array
+    {
+        return array_values(array_unique(array_map(self::originOf(...), ServerNames::all())));
+    }
+
+    private static function originOf(string $url): string
+    {
+        $parts = parse_url($url);
+        $origin = ($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? 'localhost');
+
+        return isset($parts['port']) ? "{$origin}:{$parts['port']}" : $origin;
     }
 
     /** The user handle a passkey stores: derived from the app key, so it reveals neither the id nor the e-mail. */
@@ -188,14 +211,17 @@ final class Passkeys
     /** JSON options for `navigator.credentials.get()`: any passkey of this site may answer. */
     public function loginOptions(): string
     {
+        $challenge = random_bytes(32);
         $options = PublicKeyCredentialRequestOptions::create(
-            challenge: random_bytes(32),
+            challenge: $challenge,
             rpId: self::rpId(),
             userVerification: PublicKeyCredentialRequestOptions::USER_VERIFICATION_REQUIREMENT_REQUIRED,
             timeout: self::TIMEOUT_MS,
         );
         $json = $this->toJson($options);
-        session()->put(self::LOGIN_KEY, $json);
+        // Not in the session: the sign-in page asks quietly on load and again for its button, and the two requests may
+        // save the session in either order, leaving the answer's challenge out. Each stays its own until its time is over.
+        Cache::put(self::loginKey($challenge), ['session' => self::browser(), 'options' => $json], now()->addMilliseconds(self::TIMEOUT_MS));
 
         return $json;
     }
@@ -203,16 +229,17 @@ final class Passkeys
     /** The user a verified passkey answer belongs to; null for anything that does not verify. */
     public function verifyLogin(string $responseJson): ?User
     {
-        $optionsJson = session()->pull(self::LOGIN_KEY);
-        if (! is_string($optionsJson)) {
-            return null;
-        }
         try {
             $credential = $this->serializer()->deserialize($responseJson, PublicKeyCredential::class, 'json');
-            $options = $this->serializer()->deserialize($optionsJson, PublicKeyCredentialRequestOptions::class, 'json');
             if (! $credential->response instanceof AuthenticatorAssertionResponse) {
                 return null;
             }
+            // The challenge the answer signed, asked by this browser session, once.
+            $kept = Cache::pull(self::loginKey($credential->response->clientDataJSON->challenge));
+            if (! is_array($kept) || ! hash_equals(self::browser(), (string) ($kept['session'] ?? '')) || ! is_string($kept['options'] ?? null)) {
+                return null;
+            }
+            $options = $this->serializer()->deserialize($kept['options'], PublicKeyCredentialRequestOptions::class, 'json');
             $passkey = Passkey::query()->where('credential_id', self::encode($credential->rawId))->first();
             if (! $passkey instanceof Passkey || ! $passkey->user instanceof User) {
                 return null;
@@ -228,6 +255,17 @@ final class Passkeys
         $passkey->update(['credential' => $this->toJson($updated), 'last_used_at' => now()]);
 
         return $passkey->user;
+    }
+
+    private static function loginKey(string $challenge): string
+    {
+        return self::LOGIN_KEY.hash('sha256', $challenge);
+    }
+
+    /** The browser session a challenge is for, by its form token: made with the page, the same for both requests. */
+    private static function browser(): string
+    {
+        return hash('sha256', (string) session()->token());
     }
 
     /** Renames one of the person's passkeys (since 2.0.0-l); null when it is not theirs. */
@@ -291,7 +329,7 @@ final class Passkeys
     private function ceremonies(bool $phone = false): CeremonyStepManagerFactory
     {
         $factory = new CeremonyStepManagerFactory;
-        $factory->setAllowedOrigins($phone ? [self::origin(), ...self::androidOrigins()] : [self::origin()]);
+        $factory->setAllowedOrigins($phone ? [...self::origins(), ...self::androidOrigins()] : self::origins());
         $factory->setSecuredRelyingPartyId(['localhost']); // plain http only for local development
 
         return $factory;

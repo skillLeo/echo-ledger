@@ -17,4 +17,8 @@
     <string name="v2_ask_lang_roman_urdu">رومن اردو</string>
     <string name="v2_ask_empty_title">اپنی ریکارڈنگز سے پوچھیں</string>
     <string name="v2_ask_empty_body">پروجیکٹ چنیں، پھر اپنے الفاظ میں پوچھیں۔ جواب بتاتے ہیں کہ وہ کس ریکارڈنگ سے ہے۔</string>
+    <string name="v2_ask_copy">جواب کاپی کریں</string>
+    <string name="v2_ask_copied">کاپی ہو گیا</string>
+    <string name="v2_ask_clear">جواب ہٹائیں</string>
+    <string name="v2_ask_page">صفحہ %1$d</string>
 </resources>

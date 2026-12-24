@@ -115,6 +115,15 @@ it('finds questions in Help apart from settings', function () {
         ->and(settingIds('dark mode'))->not->toContain('help.article.dark_mode');
 });
 
+it('ties the own Groq key help to a plan without included transcription, not to Free (Free includes minutes)', function () {
+    [$question, $answer] = SettingsRegistry::HELP['help.article.free_key'];
+
+    expect($question)->toBe('When do transcripts use my own Groq key?')
+        ->and($answer)->toStartWith('On a plan without included transcription, transcripts use your own free Groq key.')
+        ->and($question.' '.$answer)->not->toContain('Free,')->not->toContain('on Free');
+    expect(__($question, [], 'ur'))->not->toContain('Free')->and(__($answer, [], 'ur'))->not->toContain('Free');
+});
+
 it('normalises accents, case, Urdu letter forms and punctuation, and folds doubled letters', function () {
     expect(SettingsIndex::normalize('Sign-in & Security'))->toBe('sign in security')
         ->and(SettingsIndex::normalize('Colour'))->toBe('color')

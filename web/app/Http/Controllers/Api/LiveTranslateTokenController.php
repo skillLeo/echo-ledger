@@ -63,12 +63,16 @@ final class LiveTranslateTokenController extends Controller
             'language_hints' => ['nullable', 'array', 'max:4'],
             'language_hints.*' => ['string', 'regex:/^[a-z]{2}$/'],
             'continue_over_budget' => ['sometimes', 'boolean'],
+            // Since 2.0.0-bx: the app reports every key it is given (SttTokenController's `reports_all`).
+            'reports_all' => ['sometimes', 'boolean'],
         ]);
         app(PlanLimits::class)->assertFeature($device->workspace_id, 'live_translate', $device->user_id);
         $spending = $budget->state($device->workspace_id);
         if ($spending['reached']) {
             $this->assertMayContinue($device, (float) $spending['used_usd'], (float) $spending['limit_usd'], $request->boolean('continue_over_budget'));
         }
+        // Since 2.0.0-ca: while the server asks for it, a key goes only to an app that reports every key it is given.
+        $sttGrants->requireReports($request->boolean('reports_all'), 'Live Translate');
         $sttGrants->assertRoom($device, SttGrants::KIND_TRANSLATE);
         $key = $vault->get('soniox', 'api_key');
         if ($key === null || $key === '') {
@@ -84,7 +88,10 @@ final class LiveTranslateTokenController extends Controller
         $lengths = $sttGrants->translateSeconds((float) $spending['used_usd'], $limit === null ? null : ($spending['reached'] ? $limit * self::OVER_BUDGET_CAP : $limit), $useCase);
         try {
             $answer = Http::withToken($key)->acceptJson()->connectTimeout(10)->timeout(15)
-                ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => $lengths['key_seconds']])
+                // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (the key opens more than
+                // one: the phone starts a new stream on it after a rest).
+                ->post(self::TEMPORARY_KEY_URL, ['usage_type' => 'transcribe_websocket', 'expires_in_seconds' => $lengths['key_seconds'],
+                    'max_session_duration_seconds' => max(1, min(SttGrants::TRANSLATE_STREAM_SECONDS, $lengths['stream_seconds']))])
                 ->throw()
                 ->json();
         } catch (RequestException $e) {
@@ -104,7 +111,8 @@ final class LiveTranslateTokenController extends Controller
 
         // What this device reports with POST /api/usage counts from here on.
         $grants->note($device);
-        $sttGrants->note($device, SttGrants::KIND_TRANSLATE, $useCase->value, SttProviderKey::Soniox->value, 1, $lengths['key_seconds'], $lengths['key_seconds'] + $lengths['stream_seconds']);
+        $kept = $sttGrants->note($device, SttGrants::KIND_TRANSLATE, $useCase->value, SttProviderKey::Soniox->value, 1, $lengths['key_seconds'], $lengths['key_seconds'] + $lengths['stream_seconds'],
+            $request->boolean('reports_all'));
 
         return response()->json([
             'provider' => 'soniox',
@@ -115,6 +123,8 @@ final class LiveTranslateTokenController extends Controller
             'translation' => ['type' => 'one_way', 'target_language' => $data['target_language']],
             'language_hints' => array_values(array_unique($data['language_hints'] ?? [])),
             'budget' => $spending,
+            // Since 2.0.0-bx: the key's grant, which the stream's usage report names.
+            'grant_id' => $kept->id,
         ])->header('Cache-Control', 'no-store');
     }
 

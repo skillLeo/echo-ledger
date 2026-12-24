@@ -11,9 +11,11 @@ use App\Models\AssistSession;
 use App\Models\Device;
 use App\Models\SttGrant;
 use App\Services\Assist\AssistPlans;
+use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingGrant;
+use App\Support\Brand;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -26,16 +28,24 @@ use Throwable;
  * held to what the person has left:
  *
  * - its streaming lasts at most what the person's minutes (or Practice's budget) and the server's monthly limit leave,
- *   per channel, plus SLACK_SECONDS, and never more than MAX_SESSION_SECONDS (sessionSeconds()); AssemblyAI ends a
- *   session at that length itself. A Live Translate key is redeemable at most what its budget leaves, plus
+ *   per channel, plus SLACK_SECONDS, and never more than longestSession() (since 2.0.0-bz 15 minutes while
+ *   streaming.short_grants is on, else 3 hours; sessionSeconds()); the provider ends a session at that length itself
+ *   (AssemblyAI; since 2.0.0-by Soniox too, and ElevenLabs while short grants are on, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
  *   SLACK_SECONDS (translateSeconds());
- * - a person with open_max live sessions or more that no report came under yet (one per device and kind) gets no new
- *   one (`429 live_sessions_open`, assertRoom()) until one is reported or runs out;
- * - a report counts against the grant it came under (report()), and closes the device's older grants of that kind no
- *   report came under: an app streams one session of a kind at a time, so those were never used. A grant no report
- *   came under by its end is charged at its full length (chargeExpired(), every five minutes): its session on each
- *   channel (a Live Translate key: its lifetime), at its price, in the month it was given. A report that comes after
- *   the charge bills only what goes beyond it. The charge can be turned off (Admin › Settings › Monthly limit).
+ * - a person with open_max live sessions or more that no report came under yet gets no new one (`429
+ *   live_sessions_open`, assertRoom()) until one is reported or runs out. A device's grants of one kind are one session
+ *   for the first RETRIES_FREE (a start and a retry that never connected); since 2.0.0-bx each one more counts as one
+ *   more, so one device cannot hold many either. An app settles a retry with a 0 ms report;
+ * - since 2.0.0-bx a person starts at most so many grants in any hour, across devices (20 on a free plan, 60 on a paid
+ *   one, Admin › Settings › Monthly limit), and the owner is told (ErrorAlerts) once someone reaches 80 % of it;
+ * - a report counts against the grant it came under (report(): the one it names, else matched by time), and closes no
+ *   other. A grant from an app that reports every grant (`reports_all`) with no report by its end is charged (every
+ *   five minutes, chargeExpired()) at most CHARGE_CAP_SECONDS on each channel (a Live Translate key: its lifetime, if
+ *   shorter), at its price, in the month it was given: such an app reports a run a crash cut short once it starts
+ *   again, so a crash costs only what it streamed. A report that comes after the charge bills only what goes beyond it.
+ *   The charge can be turned off (Admin › Settings › Monthly limit);
+ * - until it is reported or runs out, each open grant counts in the server's monthly limit at its full cost
+ *   (inFlightUsd()), so sessions that never report cannot pass it. That charges nobody.
  */
 final class SttGrants
 {
@@ -50,8 +60,69 @@ final class SttGrants
     /** How many grants one person may hold with no report yet (Admin › Settings › Monthly limit). */
     public const SETTING = 'streaming.open_grants';
 
+    /**
+     * streaming.short_grants (since 2.0.0-bz): whether a grant's session lasts at most MAX_SESSION_SECONDS (on) or
+     * LONG_SESSION_SECONDS (off, the default). Off, nothing else changes: the redeem window, grant ids, reports_all and
+     * the charge of unreported grants stay as they are.
+     */
+    public function shortGrants(): bool
+    {
+        return (bool) $this->settings->get(self::SHORT_SETTING, false);
+    }
+
+    /**
+     * streaming.require_reports_all (since 2.0.0-ca): while on, a speech or Live Translate key goes only to an app that
+     * reports every grant it is given (`reports_all`); an older app is told to update (requireReports). Off, the default:
+     * every app gets its key as before. Turned on together with short grants on the day the apps that report every grant
+     * are out (docs/runbooks/RELEASE_DAY_COSTS.md).
+     */
+    public function reportsRequired(): bool
+    {
+        return (bool) $this->settings->get(self::REPORTS_SETTING, false);
+    }
+
+    /**
+     * Refuses a key to an app that does not report every grant while reportsRequired() is on: `403 not_allowed`, whose
+     * message the desktop apps from before 2.0.0-bx show as it comes (their plain codes) and the phone's say as "not
+     * available"; [$feature] names what stops, in the sentence's own words. Nothing is noted or counted.
+     */
+    public function requireReports(bool $reportsAll, string $feature): void
+    {
+        if (! $reportsAll && $this->reportsRequired()) {
+            throw new ApiError(403, 'not_allowed', 'Update '.Brand::name()." to keep using {$feature}.");
+        }
+    }
+
+    /** The longest session a grant gives now: MAX_SESSION_SECONDS with short grants on, else LONG_SESSION_SECONDS. */
+    public function longestSession(): int
+    {
+        return $this->shortGrants() ? self::MAX_SESSION_SECONDS : self::LONG_SESSION_SECONDS;
+    }
+
     /** Whether a grant no report came under is charged at its full length (Admin › Settings › Monthly limit). */
     public const CHARGE_SETTING = 'streaming.charge_unreported';
+
+    /** The grants one person may start in any hour, on a free plan and on a paid one (Admin › Settings › Monthly limit). */
+    public const HOUR_SETTING_FREE = 'streaming.grants_per_hour_free';
+
+    public const HOUR_SETTING_PAID = 'streaming.grants_per_hour_paid';
+
+    public const DEFAULT_HOUR_FREE = 20;
+
+    public const DEFAULT_HOUR_PAID = 60;
+
+    public const MIN_HOUR = 10;
+
+    public const MAX_HOUR = 500;
+
+    /** The owner is told once someone has started this share of their hourly grants. */
+    public const ALERT_SHARE = 0.8;
+
+    /** A device's grants of one kind with no report that count as one session: a start and a retry. */
+    public const RETRIES_FREE = 2;
+
+    /** The most a grant with no report is charged, on each channel: a crash must not cost an honest app more. */
+    public const CHARGE_CAP_SECONDS = 600;
 
     public const DEFAULT_OPEN = 6;
 
@@ -59,8 +130,26 @@ final class SttGrants
 
     public const MAX_OPEN = 50;
 
-    /** The longest live session a grant gives (AssemblyAI's own longest, 3 hours). */
-    public const MAX_SESSION_SECONDS = 10800;
+    /**
+     * The longest session of a grant while streaming.short_grants is on (since 2.0.0-by): 15 minutes. The apps move to a
+     * new grant at this length, so a client that reports falsely holds a session this long at most.
+     */
+    public const MAX_SESSION_SECONDS = 900;
+
+    /** The longest session of a grant while streaming.short_grants is off (since 2.0.0-bz; before 2.0.0-by, always): AssemblyAI's 3 hours. */
+    public const LONG_SESSION_SECONDS = 10800;
+
+    /**
+     * Whether grants end at MAX_SESSION_SECONDS (Admin › Settings › Monthly limit). Off until the apps that move to the
+     * next grant without a pause are out: an older app's stream that ends at 15 minutes reconnects after a pause.
+     */
+    public const SHORT_SETTING = 'streaming.short_grants';
+
+    /**
+     * Whether a key goes only to an app that reports every grant (Admin › Settings › Monthly limit). Off until the apps
+     * that send `reports_all` are out: an older app would lose its live captions, dictation and Live Translate.
+     */
+    public const REPORTS_SETTING = 'streaming.require_reports_all';
 
     /** Soniox's longest stream (300 minutes): how long a stream opened with a Live Translate key may run. */
     public const TRANSLATE_STREAM_SECONDS = 18000;
@@ -100,42 +189,99 @@ final class SttGrants
     }
 
     /**
-     * streaming.charge_unreported: whether a grant no report came under is charged at its full length. Off by default:
-     * today's apps send no report for a session that never connected, which would count up to 3 hours of minutes.
+     * streaming.charge_unreported: whether a grant no report came under, from an app that reports every grant, is
+     * charged (at most CHARGE_CAP_SECONDS on each channel). On by default since 2.0.0-bx; grants from older apps, which
+     * send no report for a session that never connected, are never charged.
      */
     public function chargesUnreported(): bool
     {
-        return (bool) $this->settings->get(self::CHARGE_SETTING, false);
+        return (bool) $this->settings->get(self::CHARGE_SETTING, true);
+    }
+
+    /** The grants [$device]'s person may start in any hour: their workspace's plan free or paid (Admin › Settings). */
+    public function perHour(Device $device): int
+    {
+        $free = app(PlanLimits::class)->plan((int) $device->workspace_id)->costsNothing();
+        $value = $this->settings->get($free ? self::HOUR_SETTING_FREE : self::HOUR_SETTING_PAID, $free ? self::DEFAULT_HOUR_FREE : self::DEFAULT_HOUR_PAID);
+
+        return is_numeric($value) ? max(self::MIN_HOUR, min(self::MAX_HOUR, (int) $value)) : ($free ? self::DEFAULT_HOUR_FREE : self::DEFAULT_HOUR_PAID);
     }
 
     /**
-     * `429 live_sessions_open` while [$device]'s person has openMax() live sessions or more open elsewhere: grants with no
-     * report yet that have not run out, counted once per device and kind (an app streams one session of a kind at a
-     * time, so a device's retries that never connected are one session, and never lock it out). The asking device's own
-     * [$kind] is not counted: its grant adds no session. Retry-After until the first of them runs out (15 seconds to 10
-     * minutes).
+     * `429 live_sessions_open` when [$device]'s person cannot hold one more live session ([$asking]: a grant about to be
+     * given for [$kind]; else the grants as kept, checked again after a grant is kept):
+     *
+     * - started perHour() grants in the last hour, across devices (since 2.0.0-bx). Retry-After until the oldest of them
+     *   is an hour old;
+     * - or more than openMax() live sessions open: grants with no report yet that have not run out. A device's grants of
+     *   one kind are one session for the first RETRIES_FREE (a start and a retry that never connected), and each one more
+     *   is another; a removed device's grants count one each, so removing a device frees nothing. Retry-After until the
+     *   first of them runs out.
+     *
+     * Retry-After is 15 seconds to 10 minutes (an hour for the hourly limit).
      */
-    public function assertRoom(Device $device, string $kind): void
+    public function assertRoom(Device $device, string $kind, bool $asking = true): void
     {
-        $open = SttGrant::query()->where('user_id', $device->user_id)->whereNull('reported_at')->whereNull('charged_at')
+        $hour = SttGrant::query()->where('user_id', $device->user_id)->where('minted_at', '>', now()->subHour());
+        $started = (clone $hour)->count();
+        if ($started + ($asking ? 1 : 0) > $this->perHour($device)) {
+            $oldest = Carbon::parse((clone $hour)->min('minted_at'));
+            self::refuse(max(15, min(3600, (int) ceil(now()->diffInSeconds($oldest->copy()->addHour())))));
+        }
+        $groups = SttGrant::query()->where('user_id', $device->user_id)->whereNull('reported_at')->whereNull('charged_at')
             ->where('open_until', '>', now())
-            ->where(fn ($q) => $q->whereNull('device_id')->orWhere('device_id', '!=', $device->id)->orWhere('kind', '!=', $kind))
-            // A removed device's grants (device_id null) count one each, so removing a device frees nothing.
-            ->groupByRaw('coalesce(device_id, id), kind')->selectRaw('max(open_until) as last_open_until')
-            ->orderBy('last_open_until')->limit(self::MAX_OPEN + 1)->pluck('last_open_until');
-        if ($open->count() < $this->openMax()) {
+            ->groupByRaw('coalesce(device_id, id), kind')
+            ->selectRaw('coalesce(device_id, id) as holder, kind, count(*) as grants, min(open_until) as first_until')
+            ->limit(1000)->get();
+        $sessions = 0;
+        $mine = false;
+        foreach ($groups as $group) {
+            $own = $asking && (string) $group->getAttribute('holder') === (string) $device->id && $group->getAttribute('kind') === $kind;
+            $mine = $mine || $own;
+            $sessions += 1 + max(0, (int) $group->getAttribute('grants') + ($own ? 1 : 0) - self::RETRIES_FREE);
+        }
+        if ($asking && ! $mine) {
+            $sessions++;
+        }
+        if ($sessions <= $this->openMax()) {
             return;
         }
-        $first = Carbon::parse($open->first());
-        $wait = max(15, min(600, (int) ceil(now()->diffInSeconds($first))));
+        $first = Carbon::parse($groups->min('first_until'));
+        self::refuse(max(15, min(600, (int) ceil(now()->diffInSeconds($first)))));
+    }
 
+    /** @return never */
+    private static function refuse(int $wait): void
+    {
         throw new ApiError(429, 'live_sessions_open', __(self::TOO_MANY), ['retry_after_ms' => $wait * 1000], ['Retry-After' => (string) $wait]);
+    }
+
+    /**
+     * What the open grants on the whole server may still cost (since 2.0.0-bx): each grant with no report that has not
+     * run out, at its full length on each channel and its price. The server's monthly US$ limit counts it (BudgetGuard,
+     * sessionSeconds()), so sessions that never report cannot pass the limit. Live Translate has its own budget: never.
+     */
+    public function inFlightUsd(): float
+    {
+        $total = 0.0;
+        SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', '!=', self::KIND_TRANSLATE)
+            ->groupBy('provider', 'use_case', 'kind')->selectRaw('provider, use_case, kind, sum(length_seconds * channels) as seconds')->get()
+            ->each(function (SttGrant $row) use (&$total): void {
+                $provider = SttProviderKey::tryFrom((string) $row->getAttribute('provider'));
+                if ($provider === null || ! UsageLedger::isBillable($provider)) {
+                    return;
+                }
+                $useCase = $row->getAttribute('kind') === self::KIND_PRACTICE ? SttUseCase::Dictation : (SttUseCase::tryFrom((string) $row->getAttribute('use_case')) ?? SttUseCase::Dictation);
+                $total += (int) $row->getAttribute('seconds') / 3600 * $this->settings->priceFor($provider, $useCase);
+            });
+
+        return $total;
     }
 
     /**
      * How long, on each channel, a speech grant's streaming may last: what is left of the person's minutes ([$practice]:
      * Practice's budget instead) and of the server's monthly limit (minutes and US$), per channel, plus SLACK_SECONDS;
-     * at most MAX_SESSION_SECONDS. Both count the final transcripts on their way.
+     * at most longestSession(). Both count the final transcripts on their way.
      */
     public function sessionSeconds(Device $device, string $kind, SttProviderKey $provider, int $channels, ?AssistSession $practice = null): int
     {
@@ -146,6 +292,10 @@ final class SttGrants
         $server = app(UsageSummary::class)->toArray();
         // Since 2.0.0-bh less the final transcripts on their way, as the plan's minutes below.
         $ahead = $server['limit_minutes'] !== null || $server['limit_usd'] !== null ? app(PlanLimits::class)->inFlight(null) : ['minutes' => 0, 'cost_usd' => 0.0];
+        // Since 2.0.0-bx the open grants too, at their full cost (inFlightUsd()).
+        if ($server['limit_usd'] !== null) {
+            $ahead['cost_usd'] += $this->inFlightUsd();
+        }
         // A practice's speech has no billed minutes (its cost counts in the server's spend).
         if ($server['limit_minutes'] !== null && $practice === null) {
             $left[] = ($server['limit_minutes'] - $server['minutes'] - $ahead['minutes']) * 60 / $channels;
@@ -165,7 +315,7 @@ final class SttGrants
             }
         }
 
-        return self::capped($left, self::MAX_SESSION_SECONDS);
+        return self::capped($left, $this->longestSession());
     }
 
     /**
@@ -200,10 +350,11 @@ final class SttGrants
     /**
      * Keeps the grant just given to [$device]: [$kind] (captions, dictation, practice or translate), the usage ledger's
      * [$useCase] a charge is written as, its engine and channels, and [$lengthSeconds], its full length on each channel
-     * (what it is charged at when no report comes). A report counts against it for [$openSeconds] (the time to open a
-     * socket with it and the longest its streaming may run) and GRACE_SECONDS.
+     * (a charge is at most CHARGE_CAP_SECONDS of it). A report counts against it for [$openSeconds] (the time to open a
+     * socket with it and the longest its streaming may run) and GRACE_SECONDS. [$reportsAll]: the app said it reports
+     * every grant (`reports_all`), so this one is charged if no report comes.
      */
-    public function note(Device $device, string $kind, string $useCase, string $provider, int $channels, int $lengthSeconds, int $openSeconds): SttGrant
+    public function note(Device $device, string $kind, string $useCase, string $provider, int $channels, int $lengthSeconds, int $openSeconds, bool $reportsAll = false): SttGrant
     {
         $now = now();
         $grant = SttGrant::query()->create([
@@ -215,6 +366,7 @@ final class SttGrants
             'provider' => $provider,
             'channels' => max(1, min(2, $channels)),
             'length_seconds' => max(1, $lengthSeconds),
+            'reports_all' => $reportsAll,
             'minted_at' => $now,
             'open_until' => $now->copy()->addSeconds(max(1, $openSeconds) + self::GRACE_SECONDS),
         ]);
@@ -222,14 +374,34 @@ final class SttGrants
         // assertRoom(). Each sees the other's grant here, so they cannot both go past openMax() (the later one, or
         // both, is refused, and its token is never handed out).
         try {
-            $this->assertRoom($device, $kind);
+            $this->assertRoom($device, $kind, asking: false);
         } catch (ApiError $e) {
             $grant->delete();
 
             throw $e;
         }
+        $this->watch($device);
 
         return $grant;
+    }
+
+    /**
+     * Tells the owner (ErrorAlerts, at most once per its repeat time for the person) when [$device]'s person has started
+     * ALERT_SHARE of their hourly grants: one person starting live sessions that fast is worth a look.
+     */
+    private function watch(Device $device): void
+    {
+        $limit = $this->perHour($device);
+        $started = SttGrant::query()->where('user_id', $device->user_id)->where('minted_at', '>', now()->subHour())->count();
+        if ($started < (int) ceil($limit * self::ALERT_SHARE)) {
+            return;
+        }
+        $open = SttGrant::query()->where('user_id', $device->user_id)->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->count();
+        ErrorAlerts::problem('stt-grants:'.$device->user_id, 'One person is starting many live sessions', [
+            "Person #{$device->user_id} started {$started} live sessions in the last hour; the limit is {$limit}.",
+            "{$open} of them have no usage report yet.",
+            'Look them up in Admin › Customers. Past the limit their apps wait until an hour has passed.',
+        ]);
     }
 
     /**
@@ -248,34 +420,33 @@ final class SttGrants
 
     /**
      * A report of [$streamedMs] (each channel) on [$provider] from [$device], ended at [$endedAt]: marks the grant it came
-     * under (one of [$kinds] in that order: the one given last before its streaming began, else the oldest still open)
-     * and returns how much of [$countedMs] (what StreamingGrants let count) is billed: all of it, or, under a grant that
-     * was charged already, what goes beyond the charge. The device's older grants of that kind no report came under are
-     * closed with nothing on them (never used: an app streams one session of a kind at a time), on any engine. A Live
+     * under (one of [$kinds]: the one it names in [$grantId] since 2.0.0-bx, else, in that order, the one given last
+     * before its streaming began, else the oldest still open) and returns how much of [$countedMs] (what StreamingGrants
+     * let count) is billed: all of it, or, under a grant that was charged already, what goes beyond the charge. Since
+     * 2.0.0-bx it closes no other grant: an app settles each grant it never used with a 0 ms report naming it. A Live
      * Translate report also marks the next key the phone fetched while it streamed (at most one), which no socket may
      * have used. A report under no grant is billed as before.
      *
      * @param  list<string>  $kinds
      */
-    public function report(Device $device, array $kinds, string $provider, int $streamedMs, int $countedMs, Carbon $endedAt): int
+    public function report(Device $device, array $kinds, string $provider, int $streamedMs, int $countedMs, Carbon $endedAt, ?string $grantId = null): int
     {
         try {
-            return DB::transaction(function () use ($device, $kinds, $provider, $streamedMs, $countedMs, $endedAt): int {
+            return DB::transaction(function () use ($device, $kinds, $provider, $streamedMs, $countedMs, $endedAt, $grantId): int {
                 $start = $endedAt->copy()->subMilliseconds(max(0, $streamedMs));
                 // All the kinds' grants in one query, locked in the index's order whatever order [$kinds] names them
                 // in: a dictation report and a practice's report at once never wait on each other.
                 $all = SttGrant::query()->where('device_id', $device->id)->whereIn('kind', $kinds)
                     ->where('minted_at', '>=', now()->subHours(StreamingGrants::WINDOW_HOURS))->orderBy('kind')->orderBy('minted_at')->lockForUpdate()->get();
-                foreach ($kinds as $kind) {
+                $named = $grantId !== null ? $all->first(fn (SttGrant $g): bool => $g->id === $grantId && $g->provider === $provider) : null;
+                foreach ($named !== null ? [$named->kind] : $kinds as $kind) {
                     $grants = $all->filter(fn (SttGrant $g): bool => $g->kind === $kind)->sortBy([['minted_at', 'asc'], ['id', 'asc']])->values();
-                    $grant = $this->underWhich($grants->filter(fn (SttGrant $g): bool => $g->provider === $provider)->values(), $start);
+                    $grant = $named ?? $this->underWhich($grants->filter(fn (SttGrant $g): bool => $g->provider === $provider)->values(), $start);
                     if ($grant === null) {
                         continue;
                     }
                     $prepaid = $grant->charged_at !== null ? max(0, $grant->charged_ms - $grant->reported_ms) : 0;
                     $grant->forceFill(['reported_at' => $grant->reported_at ?? now(), 'reported_ms' => $grant->reported_ms + max(0, $streamedMs)])->save();
-                    $grants->filter(fn (SttGrant $g): bool => $g->id !== $grant->id && $g->unsettled() && $g->minted_at->lt($grant->minted_at))
-                        ->each(fn (SttGrant $g): bool => $g->forceFill(['reported_at' => now()])->save());
                     if ($kind === self::KIND_TRANSLATE) {
                         $grants->filter(fn (SttGrant $g): bool => $g->id !== $grant->id && $g->unsettled() && $g->provider === $provider
                             && $g->minted_at->betweenIncluded($start, $endedAt->copy()->addSeconds(self::SKEW_SECONDS)))
@@ -314,10 +485,11 @@ final class SttGrants
     }
 
     /**
-     * Charges every grant that ran out CHARGE_AFTER_SECONDS ago with no report under it, at its full length: on each
-     * channel, priced as its use case, in the month it was given (UsageLedger::recordGrantCharge). Each once. With the
-     * charge turned off they are closed with nothing on them, so turning it on again never charges old ones. Returns
-     * how many were charged.
+     * Charges every grant that ran out CHARGE_AFTER_SECONDS ago with no report under it, from an app that reports every
+     * grant: at most CHARGE_CAP_SECONDS (its full length when shorter) on each channel, priced as its use case, in the
+     * month it was given (UsageLedger::recordGrantCharge). Each once. Older apps' grants, and all of them while the charge
+     * is turned off, are closed with nothing on them, so turning it on again never charges old ones. Returns how many
+     * were charged.
      */
     public function chargeExpired(): int
     {
@@ -331,11 +503,12 @@ final class SttGrants
                     if (! $grant instanceof SttGrant || ! $grant->unsettled()) {
                         return;
                     }
-                    if ($charge) {
-                        $this->ledger->recordGrantCharge($grant);
+                    $seconds = $charge && $grant->reports_all ? min(self::CHARGE_CAP_SECONDS, $grant->length_seconds) : 0;
+                    if ($seconds > 0) {
+                        $this->ledger->recordGrantCharge($grant, $seconds);
                         $charged++;
                     }
-                    $grant->forceFill(['charged_at' => now(), 'charged_ms' => $charge ? $grant->length_seconds * 1000 : 0])->save();
+                    $grant->forceFill(['charged_at' => now(), 'charged_ms' => $seconds * 1000])->save();
                 });
             });
 

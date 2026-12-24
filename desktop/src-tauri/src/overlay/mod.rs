@@ -10,9 +10,11 @@
 
 pub mod compact;
 pub mod drag;
+pub mod floating;
 pub mod follow;
 pub mod geometry;
 pub mod hud;
+pub mod in_call;
 pub mod keyboard;
 pub mod pill_life;
 pub mod place;
@@ -74,10 +76,11 @@ pub const DICTATION_SIZE: (f64, f64) = (320.0, 52.0);
 /// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84: any row under it, a
 /// warning or the start banner, gets [`PILL_WARNING_SIZE`].)
 pub const PILL_SIZE: (f64, f64) = (352.0, 84.0);
-/// The pill window while its menu (More: the call's choice, Show captions, Capture screen now, Capture slides
-/// automatically, Hide from screen shares ›, Stop and delete) shows. (Room for a pill a little
-/// taller with a right-to-left name in Urdu metrics too.)
-pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 300.0);
+/// The pill window while its menu (More at its longest, eight rows: the call's two choices, Show captions, Show Live
+/// Assist card, Capture screen now, Capture slides automatically, Hide from screen shares ›, Stop and delete) shows. The
+/// last row ends at 309 px in English and 317 in Urdu; the rest is room for its edge and shadow, so Stop and delete is
+/// never cut.
+pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 340.0);
 /// The warning under the pill (the other side not being recorded, 2.0.6): its sentence on a line of its own and its two
 /// buttons under it, kept above the open menu or banner: 70 px in an Urdu window, with the gap above it.
 pub const PILL_WARNING_ROW: f64 = 80.0;
@@ -151,7 +154,8 @@ static PILL_BUILT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
 /// How long a pill window not placed yet counts as not where it stays: its place is asked for at once and once more
 /// [`PLACE_AGAIN_AFTER`] later, each waiting up to 2 s for the displays on a busy main thread (`macos::screens`). Past
-/// this, its place could not be worked out: where it stands is where it is.
+/// this, its place could not be worked out: where it stands is where it is. A guess, not a bound: a frame read has no
+/// time limit, so a place can still land later; the after-call window then follows the pill ([`after_pill_placed`]).
 pub const PILL_PLACE_WAIT: Duration = Duration::from_secs(6);
 
 /// How long after its place could not be worked out the pill's place is asked for once more.
@@ -165,6 +169,50 @@ fn pill_standing() -> Duration {
 /// The person took the pill (a drag): where it goes is theirs, and no place asked for again moves it.
 pub(super) fn pill_taken() {
     PILL_PLACED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// What a place asked for a window by the pill's rule ([`place_pill`]) came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placing {
+    /// Put at its place.
+    Put,
+    /// Left where it is: the pill was placed meanwhile, or the person has it.
+    Left,
+    /// Not worked out: the displays or the window's frame not read, or no display to put it on.
+    Failed,
+}
+
+/// What a place asked for a window by the pill's rule does (pure): put it at the place `worked_out`, unless it is the
+/// pill (`pill`) and it was placed meanwhile (`placed`) or the person holds it (`held`), as read right before the move.
+/// Working the place out can take seconds (the displays wait up to 2 s on a busy main thread, a frame read longer), and
+/// a pill taken meanwhile stays under the pointer; it needs no other place asked for then either.
+pub fn placing(worked_out: bool, pill: bool, placed: bool, held: bool) -> Placing {
+    if pill && (placed || held) {
+        Placing::Left
+    } else if worked_out {
+        Placing::Put
+    } else {
+        Placing::Failed
+    }
+}
+
+/// What follows the pill once [`place_pill`] put it (`placing`; pure), into [`follow_pill`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Follow {
+    /// The windows attached to it are put in order around it (PILL-06).
+    pub stack: bool,
+    /// The after-call window is placed beside it again.
+    pub card: bool,
+}
+
+/// What follows the pill to where [`place_pill`] put it (pure): the windows attached to it, and the after-call window
+/// while it shows (`card_shown`). That one goes by its own rule ([`OWN_PLACE`]), never with the stack: placed while the
+/// pill stood unplaced, it went beside the spot the pill was to open at, or beside the pill where it stood once
+/// [`PILL_PLACE_WAIT`] was past, and a place that lands after that wait would leave it there. Nothing follows a pill
+/// left alone (its drop puts the stack in order) or not put.
+pub fn after_pill_placed(placing: Placing, card_shown: bool) -> Follow {
+    let put = placing == Placing::Put;
+    Follow { stack: put, card: put && card_shown }
 }
 
 /// A window's frame: its top-left and its size, in [`Desk`]'s units.
@@ -252,7 +300,8 @@ pub fn review_base(state: &crate::after_call::AfterCallState) -> (f64, f64) {
 fn base_now(label: &str) -> Option<(f64, f64)> {
     use std::sync::atomic::Ordering::SeqCst;
     match label {
-        PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
+        // Built under RD-1's flag, as wide as the open pill ([`floating::pill_frame`]).
+        PILL => Some(floating::pill_frame(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst)))),
         REVIEW => Some((review_floor().0, review_height())),
         DICTATION => Some(DICTATION_SIZE),
         MIC_PROMPT => Some(MIC_PROMPT_SIZE),
@@ -622,15 +671,16 @@ pub fn seen_now(label: &str, asked: bool) -> bool {
     comes_on_when_ready(label) && ((label != DICTATION && label != ASSIST) || asked)
 }
 
-/// What the after-call window does with what its page draws now (pure): on the screen with a card (a hit region),
-/// see-through with nothing (its clicks go through then too: no region for the click-through poll). None for the other
-/// windows, which keep their own way.
+/// What the after-call window and the Record? prompt's do with what their page draws now (pure): on the screen with a
+/// card or a prompt (a hit region), off it with nothing (a Mac: `macos::see_through`; elsewhere clear, its clicks going
+/// through: no region for the click-through poll). None for the other windows, which keep their own way.
 pub fn shown_for_regions(label: &str, regions: &[RectPx]) -> Option<bool> {
     (label == REVIEW || label == MIC_PROMPT).then_some(!regions.is_empty())
 }
 
 /// The page of `window` said what it draws (`overlay_set_hit_regions`): the after-call window comes on with a card in
-/// it and goes see-through as soon as it has none (a Mac; elsewhere it is clear and lets clicks through, as before).
+/// it, the prompt's with a prompt, and each leaves the screen as soon as it has none (a Mac: see-through at once, then
+/// ordered out, so it never takes a click meant for a window under it; elsewhere it is clear and lets clicks through).
 pub fn regions_drawn<R: Runtime>(window: &WebviewWindow<R>, regions: &[RectPx]) {
     let Some(shown) = shown_for_regions(window.label(), regions) else { return };
     #[cfg(target_os = "macos")]
@@ -650,13 +700,21 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         PILL_PLACED.store(false, std::sync::atomic::Ordering::SeqCst);
         *PILL_BUILT.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
-    // Where the person left the captions or the card, at the size they gave it (`place`).
+    // RD-1: the captions and the card small by default while the flag is on as they are built (`floating`).
+    let compact = floating::latch(app, label);
+    // RD-1: the pill's window as wide as the open pill while the flag is on as it is built ([`floating::pill_frame`]).
+    if label == PILL {
+        floating::latch_pill(app);
+    }
+    // Where the person left the captions or the card, at the size they gave it (`place`); small by default, where they
+    // were left on the display instead ([`floating::open`]).
     let kept = match label {
-        OVERLAY => setup.caption_place,
-        ASSIST => setup.assist_card_place,
+        OVERLAY if !compact => setup.caption_place,
+        ASSIST if !compact => setup.assist_card_place,
         _ => None,
     };
     let size = match (label, kept) {
+        (OVERLAY | ASSIST, _) if compact => floating::build_size(label).unwrap_or(ASSIST_SIZE),
         (_, Some(kept)) => (kept.w.max(place::min_size(label).0), kept.h.max(place::min_size(label).1)),
         (OVERLAY, _) => {
             let (w, h) = caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width);
@@ -690,6 +748,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     let _ = window.set_ignore_cursor_events(true);
     match label {
+        // Small by default: where it was left on this display, else its default place.
+        OVERLAY | ASSIST if floating::open(&window) => {}
         // Back where the person left it while that display is connected; else by its own rule.
         OVERLAY | ASSIST if place::restore(&window, kept) => {}
         OVERLAY => redock(&window, setup.corner),
@@ -702,6 +762,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     // In order around the pill (PILL-06): the window just built, and the rest around it.
     restack_later(app);
+    // RD-1: the window sizes' keys while the captions or the card small by default show.
+    floating::follow_keys(app, label);
     Ok(())
 }
 
@@ -728,7 +790,7 @@ fn place_dictation<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
 /// where it would open (its saved position or top-centre), above it when there is no room below.
 pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
-    let logical = scaled_size(PILL_SIZE, text_scale());
+    let logical = scaled_size(floating::pill_frame(PILL_SIZE), text_scale());
     let logical = (logical.0 as u32, logical.1 as u32);
     // A pill window built but not placed yet (the windows are built at once on threads of their own, as at a start)
     // stands where the system built it: the card goes beside where it will open ([`pill_beside`]). Whether it was placed
@@ -760,7 +822,7 @@ pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<
 
 /// [`fit_to_text_size`] and [`place_beside_pill`] for the after-call window, on a task of its own (they wait for the
 /// main thread): each time it shows something, so it follows the pill wherever it was dragged.
-fn place_review_later(app: &AppHandle) {
+fn place_review_later<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         fit_to_text_size(&app, REVIEW);
@@ -963,6 +1025,10 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
     for label in labels {
         let Some(window) = app.get_webview_window(label) else { continue };
         let Some((_, size)) = frame_of(&window) else { continue };
+        // Small by default, the captions go where they were left on that display, else to their default place there.
+        if floating::open_on_display(&window, area, scale) {
+            continue;
+        }
         // The pill goes back where it was last left on that display.
         if label == PILL
             && let Some(at) = remembered
@@ -991,12 +1057,19 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
 }
 
 /// Puts the pill at its saved position when that is on a connected monitor, else top-centre of the primary work
-/// area with a 12 px margin.
+/// area with a 12 px margin (the Live Assist card and a dropped dictation capsule go by the same rule).
+///
 /// The pill's place not worked out (the displays not read within their 2 s on a busy main thread at a start, or its
-/// frame not read): asked for once more [`PLACE_AGAIN_AFTER`] later, unless it was placed or taken by then; past
-/// [`PILL_PLACE_WAIT`], where it stands counts as its place.
+/// frame not read): asked for once more [`PLACE_AGAIN_AFTER`] later; past [`PILL_PLACE_WAIT`], where it stands counts as
+/// its place. Each time, a pill placed meanwhile or taken by the person is left where it is ([`placing`]); once it is
+/// put, what follows it does ([`follow_pill`]).
 pub fn place_pill<R: Runtime>(window: &WebviewWindow<R>, saved: Option<PillPosition>) {
-    if place_pill_now(window, saved) || !anchors_pill(window.label()) {
+    let placed = place_pill_now(window, saved);
+    if !anchors_pill(window.label()) {
+        return;
+    }
+    if placed != Placing::Failed {
+        follow_pill(window.app_handle(), placed);
         return;
     }
     eprintln!("[echoledger] the pill could not be placed yet: trying again");
@@ -1005,28 +1078,43 @@ pub fn place_pill<R: Runtime>(window: &WebviewWindow<R>, saved: Option<PillPosit
         tokio::time::sleep(PLACE_AGAIN_AFTER).await;
         // On a blocking thread, as it waits for the main thread.
         tauri::async_runtime::spawn_blocking(move || {
-            if PILL_PLACED.load(std::sync::atomic::Ordering::SeqCst) || drag::holds(PILL) {
-                return;
-            }
-            if place_pill_now(&window, saved) {
-                // Moved: the windows attached to it follow (PILL-06).
-                restack_later(window.app_handle());
-            } else {
+            let placed = place_pill_now(&window, saved);
+            if placed == Placing::Failed {
                 eprintln!("[echoledger] the pill could not be placed: it stays where it was built");
             }
+            follow_pill(window.app_handle(), placed);
         });
     });
 }
 
-/// [`place_pill`] once: false when the displays, the window's frame or a place for it could not be worked out.
-fn place_pill_now<R: Runtime>(window: &WebviewWindow<R>, saved: Option<PillPosition>) -> bool {
-    let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return false };
+/// [`place_pill`] once: the window put at its place unless [`placing`] says otherwise.
+fn place_pill_now<R: Runtime>(window: &WebviewWindow<R>, saved: Option<PillPosition>) -> Placing {
     let window_scale = frame_scale(window);
-    let Some(at) = pill_origin_scaled(saved, &desk.areas, desk.primary, size, window_scale, PILL_MARGIN_LOGICAL) else { return false };
-    eprintln!("[echoledger] placing {} at {at:?} ({} display(s); built at scale {window_scale})", window.label(), desk.areas.len());
-    put(window, at);
-    placed_pill(window);
-    true
+    let spot = match (Desk::read(window), frame_of(window)) {
+        (Some(desk), Some((_, size))) => pill_origin_scaled(saved, &desk.areas, desk.primary, size, window_scale, PILL_MARGIN_LOGICAL).map(|at| (at, desk.areas.len())),
+        _ => None,
+    };
+    // Read last, right before the move (working the place out can take seconds): a pill the person took meanwhile stays
+    // under the pointer, at the first place asked for as at the next.
+    let placed = placing(spot.is_some(), anchors_pill(window.label()), PILL_PLACED.load(std::sync::atomic::Ordering::SeqCst), drag::holds(PILL));
+    if let (Placing::Put, Some((at, displays))) = (placed, spot) {
+        eprintln!("[echoledger] placing {} at {at:?} ({displays} display(s); built at scale {window_scale})", window.label());
+        put(window, at);
+        placed_pill(window);
+    }
+    placed
+}
+
+/// What follows the pill to where [`place_pill`] put it ([`after_pill_placed`]): the windows attached to it, and the
+/// after-call window while it shows.
+fn follow_pill<R: Runtime>(app: &AppHandle<R>, placed: Placing) {
+    let follow = after_pill_placed(placed, lifecycle::on_screen(app, REVIEW));
+    if follow.stack {
+        restack_later(app);
+    }
+    if follow.card {
+        place_review_later(app);
+    }
 }
 
 /// The pill's current top-left corner, for saving after the user dragged it.
@@ -1130,30 +1218,38 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     let Some((hub, area, scale)) = hub_now(app) else { return };
     let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
     let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
-    // Where the person put a window it stays: the stack goes around it, as around the after-call card.
     let placed_by_person = |label: &str| place::saved(&settings, label).is_some();
+    // Small by default (RD-1), the captions and the card are placed on their own: never in the stack, always kept clear of.
+    let own_place = |label: &str| OWN_PLACE.contains(&label) || floating::on(label);
     // A window being dragged or resized is left alone until it is let go (its drop or resize keeps its place and puts
-    // the stack in order then). The windows placed by their own rule ([`OWN_PLACE`]) are kept clear of too.
-    let others: Vec<stack::Frame> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]
+    // the stack in order then). The windows placed by their own rule ([`OWN_PLACE`]) are kept clear of, and so is one
+    // the person placed, as around the after-call card, while its place covers neither the pill nor a window kept
+    // before it ([`stack::keeps_place`]); one that would gives way and joins the stack (BA-06), its place still saved.
+    let fixed: Vec<(&str, stack::Frame)> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]
         .iter()
         .filter(|l| !drag::holds(l))
-        .filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))
+        .filter(|l| own_place(l) || placed_by_person(l))
         .filter(|l| lifecycle::on_screen(app, l))
-        .filter_map(|l| app.get_webview_window(l))
-        .filter_map(|w| frame_of(&w))
-        .map(|(at, size)| stack::Frame::new(at, size))
+        .filter_map(|l| app.get_webview_window(l).and_then(|w| frame_of(&w)).map(|(at, size)| (*l, stack::Frame::new(at, size))))
         .collect();
+    let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (own_place(l), *frame)).collect::<Vec<_>>());
+    let gives_way: Vec<&str> = fixed.iter().zip(&keeps).filter(|(_, keeps)| !**keeps).map(|((l, _), _)| *l).collect();
+    let others: Vec<stack::Frame> = fixed.iter().zip(&keeps).filter(|(_, keeps)| **keeps).map(|((_, frame), _)| *frame).collect();
     let windows: Vec<Attached<R>> = ATTACHED
         .iter()
         .filter(|l| !drag::holds(l))
-        .filter(|l| !placed_by_person(l))
+        .filter(|l| !placed_by_person(l) || gives_way.contains(l))
+        .filter(|l| !own_place(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
         .filter_map(|(label, window)| {
             let (at, size) = frame_of(&window)?;
             // On a display with another scale than the pill's (Windows), the size it will have once it is there.
             let size = size_at(size, frame_scale(&window), scale);
-            let offset = offset_setting(&settings, label).map(|o| ((f64::from(o.x) * unit).round() as i32, (f64::from(o.y) * unit).round() as i32));
+            // One giving way goes where the stack has room, not back over what it covered.
+            let offset = offset_setting(&settings, label)
+                .filter(|_| !gives_way.contains(&label))
+                .map(|o| ((f64::from(o.x) * unit).round() as i32, (f64::from(o.y) * unit).round() as i32));
             Some((label, window, at, stack::Item { size, offset }))
         })
         .collect();
@@ -1232,6 +1328,10 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
 /// Captions the person placed stay where they are: only a change of their lines, text size or width (`shape_changed`)
 /// sizes them again, from where they are, and that size is kept (`place`); their opacity or colours move nothing.
 pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style: &CaptionStyle, corner: Corner, shape_changed: bool) {
+    // Small by default (RD-1), the captions have S, M and L instead.
+    if floating::on(OVERLAY) {
+        return;
+    }
     let Some(window) = app.get_webview_window(OVERLAY) else { return };
     let (w, h) = caption_overlay_size_for(caption_lines, style.size, style.width);
     let h = h + crate::privacy::caption_line_px(app);
@@ -1342,6 +1442,18 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 } };
                 if (resync || ignoring.get(label) != Some(&want_ignore)) && window.set_ignore_cursor_events(want_ignore).is_ok() {
                     ignoring.insert(label, want_ignore);
+                }
+                // Small by default (RD-1), the captions and the card show their tab while the pointer is over the body or
+                // the tab, which shows only then: the tab's place counts too, sent by the page ([`floating::tab_region`]).
+                if floating::on(label) {
+                    let over_tab = floating::tab_region(label).is_some_and(|band| {
+                        window.inner_position().is_ok_and(|origin| {
+                            let scale = scale_of(&window);
+                            let window_scale = if cfg!(target_os = "macos") { scale } else { 1.0 };
+                            cursor_in_regions_scaled((cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), window_scale, &geometry::scale_regions(&[band], scale))
+                        })
+                    });
+                    floating::pointer(&app, label, (regions.contains_key(label) && !want_ignore) || over_tab);
                 }
                 // A Mac's panel never hears the mouse, so the page's resize cursors never show there: which edge or
                 // corner of the captions or the card the pointer is over is read here, from the handles' regions.
@@ -1657,6 +1769,16 @@ fn still_empty(asked: u64) -> bool {
 /// The after-call toast and chip (v1.5): the window shows `state`; with nothing in it the window goes after
 /// [AFTER_CALL_GRACE], unless something new is shown first.
 pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallState) {
+    // RD-1: in a call with the small windows' flag on, it waits while the "Record?" prompt shows ([`in_call`]), with the
+    // newest state; once there is nothing to show, nothing waits.
+    if state.is_empty() {
+        in_call::forget(REVIEW, "after_call");
+    } else {
+        let (later, newest) = (app.clone(), state.clone());
+        if in_call::waits(app, REVIEW, "after_call", move || show_after_call(&later, &newest)) {
+            return;
+        }
+    }
     let asked = AFTER_CALL_SHOWN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     if state.is_empty() {
         lifecycle::emit(app, REVIEW, "aftercall:state", state);
@@ -1708,6 +1830,14 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
 
 /// The "Record?" prompt's second look, in its own window (built when needed; on the screen once it is drawn).
 pub fn show_prompt<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    // RD-1: in a call with the small windows' flag on, it waits while the after-call window shows ([`in_call`]).
+    if let Ok(payload) = serde_json::to_value(&payload) {
+        let later = app.clone();
+        let kept = payload.clone();
+        if in_call::waits(app, MIC_PROMPT, "ask", move || show_prompt(&later, kept)) {
+            return;
+        }
+    }
     lifecycle::show(app, MIC_PROMPT, "ask");
     lifecycle::emit(app, MIC_PROMPT, "ask:show", payload);
 }
@@ -1719,6 +1849,13 @@ pub fn hide_prompt(app: &AppHandle) {
 
 /// The "ask" chip for an unrecognised call app (the prompt's first look) shares the after-call window.
 pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    // RD-1: in a call with the small windows' flag on, it waits while the "Record?" prompt shows ([`in_call`]).
+    if let Ok(payload) = serde_json::to_value(&payload) {
+        let later = app.clone();
+        if in_call::waits(app, REVIEW, "ask", move || show_ask(&later, payload)) {
+            return;
+        }
+    }
     let small = review_floor() != REVIEW_SIZE;
     REVIEW_ASKING.store(true, std::sync::atomic::Ordering::SeqCst);
     lifecycle::show(app, REVIEW, "ask");
@@ -1807,7 +1944,7 @@ mod tests {
             let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
             from[..from.find("\n}\n").unwrap()].to_string()
         };
-        for at in ["pub fn create_overlay<", "fn place_review_later(", "pub fn resize_captions<", "pub fn show_after_call(", "pub fn fit_review_to(", "fn keep_on_screen<"] {
+        for at in ["pub fn create_overlay<", "fn place_review_later<", "pub fn resize_captions<", "pub fn show_after_call(", "pub fn fit_review_to(", "fn keep_on_screen<"] {
             assert!(body(at).contains("restack_later("), "{at}");
         }
         // The pill's menu opens over the stack: only its start banner coming or going moves the windows under it.
@@ -1837,9 +1974,16 @@ mod tests {
         assert!(!include_str!("../commands.rs").contains("pub fn overlay_snap("), "a dropped caption box is never snapped to a corner");
         assert!(!include_str!("../assist/live.rs").contains("fn rest_later("));
         let restack = body("fn restack<");
-        assert!(restack.contains(".filter(|l| !placed_by_person(l))") && restack.contains(".filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))"), "{restack}");
+        assert!(restack.contains(".filter(|l| !placed_by_person(l) || gives_way.contains(l))") && restack.contains(".filter(|l| own_place(l) || placed_by_person(l))"), "{restack}");
+        // The windows placed by their own rule, and the captions and the card small by default (RD-1, `floating`).
+        assert!(restack.contains("let own_place = |label: &str| OWN_PLACE.contains(&label) || floating::on(label);"), "{restack}");
         // The windows placed by their own rule are among those it reads (the after-call card and the Record? prompt).
-        assert!(restack.contains("let others: Vec<stack::Frame> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        assert!(restack.contains("let fixed: Vec<(&str, stack::Frame)> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
+        // BA-06: a place the person saved that covers the pill or a window kept before it gives way (stack.rs tests it),
+        // into the stack without its offset; only the others are kept clear of.
+        assert!(restack.contains("let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (own_place(l), *frame)).collect::<Vec<_>>());"), "{restack}");
+        assert!(restack.contains(".filter(|_| !gives_way.contains(&label))"), "{restack}");
+        assert!(restack.contains("fixed.iter().zip(&keeps).filter(|(_, keeps)| **keeps).map(|((_, frame), _)| *frame).collect();"), "{restack}");
         assert_eq!(OWN_PLACE, [REVIEW, MIC_PROMPT]);
         // The prompt moved and grown for the system's text size: the stack keeps clear of it where it went.
         assert!(body("pub fn fit_to_text_size<").contains("place_prompt(&window);\n            // Moved and grown (a text size changed): the windows attached to the pill keep clear of it.\n            restack_later(app);"));
@@ -2061,10 +2205,10 @@ mod tests {
         // The pill: its old size while the menu is closed, room for the menu only while it is open.
         assert_eq!(pill_base(false, false), (352.0, 84.0));
         assert_eq!(pill_base(false, true), (352.0, 132.0), "the warning's sentence and its buttons under the pill");
-        assert_eq!(pill_base(true, false), (352.0, 300.0), "More's seven rows under the pill");
-        assert_eq!(pill_base(true, true), (352.0, 380.0), "the menu and the warning both, neither clipped");
-        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 600.0), "at 200 % text too");
-        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 760.0), "both at 200 % text: twice in each direction");
+        assert_eq!(pill_base(true, false), (352.0, 340.0), "More's eight rows under the pill");
+        assert_eq!(pill_base(true, true), (352.0, 420.0), "the menu and the warning both, neither clipped");
+        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 680.0), "at 200 % text too");
+        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 840.0), "both at 200 % text: twice in each direction");
         assert_eq!(scaled_size(pill_base(false, true), 2.0), (704.0, 264.0));
         // The after-call window: its old size for a confirmation, the grouped card or nothing; taller only for the card.
         let done = CallDone {
@@ -2414,6 +2558,9 @@ mod tests {
         assert_eq!(card(pill_beside(moved, true, Duration::ZERO, computed).unwrap().0), (196, 652));
         // Its place could not be worked out twice: past the wait, where it stands is where it is.
         assert_eq!(pill_beside(built, false, PILL_PLACE_WAIT, computed), Some((((780, 299), pill_size), true)));
+        // The wait is a guess, not a bound: it covers the place asked for twice, each waiting its 2 s for the displays,
+        // but a frame read has no time limit, so a place can land later; the after-call window then follows the pill
+        // (`a_place_that_lands_late_takes_the_after_call_window_along`).
         assert!(PLACE_AGAIN_AFTER * 2 + Duration::from_secs(2) * 2 <= PILL_PLACE_WAIT, "the wait covers the place asked for twice, each waiting for the displays");
         // No pill window: where it will open. No spot either way: its window; neither: nowhere.
         assert_eq!(pill_beside(None, true, PILL_PLACE_WAIT, computed), Some((((784, 37), pill_size), false)));
@@ -2446,13 +2593,13 @@ mod tests {
         let placed = body("fn placed_pill<");
         assert!(placed.find("if !anchors_pill(window.label()) {").unwrap() < placed.find("PILL_PLACED.store(true, std::sync::atomic::Ordering::SeqCst);").expect("placed"));
         let now = body("fn place_pill_now<");
-        assert!(now.contains("put(window, at);\n    placed_pill(window);\n    true"), "set once it was put there: {now}");
-        // Not placed: once more a moment later, unless it was placed or taken by then, and the stack follows it.
+        assert!(now.contains("put(window, at);\n        placed_pill(window);"), "set once it was put there: {now}");
+        // Not placed: once more a moment later, and what follows the pill follows it either time.
         let place = body("pub fn place_pill<");
-        assert!(place.contains("if place_pill_now(window, saved) || !anchors_pill(window.label()) {\n        return;\n    }"), "{place}");
+        assert!(place.contains("let placed = place_pill_now(window, saved);\n    if !anchors_pill(window.label()) {\n        return;\n    }\n    if placed != Placing::Failed {\n        follow_pill(window.app_handle(), placed);\n        return;\n    }"), "{place}");
         let again = &place[place.find("tokio::time::sleep(PLACE_AGAIN_AFTER).await;").expect("asked again")..];
-        assert!(again.contains("if PILL_PLACED.load(std::sync::atomic::Ordering::SeqCst) || drag::holds(PILL) {\n                return;\n            }\n            if place_pill_now(&window, saved) {\n                // Moved: the windows attached to it follow (PILL-06).\n                restack_later(window.app_handle());"), "{again}");
-        assert!(!again.contains("place_pill("), "once more, never again after that");
+        assert!(again.contains("let placed = place_pill_now(&window, saved);") && again.contains("follow_pill(window.app_handle(), placed);"), "{again}");
+        assert!(!again.contains("place_pill(") && !again.contains("PILL_PLACED") && !again.contains("drag::holds"), "once more, never again after that; checked in `place_pill_now` only: {again}");
         let drag = include_str!("drag.rs");
         assert!(drag.contains("if !begin(label, super::pointer::button_held()) {\n        return;\n    }\n    if label == PILL {\n        // Where the person takes the pill is its place: never moved by a place asked for again (`place_pill`).\n        super::pill_taken();\n    }"));
         // Whether it was placed read before its frame; then the choice (`pill_beside`).
@@ -2463,5 +2610,68 @@ mod tests {
         // Not placed yet: beside where `place_pill_now` puts it, the same rule from the same setting.
         assert!(beside.contains("let computed = pill_origin_scaled(saved, &desk.areas, desk.primary, logical, 1.0, PILL_MARGIN_LOGICAL)"), "{beside}");
         assert!(now.contains("pill_origin_scaled(saved, &desk.areas, desk.primary, size, window_scale, PILL_MARGIN_LOGICAL)"));
+    }
+
+    #[test]
+    fn a_pill_the_person_took_while_its_place_was_worked_out_stays_under_the_pointer() {
+        // Its place worked out: put there, unless it is the pill and it was placed meanwhile or the person has it.
+        assert_eq!(placing(true, true, false, false), Placing::Put);
+        assert_eq!(placing(true, true, true, false), Placing::Left, "placed meanwhile (another display, back on screen)");
+        assert_eq!(placing(true, true, false, true), Placing::Left, "held: a drag begun while the displays were read");
+        assert_eq!(placing(true, true, true, true), Placing::Left);
+        // Not worked out: asked for again, unless the person has the pill by then (it needs no place then either).
+        assert_eq!(placing(false, true, false, false), Placing::Failed);
+        assert_eq!(placing(false, true, false, true), Placing::Left);
+        // The Live Assist card and a dropped dictation capsule, placed by the same rule: the pill's flags are not theirs.
+        assert_eq!(placing(true, false, true, true), Placing::Put);
+        assert_eq!(placing(false, false, true, true), Placing::Failed);
+        // Read after the place was worked out (the displays and the frame can take seconds), right before the move, in
+        // `place_pill_now`: one check for the first place asked for and the next.
+        let code = include_str!("mod.rs");
+        let now = &code[code.find("fn place_pill_now<").unwrap()..];
+        let now = &now[..now.find("\n}\n").unwrap()];
+        let read = now.find("let placed = placing(spot.is_some(), anchors_pill(window.label()), PILL_PLACED.load(std::sync::atomic::Ordering::SeqCst), drag::holds(PILL));").expect("checked here");
+        assert!(now.find("Desk::read(window)").unwrap() < read && now.find("frame_of(window)").unwrap() < read && now.find("pill_origin_scaled(").unwrap() < read, "{now}");
+        assert!(now[read..].contains("if let (Placing::Put, Some((at, displays))) = (placed, spot) {"), "{now}");
+        assert_eq!(now.matches("put(window, at);").count(), 1, "the one move, after the check: {now}");
+        assert!(read < now.find("put(window, at);").unwrap());
+    }
+
+    #[test]
+    fn a_place_that_lands_late_takes_the_after_call_window_along() {
+        // The after-call window goes by its own rule (OWN_PLACE), never with the stack: placed while the pill stood
+        // unplaced, beside the spot it was to open at or, past PILL_PLACE_WAIT (a guess, not a bound), beside it where
+        // it stood. Once the pill is put, the card follows it while it shows, and the stack puts itself in order.
+        assert_eq!(after_pill_placed(Placing::Put, true), Follow { stack: true, card: true });
+        assert_eq!(after_pill_placed(Placing::Put, false), Follow { stack: true, card: false }, "no card on the screen: it is placed when it shows");
+        // Left to the person (their drop puts the stack in order) or not put: nothing moves.
+        for shown in [false, true] {
+            assert_eq!(after_pill_placed(Placing::Left, shown), Follow { stack: false, card: false });
+            assert_eq!(after_pill_placed(Placing::Failed, shown), Follow { stack: false, card: false });
+        }
+        // On the Intel runner's display: a card placed past the wait beside the pill where it was built, (780, 299), is
+        // beside the pill where it went, (784, 37), once it follows.
+        let area = WorkArea { x: 0, y: 25, w: 1920, h: 1055 };
+        let pill_size = (PILL_SIZE.0 as u32, PILL_SIZE.1 as u32);
+        let review = (REVIEW_SIZE.0 as u32, REVIEW_SIZE.1 as u32);
+        let card = |pill: WindowFrame| geometry::beside_pill(area, pill.0, pill.1, PILL_VISIBLE_LOGICAL as u32, review, 4);
+        let computed = Some(((784, 37), pill_size));
+        let stood = pill_beside(Some(((780, 299), pill_size)), false, PILL_PLACE_WAIT, computed).unwrap().0;
+        assert_eq!(card(stood), (776, 351));
+        let went = pill_beside(Some(((784, 37), pill_size)), true, PILL_PLACE_WAIT, computed).unwrap().0;
+        assert_eq!(card(went), (780, 89));
+        // Wired up: both places asked for go through `follow_pill`, which places the card again while it shows.
+        let code = include_str!("mod.rs");
+        let body = |start: &str| {
+            let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        let follow = body("fn follow_pill<");
+        assert!(follow.contains("let follow = after_pill_placed(placed, lifecycle::on_screen(app, REVIEW));"), "{follow}");
+        assert!(follow.contains("if follow.stack {\n        restack_later(app);\n    }\n    if follow.card {\n        place_review_later(app);\n    }"), "{follow}");
+        assert_eq!(body("pub fn place_pill<").matches("follow_pill(window.app_handle(), placed);").count(), 2, "the first place asked for and the next");
+        // The card's own way: fitted, beside the pill, and the stack clear of it.
+        let later = body("fn place_review_later<");
+        assert!(later.contains("place_beside_pill(&app, &window);") && later.contains("restack_later(&app);"), "{later}");
     }
 }

@@ -198,9 +198,11 @@ pub fn choice_now<R: Runtime>(app: &AppHandle<R>) -> Choice {
 }
 
 /// No notification now (CA-A5, pure in its inputs): with `ca_privacy_v2`, while the Mac safety net holds EchoLedger off
-/// the screen for a whole-screen share (a Mac's notifications show in screen shares).
+/// the screen for a whole-screen share (a Mac's notifications show in screen shares), and on Windows while a
+/// whole-screen share is seen (Windows draws them itself, outside any window's flag: PARITY 34).
 pub fn notifications_held<R: Runtime>(app: &AppHandle<R>) -> bool {
-    holds_notifications(privacy_v2(app), app.try_state::<Privacy>().is_some_and(|p| p.hidden_for(HideReason::Share)))
+    let share = app.try_state::<Privacy>().is_some_and(|p| p.hidden_for(HideReason::Share) || (cfg!(windows) && p.whole_screen_seen()));
+    holds_notifications(privacy_v2(app), share)
 }
 
 /// See [`notifications_held`] (pure).
@@ -532,6 +534,16 @@ impl Privacy {
         lock(&self.registry).get(label).copied()
     }
 
+    /// See [`keeps_off`]: whether a reason keeps `label`'s kind off the screen now, and if so it is put away.
+    pub fn keeps_off(&self, label: &str, choice: &Choice) -> bool {
+        let Some(kind) = self.kind_of(label) else { return false };
+        let off = away(kind, &self.reasons(), choice, self.main_asked());
+        if off {
+            lock(&self.put_away).insert(label.to_string());
+        }
+        off
+    }
+
     /// A question of the app's own is up in this window (until [`Privacy::question_closed`]).
     pub fn question_open(&self, window: usize) {
         lock(&self.questions).insert(window);
@@ -716,6 +728,11 @@ impl Privacy {
     /// What the safety net's last look saw: a sharing bar on screen or not.
     pub fn set_bar_on_screen(&self, on: bool) {
         self.bar_on_screen.store(on, Ordering::SeqCst);
+    }
+
+    /// A share of the whole screen is seen now (Windows' watcher; a Mac's safety net too).
+    pub fn whole_screen_seen(&self) -> bool {
+        self.share_seen.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|seen| seen.mode == bars::Mode::Screen)
     }
 
     /// A whole-screen share keeps the windows off and its sharing bar is on screen: "Show EchoLedger windows" would
@@ -1425,6 +1442,10 @@ pub fn flag_changed<R: Runtime>(app: &AppHandle<R>, on: bool) {
 /// The captions on the screen take the size the flag gives them now: the place the person saved (grown by the line once),
 /// else the size of their lines, with the line's room only while the flag is on.
 fn resize_open_captions<R: Runtime>(app: &AppHandle<R>, settings: &Settings) {
+    // Small by default (RD-1), the captions keep their S, M, L or dragged size.
+    if crate::overlay::floating::on(crate::overlay::OVERLAY) {
+        return;
+    }
     let Some(window) = app.get_webview_window(crate::overlay::OVERLAY) else { return };
     match settings.caption_place {
         Some(place) => {
@@ -1716,6 +1737,14 @@ pub fn opened_by_person(app: &AppHandle) {
 pub fn may_show_main<R: Runtime>(app: &AppHandle<R>, quiet: bool) -> bool {
     let Some(privacy) = app.try_state::<Privacy>() else { return true };
     privacy.may_show_main(&choice_now(app), quiet)
+}
+
+/// A floating window that left the screen with nothing in it (a Mac: `overlay::macos::see_through`) has something drawn
+/// in it again: whether a reason keeps its kind off the screen now (on the main thread, as [`reconcile`]). If one does,
+/// it counts as put away, so the reconcile that ends the reason brings it back with the rest.
+#[cfg(target_os = "macos")]
+pub fn keeps_off<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    app.try_state::<Privacy>().is_some_and(|privacy| privacy.keeps_off(label, &choice_now(app)))
 }
 
 /// Puts every window where the reasons want it, on the main thread: there a window's state is read without a round trip
@@ -2056,9 +2085,10 @@ mod tests {
         assert!(holds_notifications(true, true));
         assert!(!holds_notifications(false, true), "without ca_privacy_v2, as before");
         assert!(!holds_notifications(true, false), "no whole-screen share holds EchoLedger off");
-        // They wait and show afterwards, never dropped: the notifications' and the after-call card's.
+        // They wait and show afterwards (the notifications' unless their account signed out meanwhile) and the
+        // after-call card's.
         let notify = include_str!("../notifications.rs");
-        assert!(notify.contains("crate::privacy::after_share(app, move || {"));
+        assert!(notify.contains("crate::privacy::after_share(app, move || held.release());"));
         assert!(include_str!("../after_call_card.rs").contains("crate::privacy::after_share(&self.app, then);"));
         let wait = body_of(include_str!("mod.rs"), "pub fn after_share<");
         assert!(wait.contains("while notifications_held(&app) && started.elapsed() < HELD_AT_MOST"));
@@ -2140,6 +2170,27 @@ mod tests {
         let flag = body_of(include_str!("mod.rs"), "fn flag_held_here<");
         assert!(flag.contains("set_and_read_back(app, window.label()"), "Windows: set and read back");
         assert!(flag.contains("read_flag_here(window) == Some(wanted)"), "macOS: read back");
+    }
+
+    #[test]
+    fn a_window_that_left_the_screen_empty_comes_back_only_when_nothing_keeps_its_kind_off() {
+        // The Record? prompt's window left the screen with nothing in it (a Mac: overlay::macos::see_through); a prompt
+        // is drawn in it again.
+        let privacy = Privacy::new();
+        privacy.register(crate::overlay::MIC_PROMPT, Kind::Floating);
+        let choice = choice(ShareHiding::All, false);
+        assert!(!privacy.keeps_off(crate::overlay::MIC_PROMPT, &choice), "nothing in the way: back on the screen");
+        assert!(!lock(&privacy.put_away).contains(crate::overlay::MIC_PROMPT));
+        // The person hid EchoLedger's windows meanwhile: it stays off, tracked, so the reconcile that ends the hide brings
+        // it back with the rest.
+        privacy.set_hidden(HideReason::Person, true);
+        assert!(privacy.keeps_off(crate::overlay::MIC_PROMPT, &choice));
+        assert!(lock(&privacy.put_away).contains(crate::overlay::MIC_PROMPT));
+        // A window the service does not know is never kept off by it.
+        assert!(!privacy.keeps_off("not-a-window", &choice));
+        // The Mac's way back asks it on the main thread, after the window left the list of empty ones.
+        let mac = body_of(include_str!("mod.rs"), "pub fn keeps_off<");
+        assert!(mac.contains("privacy.keeps_off(label, &choice_now(app))"), "{mac}");
     }
 
     #[test]
@@ -2604,6 +2655,21 @@ mod tests {
         // The main window shown in screen shares: a share never keeps it off.
         p.set_hidden(Share, true);
         assert!(p.may_show_main(&choice(ShareHiding::Floating, false), true));
+    }
+
+    #[test]
+    fn windows_holds_notifications_while_a_whole_screen_share_is_seen() {
+        // PARITY 34: Windows draws its notifications itself, so they show in a whole-screen share whatever the windows'
+        // flags; a tab's or one window's share leaves them alone.
+        let p = Privacy::new();
+        assert!(!p.whole_screen_seen());
+        *p.share_seen.lock().unwrap() = Some(watch::Seen { app: Some(apps::MeetingApp::Zoom), mode: bars::Mode::Screen, hid: false });
+        assert!(p.whole_screen_seen());
+        *p.share_seen.lock().unwrap() = Some(watch::Seen { app: Some(apps::MeetingApp::Meet), mode: bars::Mode::Tab, hid: false });
+        assert!(!p.whole_screen_seen());
+        let held = body_of(include_str!("mod.rs"), "pub fn notifications_held<");
+        assert!(held.contains("p.hidden_for(HideReason::Share) || (cfg!(windows) && p.whole_screen_seen())"), "{held}");
+        assert!(held.contains("holds_notifications(privacy_v2(app), share)"), "behind ca_privacy_v2, as on a Mac");
     }
 
     #[test]

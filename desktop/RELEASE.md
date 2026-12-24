@@ -11,9 +11,20 @@ WebView2 (preinstalled on Windows 10 1803+). macOS: Xcode Command Line Tools; bu
 ## Smoke test
 `<the app> --smoke-test` (or `ECHOLEDGER_SMOKE_TEST=1`) starts the built app against a temporary folder with no account,
 opens its windows, waits until they are ready, quits and exits 0 (`src-tauri/src/smoke.rs`; no network, capture, keychain
-or permission prompt, and a running EchoLedger is left alone). Both workflows run it on the built app with
-`scripts/smoke-mac.sh` and `scripts/smoke-windows.ps1`, on every runner GitHub offers: a crash, a hang or a new crash report
-fails the job. On a `v*` tag "Desktop (macOS)" attaches both DMGs to the tag's GitHub Release.
+or permission prompt, and a running EchoLedger is left alone). Both workflows run it on the app as it ships with
+`scripts/smoke-mac.sh` and `scripts/smoke-windows.ps1`, on every runner GitHub offers: on a Mac from the opened .dmg, on
+Windows after the NSIS installer installed it silently (it is uninstalled again after). A crash, a hang or a new crash
+report fails the job. On a `v*` tag "Desktop (macOS)" attaches both DMGs, and "Desktop (Windows)" its installer, to the
+tag's GitHub Release.
+
+## Windows on Arm
+Every Windows PC runs the x64 installer (Arm PCs under Windows' emulation), and only it is released. On main, v1.1
+and runs by hand on a branch, "Desktop (Windows)" also builds a native Arm64 app on the Windows 11 Arm runner, with the
+same tests, checks its chip, installs it and smoke-tests it there (artifact `EchoLedger-windows-arm64`). A tag never
+builds it, so a failing Arm64 build can't hold up the release. It is not released yet: an installed Arm64 app asks the server for the `windows-aarch64` package
+(`src-tauri/src/updates.rs` `this_target`), and the server's update list has only `windows-x86_64`
+(`web/app/Models/AppRelease.php` `UPDATER_KEYS`), so an Arm64 install would never be updated. Releasing it needs that
+key on the server and its upload first.
 
 ## Code signing and notarization
 See `docs/SIGNING.md`: the certificate options and costs, the GitHub secrets the "Desktop (Windows)" and
@@ -104,6 +115,9 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
    system audio and Screen Recording are still allowed (the first self-signed build asks once for all three).
 
 ## Privacy checklist per release
-- No telemetry/analytics crates (`cargo tree | findstr /i "sentry analytics telemetry"` must be empty).
+- No telemetry or analytics crates (`cargo tree | findstr /i "analytics telemetry"` must be empty). The one exception is
+  `sentry` (error reports, `src/error_reports.rs`, owner's decision of 23 Dec): `cargo tree -e features -i sentry` shows
+  only the features `backtrace`, `contexts`, `panic` and `reqwest`, and a release build gets its DSN only from the
+  repository variable `SENTRY_DSN_DESKTOP` (docs/runbooks/MONITORING.md).
 - Provider keys never in the binary: `strings` the installer for `sk_`, `xi-api-key`, AssemblyAI key formats.
 - Device token lives only in the OS keychain (Windows Credential Manager / macOS Keychain).

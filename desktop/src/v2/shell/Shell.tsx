@@ -155,6 +155,8 @@ export type ShellProps = {
     layoutFor?: string | null;
     /** The title row's status items (UX-20): Restart to update, the share badge, the zoom chip. */
     titleEnd?: ReactNode;
+    /** The title row's start: Windows' menu with every command (PARITY 46). */
+    titleStart?: ReactNode;
     /** Show a place from elsewhere (the title row's search: Ask about "…"); each request has a new seq. */
     placeRequest?: { place: Place; seq: number } | null;
     panels?: Partial<Record<Place, ReactNode>>;
@@ -427,7 +429,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
       tree={(list, current, open, how) => <ProjectTreeNav projects={list} current={current} onOpen={open} label={how.label} order={how.order} />} />
   );
   return (
-    <NavShell place={place} onPlace={onPlace} onHome={() => { setOwn(null); onGo("record"); }} status={status} coach={!!coach} panelFlyout={nav?.panelFlyout} layoutFor={nav?.layoutFor} titleEnd={nav?.titleEnd}
+    <NavShell place={place} onPlace={onPlace} onHome={() => { setOwn(null); onGo("record"); }} status={status} coach={!!coach} panelFlyout={nav?.panelFlyout} layoutFor={nav?.layoutFor} titleEnd={nav?.titleEnd} titleStart={nav?.titleStart}
       panels={{ library: library && <>{library}{drops}</>, projects: projectsPanel || undefined, ...nav?.panels }} feet={{ library: footStart, ...nav?.feet }}
       libraryCount={nav?.libraryCount} activityCount={activity} activityTone={activityTone} liveDot={nav?.liveDot ?? !!recording} liveDotWords={nav?.liveDotWords ?? (recording ? t("shell_context.live_recording") : undefined)}
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}

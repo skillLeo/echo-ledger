@@ -1234,7 +1234,7 @@ describe('the warning email', function () {
         Mail::fake();
         // A fixed clock: the day in the email follows the time of the warning (see the next test).
         $this->travelTo(Carbon\Carbon::parse('2026-12-17 10:00', 'Asia/Karachi'));
-        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all', 'console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all', 'timezone' => 'Asia/Karachi', 'console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
         $mate = retentionMate($this);
         oldRecording($this, 30);
         oldRecording($this, 30);
@@ -1252,16 +1252,16 @@ describe('the warning email', function () {
             ->and($html)->toContain('ساتھی کو بھیجی گئی 1 ریکارڈنگ کی صرف آڈیو جائے گی')
             ->and($html)->toContain('ردی انہیں 7 دن رکھتی ہے')
             ->and($html)->toContain('ریکارڈنگز کھولیں')->and($html)->toContain('ریکارڈنگز کتنے دن رکھیں، بدلیں')
-            ->and($html)->toContain('21 دسمبر')
+            ->and($html)->toContain('21 دسمبر')->and($html)->toContain('تقریباً رات 3:00 PKT')
             ->and($html)->not->toContain('Trash keeps them');
     });
 
     // The recordings move at the first daily run (03:00 Pakistan time) at least 3 days, less the run's hour of slack,
-    // after the warning; the email names that run's day in Pakistan time, whatever the server's own clock says.
+    // after the warning; for someone in Pakistan the email names that run's day, whatever the server's own clock says.
     it('names the day of the run that moves them, in Pakistan time, around midnight too', function (string $sentAt, string $day) {
         Mail::fake();
         $this->travelTo(Carbon\Carbon::parse($sentAt, 'Asia/Karachi'));
-        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all'])->save();
+        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all', 'timezone' => 'Asia/Karachi'])->save();
         oldRecording($this, 30);
 
         runRetention($this, warned: false);
@@ -1319,7 +1319,7 @@ describe('r4: one warning per person a run, on the right day', function () {
     it('names the day the recordings really move, when the warning was given by the 03:00 run', function () {
         Mail::fake();
         $this->travelTo(now('Asia/Karachi')->addDay()->setTime(3, 0)->setTimezone(config('app.timezone')));
-        $this->user->forceFill(['retention_days' => 7])->save();
+        $this->user->forceFill(['retention_days' => 7, 'timezone' => 'Asia/Karachi'])->save();
         $old = oldRecording($this, 30);
 
         runRetention($this, warned: false);
@@ -1337,11 +1337,27 @@ describe('r4: one warning per person a run, on the right day', function () {
         expect($movedOn)->not->toBeNull()->and($named)->toBe($movedOn);
     });
 
-    it('says the time is Pakistan time, in English and Urdu', function (string $language, string $words) {
-        $mail = RetentionWarningMail::make($language, 0, 2, now());
+    // The run is at 03:00 Pakistan time; the email gives its day and time in the person's own zone, on their clock, with
+    // the zone named, as the other emails do (MailDates), and the site's zone (here UTC) for someone who has none.
+    it('names the day and time in the person\'s zone, on their clock, in English and Urdu', function (?string $zone, string $clock, string $language, string $day, string $words) {
+        Mail::fake();
+        $this->travelTo(Carbon\Carbon::parse('2026-12-17 10:00', 'Asia/Karachi'));
+        $this->user->forceFill(['retention_days' => 7, 'timezone' => $zone, 'console_preferences' => ['shell' => ['app_language' => $language, 'clock' => $clock]]])->save();
+        oldRecording($this, 30);
 
-        expect(str_replace(["\u{2068}", "\u{2069}"], '', html_entity_decode($mail->render())))->toContain($words);
-    })->with([['en', 'around 03:00 (Pakistan time)'], ['ur', '(پاکستانی وقت)']]);
+        runRetention($this, warned: false);
+
+        $mail = Mail::queued(RetentionWarningMail::class)->first();
+        $html = str_replace(["\u{2068}", "\u{2069}"], '', html_entity_decode($mail->render()));
+        expect($mail->day)->toBe($day)->and($html)->toContain($words)
+            ->and($html)->not->toContain('Pakistan time')->and($html)->not->toContain('پاکستانی وقت');
+    })->with([
+        'in Pakistan' => ['Asia/Karachi', '12h', 'en', 'Monday 21 December', 'On Monday 21 December, around 3:00 AM PKT, the audio of 1 recording moves to Trash.'],
+        'in New York, still the day before' => ['America/New_York', '12h', 'en', 'Sunday 20 December', 'On Sunday 20 December, around 5:00 PM EST, the audio of 1 recording moves to Trash.'],
+        'in London, on a 24-hour clock' => ['Europe/London', '24h', 'en', 'Sunday 20 December', 'On Sunday 20 December, around 22:00 GMT,'],
+        'no zone of their own: the site\'s' => [null, '12h', 'en', 'Sunday 20 December', 'On Sunday 20 December, around 10:00 PM UTC,'],
+        'in Urdu, in New York' => ['America/New_York', '12h', 'ur', 'اتوار 20 دسمبر', 'اتوار 20 دسمبر کو تقریباً سہ پہر 5:00 EST، 1 ریکارڈنگ کی آڈیو ردی میں چلی جائے گی۔'],
+    ]);
 
     it('brings the day\'s item back to the top when a later run adds to it', function () {
         $this->travelTo(now()->startOfDay()->addHours(8));

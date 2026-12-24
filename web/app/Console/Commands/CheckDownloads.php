@@ -60,7 +60,7 @@ final class CheckDownloads extends Command
      */
     private function build(string $platform, ?AppRelease $release, ?string $want): array
     {
-        $label = AppRelease::LABELS[$platform];
+        $label = AppRelease::CHECK_NAMES[$platform];
         if ($release === null) {
             return [false, "{$label}: no build published (php artisan echoledger:publish-release <file> --platform={$platform} …)."];
         }
@@ -103,7 +103,7 @@ final class CheckDownloads extends Command
         if ($version === null) {
             return [false, "{$name}: no signed desktop build, so it answers 404 and installed apps never update: publish each desktop build with --signature (a Mac with --updater-file too)."];
         }
-        $labels = fn (array $platforms): string => self::together(array_map(fn (string $p): string => AppRelease::LABELS[$p], $platforms));
+        $labels = fn (array $platforms): string => self::together(array_map(fn (string $p): string => AppRelease::CHECK_NAMES[$p], $platforms));
         $unsigned = array_values(array_filter(array_keys(AppRelease::UPDATER_KEYS),
             fn (string $p): bool => $newest[$p] !== null && version_compare(AppRelease::bare($newest[$p]->version), AppRelease::bare($version), '>')));
         if ($unsigned !== []) {
@@ -115,7 +115,7 @@ final class CheckDownloads extends Command
         }
         $gone = $offered->first(fn (AppRelease $r): bool => ! Storage::disk('downloads')->exists($r->updater_path ?? $r->path));
         if ($gone !== null) {
-            return [false, "{$name}: {$gone->updaterName()} is not in the downloads folder: publish {$version} for ".AppRelease::LABELS[$gone->platform].' again.'];
+            return [false, "{$name}: {$gone->updaterName()} is not in the downloads folder: publish {$version} for ".AppRelease::CHECK_NAMES[$gone->platform].' again.'];
         }
         if ($want !== null && $version !== $want) {
             return [false, "{$name}: offers {$version}, not {$want}."];

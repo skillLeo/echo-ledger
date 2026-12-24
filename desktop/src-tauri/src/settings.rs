@@ -324,9 +324,10 @@ pub struct Settings {
     pub send_diagnostics: bool,
     pub overlay_corner: Corner,
     pub autostart: bool,
-    /// FIX-11: EchoLedger's icon in the Mac menu bar (asked in setup; recommended).
+    /// FIX-11: EchoLedger's icon in the Mac menu bar (asked in setup; recommended), or in Windows' notification area.
+    /// Always shown while recording.
     pub menu_bar_icon: bool,
-    /// FIX-11: the recording's time beside the menu bar icon while it runs.
+    /// FIX-11: the recording's time beside the menu bar icon while it runs (in the icon's tooltip on Windows).
     pub menu_bar_timer: bool,
     /// FIX-11: the Activity number on the app's icon in the Dock (the rail's).
     pub dock_badge: bool,
@@ -389,6 +390,9 @@ pub struct Settings {
     /// Let my phone press Help me now (V23-33): while Show on my phone is on, the phone may press Help me now and the
     /// card's chips (`companion_offer.allow_companion_actions`). On by default.
     pub assist_phone_actions: bool,
+    /// Settings › Privacy › Send error reports (error_reports.rs): a panic or a window's uncaught error goes to the
+    /// desktop's error reports, without its text. On by default; this computer only.
+    pub error_reports: bool,
     /// What screen help looks at first: `auto` (the window being shared, else the meeting window), `meeting`, `mine`
     /// (the window in front) or `ask` (the person picks each call). On this computer only (`call_prefs::DEVICE_ONLY`).
     pub screen_help_target: String,
@@ -412,6 +416,10 @@ pub struct Settings {
     pub private_calls_notice: bool,
     /// The same for the Live Assist card; none: as `assist_card_offset` and `assist_card_position` say.
     pub assist_card_place: Option<crate::overlay::place::WindowPlace>,
+    /// Small by default (RD-1, `ui_compact_floating`): where the captions and the card were left on each display, and
+    /// their size there (`overlay::floating`). Apart from `caption_place` and `assist_card_place`, which the windows use
+    /// with the flag off.
+    pub floating_places: crate::overlay::compact::FloatPlaces,
     /// Where the person dragged the dictation capsule to (its size is its own); none: beside the pill, or top-centre on
     /// the corner's side with no pill.
     pub dictation_place: Option<crate::overlay::place::WindowPlace>,
@@ -523,6 +531,7 @@ impl Default for Settings {
             assist_answer_languages: std::collections::BTreeMap::new(),
             assist_screen_help: false,
             assist_phone_actions: true,
+            error_reports: true,
             screen_help_target: "auto".into(),
             assist_style_reset: false,
             assist_headphones_tip: false,
@@ -532,6 +541,7 @@ impl Default for Settings {
             private_calls_migrated: false,
             private_calls_notice: false,
             assist_card_place: None,
+            floating_places: crate::overlay::compact::FloatPlaces::default(),
             dictation_place: None,
             browser_automation: false,
             browser_automation_asked: false,
@@ -574,6 +584,16 @@ pub fn screen_target_or_default(value: Option<&str>) -> &'static str {
 }
 
 impl Settings {
+    /// The sign-in of `before` again (its server, pins, device and sign-in id), every other setting as it is now: what a
+    /// sign-in that could not be taken over leaves.
+    pub fn keep_sign_in_of(&mut self, before: &Settings) {
+        self.server_url = before.server_url.clone();
+        self.pins = before.pins.clone();
+        self.device_id = before.device_id.clone();
+        self.device_name = before.device_name.clone();
+        self.sign_in_id = before.sign_in_id.clone();
+    }
+
     /// "After each call" as Settings shows it (Don't record calls when calls are not recorded by themselves).
     pub fn after_each_call(&self) -> AfterEachCall {
         if !self.auto_mode {
@@ -670,8 +690,12 @@ impl Settings {
         // "Until I quit" ended when the last run did: this launch starts with the main window shown in screen shares.
         settings.main_share_hide = crate::privacy::share::at_launch(settings.main_share_hide);
         for action in crate::shortcuts::ADDED_LATER {
-            if let Some(accelerator) = action.default_accelerator() {
-                settings.shortcuts.entry(action).or_insert_with(|| accelerator.to_string());
+            if let Some(accelerator) = action.default_accelerator()
+                && !settings.shortcuts.contains_key(&action)
+            {
+                // Keys the person already gave another action stay theirs: the new one starts cleared, never a clash.
+                let taken = settings.shortcuts.iter().any(|(other, keys)| *other != action && crate::shortcuts::same_keys(keys, accelerator));
+                settings.shortcuts.insert(action, if taken { String::new() } else { accelerator.to_string() });
             }
         }
         // Default keys that moved (Stop and save: ⌃⌥⌘R on a Mac): an old default follows, once; a chosen key stays.

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
@@ -368,13 +369,14 @@ fun EchoSectionHeader(text: String, modifier: Modifier = Modifier) {
 /**
  * The rows under a section's title in one rounded group (v2.1 UX-16, One UI's settings cards): 24 dp corners on the
  * surface colour with the hairline border, inside the page's side margins. Its rows keep their own padding; no shadow.
+ * A screen of cards (Call Assistant's) passes the card's [radius] (16), so the screen has one corner.
  */
 @Composable
-fun EchoGroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun EchoGroupCard(modifier: Modifier = Modifier, radius: Dp = EchoTokens.Radius.group, content: @Composable ColumnScope.() -> Unit) {
     val c = EchoV2.colors
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = LocalPageMargin.current).testTag(GROUP_CARD_TAG),
-        shape = RoundedCornerShape(EchoTokens.Radius.group),
+        shape = RoundedCornerShape(radius),
         color = c.bgSurface,
         contentColor = c.textPrimary,
         // The hairline the desktop's cards have: white on the light page alone barely shows.
@@ -399,13 +401,16 @@ fun EchoDivider(modifier: Modifier = Modifier, inset: Boolean = false) {
     )
 }
 
-/** A flat card with a hairline border, for mixed content only (the profile card). No shadow, no coloured edge. */
+/**
+ * A flat card with a hairline border, for mixed content only (the profile card). No shadow, no coloured edge. RD-0
+ * corners (16); on a settings page among [EchoGroupCard]s it passes the group's [radius] (24), so the page has one.
+ */
 @Composable
-fun EchoCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun EchoCard(modifier: Modifier = Modifier, radius: Dp = EchoTokens.Phone.cardRadius, content: @Composable ColumnScope.() -> Unit) {
     val c = EchoV2.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = RoundedCornerShape(radius),
         color = c.bgSurface,
         contentColor = c.textPrimary,
         border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)

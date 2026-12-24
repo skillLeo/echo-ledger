@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Admin\Pages\Dashboard;
+use App\Filament\Admin\Resources\Customers\CustomerResource;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Models\User;
 use App\Models\Workspace;
@@ -103,4 +105,46 @@ it('gives the server admin an overview of every workspace without content, on th
     Livewire::test(WorkspaceSettings::class)->assertDontSee('All workspaces');
     $this->get(WorkspaceSettings::getUrl(panel: 'app'))->assertOk()->assertDontSee('All workspaces');
     $this->get('/admin')->assertOk()->assertSee('All workspaces')->assertSee(e($other->currentWorkspace->name))->assertDontSee('Private title');
+});
+
+it('names each workspace\'s owner on the admin overview, with their customer page, so Personal workspaces are told apart', function () {
+    $ayesha = Fx::user(['name' => 'Ayesha Khan']);
+    $bilal = Fx::user(['name' => '']);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    // Not a method the browser can call (protected): read as the page builds it.
+    $overview = new ReflectionMethod(Dashboard::class, 'overview');
+    $rows = collect($overview->invoke(Livewire::test(Dashboard::class)->instance()))->keyBy('email');
+
+    expect($rows[$ayesha->email]['owner'])->toBe('Ayesha Khan')
+        ->and($rows[$ayesha->email]['url'])->toBe(CustomerResource::getUrl('view', ['record' => $ayesha], panel: 'admin'))
+        // No name: the address says whose it is.
+        ->and($rows[$bilal->email]['owner'])->toBe($bilal->email)
+        ->and($rows[$bilal->email]['name'])->toBe($bilal->currentWorkspace->name);
+});
+
+it('shows the owner on each overview row, linked to their customer page', function () {
+    $ayesha = Fx::user(['name' => 'Ayesha Khan']);
+    $bilal = Fx::user(['name' => '']);
+    Workspace::query()->create(['name' => 'Left behind', 'plan_id' => Workspace::query()->findOrFail($ayesha->current_workspace_id)->plan_id]);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    $html = (string) $this->get('/admin')->assertOk()->getContent();
+    $owners = (string) preg_replace('/\s+/', ' ', strip_tags(implode(' ', array_map(fn (array $m): string => $m[0],
+        (preg_match_all('/<td[^>]*data-workspace-owner[^>]*>.*?<\/td>/s', $html, $cells, PREG_SET_ORDER) ? $cells : [])))));
+
+    expect($html)->toContain('>Owner</th>')
+        ->and($html)->toContain('href="'.e(CustomerResource::getUrl('view', ['record' => $ayesha], panel: 'admin')).'"')
+        ->and($html)->toContain('href="'.e(CustomerResource::getUrl('view', ['record' => $bilal], panel: 'admin')).'"')
+        // A name with the address under it; with no name, the address once.
+        ->and($owners)->toContain('Ayesha Khan '.$ayesha->email)
+        ->and(substr_count($owners, $bilal->email))->toBe(1)
+        ->and($owners)->toContain('No owner');
+});
+
+it('keeps the overview\'s owners out of reach of a call from the browser', function () {
+    Fx::user(['name' => 'Ayesha Khan']);
+    $this->actingAs(Fx::superAdmin(), 'web');
+
+    expect(fn () => Livewire::test(Dashboard::class)->call('overview'))->toThrow(Exception::class);
 });

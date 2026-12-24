@@ -137,13 +137,22 @@ it('keeps the help script\'s rules as its Node test says (the rail\'s keys, the 
     expect($result->exitCode())->toBe(0, $result->output().$result->errorOutput());
 })->skip(fn (): bool => trim((string) shell_exec('command -v node')) === '', 'Node is not installed here');
 
-it('installs the keyboard and screen-reader help in the new console only, never in the admin panel', function () {
+it('installs the keyboard and screen-reader help in the new console and the new admin panel, never in classic', function () {
     a11yConsole(true);
     expect((string) $this->get('/app/sessions')->assertOk()->getContent())
         ->toContain('window.ElA11yCore.install(document, window);')->toContain('function markGroupHeaders(doc)');
     a11yConsole(false);
     expect((string) $this->get('/app/sessions')->assertOk()->getContent())->not->toContain('ElA11yCore');
-    expect((string) view('filament.v2.head', ['sheet' => 'admin'])->render())->not->toContain('ElA11yCore');
+
+    // The admin panel's list tables scroll sideways on a phone (Staff, Promo codes…): under ui_v2.admin they take the
+    // focus as the console's do; the classic admin panel keeps every byte (AdminClassicGoldenTest).
+    $staff = Fx::superAdmin();
+    Filament::setCurrentPanel('admin');
+    app(InterfaceFlags::class)->set('ui_v2.admin', false, 0, [], [$staff->id]);
+    expect((string) $this->actingAs($staff, 'web')->get('/admin/staff')->assertOk()->getContent())
+        ->toContain('window.ElA11yCore.install(document, window);')->toContain("const SCROLLERS = '.fi-ta-content-ctn';");
+    app(InterfaceFlags::class)->set('ui_v2.admin', false, 0, [], []);
+    expect((string) $this->actingAs($staff, 'web')->get('/admin/staff')->assertOk()->getContent())->not->toContain('ElA11yCore');
 });
 
 it('keeps the fixes for size and contrast in the new design\'s styles', function () {
@@ -171,7 +180,7 @@ it('marks the Workspace page\'s and Usage\'s plain tables\' heading rows for ful
     UsageLedgerEntry::query()->create(['workspace_id' => $this->owner->current_workspace_id, 'user_id' => $this->owner->id, 'source' => 'server', 'report_id' => 'a11y-usage',
         'use_case' => 'final_transcript', 'provider' => 'assemblyai', 'duration_ms' => 60000, 'channels' => 1, 'billed_ms' => 60000,
         'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()]);
-    $marked = '<tr style="text-align:left;opacity:.7" class="v2-plain-thead">';
+    $marked = '<tr style="text-align:left;color:var(--text-muted)" class="v2-plain-thead">';
 
     a11yConsole(true);
     expect(substr_count((string) $this->get('/app/workspace')->assertOk()->getContent(), $marked))->toBe(1, 'the invitations\' heading row')
@@ -179,8 +188,8 @@ it('marks the Workspace page\'s and Usage\'s plain tables\' heading rows for ful
 
     // Classic, and the admin panel's copy of By person (which never says v2), keep their rows as they were.
     a11yConsole(false);
-    expect((string) $this->get('/app/workspace')->assertOk()->getContent())->toContain('<tr style="text-align:left;opacity:.7">')->not->toContain('v2-plain-thead')
-        ->and((string) $this->get('/app/usage')->assertOk()->getContent())->toContain('<thead><tr style="text-align:left;opacity:.7"><th')->not->toContain('v2-plain-thead');
+    expect((string) $this->get('/app/workspace')->assertOk()->getContent())->toContain('<tr style="text-align:left;color:var(--text-muted)">')->not->toContain('v2-plain-thead')
+        ->and((string) $this->get('/app/usage')->assertOk()->getContent())->toContain('<thead><tr style="text-align:left;color:var(--text-muted)"><th')->not->toContain('v2-plain-thead');
     a11yConsole(true);
     expect((string) view('filament.pages.usage-people', ['people' => [['name' => 'Saif', 'email' => 'saif@example.com', 'minutes' => 1.0, 'input_tokens' => 1,
         'output_tokens' => 1, 'cost_usd' => 0.0, 'plan_percent' => null]]])->render())->not->toContain('v2-plain-thead');

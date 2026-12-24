@@ -20,13 +20,16 @@ use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
+use App\Support\ServerNames;
 use Closure;
 use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -38,6 +41,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 final class PublicShareController extends Controller
 {
+    /** Wrong passwords one password link takes in an hour, from every address together. */
+    private const WRONG_PASSWORDS_PER_HOUR = 30;
+
     private const HEADERS = [
         'X-Robots-Tag' => 'noindex, nofollow',
         'Referrer-Policy' => 'no-referrer',
@@ -178,12 +184,22 @@ final class PublicShareController extends Controller
         if ($link === null || $link->audience !== 'password') {
             return $this->gone();
         }
+        // Wrong passwords on one link from every address together, so guesses spread over many addresses stop too; right
+        // ones are given back, so the people it was sent to keep getting in. Each try is counted before its password is
+        // checked, so tries sent all at once cannot pass the cap together.
+        $wrong = 'share-pw-link:'.hash('sha256', $token);
+        if (RateLimiter::hit($wrong, 3600) > self::WRONG_PASSWORDS_PER_HOUR) {
+            RateLimiter::decrement($wrong, 3600);
+
+            throw new ThrottleRequestsException('Too Many Attempts.', null, ['Retry-After' => RateLimiter::availableIn($wrong)]);
+        }
         $password = (string) $request->input('password', '');
         if (! $this->shares->passwordMatches($link, $password)) {
             $this->shares->log($link, 'wrong_password', $request);
 
             return response()->view('share.password', ['action' => url($base), 'error' => 'That password is not right.', 'project' => $kind === 'project'], 422, self::HEADERS);
         }
+        RateLimiter::decrement($wrong, 3600);
         $request->session()->put('share_unlocked.'.$link->id, true);
 
         return redirect()->to($base)->withHeaders(self::HEADERS);
@@ -202,7 +218,7 @@ final class PublicShareController extends Controller
         }
         $panel = Filament::getPanel('app');
         $notification = app(VerifyEmail::class);
-        $notification->url = $panel->getVerifyEmailUrl($viewer);
+        $notification->url = ServerNames::onMain(fn (): string => $panel->getVerifyEmailUrl($viewer));
         $viewer->notify($notification);
         $request->session()->put('url.intended', url($base));
 

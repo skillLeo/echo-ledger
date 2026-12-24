@@ -20,6 +20,7 @@ use App\Rules\ProviderEndpoint;
 use App\Services\Accounts\WebProof;
 use App\Services\ActivityFeed;
 use App\Services\Assist\AssistTransport;
+use App\Services\Assist\HedgeTiming;
 use App\Services\Assist\RelayHealth;
 use App\Services\Assist\RelayToken;
 use App\Services\AuditLog;
@@ -50,6 +51,7 @@ use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\ProviderEndpoints;
 use App\Support\Brand;
+use App\Support\Limits;
 use App\Support\UnsureMarkers;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -219,6 +221,7 @@ class Settings extends Page
             'app_pins' => $all['app.pins'],
             'assist_connection' => isset(AssistTransport::CHOICES[$all['assist.connection'] ?? '']) ? $all['assist.connection'] : AssistTransport::DEFAULT,
             'relay_url' => is_string($all['relay.url'] ?? null) ? $all['relay.url'] : null,
+            'hedge_after_ms' => app(HedgeTiming::class)->override(),
             ...self::budgetFormState($all),
         ];
     }
@@ -261,7 +264,11 @@ class Settings extends Page
             'ai_stop_percent' => is_int($aiStop) && $aiStop >= 1 && $aiStop <= 100 ? $aiStop : 90,
             'open_live_sessions' => is_numeric($all[SttGrants::SETTING] ?? null)
                 ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $all[SttGrants::SETTING])) : SttGrants::DEFAULT_OPEN,
-            'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? false),
+            'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? true),
+            'short_grants' => (bool) ($all[SttGrants::SHORT_SETTING] ?? false),
+            'require_reports_all' => (bool) ($all[SttGrants::REPORTS_SETTING] ?? false),
+            'grants_per_hour_free' => self::perHourValue($all[SttGrants::HOUR_SETTING_FREE] ?? null, SttGrants::DEFAULT_HOUR_FREE),
+            'grants_per_hour_paid' => self::perHourValue($all[SttGrants::HOUR_SETTING_PAID] ?? null, SttGrants::DEFAULT_HOUR_PAID),
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
         foreach (self::priceFields() as $field => [$provider, $useCase]) {
@@ -324,7 +331,7 @@ class Settings extends Page
                         Select::make('display_timezone')->label('Time zone')
                             ->options(array_combine(timezone_identifiers_list(), timezone_identifiers_list()))
                             ->searchable()->required()
-                            ->helperText('Times in this console are shown in this zone, in 12-hour AM/PM format. Recordings are stored in UTC.'),
+                            ->helperText('The site\'s zone: people who have not set their own (Settings → Profile) see times in it, in 12-hour AM/PM format, and plan months count in it. Recordings are stored in UTC.'),
                     ]),
                     $this->section('vocabulary')
                         ->description('Words the engines should know, and corrections made to every new final transcript. Each project can add its own on its page.')
@@ -363,6 +370,9 @@ class Settings extends Page
                                 ->helperText(fn (?string $state): string => RelayToken::url($state) !== null
                                     ? 'The apps connect to '.RelayToken::url($state).'. Empty: no relay.'
                                     : 'The relay\'s host name; the apps connect to wss://<host>/v1/assist. Empty: no relay.'),
+                            TextInput::make('hedge_after_ms')->label('Ask the backup model after (ms)')->integer()->minValue(0)->maxValue(HedgeTiming::OVERRIDE_MAX_MS)
+                                ->placeholder('Automatic')
+                                ->helperText('When the answer model has said nothing after this long, the backup model is asked too and the first to answer is used; both are paid for. Empty: worked out each hour so about 1 answer in 20 asks both (800 to 2,200 ms; 1,200 until 200 answers are counted). 0: never. Call Assistant stats shows the value in use.'),
                             Actions::make([
                                 Action::make('checkRelay')->label('Check relay')->icon(Heroicon::OutlinedSignal)->action(fn () => $this->checkRelay()),
                             ])->columnSpanFull(),
@@ -565,9 +575,22 @@ class Settings extends Page
                             // Since launch (2.3): live sessions whose usage has not come yet (SttGrants).
                             TextInput::make('open_live_sessions')->label('Live sessions open per person')
                                 ->integer()->minValue(SttGrants::MIN_OPEN)->maxValue(SttGrants::MAX_OPEN)->default(SttGrants::DEFAULT_OPEN)->required()
-                                ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet, counted once per device and kind (an app\'s retries count as one). One more waits until one ends. Default 6.'),
-                            Toggle::make('charge_unreported')->label('Count a live session that never sends its usage at its full length')->columnSpanFull()
-                                ->helperText('On: once such a session has run out, it counts as the longest it could last (at most 3 hours, or what was left that month; a Live Translate key at most 10 minutes). Off (the default): only the usage the apps send counts. Today\'s apps send nothing for a session that never connected, so leave it off until they do.'),
+                                ->helperText('Captions, dictation and Live Translate one person may have started whose usage has not come yet. A device\'s first two of one kind count as one (a start and a retry); each one more counts. One more waits until one ends. Default 6.'),
+                            // Since 2.0.0-bx: live sessions one person may start in any hour, across their devices (SttGrants).
+                            TextInput::make('grants_per_hour_free')->label('Live sessions started per hour, free plan')
+                                ->integer()->minValue(SttGrants::MIN_HOUR)->maxValue(SttGrants::MAX_HOUR)->default(SttGrants::DEFAULT_HOUR_FREE)->required()
+                                ->helperText('Captions, dictation, a practice and Live Translate started by one person in any hour, on all their devices. One more waits until an hour has passed. You are told when someone reaches 80% of it. Default 20.'),
+                            TextInput::make('grants_per_hour_paid')->label('Live sessions started per hour, paid plans')
+                                ->integer()->minValue(SttGrants::MIN_HOUR)->maxValue(SttGrants::MAX_HOUR)->default(SttGrants::DEFAULT_HOUR_PAID)->required()
+                                ->helperText('The same for people on a paid plan. Default 60.'),
+                            Toggle::make('charge_unreported')->label('Count a live session that never sends its usage')->columnSpanFull()
+                                ->helperText('On (the default): once such a session has run out, it counts as at most 10 minutes on each channel (less if it could last less). Only apps that send the usage of every session, also one that never connected or was cut short by a crash, are counted this way; older apps never are. Off: only the usage the apps send counts.'),
+                            // Since 2.0.0-bz: the 15-minute sessions of 2.0.0-by, off until the apps that move on without a pause are out (SttGrants).
+                            Toggle::make('short_grants')->label('End each live session after 15 minutes')->columnSpanFull()
+                                ->helperText('Off (the default): a live session lasts up to 3 hours, or what the person has left. On: at most 15 minutes, and the apps go on in a new session. Apps from before the release that switches without a pause stop their captions for a few seconds every 15 minutes, so turn it on with that release.'),
+                            // Since 2.0.0-ca: only apps that report every live session get one (SttGrants::reportsRequired).
+                            Toggle::make('require_reports_all')->label('Only apps that report every live session')->columnSpanFull()
+                                ->helperText('Off (the default): every app gets live captions, dictation and Live Translate. On: only apps that send the usage of every session do; older apps are asked to update. Turn it on with "End each live session after 15 minutes", once that release is out.'),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
@@ -734,12 +757,11 @@ class Settings extends Page
      */
     public function sendTestEmail(string $to): void
     {
-        if (RateLimiter::tooManyAttempts('test-email:'.auth()->id(), 5)) {
+        if (! Limits::take('test-email:'.auth()->id(), 5, 60)) {
             Notification::make()->title('Too many test emails')->body('Wait a minute, then try again.')->danger()->send();
 
             return;
         }
-        RateLimiter::hit('test-email:'.auth()->id(), 60);
         $state = $this->form->getRawState();
         $saved = app(SettingsRepository::class)->all();
         // Staff who may not change the server test the saved one, whatever the page holds.
@@ -894,12 +916,11 @@ class Settings extends Page
     public function checkRelay(): void
     {
         $key = 'check-relay:'.auth()->id();
-        if (RateLimiter::tooManyAttempts($key, 6)) {
+        if (! Limits::take($key, 6, 60)) {
             Notification::make()->title('Wait a moment')->body('Check the relay again in '.RateLimiter::availableIn($key).' seconds.')->warning()->send();
 
             return;
         }
-        RateLimiter::hit($key, 60);
         $typed = trim((string) ($this->data['relay_url'] ?? ''));
         $url = RelayToken::url($typed);
         if ($url === null) {
@@ -1085,7 +1106,11 @@ class Settings extends Page
             'ai_stop_percent' => filled($state['ai_stop_percent'] ?? null) ? max(1, min(100, (int) $state['ai_stop_percent'])) : 90,
             'open_live_sessions' => filled($state['open_live_sessions'] ?? null)
                 ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
-            'charge_unreported' => (bool) ($state['charge_unreported'] ?? false),
+            'charge_unreported' => (bool) ($state['charge_unreported'] ?? true),
+            'short_grants' => (bool) ($state['short_grants'] ?? false),
+            'require_reports_all' => (bool) ($state['require_reports_all'] ?? false),
+            'grants_per_hour_free' => self::perHourValue($state['grants_per_hour_free'] ?? null, SttGrants::DEFAULT_HOUR_FREE),
+            'grants_per_hour_paid' => self::perHourValue($state['grants_per_hour_paid'] ?? null, SttGrants::DEFAULT_HOUR_PAID),
             'client_ai_monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
             'views_monthly_usd' => filled($state['views_monthly_usd'] ?? null) ? max(0.5, min(1000.0, round((float) $state['views_monthly_usd'], 2))) : null,
             'screens_describe_monthly' => filled($state['screens_describe_monthly'] ?? null) ? max(1, min(1_000_000, (int) $state['screens_describe_monthly'])) : null,
@@ -1214,6 +1239,10 @@ class Settings extends Page
             'budget.ai_stop_percent' => $spend['ai_stop_percent'],
             SttGrants::SETTING => $spend['open_live_sessions'],
             SttGrants::CHARGE_SETTING => $spend['charge_unreported'],
+            SttGrants::SHORT_SETTING => $spend['short_grants'],
+            SttGrants::REPORTS_SETTING => $spend['require_reports_all'],
+            SttGrants::HOUR_SETTING_FREE => $spend['grants_per_hour_free'],
+            SttGrants::HOUR_SETTING_PAID => $spend['grants_per_hour_paid'],
             'budget.prices' => self::pricesFromState($state),
             'markers.tags' => SessionMarkers::presets($state['marker_tags'] ?? []),
             'live_translate.game_target' => array_key_exists($state['live_translate_game_target'] ?? '', self::LIVE_TRANSLATE_LANGUAGES) ? $state['live_translate_game_target'] : 'en',
@@ -1226,6 +1255,7 @@ class Settings extends Page
             'routing.urdu_wait_hours' => EngineWait::clampHours($state['urdu_wait_hours'] ?? null),
             'routing.in_person_speakers' => (bool) ($state['in_person_speakers'] ?? true),
             'assist.connection' => isset(AssistTransport::CHOICES[$state['assist_connection'] ?? '']) ? $state['assist_connection'] : AssistTransport::DEFAULT,
+            'assist.hedge_after_ms' => filled($state['hedge_after_ms'] ?? null) ? max(0, min(HedgeTiming::OVERRIDE_MAX_MS, (int) $state['hedge_after_ms'])) : null,
             'relay.url' => filled($state['relay_url'] ?? null) && RelayToken::url((string) $state['relay_url']) !== null
                 ? (string) parse_url((string) RelayToken::url((string) $state['relay_url']), PHP_URL_HOST)
                 : null,
@@ -1298,5 +1328,11 @@ class Settings extends Page
         }
 
         return $prices;
+    }
+
+    /** An hourly live-session limit as stored: 10 to 500, [$default] when empty or not a number. */
+    private static function perHourValue(mixed $value, int $default): int
+    {
+        return is_numeric($value) ? max(SttGrants::MIN_HOUR, min(SttGrants::MAX_HOUR, (int) $value)) : $default;
     }
 }

@@ -29,12 +29,15 @@ use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
 use App\Support\Formats;
+use App\Support\Limits;
 use App\Support\RecordingConsent;
-use chillerlan\QRCode\QRCode;
 use Closure;
+use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -45,6 +48,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -77,8 +81,49 @@ trait ManagesAccountPages
             }
         }
 
-        return $schema->inlineLabel()->components([$name, $email, $this->getCurrentPasswordFormComponent(),
+        // The zone this person's times are shown in: their browser's, taken once, or one chosen here. Empty (before one
+        // is kept) reads the site's; once kept, a zone is only changed for another.
+        $zone = Select::make('timezone')->label(__('Time zone'))->options(fn (): array => self::timezoneOptions())
+            ->placeholder(fn (): string => __('Same as the site (:zone)', ['zone' => app(SettingsRepository::class)->displayTimezone()]))
+            ->selectablePlaceholder(fn (): bool => $this->account()->timezone === null)
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if ($value !== null && (! is_string($value) || ! SettingsRepository::isTimezone($value))) {
+                    $fail(__('Choose a time zone from the list.'));
+                }
+            })
+            ->extraFieldWrapperAttributes(['id' => 'setting-profile.timezone', 'tabindex' => '-1', 'data-setting' => 'profile.timezone']);
+
+        return $schema->inlineLabel()->components([$name, $email, $zone, $this->getCurrentPasswordFormComponent(),
             ConfirmItsYou::field()->visible(fn (Get $get): bool => $this->emailChangeNeedsCode($get('email')))->dehydrated(false)]);
+    }
+
+    /** @return array<string, string> Every IANA zone PHP knows, named with its offset now: "Asia/Karachi (UTC+05:00)". */
+    private static function timezoneOptions(): array
+    {
+        $now = new DateTimeImmutable;
+        $options = [];
+        foreach (DateTimeZone::listIdentifiers() as $zone) {
+            $options[$zone] = str_replace('_', ' ', $zone).' (UTC'.$now->setTimezone(new DateTimeZone($zone))->format('P').')';
+        }
+
+        return $options;
+    }
+
+    /**
+     * The zone is kept apart from what a form may mass-assign (name, email and password only): set on the person, then
+     * saved with the rest.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        if ($record instanceof User && array_key_exists('timezone', $data)) {
+            $zone = $data['timezone'];
+            $record->forceFill(['timezone' => is_string($zone) && SettingsRepository::isTimezone($zone) ? $zone : null]);
+        }
+        unset($data['timezone']);
+
+        return parent::handleRecordUpdate($record, $data);
     }
 
     /**
@@ -207,14 +252,13 @@ trait ManagesAccountPages
     private function photoChangeAllowed(): bool
     {
         $key = md5('account-avatar'.'account-avatar:u'.$this->account()->id);
-        if (RateLimiter::tooManyAttempts($key, self::PHOTO_CHANGES_AN_HOUR)) {
+        if (! Limits::take($key, self::PHOTO_CHANGES_AN_HOUR, 3600)) {
             $minutes = max(1, (int) ceil(RateLimiter::availableIn($key) / 60));
             Notification::make()->title(__('You have changed your photo :count times this hour. Try again in :minutes min.', ['count' => self::PHOTO_CHANGES_AN_HOUR, 'minutes' => $minutes]))
                 ->warning()->send();
 
             return false;
         }
-        RateLimiter::hit($key, 3600);
 
         return true;
     }
@@ -240,7 +284,8 @@ trait ManagesAccountPages
     /** @return array<string, mixed> Devices: every phone, computer and browser, the QR to sign one in, the connected apps */
     public function devicesData(): array
     {
-        $timezone = app(SettingsRepository::class)->displayTimezone();
+        $timezone = app(SettingsRepository::class)->consoleTimezone();
+        $workspace = app(Workspaces::class)->current($this->account());
 
         return [
             'devices' => app(AccountSessions::class)->devices($this->account())->map(fn (Device $d): array => [
@@ -257,6 +302,8 @@ trait ManagesAccountPages
             'connectorLocked' => ! PlanLock::allows('connector'),
             'connectorTag' => PlanLock::tagFor('connector'),
             'connectorUrl' => UpgradeFlow::chooseUrl(feature: 'connector'),
+            // The workspace's owner turned AI apps off for the others in it (Workspace › AI apps): say why they stopped.
+            'aiAppsOff' => $workspace !== null && ! app(Workspaces::class)->allowsAiApps($this->account(), $workspace),
             'apps' => app(ConnectedApps::class)->forUser($this->account())->map(fn (ConnectedApp $app): array => [
                 'id' => $app->id,
                 'name' => ConnectedApps::name($app->client_id),
@@ -299,7 +346,7 @@ trait ManagesAccountPages
         }
         $this->watchPairing($code);
 
-        return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+        return ['pairing' => $pairing->window($code)];
     }
 
     /** @return list<Component> The pairing window's body: the proof until it is given, then the QR and code. */

@@ -120,6 +120,8 @@ function abilityRoutes(): array
         'archive project' => ['POST', "/api/clients/{$id}/archive", 'sessions:write'],
         'unarchive project' => ['POST', "/api/clients/{$id}/unarchive", 'sessions:write'],
         'list filing rules' => ['GET', "/api/clients/{$id}/rules", 'library:read'],
+        // Since 2.0.0-bp: who can open a project.
+        'project members' => ['GET', "/api/clients/{$id}/members", 'library:read'],
         'add filing rule' => ['POST', "/api/clients/{$id}/rules", 'sessions:write'],
         'delete filing rule' => ['DELETE', "/api/clients/{$id}/rules/{$id}", 'sessions:write'],
         'client workspace' => ['GET', "/api/clients/{$id}/workspace", 'library:read'],
@@ -309,6 +311,8 @@ describe('route coverage', function () {
             // Since V23-15: seconds lost to our own failures, from the relay (its own secret, like usage).
             'POST /api/internal/assist/uncharged',
             'POST /api/internal/assist/usage',
+            // Card payments: Freemius's webhook, signed by Freemius (x-signature, an HMAC of the raw body) and refused unsigned.
+            'POST /api/webhooks/freemius',
             'POST /api/webhooks/stt/{provider}',
         ]);
     });

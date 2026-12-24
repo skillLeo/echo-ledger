@@ -66,7 +66,7 @@
 
 /* ---- Free up space --------------------------------------------------------------------------------------------- */
 .el-freeup { display: flex; flex-direction: column; gap: var(--el-space-12); min-block-size: calc(var(--el-space-64) * 2); }
-.el-freeup__choices { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-component-card-radius); }
+.el-freeup__choices { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-desktop-card-radius); }
 .el-freeup__choice { display: flex; flex-direction: column; gap: var(--el-space-8); padding: var(--el-space-12) var(--el-space-16); }
 .el-freeup__choice + .el-freeup__choice { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-freeup__choice .el-check-row { display: flex; }
@@ -78,7 +78,7 @@
 .el-audio-trash {
   display: flex; align-items: center; gap: var(--el-space-12); flex-wrap: wrap;
   padding: var(--el-space-12) var(--el-space-16);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
   background: var(--el-role-bg-subtle);
 }
 .el-audio-trash__icon { color: var(--el-role-text-secondary); display: inline-flex; }

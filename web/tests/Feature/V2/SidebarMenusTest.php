@@ -122,11 +122,16 @@ it('opens a project\'s Instructions & memory, Request files… with the project 
 
     $sidebar('project.instructions')->assertRedirect(ClientResource::getUrl('view', ['record' => $this->project->id, 'tab' => 'overview']));
     $sidebar('project.requestFiles')->assertRedirect(RequestLinksPage::getUrl(['action' => 'create', 'actionArguments' => ['project' => $this->project->id]]));
-    $sidebar('project.members')->assertRedirect(ClientResource::getUrl('view', ['record' => $this->project->id, 'action' => 'sentTo']));
+    $sidebar('project.members')->assertRedirect(ClientResource::getUrl('view', ['record' => $this->project->id, 'tab' => 'members']));
 
     // The addresses they open mount their actions (Filament's ?action=, as each page's first update does it).
     Livewire::withQueryParams(['action' => 'create', 'actionArguments' => ['project' => (string) $this->project->id]])->test(RequestLinksPage::class)->call('mountDefaultActions')
         ->assertSet('mountedActions.0.name', 'create')->assertSchemaStateSet(['client_id' => (string) $this->project->id]);
+    Livewire::withQueryParams(['tab' => 'members'])->test(ViewClient::class, ['record' => $this->project->id])->assertSet('tab', 'members');
+
+    // Without the new look the page has no Members tab: Members… opens the Sent to sheet, as before.
+    app(InterfaceFlags::class)->set('ui_v2.library', false, 0, [], [], 'off');
+    $sidebar('project.members')->assertRedirect(ClientResource::getUrl('view', ['record' => $this->project->id, 'action' => 'sentTo']));
     Livewire::withQueryParams(['action' => 'sentTo'])->test(ViewClient::class, ['record' => $this->project->id])->call('mountDefaultActions')
         ->assertSet('mountedActions.0.name', 'sentTo');
 

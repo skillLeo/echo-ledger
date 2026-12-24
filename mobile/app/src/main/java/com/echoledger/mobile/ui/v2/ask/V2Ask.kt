@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui.v2.ask
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,7 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -38,7 +41,9 @@ import com.echoledger.mobile.ui.v2.components.EchoAnswerFeedback
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
+import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
+import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSegmented
@@ -48,6 +53,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.formatClock
+import com.echoledger.mobile.ui.v2.library.copyToClipboard
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -114,14 +120,27 @@ fun V2AskScreen(
     onOpenAt: (sessionId: String, atMs: Long) -> Unit,
     modifier: Modifier = Modifier,
     /** Ask inside a project's page: the scope is that project, with no picker and no page title. */
-    fixedProject: ClientDto? = null
+    fixedProject: ClientDto? = null,
+    /** A file source opens the project it was asked about (its Files); none where no project is known. */
+    onOpenFile: ((projectId: String) -> Unit)? = null,
+    /** Search's "Ask about “…”": the question to start from, written in and not yet asked (as on the computer). */
+    start: String? = null,
+    /** [start] is in the field: the shell forgets it, so coming back to Ask later starts empty again. */
+    onStarted: () -> Unit = {}
 ) {
     val all by vm.clients.collectAsState()
     val projects = fixedProject?.let { listOf(it) } ?: all
     // Ask across every recording first; a project's page asks that project.
     var selected by rememberSaveable { mutableStateOf(if (fixedProject == null) EVERYWHERE else fixedProject.id) }
-    var question by rememberSaveable { mutableStateOf("") }
+    var question by rememberSaveable { mutableStateOf(start.orEmpty()) }
     var state by remember { mutableStateOf<AskState>(AskState.Idle) }
+    LaunchedEffect(start) {
+        if (start != null) {
+            question = start
+            state = AskState.Idle
+            onStarted()
+        }
+    }
     // The language the app speaks (the account's while signed in), never the phone's own.
     val appLanguage = if (com.echoledger.mobile.ui.v2.account.appLocale().language == "ur") EchoLanguage.Urdu else EchoLanguage.English
     var answerIn by rememberSaveable { mutableStateOf(AskLanguage.from(appLanguage)) }
@@ -156,7 +175,9 @@ fun V2AskScreen(
         onAnswerIn = { answerIn = it },
         modifier = modifier,
         inProject = fixedProject != null,
-        onFeedback = { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) }
+        onFeedback = { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) },
+        onClear = { state = AskState.Idle },
+        onOpenFile = onOpenFile
     )
 }
 
@@ -179,9 +200,14 @@ fun V2AskContent(
     /** "All my recordings" is the picker's first choice ([EVERYWHERE]; since 2.0.0-o). */
     everywhere: Boolean = false,
     /** Thumbs and Report under the answer, and how sending went; none without it. */
-    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null
+    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null,
+    /** Clear the answer: back to the empty page, the question kept. */
+    onClear: () -> Unit = {},
+    /** A file source opens the project asked about; across all recordings no one project is known, so it doesn't. */
+    onOpenFile: ((projectId: String) -> Unit)? = null
 ) {
     val c = EchoV2.colors
+    val fileProject = selectedId?.takeIf { it != EVERYWHERE }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         if (!inProject) {
             EchoTopBar(stringResource(R.string.v2_ask_title), large = true) {
@@ -265,7 +291,13 @@ fun V2AskContent(
                     onAction = { onAsk(selectedId ?: if (everywhere) EVERYWHERE else projects.first().id) }
                 )
 
-                is AskState.Answer -> AnswerPart(state.answer, onOpenAt, onFeedback)
+                is AskState.Answer -> AnswerPart(
+                    state.answer,
+                    onOpenAt,
+                    onFeedback,
+                    onClear,
+                    onOpenFile = fileProject?.let { id -> onOpenFile?.let { open -> { open(id) } } }
+                )
             }
         }
     }
@@ -275,9 +307,14 @@ fun V2AskContent(
 private fun AnswerPart(
     answer: AskAnswerDto,
     onOpenAt: (String, Long) -> Unit,
-    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null
+    onFeedback: (suspend (AskAnswerDto, AnswerVerdict) -> AiFeedback.Outcome)? = null,
+    onClear: () -> Unit = {},
+    onOpenFile: (() -> Unit)? = null
 ) {
     val c = EchoV2.colors
+    val context = LocalContext.current
+    // "Copied" until another answer comes, as on the computer.
+    var copied by remember(answer.answer) { mutableStateOf(false) }
     // Only the answer is announced when it arrives: the thumbs, Report and the sources below are not read out with it.
     Column {
         Text(
@@ -289,6 +326,22 @@ private fun AnswerPart(
                 .padding(top = EchoTokens.Space.s16, bottom = if (onFeedback == null) EchoTokens.Space.s16 else EchoTokens.Space.s4)
                 .semantics { liveRegion = LiveRegionMode.Polite }
         )
+        // Copy answer and Clear the answer, as the computer's Ask has them.
+        Row(
+            Modifier.padding(horizontal = EchoTokens.Space.s4),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EchoButton(
+                stringResource(if (copied) R.string.v2_ask_copied else R.string.v2_ask_copy),
+                {
+                    copyToClipboard(context, "EchoLedger answer", answer.answer)
+                    copied = true
+                },
+                kind = EchoButtonKind.Quiet,
+                icon = EchoIcons.Copy
+            )
+            EchoIconButton(EchoIcons.Close, stringResource(R.string.v2_ask_clear), onClear)
+        }
         onFeedback?.let { send ->
             EchoAnswerFeedback(
                 answer,
@@ -298,21 +351,23 @@ private fun AnswerPart(
         }
         if (answer.citations.isNotEmpty()) {
             EchoSectionHeader(stringResource(R.string.v2_ask_sources))
-            answer.citations.forEach { CitationRow(it, onOpenAt) }
+            answer.citations.forEach { CitationRow(it, onOpenAt, onOpenFile) }
         }
     }
 }
 
 @Composable
-private fun CitationRow(citation: CitationDto, onOpenAt: (String, Long) -> Unit) {
+private fun CitationRow(citation: CitationDto, onOpenAt: (String, Long) -> Unit, onOpenFile: (() -> Unit)? = null) {
     val session = citation.sessionId
+    val file = citation.type == "file"
     EchoSettingRow(
         citation.title,
-        value = citation.atMs?.let { formatClock(it) },
+        // A recording's moment ("12:40"), a file's page ("Page 3"), as on the computer.
+        value = if (file) citation.page?.let { stringResource(R.string.v2_ask_page, it) } else citation.atMs?.let { formatClock(it) },
         subtitle = citation.quote.takeIf { it.isNotBlank() },
-        icon = if (citation.type == "file") EchoIcons.Folder else EchoIcons.Play,
+        icon = if (file) EchoIcons.Folder else EchoIcons.Play,
         content = true,
-        onClick = session?.let { { onOpenAt(it, citation.atMs ?: 0) } }
+        onClick = if (file) onOpenFile else session?.let { { onOpenAt(it, citation.atMs ?: 0) } }
     )
 }
 
@@ -399,7 +454,8 @@ fun V2AskRecording(
             is AskState.Answer -> AnswerPart(
                 st.answer,
                 { _, at -> onPlayFrom(at) },
-                { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) }
+                { answer, verdict -> vm.sendAiFeedback(askReport(answer, verdict)) },
+                onClear = { state = AskState.Idle }
             )
         }
     }

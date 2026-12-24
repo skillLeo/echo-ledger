@@ -177,7 +177,7 @@ fun AccountScreen(vm: MainViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } }
         )
     }
-    // Since 2.0.0-bk Export my data asks "Confirm it's you" first: the redesign's proof sheet, as on Your data.
+    // Since 2.0.0-bq Export my data asks "Confirm it's you" first: the redesign's proof sheet, as on Your data.
     if (proving) {
         val settings by vm.settings.collectAsState()
         val actions = com.echoledger.mobile.ui.v2.account.accountActions()

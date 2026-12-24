@@ -54,6 +54,7 @@ function secDeviceGuardedRoutes(): array
         'POST clients/{id}/archive' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/archive', 'sessions:write'],
         'POST clients/{id}/unarchive' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/unarchive', 'sessions:write'],
         'GET clients/{id}/rules' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/rules', 'library:read'],
+        'GET clients/{id}/members' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/members', 'library:read'],
         'POST clients/{id}/rules' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/rules', 'sessions:write'],
         'DELETE clients/{id}/rules/{rule}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID.'/rules/1', 'sessions:write'],
         'GET clients/{id}/workspace' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/workspace', 'library:read'],
@@ -310,6 +311,7 @@ it('exposes exactly the documented public API routes and guards every other one'
         'POST api/internal/assist/summary',
         'POST api/internal/assist/uncharged',
         'POST api/internal/assist/usage',
+        'POST api/webhooks/freemius',
         'POST api/webhooks/stt/{provider}',
     ]);
     // A new guarded route must be added to the dataset above so it is covered by every case in this file.
@@ -321,8 +323,8 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
     // preview, change); 2.0.0-ap: a plan change's preview; PR-H08: rating and reporting an AI answer; PR-H09: Send feedback;
     // CA-A6: the web calling sites; 1.9.0-t (Get ready): the 13 bubble, preparing and saved CV routes; 1.10.2: words
-    // spoken into a field; 1.10.5: Show on my phone's token.
-    expect($guarded)->toBe(225);
+    // spoken into a field; 1.10.5: Show on my phone's token; 2.0.0-bp: who can open a project.
+    expect($guarded)->toBe(226);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

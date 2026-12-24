@@ -12,6 +12,7 @@ use App\Filament\Pages\Upload;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\CaptureSessions\Widgets\FailedUploadsWidget;
+use App\Filament\Resources\CaptureSessions\Widgets\FirstDayWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\PlanLimitWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\TrialLineWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\WaitingDecisionsWidget;
@@ -209,7 +210,7 @@ class ListCaptureSessions extends ListRecords
         // the calls waiting for their decision, which now live only in Needs you; Untranscribed and Not transcribed are
         // the place Audio only (docs/PLAN_V2_1_POLISH.md section 1: one name, one definition).
         $tab = (string) $this->activeTab;
-        $week = Carbon::now(app(SettingsRepository::class)->displayTimezone())->startOfWeek(Carbon::MONDAY);
+        $week = Carbon::now(app(SettingsRepository::class)->consoleTimezone())->startOfWeek(Carbon::MONDAY);
         $filters += match ($tab) {
             'today' => ['date' => ['op' => 'is', 'values' => ['today']]],
             'this_week' => ['date' => ['op' => 'is', 'values' => ['custom'], 'from' => $week->toDateString(), 'to' => $week->copy()->addDays(6)->toDateString()]],
@@ -886,7 +887,7 @@ class ListCaptureSessions extends ListRecords
         $ids = $token !== '' ? Cache::pull(CaptureSessionsTable::undoKey($token)) : null;
         // A token already used, or older than its half hour: nothing waits for it any more.
         if (! is_array($ids)) {
-            Notification::make()->title(__('Undo has expired'))->body(__('Open Recently deleted to bring recordings back.'))->warning()->send();
+            Notification::make()->title(__('Undo has expired'))->body(__('Open Trash to bring recordings back.'))->warning()->send();
 
             return;
         }
@@ -961,8 +962,8 @@ class ListCaptureSessions extends ListRecords
     {
         // Since v2.0 (ui_v2.library) Waiting and Failed uploads are saved views with their counts; Home lists what needs you.
         if (ConsoleV2::library()) {
-            // The free trial's days left come first, as the apps' Library has them.
-            return [TrialLineWidget::class, PlanLimitWidget::class];
+            // The free trial's days left come first, then Get started on a first day, as the apps' Library has them.
+            return [TrialLineWidget::class, FirstDayWidget::class, PlanLimitWidget::class];
         }
 
         return [WaitingDecisionsWidget::class, FailedUploadsWidget::class, PlanLimitWidget::class];
