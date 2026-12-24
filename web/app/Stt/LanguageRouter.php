@@ -11,6 +11,7 @@ use App\Models\CaptureSession;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\Features;
 use App\Services\SettingsRepository;
+use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Drivers\AssemblyAiDriver;
 
@@ -120,6 +121,12 @@ final class LanguageRouter
      */
     public const SPEAKER_ENGINES = ['assemblyai', 'elevenlabs', 'soniox'];
 
+    /**
+     * Engines the server gives a streaming key for (live captions, dictation, the Soniox stream in AssemblyAI's place and
+     * Azure's speech): a plan without any of them has neither live captions nor dictation (since 2.0.0-ch).
+     */
+    public const STREAMING_ENGINES = ['assemblyai', 'elevenlabs', 'soniox', 'azure_mai'];
+
     /** Engines the apps can stream live captions from. */
     private const LIVE_ENGINES = ['assemblyai', 'elevenlabs'];
 
@@ -166,17 +173,38 @@ final class LanguageRouter
         return new RouteDecision($default, $wanted, $language, $default !== $wanted);
     }
 
-    /** The engine for live captions in [$language]. */
-    public function live(?string $language): RouteDecision
+    /**
+     * The engine for live captions in [$language]. Since 2.0.0-ch, with [$allowed] (the engines the person's plan allows,
+     * Entitlements::engines), the first engine on the language's list that the plan allows (planAllowsLive), streams the
+     * language and has its key; when none does, the list's first that streams it, as without a plan.
+     *
+     * @param  list<string>|null  $allowed
+     */
+    public function live(?string $language, ?array $allowed = null): RouteDecision
     {
         $language = LanguageChoice::normalize($language);
         $default = $this->settings->providerFor(SttUseCase::LiveCaptions);
         if ($language === null) {
+            if ($allowed !== null && ! $this->planAllowsLive($default, $allowed)) {
+                foreach (self::LIVE_ENGINES as $engine) {
+                    $key = SttProviderKey::from($engine);
+                    if ($this->planAllowsLive($key, $allowed) && $this->configured($key)) {
+                        return new RouteDecision($key, $default, null, true);
+                    }
+                }
+            }
+
             return new RouteDecision($default, $default, null, false);
         }
         $list = $this->routes('routing.live', self::DEFAULT_LIVE_ROUTES)[$language]
             ?? array_values(array_unique([$default->value, ...self::LIVE_ENGINES]));
         $wanted = SttProviderKey::tryFrom($list[0] ?? '') ?? $default;
+        foreach ($allowed === null ? [] : $list as $engine) {
+            $key = SttProviderKey::tryFrom($engine);
+            if ($key !== null && $this->supportsLive($key, $language) && $this->configured($key) && $this->planAllowsLive($key, $allowed)) {
+                return new RouteDecision($key, $wanted, $language, $key !== $wanted);
+            }
+        }
         foreach ($list as $engine) {
             $key = SttProviderKey::tryFrom($engine);
             if ($key !== null && $this->supportsLive($key, $language) && $this->configured($key)) {
@@ -185,6 +213,33 @@ final class LanguageRouter
         }
 
         return new RouteDecision($default, $wanted, $language, $default !== $wanted);
+    }
+
+    /**
+     * Whether the plan's engines [$allowed] let live captions use [$key] (since 2.0.0-ch): an engine on the list, or one
+     * the server pays nothing for. A plan with AssemblyAI also streams ElevenLabs where the language's list puts it
+     * first (Pro's captions as before), so no paying plan loses the captions it had.
+     *
+     * @param  list<string>  $allowed
+     */
+    public function planAllowsLive(SttProviderKey $key, array $allowed): bool
+    {
+        if (! UsageLedger::isBillable($key) || in_array($key->value, $allowed, true)) {
+            return true;
+        }
+
+        return $key === SttProviderKey::ElevenLabs && in_array(SttProviderKey::AssemblyAi->value, $allowed, true);
+    }
+
+    /**
+     * Whether the plan's engines [$allowed] hold one the server can give a streaming key for (since 2.0.0-ch): without
+     * one, live captions and dictation are not in the plan (Free's engines: Groq, the person's own key, the computer).
+     *
+     * @param  list<string>  $allowed
+     */
+    public static function streamsAny(array $allowed): bool
+    {
+        return array_intersect(self::STREAMING_ENGINES, $allowed) !== [];
     }
 
     /** A recording in one room goes to an engine that tells its speakers apart first, unless the console says not to. */
