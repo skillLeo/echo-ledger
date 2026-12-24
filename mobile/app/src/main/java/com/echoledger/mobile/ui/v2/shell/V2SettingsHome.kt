@@ -190,7 +190,9 @@ fun ProfileCardSlot(
     /** A tap on the card opens Plan & usage; null: the card is not a button. */
     onOpenPlan: (() -> Unit)? = null,
     /** Settings in two levels (UX-11): a tap on the card opens Profile instead. */
-    onOpenProfile: (() -> Unit)? = null
+    onOpenProfile: (() -> Unit)? = null,
+    /** The free trial this account may still start (2.0.0-bt) and what opens its page; it comes before Upgrade. */
+    trial: Pair<com.echoledger.mobile.core.PlanState.TrialOffer, () -> Unit>? = null
 ) {
     val text = v2Text
     val planWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_set_page_plan)
@@ -232,14 +234,23 @@ fun ProfileCardSlot(
                 }
             ),
             showMinutes,
-            upgrade
+            upgrade,
+            trial
         )
     }
 }
 
 @Composable
-private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modifier, showMinutes: Boolean, upgrade: UpgradeLook?) {
-    val kind = if (upgrade == UpgradeLook.Outlined) EchoButtonKind.Secondary else EchoButtonKind.Primary
+private fun ProfileCard(
+    profile: Profile,
+    onUpgrade: () -> Unit,
+    modifier: Modifier,
+    showMinutes: Boolean,
+    upgrade: UpgradeLook?,
+    trial: Pair<com.echoledger.mobile.core.PlanState.TrialOffer, () -> Unit>? = null
+) {
+    // The free trial first (2.0.0-bt): Upgrade stays, outlined under it.
+    val kind = if (upgrade == UpgradeLook.Outlined || trial != null) EchoButtonKind.Secondary else EchoButtonKind.Primary
     val c = EchoV2.colors
     val text = v2Text
     EchoCard(modifier, radius = EchoTokens.Radius.group) {
@@ -287,6 +298,17 @@ private fun ProfileCard(profile: Profile, onUpgrade: () -> Unit, modifier: Modif
         // Upgrade goes under the usage lines, full width, at every text size: the lines keep the card's width (Urdu's
         // longer words never squeeze into a narrow column beside it).
         usage(Modifier.fillMaxWidth())
+        trial?.let { (offer, onStart) ->
+            val res = androidx.compose.ui.platform.LocalContext.current.resources
+            val words = res.getQuantityString(com.echoledger.mobile.R.plurals.v2_fd_trial_offer, offer.days, offer.plan, offer.days)
+            Text(EchoV2.type.latinRuns(words), style = EchoV2.type.meta, color = c.textSecondary, modifier = Modifier.fillMaxWidth())
+            EchoButton(
+                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_fd_trial_start),
+                onClick = onStart,
+                modifier = Modifier.fillMaxWidth(),
+                kind = EchoButtonKind.Primary
+            )
+        }
         if (upgrade != null) EchoButton(text.upgrade, onClick = onUpgrade, modifier = Modifier.fillMaxWidth(), kind = kind)
     }
 }

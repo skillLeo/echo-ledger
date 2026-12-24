@@ -11,6 +11,8 @@ import {
   isMicNote,
   isTwoChannel,
   meterLevel,
+  micChanged,
+  micChangedLine,
   missingShort,
   otherSideNotRecorded,
   nextAnchor,
@@ -197,6 +199,22 @@ describe("missingShort", () => {
       [{ kind: "microphone" as const, sentence: "" }, { kind: "system_audio" as const, sentence: "" }],
       [{ kind: "system_audio" as const, sentence: "", otherSide: "permission" as const }], [{ kind: "system_audio" as const, sentence: "", otherSide: "no_sound" as const }]];
     for (const missing of kinds) expect(missingShort(missing)!.length, missingShort(missing)!).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("a microphone that changed (the new pill's passing line)", () => {
+  it("knows the core's line and the new microphone's name; any other line is not it", () => {
+    expect(micChanged("Microphone changed to AirPods Pro. Still recording.")).toEqual({ name: "AirPods Pro" });
+    expect(micChanged("Microphone changed to Mic (2- USB Audio). Still recording.")).toEqual({ name: "Mic (2- USB Audio)" });
+    expect(micChanged("Microphone changed. Still recording.")).toEqual({ name: null });
+    expect(micChanged("Sound output changed to Speakers. Still recording."), "the sound output's news").toBeNull();
+    expect(micChanged("No microphone: recording the other side only."), "a warning").toBeNull();
+    expect(micChanged("Now using Headset (Jabra Evolve2) for their voice")).toBeNull();
+  });
+
+  it("says it in the window's language, with or without the name", () => {
+    expect(micChangedLine({ name: "AirPods Pro" })).toBe("Mic changed to AirPods Pro. Still recording.");
+    expect(micChangedLine({ name: null })).toBe("Mic changed. Still recording.");
   });
 });
 

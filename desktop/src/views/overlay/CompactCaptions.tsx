@@ -108,7 +108,8 @@ function CaptionLines({ size, captions, notes, stream, retry, onRetry, whoSays, 
                 lang={ur ? "ur" : undefined} dir={ur ? "rtl" : "auto"}>
                 {history && <span className="el-fcap__time" dir="ltr">{c.at === undefined ? "" : timestamp(c.at)}</span>}
                 <b className="el-fcap__who">{whoSays(c.channel)}</b>
-                <span className="el-fcap__words">{c.text}</span>
+                {/* In their own direction: an English line under an Urdu speaker's name keeps its "?" at its end. */}
+                <span className="el-fcap__words" dir="auto">{c.text}</span>
               </p>
             );
           })}

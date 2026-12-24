@@ -1252,7 +1252,7 @@ describe('the warning email', function () {
             ->and($html)->toContain('ساتھی کو بھیجی گئی 1 ریکارڈنگ کی صرف آڈیو جائے گی')
             ->and($html)->toContain('ردی انہیں 7 دن رکھتی ہے')
             ->and($html)->toContain('ریکارڈنگز کھولیں')->and($html)->toContain('ریکارڈنگز کتنے دن رکھیں، بدلیں')
-            ->and($html)->toContain('21 دسمبر')->and($html)->toContain('تقریباً 3:00 صبح PKT')
+            ->and($html)->toContain('21 دسمبر')->and($html)->toContain('تقریباً رات 3:00 PKT')
             ->and($html)->not->toContain('Trash keeps them');
     });
 
@@ -1356,7 +1356,7 @@ describe('r4: one warning per person a run, on the right day', function () {
         'in New York, still the day before' => ['America/New_York', '12h', 'en', 'Sunday 20 December', 'On Sunday 20 December, around 5:00 PM EST, the audio of 1 recording moves to Trash.'],
         'in London, on a 24-hour clock' => ['Europe/London', '24h', 'en', 'Sunday 20 December', 'On Sunday 20 December, around 22:00 GMT,'],
         'no zone of their own: the site\'s' => [null, '12h', 'en', 'Sunday 20 December', 'On Sunday 20 December, around 10:00 PM UTC,'],
-        'in Urdu, in New York' => ['America/New_York', '12h', 'ur', 'اتوار 20 دسمبر', 'اتوار 20 دسمبر کو تقریباً 5:00 شام EST، 1 ریکارڈنگ کی آڈیو ردی میں چلی جائے گی۔'],
+        'in Urdu, in New York' => ['America/New_York', '12h', 'ur', 'اتوار 20 دسمبر', 'اتوار 20 دسمبر کو تقریباً سہ پہر 5:00 EST، 1 ریکارڈنگ کی آڈیو ردی میں چلی جائے گی۔'],
     ]);
 
     it('brings the day\'s item back to the top when a later run adds to it', function () {

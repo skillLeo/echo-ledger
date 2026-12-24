@@ -24,6 +24,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
@@ -76,10 +77,10 @@ class Security extends Page implements HasTable
             ->query(fn (): Builder => AuditEvent::query()->where('user_id', auth()->id()))
             ->defaultSort('id', 'desc')
             ->columns([
-                // The day in the reader's order: "Dec 22, 2026 · 3:32 PM", "22 دسمبر 2026 · 3:32 شام". On a phone it may take
-                // a second line, only after the dot: the day and the time each stay whole (no-break spaces).
+                // The day in the reader's order: "Dec 22, 2026 · 3:32 PM", "22 دسمبر 2026 · سہ پہر 3:32". On a phone it may
+                // take a second line, only after the dot: the day and the time each stay whole (no-break spaces).
                 TextColumn::make('created_at')->label(__('When'))->wrap()
-                    ->dateTime(fn (): string => str_replace(' ', "\u{00A0}", ConsoleDates::urdu() ? 'j F Y' : 'M j, Y').' · '.str_replace(' ', "\u{00A0}", 'g:i A')),
+                    ->formatStateUsing(fn (TextColumn $column, mixed $state): ?string => blank($state) ? null : self::when(Carbon::parse($state)->setTimezone($column->getTimezone()))),
                 TextColumn::make('event')->label(__('Event'))->badge()->formatStateUsing(fn (string $state): string => __(AuditLog::label($state)))
                     ->color(fn (string $state): string => match ($state) {
                         'login_failed', 'session_deleted', 'device_revoked', 'mfa_disabled', 'passkey_removed', 'connector_token_reused' => 'danger',
@@ -162,5 +163,11 @@ class Security extends Page implements HasTable
         }
 
         return $summary;
+    }
+
+    /** "Dec 22, 2026 · 3:32 PM" · "22 دسمبر 2026 · سہ پہر 3:32": the day and the time each kept whole (no-break spaces). */
+    private static function when(Carbon $at): string
+    {
+        return str_replace(' ', "\u{00A0}", ConsoleDates::date($at)).' · '.str_replace(' ', "\u{00A0}", ConsoleDates::time($at, 'g:i A'));
     }
 }

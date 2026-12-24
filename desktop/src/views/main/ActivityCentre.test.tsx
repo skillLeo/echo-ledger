@@ -347,7 +347,7 @@ describe("notification settings", () => {
   it("disables the times while quiet hours are off, and says Quiet with the times in the clock's format", () => {
     render(<NotificationsCard settings={makeSettings()} patch={vi.fn(async () => true)} />);
     expect(screen.getByLabelText("From")).toBeDisabled();
-    expect(notificationsValue(makeSettings({ quietHours: true, quietFrom: "22:00", quietTo: "07:00" }))).toBe("Quiet 10 pm–7 am");
+    expect(notificationsValue(makeSettings({ quietHours: true, quietFrom: "22:00", quietTo: "07:00" }))).toBe("Quiet 10 PM–7 AM");
     expect(notificationsValue(makeSettings({ activityNotifications: false }))).toBe("Off");
     expect(notificationsValue(makeSettings())).toBe("On");
   });
