@@ -345,7 +345,7 @@ it('words the request\'s page in Urdu while it waits, with the amount and refere
         '<h2 class="el-set-head">پیش رفت</h2>', '<span class="el-set-title">درخواست دی گئی</span>', '<span class="el-set-title">رسید بھیجی گئی</span>',
         '<span class="el-set-title">ہماری ٹیم نے چیک کی</span>', '<span class="el-set-title">'.upgradeUrduIsolated('Pro').' آن</span>',
         // The day and the time in Urdu (month name, صبح), kept whole.
-        'aria-label="'.upgradeUrduIsolated('درخواست دی گئی').'، مکمل، '.upgradeUrduIsolated(upgradeUrduIsolated('17 نومبر').'، '.upgradeUrduIsolated('11:42 صبح')).'"',
+        'aria-label="'.upgradeUrduIsolated('درخواست دی گئی').'، مکمل، '.upgradeUrduIsolated(upgradeUrduIsolated('17 نومبر').'، '.upgradeUrduIsolated('صبح 11:42')).'"',
         '<span class="el-set-value" style="max-width:60%;white-space:normal;overflow-wrap:anywhere">17 نومبر 2026</span>',
         'aria-label="'.upgradeUrduIsolated('رسید بھیجی گئی').'، جاری"', 'aria-label="'.upgradeUrduIsolated(upgradeUrduIsolated('Pro').' آن').'، ابھی نہیں"',
         '<h2 class="el-set-head">تفصیلات</h2>', '<span class="el-set-title">پلان</span>', upgradeUrduIsolated('Pro').'، 1 مہینہ',
@@ -370,7 +370,7 @@ it('words the request\'s page in Urdu once the receipt is sent, its tile with th
 
     upgradeUrduBoth($ur, $en, [
         '<span class="el-plan-card-name">آپ کی ادائیگی چیک ہو رہی ہے</span>', '<span class="el-tag">جانچ میں</span>',
-        'ہمیں آپ کی رسید '.upgradeUrduIsolated('17 نومبر').' کو '.upgradeUrduIsolated('11:42 صبح').' پر ملی۔',
+        'ہمیں آپ کی رسید '.upgradeUrduIsolated('17 نومبر').' کو '.upgradeUrduIsolated('صبح 11:42').' پر ملی۔',
         // The Details row holds the name the payment came from.
         '<span class="el-set-title">ٹرانزیکشن ID</span>', '<span class="el-set-title">ادا کرنے والے کا نام</span>',
         '<h2 class="el-set-head">رسیدیں</h2>', '<span class="el-rtile-meta">'.upgradeUrduIsolated('17 نومبر').' کو بھیجی گئی</span>',
@@ -466,7 +466,12 @@ it('words the page of an account being deleted in Urdu, with the date in Urdu ke
         'Your account is being deleted', 'You asked to delete this account. It is erased on November 24, 2026, with its recordings',
         'Keep it, and everything stays as it was', 'Keep my account',
     ]);
-    upgradeUrduBoth($page('ur', false), $page('en', false), ['آپ کا اکاؤنٹ حذف نہیں ہو رہا۔', 'ڈیش بورڈ کھولیں'], ['Your account is not being deleted.', 'Open the dashboard']);
+    // Without a deletion under way it says so, in its heading too, never that the account is being deleted.
+    $ur = $page('ur', false);
+    $en = $page('en', false);
+    upgradeUrduBoth($ur, $en, ['آپ کا اکاؤنٹ حذف نہیں ہو رہا', 'کچھ بھی مٹنے والا نہیں۔ آپ کی ریکارڈنگز اور سیٹنگز جیسی ہیں ویسی ہی رہیں گی۔', 'ڈیش بورڈ کھولیں'],
+        ['Your account is not being deleted', 'Nothing is set to be erased. Your recordings and settings stay as they are.', 'Open the dashboard']);
+    expect($en)->not->toContain('Your account is being deleted')->and($ur)->not->toContain('آپ کا اکاؤنٹ حذف ہو رہا ہے');
 
     foreach (['ur' => 'آپ کا اکاؤنٹ رہے گا', 'en' => 'Your account stays'] as $language => $notice) {
         $deleting(true);

@@ -4,7 +4,8 @@
     (resources/css/v2/site.css); light and dark follow the system. A page that reads in Urdu too says so
     (@section('languages')): its footer offers both, and in Urdu the frame turns right to left. Since launch (2.3) the
     Call Assistant page uses it for every visitor, also while the rest of the site is classic: Pricing is linked only
-    where it shows (SitePricing::on).
+    where it shows (SitePricing::on). Since launch the classic site's pages come in it too while it is on (site/frame), with
+    their own styles (@stack('head')).
 --}}
 @php
     $keep = \App\Support\WebsiteV2::keep(request());
@@ -30,8 +31,9 @@
             html[lang='ur'] .s-body { font-family: var(--el-text-urdu-body-font); line-height: var(--el-text-urdu-body-line); }
         </style>
     @endif
+    @stack('head')
 </head>
-<body class="s-body">
+<body class="s-body{{ $__env->hasSection('classic') ? ' s-classic' : '' }}">
 <a class="s-skip" href="#main">{{ __('Skip to the content') }}</a>
 <header class="s-header">
     <div class="s-wrap s-header-row">

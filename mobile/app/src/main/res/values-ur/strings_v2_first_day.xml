@@ -19,6 +19,11 @@
     </plurals>
     <string name="v2_fd_trial_today">آپ کا مفت پرو ٹرائل آج ختم ہو رہا ہے</string>
     <string name="v2_fd_see_plans">پلان دیکھیں</string>
+    <plurals name="v2_fd_trial_offer">
+        <item quantity="one">%1$s کی ہر سہولت %2$d دن کے لیے۔ کوئی ادائیگی نہیں چاہیے۔</item>
+        <item quantity="other">%1$s کی ہر سہولت %2$d دن کے لیے۔ کوئی ادائیگی نہیں چاہیے۔</item>
+    </plurals>
+    <string name="v2_fd_trial_start">اپنی مفت آزمائش شروع کریں</string>
     <string name="v2_fd_sample_title">نمونے کی ریکارڈنگ</string>
     <string name="v2_fd_sample_about">ایک فرضی کال، یہ دکھانے کے لیے کہ ہر کال کے بعد آپ کو کیا ملتا ہے۔ یہ آپ کی لائبریری میں نہیں ہے۔</string>
     <string name="v2_fd_sample_meta">بلال کے ساتھ واٹس ایپ کال · 1 منٹ</string>

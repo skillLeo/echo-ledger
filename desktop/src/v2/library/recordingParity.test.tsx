@@ -79,7 +79,7 @@ describe("the recording page (parity batch 1)", () => {
   it("DT-REC-036: waiting for the engine says when it tries again", async () => {
     const waiting = item({ transcript: { ...done, final_status: "processing" } });
     await open(waiting, makeTranscript({ id: "tr-1", status: "processing", retry_at: new Date(2026, 10, 17, 15, 30).toISOString(), segments: [] }));
-    expect(screen.getByText("Waiting to transcribe — retrying at 3:30 pm")).toBeInTheDocument();
+    expect(screen.getByText("Waiting to transcribe — retrying at 3:30 PM")).toBeInTheDocument();
   });
 
   it("DT-REC-051: an expired playback link is asked for again once, then said", async () => {

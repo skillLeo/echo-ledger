@@ -87,15 +87,19 @@ it('accepts the code in any case, with or without the hyphen, and with Crockford
 });
 
 it('expires a code after ten minutes', function () {
+    // The clock held at a whole second first: the expiry is stored to the second, so on a running clock a code made late
+    // in one second could already be past its ten minutes at "599 seconds" read a moment later.
+    $this->freezeSecond();
+    $start = now();
     $pairing = app(PairingService::class);
     $owner = Fx::user();
     $beforeDeadline = $pairing->createCode($owner);
     $afterDeadline = $pairing->createCode($owner);
 
-    $this->travelTo(now()->addSeconds(599));
+    $this->travelTo($start->copy()->addSeconds(599));
     secRegister($beforeDeadline, '198.51.100.40')->assertCreated();
 
-    $this->travelTo(now()->addSeconds(3));
+    $this->travelTo($start->copy()->addSeconds(602));
     secRegister($afterDeadline, '198.51.100.41')->assertStatus(422);
 });
 

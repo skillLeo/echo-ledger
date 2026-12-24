@@ -719,8 +719,17 @@ data class EntitlementPlanDto(
     /** Since 2.0.0-ap: the plan approved to start when this one ends, or null. */
     val next: PlanNextDto? = null,
     /** Since 2.2: the free Pro trial while it runs, else null. */
-    val trial: PlanTrialDto? = null
+    val trial: PlanTrialDto? = null,
+    /** Since 2.0.0-bt: the free trial an app sign-up may still start on the console's trial page, else null. */
+    @SerialName("trial_offer") val trialOffer: TrialOfferDto? = null
 )
+
+/**
+ * Since 2.0.0-bt (`plan.trial_offer`): an app sign-up's free trial, started on the console's page (`/app/trial`, where the
+ * anti-bot check runs): its address, its days and the plan it gives.
+ */
+@Serializable
+data class TrialOfferDto(val url: String = "", val days: Int = 0, val plan: String = "")
 
 /** Since 2.2 (`plan.trial`): the free Pro trial's days left and the plan it goes back to. */
 @Serializable

@@ -34,11 +34,11 @@ const SAMPLES = (w: Words): Sample[] => [
     indicators: { pinned: true, important: true, words: w.ind },
   },
   {
-    id: "unclear", app: "voice_note", device: "phone", title: "Unclear recording", section: "today", when: "5:09 am", duration: "0:02",
+    id: "unclear", app: "voice_note", device: "phone", title: "Unclear recording", section: "today", when: "5:09 AM", duration: "0:02",
     preview: "Speaker: .", indicators: { unread: true, words: w.ind },
   },
   {
-    id: "prices", app: "voice_note", device: "phone", title: "سپلائر کے سوالات اور قیمتوں کی فہرست", section: "today", when: "12:36 am", duration: "3:05",
+    id: "prices", app: "voice_note", device: "phone", title: "سپلائر کے سوالات اور قیمتوں کی فہرست", section: "today", when: "12:36 AM", duration: "3:05",
     preview: "Speaker: پہلا سوال یہ ہے کہ نئی قیمتیں کب سے لاگو ہوں گی۔ Speaker: …",
     indicators: {
       labels: [

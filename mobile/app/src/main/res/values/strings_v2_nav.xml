@@ -68,6 +68,7 @@
     <string name="v2_act_needs">Needs action</string>
     <string name="v2_act_today">Today</string>
     <string name="v2_act_earlier">Earlier</string>
+    <string name="v2_act_in_progress">In progress</string>
     <string name="v2_act_empty_title">You\'re all caught up</string>
     <string name="v2_act_empty_body">Finished transcripts, problems and calls waiting for Transcribe or Delete show up here.</string>
     <string name="v2_act_error">Couldn\'t load activity. Check the connection.</string>
