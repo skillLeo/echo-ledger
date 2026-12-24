@@ -30,7 +30,8 @@ use UnitEnum;
  * the flags on by default (since 2.0.0-be, InterfaceFlags::ON_BY_DEFAULT), which show Everyone until saved otherwise.
  * Since 2.0.0-g each flag has an availability: Off (not available: only the lists below), Opt-in (people may try the
  * new design in Settings › Appearance) or Everyone; the nine console screens can be set together. Since 2.0.0-r also
- * v2.1's five flags, off or everyone like Call Assistant.
+ * v2.1's five flags, off or everyone like Call Assistant. The flags only the server reads (InterfaceFlags::SERVER_ONLY, such
+ * as card payments) are listed last, the same way.
  *
  * @property-read Schema $form
  */
@@ -62,7 +63,7 @@ class InterfaceFlagsPage extends Page
     {
         $rules = $flags->rules();
         $state = [];
-        foreach (InterfaceFlags::names() as $name) {
+        foreach (InterfaceFlags::all() as $name) {
             $rule = $rules[$name] ?? null;
             $state[self::key($name)] = [
                 'availability' => $rule !== null ? InterfaceFlags::availabilityOf($rule) : InterfaceFlags::defaultAvailability($name),
@@ -100,7 +101,7 @@ class InterfaceFlagsPage extends Page
                         }),
                 ]),
         ];
-        foreach (InterfaceFlags::names() as $name) {
+        foreach (InterfaceFlags::all() as $name) {
             $key = self::key($name);
             // Through __(): a line with its own Urdu (lang/ur.json) reads in Urdu in an Urdu request; the panel is English.
             $sections[] = Section::make(__(InterfaceFlags::LABELS[$name]))->description($name)->statePath($key)->columns(2)->schema([
@@ -136,7 +137,7 @@ class InterfaceFlagsPage extends Page
         $data = $this->form->getState();
         ConfirmItsYou::confirm($data, $this->form);
         unset($data['proof']);
-        foreach (InterfaceFlags::names() as $name) {
+        foreach (InterfaceFlags::all() as $name) {
             $row = (array) ($data[self::key($name)] ?? []);
             $availability = (string) ($row['availability'] ?? InterfaceFlags::defaultAvailability($name));
             $flags->set($name, $availability === 'everyone', (int) ($row['percent'] ?? 0), (array) ($row['workspaces'] ?? []), (array) ($row['people'] ?? []), $availability);

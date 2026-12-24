@@ -64,6 +64,10 @@ object SettingsSearch {
         return if (page == goal) goal else res.getString(R.string.v2_set_path, goal, page)
     }
 
+    /** The Help answers matching [query] ([SettingsHelp]), each opening a setting v2 shows (signed out, none of Profile's). */
+    fun help(res: Resources, query: String, signedIn: Boolean = true): List<HelpHit> =
+        SettingsHelp.search(res, query, items().filter { signedIn || it.page != "profile" }.associateBy { it.id })
+
     /** Every setting v2 shows: the index's (minus the hidden ones, the moved ones at their v2 home) and v2's own. */
     fun items(): List<SettingsIndex.Item> = SettingsIndex.items
         .filter { it.id !in SettingsTree.hiddenItems && SettingsTree.goalOf(it.page) != null }
@@ -424,7 +428,8 @@ fun V2SettingsScreen(
                 // Sign out everywhere is Sign-in & security's, as on the computer.
                 everywhere = { SignOutEverywhere(data, lit = r.highlight == "account.everywhere") },
                 signInLit = r.highlight == "account.signin",
-                devices = { page("devices", r.highlight, up) }
+                devices = { page("devices", r.highlight, up) },
+                planState = settings.plan
             )
 
             else -> SettingsGroupPage(
@@ -607,6 +612,7 @@ fun V2SettingsRoot(
     val res = LocalContext.current.resources
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     val hits = remember(query, res, signedIn) { SettingsSearch.search(res, query, signedIn) }
+    val helpHits = remember(query, res, signedIn) { SettingsSearch.help(res, query, signedIn) }
     val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
     val storageLine = com.echoledger.mobile.ui.v2.storage.storageRowLine(res, storage, (profile as? ProfileState.Ready)?.profile)
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
@@ -621,7 +627,7 @@ fun V2SettingsRoot(
                 )
             }
             if (query.isNotBlank()) {
-                if (hits.isEmpty()) {
+                if (hits.isEmpty() && helpHits.isEmpty()) {
                     item {
                         EchoEmptyState(
                             stringResource(R.string.v2_set_no_settings_title, query.trim()),
@@ -632,6 +638,19 @@ fun V2SettingsRoot(
                 }
                 items(hits, key = { it.item.id }) { hit ->
                     EchoSettingRow(hit.title, subtitle = hit.path, onClick = { onOpen(hit.item.page, hit.item.id) })
+                }
+                // Help answers apart from the settings, as on the computer: the question, its first sentence; a tap opens
+                // the setting it is about.
+                if (helpHits.isNotEmpty()) {
+                    item(key = "h-help") { EchoSectionHeader(stringResource(R.string.v2_set_help_answers)) }
+                    items(helpHits, key = { it.answer.id }) { hit ->
+                        EchoSettingRow(
+                            hit.question,
+                            subtitle = hit.line,
+                            icon = EchoIcons.Help,
+                            onClick = { onOpen(hit.item.page, hit.item.id) }
+                        )
+                    }
                 }
                 return@LazyColumn
             }

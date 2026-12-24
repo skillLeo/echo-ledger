@@ -311,7 +311,7 @@ describe("Calls & meetings says why a call wasn't recorded (D-014)", () => {
     respond("mic_last_not_recorded", { user: slack, at: today(0, 5) });
     callsPage();
     await waitFor(() => expect(screen.getByTestId("why-not-recorded")).toHaveTextContent("No app is using the microphone now."));
-    expect(await screen.findByTestId("last-not-recorded")).toHaveTextContent(/^Last not recorded: Slack at 12:05 am, because it isn't a call app EchoLedger knows\.$/);
+    expect(await screen.findByTestId("last-not-recorded")).toHaveTextContent(/^Last not recorded: Slack at 12:05 AM, because it isn't a call app EchoLedger knows\.$/);
   });
 
   it("explains the missed call while another app is listed, and leaves it out while that app is listed (D-014)", async () => {
@@ -321,7 +321,7 @@ describe("Calls & meetings says why a call wasn't recorded (D-014)", () => {
     respond("mic_users", [krisp]);
     respond("mic_last_not_recorded", { user: zoom, at: today(0, 5) });
     const { unmount } = callsPage();
-    expect(await screen.findByTestId("last-not-recorded")).toHaveTextContent("Last not recorded: Zoom at 12:05 am, because auto-record is off for this app.");
+    expect(await screen.findByTestId("last-not-recorded")).toHaveTextContent("Last not recorded: Zoom at 12:05 AM, because auto-record is off for this app.");
     unmount();
     // Zoom is listed again (being recorded now): the list says what happens with it, so the line is left out.
     respond("mic_users", [krisp, { ...zoom, decision: "recording", reason: null }]);
@@ -341,7 +341,7 @@ describe("Calls & meetings says why a call wasn't recorded (D-014)", () => {
       respond("mic_users", []);
       await act(async () => { vi.advanceTimersByTime(2_000); });
       await waitFor(() => expect(screen.getByTestId("why-not-recorded")).toHaveTextContent("No app is using the microphone now."));
-      expect(screen.getByTestId("last-not-recorded")).toHaveTextContent("Last not recorded: Slack at 12:05 am, because it isn't a call app EchoLedger knows.");
+      expect(screen.getByTestId("last-not-recorded")).toHaveTextContent("Last not recorded: Slack at 12:05 AM, because it isn't a call app EchoLedger knows.");
     } finally {
       vi.useRealTimers();
     }

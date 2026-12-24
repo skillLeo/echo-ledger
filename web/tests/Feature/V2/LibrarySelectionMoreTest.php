@@ -167,7 +167,7 @@ it('copies for AI what the apps copy: the note once, each recording\'s header an
             '',
             // The desktop's aiHeader for the same recording (desktop/src/v2/library/selection.test.tsx).
             '# Kick-off',
-            '16 November 2026, 4:30 pm · Zoom · 1:00',
+            '16 November 2026, 4:30 PM · Zoom · 1:00',
             'People: Me, Habib',
             'Language: UR',
             '',

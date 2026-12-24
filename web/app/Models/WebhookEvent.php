@@ -12,7 +12,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * Inbound provider callback, unique per (provider, idempotency_key). Payload is encrypted (may contain transcript text).
+ * Inbound provider callback, unique per (provider, idempotency_key): the speech engines' and, since card payments,
+ * Freemius's (provider `freemius`, no transcript). Payload is encrypted (may contain transcript text or a customer's
+ * email) and dropped once processed.
  *
  * @property int $id
  * @property string $provider
@@ -40,9 +42,16 @@ class WebhookEvent extends Model
     /** @return Builder<static> */
     public function prunable(): Builder
     {
-        $days = app(SettingsRepository::class)->retentionDays();
+        return static::query()->where('created_at', '<', now()->subDays(self::keepDays()));
+    }
 
-        return static::query()->where('created_at', '<', now()->subDays($days));
+    /**
+     * How many days a row is kept (the retention days): a provider's event older than that can no longer be told apart
+     * from a new one, so a replay that old is refused where it is received (card payments).
+     */
+    public static function keepDays(): int
+    {
+        return app(SettingsRepository::class)->retentionDays();
     }
 
     /** @return array<string, string> */
