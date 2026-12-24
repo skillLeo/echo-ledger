@@ -698,30 +698,83 @@ pub fn bring_back(data_dir: &Path, current: &Owner, read: bool) -> AppResult<()>
     let (mine, others): (Vec<HeldWork>, Vec<HeldWork>) = std::mem::take(&mut held.accounts).into_iter().partition(|w| Held::comes_back(w, current, read));
     held.accounts = others;
     if !mine.is_empty() {
-        let (usage_path, discards_path, ends_path, purges_path) = (paths::usage(data_dir), paths::discards(data_dir), paths::ends(data_dir), paths::purges(data_dir));
-        let mut usage = UsageQueue::load(&usage_path);
-        let mut discards = DiscardQueue::load(&discards_path);
-        let mut ends = EndQueue::load(&ends_path);
-        let mut purges = PurgeSet::load(&purges_path);
-        let marked = mine.iter().any(|w| !w.purges.is_empty());
-        for work in mine {
-            work.usage.into_iter().for_each(|r| usage.push(r));
-            work.discards.into_iter().for_each(|id| discards.push(id));
-            work.ends.into_iter().for_each(|end| ends.push(end));
-            work.purges.iter().for_each(|id| purges.add(id));
-        }
-        usage.save(&usage_path)?;
-        discards.save(&discards_path)?;
-        ends.save(&ends_path)?;
-        if marked {
-            purges.save(&purges_path)?;
-        }
+        take_in(data_dir, mine)?;
         held.save(data_dir)?;
     }
     if releases(current, read) {
         release_unknown(data_dir, current)?;
     }
     Ok(())
+}
+
+/// Held work joins the live queues (each report, deletion, end and purge mark once), written before `held.json` lets go
+/// of it.
+fn take_in(data_dir: &Path, work: Vec<HeldWork>) -> AppResult<()> {
+    let (usage_path, discards_path, ends_path, purges_path) = (paths::usage(data_dir), paths::discards(data_dir), paths::ends(data_dir), paths::purges(data_dir));
+    let mut usage = UsageQueue::load(&usage_path);
+    let mut discards = DiscardQueue::load(&discards_path);
+    let mut ends = EndQueue::load(&ends_path);
+    let mut purges = PurgeSet::load(&purges_path);
+    let marked = work.iter().any(|w| !w.purges.is_empty());
+    for work in work {
+        work.usage.into_iter().for_each(|r| usage.push(r));
+        work.discards.into_iter().for_each(|id| discards.push(id));
+        work.ends.into_iter().for_each(|end| ends.push(end));
+        work.purges.iter().for_each(|id| purges.add(id));
+    }
+    usage.save(&usage_path)?;
+    discards.save(&discards_path)?;
+    ends.save(&ends_path)?;
+    if marked {
+        purges.save(&purges_path)?;
+    }
+    Ok(())
+}
+
+/// Why the claim step can't add what waits for an account never read to the account here.
+pub const CLAIM_REFUSED: &str = "Sign in to your account on this server to add these recordings to it.";
+
+/// Whether a queued item (its `owner`) is one the claim step offers to `current`, the account signed in here: made in a
+/// sign-in of `current`'s server whose account was never read (its server alone), with `current` a known account of that
+/// server ([`claim_unknown`]).
+pub fn claimable(owner: Option<&Owner>, current: Option<&Owner>) -> bool {
+    owner.is_some_and(|o| !o.is_known() && current.is_some_and(|c| c.is_known() && o.same_server(c)))
+}
+
+/// The claim step: the person adds what waits for an account of this server never read (made on this computer in a
+/// sign-in whose account the server never told) to `current`, the known account signed in here (`server_url` the server
+/// the settings name, which must be its). Its recordings, waiting decisions, skipped calls and screens are `current`'s
+/// from now on ([`release_unknown`]); its server's shared bucket (usage reports, deletions, ends of calls and purge
+/// marks) joins the live queues and goes with `current`'s token, its usage counted as `current`'s; a live session whose
+/// account was not known is `current`'s too. What waits for another server, or for a known account, stays. Done whole or
+/// not at all ([`all_or_nothing`]). The caller holds the queue lock.
+pub fn claim_unknown(data_dir: &Path, current: Option<&Owner>, server_url: Option<&str>) -> AppResult<()> {
+    let on_server = |c: &&Owner| server_url.is_some_and(|url| Owner::new(url, None).same_server(c));
+    let Some(current) = current.filter(|c| c.is_known()).filter(on_server) else {
+        return Err(crate::error::AppError::msg(CLAIM_REFUSED));
+    };
+    all_or_nothing(data_dir, || {
+        release_unknown(data_dir, current)?;
+        let mut held = Held::load(data_dir);
+        let (shared, others): (Vec<HeldWork>, Vec<HeldWork>) = std::mem::take(&mut held.accounts).into_iter().partition(|w| w.unknown && w.owner.same_server(current));
+        held.accounts = others;
+        if !shared.is_empty() {
+            take_in(data_dir, shared)?;
+            held.save(data_dir)?;
+        }
+        let path = paths::streaming(data_dir);
+        let mut streaming = StreamingCheckpoints::load(&path);
+        let mut changed = false;
+        for checkpoint in streaming.items.values_mut().filter(|c| c.unknown && c.owner.as_ref().is_some_and(|o| o.same_server(current))) {
+            checkpoint.unknown = false;
+            checkpoint.owner = Some(current.clone());
+            changed = true;
+        }
+        if changed {
+            streaming.save(&path)?;
+        }
+        Ok(())
+    })
 }
 
 /// `server` said it has no accounts: what was queued in a sign-in of it whose account was never read (stamped with that
@@ -1589,6 +1642,76 @@ mod tests {
         let kept = PendingStore::load(&paths::pending(dir)).items[0].to_upload();
         assert_eq!(kept.owner.as_ref(), Some(&a), "Keep carries the owner into the upload queue");
         assert_eq!(SkippedStore::load(&paths::skipped(dir)).items[0].decision.owner.as_ref(), Some(&a));
+    }
+
+    #[test]
+    fn a_refused_claim_says_why_in_the_window_s_language() {
+        // The Library shows the core's sentence through its catalogue (the claim row's Add): it has its Urdu.
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        assert!(catalogue.get(CLAIM_REFUSED).is_some_and(|ur| !ur.chars().any(|c| c.is_ascii_alphabetic())), "{CLAIM_REFUSED}");
+    }
+
+    #[test]
+    fn the_claim_step_gives_what_waits_for_an_account_never_read_to_the_known_account_of_its_server() {
+        use crate::net::uploader::{Checkpoint, StreamingCheckpoints};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let (unknown, other) = (Owner::new(SERVER, None), Owner::new("https://other.example.test", None));
+        let (a, b) = (Owner::new(SERVER, Some("ayesha@example.test")), Owner::new(SERVER, Some("sara@example.test")));
+        // Two recordings of a sign-in never read, one of another server's, one of Sara's.
+        let queued = [("u1", Some(unknown.clone())), ("u2", Some(unknown.clone())), ("o1", Some(other.clone())), ("b1", Some(b.clone()))];
+        UploadQueue { items: queued.iter().map(|(id, owner)| upload(dir, id, owner.clone())).collect() }.save(&paths::uploads(dir)).unwrap();
+        // The server's shared bucket: a usage report, a deletion with its Trash mark, an end; Sara's and the other
+        // server's own deletions; a live session whose account was not known.
+        hold_unknown(dir, &unknown, report("u-report")).unwrap();
+        queue_deletes(dir, &DeleteFor::Held(unknown.clone()), &["U-DEL".into()], true).unwrap();
+        hold_end(dir, &unknown, call_end("U-END")).unwrap();
+        hold_discard(dir, &b, "B-DEL").unwrap();
+        hold_discard(dir, &other, "O-DEL").unwrap();
+        let mut streaming = StreamingCheckpoints::default();
+        streaming.items.insert("live-u".into(), Checkpoint { start: "earlier".into(), report: report("live-u"), owner: Some(unknown.clone()), unknown: true });
+        streaming.items.insert("live-o".into(), Checkpoint { start: "earlier".into(), report: report("live-o"), owner: Some(other.clone()), unknown: true });
+        streaming.save(&paths::streaming(dir)).unwrap();
+        // What the row offers to Ayesha: her server's never read only.
+        assert!(claimable(Some(&unknown), Some(&a)));
+        assert!(!claimable(Some(&other), Some(&a)) && !claimable(Some(&b), Some(&a)) && !claimable(None, Some(&a)));
+        assert!(!claimable(Some(&unknown), Some(&unknown)) && !claimable(Some(&unknown), None), "only to a known account");
+        // Refused without a known account of the server the settings name: nothing changes.
+        let before = std::fs::read(paths::uploads(dir)).unwrap();
+        assert_eq!(claim_unknown(dir, None, Some(SERVER)).unwrap_err().to_string(), CLAIM_REFUSED);
+        assert!(claim_unknown(dir, Some(&unknown), Some(SERVER)).is_err());
+        assert!(claim_unknown(dir, Some(&a), Some("https://other.example.test")).is_err());
+        assert!(claim_unknown(dir, Some(&a), None).is_err());
+        assert_eq!(std::fs::read(paths::uploads(dir)).unwrap(), before);
+        // Ayesha adds them.
+        claim_unknown(dir, Some(&a), Some("https://Ledger.example.test/")).unwrap();
+        let owners: Vec<Option<Owner>> = UploadQueue::load(&paths::uploads(dir)).items.into_iter().map(|i| i.owner).collect();
+        assert_eq!(owners, [None, None, Some(other.clone()), Some(b.clone())], "hers from now on (none: the account here's)");
+        let usage: Vec<String> = UsageQueue::load(&paths::usage(dir)).items.into_iter().map(|r| r.report_id).collect();
+        assert_eq!(usage, ["u-report"], "their usage goes as hers");
+        assert_eq!(DiscardQueue::load(&paths::discards(dir)).items, ["U-DEL"]);
+        assert!(PurgeSet::load(&paths::purges(dir)).contains("U-DEL"), "erased from the Trash as it was to be");
+        assert_eq!(EndQueue::load(&paths::ends(dir)).items, [call_end("U-END")]);
+        let held = held_sessions(dir);
+        assert!(held.contains("B-DEL") && held.contains("O-DEL") && !held.contains("U-DEL"), "Sara's and the other server's wait");
+        let live = StreamingCheckpoints::load(&paths::streaming(dir));
+        assert_eq!((live.items["live-u"].owner.as_ref(), live.items["live-u"].unknown), (Some(&a), false));
+        assert_eq!((live.items["live-o"].owner.as_ref(), live.items["live-o"].unknown), (Some(&other), true));
+    }
+
+    #[test]
+    fn a_claim_that_can_not_finish_leaves_everything_waiting_as_it_was() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let unknown = Owner::new(SERVER, None);
+        UploadQueue { items: vec![upload(dir, "u1", Some(unknown.clone()))] }.save(&paths::uploads(dir)).unwrap();
+        hold_unknown(dir, &unknown, report("u-report")).unwrap();
+        let (uploads, held) = (std::fs::read(paths::uploads(dir)).unwrap(), std::fs::read(paths::held(dir)).unwrap());
+        // usage.json can't be written (its next copy is in the way): the bucket can't join the live queues.
+        std::fs::create_dir(paths::usage(dir).with_extension("json.tmp")).unwrap();
+        assert!(claim_unknown(dir, Some(&Owner::new(SERVER, Some("ayesha@example.test"))), Some(SERVER)).is_err());
+        assert_eq!(std::fs::read(paths::uploads(dir)).unwrap(), uploads, "the recordings still wait");
+        assert_eq!(std::fs::read(paths::held(dir)).unwrap(), held, "and so does the bucket");
     }
 
     fn call_end(session: &str) -> CallEnd {

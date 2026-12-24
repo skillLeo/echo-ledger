@@ -71,7 +71,8 @@ commands.allow = [
   "unpair", "unsure_markers", "update_check", "update_install", "update_settings", "update_status",
   "upgrade_receipt_pick", "upgrade_request_cancel", "upgrade_request_create", "upgrade_request_latest",
   "upgrade_request_paid", "upgrade_request_proof", "upgrade_request_proof_data", "upgrade_request_proof_delete",
-  "upgrade_request_proof_file", "upload_discard", "upload_list", "upload_retry", "views_get", "vocabulary_add",
+  "upgrade_request_proof_file", "upload_claim", "upload_claim_keep_waiting", "upload_claim_state", "upload_discard",
+  "upload_list", "upload_retry", "views_get", "vocabulary_add",
   "vocabulary_replace_add", "voice_note_cancel", "voice_note_send", "voice_note_start", "voice_note_words",
   "whatsapp_open", "whatsapp_share_voice", "window_appearance", "window_ready", "window_titlebar",
 ]

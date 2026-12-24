@@ -2004,12 +2004,21 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** Made here before anyone's account was known on this server: the claim row can add it to the account signed in. */
+  claimable?: boolean;
   /** When the storage was first full for it (STO-C): it waits on this computer since then. */
   storageFullAt?: string | null;
   /** The plan's days the server said when it refused it (the 507's `full_device_days`): how long it waits here. */
   storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
+}
+
+/** The claim row in Waiting for another account: the account its recordings can be added to, and whether Keep waiting
+ * hid it for this sign-in. None unless a known account of this server is signed in. */
+export interface ClaimState {
+  addTo: string;
+  hidden: boolean;
 }
 
 /** What one import did: files queued, already in the queue, of a type that cannot be imported, or unreadable. */
@@ -3028,6 +3037,12 @@ export const api = {
   uploadList: () => invoke<UploadItem[]>("upload_list"),
   uploadRetry: (id: string) => invoke<void>("upload_retry", { id }),
   uploadDiscard: (id: string) => invoke<void>("upload_discard", { id }),
+  /** The claim row's state (null: no row). */
+  uploadClaimState: () => invoke<ClaimState | null>("upload_claim_state"),
+  /** Add to <account>: the recordings made before the sign-in become the account's and upload with it. */
+  uploadClaim: () => invoke<void>("upload_claim"),
+  /** Keep waiting: the claim row is hidden until the next sign-in. */
+  uploadClaimKeepWaiting: () => invoke<void>("upload_claim_keep_waiting"),
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
   /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
   askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),

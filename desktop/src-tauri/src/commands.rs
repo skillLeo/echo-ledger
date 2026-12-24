@@ -1891,6 +1891,27 @@ pub async fn upload_discard(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::discard_upload(&app, &id)
 }
 
+/// The Library's row for the recordings made here before this sign-in whose account was never read (the claim step):
+/// the account they can be added to and whether Keep waiting hid it; none without a known account signed in here.
+#[tauri::command]
+pub fn upload_claim_state(app: AppHandle) -> Option<crate::actions::ClaimState> {
+    crate::actions::claim_state(&app.state::<AppState>())
+}
+
+/// Add to <account> on the claim row: those recordings, and what waits with them, become the account here's.
+#[tauri::command]
+pub fn upload_claim(app: AppHandle) -> AppResult<()> {
+    crate::actions::claim_unknown(&app.state::<AppState>())?;
+    crate::actions::claimed(&app);
+    Ok(())
+}
+
+/// Keep waiting on the claim row: hidden for the rest of this sign-in.
+#[tauri::command]
+pub fn upload_claim_keep_waiting(app: AppHandle) -> AppResult<()> {
+    crate::actions::claim_keep_waiting(&app.state::<AppState>())
+}
+
 #[tauri::command]
 pub fn shortcut_defaults() -> HashMap<Action, String> {
     shortcuts::default_map()
