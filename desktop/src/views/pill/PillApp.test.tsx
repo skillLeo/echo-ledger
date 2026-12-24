@@ -5,6 +5,9 @@ import { callsOf, currentWindow, emitEvent, fail, flushAsync, listenerCount, res
 import { makeRecording, makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import type { RecordingState } from "../../lib/ipc";
 import { oldNameNow } from "../../test/caFlags";
+import { resetLanguageForTests } from "../../i18n";
+import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
+import UR from "../../i18n/ur.json";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -1768,7 +1771,7 @@ describe("their voice following the device the call app plays on (Windows 10)", 
     expect(row).toHaveTextContent(followed.text);
     expect(row.querySelector("bdi")).toHaveTextContent(followed.name);
     expect(screen.queryByTestId("pill-problem")).toBeNull();
-    // Other news (a Mac's, Windows 11's) stays out of the row, as before.
+    // The sound output's news stays out of the row (a changed microphone's is said there: the next describe).
     await emitEvent("recording:state", call({ deviceNote: moved }));
     expect(screen.queryByTestId("pill-news")).toBeNull();
     // A lost device's warning is the line while it lasts.
@@ -1780,5 +1783,108 @@ describe("their voice following the device the call app plays on (Windows 10)", 
     await emitEvent("recording:state", call({ deviceNote: null }));
     expect(screen.queryByTestId("pill-news")).toBeNull();
     expect(callsOf("pill_expanded").slice(sized), "no resize, no restack").toEqual([]);
+  });
+});
+
+describe("the new pill's passing line: a changed microphone, a Bluetooth one", () => {
+  const micMoved = { text: "Microphone changed to AirPods Pro. Still recording.", warning: false };
+  const call = (over: Partial<RecordingState> = {}) => makeRecordingState({ recordingId: "call-1", mode: "call", sourceApp: "whatsapp", ...over });
+  const NO_SYSTEM_AUDIO = { kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." };
+  const news = () => screen.queryByTestId("pill-news");
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null, pill_anchor: null, overlay_set_hit_regions: undefined, pill_expanded: undefined });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    localStorage.removeItem(KEPT_LANGUAGE_KEY);
+    resetLanguageForTests();
+  });
+  async function newPill(state: RecordingState) {
+    await renderPill(state);
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
+    // Rendered before the timers are faked (waitFor drains with a real setTimeout); the lines come after.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  }
+  /** The row's icon is the microphone's (its first path, as the icon family draws it). */
+  async function micIcon(row: HTMLElement) {
+    const { LucideMicIcon } = await import("../../components/Icons");
+    const { container } = render(<LucideMicIcon />);
+    const d = container.querySelector("svg path")?.getAttribute("d");
+    container.remove();
+    return !!d && row.querySelector("svg path")?.getAttribute("d") === d;
+  }
+
+  it("a microphone that changed is said in one row for about 6 s, beside the microphone, never over an error", async () => {
+    await newPill(call());
+    await emitEvent("recording:state", call({ deviceNote: micMoved }));
+    const row = news()!;
+    expect(row).toHaveTextContent("Mic changed to AirPods Pro. Still recording.");
+    expect(row.querySelector("bdi"), "the name its own piece, cut before the sentence").toHaveTextContent("AirPods Pro");
+    expect(await micIcon(row)).toBe(true);
+    expect(within(row).queryByRole("button"), "nothing to press").toBeNull();
+    // An error while it shows: the error's line, not the news; the news back when the error goes, inside its 6 s.
+    await emitEvent("recording:state", call({ deviceNote: micMoved, missing: [NO_SYSTEM_AUDIO] }));
+    expect(news()).toBeNull();
+    expect(screen.getByTestId("missing-permission")).toBeInTheDocument();
+    await emitEvent("recording:state", call({ deviceNote: micMoved }));
+    expect(news()).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_100);
+    });
+    expect(news(), "gone after about 6 s, though the core keeps its line for 8 s").toBeNull();
+    await emitEvent("recording:state", call({ deviceNote: micMoved, elapsedMs: 1_000 }));
+    expect(news(), "the same line is said once").toBeNull();
+    // The core lets it go; the next change is said again.
+    await emitEvent("recording:state", call({ deviceNote: null }));
+    await emitEvent("recording:state", call({ deviceNote: { text: "Microphone changed. Still recording.", warning: false } }));
+    expect(news()).toHaveTextContent("Mic changed. Still recording.");
+    // A microphone that is lost is a problem, said by the pill itself: never the passing row with it.
+    await emitEvent("recording:state", call({ deviceNote: { text: "No microphone: recording the other side only.", warning: true, device: "mic" } }));
+    expect(news()).toBeNull();
+    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("No microphone: recording the other side only.");
+  });
+
+  it("a Bluetooth microphone is said once, for about 6 s, in the row and not in the classic tray", async () => {
+    await newPill(call({ bluetoothMic: false }));
+    expect(news()).toBeNull();
+    await emitEvent("recording:state", call({ bluetoothMic: true }));
+    expect(news()).toHaveTextContent("Accuracy is lower with Bluetooth mics");
+    expect(await micIcon(news()!)).toBe(true);
+    expect(screen.queryByTestId("bluetooth-notice")).toBeNull();
+    // Errors win while it lasts.
+    await emitEvent("recording:state", call({ bluetoothMic: true, missing: [NO_SYSTEM_AUDIO] }));
+    expect(news()).toBeNull();
+    await emitEvent("recording:state", call({ bluetoothMic: true }));
+    expect(news()).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_100);
+    });
+    expect(news()).toBeNull();
+    await emitEvent("recording:state", call({ bluetoothMic: true, elapsedMs: 70_000 }));
+    expect(news(), "once per recording").toBeNull();
+  });
+
+  it("in Urdu both lines are Urdu, right to left, the microphone's name kept whole in its own piece", async () => {
+    const ur = UR as Record<string, string>;
+    resetLanguageForTests(ur);
+    // The main window speaks Urdu, as kept on this computer: the pill's words follow it.
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    await newPill(call({ bluetoothMic: true }));
+    expect(news()).toHaveTextContent(ur["Accuracy is lower with Bluetooth mics"]);
+    expect(news()).toHaveAttribute("dir", "rtl");
+    // It starts with the Latin "Bluetooth": still read right to left, never taken for a left-to-right line.
+    expect(news()!.querySelector(".el-pill-news__text")).toHaveAttribute("dir", "rtl");
+    expect(news()).toHaveAttribute("lang", "ur");
+    await emitEvent("recording:state", call({ bluetoothMic: true, deviceNote: micMoved }));
+    const row = news()!;
+    expect(row.textContent).toBe(ur["Mic changed to :device. Still recording."].replace(":device", "AirPods Pro"));
+    expect(row.querySelector("bdi")).toHaveTextContent("AirPods Pro");
+    expect(row).toHaveAttribute("dir", "rtl");
   });
 });

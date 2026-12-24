@@ -3863,5 +3863,7 @@
   "Show timer on the icon": "آئیکن پر ٹائمر دکھائیں",
   "When you point at it in the notification area": "جب آپ نوٹیفکیشن ایریا میں اس پر پوائنٹر لے جائیں",
   ":app is in front of the test window, so nothing was checked. Move it away and try again.": ":app ٹیسٹ ونڈو کے سامنے ہے، اس لیے کچھ نہیں جانچا گیا۔ اسے ہٹائیں اور دوبارہ کوشش کریں۔",
-  "Press + or − to change": "بدلنے کے لیے + یا − دبائیں"
+  "Press + or − to change": "بدلنے کے لیے + یا − دبائیں",
+  "Mic changed to :device. Still recording.": "مائیک اب :device ہے۔ ریکارڈنگ جاری ہے۔",
+  "Mic changed. Still recording.": "مائیک بدل گیا۔ ریکارڈنگ جاری ہے۔"
 }
