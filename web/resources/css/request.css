@@ -83,3 +83,60 @@
 .rq-count { font-variant-numeric: tabular-nums; margin-inline-start: auto; }
 .rq-count[data-state="near"] { color: var(--rq-warn); font-weight: 600; }
 .rq-count[data-state="full"] { color: var(--danger); font-weight: 600; }
+
+/* The recorder: one bar with the microphone at its end, where the thumb is (WhatsApp's place). */
+.rq-rec { position: relative; display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 6px; padding-inline-start: 16px; border: 1px solid var(--line); border-radius: 29px; background: var(--bg); }
+.rq-rec-idle { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
+.rq-rec-idle:lang(ur) { line-height: 2; }
+.rq-rec-lead { font-weight: 600; font-size: 15px; }
+.rq-rec-sub { font-size: 13px; color: var(--muted); }
+.rq-touch-only { display: none; }
+@media (pointer: coarse) { .rq-touch-only { display: inline; } }
+.rq-rec-live { display: none; flex: 1; min-width: 0; align-items: center; gap: 8px; }
+.rq-rec:not([data-mode="idle"]) .rq-rec-idle { display: none; }
+.rq-rec:not([data-mode="idle"]) .rq-rec-live { display: flex; }
+.rq-rec:not([data-mode="idle"]) { padding-inline-start: 6px; }
+.rq-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
+.rq-rec.paused .rq-dot { background: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+    .rq-rec:not(.paused):not([data-mode="starting"]) .rq-dot { animation: rq-blink 1.2s ease-in-out infinite; }
+    @keyframes rq-blink { 50% { opacity: .25; } }
+}
+.rq-time { flex: none; min-width: 3.2em; font-variant-numeric: tabular-nums; font-size: 15px; }
+.rq-wave { flex: 1; min-width: 0; height: 28px; color: var(--accent); }
+.rq-rec.paused .rq-wave { color: var(--muted); }
+.rq-rec[data-mode="starting"] .rq-rec-live { opacity: .55; }
+
+/* Held on a phone: the time and "slide back to delete" (fading as the finger slides), the lock above the button. */
+.rq-slide, .rq-lock { display: none; }
+.rq-rec[data-mode="press"] .rq-wave, .rq-rec[data-mode="press"] [data-voice] { display: none; }
+.rq-rec[data-mode="press"] .rq-slide { display: block; flex: 1; text-align: center; font-size: 14px; color: var(--muted); opacity: calc(1 - var(--slide, 0)); }
+.rq-rec[data-mode="press"] .rq-slide::before { content: "‹ "; }
+[dir="rtl"] .rq-rec[data-mode="press"] .rq-slide::before { content: "› "; }
+.rq-rec[data-mode="press"] .rq-lock { display: grid; place-items: center; position: absolute; inset-inline-end: 8px; bottom: calc(100% + 10px); width: 40px; height: 56px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); color: var(--muted); box-shadow: 0 4px 14px rgb(0 0 0 / .12); }
+
+.rq button.rq-mic { display: grid; place-items: center; flex: none; width: 46px; height: 46px; padding: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rq-mic .rq-i-keep, .rq-rec:not([data-mode="idle"]) .rq-mic .rq-i-mic { display: none; }
+.rq-rec:not([data-mode="idle"]) .rq-mic .rq-i-keep { display: block; }
+.rq-rec[data-mode="press"] .rq-mic .rq-i-keep { display: none; }
+.rq-rec[data-mode="press"] .rq-mic .rq-i-mic { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+    .rq-mic { transition: transform .15s ease; }
+    .rq-rec[data-mode="press"] .rq-mic { transform: scale(1.3); }
+}
+[data-voice="pause"] .rq-i-resume, .rq-rec.paused [data-voice="pause"] .rq-i-pause { display: none; }
+.rq-rec.paused [data-voice="pause"] .rq-i-resume { display: block; color: var(--danger); }
+
+/* Kept notes: play, the note's own waveform filling as it plays, its length, delete. */
+.rq-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rq-notes:not(:empty) { margin-top: 10px; }
+.rq-note { display: flex; align-items: center; gap: 8px; padding: 6px; padding-inline-end: 4px; border: 1px solid var(--line); border-radius: 14px; }
+.rq-note .rq-play { color: var(--accent); }
+.rq-note .rq-play .rq-i-pause, .rq-note.playing .rq-play .rq-i-play { display: none; }
+.rq-note.playing .rq-play .rq-i-pause { display: block; }
+.rq-note-body { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.rq-note-name { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rq-note-wave { display: flex; align-items: center; gap: 2px; height: 24px; overflow: hidden; }
+.rq-note-wave > span { flex: 1 1 0; max-width: 3px; min-width: 2px; height: calc(var(--h) * 100%); border-radius: 2px; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.rq-note-wave > span.on { background: var(--accent); }
+.rq-note-time { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: end; }

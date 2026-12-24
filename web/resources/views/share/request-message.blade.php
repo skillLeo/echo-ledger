@@ -8,6 +8,7 @@
      the sender's name and email, then Review and send. The scripts are resources/js/request/*.js; without them the page
      says sending needs JavaScript. Words the scripts show come from here, so they follow the visitor's language. --}}
 @php
+    $voiceMinutes = intdiv((int) ($config['voiceMaxSeconds'] ?? 1800), 60);
     $words = [
         'message' => [
             'placeholder' => __('Add instructions or details (optional)'),
@@ -16,6 +17,31 @@
             'nearLimit' => __(':left characters left.'),
             'nearLimitOne' => __('1 character left.'),
             'atLimit' => __('The message is at its limit of :limit characters.'),
+        ],
+        'voice' => [
+            'record' => __('Record a voice note'),
+            'keep' => __('Stop and keep this voice note'),
+            'pause' => __('Pause recording'),
+            'resume' => __('Resume recording'),
+            'noteName' => __('Voice note :n'),
+            'play' => __('Play :name'),
+            'pauseNote' => __('Pause :name'),
+            'remove' => __('Delete :name'),
+            'kept' => __(':name kept, :length.'),
+            'removed' => __(':name deleted.'),
+            'dropped' => __('Recording deleted.'),
+            'tooShort' => __('That was too short to keep. Tap the microphone to start, and tap it again when you are done.'),
+            'limit' => __('Voice notes can be up to :minutes minutes. This one stopped there and was kept.'),
+            'missing' => __('No microphone was found. Connect one and try again, or attach a recording below.'),
+            'busy' => __('Another app is using the microphone. Close it and try again.'),
+            'unsupported' => __('This browser cannot record here. You can attach a recording below instead.'),
+            'blocked' => [
+                'chrome' => __('The microphone is blocked for this page. Click the icon at the start of the address bar, turn on Microphone, then try again.'),
+                'safari' => __('The microphone is blocked for this page. In the Safari menu choose Settings for This Website, set Microphone to Allow, then try again.'),
+                'firefox' => __('The microphone is blocked for this page. Click the microphone icon in the address bar, remove the block, then try again.'),
+                'iphone' => __('The microphone is blocked for this page. Tap the page settings button in the address bar, choose Website Settings, set Microphone to Allow, then try again.'),
+                'android' => __('The microphone is blocked for this page. Tap the icon at the start of the address bar, choose Permissions, turn on Microphone, then try again.'),
+            ],
         ],
     ];
 @endphp
@@ -86,6 +112,56 @@
             </section>
 
             <p class="rq-said rq-message-said" aria-live="polite"></p>
+
+            <section class="rq-part rq-voice-part" aria-labelledby="rq-voice-title" @if (($config['voiceNotes'] ?? true) === false) hidden @endif>
+                <h2 class="rq-part-title" id="rq-voice-title">{{ __('Voice notes') }} <span class="rq-optional">{{ __('optional') }}</span></h2>
+                <div class="rq-rec" data-mode="idle">
+                    <div class="rq-rec-idle">
+                        <span class="rq-rec-lead">{{ __('Tap the microphone to record') }}</span>
+                        <span class="rq-rec-sub">
+                            {{ __('Up to :minutes minutes each.', ['minutes' => $voiceMinutes]) }}
+                            <span class="rq-touch-only">{{ __('Or hold it: slide up to lock, slide back to delete.') }}</span>
+                        </span>
+                    </div>
+                    <div class="rq-rec-live">
+                        <button type="button" class="rq-icon rq-drop-note" data-voice="drop" aria-label="{{ __('Delete this recording') }}">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                        </button>
+                        <span class="rq-dot" aria-hidden="true"></span>
+                        <span class="rq-time" role="timer" aria-label="{{ __('Recording time') }}">0:00</span>
+                        <canvas class="rq-wave" aria-hidden="true"></canvas>
+                        <span class="rq-slide" aria-hidden="true">{{ __('Slide back to delete') }}</span>
+                        <span class="rq-lock" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+                        <button type="button" class="rq-icon" data-voice="pause" aria-label="{{ __('Pause recording') }}" aria-pressed="false">
+                            <svg class="rq-i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/></svg>
+                            <svg class="rq-i-resume" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/></svg>
+                        </button>
+                    </div>
+                    <button type="button" class="rq-mic" aria-label="{{ __('Record a voice note') }}" aria-pressed="false">
+                        <svg class="rq-i-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg>
+                        <svg class="rq-i-keep" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                    </button>
+                </div>
+                <p class="rq-alert rq-voice-alert" role="alert" hidden></p>
+                <ul class="rq-notes" aria-label="{{ __('Voice notes') }}"></ul>
+                <p class="rq-said rq-voice-said" aria-live="polite"></p>
+                <template id="rq-note">
+                    <li class="rq-note">
+                        <button type="button" class="rq-icon rq-play" data-note="play">
+                            <svg class="rq-i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+                            <svg class="rq-i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/></svg>
+                        </button>
+                        <span class="rq-note-body">
+                            <span class="rq-note-name"></span>
+                            <span class="rq-note-wave" aria-hidden="true"></span>
+                        </span>
+                        <span class="rq-note-time"></span>
+                        <button type="button" class="rq-icon" data-note="delete">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                        </button>
+                    </li>
+                </template>
+            </section>
 
         </div>
 

@@ -67,6 +67,19 @@ it('shows the message box: its toolbar, the counter at the link\'s limit and the
         ->and(requestMessageData($html, 'words')['message']['placeholder'])->toBe('Add instructions or details (optional)');
 });
 
+it('shows the voice recorder and a place for the kept notes', function () {
+    $html = requestMessagePage('en', ['voiceMaxSeconds' => 600]);
+
+    expect($html)
+        ->toContain('Voice notes')->toContain('Tap the microphone to record')->toContain('Up to 10 minutes each.')
+        ->toContain('Or hold it: slide up to lock, slide back to delete.')->toContain('aria-label="Record a voice note"')
+        ->toContain('<ul class="rq-notes"')->toContain('<template id="rq-note">')
+        ->not->toMatch('/rq-voice-part"[^>]*\shidden/');
+
+    // While the server cannot read voice notes (docs/API.md), the page offers none.
+    expect(requestMessagePage('en', ['voiceNotes' => false]))->toMatch('/rq-voice-part"[^>]*\shidden/');
+});
+
 it('gives its scripts every word they show, and the link\'s limits', function () {
     $html = requestMessagePage();
     $words = requestMessageData($html, 'words');
@@ -89,6 +102,11 @@ it('gives its scripts every word they show, and the link\'s limits', function ()
     expect($read)->not->toBe([])
         ->and($missing)->toBe([])
         ->and($config)->toMatchArray(['messageMaxChars' => 20000, 'voiceMaxSeconds' => 1800, 'maxFiles' => 10]);
+});
+
+it('has help for unblocking the microphone in each browser', function () {
+    expect(array_keys(requestMessageData(requestMessagePage(), 'words')['voice']['blocked']))
+        ->toEqualCanonicalizing(['chrome', 'safari', 'firefox', 'iphone', 'android']);
 });
 
 it('offers only the formatting the server keeps', function () {
