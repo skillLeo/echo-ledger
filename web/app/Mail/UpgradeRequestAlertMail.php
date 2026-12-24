@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Services\Entitlements\UpgradeRequests;
-use App\Services\TranscriptExporter;
+use App\Support\MailText;
 use App\Support\WebAddresses;
+use Illuminate\Support\HtmlString;
 
 /**
  * To each member of staff who answers upgrade requests, at once (owner decision of 23 Dec 2026): a new upgrade or
@@ -53,12 +54,12 @@ final class UpgradeRequestAlertMail extends AccountMail
 
     protected function data(): array
     {
-        // What the customer wrote (their name, the transfer's details, their message) never becomes a link or a heading.
-        // It goes to the view under its own key: Mailable hands each public property to the view by its name, over
-        // anything data() gives under that name, so the raw values must not share a name with the escaped ones.
-        // Their account's address and our own values (plan, amount, reference) are only escaped.
-        $md = fn (?string $text): ?string => $text === null ? null : TranscriptExporter::mdEscape($text);
-        $typed = fn (?string $text): ?string => $text === null ? null : $md(WebAddresses::unlinked(self::oneLine($text)));
+        // What the customer wrote (their name, the transfer's details, their message) never becomes a link, emphasis or a
+        // heading, and reads as typed (MailText: escaped once). It goes to the view under its own key: Mailable hands
+        // each public property to the view by its name, over anything data() gives under that name, so the raw values
+        // must not share a name with the escaped ones. Their account's address and our own values are only escaped.
+        $md = fn (?string $text): ?HtmlString => filled($text) ? MailText::of($text) : null;
+        $typed = fn (?string $text): ?HtmlString => filled($text) ? $md(WebAddresses::unlinked(self::oneLine($text))) : null;
 
         return [
             'alert' => [
