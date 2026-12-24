@@ -64,7 +64,12 @@ class LibraryTopActions(
     /** The one-time "Private during calls is now on" notice (V23-12): Settings opens Privacy & data at its switch. */
     val onPrivacy: () -> Unit = {},
     /** Its ×: put away for good (here and on Privacy & data). */
-    val onClosePrivateCalls: () -> Unit = {}
+    val onClosePrivateCalls: () -> Unit = {},
+    /**
+     * A Needs action line's × (not calls not recorded): that one hidden until its count changes, for as long as the app
+     * runs, as the computer's Home rows; the next one shows. Null: the line closes until anything on it changes.
+     */
+    val onHideNeeds: ((NeedsBanner) -> Unit)? = null
 )
 
 /** The one thing the Needs action banner says, and how many more there are. */
@@ -84,8 +89,15 @@ object LibraryTop {
      * card shows its "Call recording ready" row ([setupShowsCapture]), calls not recorded is left to that row and the
      * Calls chip, so the page says it once.
      */
-    fun banner(chip: ReadyChip, needs: List<NeedsAction>, setupShowsCapture: Boolean = false, blocking: String? = null): NeedsBanner? {
-        val all = buildList {
+    fun banner(
+        chip: ReadyChip,
+        needs: List<NeedsAction>,
+        setupShowsCapture: Boolean = false,
+        blocking: String? = null,
+        /** What × hid, and at which count: each stays hidden until its count is another one. */
+        hidden: Map<NeedsBanner.Kind, Int> = emptyMap()
+    ): NeedsBanner? {
+        val listed = buildList {
             if (chip == ReadyChip.NOT_READY && !setupShowsCapture) add(NeedsBanner.Kind.CallsOff to 1)
             needs.filterIsInstance<NeedsAction.WaitingDecision>().size.takeIf { it > 0 }?.let { add(NeedsBanner.Kind.Waiting to it) }
             needs.filterIsInstance<NeedsAction.FailedUploads>().firstOrNull()?.let { add(NeedsBanner.Kind.FailedUploads to it.ids.size) }
@@ -93,6 +105,7 @@ object LibraryTop {
                 add(NeedsBanner.Kind.FailedTranscripts to it.count)
             }
         }
+        val all = listed.filter { (kind, count) -> hidden[kind] != count }
         val (kind, count) = all.firstOrNull() ?: return null
         val reason = if (kind ==
             NeedsBanner.Kind.CallsOff
@@ -122,6 +135,10 @@ fun V2LibraryTop(
     trialDays: Int? = null,
     /** Plan & usage, from the trial's line. */
     onPlans: () -> Unit = {},
+    /** The free trial this account may still start (2.0.0-bt), or null; shown only while no trial runs. */
+    trialOffer: com.echoledger.mobile.core.PlanState.TrialOffer? = null,
+    /** Opens the website's trial page in the browser. */
+    onStartTrial: () -> Unit = {},
     /** The account's switch was turned on once for this person (V23-12): its notice, until put away. */
     privateCallsNotice: Boolean = false
 ) {
@@ -148,10 +165,12 @@ fun V2LibraryTop(
             )
         }
         trialDays?.let { TrialLine(it, onPlans) }
+        if (trialDays == null) trialOffer?.let { TrialOfferLine(it, onStartTrial) }
         if (checklist.isNotEmpty() && !setupHidden) SetupCard(checklist, actions, firstDay) { sampleOpen = true }
         banner?.let { b ->
             val key = "needs:$b"
-            if (key !in closed) NeedsLine(b, actions) { closed = closed + key }
+            val hide = actions.onHideNeeds?.takeIf { b.kind != NeedsBanner.Kind.CallsOff }
+            if (key !in closed) NeedsLine(b, actions, hiding = hide != null) { hide?.invoke(b) ?: run { closed = closed + key } }
         }
     }
     if (sampleOpen) {
@@ -188,6 +207,21 @@ private fun TrialLine(days: Int, onPlans: () -> Unit) {
     }
 }
 
+/** The free trial on offer (2.0.0-bt): what it gives, and the button that opens the website's trial page. */
+@Composable
+private fun TrialOfferLine(offer: com.echoledger.mobile.core.PlanState.TrialOffer, onStart: () -> Unit) {
+    val c = EchoV2.colors
+    val res = LocalContext.current.resources
+    val words = res.getQuantityString(R.plurals.v2_fd_trial_offer, offer.days, offer.plan, offer.days)
+    EchoCard(Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s8)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            Icon(EchoIcons.Plan, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
+            Text(EchoV2.type.latinRuns(words), style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
+        }
+        EchoButton(stringResource(R.string.v2_fd_trial_start), onStart, modifier = Modifier.fillMaxWidth(), kind = EchoButtonKind.Primary)
+    }
+}
+
 /** The question: calls, meetings or interviews, each with its line; Not now puts it off for good. */
 @Composable
 private fun UseCaseQuestion(ui: FirstDayUi) {
@@ -202,8 +236,8 @@ private fun UseCaseQuestion(ui: FirstDayUi) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(EchoTokens.Component.cardRadius))
-                    .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Component.cardRadius))
+                    .clip(RoundedCornerShape(EchoTokens.Phone.cardRadius))
+                    .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Phone.cardRadius))
                     .clickable(role = Role.Button) { ui.onUseCase(use) }
                     .padding(EchoTokens.Space.s12),
                 verticalAlignment = Alignment.CenterVertically,
@@ -281,7 +315,7 @@ private fun SampleHeading(words: Int) {
 }
 
 @Composable
-private fun NeedsLine(banner: NeedsBanner, actions: LibraryTopActions, onClose: () -> Unit) {
+private fun NeedsLine(banner: NeedsBanner, actions: LibraryTopActions, hiding: Boolean, onClose: () -> Unit) {
     val res = LocalContext.current.resources
     val words = when (banner.kind) {
         // Since v1.5, in its own words ("…: the helper stopped when the phone restarted"), never only "not recorded".
@@ -326,7 +360,7 @@ private fun NeedsLine(banner: NeedsBanner, actions: LibraryTopActions, onClose: 
         actionLabel = label,
         onAction = run,
         onClose = onClose,
-        closeLabel = res.getString(R.string.v2_lib_server_close)
+        closeLabel = res.getString(if (hiding) R.string.v2_lib_need_hide else R.string.v2_lib_server_close)
     )
 }
 

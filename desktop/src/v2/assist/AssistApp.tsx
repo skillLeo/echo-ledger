@@ -6,7 +6,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed, usePrivacyStatus } from "../../lib/privacy";
-import { api } from "../../lib/ipc";
+import { api, type ResizeEdge } from "../../lib/ipc";
 import { quietStart } from "../../lib/assistButton";
 import { Button } from "../components";
 import { ShareLine, ShareToggle, WindowShareBadge, frameOf, useShareToggle } from "../../components/ShareVisibility";
@@ -25,6 +25,9 @@ import { useScreenHelp } from "./screenHelp/useScreenHelp";
 import { consentLine } from "./screenHelp/screenHelp";
 import { AssistCardV2 } from "./AssistCardV2";
 import { PracticeCard } from "./PracticeCard";
+import { CompactFrame } from "../floating/CompactFrame";
+import { floatingPlatform, useSizeKeys } from "../floating/coreBridge";
+import "../floating/card.css";
 import { replacePractice, startPractice } from "../assistant/practiceEntry";
 import { EMPTY_CARD, PLAN_LINE_MS, cardReducer, isSessionActive, practiceHolds, sessionActiveOf, shown, tierPlans, type CallLineAction, type CardState } from "./card";
 import { refreshEntitlements, useEntitlements } from "../../lib/entitlements";
@@ -144,6 +147,9 @@ export default function AssistApp() {
   setNewNames(!!ui.flags.ca_names);
   const [state, dispatch, local] = useAssistCard(fixture);
   const cardV2 = !!ui.flags.ca_card_v2;
+  // Small by default (RD-1, ui_compact_floating): card v2 in the frame the captions have, at S, M or L. A practice keeps
+  // its own card.
+  const compactCard = !!ui.flags.ui_compact_floating && cardV2;
   useEffect(() => dispatch({ type: "card_v2", on: cardV2 }), [cardV2, dispatch]);
   // After the call its answers stay for the list (memory only) until the card closes.
   const screenHelp = useScreenHelp(state.sessionId, ui.flags, state.ended);
@@ -270,9 +276,11 @@ export default function AssistApp() {
   const pulled = usePulled();
   // While screen help shows an answer it may grow taller (the answer and its chips above the fold).
   const screenAnswer = (screenHelp.shown || screenHelp.afterCall) && screenHelp.props.answers.list.length > 0;
-  useCardFollows(cardV2 && showing, state.ended ? null : state.sessionId, pulled, screenAnswer);
+  // The core sizes a compact card (S, M, L or dragged), so it doesn't follow what the card shows.
+  useCardFollows(cardV2 && showing && !(compactCard && !beginner), state.ended ? null : state.sessionId, pulled, screenAnswer);
   // The card's own screen-share toggle (in its header), its line (at its foot) and its frame: dashed while hidden.
   const share = useShareToggle(null);
+  const sizeKeys = useSizeKeys(compactCard);
   // CA-A5 on a Mac that failed the Share Check or never ran it: a tip once per session before a whole-screen share, and
   // after one (the card stepped away for it) the line that says so.
   const privacyNow = usePrivacyStatus();
@@ -403,13 +411,15 @@ export default function AssistApp() {
       </div>
     );
   }
-  return (
-    <div className="el-root el-embedded el-assist-root" data-pulled={pulled || undefined}>
-      <h1 className="el-visually-hidden">{featureName}</h1>
+  const dragCard = () => void assist.dragCard().catch(() => undefined);
+  const resizeCard = (edge: ResizeEdge) => void assist.resizeCard(edge).catch(() => undefined);
+  // In the compact frame the tab has the lock and the frame the edge, so the card has neither, nor its own corners.
+  const compact = compactCard;
+  const card = (
       <Card state={state} hint={local.hint} muted={local.mutedUntil > now} paused={local.paused}
-        badge={share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
-        offerBadge={!!share.view?.v2}
-        shareLine={share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
+        badge={compact ? null : share.view?.v2 ? <ShareToggle view={share.view} onToggle={share.toggle} testId="window-share-badge" /> : <WindowShareBadge />}
+        offerBadge={!compact && !!share.view?.v2}
+        shareLine={!compact && share.view?.v2 && <ShareLine view={share.view} className="el-assist__share" />} frame={!compact && share.view?.v2 ? frameOf(share.view) : null} shareNote={shareNote}
         reveal={reveal} helpWaiting={helpWaiting} name={featureName} names={!!ui.flags.ca_names} tierPlans={tierPlans(entitlements?.plans)}
         screenHelp={screenHelp.shown || screenHelp.afterCall ? <ScreenHelpPanel {...screenHelp.props} chips={panelChips(cardV2, state.screenLast)} /> : null}
         screenHelpMenu={screenHelp.shown ? { on: screenHelp.on, onToggle: screenHelp.toggle } : null}
@@ -446,8 +456,8 @@ export default function AssistApp() {
             run(() => assist.set({ muted_seconds: 0, paused: false }));
           },
           onHide,
-          onDragStart: () => void assist.dragCard().catch(() => undefined),
-          onResize: (edge) => void assist.resizeCard(edge).catch(() => undefined),
+          onDragStart: dragCard,
+          onResize: compact ? undefined : resizeCard,
           onResetPlace: () => void assist.resetPlace().catch(() => undefined),
           // While screen help is on for the call, the notice says it can read what's shared on screen.
           onCopyConsent: () => run(() => navigator.clipboard.writeText(consentLine(CONSENT_LINE, screenHelp.on))),
@@ -493,6 +503,34 @@ export default function AssistApp() {
               : assist.startReplacing(state.sessionId, state.prepId, null, true, null));
           },
         }} />
+  );
+  if (compact) {
+    const view = share.view;
+    return (
+      <div className="el-root el-embedded el-fcard-root" data-testid="assist-compact">
+        <h1 className="el-visually-hidden">{featureName}</h1>
+        <CompactFrame name={featureName} className="el-fcard" shown share={view} onShare={share.toggle} keys={sizeKeys} platform={floatingPlatform()}
+          onDrag={dragCard} onResize={resizeCard} wake={shown(state)?.id}>
+          {(_size, { unconfirmed }) => (
+            // Meant to be private but not confirmed, or the toggle failed: said above the card, which never scrolls it away.
+            <div className="el-fcard__inner">
+              {(unconfirmed && view) || share.problem ? (
+                <div className="el-fcard__warn" data-testid="compact-share-warning">
+                  {unconfirmed && view && <ShareLine view={view} className="el-fcard__share" hideChange />}
+                  {share.problem && <p className="el-fcard__problem" role="alert" dir="auto">{share.problem}</p>}
+                </div>
+              ) : null}
+              {card}
+            </div>
+          )}
+        </CompactFrame>
+      </div>
+    );
+  }
+  return (
+    <div className="el-root el-embedded el-assist-root" data-pulled={pulled || undefined}>
+      <h1 className="el-visually-hidden">{featureName}</h1>
+      {card}
     </div>
   );
 }

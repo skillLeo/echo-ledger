@@ -70,6 +70,9 @@
   border-radius: var(--el-radius-md);
 }
 .el-ftab .share-toggle--private { color: var(--el-role-hud-success); }
+/* Meant to be private, but the core hasn't confirmed it (or hiding failed): the lock says so in its colour. */
+.el-ftab .share-toggle--private:not([data-tone="private"]) { color: var(--el-role-hud-warning); }
+.el-ftab .share-toggle--private[data-tone="failed"] { color: var(--el-role-hud-danger); }
 .el-ftab .share-toggle--visible { color: var(--el-role-hud-text-secondary); }
 .el-ftab .share-toggle:hover { background: var(--el-role-hud-hover); }
 

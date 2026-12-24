@@ -12,9 +12,9 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Services\Assist\AssistTransport;
 use App\Services\Assist\Http\EventStream;
 use App\Services\Assist\Http\LiveHandler;
+use App\Support\Limits;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -39,10 +39,9 @@ final class AssistLiveController extends Controller
         }
         // Each message is a request: 10 a second per session, and at most 4 streams open.
         $rate = 'assist-live:'.$session->id;
-        if (RateLimiter::tooManyAttempts($rate, 10)) {
+        if (! Limits::take($rate, 10, 1)) {
             throw new ApiError(429, 'rate_limited', 'Too many messages. Send less often.', headers: ['Retry-After' => '1']);
         }
-        RateLimiter::hit($rate, 1);
         $open = 'assist-live-open:'.$session->id;
         if (self::openStreams($open, +1) > self::MAX_STREAMS) {
             self::openStreams($open, -1);

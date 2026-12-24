@@ -96,7 +96,7 @@ final class Teammates
         // Since v1.5 each person also gets an email, and the sending is in the sender's audit log.
         foreach ($people as $person) {
             if (EmailPreferences::wants($person, EmailPreferences::SHARING)) {
-                Mail::to($person->email)->queue(new ShareReceivedMail($sender->name, $title, $kind === 'project', url('/app/shared-with-me'), $note, $sender->email));
+                Mail::to($person->email)->locale($person->preferredLocale())->queue(new ShareReceivedMail($sender->name, $title, $kind === 'project', url('/app/shared-with-me'), $note, $sender->email));
             }
         }
         app(AuditLog::class)->record('sent_to_teammate', $sender->id, $target, 'Sent '.($kind === 'project' ? 'project ' : '').$audited.' to '.Str::limit($people->pluck('email')->implode(', '), 160, '…'));

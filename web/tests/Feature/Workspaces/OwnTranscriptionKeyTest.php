@@ -184,7 +184,8 @@ it('sets up the key on Profile → Transcription key in three steps, and refuses
     $this->actingAs($this->user, 'web');
     $this->user->forceFill(['consent_seen_at' => now()])->save();
 
-    $this->get('/app/settings/transcription-key')->assertOk()->assertSee('Transcription key')->assertSee('Transcripts on Free use your own free Groq key.');
+    $this->get('/app/settings/transcription-key')->assertOk()->assertSee('Transcription key')
+        ->assertSee('On a plan without included transcription, transcripts use your own free Groq key.')->assertDontSee('Transcripts on Free');
     Livewire\Livewire::test(EditProfile::class, ['subpage' => 'transcription-key'])
         ->set('groqKey', 'gsk_wrong_key_000000000000000000')->call('saveGroqKey')
         ->assertSet('groqKeyError', "That key didn't work. Check it on console.groq.com and paste it again.");

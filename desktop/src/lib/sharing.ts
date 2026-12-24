@@ -104,7 +104,7 @@ export function linkState(link: Pick<ShareLink, "active" | "revoked_at">, lang?:
   return statusText(linkStatus(link), lang);
 }
 
-/** "3 views · last viewed Oct 30 · 4:05 pm", "Not viewed yet". */
+/** "3 views · last viewed Oct 30 · 4:05 PM", "Not viewed yet". */
 export function viewsText(link: Pick<ShareLink, "view_count" | "last_viewed_at">, lang?: Lang): string {
   const { t, tc } = wordsIn(lang);
   if (!link.view_count) return t("Not viewed yet");

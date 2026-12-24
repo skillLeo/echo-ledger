@@ -179,7 +179,8 @@ final class GoogleController extends Controller
         }
         [$user, $state] = $pending;
         $data = $request->validate(['password' => ['nullable', 'string', 'max:4096'], 'code' => ['nullable', 'string', 'max:64']]);
-        if ($this->guard->lockedFor($user->email) > 0) {
+        // Counted before it is checked (SignInGuard::claim), so tries sent at once cannot all pass.
+        if (! $this->guard->tryClaim($user->email)) {
             return $this->confirmAgain($user, $state, 'Too many tries. Wait a few minutes, then try again.');
         }
         // With two-step sign-in the code is the proof (Google already stood in for the password); without it, the password.
@@ -187,7 +188,7 @@ final class GoogleController extends Controller
             ? filled($data['code'] ?? null) && $this->codes->verify($user, (string) $data['code'])
             : (bool) $state['link'] && filled($data['password'] ?? null) && Hash::check((string) $data['password'], $user->password);
         if (! $ok) {
-            $this->guard->fail($user->email, $user->id);
+            $this->guard->claimedFailed($user->email, $user->id);
             $this->audit->record('login_failed', $user->id, null, 'Google sign-in not confirmed for '.Str::limit($user->email, 120, ''));
 
             return $this->confirmAgain($user, $state, $user->hasTwoFactor() ? 'That code is wrong or was used already.' : 'That password is wrong.');
@@ -229,7 +230,7 @@ final class GoogleController extends Controller
     /** The account holder hears of a Google account linked (SecurityChangeMail), with the browser it was linked in. */
     private static function tellLinked(User $user): void
     {
-        Mail::to($user->email)->queue(new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED,
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED,
             WebSessions::describe((string) request()->userAgent()), EditProfile::settingsUrl('security'), web: true));
     }
 

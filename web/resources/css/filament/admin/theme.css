@@ -997,6 +997,12 @@ thead .fi-ta-selection-cell {
     font-weight: 600;
 }
 
+/* Right to left: an English title (dir="auto") still keeps the list's right edge, and its "…" falls at the end of its
+   own words, not over its first ones. */
+html[dir='rtl'] .el-row-title[dir='auto'] {
+    text-align: right;
+}
+
 .el-row-title.el-unread::before {
     content: '';
     display: inline-block;
@@ -1680,6 +1686,57 @@ textarea.el-field-input {
     50% {
         opacity: 0.55;
     }
+}
+
+/* A chart widget while it loads (filament.widgets.chart-skeleton): Filament's card stays, with the chart's header (16 / 24
+   padding, a 24px line, a line under it) and its plot (24 padding around the chart's size), so the widgets under it
+   stay where they land. */
+.fi-loading-section:has(.el-csk) {
+    display: block;
+    place-items: stretch;
+    padding: 0;
+}
+
+.fi-loading-section:has(.el-csk) .fi-loading-placeholder-content {
+    display: block;
+    place-items: stretch;
+}
+
+.el-csk {
+    container-type: inline-size;
+}
+
+.el-csk-head {
+    display: flex;
+    align-items: center;
+    box-sizing: content-box;
+    height: 24px;
+    padding: var(--space-4) var(--space-5);
+    border-bottom: 1px solid var(--border);
+}
+
+.el-csk-head .el-skeleton {
+    width: 160px;
+    height: 16px;
+}
+
+/* As the chart draws its plot: twice as wide as tall, up to the chart's height (--el-csk-most, set on the element). One
+   bar per day, as thin as the chart's own and spread as its days are. */
+.el-csk-plot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-around;
+    gap: var(--space-4);
+    box-sizing: content-box;
+    height: min(var(--el-csk-most), calc((100cqi - 2 * var(--space-5)) / 2));
+    padding: var(--space-5);
+}
+
+.el-csk-bar {
+    display: block;
+    flex: 1 1 0;
+    max-width: 24px;
+    border-radius: var(--radius-tag) var(--radius-tag) 0 0;
 }
 
 /* A stats widget while it loads (filament.widgets.stats-skeleton): no card around the cards, which take Filament's

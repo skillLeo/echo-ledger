@@ -333,6 +333,18 @@
   --el-desktop-floating-pill-shadow: 0px 8px 24px 0px #00000066;
   --el-desktop-floating-idle-opacity: 0.7;
   --el-desktop-floating-idle-after: 4000ms;
+  --el-desktop-floating-captions-small-font: system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  --el-desktop-floating-captions-small-size: 16px;
+  --el-desktop-floating-captions-small-line: 22px;
+  --el-desktop-floating-captions-small-weight: 400;
+  --el-desktop-floating-captions-medium-font: system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  --el-desktop-floating-captions-medium-size: 18px;
+  --el-desktop-floating-captions-medium-line: 25px;
+  --el-desktop-floating-captions-medium-weight: 400;
+  --el-desktop-floating-captions-urdu-font: "Noto Nastaliq Urdu", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  --el-desktop-floating-captions-urdu-size: 18px;
+  --el-desktop-floating-captions-urdu-line: 34px;
+  --el-desktop-floating-captions-urdu-weight: 400;
   --el-role-bg-canvas: #FAFAF9;
   --el-role-bg-surface: #FFFFFF;
   --el-role-bg-subtle: #F4F4F2;

@@ -322,10 +322,23 @@ pub fn category_of(items: &[ActivityItem]) -> crate::notifications::Category {
     if kinds.all(|k| k == first) { first } else { Category::Other }
 }
 
+/// The items to notify as groups (pure): the account and security ones, then the rest, each left out when empty. Each
+/// group has its own category, so an account notice never waits for a call with the others (`notifications::show`).
+pub fn account_apart(items: Vec<ActivityItem>) -> Vec<Vec<ActivityItem>> {
+    let (account, rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| {
+        use crate::notifications::Category;
+        Category::of_activity(i.kind.as_deref()) == Category::Account
+    });
+    [account, rest].into_iter().filter(|group| !group.is_empty()).collect()
+}
+
+/// What a notification says while EchoLedger is locked.
+pub const LOCKED_TEXT: (&str, &str) = ("EchoLedger", "New activity. Unlock EchoLedger to see it.");
+
 /// What the OS notification says. While the app is locked it says nothing about the recording.
 pub fn notification_text(items: &[ActivityItem], locked: bool) -> Vec<(String, String)> {
     if locked {
-        return vec![("EchoLedger".into(), "New activity. Unlock EchoLedger to see it.".into())];
+        return vec![(LOCKED_TEXT.0.into(), LOCKED_TEXT.1.into())];
     }
     if items.len() > MAX_SINGLE {
         return vec![("EchoLedger".into(), format!("{} new notifications", items.len()))];

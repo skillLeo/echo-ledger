@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Enums\SessionStatus;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Enums\UploadStatus;
 use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\SettingsContext;
@@ -67,6 +71,26 @@ it('lists the last five recordings on Home, newest first, each opening its page,
         ->assertDontSee('Call number 1')->assertDontSee('Binned call')->assertDontSee('Not their call')
         ->assertSee('href="'.e(url('/app/sessions/'.$newest->id)).'"', false)
         ->assertSee('href="'.e(url('/app/sessions')).'"', false);
+});
+
+it('marks a failed recording on Home as the Library does, and leaves out a call still on the device', function () {
+    Fx::fakeRecordingsDisk();
+    $user = homeParityPerson();
+    $device = Fx::device($user);
+    $done = fn (string $title, int $hoursAgo, SessionStatus $status = SessionStatus::Completed) => Fx::session($user, $device, ['title' => $title,
+        'started_at' => now()->subHours($hoursAgo), 'ended_at' => now()->subHours($hoursAgo)->addMinutes(3), 'status' => $status]);
+    Fx::transcript($done('Finished call', 5));
+    Fx::pendingRecording($done('Call with +92 300 1234567', 4, SessionStatus::Uploading), 'audio')->update(['upload_status' => UploadStatus::Failed, 'received_chunks' => []]);
+    $done('Weekly sync', 3)->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Failed, 'error_code' => 'engine_error']);
+    $done('WhatsApp call', 1, SessionStatus::Recording);
+
+    $html = $this->get('/app')->assertOk()->getContent();
+
+    expect($html)->toContain('Finished call')->toContain('Call with +92 300 1234567')->toContain('Weekly sync')
+        ->not->toContain('WhatsApp call')
+        ->and(substr_count($html, 'data-recent-status="failed"'))->toBe(2)
+        ->and($html)->toContain('Failed · Retry');
+    $this->get('/app/sessions')->assertOk()->assertDontSee('WhatsApp call');
 });
 
 it('says where recordings will appear before there are any, and stays off the classic Home', function () {

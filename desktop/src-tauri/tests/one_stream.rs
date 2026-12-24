@@ -1015,10 +1015,12 @@ fn a_run_whose_one_socket_starts_and_the_other_is_refused_as_busy_gets_to_soniox
     // The app's runs: the last of a run's sockets to start (each said once) starts the run, one before it is only one
     // of its streams.
     let runs = include_str!("../src/stt/mod.rs");
-    assert!(runs.contains("one_stream::SetStarts::new(granted.grants.len())"));
+    let chain = include_str!("../src/stt/handover.rs");
+    assert!(chain.contains("let starts = SetStarts::new(sockets.len());") && chain.contains("let all = self.starts.one_started();"));
+    assert!(chain.contains("(0, true) => StartNews::All,") && chain.contains("(0, false) => StartNews::Some,"), "the chain's first run's starts");
     assert!(runs.contains("&& !said_started.swap(true, Ordering::SeqCst)"));
-    let last = runs.find("if set.one_started() {").expect("the set's starts");
-    let (whole, some) = (runs[last..].find("stream.started(&hub_app, generation)"), runs[last..].find("stream.started_some(&hub_app, generation)"));
+    let news = runs.find("let news = run.socket_started();").expect("the run's starts");
+    let (whole, some) = (runs[news..].find("handover::StartNews::All => stream.started(&app, hooks.generation),"), runs[news..].find("handover::StartNews::Some => stream.started_some(&app, hooks.generation),"));
     assert!(whole.is_some_and(|w| some.is_some_and(|s| w < s)), "the run's start when every socket has, else one of its streams");
 }
 
@@ -1664,8 +1666,10 @@ fn practice_speech_is_reported_as_practice_with_its_session_never_as_dictation()
     let shared = include_str!("../src/stt/shared.rs");
     let practice = &shared[shared.find("async fn open_practice_run(").unwrap()..];
     assert!(practice.contains("let practice = state.assist.practice_id();\n    let hooks = RunHooks { usage: Some(super::UsageAs { use_case: PRACTICE_USAGE.to_string(), session_id: practice.clone() }), ..hooks };"));
+    // Every run of a start (each hand-over's too) reports as its token was asked for.
     let stt = include_str!("../src/stt/mod.rs");
-    assert!(stt.contains("reported_as(use_case, session_id, hooks.as_ref().and_then(|h| h.usage.as_ref()))"));
+    assert!(stt.contains("let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.as_ref().and_then(|h| h.usage.as_ref()));"));
+    assert!(stt.contains("RunUsage::new(self.token_use_case.clone(), self.token_session.clone(), "));
 }
 
 #[test]
@@ -1673,10 +1677,14 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     use desktop_lib::stt::reported_as;
     // API 2.0.0-ax: the token is asked for as the run is reported. A practice's: `practice` with its practice session.
     let stt = include_str!("../src/stt/mod.rs");
+    let spec = &stt[stt.find("    fn spec(").unwrap()..];
+    let spec = &spec[..spec.find("\n    }\n").unwrap()];
+    assert!(spec.contains("let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.as_ref().and_then(|h| h.usage.as_ref()));"));
+    assert!(stt.contains("grants_for(&self.app, &self.token_use_case, &self.channels, self.token_session.as_deref(), self.language.clone(), fallback).await"));
     let shared_start = &stt[stt.find("pub async fn start_shared(").unwrap()..];
     let shared_start = &shared_start[..shared_start.find("\n    }\n").unwrap()];
-    assert!(shared_start.contains("let (token_use_case, token_session) = reported_as(use_case, session_id.clone(), hooks.usage.as_ref());"));
-    assert!(shared_start.contains("grants_for(app, &token_use_case, channels, token_session.as_deref(), language, hooks.fallback)"));
+    assert!(shared_start.contains("let fallback = hooks.fallback;") && shared_start.contains("let spec = self.spec(app, use_case, channels, targets, Some(recording), session_id, language, Some(hooks));"));
+    assert!(shared_start.contains("let granted = spec.grants(fallback).await?;"));
     // A call's run has no such hooks: its token is live captions' with its recording's session, as before; dictation's
     // own start never goes through them.
     assert_eq!(reported_as("live_captions", Some("01JREC".into()), None), ("live_captions".to_string(), Some("01JREC".to_string())));
@@ -1688,7 +1696,8 @@ fn practice_asks_its_speech_token_as_practice_with_its_session_and_a_call_keeps_
     assert!(open.contains("start_shared(app, \"live_captions\", &channels, TARGETS, base_offset_ms, session_id, language, hooks,"));
     let single = &stt[stt.find("pub async fn start(").unwrap()..];
     let single = &single[..single.find("\n    }\n").unwrap()];
-    assert!(single.contains("grants_for(app, use_case, channels, session_id.as_deref(), language, false)"), "dictation's own token, never the fallback");
+    assert!(single.contains("let spec = self.spec(app, use_case, channels, targets, record_turns, session_id, language, None);"), "no hooks: its own use case");
+    assert!(single.contains("let granted = spec.grants(false).await"), "dictation's own token, never the fallback");
 }
 
 #[test]

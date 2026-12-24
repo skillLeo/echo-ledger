@@ -1,11 +1,11 @@
 <x-mail::message>
-# Confirm your email
+# {{ __('Confirm your email') }}
 
-Open the link below to confirm this address for your @brand account. Until it is confirmed, the console and the apps cannot sign you in.
+{{ __('Open the link below to confirm this address for your :app account. Until it is confirmed, the console and the apps cannot sign you in.', ['app' => \App\Support\Brand::name()]) }}
 
 <x-mail::button :url="$url">
-Confirm my email
+{{ __('Confirm my email') }}
 </x-mail::button>
 
-The link works for {{ $minutes }} minutes. If you did not make an @brand account, you can ignore this email.
+{{ __('The link works for :minutes minutes. If you did not make an :app account, you can ignore this email.', ['minutes' => $minutes, 'app' => \App\Support\Brand::name()]) }}
 </x-mail::message>

@@ -3,7 +3,7 @@
     safety, export and delete, and how to report a security problem (also /.well-known/security.txt). Every line
     says what the Privacy Policy says, in fewer words.
 --}}
-@extends('site.layout')
+@extends('site.frame')
 
 @section('title', __('Security').' · '.\App\Support\Brand::name())
 @section('description', __('How :name protects your recordings: encryption, private by default, two-step sign-in and passkeys, export and delete.', ['name' => \App\Support\Brand::name()]))
@@ -51,7 +51,10 @@
         </ul>
 
         <h2>{{ __('Screen shares') }}</h2>
-        <p>{{ __('Private in screen shares. Only you can see it.') }} {{ \App\Support\AssistName::site('In the Mac and Windows apps, the Call Assistant card and captions stay out of the screen you share; each window has its own switch in Settings.') }}</p>
+        <p>{{ __("Like a presenter's notes, the live help is for you.") }} {{ \App\Support\AssistName::site('In the Mac and Windows apps, the Call Assistant card and captions stay out of the screen you share; each window has its own switch in Settings.') }}</p>
+
+        <h2>{{ __('Recording and consent') }}</h2>
+        <p>{{ __('You choose what :name records, on your own phone and computer.', ['name' => \App\Support\Brand::name()]) }} {{ __(\App\Support\RecordingConsent::TEXT) }} {{ __('The simplest way is to say so at the start of the call.') }}</p>
 
         <h2>{{ __('Where your data is kept') }}</h2>
         <p>{{ filled($host)

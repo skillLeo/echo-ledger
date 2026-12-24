@@ -66,4 +66,15 @@ class PlanStateTest {
         assertEquals(7, shown.screen().index)
         assertEquals("Screen 7 · 14:32", ScreenMoments.label(shown.screen()))
     }
+
+    @Test
+    fun `a free plan's own minutes only when the plan includes transcription`() {
+        val included = mapOf("platform_transcription" to com.echoledger.mobile.data.FeatureDto(true, "Transcription on EchoLedger"))
+        val locked = mapOf("platform_transcription" to com.echoledger.mobile.data.FeatureDto(false, "Transcription on EchoLedger"))
+        assertEquals(120L, PlanState(key = "free", monthlyMinutes = 120, features = included).freeMinutes)
+        assertNull(PlanState(key = "free", monthlyMinutes = 120, features = locked).freeMinutes)
+        assertNull(PlanState(key = "free", monthlyMinutes = 0, features = included).freeMinutes)
+        assertNull(PlanState(key = "free", monthlyMinutes = null, features = included).freeMinutes)
+        assertNull(PlanState(key = "free", monthlyMinutes = 120).freeMinutes)
+    }
 }

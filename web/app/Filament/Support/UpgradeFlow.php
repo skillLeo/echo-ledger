@@ -279,7 +279,7 @@ final class UpgradeFlow
         return $date !== null ? ConsoleDates::format($date, 'j F Y', 'j F Y') : '';
     }
 
-    /** A time as Formats::time writes it ("3:42 pm" or "15:42", as the person chose), in Urdu "3:42 شام". */
+    /** A time as Formats::time writes it ("3:42 PM" or "15:42", as the person chose), in Urdu "3:42 شام". */
     public static function clock(DateTimeInterface|string|null $at): string
     {
         $date = Formats::local($at);
@@ -287,7 +287,7 @@ final class UpgradeFlow
             return Formats::time($at);
         }
 
-        return ConsoleDates::time($date, Shell::preferences()['clock'] === '24h' ? 'H:i' : 'g:i a');
+        return ConsoleDates::time($date, Shell::timeFormat());
     }
 
     public static function approvedLine(UpgradeRequest $request, string $plan): string
@@ -420,8 +420,11 @@ final class UpgradeFlow
         } else {
             $used = (int) ($minutes['used'] ?? 0);
             $meter = self::meter($used, $limit === null ? null : (int) $limit);
-            // In the console's language: "230 of 600 min" · "600 میں سے 230 منٹ"; "Resets 1 Dec" · "1 دسمبر کو دوبارہ شروع ہوگا".
-            $value = $limit === null ? __(':n min', ['n' => number_format($used)]) : __(':used of :limit min', ['used' => number_format($used), 'limit' => number_format((int) $limit)]);
+            // What is left, as the Call Assistant and Screen help rows under it count (BW-59); the bar still fills as they
+            // are used. In the console's language: "370 of 600 min left" · "600 میں سے 370 منٹ باقی"; "Resets 1 Dec" · "1 دسمبر کو
+            // دوبارہ شروع ہوگا". Without a limit, the minutes used.
+            $value = $limit === null ? __(':n min', ['n' => number_format($used)])
+                : __(':left of :limit min left', ['left' => number_format(max(0, (int) $limit - $used)), 'limit' => number_format((int) $limit)]);
             // "1 Dec" · "1 دسمبر"; the screen readers' "1 December" · "1 دسمبر".
             $day = ConsoleDates::format($resets, 'j M', 'j F');
             $near = $meter['percent'] !== null && $meter['percent'] >= 80 && $meter['percent'] < 100;
@@ -433,7 +436,7 @@ final class UpgradeFlow
             };
             $out[] = ['id' => 'plan.usage.minutes', 'title' => 'Transcription', 'value' => $value, 'percent' => $meter['percent'], 'tone' => $meter['tone'],
                 'line' => $line, 'link' => $near && $buyer ? ['label' => __('Upgrade'), 'url' => $upgradeUrl] : null, 'after' => $near && $buyer ? ' '.__('or wait until :date.', ['date' => $day]) : null,
-                'label' => __('Transcription, :value used, resets :date', ['value' => $value, 'date' => ConsoleDates::format($resets, 'j F', 'j F')])];
+                'label' => __($limit === null ? 'Transcription, :value used, resets :date' : 'Transcription, :value, resets :date', ['value' => $value, 'date' => ConsoleDates::format($resets, 'j F', 'j F')])];
         }
 
         $assist = self::assistMeter($context, $buyer, $upgradeUrl);

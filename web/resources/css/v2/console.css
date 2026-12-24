@@ -99,6 +99,12 @@ html[lang='ur'] .fi-body :is(.v2-sb-note, .el-set-sub, .el-set-foot, .el-meter-l
     line-height: var(--el-text-urdu-caption-line);
 }
 
+/* A toast's title and lines (Filament's notifications, in the caption size) wrap in Urdu too: the Urdu caption's line
+   keeps Nastaliq's letters from touching the line under them. */
+html[lang='ur'] :is(.fi-no-notification-title, .fi-no-notification-body) {
+    line-height: var(--el-text-urdu-caption-line);
+}
+
 html[lang='ur'] .fi-body :is(.fi-section-header-heading, .text-lg, .text-xl) {
     line-height: calc(var(--el-text-urdu-body-line) * 1.3);
 }
@@ -2494,8 +2500,10 @@ html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
 }
 
 /* Right to left: a row's title keeps the list's right edge even when its words are English (dir="auto" on the title
-   makes it left to right, so its ellipsis falls at the end of its own words). D4 6. */
-html[dir='rtl'] .v2-row-title {
+   makes it left to right, so its ellipsis falls at the end of its own words). D4 6. A Library row's second and third
+   lines do the same, so "WhatsApp · Galaxy S25 · …" keeps the app's name on a phone. */
+html[dir='rtl'] .v2-row-title,
+html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     text-align: right;
 }
 

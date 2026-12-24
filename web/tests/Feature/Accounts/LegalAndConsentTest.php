@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Auth\EditProfile;
+use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\RecordingConsentNotice;
 use App\Models\User;
 use App\Services\InterfaceFlags;
@@ -32,6 +33,36 @@ it('lists every processor of recordings and what each receives', function () {
         expect($page)->toContain($processor);
     }
     expect($page)->toContain('What it receives')->toContain(RecordingConsent::TEXT);
+});
+
+it('names every other service that gets data, says what screen help sends, and claims no certificate pinning', function () {
+    $page = (string) $this->get('/privacy')->getContent();
+
+    foreach (['Cloudflare R2 (backup storage)', 'Sentry (EU)', 'Have I Been Pwned', '<h2>Screen help</h2>', '<h2>Connecting Claude or ChatGPT</h2>'] as $part) {
+        expect($page)->toContain($part);
+    }
+    expect($page)->toContain('only when you press Look at screen, its shortcut or Help me now')
+        ->toContain('Anthropic does not use it to train its models.')
+        ->toContain('Soniox does not store live audio or the words it hears')
+        ->toContain('kept 90 days after that with your name, email and internet address removed')
+        ->toContain('under your own Groq key')
+        ->not->toContain('certificate pinning');
+});
+
+it('names every engine that can get live audio in the Live audio paragraph', function () {
+    $page = (string) $this->get('/privacy')->getContent();
+    preg_match('#<p><strong>Live audio\.</strong>(.*?)</p>#s', $page, $live);
+
+    expect($live[1] ?? '')->toContain('AssemblyAI')->toContain('Soniox')->toContain('ElevenLabs')->toContain('Microsoft Azure Speech');
+});
+
+it('ties the own Groq key to a plan without included transcription, not to Free, which includes minutes', function () {
+    $page = (string) $this->get('/privacy')->getContent();
+
+    expect($page)->toContain('<strong>On a plan without included transcription</strong> your recordings are transcribed by Groq under your own Groq key')
+        ->toContain('(on a plan without included transcription, under your own Groq key)')
+        ->not->toContain('On the Free plan')
+        ->not->toContain('on the Free plan');
 });
 
 it('names a storage company only when the files are in a bucket', function () {
@@ -81,6 +112,27 @@ it('shows a new account the recording-consent notice once, then keeps it in the 
     $this->actingAs($user->fresh(), 'web');
     $this->get('/app')->assertOk();
     $this->get('/app/settings/privacy')->assertOk()->assertSee('Recording consent')->assertSee('Acknowledged on');
+});
+
+it('opens the page that was asked for once the notice is understood, with its query', function () {
+    $user = User::factory()->newAccount()->create();
+    $this->actingAs($user, 'web');
+
+    $this->get('/app/trial?from=phone')->assertRedirect(RecordingConsentNotice::getUrl());
+    Livewire::test(RecordingConsentNotice::class)->callAction(TestAction::make('understood')->schemaComponent('consent-actions', schema: 'content'))
+        ->assertRedirect(url('/app/trial?from=phone'));
+
+    $this->actingAs($user->fresh(), 'web');
+    $this->get('/app/trial')->assertOk();
+});
+
+it('opens the dashboard after the notice when it was opened on its own', function () {
+    $user = User::factory()->newAccount()->create();
+    $this->actingAs($user, 'web');
+
+    $this->get(RecordingConsentNotice::getUrl())->assertOk();
+    Livewire::test(RecordingConsentNotice::class)->callAction(TestAction::make('understood')->schemaComponent('consent-actions', schema: 'content'))
+        ->assertRedirect(Dashboard::getUrl());
 });
 
 it('shows the notice, its button and its links in Urdu to an account that reads Urdu', function () {

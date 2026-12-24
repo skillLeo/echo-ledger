@@ -17,6 +17,10 @@ return [
 
     'default' => env('CACHE_STORE', 'database'),
 
+    // The store of the rate limits' counts (null: the default). The file store does not add up a count atomically, so
+    // requests arriving together could pass a limit together (App\Support\Limits): with it the counts go to the database.
+    'limiter' => env('CACHE_LIMITER', env('CACHE_STORE', 'database') === 'file' ? 'database' : null),
+
     /*
     |--------------------------------------------------------------------------
     | Cache Stores

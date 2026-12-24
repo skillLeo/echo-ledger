@@ -22,7 +22,7 @@ final class TranscriptReadyMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "Transcript ready: {$this->title}";
+        return __('Transcript ready: :title', ['title' => $this->title]);
     }
 
     protected function template(): string

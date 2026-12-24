@@ -209,6 +209,25 @@ class PlanPageParityTest : ScreenTest() {
     }
 
     @Test
+    fun freeWithIncludedMinutesSaysThemWhereTheKeyLineWasOnBothPages() {
+        val launch = free().copy(
+            monthlyMinutes = 120,
+            features = features() + ("platform_transcription" to FeatureDto(true, "Transcription on EchoLedger"))
+        )
+        plan = launch
+        vm.updateSettings { it.copy(plan = launch) }
+        pumpUntil("the plan") { vm.settings.value.plan == launch }
+        page = 0
+        showBoth()
+        assertTrue("classic says the minutes", shown("120 transcription minutes a month, free."))
+        assertTrue("classic has no key line", !shown("own free Groq key"))
+        page = 1
+        compose.waitForIdle()
+        assertTrue("v2 says the minutes", shown("120 transcription minutes a month, free."))
+        assertTrue("v2 has no key line", !shown("own free Groq key"))
+    }
+
+    @Test
     fun theCardSaysThePlanItsEndAndUpgradeOrCompareOpenThePlans() {
         showBoth()
         assertTrue(shown("Free plan"))

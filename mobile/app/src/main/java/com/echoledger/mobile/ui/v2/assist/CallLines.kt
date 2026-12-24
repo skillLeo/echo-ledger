@@ -82,7 +82,7 @@ private fun LineBar(words: String, button: String?, onClick: () -> Unit, tag: St
             .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s4)
             .fillMaxWidth()
             .heightIn(min = EchoTokens.Layout.controlTouchMin)
-            .background(c.accentSoft, RoundedCornerShape(EchoTokens.Component.cardRadius / 2))
+            .background(c.accentSoft, RoundedCornerShape(EchoTokens.Phone.controlRadius))
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically
     ) {

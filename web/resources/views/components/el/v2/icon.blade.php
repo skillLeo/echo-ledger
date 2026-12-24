@@ -15,7 +15,8 @@
         'library' => '<rect x="7.5" y="3.5" width="13" height="13" rx="2.5"/>'.($filled
             ? '<path d="M10 3.5h8A2.5 2.5 0 0 1 20.5 6v8a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 7.5 14V6A2.5 2.5 0 0 1 10 3.5zM12.3 7.2v5.6l4.5-2.8z" fill="currentColor" fill-rule="evenodd" stroke="none"/>'
             : '<path d="M12.5 7.6v4.8l4-2.4-4-2.4z"/>').'<path d="M3.5 8v10A2.5 2.5 0 0 0 6 20.5h10"/>',
-        'live' => '<circle cx="12" cy="12" r="8.5"/>'.$dot(12, 12, $filled ? 5 : 3.5),
+        // The Assistant (Call Assistant): the desktop's headset (Lucide "headset"), the phone's too; never Record's dot.
+        'live' => '<path d="M3 11a9 9 0 1 1 18 0M21 16v2a4 4 0 0 1-4 4h-5"/><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5zM21 11v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z" fill="'.$fill.'"/>',
         'ask' => '<path d="M20.5 11.5a8.5 8.5 0 0 1-12.4 7.5L3.5 20l1.1-4.2A8.5 8.5 0 1 1 20.5 11.5z" fill="'.$fill.'"/>',
         'settings' => $filled
             ? '<path d="'.$gear.'M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 1 0 0-6.8z" fill="currentColor" fill-rule="evenodd"/>'

@@ -11,8 +11,10 @@ use App\Models\CaptureSession;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Widgets\ChartWidget;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 
 /** Sessions per day over the last 14 days, one series per source device. */
@@ -39,6 +41,15 @@ class SessionsChart extends ChartWidget
     protected int|string|array $columnSpan = 'full';
 
     protected ?string $maxHeight = '260px';
+
+    /** While it loads: its card, heading and a plot of the chart's own height, not a spinner in a short box. */
+    protected ?string $placeholderHeight = 'auto';
+
+    #[Unexposed]
+    public function getLoadingPlaceholder(): View
+    {
+        return view('filament.widgets.chart-skeleton', ['height' => $this->maxHeight, 'bars' => 14]);
+    }
 
     protected function getData(): array
     {
@@ -88,5 +99,11 @@ class SessionsChart extends ChartWidget
     protected function getType(): string
     {
         return 'bar';
+    }
+
+    /** A count of recordings: whole numbers from 0 up, not 0.1 … 1.0 when the busiest day had one (BW-55). */
+    protected function getOptions(): array
+    {
+        return ['scales' => ['y' => ['beginAtZero' => true, 'ticks' => ['precision' => 0]]]];
     }
 }

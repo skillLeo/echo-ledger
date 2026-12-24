@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Help answers settings search finds beside the settings (the computer's and the console's help articles). -->
+<resources>
+    <string name="v2_set_help_answers">Help</string>
+    <string name="v2_set_help_q_pay">How do I pay for Pro or Business?</string>
+    <string name="v2_set_help_a_pay">Tap Upgrade, choose a plan and send the amount to our bank account. Then add a screenshot of the receipt.</string>
+    <string name="v2_set_help_q_approval">How long does approval take?</string>
+    <string name="v2_set_help_a_approval">We check receipts every day. Most are done within a few hours.</string>
+    <string name="v2_set_help_q_receipt">How do I send my payment screenshot?</string>
+    <string name="v2_set_help_a_receipt">Open Settings › Plan &amp; usage, open your request and tap Add receipt.</string>
+    <string name="v2_set_help_q_key">When do transcripts use my own Groq key?</string>
+    <string name="v2_set_help_a_key">On a plan without included transcription, transcripts use your own free Groq key. Create one at console.groq.com and paste it in Settings › Transcription key.</string>
+    <string name="v2_set_help_q_minutes">When do my minutes reset?</string>
+    <string name="v2_set_help_a_minutes">Your minutes reset on the 1st of each month. Unused minutes don\'t carry over.</string>
+    <string name="v2_set_help_q_dark">How do I turn on dark mode?</string>
+    <string name="v2_set_help_a_dark">Go to Settings › Appearance › Theme and choose Dark.</string>
+    <string name="v2_set_help_q_delete">How do I delete my account?</string>
+    <string name="v2_set_help_a_delete">Go to Settings › Privacy &amp; data › Delete my account. We erase your recordings and data.</string>
+</resources>
