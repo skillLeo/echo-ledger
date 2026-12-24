@@ -327,9 +327,9 @@ it('says a limited plan\'s meters in Urdu: amounts of their limits, the near, pa
     foreach (['of 600 min', "You've used", 'or wait until', 'Upgrade', '="Transcription, '] as $phrase) {
         expect(leftoverHas($near, $phrase))->toBeFalse("Pro near: \"{$phrase}\" is still in English");
     }
-    expect(leftoverWords($near))->toContain('600 میں سے 500 منٹ')->toContain('آپ اپنے 83% منٹ استعمال کر چکے ہیں۔')->toContain('اپ گریڈ کریں یا 1 دسمبر تک انتظار کریں۔')
+    expect(leftoverWords($near))->toContain('600 میں سے 100 منٹ باقی')->toContain('آپ اپنے 83% منٹ استعمال کر چکے ہیں۔')->toContain('اپ گریڈ کریں یا 1 دسمبر تک انتظار کریں۔')
         ->not->toMatch('/[٠-٩۰-۹]/u');
-    expect(leftoverWords(leftoverPage($this, true, 'en', 'settings-plan')))->toContain('500 of 600 min')->toContain("You've used 83% of your minutes.")->toContain('Upgrade or wait until 1 Dec.');
+    expect(leftoverWords(leftoverPage($this, true, 'en', 'settings-plan')))->toContain('100 of 600 min left')->toContain("You've used 83% of your minutes.")->toContain('Upgrade or wait until 1 Dec.');
     $minutes(600);
     $paused = leftoverMeters(leftoverPage($this, true, 'ur', 'settings-plan'));
     expect(leftoverHas($paused, 'Transcription is paused until'))->toBeFalse()
