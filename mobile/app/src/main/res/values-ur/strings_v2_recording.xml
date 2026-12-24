@@ -105,6 +105,8 @@
     <string name="v2_rec_version_previous_in">پچھلا (%1$s)</string>
     <string name="v2_rec_live">لائیو کیپشنز (حتمی ابھی باقی)</string>
     <string name="v2_rec_skip_silence">خاموشی چھوڑ دیں</string>
+    <!-- Follow: the transcript keeps the line being played in view. -->
+    <string name="v2_rec_follow">ساتھ ساتھ چلیں</string>
     <string name="v2_rec_bookmark_at">%1$s پر بک مارک</string>
     <string name="v2_rec_detail_device">ڈیوائس</string>
     <string name="v2_rec_detail_created">ریکارڈ ہوئی</string>
