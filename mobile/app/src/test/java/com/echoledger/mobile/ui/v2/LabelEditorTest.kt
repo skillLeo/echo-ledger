@@ -51,7 +51,9 @@ import org.junit.Test
 /**
  * The label editor in the v2 Library with labels_v2 on (plans/LABELS.md 3): New label sends its name, colour and icon
  * at once; a colour of one's own takes only `#rrggbb`; an older name over 30 letters is kept while unchanged, a new one is
- * refused, and only what changed is sent; Delete says how many recordings have it, and Undo brings it back.
+ * refused, and only what changed is sent; Delete says how many recordings have it, and Undo brings it back. The title
+ * menu shows each label's icon, one Edit label…, Add suggested labels while some are missing, and what labels are for
+ * when there are none.
  */
 class LabelEditorTest : ScreenTest() {
     private val icon = ProjectLook.ICONS.keys.first()
@@ -60,7 +62,7 @@ class LabelEditorTest : ScreenTest() {
         {"key":"clients","name":"Clients","color":"#e15f56","position":0,"count":1},
         {"key":"lahore","name":"$older","color":"#458cde","position":1,"count":0,"icon":"$icon"}]}"""
 
-    private fun seed() {
+    private fun seed(lists: String = listsJson, count: Int = 2) {
         runBlocking { app.pairLocally(server) }
         vm.updateSettings { it.copy(uiFlags = it.uiFlags + (UiFlags.LABELS_V2 to true)) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
@@ -77,7 +79,7 @@ class LabelEditorTest : ScreenTest() {
                 )
             )
         )
-        server.on("GET", "/api/lists", FakeServer.json(200, listsJson))
+        server.on("GET", "/api/lists", FakeServer.json(200, lists))
         runBlocking { app.graph.library.refresh() }
         show {
             EchoV2Theme(darkTheme = false) {
@@ -91,7 +93,7 @@ class LabelEditorTest : ScreenTest() {
             }
         }
         pumpUntil("the library") { compose.onAllNodesWithText("Bilal Traders").fetchSemanticsNodes().isNotEmpty() }
-        pumpUntil("the lists") { vm.lists.value.size == 2 }
+        pumpUntil("the lists") { server.requestsTo("GET", "/api/lists").isNotEmpty() && vm.lists.value.size == count }
     }
 
     private fun menu() {
@@ -236,5 +238,48 @@ class LabelEditorTest : ScreenTest() {
         menuOf(older)
         compose.onNodeWithText("Delete label…").performClick()
         awaitText("No recordings have this label.")
+    }
+
+    @Test
+    fun aLabelsMenuHasOneEditLabelThatOpensTheEditor() {
+        seed()
+        menuOf("Clients")
+        compose.onNodeWithText("Edit label…").assertExists()
+        assertTrue(compose.onAllNodesWithText("Rename…").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Change colour…").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Edit label…").performClick()
+        awaitText("Edit label")
+        compose.onNode(hasTestTag("label-colour-red")).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+    }
+
+    @Test
+    fun addSuggestedLabelsAddsTheMissingOnesSaysHowManyAndThenGoes() {
+        seed()
+        val five = LabelLook.DEFAULTS.mapIndexed { i, d ->
+            val hex = LabelLook.PRESETS.getValue(d.colour)
+            """{"key":"${d.key}","name":"${d.english}","color":"$hex","position":${i + 2},"count":0,"icon":"${d.icon}"}"""
+        }
+        val all = listsJson.substringAfter("[").substringBeforeLast("]") + "," + five.joinToString(",")
+        val keys = LabelLook.DEFAULTS.joinToString(",") { "\"${it.key}\"" }
+        server.on(
+            "POST",
+            "/api/lists/defaults",
+            FakeServer.json(200, """{"data":[$all],"added":[$keys]}""")
+        )
+        menu()
+        compose.onNode(hasContentDescription("Add suggested labels") and hasClickAction()).performScrollTo().performClick()
+        pumpUntil("asked") { server.requestsTo("POST", "/api/lists/defaults").isNotEmpty() }
+        awaitText("5 labels added")
+        pumpUntil("in the row") { vm.lists.value.size == 7 }
+        menu()
+        assertTrue(compose.onAllNodes(hasContentDescription("Add suggested labels")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun withNoLabelsTheMenuSaysWhatTheyAreFor() {
+        seed(lists = """{"data":[]}""", count = 0)
+        menu()
+        compose.onNodeWithText("Labels help you sort recordings.").performScrollTo().assertExists()
+        compose.onNode(hasContentDescription("Add suggested labels") and hasClickAction()).assertExists()
     }
 }

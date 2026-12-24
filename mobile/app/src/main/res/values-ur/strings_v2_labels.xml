@@ -17,4 +17,11 @@
         <item quantity="one">یہ %1$d ریکارڈنگ پر ہے۔ ریکارڈنگ رہے گی؛ صرف لیبل ہٹے گا۔</item>
         <item quantity="other">یہ %1$d ریکارڈنگز پر ہے۔ ریکارڈنگز رہیں گی؛ صرف لیبل ہٹے گا۔</item>
     </plurals>
+    <string name="v2_lb_empty">لیبل آپ کی ریکارڈنگز کو ترتیب دینے میں مدد کرتے ہیں۔</string>
+    <string name="v2_lb_edit_ask">لیبل بدلیں…</string>
+    <string name="v2_lb_suggested">تجویز کردہ لیبل شامل کریں</string>
+    <plurals name="v2_lb_suggested_added">
+        <item quantity="one">%1$d لیبل شامل ہو گیا</item>
+        <item quantity="other">%1$d لیبل شامل ہو گئے</item>
+    </plurals>
 </resources>

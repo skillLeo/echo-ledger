@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -145,14 +146,17 @@ fun LabelPreview(name: String, colour: String?, icon: String?, modifier: Modifie
     }
 }
 
-/** A label's mark: its icon in its colour, or its dot when it has none or this app doesn't know the icon yet. */
+/**
+ * A label's mark: its icon in its colour ([iconSize]: a chip's small one, a menu row's large one), or its dot when it
+ * has none or this app doesn't know the icon yet.
+ */
 @Composable
-fun LabelMark(colour: String?, icon: String?, modifier: Modifier = Modifier) {
+fun LabelMark(colour: String?, icon: String?, modifier: Modifier = Modifier, iconSize: Dp = EchoTokens.Icon.sm) {
     val c = EchoV2.colors
     val look = LabelLook.look(colour, c.isDark, c.bgSurface)
     val vector = icon?.let { ProjectLook.ICONS[it] }
     if (vector != null) {
-        Icon(vector, null, modifier.size(EchoTokens.Icon.sm), tint = look?.text ?: c.textSecondary)
+        Icon(vector, null, modifier.size(iconSize), tint = look?.text ?: c.textSecondary)
     } else {
         Box(modifier.size(EchoTokens.Component.statusDotSize).background(look?.dot ?: c.bgSubtle, CircleShape))
     }

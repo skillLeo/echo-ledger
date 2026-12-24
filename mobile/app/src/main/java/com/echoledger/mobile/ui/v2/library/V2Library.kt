@@ -502,6 +502,7 @@ fun V2LibraryScreen(
     var rowMenuPage by remember { mutableStateOf(RowPage.Menu) }
     // The row menu (row_menu_v2), opened by a long press where it was: the row and that place.
     val rowMenuOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
+    val labelsOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.LABELS_V2] == true
     var rowPopup by remember { mutableStateOf<Pair<V2Row, IntOffset>?>(null) }
 
     // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
@@ -850,7 +851,7 @@ fun V2LibraryScreen(
     )
     if (menuOpen) {
         LibraryMenuSheet(
-            LibraryMenuData(target, placeCounts, savedViews, viewsReady, lists, labelCounts),
+            LibraryMenuData(target, placeCounts, savedViews, viewsReady, lists, labelCounts, labelsOn),
             LibraryMenuActions(
                 onChoose = ::choose,
                 onNewView = {
@@ -887,6 +888,17 @@ fun V2LibraryScreen(
                 onDeleteLabel = {
                     menuOpen = false
                     deletingLabel = it
+                },
+                onEditLabel = {
+                    menuOpen = false
+                    renamingLabel = it
+                },
+                onAddSuggested = {
+                    menuOpen = false
+                    scope.launch {
+                        val added = vm.addDefaultLabels() ?: return@launch
+                        if (added.isNotEmpty()) toasts.show(res.getQuantityString(R.plurals.v2_lb_suggested_added, added.size, added.size))
+                    }
                 },
                 onSharedWithMe = {
                     menuOpen = false
@@ -979,7 +991,7 @@ fun V2LibraryScreen(
             deletingLabel = null
         },
         onMade = { choose(LibraryTarget.Label(it.key)) },
-        labelsV2 = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.LABELS_V2] == true
+        labelsV2 = labelsOn
     )
 }
 

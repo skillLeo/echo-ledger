@@ -17,4 +17,11 @@
         <item quantity="one">It\'s on %1$d recording. The recording stays; only the label is removed.</item>
         <item quantity="other">It\'s on %1$d recordings. The recordings stay; only the label is removed.</item>
     </plurals>
+    <string name="v2_lb_empty">Labels help you sort recordings.</string>
+    <string name="v2_lb_edit_ask">Edit label…</string>
+    <string name="v2_lb_suggested">Add suggested labels</string>
+    <plurals name="v2_lb_suggested_added">
+        <item quantity="one">%1$d label added</item>
+        <item quantity="other">%1$d labels added</item>
+    </plurals>
 </resources>
