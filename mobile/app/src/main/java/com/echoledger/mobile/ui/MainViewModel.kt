@@ -1609,8 +1609,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun requestLinks(): List<com.echoledger.mobile.data.RequestLinkDto>? =
         workspaceCall("The request links could not be loaded.") { it.requestLinks() }
 
-    suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): com.echoledger.mobile.data.RequestLinkDto? =
-        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt) }
+    suspend fun createRequestLink(
+        title: String,
+        clientId: String?,
+        expiresAt: String?,
+        settings: com.echoledger.mobile.data.RequestSettings? = null
+    ): com.echoledger.mobile.data.RequestLinkDto? =
+        workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt, settings) }
+
+    suspend fun updateRequestLink(
+        id: String,
+        settings: com.echoledger.mobile.data.RequestSettings
+    ): com.echoledger.mobile.data.RequestLinkDto? =
+        workspaceCall("The request link's settings could not be saved.") { it.updateRequestLink(id, settings) }
 
     suspend fun revokeRequestLink(id: String): Boolean =
         workspaceCall("The request link could not be turned off.") { it.revokeRequestLink(id) } != null

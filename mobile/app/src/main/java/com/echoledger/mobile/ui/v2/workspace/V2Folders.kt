@@ -32,6 +32,7 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.RequestLinkDto
+import com.echoledger.mobile.data.RequestSettings
 import com.echoledger.mobile.data.SharedItemDto
 import com.echoledger.mobile.ui.LinkExpiry
 import com.echoledger.mobile.ui.MainViewModel
@@ -52,6 +53,7 @@ import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
 import com.echoledger.mobile.ui.v2.components.EchoSelect
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
+import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.library.LINK_DAYS
@@ -271,15 +273,19 @@ private fun SharedRow(item: SharedItemDto, onOpen: (LibraryItem) -> Unit, onSave
     }
 }
 
-/** A request link's line: "Off · Acme · 3 files received · until 29 Nov 2026", in the screen's words. */
+/**
+ * A request link's line: "Off · Acme · 3 files received · 2 submissions · until 29 Nov 2026", in the screen's words;
+ * the submissions only with request messages ([messages], 2.0.0-cc).
+ */
 @Composable
-private fun requestMeta(link: RequestLinkDto, projects: List<ClientDto>): String {
+private fun requestMeta(link: RequestLinkDto, projects: List<ClientDto>, messages: Boolean = false): String {
     val res = LocalContext.current.resources
     val locale = screenLocale()
     return listOfNotNull(
         if (link.revokedAt != null) res.getString(R.string.v2_req_off) else null,
         projects.firstOrNull { it.id == link.clientId }?.name ?: res.getString(R.string.v2_fold_inbox),
         res.getQuantityString(R.plurals.v2_req_received, link.received, link.received),
+        link.submissions?.takeIf { messages }?.let { res.getQuantityString(R.plurals.v2_req_submissions, it, it) },
         link.expiresAt?.let { res.getString(R.string.v2_req_until, shareDate(it, locale)) }
     ).joinToString(" · ")
 }
@@ -313,6 +319,13 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = fa
     var made by remember { mutableStateOf<RequestLinkDto?>(null) }
     var turningOff by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
+    // Request messages (2.0.0-cc): a new link's message settings, and a link's own while they are being changed.
+    val appSettings by vm.settings.collectAsState()
+    val messages = appSettings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES] == true
+    var newSettings by remember { mutableStateOf(RequestSettings.DEFAULT) }
+    var editing by remember { mutableStateOf<Pair<String, RequestSettings>?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val saved = stringResource(R.string.v2_req_saved)
     LaunchedEffect(reload) {
         val answer = vm.requestLinks()
         failed = answer == null
@@ -357,15 +370,17 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = fa
                                 EchoChip(stringResource(words), selected = days == d, onClick = { days = d })
                             }
                         }
+                        if (messages) RequestSettingsFields(newSettings) { newSettings = it }
                         EchoButton(
                             stringResource(R.string.v2_req_make),
                             onClick = {
                                 working = true
                                 scope.launch {
-                                    vm.createRequestLink(title, into, LinkExpiry.at(days))?.let {
+                                    vm.createRequestLink(title, into, LinkExpiry.at(days), newSettings.takeIf { messages })?.let {
                                         made = it
                                         creating = false
                                         title = ""
+                                        newSettings = RequestSettings.DEFAULT
                                         reload++
                                     }
                                     working = false
@@ -416,10 +431,19 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = fa
                 )
 
                 else -> list.forEach { link ->
+                    // With request messages, a working link's row opens its settings to change.
+                    val changeable = messages && link.revokedAt == null
                     EchoListRow(
                         title = link.title ?: stringResource(R.string.v2_req_link),
-                        meta = requestMeta(link, linkProjects),
+                        meta = requestMeta(link, linkProjects, messages),
                         leading = { EchoAvatar(icon = EchoIcons.Link) },
+                        onClickLabel = if (changeable) stringResource(R.string.v2_req_edit) else null,
+                        // A second tap closes them, unsaved.
+                        onClick = if (changeable) {
+                            { editing = if (editing?.first == link.id) null else link.id to link.settings() }
+                        } else {
+                            null
+                        },
                         trailing = if (link.revokedAt == null) {
                             {
                                 val named = stringResource(
@@ -437,10 +461,59 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = fa
                             null
                         }
                     )
+                    editing?.takeIf { it.first == link.id }?.let { (id, settings) ->
+                        EchoCard(pad) {
+                            Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
+                                RequestSettingsFields(settings) { editing = id to it }
+                                EchoButton(
+                                    stringResource(R.string.v2_req_save),
+                                    onClick = {
+                                        saving = true
+                                        scope.launch {
+                                            if (vm.updateRequestLink(id, settings) != null) {
+                                                editing = null
+                                                reload++
+                                                toasts.show(saved)
+                                            }
+                                            saving = false
+                                        }
+                                    },
+                                    loading = saving,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/**
+ * A request link's message settings (2.0.0-cc, plans/REQUEST_MESSAGES.md D6): the longest message and voice note, as
+ * choices inside the contract's ranges (a value set elsewhere is kept among them), and Name and Email required.
+ */
+@Composable
+private fun RequestSettingsFields(settings: RequestSettings, onChange: (RequestSettings) -> Unit) {
+    val res = LocalContext.current.resources
+    EchoSelect(
+        stringResource(R.string.v2_req_message_limit),
+        (RequestSettings.MESSAGE_CHARS + settings.messageMaxChars).distinct().sorted(),
+        settings.messageMaxChars,
+        { onChange(settings.copy(messageMaxChars = it)) },
+        // Latin digits with a thousands comma in every language, as the sender's counter shows them ("1,240 / 20,000").
+        { n -> res.getQuantityString(R.plurals.v2_req_chars, n, String.format(java.util.Locale.US, "%,d", n)) }
+    )
+    EchoSelect(
+        stringResource(R.string.v2_req_voice_limit),
+        (RequestSettings.VOICE_MINUTES + settings.voiceNoteMaxMinutes).distinct().sorted(),
+        settings.voiceNoteMaxMinutes,
+        { onChange(settings.copy(voiceNoteMaxMinutes = it)) },
+        { n -> res.getQuantityString(R.plurals.v2_req_minutes, n, n) }
+    )
+    EchoSwitch(settings.nameRequired, { onChange(settings.copy(nameRequired = it)) }, stringResource(R.string.v2_req_name_required))
+    EchoSwitch(settings.emailRequired, { onChange(settings.copy(emailRequired = it)) }, stringResource(R.string.v2_req_email_required))
 }
 
 private const val TITLE_LIMIT = 120
