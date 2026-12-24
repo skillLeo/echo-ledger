@@ -239,6 +239,11 @@ reports.
   minutes, and the limits: minutes a month, storage (GB), devices per person, retention (days), seats, AI credits (US$
   a month), longest recording (minutes), recordings a day. An empty number means no limit. **Engines** says which
   speech engines the plan may use (the person's own Groq key and the computer's own transcription cost you nothing).
+  Live captions and dictation need one that streams: AssemblyAI, ElevenLabs, Soniox or Azure Speech. A plan without
+  any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
+  Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
+  list that the plan has; a plan with AssemblyAI also uses ElevenLabs where a language's list puts it first, so Pro
+  keeps the captions it had in every language.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
