@@ -386,6 +386,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             // Since 2.0.0-cc ("Request messages"): the maker's submissions, while the flag is on for them.
             Route::get('request-submissions', [RequestSubmissionController::class, 'index'])->name('api.request-submissions');
             Route::get('request-submissions/{id}', [RequestSubmissionController::class, 'show'])->whereUlid('id')->name('api.request-submissions.show');
+            Route::get('request-submissions/{id}/zip', [RequestSubmissionController::class, 'zip'])->whereUlid('id')->name('api.request-submissions.zip');
             // Links in the apps (v1.5): what a /s/, /p/ or /r/ link is for this device, to open it in place.
             Route::get('links/resolve', [LinkController::class, 'resolve'])->name('api.links.resolve');
             Route::get('vocabulary', [VocabularyController::class, 'show'])->name('api.vocabulary');
