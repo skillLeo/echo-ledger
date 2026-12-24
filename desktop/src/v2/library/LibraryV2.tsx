@@ -17,7 +17,7 @@ import type { NoticeTarget, Notify } from "../../lib/notice";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import {
   Badge, Banner, Button, Card, Dialog, PickBox, useFocusTrap, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, SkeletonRow,
-  Toast, ToastRegion, BackToTop, scrollRootOf,
+  Toast, ToastRegion, BackToTop, scrollRootOf, LabelMark,
 } from "../components";
 import { binHours, binSentence, eraseInWords, groupTitle, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
 import { RecordingRow } from "./RecordingRow";
@@ -54,7 +54,7 @@ import { QueueV2, queueNeedsCount } from "./QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { addToListMenu, listKey, NewLabelFor, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
-import { ContextMenu, Menu, menuPointFor, RowMenu, type MenuItem } from "../components/Menu";
+import { ContextMenu, Menu, menuPointFor, RowMenu, type MenuItem, type MenuSearch } from "../components/Menu";
 import type { RowMenuFrom } from "../components/rowMenuPlace";
 import {
   copyForAiToClipboard, exportMenu, exportRecordings, knownLabels, shownExportView, LabelDialog, MoveDialog, RenameDialog,
@@ -275,9 +275,14 @@ export type LibraryV2Props = {
   previewPane?: boolean;
   /** ROW_MENU.md (flag row_menu_v2): rows with one chevron and one menu of the app's own, kept inside the window. */
   rowMenu?: boolean;
+  /**
+   * Labels v2 (flag labels_v2, contract 2.0.0-ce): the Labels list with each label's icon (or dot) in its colour, a
+   * search field and Create label; L on a row and selection mode's Labels open it; the rows show labels as chips.
+   */
+  labelsV2?: boolean;
 };
 
-export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false, rowMenu: rowMenuOn = false }: LibraryV2Props) {
+export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false, rowMenu: rowMenuOn = false, labelsV2 = false }: LibraryV2Props) {
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const recovered = useRecovered();
@@ -346,8 +351,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, []);
   useEffect(() => () => window.clearTimeout(debounce.current), []);
   const { lists, reload: reloadLists } = useLists();
+  // labels_v2: each label's list by key (its icon on the rows).
+  const listByKey = useMemo(() => new Map((lists ?? []).map((l) => [l.key, l])), [lists]);
   const myViews = useMyViews();
-  const [newLabel, setNewLabel] = useState<{ ids: string[] } | null>(null);
+  const [newLabel, setNewLabel] = useState<{ ids: string[]; name?: string } | null>(null);
   const [savingView, setSavingView] = useState(false);
   // The filter panel: open or closed is remembered; under 1440 px it slides over the list and starts closed.
   const { width, height } = useWindowSize();
@@ -479,7 +486,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   /** Our right-click menu (Windows; a Mac shows the system's): a recording's or the picked ones', or the list's space. */
   const [context, setContext] = useState<{ at: { x: number; y: number }; ids: string[]; space?: true; trash?: true } | null>(null);
   // row_menu_v2: the row menu that is open, from the row's chevron or the pointer, and the row it was opened on.
-  const [rowMenuAt, setRowMenuAt] = useState<{ ids: string[]; from: RowMenuFrom; rowId: string; chevron: boolean } | null>(null);
+  // The row menu open now (row_menu_v2), or with labels_v2 the Labels list alone (L on a row, selection mode's Labels).
+  const [rowMenuAt, setRowMenuAt] = useState<{ ids: string[]; from: RowMenuFrom; rowId: string; chevron: boolean; labels?: boolean } | null>(null);
   const [organise, setOrganise] = useState<Organise | null>(null);
   // The row menu's Share › (RM5): Copy link opens the share link part, Share with people… the sending part.
   const [sharing, setSharing] = useState<{ item: LibraryItem; start: "link" | "send" } | null>(null);
@@ -1636,6 +1644,15 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     } else if (key === "x" && focused && !mod && !e.altKey) {
       e.preventDefault();
       toggle(focused);
+    } else if (labelsV2 && lists && key.toLowerCase() === "l" && focused && !mod && !e.altKey && !e.shiftKey) {
+      // labels_v2: L opens the Labels list under the row's end (its chevron with row_menu_v2), on the ticked ones when
+      // it is one of them.
+      e.preventDefault();
+      const row = root.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(focused)}"]`)?.closest("li");
+      const at = row?.querySelector<HTMLElement>(".el-rec__chevron") ?? row?.querySelector<HTMLElement>(".el-rec__end") ?? row;
+      if (!at) return;
+      setContext(null);
+      setRowMenuAt({ ids: choosing && picked.has(focused) ? pickedIds : [focused], from: { anchor: at.getBoundingClientRect() }, rowId: focused, chevron: false, labels: true });
     }
   };
   // UX-17: the keyup half of Space on a row given to the pane's player (a button would open the full page on it).
@@ -1751,6 +1768,28 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       }, LIBRARY_KEYS))).map((item) => (paneOn && item.action === "recording.open" ? { ...item, label: t("Open full page") } : item)),
     };
   };
+  /**
+   * The Labels list (Labels ▸, L, selection mode's Labels): every label ticked when all the chosen recordings carry it,
+   * then New label…. With labels_v2 each label shows its icon (or dot) in its colour, and ticking leaves the list open
+   * (several labels at once).
+   */
+  const labelChoices = (ids: readonly string[], ctx: ActionContext): MenuItem[] => {
+    const chosen = (items ?? []).filter((i) => ids.includes(i.id));
+    const inList = (key: string) => chosen.length > 0 && chosen.every((i) => (i.labels ?? []).some((l) => listKey(l) === key));
+    const marks = labelsV2 ? new Map((lists ?? []).map((l) => [l.key, l])) : null;
+    return [
+      ...(lists ? choiceItems("recording.labels", lists.map((l) => ({ value: l.key, label: l.name, checked: inList(l.key) })), ctx) : []).map((item) => {
+        const list = marks?.get(item.choice ?? "");
+        return list ? { ...item, keepOpen: true, mark: <LabelMark name={list.name} colour={list.color} icon={list.icon} decorative /> } : item;
+      }),
+      ...contextItems(["-", "label.new"], ctx).map((item, at) => (at === 0 && lists?.length ? { ...item, separator: true } : item)),
+    ];
+  };
+  /** labels_v2: the Labels list's search field; a name no label has offers Create label “name” (the new-label dialog, filled in). */
+  const labelSearch = (ids: readonly string[]): MenuSearch | undefined => (labelsV2 && lists ? {
+    label: t("Search labels"),
+    create: (name) => ({ label: t("Create label “:name”", { name }), icon: Icons.PlusIcon, onPick: () => setNewLabel({ ids: [...ids], name }) }),
+  } : undefined);
   /** row_menu_v2's items (ROW_MENU.md 5): ROW_MENU_ONE or ROW_MENU_MANY, in sentence case, with this system's keys. */
   const rowMenuItems = (ids: readonly string[]): { title?: string; items: MenuItem[] } => {
     const real = currentPlatform();
@@ -1771,7 +1810,6 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     const share = one
       ? menuItems(ROW_SHARE.filter((id) => heard || id === "file.shareWithPeople"), { ...ctx, context: true }).map((item) => ({ ...item, onPick: shareRuns[item.action] }))
       : [];
-    const inList = (key: string) => chosen.length > 0 && chosen.every((i) => (i.labels ?? []).some((l) => listKey(l) === key));
     const where = one ? one.client?.id ?? "none" : null;
     // Mark as important, and Remove important (the plan's words) for any that are; both for a mix.
     const important = (on: boolean) => contextItems(["recording.important"], { ...ctx, state: { ...ctx.state, important: on } }, {}, LIBRARY_KEYS);
@@ -1781,10 +1819,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       ...(chosen.some((i) => !!i.important) ? important(true).map((item) => ({ ...item, label: t("Remove important"), shortcut: anyOff ? undefined : item.shortcut })) : []),
     ].map((item) => ({ item }));
     const shown = withBothImportant(both, contextItems(list, ctx, {
-      "recording.labels": [
-        ...(lists ? choiceItems("recording.labels", lists.map((l) => ({ value: l.key, label: l.name, checked: inList(l.key) })), ctx) : []),
-        ...contextItems(["-", "label.new"], ctx).map((item, at) => (at === 0 && lists?.length ? { ...item, separator: true } : item)),
-      ],
+      "recording.labels": labelChoices(ids, ctx),
       "recording.moveToProject": choiceItems("recording.moveToProject", [
         { value: "none", label: t("No project"), checked: where === "none" },
         ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
@@ -1799,7 +1834,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       if (!item.action || item.choice !== undefined || !LIBRARY_KEYS.has(item.action)) return item;
       return { ...item, shortcut: shortcutOf(item.action, real) ?? undefined };
     };
-    return { title: manyTitle(ids.length), items: shown.map(keys) };
+    const search = labelSearch(ids);
+    return { title: manyTitle(ids.length), items: shown.map(keys).map((item) => (search && item.action === "recording.labels" && item.items ? { ...item, search } : item)) };
   };
   /** Opens the row menu (row_menu_v2) on a row: on the ticked rows when it is one of them in selection mode. */
   const openRowMenu = (item: LibraryItem, from: RowMenuFrom, chevron: boolean) => {
@@ -1990,9 +2026,13 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const dialogs = (
     <>
       {context?.trash && <ContextMenu label={context.ids.length ? t("Deleted recording actions") : t("Trash actions")} items={trashMenu(context.ids)} at={context.at} onClose={() => setContext(null)} />}
-      {rowMenuAt && (
+      {rowMenuAt && !rowMenuAt.labels && (
         <RowMenu label={rowMenuAt.ids.length === 1 ? t("Recording actions") : t("Actions for :count recordings", { count: rowMenuAt.ids.length })} title={manyTitle(rowMenuAt.ids.length)}
           items={recordingMenu(rowMenuAt.ids, true).items} from={rowMenuAt.from} onClose={() => setRowMenuAt(null)} />
+      )}
+      {rowMenuAt?.labels && (
+        <RowMenu label={t("Labels")} title={manyTitle(rowMenuAt.ids.length)} items={labelChoices(rowMenuAt.ids, { ...recordingContext(rowMenuAt.ids), platform: "windows" })}
+          search={labelSearch(rowMenuAt.ids)} from={rowMenuAt.from} onClose={() => setRowMenuAt(null)} />
       )}
       {context && !context.trash && (context.space
         ? <ContextMenu label={t("List actions")} items={listSpaceMenu()} at={context.at} onClose={() => setContext(null)} />
@@ -2006,7 +2046,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         <ShareDialog target={{ kind: "session", id: sharing.item.id, title: sharing.item.title ?? null, hasAudio: !sharing.item.audio_deleted_at }}
           start={sharing.start} view={shownExportView([sharing.item])} onClose={() => setSharing(null)} notify={(text, error) => say(text, undefined, error)} />
       )}
-      {newLabel && <NewLabelFor ids={newLabel.ids} onClose={() => setNewLabel(null)} onMade={(list, ids) => void putInList(ids, list, true)} />}
+      {newLabel && <NewLabelFor ids={newLabel.ids} name={newLabel.name} onClose={() => setNewLabel(null)} onMade={(list, ids) => void putInList(ids, list, true)} />}
       {savingView && (
         <ViewNameDialog title={t("Save as view")} save={t("Save view")} onClose={() => setSavingView(false)}
           note={unsaved ? t("Saves these filters, the search and the sort as a view in the sidebar, on every device. :place itself stays in the sidebar.", { place: scopeName(scope) })
@@ -2157,7 +2197,13 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                 <Button size="sm" variant="quiet" icon={Icons.MoveIcon} disabled={!pickedIds.length || tooMany}
                   onClick={() => setOrganise({ kind: "move", ids: pickedIds })}>{t("Move to project")}</Button>
                 <Button size="sm" variant="quiet" icon={Icons.LabelIcon} disabled={!pickedIds.length || tooMany}
-                  onClick={() => setOrganise({ kind: "label", ids: pickedIds })}>{rowMenuOn ? t("Labels") : t("Label")}</Button>
+                  {...(labelsV2 && lists ? { "aria-haspopup": "menu" as const, "aria-expanded": !!rowMenuAt?.labels && !rowMenuAt.rowId } : {})}
+                  onClick={(e) => {
+                    // labels_v2: the Labels list under the button, on every ticked recording (ticks for those all carry).
+                    if (!labelsV2 || !lists) return setOrganise({ kind: "label", ids: pickedIds });
+                    if (rowMenuAt?.labels && !rowMenuAt.rowId) return setRowMenuAt(null);
+                    setRowMenuAt({ ids: pickedIds, from: { anchor: e.currentTarget.getBoundingClientRect() }, rowId: "", chevron: false, labels: true });
+                  }}>{rowMenuOn || labelsV2 ? t("Labels") : t("Label")}</Button>
                 {pickedIds.length > 0 && !tooMany && (
                   <Menu label={t("Share or export")} button={{ variant: "quiet", size: "sm", icon: Icons.ShareIcon, text: t("Export"), "aria-label": t("Share or export"), title: t("Share or export") }}
                     items={[...exportMenu((format) => void exportRecordings(pickedIds, format, say, shownExportView((items ?? []).filter((i) => pickedIds.includes(i.id))))).items!.map((i) => ({ ...i, group: t("Export transcripts") })),
@@ -2333,7 +2379,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                   const r = rowModel(item, undefined, rowViews.summaryFor(item), TIME_ONLY_GROUPS.has(g.key));
                   return (
                     <RecordingRow key={item.id} item={item} r={r} compact={density === "compact"} choosing={choosing} picked={picked.has(item.id)}
-                      labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: labelColour(item, l) }))}
+                      labels={(item.labels ?? []).map((l) => ({ name: l, key: listKey(l), colour: labelColour(item, l), icon: labelsV2 ? listByKey.get(listKey(l))?.icon ?? null : undefined }))}
+                      labelChips={labelsV2}
                       onLabel={(key) => quick("labels", key)}
                       recovered={recovered.has(item.id) ? <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge> : null}
                       onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
