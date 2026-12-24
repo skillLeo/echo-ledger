@@ -9,15 +9,17 @@
     where they can be let go on a project.
 --}}
 @php
-    $tip = $place['label'].' ('.($mac ? '⌘' : 'Ctrl ').$place['shortcut'].')';
+    $tip = $place['shortcut'] === null ? $place['label'] : $place['label'].' ('.($mac ? '⌘' : 'Ctrl ').$place['shortcut'].')';
     $dot = (bool) ($place['dot'] ?? false);
+    // The person's own sidebar (sidebar_custom): a place added since they last looked has a dot, said ", new".
+    $fresh = (bool) ($fresh ?? false);
 @endphp
 @if ($place['url'] !== null)
     <a href="{{ $place['url'] }}" @class(['v2-rail-item', 'is-on' => $place['active']]) @if ($place['active']) aria-current="page" @endif
-        title="{{ $tip }}"@if ($dot) aria-label="{{ __(':name, needs setup', ['name' => $place['label']]) }}"@endif data-module="{{ $place['key'] }}" data-rail="{{ $place['key'] }}" data-rail-shortcut="{{ $place['shortcut'] }}" tabindex="{{ $place['active'] ? '0' : '-1' }}"
+        title="{{ $tip }}"@if ($dot) aria-label="{{ __(':name, needs setup', ['name' => $place['label']]) }}"@endif data-module="{{ $place['key'] }}" data-rail="{{ $place['key'] }}"@if ($place['shortcut'] !== null) data-rail-shortcut="{{ $place['shortcut'] }}"@endif tabindex="{{ $place['active'] ? '0' : '-1' }}"
         x-on:click="railClick($event, @js($place['key']))" x-effect="expanded($el, @js($place['key']))"@if ($place['key'] === 'projects') x-on:dragenter="dragPeek('projects')"@endif>
-        <span class="v2-rail-icon"><x-el.v2.icon :name="$place['icon']" :filled="$place['active']" /><?php if ($dot): ?><span class="v2-rail-dot" aria-hidden="true"></span><?php endif; ?></span>
-        <span class="v2-rail-label">{{ $place['label'] }}</span>
+        <span class="v2-rail-icon"><x-el.v2.icon :name="$place['icon']" :filled="$place['active']" /><?php if ($dot): ?><span class="v2-rail-dot" aria-hidden="true"></span><?php endif; ?><?php if ($fresh): ?><span class="v2-rail-new" aria-hidden="true" data-rail-new></span><?php endif; ?></span>
+        <span class="v2-rail-label">{{ $place['label'] }}<?php if ($fresh): ?><span class="v2-sr">{{ __(', new') }}</span><?php endif; ?></span>
         @if ($place['badge'] !== null)
             {{-- After the name, so it reads "Activity, needs you: 4"; drawn on the icon's corner. --}}
             <span class="v2-rail-badge"><span class="v2-sr">{{ __(', needs you:') }} </span>{{ $place['badge'] }}</span>

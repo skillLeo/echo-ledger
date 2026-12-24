@@ -82,6 +82,11 @@ export {
   LucideSendIcon as SendIcon,
   LucideArrowUpDownIcon as SortIcon,
   LucideArrowUpIcon as ArrowUpIcon,
+  // The sidebar's Customize mode and Settings › Appearance › Sidebar: Move down, the drag handle, shown or hidden.
+  LucideArrowDownIcon as ArrowDownIcon,
+  LucideGripVerticalIcon as GripIcon,
+  LucideEyeIcon as EyeIcon,
+  LucideEyeOffIcon as EyeOffIcon,
   LucideRotateCcwIcon as BackIcon,
   LucideRotateCwIcon as ForwardIcon,
   LucideRadioIcon as RadioIcon,

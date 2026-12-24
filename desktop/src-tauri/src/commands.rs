@@ -830,6 +830,10 @@ pub async fn account_call(app: AppHandle, action: String, id: Option<String>, bo
     if reply.ok && matches!(action.as_str(), "name" | "avatar_remove" | "email_confirm") {
         let _ = app.emit("account:changed", ());
     }
+    // The window's own sidebar change: its version is not news at the next config.
+    if reply.ok && action == "sidebar_save" {
+        crate::sidebar::saved(&reply.data);
+    }
     Ok(reply)
 }
 

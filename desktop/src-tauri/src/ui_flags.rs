@@ -73,6 +73,8 @@ pub const KNOWN: [&str; 32] = [
     "row_menu_v2",
     // Labels v2 (contract 2.0.0-ce): label icons, the searchable Labels list, labels as chips on the rows.
     "labels_v2",
+    // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (crate::sidebar, the window's rail).
+    "sidebar_custom",
 ];
 
 /// The event the window hears when the cached flags change.

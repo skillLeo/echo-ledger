@@ -3835,6 +3835,8 @@ async fn refresh_config(app: &AppHandle) -> bool {
             emit_status(app);
             // The account's call rules (2.0.0-w): read again when their version moved; gone with the flag.
             crate::call_rules::sync(app).await;
+            // The person's sidebar (2.0.0-cg): the window reads it again when its version moved or the flag changed.
+            crate::sidebar::notice(app);
             true
         }
         Err(e) => {

@@ -7,14 +7,14 @@
 // starts that place over; ⌘1…⌘6 go to the places.
 import { newNames } from "../../i18n/names";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Avatar, Icons } from "../components";
-import { Menu, type MenuItem } from "../components/Menu";
+import { Avatar, Icon, Icons } from "../components";
+import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { initials } from "../settings/initials";
 import { FirstRunTips, tipDone } from "./FirstRunTips";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
-import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, keyedPlaces, railPlaces, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
+import { accountTip, entryName, type RailEntry, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, keyedPlaces, railPlaces, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
 import { TitleRow } from "./TitleRow";
 import { readKept, writeKept } from "./kept";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
@@ -30,6 +30,9 @@ import { syncLibrary } from "../library/syncClock";
 import { BrandMark } from "../../components/BrandMark";
 import { useWinTitlebar } from "../../lib/titlebar";
 import { changePreferences, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../lib/shell";
+import { railSplit } from "../../lib/sidebar";
+import { activateSidebar, customizeSidebar, markSeen, saveSidebar, setSidebarItems, useSidebar } from "./sidebarStore";
+import { SidebarEditor, SidebarUndo, type SidebarBefore } from "./SidebarCustomize";
 
 /** Below this window width the panel is a flyout from the rail: tokens.css `--el-breakpoint-flyout` (a test keeps them one). */
 export const FLYOUT_BELOW = 1100;
@@ -165,11 +168,13 @@ export type NavShellProps = {
   panelFlyout?: boolean;
   /** Whose layout this is (the panels hidden, the pin): the server, the email and the workspace; null until known. */
   layoutFor?: string | null;
+  /** sidebar_custom (contract 2.0.0-cg): the person's own order, hidden items and names, kept on the server. Off: as before. */
+  sidebarCustom?: boolean;
   children: ReactNode;
 };
 
 export function NavShell({ place, onPlace, onHome, status, panels, coach = false, feet, panelActions, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
-  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, titleStart, children }: NavShellProps) {
+  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, sidebarCustom = false, titleEnd, titleStart, children }: NavShellProps) {
   // Coach reached any way (its rail item, the Live page's card, Record's Start with Live Assist): its tip is used (PR-H01).
   useEffect(() => {
     if (place === "coach") tipDone("coach");
@@ -201,8 +206,17 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     window.addEventListener(PREFERENCES_EVENT, follow);
     return () => window.removeEventListener(PREFERENCES_EVENT, follow);
   }, []);
+  // The person's own sidebar (sidebar_custom, 2.0.0-cg): its order, hidden items and names, the same on every device;
+  // while it is on, Show names under icons is the compact rail's choice. Off (or nothing read yet): as before.
+  useEffect(() => { activateSidebar(sidebarCustom, layoutFor); }, [sidebarCustom, layoutFor]);
+  const sidebar = useSidebar();
+  const layout = sidebarCustom && sidebar.on ? sidebar.layout : null;
+  const customizing = !!layout && sidebar.customizing;
+  const compact = layout ? !layout.names : compactRail;
+  const [undo, setUndo] = useState<SidebarBefore | null>(null);
+  const [railMenu, setRailMenu] = useState<{ x: number; y: number } | null>(null);
   // A short window: Help and Setup move into the avatar's menu; every place keeps its name.
-  const short = height < (compactRail ? RAIL_FULL_FROM_COMPACT : RAIL_FULL_FROM);
+  const short = height < (compact ? RAIL_FULL_FROM_COMPACT : RAIL_FULL_FROM);
   const [hidden, setHidden] = useState<Set<Place>>(() => loadHidden(layoutFor));
   const [widths, setWidths] = useState(() => loadWidths(layoutFor));
   // Another account: its own layout.
@@ -285,6 +299,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   // small window its panel opens too (and stays open when it was), over the page or beside it.
   const press = (p: Place) => {
     const again = p === place;
+    // Its New dot (2.0.0-cg) goes once it is opened.
+    if (layout?.new.includes(p)) markSeen([p]);
     if (opens) {
       // Its rail item, or ⋯ More (or the avatar) when it is in there (a high zoom).
       opener.current = document.querySelector<HTMLElement>(`.el-rail [data-place="${p}"]`) ?? document.querySelector<HTMLElement>(".el-rail__more .el-rail__item")
@@ -492,8 +508,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   // with the state their words and greying follow.
   // The names this window follows now (ca_names): Go › Assistant is registered with them.
   const named = newNames();
-  const shellLive = useRef({ walk, press, togglePanel, onSearch, find: () => setFindSeq((n) => n + 1), hasSearch: !!title?.search });
-  shellLive.current = { walk, press, togglePanel, onSearch, find: () => setFindSeq((n) => n + 1), hasSearch: !!title?.search };
+  const shellLive = useRef({ walk, press, togglePanel, onSearch, find: () => setFindSeq((n) => n + 1), hasSearch: !!title?.search, layout });
+  shellLive.current = { walk, press, togglePanel, onSearch, find: () => setFindSeq((n) => n + 1), hasSearch: !!title?.search, layout };
   useEffect(() => {
     const r = shellLive;
     const offs = [
@@ -505,8 +521,15 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
       registerAction("view.sidebar", () => r.current.togglePanel()),
       registerAction("edit.find", () => (r.current.hasSearch ? r.current.find() : r.current.onSearch?.())),
       registerAction("edit.searchEverything", () => r.current.onSearch?.()),
-      // View › Theme › Compact rail: the same choice as Settings › Appearance's.
-      registerAction("view.compactRail", () => changePreferences({ compactRail: !loadPreferences().compactRail })),
+      // View › Theme › Compact rail: the same choice as Settings › Appearance's; with the person's own sidebar it is its
+      // Show names under icons, kept on the server.
+      registerAction("view.compactRail", () => {
+        const kept = r.current.layout;
+        if (kept) void saveSidebar({ names: !kept.names });
+        else changePreferences({ compactRail: !loadPreferences().compactRail });
+      }),
+      // View › Customize sidebar… (sidebar_custom): Customize mode on the rail.
+      registerAction("view.customizeSidebar", () => customizeSidebar()),
     ];
     return () => offs.forEach((off) => off());
   }, [named]);
@@ -514,7 +537,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   // menuState.ts) to the actions registered here.
   useMenuPart({ state: {
     canGoBack: canWalk("back"), canGoForward: canWalk("forward"), sidebarHidden: hasPanel && !shown,
-    canRecord: !!onRecord, recording: !!recording, autoRecord: !!callRecording?.on, compactRail,
+    canRecord: !!onRecord, recording: !!recording, autoRecord: !!callRecording?.on, compactRail: compact, sidebarCustom: !!layout,
   } });
   // ⊟ in the title row (UX-20, right after the window's buttons) while the panel is off the screen, and in a small window
   // while its flyout is open (expanded: focus goes back to it); in a small window, the pin (UX-02).
@@ -548,9 +571,9 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   } : undefined;
   // Only Activity shows a number (DES-01, UX-08); the Library has no badge.
   const counts: Partial<Record<Place, number | undefined>> = { activity: activityCount || undefined };
-  const icons: Record<Place, Parameters<typeof RailItem>[0]["icon"]> = {
+  const icons: Record<RailEntry, Parameters<typeof RailItem>[0]["icon"]> = {
     library: Icons.LibraryIcon, projects: Icons.FolderIcon, live: newNames() ? Icons.ToolsIcon : Icons.WaveIcon, coach: Icons.HeadsetIcon,
-    ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon,
+    ask: Icons.AskIcon, activity: Icons.BellIcon, settings: Icons.SettingsIcon, help: Icons.HelpIcon,
   };
   // A high zoom (UX-07): the places that don't fit whole above Settings and Account go into "⋯ More" (a menu of them),
   // or, when not even More fits whole, into the avatar's menu; none is ever cut. Their room is measured (the places' box
@@ -570,22 +593,36 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     return () => watch.disconnect();
-  }, [compactRail, short]);
+  }, [compact, short, customizing]);
   const places: Place[] = railPlaces().filter((p) => p !== "settings" && (p !== "coach" || coach));
-  const fit = space ? railFit(places.length, space.room, space.each) : { keep: places.length, more: false };
-  const moved = places.slice(fit.keep);
+  // The person's own sidebar (2.0.0-cg): their order, Help one of its items (in the avatar's menu in a short window, as
+  // before); the items they hid go into More, after the ones that don't fit. Off: the places, Help at the foot.
+  const available: RailEntry[] = layout ? [...places, ...(onHelp && !short ? ["help" as const] : [])] : places;
+  const split = layout ? railSplit(layout, available) : { shown: available, hidden: [] as RailEntry[] };
+  const total = split.shown.length + (split.hidden.length ? 1 : 0);
+  const fit = space ? railFit(total, space.room, space.each) : { keep: total, more: false };
+  const keeps = fit.more ? fit.keep : fit.keep >= total ? split.shown.length : 0;
+  const moved = split.shown.slice(keeps);
   // Not even More fits whole: the places go into the avatar's menu; before the account is read (no avatar yet) they wait
   // for it, never a cut More (⌘1…⌘5 still reach them).
-  const toAccount = !fit.more && moved.length > 0;
-  const inMore = toAccount ? [] : moved;
-  const inAccount = toAccount && me && account ? moved : [];
-  const keeps = fit.keep;
+  const toAccount = !fit.more && fit.keep < total;
+  const overflow = [...moved, ...split.hidden];
+  const inMore = toAccount ? [] : overflow;
+  const inAccount = toAccount && me && account ? overflow : [];
+  // Settings › Appearance › Sidebar lists the same items (Help too, which a short window keeps in the avatar's menu).
+  const listed = [...places, ...(onHelp ? ["help"] : [])].join(" ");
+  useEffect(() => { setSidebarItems(listed.split(" ")); }, [listed]);
+  const pressEntry = (e: RailEntry) => {
+    if (e !== "help") return press(e);
+    if (layout?.new.includes("help")) markSeen(["help"]);
+    onHelp?.();
+  };
   // DES-07: Setup & health lives in Settings, not in the rail; when something needs setting up, Settings carries the dot
   // (and so does its Setup & health row); "Needs setup" in the status line still opens it straight away.
   const setupDot = !!setupAttention;
   const railPlace = (p: Place) => (
     <RailItem key={p} place={p} icon={icons[p]} {...railItemProps(p)} current={place === p} count={counts[p]} countTone={p === "activity" ? activityTone : undefined}
-      onClick={() => press(p)}
+      onClick={() => press(p)} fresh={!!layout?.new.includes(p)} locked={customizing && p === "settings" ? t("always at the bottom") : undefined}
       expanded={opens && panels[p] ? flyout && place === p : undefined}
       dot={p === "live" ? liveDot : p === "settings" && setupDot ? true : undefined}
       dotLabel={p === "live" ? liveDotWords : p === "settings" && setupDot ? t("needs setup") : undefined} dotKind={p === "live" ? "live" : p === "settings" && setupDot ? "attention" : undefined} />
@@ -599,15 +636,19 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
     ...(account ?? []),
   ];
   const accountItems: MenuItem[] = inAccount.length
-    ? [...placeMenuItems(inAccount, place, icons, activityCount, press), ...rest.map((item, i) => (i === 0 ? { ...item, separator: true } : item))]
+    ? [...placeMenuItems(inAccount, place, icons, activityCount, pressEntry, moved.length), ...rest.map((item, i) => (i === 0 ? { ...item, separator: true } : item))]
     : rest;
+  // One of the person's items in the rail: a place, or Help (2.0.0-cg).
+  const railEntry = (e: RailEntry) => (e === "help"
+    ? <RailItem key="help" place="help" icon={Icons.HelpIcon} label={entryName("help")} current={false} onClick={() => pressEntry("help")} fresh={!!layout?.new.includes("help")} />
+    : railPlace(e));
   // Activity's badge and Live's dot go with them onto the avatar, and it is the selected item while the page is one of them.
   const meCount = inAccount.includes("activity") && activityCount ? activityCount : undefined;
   // Red, and said, when something failed (UX-08), as on Activity's own item.
   const meFailed = !!meCount && activityTone === "danger";
   const meLive = !meCount && inAccount.includes("live") && !!liveDot;
   const meHere = !!place && inAccount.includes(place);
-  const meName = spokenParts([t("Account, :name", { name: me?.name ?? "" }), inAccount.length ? t("with :places", { places: placeList(inAccount) }) : null,
+  const meName = spokenParts([t("Account, :name", { name: me?.name ?? "" }), customizing ? t("always at the bottom") : null, inAccount.length ? t("with :places", { places: placeList(inAccount) }) : null,
     meCount ? `${placeName("activity")} ${meCount}` : null, meFailed ? t(FAILED_WORDS) : null,
     inAccount.includes("live") && liveDot && liveDotWords ? `${placeName("live")} ${liveDotWords}` : null]);
   const [meTip, meTipShown] = useTip(accountTip(inAccount, meFailed));
@@ -618,7 +659,13 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
   const scrim = shown && narrow && panelFlyout;
   return (
     <div ref={box} className={`el-root el-shell el-shell--nav${shown ? " el-shell--panel" : ""}${narrow ? " el-shell--narrow" : ""}${short ? " el-shell--short" : ""}${panelFlyout ? " el-shell--flyouts" : ""}`} data-shell="v2">
-      <nav ref={railRef} className={`el-rail${compactRail ? " el-rail--compact" : ""}`} aria-label={t("Main")} data-nav="main" onFocus={railKeys.onFocus} onKeyDownCapture={railKeys.onKeyDownCapture}>
+      <nav ref={railRef} className={`el-rail${compact ? " el-rail--compact" : ""}${customizing ? " el-rail--customizing" : ""}`} aria-label={t("Main")} data-nav="main" onFocus={railKeys.onFocus} onKeyDownCapture={railKeys.onKeyDownCapture}
+        onContextMenu={(e) => {
+          // Right-click on the rail (or the keyboard's menu key): Customize sidebar… (2.0.0-cg). Record's own menu first.
+          if (!layout || customizing || e.defaultPrevented) return;
+          e.preventDefault();
+          setRailMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : menuPointFor(e.target as Element));
+        }}>
         {/* The rail's top cell of the title row: the Mac's window buttons sit here (tauri.conf.json trafficLightPosition);
             it moves the window. 8 px in full screen; none on Windows under its system title bar, and with Windows' own
             title row (v21_win_titlebar) 48 px with the app's mark. */}
@@ -629,15 +676,19 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
           {/* Windows' own title row (v21_win_titlebar): the app's mark, where Windows puts a window's icon. */}
           {winRow && <BrandMark size={20} className="el-rail__mark" />}
         </div>
-        <RecordButton state={recordState} time={status.kind === "recording" ? status.time : undefined} menu={recordMenu} ctx={recordCtx} onEmpty={onHome} />
-        <div ref={placesBox} className="el-rail__places">
-          {places.slice(0, keeps).map(railPlace)}
-          {inMore.length > 0 && (
-            <RailMore places={inMore} current={place} icons={icons} activityCount={activityCount} activityTone={activityTone} liveDot={liveDot} liveDotWords={liveDotWords} onPick={press} />
-          )}
+        <RecordButton state={recordState} time={status.kind === "recording" ? status.time : undefined} menu={recordMenu} ctx={recordCtx} onEmpty={onHome}
+          locked={customizing ? t("always first") : undefined} />
+        <div ref={placesBox} className={`el-rail__places${customizing ? " el-rail__places--edit" : ""}`}>
+          {customizing && layout ? <SidebarEditor layout={layout} available={available} icons={icons} onSaved={setUndo} /> : <>
+            {split.shown.slice(0, keeps).map(railEntry)}
+            {inMore.length > 0 && (
+              <RailMore places={inMore} current={place} icons={icons} activityCount={activityCount} activityTone={activityTone} liveDot={liveDot} liveDotWords={liveDotWords}
+                onPick={pressEntry} hiddenFrom={moved.length} />
+            )}
+          </>}
         </div>
         <div className="el-rail__foot">
-          {!short && onHelp && <RailItem icon={Icons.HelpIcon} label={t("Help")} current={false} onClick={onHelp} />}
+          {!short && onHelp && !layout && <RailItem icon={Icons.HelpIcon} label={t("Help")} current={false} onClick={onHelp} />}
           {railPlace("settings")}
           {me && account && (
             <div className="el-rail__me">
@@ -659,13 +710,18 @@ export function NavShell({ place, onPlace, onHome, status, panels, coach = false
                 button={{ variant: "quiet", className: "el-rail__item el-rail__avatar", "aria-label": meName, "aria-current": meHere ? "page" : undefined, ...meTip,
                   text: <><span className="el-rail__icon"><Avatar initials={initials(me.name, me.email)} size="rail" color={me.color} seed={me.email} photo={me.photo} drawn />
                     {meCount ? <span className={`el-rail__count el-num${meFailed ? " el-rail__count--danger" : ""}`} data-count={railBadgeLabel(meCount) ?? undefined} aria-hidden="true" />
-                      : meLive && <span className="el-rail__dot el-rail__dot--live" aria-hidden="true" />}</span>
+                      : meLive && <span className="el-rail__dot el-rail__dot--live" aria-hidden="true" />}
+                    {customizing && <span className="el-rail__lock" aria-hidden="true"><Icon icon={Icons.LockIcon} size="sm" /></span>}</span>
                     <span className="el-rail__label" aria-hidden="true">{t("Account")}</span></> }} />
               {meTipShown}
             </div>
           )}
         </div>
       </nav>
+      {railMenu && (
+        <ContextMenu label={t("Sidebar")} items={[{ label: t("Customize sidebar…"), icon: Icons.SettingsIcon, onPick: () => customizeSidebar() }]} at={railMenu} onClose={() => setRailMenu(null)} />
+      )}
+      {layout && <SidebarUndo before={undo} onClose={() => setUndo(null)} />}
       {scrim && <div className="el-panel-scrim" data-testid="panel-scrim" aria-hidden="true" />}
       {/* UX-19: one first-run tip a session, from the app's second open (Record's, then the avatar's), right after the
           rail so its × is the next Tab stop; none while recording, Record's not for someone who can't record. */}

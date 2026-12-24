@@ -1644,6 +1644,7 @@ export default function MainApp() {
             libraryAttention={(libraryCounts?.needs ?? 0) > 0}
             nav={{
               panelFlyout: ui.flags.v21_panel_flyout,
+              sidebarCustom: ui.flags.sidebar_custom,
               noProjects: projects !== null ? projects.length === 0 : hadNoProjects,
               projectsV2: ui.flags.projects_v2 ? { items: libraryItems?.items ?? null, currentItem: openRecordingId, onOpenItem: (id: string) => openRecording(id) } : null,
               projectsLoading: projects === null && !projectsError,
