@@ -354,7 +354,7 @@ it('words the request\'s page in Urdu while it waits, with the amount and refere
     ], [
         '<h1 class="el-set-h1">Pro request</h1>', '<span class="el-plan-card-name">Pro requested</span>', '<span class="el-tag">Waiting for payment</span>',
         "Send Rs 2,999 to our bank account, then add a screenshot of the receipt. Reference {$reference}.",
-        '<h2 class="el-set-head">Progress</h2>', 'aria-label="Requested, done, 17 Nov, 11:42 am"', 'aria-label="Receipt sent, current"',
+        '<h2 class="el-set-head">Progress</h2>', 'aria-label="Requested, done, 17 Nov, 11:42 AM"', 'aria-label="Receipt sent, current"',
         'aria-label="Pro on, not yet"', '<span class="el-set-title">Checked by our team</span>', 'Pro, 1 month',
         '<span class="el-set-title">Add receipt</span>', '<span class="el-set-title">Cancel request</span>',
     ]);
@@ -376,7 +376,7 @@ it('words the request\'s page in Urdu once the receipt is sent, its tile with th
         '<h2 class="el-set-head">رسیدیں</h2>', '<span class="el-rtile-meta">'.upgradeUrduIsolated('17 نومبر').' کو بھیجی گئی</span>',
         '<span class="el-set-title">ادائیگی کی تفصیل</span>',
     ], [
-        '<span class="el-plan-card-name">Checking your payment</span>', '<span class="el-tag">In review</span>', 'We got your receipt on 17 Nov at 11:42 am.',
+        '<span class="el-plan-card-name">Checking your payment</span>', '<span class="el-tag">In review</span>', 'We got your receipt on 17 Nov at 11:42 AM.',
         '<span class="el-set-title">Transaction ID</span>', '<span class="el-set-title">Paid from</span>', '<h2 class="el-set-head">Receipts</h2>',
         '<span class="el-rtile-meta">Sent 17 Nov</span>', '<span class="el-set-title">Payment details</span>',
     ]);
@@ -580,7 +580,7 @@ it('words a declined request in Urdu, its step "not approved" in the request\'s 
         'اگر آپ ادائیگی کر چکے ہیں تو اپنی ٹرانزیکشن ID کے ساتھ ہماری ای میل کا جواب دیں، ہم دوبارہ دیکھیں گے۔',
     ], [
         "<span class=\"el-plan-card-name\">We couldn't confirm your payment</span>", '<span class="el-tag">Not approved</span>',
-        '<span class="el-set-title">Not approved</span>', 'aria-label="Not approved, done, 17 Nov, 11:42 am"',
+        '<span class="el-set-title">Not approved</span>', 'aria-label="Not approved, done, 17 Nov, 11:42 AM"',
     ]);
 });
 
