@@ -62,7 +62,9 @@ What an installed app needs to update itself (v1.6, P3.2):
   old signed package cannot be offered under a newer version number.
 - The private key (`desktop-updater.key`, made with `npx tauri signer generate --ci`) never enters the repo or GitHub.
   The release shell sets `TAURI_SIGNING_PRIVATE_KEY` to the key file's content and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-  to an empty string. Windows is built there with the release config, which turns the updater artifacts on:
+  to an empty string. On release day the Windows installer CI attached to the GitHub Release is signed there ("Release
+  day" below, step 3), so the download and the update are one build. A Windows release shell can instead build and
+  sign it with the release config, which turns the updater artifacts on:
   ```bash
   npm run tauri build -- --config src-tauri/tauri.release.conf.json            # Windows: the NSIS installer + .sig
   ```
@@ -113,6 +115,68 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
    (`--platform=macos-intel` with the Intel folder's files.) Only then does `/downloads/desktop.json` offer it.
 5. On a Mac with the previous self-signed version: Settings → About → Check for updates, restart, and the microphone,
    system audio and Screen Recording are still allowed (the first self-signed build asks once for all three).
+
+## Release day: the update feed, step by step
+What installed apps read is `<server>/downloads/desktop.json`. Nobody writes that file: `DownloadsController::desktop`
+builds it on each request from the releases that `echoledger:publish-release` stored with a signature. It offers the
+newest signed version and lists only the platforms published at that version (`darwin-aarch64`, `darwin-x86_64`,
+`windows-x86_64`). Each package URL is `<APP_URL>/downloads/files/<name>`. The app takes a package only from the server
+it is signed in to (same scheme, host and port), so `APP_URL` must be the address the apps sign in to. The answer may
+be cached for 5 minutes (`Cache-Control: max-age=300`). Apps check about 45 s after they start and then every 6 hours,
+so every running app has the update within about 6 hours of the publish. A Microsoft Store (MSIX) install never checks:
+the Store updates it (`updates::runs`, and the "updater off" row of `src-tauri/src/package_check.rs`, which passed on a
+real MSIX install).
+
+The order, with `v=1.9.0` standing for the release's version:
+1. **The tag.** `git tag "v$v" && git push origin "v$v"` on main or v1.1. "Desktop (macOS)" and "Desktop (Windows)" build
+   it and attach the `.dmg` files and the Windows installer to the tag's GitHub Release, which they create. The GitHub
+   Release is public before any app is offered the update: that is expected. Only the server publish (step 4) starts
+   updates.
+2. **Sign the Mac packages** in the release shell, one folder per chip ("Releasing the Mac build" above, steps 2 and 3:
+   `scripts/release-mac.sh`).
+3. **Sign the Windows installer that is on the GitHub Release.** CI has no updater key, so its installer has no `.sig`.
+   Sign that exact file in the same release shell, so the GitHub download and the update are the same build. The
+   updater installs the NSIS installer itself:
+   ```bash
+   run=$(gh run list --workflow desktop-windows.yml --branch "v$v" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run download "$run" -n EchoLedger-windows-x64 -D ../release/windows
+   setup=$(find ../release/windows -name "EchoLedger_${v}_x64-setup.exe")
+   npx --no-install tauri signer sign --app-version "$v" "$setup"     # writes "$setup.sig"
+   ```
+4. **Check every signature names the version**, before anything goes to the server:
+   ```bash
+   for sig in ../release/mac-arm/release/EchoLedger.app.tar.gz.sig ../release/mac-intel/release/EchoLedger.app.tar.gz.sig "$setup.sig"; do
+     base64 -d < "$sig" | sed -n 3p        # trusted comment: timestamp:… file:… version:1.9.0
+   done
+   ```
+   A signature without `version:$v` is refused by every installed app (`requireSignedVersion`).
+5. **Publish on the server.** Copy the files there, then publish the three desktop builds one after the other (Android
+   as in mobile/RELEASE.md):
+   ```bash
+   php artisan echoledger:publish-release "EchoLedger_${v}_x64-setup.exe" --platform=windows --app-version="$v" \
+     --signature="EchoLedger_${v}_x64-setup.exe.sig"
+   php artisan echoledger:publish-release "EchoLedger_${v}_aarch64.dmg" --platform=macos-arm --app-version="$v" \
+     --updater-file=EchoLedger.app.tar.gz --signature=EchoLedger.app.tar.gz.sig     # files of release/mac-arm
+   php artisan echoledger:publish-release "EchoLedger_${v}_x64.dmg" --platform=macos-intel --app-version="$v" \
+     --updater-file=EchoLedger.app.tar.gz --signature=EchoLedger.app.tar.gz.sig     # files of release/mac-intel
+   ```
+   While only some are published, the other apps read "Your server has an update, but not for this computer yet" and
+   stay as they are.
+6. **Check the feed:** the version, the three platforms, each URL on the server's own address, and each URL downloads:
+   ```bash
+   curl -s "https://<server>/downloads/desktop.json" | jq '{version, platforms: (.platforms | map_values(.url))}'
+   curl -s "https://<server>/downloads/desktop.json" | jq -r '.platforms[].url' | while read -r url; do
+     curl -sI "$url" | head -1
+   done
+   ```
+7. **On a test device with the previous version:** Settings → About → Check for updates, Restart, and the new version
+   starts. Then remove older GitHub Releases.
+
+To see the whole update work without real keys, run "Desktop (update dry run)"
+(`.github/workflows/desktop-update-dryrun.yml`, `scripts/update-dryrun.sh`) on a GitHub macOS runner. It builds N
+and N+1 with throwaway keys, signs N+1 as `scripts/release-mac.sh` does, and serves a feed shaped like the server's on
+localhost. It checks that N finds N+1, verifies, keeps, installs and restarts as N+1, and that a package signed with
+another key, or offered under another version, is refused.
 
 ## Privacy checklist per release
 - No telemetry/analytics crates (`cargo tree | findstr /i "sentry analytics telemetry"` must be empty).
