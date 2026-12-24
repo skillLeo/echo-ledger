@@ -70,7 +70,7 @@ function mailLayoutEvery(string $language): array
         PlanChangeMovedMail::class => new PlanChangeMovedMail('Pro', 'Business', 'Feb 1, 2027', 'Mar 1, 2027', "$u/app"),
         PlanChangeRefundMail::class => new PlanChangeRefundMail('Nida', 'nida@example.test', 'Pro', 'EL-76CQYG', 'Rs 2,999', "$u/admin/customers/1"),
         ResetPasswordMail::class => new ResetPasswordMail("$u/reset"),
-        RetentionWarningMail::class => new RetentionWarningMail($language, 3, 1, 'Friday 20 November', 'Recently deleted', "$u/app/sessions", "$u/app/settings/storage"),
+        RetentionWarningMail::class => new RetentionWarningMail($language, 3, 1, 'Friday 20 November', '3:00 AM PKT', 'Recently deleted', "$u/app/sessions", "$u/app/settings/storage"),
         SecurityChangeMail::class => new SecurityChangeMail(SecurityChangeMail::PASSKEY_ADDED, 'S25 Ultra', "$u/app/settings/security", 'Phone'),
         ServerHealthFixedMail::class => new ServerHealthFixedMail('8.4.1', 'Nov 8', "$u/admin"),
         ServerHealthMail::class => new ServerHealthMail(['sodium'], null, '8.4.1', "$u/admin"),

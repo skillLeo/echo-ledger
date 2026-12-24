@@ -352,6 +352,15 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(on(read("workflows/desktop-mac.yml"))).toMatch(/\n {2}workflow_dispatch:\n {4}inputs:\n {6}intel:\n[^\n]*\n {8}type: boolean\n {8}default: false\n/);
   });
 
+  it("a run by hand on v1.1 or main follows intel too, and a v* tag always builds Intel", () => {
+    // An Apple Silicon check of v1.1 run by hand waited about 70 min for Intel: v1.1 and main add Intel on their pushes
+    // only, a run by hand follows its box, and a release (a v* tag) builds Intel however it started.
+    const mac = read("workflows/desktop-mac.yml");
+    const intel = "(startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))";
+    expect(mac.split(intel), "the build and the smoke matrices, one rule").toHaveLength(3);
+    expect(mac).not.toContain("inputs.intel) || github.ref == 'refs/heads/main'");
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });

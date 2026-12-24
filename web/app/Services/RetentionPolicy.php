@@ -24,7 +24,6 @@ use App\Services\Sharing\Teammates;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\SharedFiles;
-use App\Services\Storage\StorageAlerts;
 use App\Services\Storage\StorageMeter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -259,7 +258,7 @@ final class RetentionPolicy
                 // The Activity item is also the push: each device turns it into a notification. The email goes with the
                 // day's first, queued here, so a queue that refuses it rolls the stamps back too.
                 if (app(ActivityFeed::class)->retentionWarning($user, $counts['all'], $counts['audio']) && $user->email !== '') {
-                    Mail::to($user->email)->queue(RetentionWarningMail::make(StorageAlerts::language($user), $counts['all'], $counts['audio'], self::movesOn(now(), $latest)));
+                    Mail::to($user->email)->queue(RetentionWarningMail::make($user, $counts['all'], $counts['audio'], self::movesOn(now(), $latest)));
                 }
 
                 return array_sum($counts);
