@@ -59,6 +59,7 @@ import com.echoledger.mobile.ui.v2.home.HomeFacts
 import com.echoledger.mobile.ui.v2.home.HomeModel
 import com.echoledger.mobile.ui.v2.home.LibraryTop
 import com.echoledger.mobile.ui.v2.home.LibraryTopActions
+import com.echoledger.mobile.ui.v2.home.NeedsBanner
 import com.echoledger.mobile.ui.v2.home.V2LibraryTop
 import com.echoledger.mobile.ui.v2.home.setupShowsCapture
 import com.echoledger.mobile.ui.v2.library.LibraryExtras
@@ -492,6 +493,8 @@ private fun ShellBody(
     var searchAsked by remember { mutableIntStateOf(0) }
     // A storage notification's Free up space (STO-C), over whatever is open.
     var freeUpAsked by remember { mutableIntStateOf(0) }
+    // Needs action lines hidden with ×, each at its count: back when the count changes (kept while the app runs).
+    var needsHidden by rememberSaveable { mutableStateOf(emptyMap<NeedsBanner.Kind, Int>()) }
     LaunchedEffect(openShortcut.serial) {
         when (openShortcut.target.takeIf { openShortcut.serial > 0 }) {
             com.echoledger.mobile.MainActivity.OPEN_STORAGE -> route = V2Route.SettingsPage("storage")
@@ -767,6 +770,7 @@ private fun ShellBody(
                                     badge,
                                     settings.setupCardHidden,
                                     failedIds,
+                                    needsHidden,
                                     reselected,
                                     settings.serverNotices,
                                     settings.closedAnnouncements,
@@ -785,7 +789,8 @@ private fun ShellBody(
                                                     readiness.chip,
                                                     home.needsAction,
                                                     setupShowsCapture(home.checklist, settings.setupCardHidden),
-                                                    readiness.problems.firstOrNull { it.blocking }?.key
+                                                    readiness.problems.firstOrNull { it.blocking }?.key,
+                                                    hidden = needsHidden
                                                 ),
                                                 LibraryTopActions(
                                                     onSetup = { route = V2Route.Setup },
@@ -802,7 +807,8 @@ private fun ShellBody(
                                                     onPrivacy = {
                                                         route = V2Route.SettingsPage(com.echoledger.mobile.ui.v2.components.SHARE_SETTING)
                                                     },
-                                                    onClosePrivateCalls = { vm.updateSettings { it.copy(privateCallsNotice = false) } }
+                                                    onClosePrivateCalls = { vm.updateSettings { it.copy(privateCallsNotice = false) } },
+                                                    onHideNeeds = { b -> needsHidden = needsHidden + (b.kind to b.count) }
                                                 ),
                                                 server = com.echoledger.mobile.core.ServerBanners.of(
                                                     settings.serverNotices,

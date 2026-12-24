@@ -12,6 +12,8 @@
     <string name="v2_lib_server_maintenance">The server is in maintenance. Your recordings wait on this phone and are sent afterwards.</string>
     <string name="v2_lib_server_update_action">Update</string>
     <string name="v2_lib_server_close">Close</string>
+    <!-- A Needs action line's ×, as the computer's Home: back once its count changes. -->
+    <string name="v2_lib_need_hide">Hide until it changes</string>
     <!-- A project on the Projects list: when its last call was. -->
     <string name="v2_ws_last_call">last call %1$s</string>
 </resources>
