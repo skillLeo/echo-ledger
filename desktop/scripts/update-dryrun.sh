@@ -259,6 +259,7 @@ start() {
   # As at login: no window. $1 names the log.
   "$(binary_of "$installed")" --autostart > "$logs/$1.log" 2>&1 &
   app_pid=$!
+  started_at=$(date +%s)
 }
 stop() {
   kill "$app_pid" 2>/dev/null || true
@@ -286,12 +287,13 @@ until [ -s "$data/updates/update.json" ] && [ -s "$kept" ]; do
   [ "$waited" -lt 300 ] || fail "N kept no update within 300 s (logs/server.log, logs/good-1.log)"
   sleep 2
 done
+found_after=$(($(date +%s) - started_at))
 sleep 2
 stop
 [ "$(requested "$good")" -ge 1 ] || fail "N kept an update it never downloaded"
 cmp -s "$kept" "$work/feed/$good" || fail "the kept package is not the published one"
 grep -q "\"version\":\"$next\"" "$data/updates/update.json" || fail "the kept update is not $next"
-pass "N ($version) found $next at its quiet check (${waited} s after start), downloaded it from the feed, verified it and kept it."
+pass "N ($version) found $next at its quiet check (kept ${found_after} s after start), downloaded it from the feed, verified it and kept it."
 
 # The next start installs it. The keychain is emptied first: N+1 is another ad hoc build, and macOS would ask for the
 # password before it may read the item N wrote (not part of the update; signed builds keep their keychain access).

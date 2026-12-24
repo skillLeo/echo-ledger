@@ -176,7 +176,7 @@ To see the whole update work without real keys, run "Desktop (update dry run)"
 (`.github/workflows/desktop-update-dryrun.yml`, `scripts/update-dryrun.sh`) on a GitHub macOS runner. It builds N
 and N+1 with throwaway keys, signs N+1 as `scripts/release-mac.sh` does, and serves a feed shaped like the server's on
 localhost. It checks that N finds N+1, verifies, keeps, installs and restarts as N+1, and that a package signed with
-another key, or offered under another version, is refused.
+another key, or offered under another version, is refused. It passed every case on 24 Dec 2026 (1.6.0 to 1.6.1).
 
 ## Privacy checklist per release
 - No telemetry/analytics crates (`cargo tree | findstr /i "sentry analytics telemetry"` must be empty).
