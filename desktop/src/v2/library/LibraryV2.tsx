@@ -2309,7 +2309,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                       onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
                       current={paneOn && paneId === item.id && !choosing}
                       important={!!item.important}
-                      menu={rowMenuOn ? { label: t("More for :title", { title: r.title }), open: !!rowMenuAt?.chevron && rowMenuAt.rowId === item.id,
+                      menu={rowMenuOn ? { label: t("More for :title", { title: r.title }), open: !!rowMenuAt?.chevron && rowMenuAt.rowId === item.id, active: rowMenuAt?.rowId === item.id,
                         onOpen: (chevron) => (rowMenuAt?.chevron && rowMenuAt.rowId === item.id ? setRowMenuAt(null) : openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true)) } : undefined}
                       actions={choosing || rowMenuOn ? undefined : rowActions(item, r)} />
                   );

@@ -69,6 +69,9 @@ describe("Activity's rows with one menu (row_menu_v2)", () => {
     fireEvent.contextMenu(row("Transcript ready"), { clientX: 20, clientY: 30 });
     expect(callsOf("native_menu_popup")).toHaveLength(0);
     expect(words()).toEqual(["Open", "Mark as read"]);
+    // The row whose menu is open stays lit, and only it.
+    expect(row("Transcript ready")).toHaveClass("el-row--menu-open");
+    expect(document.querySelectorAll(".el-row--menu-open")).toHaveLength(1);
   });
 
   it("Shift+F10 on a row opens it under the chevron", async () => {

@@ -172,6 +172,16 @@ describe("rows with one menu (row_menu_v2)", () => {
     }
   });
 
+  it("the row whose menu is open stays lit while the pointer is in the menu, and only that row", async () => {
+    await show();
+    const li = (name: string) => row(name).closest("li") as HTMLElement;
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 300, clientY: 200 });
+    expect(li("Bilal Usmani").classList.contains("el-rec--menu-open")).toBe(true);
+    expect(li("Usman Chaudhry").classList.contains("el-rec--menu-open")).toBe(false);
+    act(() => fireEvent.pointerDown(document.body));
+    expect(li("Bilal Usmani").classList.contains("el-rec--menu-open")).toBe(false);
+  });
+
   it("Select starts selection mode: boxes on every row; the menu on a ticked row acts on all ticked", async () => {
     await show();
     expect(list().querySelectorAll(".el-rec--picking")).toHaveLength(0);

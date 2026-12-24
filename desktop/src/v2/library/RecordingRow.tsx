@@ -69,7 +69,7 @@ export type RecordingRowProps = {
   /** UX-17: the recording the preview pane shows beside the list (aria-current; a neutral grey with a start-side bar, never the selection's accent). */
   current?: boolean;
   /** row_menu_v2: the chevron that opens the row's menu (its name, whether its menu is open), in place of the hover actions. */
-  menu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void };
+  menu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void; active?: boolean };
   /** row_menu_v2: marked important (a small star by the time). */
   important?: boolean;
 };
@@ -79,7 +79,7 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
   // Said with the row, though not all shown: pinned (its section says so), every label (up to three dots show), Recovered.
   const marks = [item.pinned ? t("Pinned") : null, menu && important ? t("Important") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
   const described = [unread && `${id}-unread`, `${id}-meta`, marks && `${id}-marks`, recovered && `${id}-recovered`, `${id}-when`, `${id}-length`].filter(Boolean).join(" ");
-  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu && unread && "el-rec--unread"].filter(Boolean).join(" ");
+  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu?.active && "el-rec--menu-open", menu && unread && "el-rec--unread"].filter(Boolean).join(" ");
   return (
     <li className={cls} onContextMenu={(e) => { e.preventDefault(); onContextMenu(e); }}>
       <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={described}

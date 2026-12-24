@@ -281,7 +281,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
         endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id || opensStorage(i) ? () => void choose(i) : undefined}
         control={!i.session_id && !i.read
           ? <Button size="sm" variant="quiet" aria-label={t("Mark read: :title", { title: i.title ?? t("Activity") })} onClick={() => markRead(i)}>{t("Mark read")}</Button> : undefined}
-        rowMenu={rowMenuOn && rowItems(i).length ? { label: t("More for :title", { title: i.title || t("Activity") }), open: !!rowMenuAt?.chevron && rowMenuAt.id === i.id, onOpen: (el) => openRowMenu(i, el) } : undefined}
+        rowMenu={rowMenuOn && rowItems(i).length ? { label: t("More for :title", { title: i.title || t("Activity") }), open: !!rowMenuAt?.chevron && rowMenuAt.id === i.id, active: rowMenuAt?.id === i.id, onOpen: (el) => openRowMenu(i, el) } : undefined}
         onContextMenu={(e) => {
           const chevron = rowMenuOn && !("clientX" in e && (e.clientX || e.clientY)) ? e.currentTarget.closest("li")?.querySelector<HTMLElement>(".el-rec__chevron") : null;
           if (chevron) return openRowMenu(i, chevron);

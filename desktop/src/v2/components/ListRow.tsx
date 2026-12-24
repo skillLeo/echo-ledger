@@ -152,7 +152,7 @@ export type ListRowProps = {
    * row_menu_v2 (ROW_MENU.md): one chevron under the time, shown on hover and keyboard focus in room kept for it, that
    * opens the row's menu (its name, whether that menu is open).
    */
-  rowMenu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void };
+  rowMenu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void; active?: boolean };
 };
 
 /**
@@ -166,7 +166,7 @@ export function ListRow({
   const library = variant === "library";
   const id = useId();
   const interactive = Boolean(onClick) && !control;
-  const cls = ["el-row", library && "el-row--library", interactive && "el-row--interactive", disabled && "el-row--disabled", (selected || checked || pick?.checked) && "el-row--selected", pick && "el-row--pick", pick?.shown && "el-row--picking", compact && "el-row--compact", actions && "el-row--actions", actions && actionsShown === "always" && "el-row--actions-always", metaLines === 2 && "el-row--meta-2", titleLines === 2 && "el-row--title-2", rowMenu && "el-row--menu-v2"]
+  const cls = ["el-row", library && "el-row--library", interactive && "el-row--interactive", disabled && "el-row--disabled", (selected || checked || pick?.checked) && "el-row--selected", pick && "el-row--pick", pick?.shown && "el-row--picking", compact && "el-row--compact", actions && "el-row--actions", actions && actionsShown === "always" && "el-row--actions-always", metaLines === 2 && "el-row--meta-2", titleLines === 2 && "el-row--title-2", rowMenu && "el-row--menu-v2", rowMenu?.active && "el-row--menu-open"]
     .filter(Boolean).join(" ");
   // A library row's source mark ("WhatsApp, on a computer") is read with it, after its snippet.
   const describedBy = [mark && `${id}-mark`, meta && `${id}-meta`, library && isValidElement(leading) && `${id}-source`, anyIndicator(indicators) && `${id}-slot`, (endTop || endBottom) && `${id}-end`, value && `${id}-value`, badge && `${id}-badge`]

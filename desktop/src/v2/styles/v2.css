@@ -3044,6 +3044,9 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-row--menu-v2 .el-row__end { display: flex; flex-direction: column; align-items: flex-end; }
 .el-rec__chevron:hover, .el-rec__chevron[aria-expanded="true"] { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
 .el-rec__chevron:focus-visible { opacity: 1; }
+/* The row whose menu is open (from its arrow, a right-click or the keys) stays lit, its arrow shown, as on hover. */
+.el-rec--menu-open, .el-row--menu-open { background: var(--el-role-state-hover); }
+.el-rec--menu-open .el-rec__chevron, .el-row--menu-open .el-rec__chevron { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .el-rec__chevron { transition: none; } }
 /* A row's menu (ROW_MENU.md 7): 224 to 256 px wide, the menus' 8 px corners, soft shadow and 32 px rows. */
 .el-menu--row { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: min(calc(var(--el-space-64) * 4), calc(100% - var(--el-space-16))); }
