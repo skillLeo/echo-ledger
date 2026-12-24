@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\ProjectMembersController;
 use App\Http\Controllers\Api\PromoCodeController;
 use App\Http\Controllers\Api\RecordingController;
 use App\Http\Controllers\Api\RequestLinkController;
+use App\Http\Controllers\Api\RequestSubmissionController;
 use App\Http\Controllers\Api\SavedViewController;
 use App\Http\Controllers\Api\ScreenController;
 use App\Http\Controllers\Api\SearchController;
@@ -374,6 +375,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('sent', [TeammateController::class, 'sent'])->name('api.sent');
             Route::get('shared-with-me', [TeammateController::class, 'index'])->name('api.shared');
             Route::get('request-links', [RequestLinkController::class, 'index'])->name('api.request-links');
+            // Since 2.0.0-cc ("Request messages"): the maker's submissions, while the flag is on for them.
+            Route::get('request-submissions', [RequestSubmissionController::class, 'index'])->name('api.request-submissions');
+            Route::get('request-submissions/{id}', [RequestSubmissionController::class, 'show'])->whereUlid('id')->name('api.request-submissions.show');
             // Links in the apps (v1.5): what a /s/, /p/ or /r/ link is for this device, to open it in place.
             Route::get('links/resolve', [LinkController::class, 'resolve'])->name('api.links.resolve');
             Route::get('vocabulary', [VocabularyController::class, 'show'])->name('api.vocabulary');

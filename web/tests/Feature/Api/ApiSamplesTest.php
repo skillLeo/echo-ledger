@@ -6,6 +6,7 @@ use App\Mail\EmailCodeMail;
 use App\Models\CaptureSession;
 use App\Models\Plan;
 use App\Models\PromoCode;
+use App\Models\RequestSubmission;
 use App\Models\Screen;
 use App\Models\Transcript;
 use App\Models\User;
@@ -379,8 +380,15 @@ it('keeps the shape of every answer the apps read', function () {
     $record('shares_by_client', $api()->getJson("/api/shares?client_id={$projectId}"));
     $record('send', $api()->postJson("/api/sessions/{$session->id}/send", ['to' => ['teammate@example.test'], 'note' => 'Please look.']));
     $record('sent', $api()->getJson("/api/sent?session_id={$session->id}"));
-    $record('request_link_create', $api()->postJson('/api/request-links', ['title' => 'Send me the file']));
+    $requestLink = $record('request_link_create', $api()->postJson('/api/request-links', ['title' => 'Send me the file']));
     $record('request_links', $api()->getJson('/api/request-links'));
+    // Since 2.0.0-cc: request messages on for this person, and a message someone sent with that link.
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$me->id]);
+    $submission = RequestSubmission::acrossPeople()->create(['request_link_id' => $requestLink['data']['id'], 'workspace_id' => $me->current_workspace_id, 'user_id' => $me->id,
+        'sender_name' => 'Ahmed', 'sender_email' => 'ahmed@example.test', 'message_html' => '<p>Here are the <strong>invoices</strong>.</p>',
+        'message_text' => 'Here are the invoices.', 'message_chars' => 22]);
+    $record('request_submissions', $api()->getJson('/api/request-submissions'));
+    $record('request_submission', $api()->getJson("/api/request-submissions/{$submission->id}"));
 
     $theirs = Fx::token(Fx::device($teammate));
     $inbox = $record('shared_with_me', $this->api($theirs)->getJson('/api/shared-with-me'));
