@@ -1,0 +1,134 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\SessionStatus;
+use App\Enums\UploadStatus;
+use App\Jobs\FileRequestSubmissionJob;
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientFile;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestSends;
+use App\Services\Sharing\RequestSubmissionFiling;
+use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageMeter;
+use App\Stt\Audio\AudioPrep;
+use App\Stt\Support\WavFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+uses(InteractsWithDeviceApi::class);
+
+/*
+ * docs/API.md "Request messages" (since 2.0.0-cc), "Where the parts go": once a submission is sent, sound and video
+ * become recordings (the link's project, else the Inbox); with a project the message (a text file named from the
+ * sender), screenshots and documents go to its Files; without one they stay with the submission and count in the
+ * maker's storage.
+ */
+
+beforeEach(function () {
+    Queue::fake();
+    config(['echoledger.max_chunk_bytes' => 256 * 1024]);
+    [$this->device, $this->token] = $this->enroll(platform: 'android');
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$this->device->user_id]);
+    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => [0, 'time=00:00:12.00']));
+    $this->project = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Acme']);
+});
+
+/** A link (with the project, or without one) and a send on it. */
+function filingLink(object $test, bool $withProject): void
+{
+    $test->path = parse_url($test->asToken($test->token)->postJson('/api/request-links', $withProject ? ['client_id' => $test->project->id] : [])
+        ->assertCreated()->json('data.url'), PHP_URL_PATH);
+    app('auth')->forgetGuards();
+    $test->sendToken = $test->withHeaders(['Authorization' => '', RequestSends::HEADER => ''])->postJson($test->path.'/sends')->assertCreated()->json('data.send_token');
+}
+
+function filingUpload(object $test, string $bytes, string $name, array $extra = []): string
+{
+    app('auth')->forgetGuards();
+    $page = $test->withHeaders(['Authorization' => '', RequestSends::HEADER => $test->sendToken]);
+    $start = $page->postJson($test->path.'/files', ['name' => $name, 'size' => strlen($bytes), 'sha256' => hash('sha256', $bytes), ...$extra])->assertCreated();
+    foreach ($start->json('missing_chunks') as $index) {
+        $chunk = substr($bytes, $index * $start->json('chunk_size'), $start->json('chunk_size'));
+        $test->call('POST', $test->path.'/files/'.$start->json('upload_id').'/chunks/'.$index, [], [], [], ['CONTENT_TYPE' => 'application/octet-stream',
+            'HTTP_ACCEPT' => 'application/json', 'HTTP_UPLOAD_CHUNK_SHA256' => hash('sha256', $chunk), 'HTTP_SEND_TOKEN' => $test->sendToken], $chunk)->assertOk();
+    }
+    $page->postJson($test->path.'/files/'.$start->json('upload_id').'/complete')->assertOk();
+
+    return (string) $start->json('upload_id');
+}
+
+/** A voice note, a document and a screenshot, sent with a message from [$sender]; the submission, not filed yet. */
+function filingSend(object $test, ?string $sender = 'Ahmed'): RequestSubmission
+{
+    $ids = [
+        filingUpload($test, WavFile::header(1, 16000, 16, 300_000).random_bytes(300_000), 'note.wav', ['part' => 'voice_note']),
+        filingUpload($test, 'Scope of work', 'scope.txt'),
+        filingUpload($test, (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), 'shot.png', ['part' => 'screenshot']),
+    ];
+    app('auth')->forgetGuards();
+    $id = $test->withHeaders(['Authorization' => '', RequestSends::HEADER => $test->sendToken])->postJson($test->path.'/submissions', [
+        'message_html' => '<p>Here are the <strong>files</strong>.</p>', 'sender_name' => $sender, 'upload_ids' => $ids,
+    ])->assertCreated()->json('data.id');
+    Queue::assertPushed(FileRequestSubmissionJob::class, fn (FileRequestSubmissionJob $job): bool => $job->submissionId === $id);
+
+    return RequestSubmission::acrossPeople()->findOrFail($id);
+}
+
+function filingRun(RequestSubmission $submission): void
+{
+    (new FileRequestSubmissionJob($submission->id))->handle(app(RequestSubmissionFiling::class));
+}
+
+it('files a sent message\'s parts in the link\'s project, once', function () {
+    filingLink($this, withProject: true);
+    $submission = filingSend($this, 'Ahmed/../x');
+    $held = RequestUpload::query()->pluck('path')->all();
+
+    filingRun($submission);
+    filingRun($submission->fresh());
+
+    $session = CaptureSession::acrossPeople()->where('request_submission_id', $submission->id)->sole();
+    expect($session)->client_id->toBe($this->project->id)->title->toBe('Voice note 1')->origin->toBe(CaptureSession::ORIGIN_REQUESTED)
+        ->and($session->status)->not->toBe(SessionStatus::Uploading)
+        ->and($session->recordings()->sole()->upload_status)->toBe(UploadStatus::Ready);
+    $files = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->orderBy('name')->get();
+    expect($files->pluck('name')->all())->toBe(['Message from Ahmed .. x.txt', 'scope.txt', 'shot.png'])
+        ->and($files->pluck('client_id')->unique()->all())->toBe([$this->project->id])
+        ->and($submission->fresh()->message_file_id)->toBe($files->firstWhere('mime', 'text/plain')->id)
+        ->and(RequestUpload::query()->whereNotNull('path')->count())->toBe(0);
+    foreach ($held as $path) {
+        expect(app(RecordingFiles::class)->exists($path))->toBeFalse();
+    }
+});
+
+it('sends recordings to the Inbox and keeps the rest with the submission when the link has no project', function () {
+    filingLink($this, withProject: false);
+    $submission = filingSend($this, null);
+    $kept = RequestUpload::query()->where('kind', 'file')->get();
+    // The maker's storage counts what the submission keeps from the moment it is sent.
+    expect((int) DB::table('users')->where('id', $this->device->user_id)->value('used_bytes'))->toBe((int) RequestUpload::query()->sum('size_bytes'));
+
+    filingRun($submission);
+
+    expect(CaptureSession::acrossPeople()->where('request_submission_id', $submission->id)->sole()->client_id)->toBeNull()
+        ->and(ClientFile::query()->withoutGlobalScopes()->count())->toBe(0)
+        ->and($submission->fresh()->message_file_id)->toBeNull()
+        ->and(RequestUpload::query()->where('kind', 'file')->whereNotNull('path')->count())->toBe(2)
+        ->and(app(StorageMeter::class)->count($this->device->user_id)['files'])->toBe((int) $kept->sum('size_bytes'));
+    foreach ($kept as $upload) {
+        expect(app(RecordingFiles::class)->exists((string) $upload->path))->toBeTrue();
+    }
+});
+
+it('names the message\'s file safely from the sender\'s words', function () {
+    expect(RequestSubmissionFiling::messageName(null))->toBe('Message.txt')
+        ->and(RequestSubmissionFiling::messageName("a\u{202E}b\\c/d\ne"))->toBe('Message from a b c d e.txt')
+        ->and(mb_strlen(RequestSubmissionFiling::messageName(str_repeat('ب', 300))))->toBe(100);
+});
