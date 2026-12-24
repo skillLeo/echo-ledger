@@ -8,7 +8,7 @@
 //   flipped      a right-click near the window's bottom-right corner: the menu opens up and to the left, and its
 //                "Move to project" sub-menu opens to the left
 //   keyboard     Shift+F10 on the focused row: the menu from its arrow
-//   selecting    the menu's Select, then a second row Ctrl/⌘-clicked: tick boxes on every row and the top bar
+//   selecting    the menu's Select, then a second row clicked: tick boxes on every row and the top bar
 // Mac and Windows, light and dark in English; the Mac in Urdu (right to left), light and dark.
 //   node scripts/rowMenuV2.mjs
 import { createServer } from "vite";
@@ -101,11 +101,12 @@ const STATES = {
     await page.keyboard.press("Shift+F10");
     await menu(page).waitFor();
   },
-  async selecting(page, lang, platform) {
+  async selecting(page, lang) {
     const [first, second] = await rows(page);
     await first.row.locator(".el-rec__chevron").click({ force: true });
     await menu(page).getByRole("menuitem", { name: word(lang, "Select") }).click();
-    await second.row.locator("button[data-row-id]").click({ modifiers: [platform === "macos" ? "Meta" : "Control"] });
+    // In selection mode a click ticks a row (a Ctrl-click on this Mac would be a right-click).
+    await second.row.locator("button[data-row-id]").click();
     await page.mouse.move(0, 0);
   },
 };
