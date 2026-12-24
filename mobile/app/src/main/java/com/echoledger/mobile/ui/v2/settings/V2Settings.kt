@@ -428,7 +428,8 @@ fun V2SettingsScreen(
                 // Sign out everywhere is Sign-in & security's, as on the computer.
                 everywhere = { SignOutEverywhere(data, lit = r.highlight == "account.everywhere") },
                 signInLit = r.highlight == "account.signin",
-                devices = { page("devices", r.highlight, up) }
+                devices = { page("devices", r.highlight, up) },
+                planState = settings.plan
             )
 
             else -> SettingsGroupPage(
