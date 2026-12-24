@@ -94,6 +94,21 @@ class MessageHtmlTest {
     }
 
     @Test
+    fun thousandsOfBreaksNeverMakeOneHugeBlock() {
+        val many = "<br>".repeat(5000)
+        val lines = (1..450).joinToString("<br>") { "line $it" }
+        // A quote of 450 lines is drawn as five blocks of at most 100 lines; breaks alone draw nothing.
+        val quote = parse("<blockquote><p>$many$lines</p></blockquote>")
+        assertEquals(5, quote.size)
+        assertTrue(quote.all { it is MessageBlock.Quote && it.text.text.count { c -> c == '\n' } < MessageHtml.MAX_LINES })
+        assertEquals("line 450", (quote.last() as MessageBlock.Quote).text.text.lines().last())
+        // A table cell keeps its first 100 lines, then "…".
+        val table = parse("<table><tr><td>$lines</td><td>$many</td></tr></table>").single() as MessageBlock.Table
+        assertEquals(100, table.rows[0][0].text.lines().size)
+        assertTrue(table.rows[0][0].text.endsWith("…"))
+    }
+
+    @Test
     fun spacesEntitiesBreaksSizesAndColours() {
         assertEquals(listOf("Tom & Jerry\u00A0<3 ok"), texts("<p>  Tom &amp; Jerry&nbsp;&lt;3 \n  ok </p>"))
         assertEquals(listOf("one\ntwo"), texts("<p>one<br>two</p>"))
