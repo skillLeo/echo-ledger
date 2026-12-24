@@ -34,6 +34,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
@@ -91,6 +92,9 @@ class Login extends BaseLogin
     /** Whether this request's password try holds a place among the network's wrong passwords (rateLimit). */
     private bool $wrongPasswordPlace = false;
 
+    /** Filament is checking the password just typed (isUserAllowedToAccessPanel). */
+    private bool $checkingPassword = false;
+
     public function mount(): void
     {
         parent::mount();
@@ -123,9 +127,6 @@ class Login extends BaseLogin
     private function withPassword(): ?LoginResponse
     {
         $email = $this->email();
-        if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => self::suspended()]);
-        }
         // A password signs in only to the account whose stored address is the one typed (User::byEmail).
         if (User::lookAlikeTaken($email)) {
             $this->throwFailureValidationException();
@@ -165,6 +166,7 @@ class Login extends BaseLogin
             return null;
         }
         try {
+            $this->checkingPassword = true;
             $response = parent::authenticate();
         } catch (ValidationException $e) {
             // A wrong password's Failed event (AuditLog) settles this try as one failure; a wrong two-step code is one
@@ -182,6 +184,7 @@ class Login extends BaseLogin
 
             throw $e;
         } finally {
+            $this->checkingPassword = false;
             $this->giveBackPasswordPlace();
         }
         if ($response !== null) {
@@ -206,9 +209,7 @@ class Login extends BaseLogin
         } catch (ApiError $e) {
             throw ValidationException::withMessages(['data.email' => self::codeError($e)]);
         }
-        if ($answer['account'] === 'existing' && User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => self::suspended()]);
-        }
+        // A suspended account goes on as any other: it is told why only once its password or code is right.
         $this->confirmedEmail = $email;
         $this->data['email'] = $email;
         $this->existing = $answer['account'] === 'existing';
@@ -420,6 +421,23 @@ class Login extends BaseLogin
     protected function invitationForSignUp(): ?WorkspaceInvitation
     {
         return null;
+    }
+
+    /**
+     * Filament asks this once the password is right, in the same time box as a wrong one: only then is a suspended account
+     * told why, so the email step and a wrong password say nothing of it. Asked anywhere else, it is just a no.
+     */
+    protected function isUserAllowedToAccessPanel(Authenticatable $user): bool
+    {
+        if ($user instanceof User && $user->isSuspended()) {
+            if ($this->checkingPassword) {
+                throw ValidationException::withMessages(['data.email' => self::suspended()]);
+            }
+
+            return false;
+        }
+
+        return parent::isUserAllowedToAccessPanel($user);
     }
 
     private function signInAs(User $user): LoginResponse
