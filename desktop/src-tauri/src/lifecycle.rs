@@ -251,6 +251,8 @@ pub fn show(app: &AppHandle, label: &'static str, reason: &'static str) {
     }
     // The floating windows stay in order around the pill (PILL-06): one built now is put in order once it is.
     overlay::restack_later(app);
+    // RD-1: the window sizes' keys while the captions or the card small by default show (one built now: once it is).
+    overlay::floating::follow_keys(app, label);
 }
 
 /// Whether a show of a built window brings it on (pure): a window kept built while unseen ([`WARM`]: the card, the
@@ -282,9 +284,18 @@ pub fn hide(app: &AppHandle, label: &'static str, reason: &'static str) {
     let generation = slots(app).hide(label, reason);
     if let Some(generation) = generation {
         schedule_expiry(app, label, generation);
+        // Small by default (RD-1), the captions and the card have the material under their body: it goes as they hide,
+        // whatever the page still names (`overlay::hud`).
+        if overlay::floating::on(label) {
+            overlay::hud::clear_window(app, label);
+        }
     }
     // The rest close up around the pill (PILL-06).
     overlay::restack_later(app);
+    // RD-1: the window sizes' keys go once neither the captions nor the card small by default shows.
+    overlay::floating::follow_keys(app, label);
+    // RD-1: a pop-up that waited for this one shows now ([`overlay::in_call`]).
+    overlay::in_call::hidden(app, label, reason);
 }
 
 /// `emit_to` for an on-demand window: kept while the window is being built, dropped when there is none.

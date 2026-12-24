@@ -46,6 +46,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REF: ${{ github.event.workflow_run.head_branch }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          WF_ID: ${{ github.event.workflow_run.workflow_id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RESULT: ${{ github.event.workflow_run.conclusion }}
         run: |
@@ -58,12 +59,16 @@ jobs:
           esac
 
           # A job GitHub never gave a runner ends "cancelled" and fails the run although no test failed. Re-run it (at
-          # most twice) instead of alerting; the re-run's own result comes back here when it finishes.
+          # most twice) instead of alerting; the re-run's own result comes back here when it finishes. Only the newest
+          # push run of that workflow on the ref is re-run: a re-run joins the workflow's queue again, and GitHub keeps
+          # one waiting run per queue, so re-running an older commit would cancel a newer one that is waiting.
           rerun=""
           if [ "$RESULT" = failure ] && [ "$ATTEMPT" -lt 3 ]; then
+            newest=$(gh run list -R "$REPO" --workflow "$WF_ID" --branch "$REF" --event push --limit 1 \
+              --json databaseId --jq '.[0].databaseId // empty')
             other=$(gh run view "$RUN_ID" -R "$REPO" --json jobs \
               --jq '[.jobs[].conclusion | select(. != "success" and . != "skipped")] | unique | join(" ")')
-            if [ "$other" = cancelled ] && gh run rerun "$RUN_ID" -R "$REPO" --failed; then
+            if [ "$newest" = "$RUN_ID" ] && [ "$other" = cancelled ] && gh run rerun "$RUN_ID" -R "$REPO" --failed; then
               rerun=$RUN_ID
               echo "Run $RUN_ID: a job got no runner; re-ran it (attempt $ATTEMPT)."
             fi

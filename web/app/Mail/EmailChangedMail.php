@@ -21,7 +21,7 @@ final class EmailChangedMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return 'The email address of your '.Brand::name().' account was changed';
+        return __('The email address of your :app account was changed', ['app' => Brand::name()]);
     }
 
     protected function template(): string

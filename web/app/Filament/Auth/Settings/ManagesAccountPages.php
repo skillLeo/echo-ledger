@@ -31,6 +31,7 @@ use App\Services\PairingService;
 use App\Services\SettingsRepository;
 use App\Support\Brand;
 use App\Support\Formats;
+use App\Support\Limits;
 use App\Support\RecordingConsent;
 use chillerlan\QRCode\QRCode;
 use Closure;
@@ -251,14 +252,13 @@ trait ManagesAccountPages
     private function photoChangeAllowed(): bool
     {
         $key = md5('account-avatar'.'account-avatar:u'.$this->account()->id);
-        if (RateLimiter::tooManyAttempts($key, self::PHOTO_CHANGES_AN_HOUR)) {
+        if (! Limits::take($key, self::PHOTO_CHANGES_AN_HOUR, 3600)) {
             $minutes = max(1, (int) ceil(RateLimiter::availableIn($key) / 60));
             Notification::make()->title(__('You have changed your photo :count times this hour. Try again in :minutes min.', ['count' => self::PHOTO_CHANGES_AN_HOUR, 'minutes' => $minutes]))
                 ->warning()->send();
 
             return false;
         }
-        RateLimiter::hit($key, 3600);
 
         return true;
     }

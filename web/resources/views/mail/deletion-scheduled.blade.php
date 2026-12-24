@@ -1,13 +1,13 @@
 <x-mail::message>
-# Your account will be deleted
+# {{ __('Your account will be deleted') }}
 
-You asked to delete your @brand account. On **{{ $date }}** we erase it with everything only it owns: recordings, transcripts, screens, files, projects and devices. This cannot be undone.
+{{ __('You asked to delete your :app account. On **:date** we erase it with everything only it owns: recordings, transcripts, screens, files, projects and devices. This cannot be undone.', ['app' => \App\Support\Brand::name(), 'date' => $date]) }}
 
-Changed your mind? Sign in before then and choose "Keep my account".
+{{ __('Changed your mind? Sign in before then and choose "Keep my account".') }}
 
 <x-mail::button :url="$keepUrl">
-Keep my account
+{{ __('Keep my account') }}
 </x-mail::button>
 
-Until then you are signed out everywhere, and signing in only offers to keep the account.
+{{ __('Until then you are signed out everywhere, and signing in only offers to keep the account.') }}
 </x-mail::message>

@@ -9,6 +9,7 @@ use App\Services\AuditLog;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
+use App\Support\Limits;
 use Closure;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -79,10 +80,9 @@ final class ConnectorCalls
     private function admit(User $person): int
     {
         $key = 'mcp-tools:'.$person->id;
-        if (RateLimiter::tooManyAttempts($key, self::PER_MINUTE)) {
+        if (! Limits::take($key, self::PER_MINUTE, 60)) {
             throw new ToolError('Too many requests: at most '.self::PER_MINUTE.' a minute. Try again in '.RateLimiter::availableIn($key).' seconds.');
         }
-        RateLimiter::hit($key, 60);
         if ($person->isSuspended()) {
             throw new ToolError('This account is suspended. Write to the owner of the server to ask why.');
         }
