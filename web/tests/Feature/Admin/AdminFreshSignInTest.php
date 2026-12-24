@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Auth\Login;
 use App\Http\Middleware\EnsureFreshStaffSignIn;
+use App\Models\AuditEvent;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Notifications\Livewire\Notifications;
@@ -60,6 +61,20 @@ it('asks a browser that "Keep me signed in" brought back to sign in again before
 
     freshSignInRemembered($this, $staff)->get('/admin')->assertRedirect('/app/login');
     $this->assertGuest('web');
+});
+
+it('signs out only the browser it asks: "Keep me signed in" still brings the person\'s other browsers back to the console', function () {
+    $staff = Fx::superAdmin(['consent_seen_at' => now()]);
+    freshSignInRemembered($this, $staff)->get('/admin')->assertRedirect('/app/login');
+    $token = $staff->remember_token;
+    expect($staff->fresh()->remember_token)->toBe($token)
+        ->and(AuditEvent::query()->where('user_id', $staff->id)->pluck('event')->all())->toContain('logout');
+
+    // Another browser, with its own "Keep me signed in" cookie and no session.
+    Auth::forgetGuards();
+    $this->flushSession();
+    $this->withCookie(Auth::guard('web')->getRecallerName(), $staff->id.'|'.$token.'|'.$staff->getAuthPassword())->get('/app')->assertSuccessful();
+    $this->assertAuthenticatedAs($staff, 'web');
 });
 
 it('leaves the console open to a browser that "Keep me signed in" brought back', function () {

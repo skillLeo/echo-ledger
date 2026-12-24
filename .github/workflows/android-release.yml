@@ -53,3 +53,13 @@ jobs:
 
       - name: The APK is a release build (not debuggable or test-only, minified, no debug parts or debug key)
         run: bash scripts/check-release-apk.sh app/build/outputs/apk/full/release/app-full-release-unsigned.apk --unsigned-ok
+
+      # The APK just checked is the one released (mobile/RELEASE.md "Signing"): the person who holds the release key
+      # signs this exact file, so the checked build and the published one are the same. Unsigned, Android won't install it.
+      - name: Keep the checked unsigned APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: EchoLedger-android-full-release-unsigned
+          path: mobile/app/build/outputs/apk/full/release/app-full-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14

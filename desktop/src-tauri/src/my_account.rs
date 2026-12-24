@@ -19,7 +19,7 @@ pub struct Action {
 }
 
 /// Every action the window may ask for; anything else is refused before a request is made.
-pub const ACTIONS: [Action; 21] = [
+pub const ACTIONS: [Action; 23] = [
     Action { name: "security", method: "GET", path: "account/security" },
     Action { name: "proof_code", method: "POST", path: "account/proof-code" },
     Action { name: "name", method: "PATCH", path: "account" },
@@ -44,6 +44,9 @@ pub const ACTIONS: [Action; 21] = [
     Action { name: "retention", method: "PUT", path: "settings/retention" },
     // Export my data (2.0.0-bq): asks for the proof first, as deleting the account does; the refusal comes back whole.
     Action { name: "export", method: "POST", path: "account/export" },
+    // Customizing the sidebar (2.0.0-cg): the person's layout, read and changed; `404 not_found` while the flag is off.
+    Action { name: "sidebar", method: "GET", path: "settings/sidebar" },
+    Action { name: "sidebar_save", method: "PUT", path: "settings/sidebar" },
 ];
 
 /// The route of `name` with `id` in its path; an unknown action, a missing id or an id that could leave the path is
@@ -58,14 +61,36 @@ pub fn route(name: &str, id: Option<&str>) -> AppResult<(&'static str, String)> 
 }
 
 /// The fields some actions may send: the same `PATCH account` changes the name and the language, so each action
-/// carries only its own field. Retention sends its days, What to delete, or both; Export my data only its proof. Other
-/// actions' bodies are as the window writes them.
-const PATCH_FIELDS: [(&str, &[&str]); 4] = [
+/// carries only its own field. Retention sends its days, What to delete, or both; Export my data only its proof; the
+/// sidebar its order, hidden items, names, items seen or Reset (the phone's tabs are the phone's). Other actions' bodies
+/// are as the window writes them.
+const PATCH_FIELDS: [(&str, &[&str]); 5] = [
     ("name", &["name"]),
     ("language", &["language"]),
     ("retention", &["days", "scope"]),
     ("export", &["password", "otp", "email_code"]),
+    ("sidebar_save", &["order", "hidden", "names", "seen", "reset"]),
 ];
+
+/// The most item ids a sidebar list may have, and the longest id (the server's 422 limits, docs/API.md).
+pub const SIDEBAR_MAX_IDS: usize = 50;
+pub const SIDEBAR_MAX_ID_LENGTH: usize = 40;
+
+/// A sidebar change: at least one field; the lists hold at most 50 ids of 1 to 40 characters; `names` is true or false;
+/// `reset` only `true`.
+fn sidebar_body_ok(map: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let list_ok = |v: &serde_json::Value| {
+        v.as_array().is_some_and(|ids| {
+            ids.len() <= SIDEBAR_MAX_IDS && ids.iter().all(|id| id.as_str().is_some_and(|id| !id.is_empty() && id.chars().count() <= SIDEBAR_MAX_ID_LENGTH))
+        })
+    };
+    !map.is_empty()
+        && map.iter().all(|(key, value)| match key.as_str() {
+            "names" => value.is_boolean(),
+            "reset" => value.as_bool() == Some(true),
+            _ => list_ok(value),
+        })
+}
 
 /// The longest Keep recordings for may be, in days (0 is Never delete).
 pub const RETENTION_MAX_DAYS: u32 = 3650;
@@ -86,6 +111,9 @@ pub fn body_ok(action: &str, body: &serde_json::Value) -> bool {
     // Export my data sends one proof, never an empty one (the server checks it).
     if action == "export" {
         return map.len() == 1 && map.values().all(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()));
+    }
+    if action == "sidebar_save" {
+        return sidebar_body_ok(map);
     }
     if action != "retention" {
         return true;
@@ -546,6 +574,27 @@ mod tests {
             assert!(!body_ok("retention", &bad), "{bad}");
         }
         assert!(retention_scope_ok("all") && retention_scope_ok("audio") && !retention_scope_ok("ALL"));
+    }
+
+    #[test]
+    fn the_sidebar_is_read_and_changed_with_its_own_fields_only() {
+        assert_eq!(route("sidebar", None).unwrap(), ("GET", "settings/sidebar".to_string()));
+        assert_eq!(route("sidebar_save", None).unwrap(), ("PUT", "settings/sidebar".to_string()));
+        assert!(body_ok("sidebar", &serde_json::Value::Null));
+        let long = "x".repeat(SIDEBAR_MAX_ID_LENGTH);
+        let many: Vec<String> = (0..SIDEBAR_MAX_IDS).map(|n| format!("item{n}")).collect();
+        for good in [json!({"order": ["record", "ask", "library", "settings", "account"]}), json!({"hidden": ["help"]}), json!({"hidden": []}),
+            json!({"names": false}), json!({"seen": ["coach"]}), json!({"reset": true}), json!({"order": [long], "hidden": many})] {
+            assert!(body_ok("sidebar_save", &good), "{good}");
+        }
+        let too_long = "x".repeat(SIDEBAR_MAX_ID_LENGTH + 1);
+        let too_many: Vec<String> = (0..=SIDEBAR_MAX_IDS).map(|n| format!("item{n}")).collect();
+        for bad in [json!({}), serde_json::Value::Null, json!({"order": "library"}), json!({"hidden": [3]}), json!({"hidden": [""]}), json!({"hidden": [too_long]}),
+            json!({"order": too_many}), json!({"names": "false"}), json!({"reset": false}), json!({"reset": 1}),
+            // The phone's tabs are the phone's to change, and nothing else rides along.
+            json!({"phone_tabs": ["library"]}), json!({"names": true, "workspace": 2})] {
+            assert!(!body_ok("sidebar_save", &bad), "{bad}");
+        }
     }
 
     #[test]

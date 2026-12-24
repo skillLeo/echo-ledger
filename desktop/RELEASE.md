@@ -137,10 +137,14 @@ the Store updates it (`updates::runs`, and the "updater off" row of `src-tauri/s
 real MSIX install).
 
 The order, with `v=1.9.0` standing for the release's version:
-1. **The tag.** `git tag "v$v" && git push origin "v$v"` on main or v1.1. "Desktop (macOS)" and "Desktop (Windows)" build
-   it and attach the `.dmg` files and the Windows installer to the tag's GitHub Release, which they create. The GitHub
-   Release is public before any app is offered the update: that is expected. Only the server publish (step 4) starts
-   updates.
+1. **The version, then the tag.** The release commit carries `$v` everywhere: `node tools/release-version.mjs "$v" <phone
+   version code>` sets it in the seven files that hold it (desktop/package.json and its lock, Cargo.toml and its lock,
+   tauri.conf.json, the test that holds it, and the phone's versionName and versionCode), and refuses a version that
+   is not above the newest `v*` tag or a phone code that is not above every installed build (installed apps would never
+   update to it). Run the desktop tests, commit, then `git tag "v$v" && git push origin "v$v"` on main or v1.1.
+   "Desktop (macOS)" and "Desktop (Windows)" build it and attach the `.dmg` files and the Windows installer to the
+   tag's GitHub Release, which they create. The GitHub Release is public before any app is offered the update: that is
+   expected. Only the server publish (step 5) starts updates.
 2. **Sign the Mac packages** in the release shell, one folder per chip ("Releasing the Mac build" above, steps 2 and 3:
    `scripts/release-mac.sh`).
 3. **Sign the Windows installer that is on the GitHub Release.** CI has no updater key, so its installer has no `.sig`.
@@ -163,13 +167,17 @@ The order, with `v=1.9.0` standing for the release's version:
      echo "Not a file of the GitHub Release $TAG: nothing signed." >&2
    fi
    ```
-4. **Check every signature names the version**, before anything goes to the server:
+4. **Check every signature as the installed apps will**, before anything goes to the server (from `desktop/`):
    ```bash
-   for sig in ../release/mac-arm/release/EchoLedger.app.tar.gz.sig ../release/mac-intel/release/EchoLedger.app.tar.gz.sig "$setup.sig"; do
-     base64 -d < "$sig" | sed -n 3p        # trusted comment: timestamp:… file:… version:1.9.0
-   done
+   node scripts/check-updater-signature.mjs --version "$v" \
+     ../release/mac-arm/release/EchoLedger.app.tar.gz ../release/mac-arm/release/EchoLedger.app.tar.gz.sig \
+     ../release/mac-intel/release/EchoLedger.app.tar.gz ../release/mac-intel/release/EchoLedger.app.tar.gz.sig \
+     "$setup" "$setup.sig"
    ```
-   A signature without `version:$v` is refused by every installed app (`requireSignedVersion`).
+   One `ok` line per package, or `REFUSED` with why. It checks what every installed app checks: the key is the one
+   in `src-tauri/tauri.conf.json` (key id `FBF4156A0A9B5B35`), the signature is of that very file with its trusted
+   comment intact, and it names `version:$v` (`requireSignedVersion`). A refused signature would be refused by every
+   app, so nothing goes to the server until each line says `ok`.
 5. **Publish on the server.** Copy the files there, then publish the three desktop builds one after the other (Android
    as in mobile/RELEASE.md):
    ```bash
@@ -182,7 +190,9 @@ The order, with `v=1.9.0` standing for the release's version:
    ```
    While only some are published, the other apps read "Your server has an update, but not for this computer yet" and
    stay as they are.
-6. **Check the feed:** the version, the three platforms, each URL on the server's own address, and each URL downloads:
+6. **Check the feed:** the version, the three platforms, each URL on the server's own address, and each URL downloads,
+   then each package against its signature exactly as the feed gives them
+   (`node scripts/check-updater-signature.mjs --manifest "https://<server>/downloads/desktop.json"`):
    ```bash
    curl -s "https://<server>/downloads/desktop.json" | jq '{version, platforms: (.platforms | map_values(.url))}'
    curl -s "https://<server>/downloads/desktop.json" | jq -r '.platforms[].url' | while read -r url; do

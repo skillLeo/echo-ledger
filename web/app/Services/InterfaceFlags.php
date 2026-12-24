@@ -92,6 +92,14 @@ final class InterfaceFlags
     public const EXPORT_PROOF = 'export_proof';
 
     /**
+     * Since 2.0.0-cg: the person customizes the sidebar (hide, show, reorder, names under the icons, the phone's
+     * bottom-bar tabs), kept on the server (SidebarLayout, GET and PUT /api/settings/sidebar). Off (the admin's lists)
+     * or everyone, like V21, and off until the owner has tried it; while off its routes answer 404 and the sidebar is as
+     * before.
+     */
+    public const SIDEBAR_CUSTOM = 'sidebar_custom';
+
+    /**
      * Since 2.0.0-be: the flags on for everyone while they have no row, until the admin saves them otherwise. Every
      * other flag starts off.
      */
@@ -191,6 +199,8 @@ final class InterfaceFlags
         'export_proof' => 'Apps: Export my data asks for the password or a code first (on after the app release that sends it)',
         // Since 2.0.0-cc (in Urdu too, lang/ur.json).
         'request_messages' => 'Request links: the sender writes a message, records voice notes and adds screenshots and files, sent together',
+        // Since 2.0.0-cg.
+        'sidebar_custom' => 'Apps and console: hide, show and reorder the sidebar\'s items and choose the phone\'s bottom-bar tabs, kept for the person',
         // Card payments (in Urdu too, lang/ur.json).
         'card_payments' => 'Console: Pay by card on an upgrade request, through Freemius (the server only; the apps never read it)',
     ];
@@ -202,7 +212,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2];
+            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2, self::SIDEBAR_CUSTOM];
     }
 
     /** @return list<string> every flag: the apps' ones (names()), then the ones only the server reads (SERVER_ONLY) */
