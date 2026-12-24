@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Support;
 
 use Carbon\CarbonInterface;
+use Closure;
 use RuntimeException;
 
 /**
  * A ZIP written as it goes to a stream (the response, while it is made): each entry stored as it is (no packing: sound,
  * pictures and documents gain little), its size and check sum read before it is written, so any unzip program reads it.
- * Entries and the whole stay under 4 GB (the caller's limit is lower).
+ * Entries and the whole stay under 4 GB (the caller's limit is lower). When the other end goes away (a download
+ * stopped), nothing more is written: see stopped().
  */
 final class ZipWriter
 {
@@ -19,8 +21,25 @@ final class ZipWriter
     /** @var list<string> */
     private array $directory = [];
 
-    /** @param resource $out */
-    public function __construct(private $out, private readonly CarbonInterface $at) {}
+    private bool $stopped = false;
+
+    /** @var Closure(): bool */
+    private readonly Closure $gone;
+
+    /**
+     * @param  resource  $out
+     * @param  (Closure(): bool)|null  $gone  whether the other end went away; by default the client's connection
+     */
+    public function __construct(private $out, private readonly CarbonInterface $at, ?Closure $gone = null)
+    {
+        $this->gone = $gone ?? static fn (): bool => connection_aborted() === 1;
+    }
+
+    /** Whether the other end went away: nothing more is written, and the caller can stop making entries. */
+    public function stopped(): bool
+    {
+        return $this->stopped;
+    }
 
     /** [$name] (a safe path inside the ZIP) holding [$bytes]. */
     public function addString(string $name, string $bytes): void
@@ -39,7 +58,7 @@ final class ZipWriter
             throw new RuntimeException('Could not read a file for the zip.');
         }
         try {
-            while (! feof($in)) {
+            while (! feof($in) && ! $this->stopped) {
                 $this->write((string) fread($in, 1 << 20));
             }
         } finally {
@@ -76,12 +95,15 @@ final class ZipWriter
 
     private function write(string $bytes): void
     {
-        if ($bytes === '') {
+        if ($bytes === '' || $this->stopped) {
             return;
         }
         if (fwrite($this->out, $bytes) !== strlen($bytes)) {
             throw new RuntimeException('Could not write the zip.');
         }
         $this->offset += strlen($bytes);
+        // Sent on now, so a connection gone is noticed here, not at the end.
+        flush();
+        $this->stopped = ($this->gone)();
     }
 }

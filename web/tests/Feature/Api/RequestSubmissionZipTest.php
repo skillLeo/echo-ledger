@@ -110,3 +110,23 @@ it('refuses more than 2 GB of parts before sending anything', function () {
 
     ownerApi($this)->get("/api/request-submissions/{$submission->id}/zip")->assertStatus(413)->assertJsonPath('code', 'too_large');
 });
+
+it('stops when the download stops, leaving no decrypted copy behind', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $zip = app(RequestSubmissionZip::class);
+    $left = fn (): array => glob(config('echoledger.tmp_dir').'/request-zip-*') ?: [];
+    $before = $left();
+    $out = fopen('php://memory', 'w+b');
+    $writes = 0;
+    // Gone while the voice note is written: the message's two entries take four writes, the voice note's header a fifth.
+    $zip->write($submission, $zip->plan($submission), $out, function () use (&$writes): bool {
+        return ++$writes >= 6;
+    });
+    rewind($out);
+    $bytes = (string) stream_get_contents($out);
+
+    expect($left())->toBe($before)
+        ->and($bytes)->toContain('voice-notes/Voice note 1.wav')->not->toContain('files/scope.txt')
+        ->and(substr($bytes, -22, 4))->not->toBe("PK\x05\x06");
+});

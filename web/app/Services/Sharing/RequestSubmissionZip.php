@@ -10,9 +10,9 @@ use App\Models\ClientFile;
 use App\Models\Recording;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
-use App\Services\ChunkedUploadService;
 use App\Services\Storage\RecordingFiles;
 use App\Support\ZipWriter;
+use Closure;
 
 /**
  * A submission as one ZIP (docs/API.md "Request messages", since 2.0.0-cc): `message.html` (the cleaned message in a
@@ -27,7 +27,10 @@ final class RequestSubmissionZip
 
     private const FOLDERS = ['voice_note' => 'voice-notes', 'recording' => 'recordings', 'screenshot' => 'screenshots'];
 
-    public function __construct(private readonly RecordingFiles $files, private readonly ChunkedUploadService $uploads) {}
+    /** The decrypted copy being written now, erased at shutdown if the run is cut short while it is there. */
+    private ?string $current = null;
+
+    public function __construct(private readonly RecordingFiles $files) {}
 
     /**
      * The download's name and its entries: each a name in the ZIP and its words, or where its original is.
@@ -65,36 +68,45 @@ final class RequestSubmissionZip
     }
 
     /**
-     * Writes [$plan]'s ZIP to [$out] as it is made: each original decrypted on its own, and gone once it is in.
+     * Writes [$plan]'s ZIP to [$out] as it is made: each original decrypted on its own, and gone once it is in, also when
+     * the download stops part way (the caller keeps running when the client leaves, so this cleans up) or the run is cut
+     * short. [$gone]: whether the other end went away (ZipWriter's default: the client's connection).
      *
      * @param  array{name: string, entries: list<array{name: string, text?: string, recording?: Recording, path?: string, key?: string}>}  $plan
      * @param  resource  $out
      */
-    public function write(RequestSubmission $submission, array $plan, $out): void
+    public function write(RequestSubmission $submission, array $plan, $out, ?Closure $gone = null): void
     {
-        $zip = new ZipWriter($out, $submission->created_at ?? now());
+        $zip = new ZipWriter($out, $submission->created_at, $gone);
+        register_shutdown_function(function (): void {
+            if ($this->current !== null) {
+                @unlink($this->current);
+            }
+        });
         foreach ($plan['entries'] as $entry) {
+            if ($zip->stopped()) {
+                return;
+            }
             if (isset($entry['text'])) {
                 $zip->addString($entry['name'], $entry['text']);
 
                 continue;
             }
-            $plain = null;
+            $plain = $this->current = RecordingFiles::tempPath('request-zip');
             try {
-                if (isset($entry['recording'])) {
-                    $plain = $this->uploads->decryptToTemp($entry['recording']);
-                } else {
-                    $plain = RecordingFiles::tempPath('request-zip');
-                    $this->files->decryptToFile((string) ($entry['path'] ?? ''), $plain, (string) ($entry['key'] ?? ''));
-                }
+                $recording = $entry['recording'] ?? null;
+                $recording instanceof Recording
+                    ? $this->files->decryptToFile((string) $recording->stored_path, $plain, $recording->fileRecordingId())
+                    : $this->files->decryptToFile((string) ($entry['path'] ?? ''), $plain, (string) ($entry['key'] ?? ''));
                 $zip->addFile($entry['name'], $plain);
             } finally {
-                if ($plain !== null) {
-                    @unlink($plain);
-                }
+                @unlink($plain);
+                $this->current = null;
             }
         }
-        $zip->finish();
+        if (! $zip->stopped()) {
+            $zip->finish();
+        }
     }
 
     /**

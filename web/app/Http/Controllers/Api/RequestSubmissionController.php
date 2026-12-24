@@ -83,6 +83,9 @@ final class RequestSubmissionController extends Controller
         $plan = $zip->plan($submission);
 
         return response()->streamDownload(function () use ($zip, $submission, $plan): void {
+            // Kept running when the client leaves, so the writer notices, stops and its decrypted copies go.
+            ignore_user_abort(true);
+            @set_time_limit(600);
             $out = fopen('php://output', 'wb');
             if ($out !== false) {
                 $zip->write($submission, $plan, $out);
