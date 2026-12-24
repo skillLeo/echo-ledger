@@ -4060,5 +4060,10 @@
   ":name archived": ":name آرکائیو ہو گیا",
   ":name is back in Projects": ":name دوبارہ پروجیکٹس میں ہے",
   "It goes back to Projects with its folders.": "یہ اپنے فولڈرز کے ساتھ پروجیکٹس میں واپس چلا جائے گا۔",
-  "It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.": "یہ اپنے فولڈرز کے ساتھ پروجیکٹس سے ہٹ جائے گا، اور اس میں کچھ نہیں بدلے گا۔ اس کی ریکارڈنگز لائبریری میں رہیں گی۔"
+  "It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.": "یہ اپنے فولڈرز کے ساتھ پروجیکٹس سے ہٹ جائے گا، اور اس میں کچھ نہیں بدلے گا۔ اس کی ریکارڈنگز لائبریری میں رہیں گی۔",
+  "Yellow": "پیلا",
+  "Lime": "دھانی",
+  "Cyan": "آسمانی",
+  "Indigo": "گہرا نیلا",
+  "Purple": "جامنی"
 }

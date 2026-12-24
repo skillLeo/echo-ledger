@@ -2398,6 +2398,18 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-label--teal { --label-fill: var(--el-role-label-teal-fill); --label-text: var(--el-role-label-teal-text); --label-dot: var(--el-role-label-teal-dot); }
 .el-label--blue { --label-fill: var(--el-role-label-blue-fill); --label-text: var(--el-role-label-blue-text); --label-dot: var(--el-role-label-blue-dot); }
 .el-label--pink { --label-fill: var(--el-role-label-pink-fill); --label-text: var(--el-role-label-pink-text); --label-dot: var(--el-role-label-pink-dot); }
+/* The five presets since 2.0.0-ce (labels_v2): data colours people pick, as DESIGN_SYSTEM rule 2 allows. */
+.el-label--yellow { --label-fill: var(--el-role-label-yellow-fill); --label-text: var(--el-role-label-yellow-text); --label-dot: var(--el-role-label-yellow-dot); }
+.el-label--lime { --label-fill: var(--el-role-label-lime-fill); --label-text: var(--el-role-label-lime-text); --label-dot: var(--el-role-label-lime-dot); }
+.el-label--cyan { --label-fill: var(--el-role-label-cyan-fill); --label-text: var(--el-role-label-cyan-text); --label-dot: var(--el-role-label-cyan-dot); }
+.el-label--indigo { --label-fill: var(--el-role-label-indigo-fill); --label-text: var(--el-role-label-indigo-text); --label-dot: var(--el-role-label-indigo-dot); }
+.el-label--purple { --label-fill: var(--el-role-label-purple-fill); --label-text: var(--el-role-label-purple-text); --label-dot: var(--el-role-label-purple-dot); }
+/* labels_v2: a custom colour, its shades worked out for both themes (lib/dataColours customShades), the theme's taken. */
+.el-label--own { --label-fill: var(--label-own-light-fill); --label-text: var(--label-own-light-text); --label-dot: var(--label-own-light-dot); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .el-label--own { --label-fill: var(--label-own-dark-fill); --label-text: var(--label-own-dark-text); --label-dot: var(--label-own-dark-dot); }
+}
+:root[data-theme="dark"] .el-label--own { --label-fill: var(--label-own-dark-fill); --label-text: var(--label-own-dark-text); --label-dot: var(--label-own-dark-dot); }
 .el-label--other { --label-fill: var(--el-role-bg-subtle); --label-text: var(--el-role-text-primary); --label-dot: var(--label-own, var(--el-role-border-strong)); }
 .el-label-dot {
   display: inline-block; flex: none;
