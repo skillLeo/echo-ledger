@@ -48,14 +48,25 @@ final class ProjectLooks
      */
     public static function description(mixed $value): ?string
     {
+        $text = self::clean($value);
+
+        return $text === null || $text === '' ? null : $text;
+    }
+
+    /**
+     * The text cleaned as description() keeps it, or null when it cannot be (not UTF-8, or a pattern gave up). Each
+     * pattern reads the text once: the end is trimmed only from the start of the last run of spaces (the look-behind),
+     * so a long run is never read again from each of its characters.
+     */
+    private static function clean(mixed $value): ?string
+    {
         if (! is_string($value) || preg_match('//u', $value) !== 1) {
             return null;
         }
-        $text = (string) preg_replace('/(?:\R|\t)+/u', ' ', $value);
-        $text = (string) preg_replace('/(?![\x{200C}-\x{200F}])[\p{Cc}\p{Cf}]/u', '', $text);
-        $text = (string) preg_replace('/^[\s\x{200C}-\x{200F}]+|[\s\x{200C}-\x{200F}]+$/u', '', $text);
+        $text = preg_replace('/(?:\R|\t)++/u', ' ', $value);
+        $text = $text === null ? null : preg_replace('/(?![\x{200C}-\x{200F}])[\p{Cc}\p{Cf}]/u', '', $text);
 
-        return $text === '' ? null : $text;
+        return $text === null ? null : preg_replace('/^[\s\x{200C}-\x{200F}]++|(?<![\s\x{200C}-\x{200F}])[\s\x{200C}-\x{200F}]++$/u', '', $text);
     }
 
     /**
@@ -70,9 +81,10 @@ final class ProjectLooks
             if (! is_string($value)) {
                 return;
             }
-            if (preg_match('//u', $value) !== 1) {
+            $clean = self::clean($value);
+            if ($clean === null) {
                 $fail('validation.string')->translate();
-            } elseif (mb_strlen((string) self::description($value)) > self::DESCRIPTION_MAX) {
+            } elseif (mb_strlen($clean) > self::DESCRIPTION_MAX) {
                 $fail('validation.max.string')->translate(['max' => (string) self::DESCRIPTION_MAX]);
             }
         }];

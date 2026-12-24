@@ -230,11 +230,12 @@ describe('the ways across', function () {
         expect($ids)->toContain($b['session']->id)->not->toContain($stray->id);
     });
 
-    it('gives a sent project no Overview, and sends neither its files\' count nor its maker\'s last activity', function () {
+    it('gives a sent project no Overview, and sends neither its description, its files\' count nor its maker\'s last activity', function () {
         Mail::fake();
         Queue::fake();
         $b = privacyWorld();
         app(CredentialVault::class)->put('anthropic', 'api_key', 'sk-ant-test-1234567890');
+        unscoped(fn () => $b['client']->update(['description' => 'BOB-SECRET-DESCRIPTION', 'icon' => 'briefcase', 'color_token' => 'teal']));
         unscoped(fn () => ClientFile::query()->create(['workspace_id' => $b['client']->workspace_id, 'user_id' => $b['bob']->id, 'client_id' => $b['client']->id,
             'name' => 'BOB-SECRET-FILE.pdf', 'mime' => 'application/pdf', 'size_bytes' => 10, 'status' => 'ready']));
         $this->api(Fx::token($b['device']))->postJson("/api/clients/{$b['client']->id}/send", ['to' => [$b['alice']->email]])->assertCreated();
@@ -242,7 +243,8 @@ describe('the ways across', function () {
         $alice = Fx::token($b['aliceDevice']);
 
         $sent = collect($this->api($alice)->getJson('/api/shared-with-me')->assertOk()->json('data'))->firstWhere('client.id', $b['client']->id);
-        expect($sent['client'])->toMatchArray(['id' => $b['client']->id, 'file_count' => 0, 'last_activity_at' => null]);
+        expect($sent['client'])->toMatchArray(['id' => $b['client']->id, 'description' => null, 'file_count' => 0, 'last_activity_at' => null, 'icon' => 'briefcase', 'color_token' => 'teal'])
+            ->and(json_encode($sent))->not->toContain('BOB-SECRET-DESCRIPTION');
         $this->api($alice)->getJson("/api/clients/{$b['client']->id}/overview")->assertNotFound()->assertJsonPath('code', 'client_not_found');
         Queue::assertNotPushed(RefreshClientBriefJob::class);
         expect(unscoped(fn () => ClientBrief::query()->count()))->toBe(0);

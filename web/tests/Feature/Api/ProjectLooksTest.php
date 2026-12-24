@@ -73,6 +73,11 @@ it('keeps a description on one line without control or bidi characters, the join
         $this->patchJson("/api/clients/{$id}", ['description' => $sent])->assertOk()->assertJsonPath('data.description', $kept);
     }
 
+    // A long run of spaces or marks is read once, not again from each of its characters.
+    $started = microtime(true);
+    $this->patchJson("/api/clients/{$id}", ['description' => 'a'.str_repeat(" \u{200E}", 200_000).'b'])->assertUnprocessable()->assertJsonStructure(['errors' => ['description']]);
+    expect(ProjectLooks::description('Acme'.str_repeat(' ', 300_000)))->toBe('Acme')->and(microtime(true) - $started)->toBeLessThan(5.0);
+
     // The 140 characters are counted once cleaned: pasted text with line breaks still saves.
     $this->patchJson("/api/clients/{$id}", ['description' => str_repeat('a', 70)."\n\u{202E}\u{0000}".str_repeat('b', 69)])->assertOk()
         ->assertJsonPath('data.description', str_repeat('a', 70).' '.str_repeat('b', 69));

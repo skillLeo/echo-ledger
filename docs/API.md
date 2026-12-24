@@ -2077,8 +2077,8 @@ The fields and the call below are served either way; the apps use them only whil
 - `last_activity_at`: the newest of a recording started in it, a file added and (since 2.0.0-cc) a submission
   received, or `null`; "Last activity" sorts by it.
 
-A project a teammate sent (`GET /api/shared-with-me`'s `client`) answers `file_count` `0` and `last_activity_at` `null`:
-its files and its maker's activity are not sent with it.
+A project a teammate sent (`GET /api/shared-with-me`'s `client`) answers its `icon` and `color_token`, but `description`
+`null`, `file_count` `0` and `last_activity_at` `null`: its maker's description, files and activity are not sent with it.
 
 The initials, while `icon` is `null`: `avatar` when it is set, else the first letter of each of the first two words of
 the name, in upper case (one word: its first two letters; `Acme Holdings` → `AH`, `Acme` → `AC`). A letter is a whole
