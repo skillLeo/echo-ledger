@@ -2387,13 +2387,17 @@ them only while the flag is `true`.
   received, or `null`; "Last activity" sorts by it.
 
 The initials, while `icon` is `null`: `avatar` when it is set, else the first letter of each of the first two words of
-the name, in upper case (one word: its first two letters; `Acme Holdings` → `AH`, `Acme` → `AC`). `color` and `avatar`
-(since v1.1) are unchanged; the apps with `projects_v2` draw `color_token`, not `color`.
+the name, in upper case (one word: its first two letters; `Acme Holdings` → `AH`, `Acme` → `AC`). A letter is a whole
+character as the reader sees it (a grapheme), so an accented or Urdu letter with its marks is never cut in half.
+`color` and `avatar` (since v1.1) are unchanged; the apps with `projects_v2` draw `color_token`, not `color`.
 
 `POST /api/clients` and `PATCH /api/clients/{id}` take `icon` (a name from the list, or `null`), `color_token` (a name
-from the list, or `null` to go back to the default) and `description` (line breaks and control characters removed,
-trimmed; empty is `null`). Anything else is `422 validation_failed` with `errors.icon`, `errors.color_token` or
-`errors.description` (more than 140 characters).
+from the list, or `null` to go back to the default) and `description` (trimmed; empty is `null`). In `description`,
+line breaks, control characters (`\p{Cc}`) and format characters (`\p{Cf}`, which include the bidi embeddings,
+overrides and isolates U+202A–U+202E and U+2066–U+2069) are removed, except the joiners U+200C and U+200D and the
+marks U+200E and U+200F inside the text, which Urdu and mixed text need: removed, not refused, so pasted text still
+saves, and the 140 characters are counted after. Anything else is `422 validation_failed` with `errors.icon`,
+`errors.color_token` or `errors.description` (more than 140 characters).
 
 **The icons** (Tabler names): `briefcase`, `building`, `building-store`, `user`, `users`, `phone`, `device-mobile`,
 `code`, `heart`, `home`, `star`, `rocket`, `school`, `stethoscope`, `scale`, `shopping-cart`, `truck`, `plane`,
@@ -2423,8 +2427,10 @@ and call notes, so reading them costs nothing), its newest items and its counts.
 - `status`: `ready` (a brief is there), `working` (it is being written), `none` (nothing to write it from yet).
   Opening the Overview of a project that has no brief, but has a finished transcript or a file, starts writing one on
   the queue, as `POST /api/clients/{id}/brief/refresh` does, at most once a day per project, counted as the owner's AI
-  use (`client_brief`). A brief the person edited is never rewritten; new files and call notes keep the brief and the
-  memory current as they come in, as before.
+  use (`client_brief`), and only when the caller may write: a token that also has `sessions:write` (the apps' tokens
+  and the console have it). A token that may only read never starts one: without a brief it gets `status` `none`, and
+  nothing is written or spent. A brief the person edited is never rewritten; new files and call notes keep the brief
+  and the memory current as they come in, as before.
 - `ai` is `off` while the project's AI cannot run (the admin turned project AI off, the AI budget is used up, no AI
   key, the plan has no AI notes, or `ai_notes` is off for the project): `summary` is then `null`, nothing is written,
   and the page shows the newest items and the Ask box only.
@@ -2432,7 +2438,9 @@ and call notes, so reading them costs nothing), its newest items and its counts.
   items), files and, while `request_messages` is on, submissions (`title` the sender's name, else "Submission"). The
   sidebar lists a project's newest items with `GET /api/library?client_id=…&limit=5`.
 - `stats`: `recordings` (as `session_count`), `files` (as `file_count`), `submissions`, `last_activity_at`.
-- `404 client_not_found` for a project that is not the caller's.
+- `404 client_not_found` for a project that is not the caller's. That includes a project a teammate sent the caller
+  (Shared with me): it has no Overview, so no AI use is counted for it, and the apps show it as they do now, its
+  recordings read-only (see "Sending to a teammate"), without the Overview tab.
 
 ### Archived projects (since 2.0.0-ai)
 A person archives a project they are done with (UX-09): it leaves the default list with every subproject in it, and
@@ -2693,7 +2701,7 @@ changes its submissions; anyone else's is `404 not_found`.
   `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
   audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`.
 - Copy the message: from `message_text` (or `message_html`); there is no call for it.
-- Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}`)
+- Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
   submissions with no project.
 
