@@ -28,6 +28,7 @@
         'reopen' => __('Open the page again'),
     ];
     $href = ['home' => $home, 'retry' => $retry, 'reopen' => $retry];
+    $waits = $code === 503 && request()->isMethod('GET');
     // Each page: its title, what to do next, its main button and maybe a second one.
     [$title, $text, $main, $second] = match ($code) {
         // Another account's recording, or a page a member's role leaves out (Projects, Devices, Upgrade): one sentence for both.
@@ -35,11 +36,16 @@
         419 => [__('This page was open for too long'), __('For your safety it has expired, and what you did last was not saved. Open the page again and try once more.'), 'reopen', null],
         429 => [__('Too many tries in a short time'), __('Wait a minute, then try again.'), 'retry', null],
         500 => [__('Something went wrong on our side'), __('It wasn\'t something you did. Try again in a moment; if it keeps happening, write to us.'), 'retry', 'home'],
-        503 => [__('We\'ll be back in a few minutes'), __('We\'re making the service better. Your recordings are safe; try again shortly.'), 'retry', null],
+        // A deploy takes seconds: a page that was opened tries its address again by itself (the refresh in the head). A
+        // button's request answered inside the console's error box keeps the Try again button only.
+        503 => [__('We\'ll be back in a few minutes'), $waits ? __('We\'re making the service better. Your recordings are safe, and this page opens by itself as soon as we\'re back.') : __('We\'re making the service better. Your recordings are safe; try again shortly.'), 'retry', null],
         default => [__('We can\'t find that page'), __('The link may be old, or the page has moved. Check the address, or start again from here.'), 'home', null],
     };
     $support = (string) config('echoledger.site.support_email');
     $tokens = rescue(fn (): string => (string) file_get_contents(resource_path('css/tokens.css')), '', false);
+    // The mark beside the name, drawn into the page so it shows even when nothing else can be loaded.
+    $mark = rescue(fn (): string => trim((string) file_get_contents(public_path('mark.svg'))), '', false);
+    $mark = $mark === '' ? '' : (string) preg_replace('/<svg[^>]*>/', '<svg class="err-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true" focusable="false">', $mark, 1);
 @endphp
 <!doctype html>
 <html lang="{{ str_replace('_', '-', $locale) }}" dir="{{ $rtl ? 'rtl' : 'ltr' }}">
@@ -48,6 +54,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>{{ $title }} · @brand</title>
+    @if ($waits)
+        <meta http-equiv="refresh" content="10;url={{ $retry }}">
+    @endif
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <style>
         {!! $tokens !!}
@@ -68,7 +77,8 @@
             -webkit-font-smoothing: antialiased;
         }
         main { width: 100%; max-width: calc(var(--el-space-40) * 11); text-align: center; }
-        .err-brand { display: inline-block; margin: 0 0 var(--el-space-32); color: var(--el-role-text-primary); font-family: var(--el-text-title-s-font); font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); text-decoration: none; }
+        .err-brand { display: inline-flex; align-items: center; gap: var(--el-space-8); margin: 0 0 var(--el-space-32); color: var(--el-role-text-primary); font-family: var(--el-text-title-s-font); font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight); text-decoration: none; }
+        .err-mark { flex: none; width: var(--el-space-24); height: var(--el-space-24); }
         h1 { margin: 0 0 var(--el-space-8); font-size: var(--el-text-title-m-size); line-height: var(--el-text-title-m-line); font-weight: var(--el-text-title-m-weight); }
         .err-text { margin: 0 0 var(--el-space-24); color: var(--el-role-text-secondary); }
         .err-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--el-space-12); }
@@ -101,7 +111,7 @@
 </head>
 <body>
     <main>
-        <a class="err-brand" href="{{ $home }}" dir="ltr">@brand</a>
+        <a class="err-brand" href="{{ $home }}" dir="ltr">{!! $mark !!}@brand</a>
         <h1>{{ $title }}</h1>
         <p class="err-text">{{ $text }}</p>
         <div class="err-actions">
