@@ -957,6 +957,49 @@ thead .fi-ta-selection-cell {
     background-color: transparent;
 }
 
+/* A project's Recordings tab draws the Library's own row inside its link; the new look's row has its own padding. */
+.el-project-row {
+    display: block;
+}
+
+.el-project-row.is-v2 {
+    padding: 0;
+}
+
+/* Its day headings, as the Library's group headings. */
+.el-row-group + .el-row-group {
+    margin-top: var(--space-3);
+}
+
+.el-row-day {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding-block: var(--space-1);
+    border-bottom: 1px solid var(--border);
+}
+
+/* A row that came while the list was open: a short highlight, then as the others (none with reduced motion). */
+.el-row-new > .el-row-btn {
+    animation: el-row-new 1.6s var(--ease-out);
+}
+
+@keyframes el-row-new {
+    from {
+        background-color: var(--accent-soft);
+    }
+
+    to {
+        background-color: transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .el-row-new > .el-row-btn {
+        animation: none;
+    }
+}
+
 /* One row: tile, title + second line, time and (only when it needs the person) a status. */
 .el-row {
     display: flex;

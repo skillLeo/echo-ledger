@@ -1006,6 +1006,18 @@
                 </div>
                     </div>
 
+                                                                        
+        <div                                                    x-data="filamentSchemaComponent(JSON.parse('{\u0022key\u0022:null,\u0022exposedMethods\u0022:[],\u0022path\u0022:\u0022\u0022,\u0022containerPath\u0022:\u0022\u0022}'))"
+                                                        class="fi-grid-col" style="--col-span-default: span 1 / span 1;"        >
+                            <div
+                    class="fi-sc-component"
+                >
+                    <div hidden data-live-watch="10s" wire:key="KEY" wire:poll.10s="liveCheck"
+    x-data x-on:focus.window.debounce.300ms="$wire.liveCheck()" x-on:visibilitychange.document.debounce.300ms="document.hidden || $wire.liveCheck()"
+    x-on:el-library-changed.window.debounce.400ms="$wire.liveCheck()"></div>
+                </div>
+                    </div>
+
                                             </div>
 
                 

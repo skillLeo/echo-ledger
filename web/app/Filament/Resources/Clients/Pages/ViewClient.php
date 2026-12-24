@@ -10,18 +10,20 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Concerns\DropsRecordings;
+use App\Filament\Concerns\FollowsLiveList;
+use App\Filament\Concerns\LibraryRowActions;
 use App\Filament\Concerns\RatesAnswers;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\LiveList;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\ProjectMembers;
-use App\Filament\Support\RecordingRow;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
@@ -70,7 +72,7 @@ use Livewire\WithFileUploads;
  */
 class ViewClient extends ViewRecord
 {
-    use DropsRecordings, RatesAnswers, StopsSharing, WithFileUploads;
+    use DropsRecordings, FollowsLiveList, LibraryRowActions, RatesAnswers, StopsSharing, WithFileUploads;
 
     protected static string $resource = ClientResource::class;
 
@@ -118,6 +120,15 @@ class ViewClient extends ViewRecord
     /** Recordings: also those of the project's subfolders, at every level (the apps' "Include its folders"). */
     public bool $withFolders = false;
 
+    /**
+     * The rows the Recordings or Files tab drew last, by that list's shape (tab, search, order, folders): a row that is
+     * new since then is drawn with a short highlight. Null before the list is drawn, or after its shape changed.
+     *
+     * @var array{shape: string, ids: list<string>}|null
+     */
+    #[Locked]
+    public ?array $liveSeen = null;
+
     public string $ruleKind = 'title';
 
     public string $ruleValue = '';
@@ -141,6 +152,14 @@ class ViewClient extends ViewRecord
      * @var array<string, int>
      */
     private array $depths = [];
+
+    /**
+     * The person's project tree (ProjectTree::parents) as this request read it, by the folder the project is in: the
+     * depth, the live check and the folders' lists read it once a request, and again after the project moved.
+     *
+     * @var array<string, array<string, string|null>>
+     */
+    private array $trees = [];
 
     public function mount(int|string $record): void
     {
@@ -485,6 +504,53 @@ class ViewClient extends ViewRecord
     /** The poll: a re-render shows what is done. */
     public function refreshWorkspace(): void {}
 
+    /**
+     * The project as its page shows it (LiveList, the Library's live source): its recordings and its subfolders' (the
+     * header, the tabs' counts and the Recordings tab), its files and its subfolders. A recording imported, recorded,
+     * filed by a rule, moved here or away, trashed, or arriving from a request link is drawn without a reload.
+     */
+    protected function liveStampNow(): string
+    {
+        $client = $this->client();
+        $projects = $this->withDescendants();
+        $sessions = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $projects);
+        $this->liveMoving = LiveList::moving((clone $sessions)->latest('started_at')->limit(50)->with('finalTranscript')->get());
+
+        return LiveList::stamp(LiveList::recordings($sessions), LiveList::rows(ClientFile::query()->where('client_id', $client->id)),
+            LiveList::rows(Client::query()->where('parent_id', $client->id)), $this->liveMoving ? [LiveList::step()] : []);
+    }
+
+    /**
+     * The ids among [$ids] that are new since the list was last drawn in this shape, and remembers these ids: a list
+     * drawn for the first time, or searched, sorted or switched, highlights nothing.
+     *
+     * @param  list<string>  $ids
+     * @return list<string>
+     */
+    private function freshRows(array $ids): array
+    {
+        $shape = implode('|', [$this->tab, $this->search, $this->sort, $this->withFolders ? '1' : '0']);
+        $fresh = ($this->liveSeen['shape'] ?? null) === $shape ? array_values(array_diff($ids, $this->liveSeen['ids'])) : [];
+        $this->liveSeen = ['shape' => $shape, 'ids' => $ids];
+
+        return $fresh;
+    }
+
+    /**
+     * A row's source mark or label dot (the Library's quick filter): the Library, showing this project's recordings
+     * from that source or with that label.
+     */
+    public function quickFilter(string $section, string $value): void
+    {
+        if (! in_array($section, ['source', 'labels'], true)) {
+            return;
+        }
+        $this->redirect(CaptureSessionResource::getUrl('index', ['f' => [
+            'project' => ['op' => 'is', 'values' => [(string) $this->client()->id]],
+            $section => ['op' => 'is', 'values' => [$value]],
+        ]]), navigate: true);
+    }
+
     /** @return array<string, mixed> */
     private function workspaceData(): array
     {
@@ -513,16 +579,22 @@ class ViewClient extends ViewRecord
         ];
 
         return $data + match ($this->tab) {
+            // The Library's own rows (filament.v2.library-row, or the classic filament.library.row), loaded as the Library
+            // loads them (CaptureSessionsTable::withRowData), so the two never differ.
             'recordings' => [
-                'recordings' => $this->recordings()->with(['finalTranscript', 'client', 'labels', 'device'])->limit(100)->get()
-                    ->map(fn (CaptureSession $s): array => RecordingRow::for($s) + ['url' => CaptureSessionResource::getUrl('view', ['record' => $s])])->all(),
+                'recordings' => $recordings = CaptureSessionsTable::withRowData($this->recordings()->with(['device', 'client', 'finalTranscript', 'primaryRecording']))->limit(100)->get(),
+                'fresh' => $this->freshRows($recordings->map(fn (CaptureSession $s): string => (string) $s->id)->all()),
+                'v2Rows' => ConsoleV2::library(),
+                // Sorted by date, the rows sit under the Library's day headings (its row shows the time alone).
+                'byDay' => in_array($this->sort, ['newest', 'oldest'], true),
                 'subfolders' => Client::query()->where('parent_id', $client->id)->withCount('captureSessions')->orderBy('name')->get(),
                 'canNest' => ConsoleV2::library(),
                 'sorts' => self::SORTS,
                 'libraryUrl' => CaptureSessionResource::getUrl('index', ['tableFilters' => ['client' => ['value' => $client->id]]])],
             'rules' => ['rules' => FilingRule::query()->where('client_id', $client->id)->orderBy('id')->get(), 'kinds' => self::RULE_KINDS,
                 'apps' => collect(SourceApp::cases())->mapWithKeys(fn (SourceApp $a): array => [$a->value => $a->getLabel()])->all()],
-            'files' => ['files' => ClientFile::query()->where('client_id', $client->id)->latest()->get()],
+            'files' => ['files' => $files = ClientFile::query()->where('client_id', $client->id)->latest()->get(),
+                'fresh' => $this->freshRows($files->map(fn (ClientFile $f): string => (string) $f->id)->all())],
             'members' => ['members' => ProjectMembers::of($client, self::person())],
             'screens' => ['groups' => $this->screenGroups($client, $zone), 'limit' => self::SCREEN_RECORDINGS],
             // Copy, Clear, the thumbs and Report under an answer (RatesAnswers) in the new look, whose styles they use.
@@ -571,7 +643,7 @@ class ViewClient extends ViewRecord
     private function recordings(): Builder
     {
         $client = $this->client();
-        $projects = $this->withFolders && ConsoleV2::library() ? app(ProjectTree::class)->withDescendants($client) : [$client->id];
+        $projects = $this->withFolders && ConsoleV2::library() ? $this->withDescendants() : [$client->id];
         $query = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $projects);
         $search = trim($this->search);
         if ($search !== '') {
@@ -598,7 +670,7 @@ class ViewClient extends ViewRecord
     private function screenGroups(Client $client, string $zone): array
     {
         $sessions = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)
-            ->whereIn('client_id', app(ProjectTree::class)->withDescendants($client))
+            ->whereIn('client_id', $this->withDescendants())
             ->where('status', '!=', SessionStatus::Recording->value)->whereHas('screens')
             ->latest('started_at')->limit(self::SCREEN_RECORDINGS)->get();
         $screens = Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereIn('capture_session_id', $sessions->modelKeys())
@@ -630,7 +702,21 @@ class ViewClient extends ViewRecord
     {
         $client = $this->client();
 
-        return $this->depths[$client->id.':'.$client->parent_id] ??= ProjectTree::depth($client->id, app(ProjectTree::class)->parents($client->workspace_id, $client->user_id));
+        return $this->depths[$client->id.':'.$client->parent_id] ??= ProjectTree::depth($client->id, $this->tree());
+    }
+
+    /** @return array<string, string|null> the person's project tree, read once a request (see $trees) */
+    private function tree(): array
+    {
+        $client = $this->client();
+
+        return $this->trees[(string) $client->parent_id] ??= app(ProjectTree::class)->parents($client->workspace_id, $client->user_id);
+    }
+
+    /** @return list<string> this project and every subfolder below it */
+    private function withDescendants(): array
+    {
+        return [$this->client()->id, ...ProjectTree::below($this->client()->id, $this->tree())];
     }
 
     /** "Projects > Acme > Website > Name": the folders above it, each a link. */

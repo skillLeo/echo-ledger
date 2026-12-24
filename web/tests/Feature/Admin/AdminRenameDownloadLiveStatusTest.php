@@ -245,8 +245,10 @@ describe('bulk export', function () {
 
 describe('live status', function () {
     it('polls the list only while it shows a recording that is uploading or being transcribed', function () {
+        // Since the project pages follow live, the list keeps one quiet check every 10 seconds that draws nothing unless
+        // the person's recordings changed; the list itself is drawn again every 5 seconds only while a row moves.
         $done = CaptureSession::factory()->create(['user_id' => $this->admin->id, 'status' => SessionStatus::Completed]);
-        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll');
+        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll.5s')->toContain('wire:poll.10s="liveCheck"');
 
         $uploading = CaptureSession::factory()->create(['user_id' => $this->admin->id, 'status' => SessionStatus::Uploading]);
         expect($this->panelComponent(ListCaptureSessions::class)->html())->toContain('wire:poll.5s');
@@ -255,10 +257,10 @@ describe('live status', function () {
         expect($this->panelComponent(ListCaptureSessions::class)->html())->toContain('wire:poll.5s');
 
         // Only what the list shows counts: another smart view without it does not poll.
-        expect($this->panelComponent(ListCaptureSessions::class)->set('activeTab', 'pinned')->html())->not->toContain('wire:poll');
+        expect($this->panelComponent(ListCaptureSessions::class)->set('activeTab', 'pinned')->html())->not->toContain('wire:poll.5s');
 
         $uploading->update(['status' => SessionStatus::Completed]);
-        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll');
+        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll.5s');
         expect($done->fresh()->status)->toBe(SessionStatus::Completed);
     });
 
@@ -266,7 +268,7 @@ describe('live status', function () {
         CaptureSession::factory()->create(['user_id' => $this->admin->id, 'status' => SessionStatus::Uploading])
             ->forceFill(['updated_at' => now()->subHours(7)])->saveQuietly();
 
-        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll');
+        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll.5s');
     });
 
     it('polls a recording page while its transcript is being made, then hands the player the transcript and stops', function () {
