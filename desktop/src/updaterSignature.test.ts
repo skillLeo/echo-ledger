@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 // @ts-expect-error a plain script, no types
-import { parsePublicKey, problems } from "../scripts/check-updater-signature.mjs";
+import { fetchable, parsePublicKey, problems } from "../scripts/check-updater-signature.mjs";
 
 // Made by `tauri signer sign --app-version 2.3.0` with a throwaway key made for this test (key id 1381B0CC64656F36):
 // the private half was never kept. The package is the line below.
@@ -38,6 +38,13 @@ function keyPair(id: Buffer) {
 }
 
 describe("an updater signature, checked as installed apps check it", () => {
+  it("fetches a feed and its packages only over https (http only on this computer)", () => {
+    expect(["https://ledger.example.com/downloads/desktop.json", "http://127.0.0.1:8791/downloads/desktop.json", "http://localhost/x"].map(fetchable)).toEqual([true, true, true]);
+    expect(["http://ledger.example.com/x", "file:///etc/passwd", "../../x", "", undefined].map(fetchable)).toEqual([false, false, false, false, false]);
+    // A feed's platform names never become paths: each package is saved as package-<n>.
+    expect(readFileSync(resolve(__dirname, "../scripts/check-updater-signature.mjs"), "utf8")).not.toMatch(/join\(dir, platform\)/);
+  });
+
   it("takes the Tauri CLI's own signature with its key, for its version and file", async () => {
     const key = parsePublicKey(CLI_PUBLIC_KEY);
     const path = file("package.txt", PACKAGE);

@@ -49,7 +49,8 @@ debug-signed APK to the release app, so a debug-signed test APK could run its co
   gh run download "${run:?no green run of the tag yet}" -n EchoLedger-android-full-release-unsigned -D ../release/android
   cd ../release/android
   zipalign -P 16 -f 4 app-full-release-unsigned.apk app-full-release-aligned.apk
-  apksigner sign --ks <release keystore> --ks-key-alias <alias> --out app-full-release.apk app-full-release-aligned.apk
+  apksigner sign --ks <release keystore> --ks-key-alias <alias> --v2-signing-enabled true --v3-signing-enabled true \
+    --out app-full-release.apk app-full-release-aligned.apk
   ```
   (`zipalign` and `apksigner` are in the Android SDK's build-tools 37; `-P 16` keeps native libraries on 16 KB pages.)
 - **Google Play build:** `bundlePlayRelease` gives `app/build/outputs/bundle/playRelease/app-play-release.aab`, signed

@@ -64,6 +64,16 @@ export async function problems({ path, signature, version, publicKey }) {
   return found;
 }
 
+/** An https address, or http on this computer (a rehearsal's local server). */
+export function fetchable(url) {
+  try {
+    const { protocol, hostname } = new URL(String(url));
+    return protocol === "https:" || (protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname));
+  } catch {
+    return false;
+  }
+}
+
 function appPublicKey() {
   const conf = JSON.parse(readFileSync(join(here, "..", "src-tauri", "tauri.conf.json"), "utf8"));
   return conf.plugins.updater.pubkey;
@@ -81,17 +91,27 @@ async function main(args) {
   const manifest = option("manifest");
   const checks = [];
   if (manifest) {
+    if (!fetchable(manifest)) {
+      console.error("check-updater-signature: the feed's address must be https (or http on this computer)");
+      return 2;
+    }
     const feed = await (await fetch(manifest)).json();
     const { mkdtempSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const dir = mkdtempSync(join(tmpdir(), "updater-check-"));
+    let index = 0;
     for (const [platform, entry] of Object.entries(feed.platforms ?? {})) {
+      // The feed's words name nothing on this computer: each package is saved under a fixed name of its own.
+      const path = join(dir, `package-${index++}`);
+      if (!fetchable(entry?.url)) {
+        checks.push({ name: platform, found: [`its URL is not https (or http on this computer): ${String(entry?.url).slice(0, 200)}`] });
+        continue;
+      }
       const answer = await fetch(entry.url);
       if (!answer.ok) {
         checks.push({ name: platform, found: [`its package answers ${answer.status}`] });
         continue;
       }
-      const path = join(dir, platform);
       writeFileSync(path, Buffer.from(await answer.arrayBuffer()));
       checks.push({ name: `${platform} ${feed.version} ${entry.url}`, found: await problems({ path, signature: entry.signature ?? "", version: feed.version, publicKey }) });
     }
