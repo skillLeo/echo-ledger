@@ -15,7 +15,7 @@
     <div class="legal">
         @include('legal.draft')
         <h1>Privacy Policy</h1>
-        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-23')->format('F j, Y') }}</p>
+        <p class="muted">Last changed {{ \Illuminate\Support\Carbon::parse('2026-12-24')->format('F j, Y') }}</p>
 
         <p>@brand keeps a complete written record of your meetings, interviews and voice notes. Those conversations are often confidential, so protecting them is the most important thing we do. This policy explains, in plain words, what we keep, how it is protected, who processes it and what you control. </p>
 
@@ -88,6 +88,7 @@
                 </tbody>
             </table>
         </div>
+        <p id="app-error-reports"><strong>Error reports from the apps.</strong> The @brand apps can send error reports to Sentry too, for crashes and errors only: the kind of error, where in the app it happened, the app's version, the operating system and the device model. They are cleaned first, so they never include transcripts, audio, names, email addresses or internet addresses. You can switch them off at any time in the app's Settings › Privacy › Send error reports; the switch is for that device, and while it is off the app sends none.</p>
         <p>Engines we run ourselves (whisper.cpp, Parakeet) run on our own servers and send audio nowhere else. Engines not listed here are not used.</p>
         <p>Other services see less: Google, when you sign in with Google, learns that you signed in; our email provider carries the emails we send you (confirmations, sign-in alerts, invitations and the like).</p>
 
