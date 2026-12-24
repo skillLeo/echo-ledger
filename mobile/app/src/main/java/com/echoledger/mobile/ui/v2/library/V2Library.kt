@@ -374,8 +374,6 @@ fun V2LibraryScreen(
     val undo = EchoV2.strings.undo
     val ticked = remember(picked, visible) { visible.mapTo(HashSet()) { it.id }.let { ids -> picked.filter { it in ids }.toSet() } }
     androidx.activity.compose.BackHandler(enabled = ticked.isNotEmpty()) { picked = emptySet() }
-    val deletedN = { n: Int -> context.resources.getString(R.string.v2_lib_n_moved, n) }
-    val restoredN = { n: Int -> context.resources.getString(R.string.v2_lib_n_restored, n) }
     val capWords = stringResource(R.string.v2_lib_select_cap, com.echoledger.mobile.core.Organise.MAX_BULK)
 
     /** Ticks [ids] (or unticks them all when [off]), never more than the server takes at once, with the reason. */
@@ -392,22 +390,7 @@ fun V2LibraryScreen(
 
     // Classic's path for one or many: bulk "delete"; Undo shows only once they went, and brings back exactly those.
     fun deleteRows(items: List<LibraryItem>) {
-        scope.launch {
-            val outcome = vm.deleteMany(items.map { it.id }) ?: return@launch
-            val went = outcome.went
-            if (went.isEmpty()) {
-                // Some went, but the sync after it failed, so which is not known: say how many, without Undo.
-                if (outcome.changed > 0) toasts.show(if (outcome.changed == 1) text.deleted else deletedN(outcome.changed))
-                return@launch
-            }
-            val message = if (went.size == 1) text.deleted else deletedN(went.size)
-            toasts.showUndo(message, undo) {
-                scope.launch {
-                    val back = vm.restoreManyIds(went)
-                    offerKeepForever(toasts, vm, context.resources, back, restoredN(back.size))
-                }
-            }
-        }
+        scope.launch { trashWithUndo(vm, context, toasts, scope, items) }
     }
     val res = androidx.compose.ui.platform.LocalContext.current.resources
     val listActions = remember(vm) {
@@ -487,69 +470,9 @@ fun V2LibraryScreen(
     // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
     fun act(action: SelectionAction, ids: List<String> = ticked.toList(), items: List<LibraryItem> = visible.filter { it.id in ticked }) {
         scope.launch {
-            when (action) {
-                is SelectionAction.Move -> vm.bulk(ids, "move", clientId = action.clientId ?: "")
-
-                is SelectionAction.NewProject -> vm.createClient(action.name)?.let { vm.bulk(ids, "move", clientId = it.id) }
-
-                is SelectionAction.Label -> vm.bulk(ids, if (action.add) "label" else "unlabel", label = action.label)
-
-                is SelectionAction.Pin -> vm.bulk(ids, if (action.on) "pin" else "unpin")
-
-                is SelectionAction.Keep -> vm.bulk(ids, if (action.on) "keep" else "unkeep")
-
-                is SelectionAction.Important -> vm.bulk(ids, if (action.on) "important" else "unimportant")
-
-                is SelectionAction.Export -> vm.exportSelected(ids, action.format)?.let { com.echoledger.mobile.ui.shareFile(context, it) }
-
-                is SelectionAction.ExportForAi -> {
-                    val transcriptId = items.singleOrNull()?.transcript?.takeIf { it.finalStatus == "completed" }?.finalTranscriptId
-                    if (transcriptId == null) {
-                        toasts.show(res.getString(R.string.v2_rec_export_not_ready))
-                    } else {
-                        shareExportForAi(vm, context, res, toasts, transcriptId, action.format)
-                    }
-                }
-
-                is SelectionAction.Rename -> ids.singleOrNull()?.let { vm.organise(it, title = action.title) }
-
-                SelectionAction.Transcribe -> {
-                    val audio = items.filter { LibraryModel.audioOnly(it) }.map { it.id }
-                    val estimate = vm.transcribeEstimate(audio)
-                    when {
-                        estimate == null -> toasts.show(res.getString(R.string.v2_tx_failed))
-                        estimate.items.isEmpty() -> toasts.show(res.getString(R.string.v2_tx_none))
-                        else -> asking = TranscribeAsk(estimate.items.map { it.id }, estimate)
-                    }
-                }
-
-                SelectionAction.CopyForAi -> {
-                    // "Copying…" while the transcripts are read; it gives way to the outcome.
-                    val copying = if (items.size > 1) scope.launch { toasts.show(res.getString(R.string.v2_lib_copying)) } else null
-                    val copied = try {
-                        copyForAi(vm, context, items, settings)
-                    } finally {
-                        copying?.cancel()
-                    }
-                    toasts.show(
-                        when {
-                            copied == 0 -> res.getString(R.string.v2_lib_copy_ai_none)
-                            copied == items.size -> res.getString(R.string.v2_rec_copied_ai)
-                            else -> res.getQuantityString(R.plurals.v2_lib_copy_ai_some, copied, copied, items.size)
-                        }
-                    )
-                }
-
-                SelectionAction.Delete -> deleteRows(items)
-
-                // Contract 2.0.0-y: what wasn't done stays selected, and the words say how many.
-                SelectionAction.MarkRead, SelectionAction.MarkUnread -> {
-                    val run = vm.setOpened(ids, action == SelectionAction.MarkRead)
-                    // Only what was done or is gone leaves: a tick changed meanwhile, or one a filter hides, stays.
-                    picked = picked - run.done - run.notFound
-                    toasts.show(openedWords(res, run, action == SelectionAction.MarkRead))
-                }
-            }
+            val run = runRowAction(action, ids, items, vm, context, toasts, settings, scope, onAsk = { asking = it }, onTrash = ::deleteRows)
+            // Only what was done or is gone leaves: a tick changed meanwhile, or one a filter hides, stays.
+            run?.let { picked = picked - it.done - it.notFound }
             val keepsSelection =
                 action is SelectionAction.Export || action is SelectionAction.ExportForAi || action is SelectionAction.CopyForAi ||
                     action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
@@ -586,22 +509,7 @@ fun V2LibraryScreen(
             onAction = { act(it, listOf(row.id), listOf(row.item)) },
             onDismiss = { rowMenu = null },
             startPage = rowMenuPage,
-            // Share is the recording's own share sheet, as on its page; the transcript's text is read when asked for, in
-            // its default view as Copy gives it (null, said, when it could not be read).
-            share = { dismiss ->
-                val transcriptId = row.item.transcript?.finalTranscriptId?.takeIf { row.item.transcript?.finalStatus == "completed" }
-                RecordingShareSheet(
-                    vm,
-                    row.item,
-                    shareText = {
-                        if (transcriptId == null) row.title else transcriptPart(vm, row.item, vm.settings.value, CopyKind.Text)
-                    },
-                    transcriptId = transcriptId,
-                    hasAudio = com.echoledger.mobile.core.ItemStatus.of(row.item) != com.echoledger.mobile.core.ItemStatus.NO_AUDIO,
-                    view = null,
-                    onDismiss = dismiss
-                )
-            }
+            share = { dismiss -> RowShareSheet(vm, row.item, row.title, dismiss) }
         )
     }
     if (sortOpen) {
