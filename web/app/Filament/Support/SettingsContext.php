@@ -102,6 +102,8 @@ final class SettingsContext
             'v2_shell' => ConsoleV2::shell(),
             // The rail, its panels and the page's tabs (the new frame and the new Library together).
             'v2_frame' => ConsoleV2::frame(),
+            // Since 2.0.0-cg: the person's own sidebar (sidebar_custom), whose settings replace Compact rail.
+            'sidebar' => ConsoleV2::frame() && app(InterfaceFlags::class)->active(InterfaceFlags::SIDEBAR_CUSTOM, $user, $workspace > 0 ? $workspace : null),
             // The account's call rules (Settings › Calls & meetings), as the apps have them.
             'call_rules' => app(InterfaceFlags::class)->active(InterfaceFlags::CALL_RULES, $user, $workspace > 0 ? $workspace : null),
             // Since V23-15: Settings › Plan › View as, the super admin's way to try Call Assistant as a plan.
@@ -340,6 +342,7 @@ final class SettingsContext
             'appearance.density' => __(Shell::DENSITIES[Shell::preferences($this->user)['density']]),
             'appearance.clock' => Shell::preferences($this->user)['clock'] === '24h' ? __('24-hour') : __('12-hour'),
             'appearance.compact_rail' => Shell::preferences($this->user)['compact_rail'] ? __('On') : __('Off'),
+            'appearance.sidebar_names' => (NavFrame::sidebar()['names'] ?? true) ? __('On') : __('Off'),
             'appearance.library_view' => __(Shell::LAYOUTS[Shell::preferences($this->user)['layout']]),
             default => null,
         };
