@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Sharing;
+
+use App\Exceptions\ApiError;
+use App\Models\RequestLink;
+use App\Models\RequestSend;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * A request link's message page sends its message and the uploads of one send together (docs/API.md "Request
+ * messages", since 2.0.0-cc): `POST /r/{token}/submissions`. One submission per send; sent again with the same
+ * uploads (a retry after a dropped connection), it is the first one again.
+ */
+final class RequestSubmissions
+{
+    /** How many uploads one submission may name. */
+    public const MAX_UPLOADS = 1000;
+
+    public function __construct(private readonly RequestMessage $message) {}
+
+    /**
+     * @param  array{message_html?: ?string, sender_name?: ?string, sender_email?: ?string, upload_ids?: ?list<string>}  $data
+     * @return array{0: RequestSubmission, 1: bool} the submission, and whether it was made now (false: sent again)
+     */
+    public function submit(RequestLink $link, RequestSend $send, array $data): array
+    {
+        $ids = array_values(array_unique(array_map(strval(...), $data['upload_ids'] ?? [])));
+        sort($ids);
+
+        return DB::transaction(function () use ($link, $send, $data, $ids): array {
+            // One at a time for a send: two retries at once cannot make two submissions.
+            RequestSend::query()->whereKey($send->id)->lockForUpdate()->first();
+            $done = RequestSubmission::acrossPeople()->where('request_send_id', $send->id)->first();
+            if ($done !== null) {
+                $sent = $done->uploads()->pluck('id')->map(strval(...))->sort()->values()->all();
+                if ($sent === $ids) {
+                    return [$done, false];
+                }
+                throw new ApiError(409, 'already_sent', 'This message was sent already. Open the page again to send more.');
+            }
+            [$clean, $text, $chars] = $this->message($link, (string) ($data['message_html'] ?? ''));
+            $uploads = $this->uploads($link, $send, $ids);
+            if (trim($text) === '' && $uploads === []) {
+                throw new ApiError(422, 'empty_submission', 'Write a message or add a file to send.');
+            }
+            $count = fn (callable $is): int => count(array_filter($uploads, $is));
+            $submission = RequestSubmission::acrossPeople()->create([
+                'request_link_id' => $link->id,
+                'request_send_id' => $send->id,
+                'workspace_id' => $link->workspace_id,
+                'user_id' => $link->user_id,
+                'client_id' => app(RequestLinks::class)->project($link)?->id,
+                'sender_name' => self::filled($data['sender_name'] ?? null),
+                'sender_email' => self::filled($data['sender_email'] ?? null),
+                'message_html' => $clean !== '' ? $clean : null,
+                'message_text' => $text !== '' ? $text : null,
+                'message_chars' => $chars,
+                'voice_notes' => $count(fn (RequestUpload $u): bool => $u->part === 'voice_note'),
+                'screenshots' => $count(fn (RequestUpload $u): bool => $u->part === 'screenshot'),
+                'recordings' => $count(fn (RequestUpload $u): bool => $u->part === null && $u->kind === 'recording'),
+                'files' => $count(fn (RequestUpload $u): bool => $u->part === null && $u->kind !== 'recording'),
+            ]);
+            if ($ids !== []) {
+                RequestUpload::query()->whereIn('id', $ids)->update(['request_submission_id' => $submission->id]);
+            }
+            RequestLink::acrossPeople()->whereKey($link->id)->incrementEach(['submissions' => 1, 'received' => count($ids)]);
+
+            return [$submission, true];
+        });
+    }
+
+    /**
+     * The message cleaned, its plain-text copy and its length; `422 message_too_long` past the link's limit or the HTML
+     * a message may be.
+     *
+     * @return array{0: string, 1: string, 2: int}
+     */
+    private function message(RequestLink $link, string $html): array
+    {
+        if (trim($html) === '') {
+            return ['', '', 0];
+        }
+        $limit = $link->message_max_chars;
+        if (! $this->message->fits($html)) {
+            throw new ApiError(422, 'message_too_long', 'This message is too long to send.', ['limit' => $limit]);
+        }
+        $clean = $this->message->clean($html);
+        $length = $this->message->length($clean);
+        if ($length > $limit) {
+            throw new ApiError(422, 'message_too_long', 'Messages can have at most '.number_format($limit).' characters.', ['limit' => $limit, 'length' => $length]);
+        }
+
+        return [$clean, $this->message->plainText($clean), $length];
+    }
+
+    /**
+     * The finished uploads of [$send] named by [$ids]; `422 uploads_not_ready` with the ones that are not.
+     *
+     * @param  list<string>  $ids
+     * @return list<RequestUpload>
+     */
+    private function uploads(RequestLink $link, RequestSend $send, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $ready = RequestUpload::query()->where('request_link_id', $link->id)->where('request_send_id', $send->id)
+            ->whereIn('id', $ids)->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')
+            ->lockForUpdate()->get()->keyBy('id');
+        $missing = array_values(array_filter($ids, fn (string $id): bool => ! $ready->has($id)));
+        if ($missing !== []) {
+            throw new ApiError(422, 'uploads_not_ready', 'Some files have not finished sending.', ['upload_ids' => $missing]);
+        }
+
+        return array_values($ready->all());
+    }
+
+    private static function filled(?string $value): ?string
+    {
+        $value = trim((string) $value);
+
+        return $value !== '' ? $value : null;
+    }
+}

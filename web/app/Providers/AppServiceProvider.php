@@ -436,9 +436,14 @@ class AppServiceProvider extends ServiceProvider
         // hour from every address together: PublicShareController). The link's token is kept hashed in the counter's name.
         RateLimiter::for('share-password', fn (Request $request) => Limit::perMinute(10)->by('share-pw:'.IpNetwork::of((string) $request->ip()).'|'.hash('sha256', (string) $request->route('token'))));
         // Request links (v1.5): no account, so every upload call is counted per address (chunks of a few MB each).
-        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip()));
+        // Their answer has a code like the API's (since 2.0.0-cc): the page tells it from the link's other refusals.
+        $requestTooMany = fn (Request $request, array $headers) => response()->json(['message' => 'Too Many Attempts.', 'code' => 'rate_limited'], 429, $headers);
+        RateLimiter::for('request-upload', fn (Request $request) => Limit::perMinute(300)->by('request:'.$request->ip())->response($requestTooMany));
         // Since 2.0.0-cc: the sends of request links' message pages, as many an hour per address as the submissions.
-        RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.$request->ip()));
+        RateLimiter::for('request-send', fn (Request $request) => Limit::perHour(10)->by('request-send:'.$request->ip())->response($requestTooMany));
+        // A link takes 100 submissions a day from all addresses together (its token hashed in the counter's name).
+        RateLimiter::for('request-submission', fn (Request $request) => Limit::perDay(100)
+            ->by('request-submission:'.hash('sha256', (string) $request->route('token')))->response($requestTooMany));
         RateLimiter::for('pairing', fn (Request $request) => Limit::perMinute(5)->by('pair:'.$request->ip()));
         RateLimiter::for('passkey', fn (Request $request) => Limit::perMinute(20)->by('passkey:'.$request->ip()));
         // Signing in with an account (since v1.5, docs/API.md): the password route answers its own code when throttled,

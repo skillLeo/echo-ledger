@@ -186,6 +186,9 @@ Route::middleware([AuthenticateSession::class, 'throttle:share'])->group(functio
 Route::get('/r/{token}', [RequestLinkPageController::class, 'show'])->middleware('throttle:share')->name('request.show');
 // Since 2.0.0-cc a message page's send token, after the anti-bot check.
 Route::post('/r/{token}/sends', [RequestLinkPageController::class, 'send'])->middleware(['throttle:request-upload', 'throttle:request-send'])->name('request.sends');
+// The same 10 an hour per address as a send (they count together), and 100 a day per link.
+Route::post('/r/{token}/submissions', [RequestLinkPageController::class, 'submit'])
+    ->middleware(['throttle:request-upload', 'throttle:request-send', 'throttle:request-submission'])->name('request.submissions');
 Route::middleware('throttle:request-upload')->prefix('/r/{token}/files')->name('request.files.')->group(function (): void {
     Route::post('/', [RequestLinkPageController::class, 'store'])->name('store');
     Route::post('/{upload}/chunks/{index}', [RequestLinkPageController::class, 'chunk'])->whereNumber('index')->name('chunk');
