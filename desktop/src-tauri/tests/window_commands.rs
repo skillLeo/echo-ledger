@@ -166,6 +166,7 @@ fn called() -> BTreeMap<String, BTreeSet<String>> {
         ("window-translate", "views/translate/TranslateOverlayApp.tsx"),
         ("window-share-check", "views/sharecheck/ShareCheckWindow.tsx"),
         ("window-assist", "v2/assist/AssistApp.tsx"),
+        ("window-recording", "views/recording/RecordingWindowApp.tsx"),
     ];
     let main_text = read(&main);
     for (_, view) in &views {
@@ -210,8 +211,12 @@ fn only_registered_commands_are_granted_and_the_dangerous_ones_only_to_the_main_
     for (permission, commands) in granted() {
         let unknown: Vec<_> = commands.difference(&registered).collect();
         assert!(unknown.is_empty(), "{permission} grants commands the core doesn't have: {unknown:?}");
-        if permission != "window-main" {
-            for command in ["delete_session", "export_transcript", "transcription_key_set", "pair_device", "account_delete"] {
+        for command in ["delete_session", "export_transcript", "transcription_key_set", "pair_device", "account_delete"] {
+            // Each by name, the windows that may call it. export_transcript: also a recording's own window, whose page's
+            // Export it is (the main window's kind, recording_window.rs); the page sends an id and a format, and the
+            // file goes where the save dialog says, as sessions_export and save_audio do.
+            let may: &[&str] = if command == "export_transcript" { &["window-main", "window-recording"] } else { &["window-main"] };
+            if !may.contains(&permission.as_str()) {
                 assert!(!commands.contains(command), "{permission} may call {command}");
             }
         }
@@ -231,6 +236,8 @@ fn every_window_has_one_capability_and_it_names_that_windows_commands() {
             holders.entry(window.to_owned()).or_default().push(own[0].to_owned());
         }
     }
+    // A recording's own windows (recording-<id>, built as they open) share one capability, by their pattern.
+    assert_eq!(holders.remove("recording-*"), Some(vec!["window-recording".to_owned()]), "{holders:?}");
     for (label, _) in desktop_lib::privacy::KNOWN {
         let expected = if label.starts_with("share-check-") { "window-share-check".to_owned() } else { format!("window-{label}") };
         assert_eq!(holders.get(label), Some(&vec![expected]), "{label}");

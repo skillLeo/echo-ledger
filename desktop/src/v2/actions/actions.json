@@ -86,6 +86,7 @@
     { "id": "go.recordPage", "label": "Home", "icon": "HomeIcon" },
 
     { "id": "recording.open", "label": "Open", "menu": "Recording", "icon": "TranscriptIcon", "appliesTo": "one", "mac": "↩", "win": "Enter" },
+    { "id": "recording.openWindow", "label": "Open in new window", "icon": "OpenWindowIcon", "appliesTo": "one" },
     { "id": "recording.details", "label": "Recording details", "menu": "Recording", "icon": "InfoIcon", "appliesTo": "one", "mac": "⌘I", "win": "Alt+Enter" },
     { "id": "recording.playPause", "label": "Play", "menu": "Recording", "appliesTo": "one", "mac": "Space", "win": "Space", "when": ["notTyping", "hasAudio"], "state": { "key": "playing", "on": "Pause" } },
     { "id": "recording.skipBack", "label": "Skip back 10 seconds", "menu": "Recording", "appliesTo": "one", "mac": "⌘←", "win": "Ctrl+←", "when": ["notTyping", "hasAudio"] },
