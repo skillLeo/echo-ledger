@@ -135,8 +135,12 @@ describe('a plan with no engine that streams', function () {
 
         $assist = engineAssist($this->device, $recording);
         $grant = $ask()->assertOk()->assertJsonPath('provider', 'assemblyai')->json();
-        // At most what is left of Free's 15 minutes: 5 are used.
-        expect($grant['grants'][0]['max_session_seconds'] ?? null)->toBeInt()->toBeGreaterThan(0)->toBeLessThanOrEqual(600);
+        // At most 5 minutes a grant (each next one checks the session again), and at most what is left of Free's 15.
+        expect($grant['grants'][0]['max_session_seconds'] ?? null)->toBeInt()->toBeGreaterThan(0)->toBeLessThanOrEqual(SttTokenController::ASSIST_CAPTIONS_SECONDS);
+        // The ended session above used 4 of the 15 minutes; with this one at 9, 2 are left.
+        $assist->update(['started_at' => now()->subMinutes(9)]);
+        expect($ask()->assertOk()->json('grants.0.max_session_seconds'))->toBeGreaterThan(0)->toBeLessThanOrEqual(120);
+        $assist->update(['started_at' => now()->subMinutes(5)]);
         // Dictation is not the call's captions.
         $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertForbidden()->assertJsonPath('feature', 'dictation');
 

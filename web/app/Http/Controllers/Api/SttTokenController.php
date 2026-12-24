@@ -90,6 +90,12 @@ final class SttTokenController extends Controller
     /** The same for dictation. */
     public const DICTATION_NOT_IN_PLAN = 'Dictation is not in your plan. Upgrade to turn it on.';
 
+    /**
+     * The longest grant of captions a plan without them gets during its Live Assist call (since 2.0.0-ch): the next one
+     * checks again that the session is still in use and has time left, so ending the session ends its captions soon.
+     */
+    public const ASSIST_CAPTIONS_SECONDS = 300;
+
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
@@ -179,7 +185,7 @@ final class SttTokenController extends Controller
         // Since 2.0.0-ch: a plan whose engines hold none the server can stream from (Free: Groq, the person's own key, the
         // computer) has no live captions and no dictation on the server's engines (403 feature_not_in_plan), except the
         // captions of the person's own Live Assist call while that session is in use and has time and budget left; its
-        // grant then lasts at most that time.
+        // grant then lasts at most that time, and at most ASSIST_CAPTIONS_SECONDS.
         $assistSeconds = null;
         if ($allowed !== null && UsageLedger::isBillable($provider) && ! LanguageRouter::streamsAny($allowed)) {
             $assistSeconds = $assist !== null ? self::assistSecondsLeft($assist) : 0;
@@ -196,7 +202,7 @@ final class SttTokenController extends Controller
             $sttGrants->assertRoom($device, $kind);
             $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
             if ($assistSeconds !== null) {
-                $longest = min($longest, $assistSeconds);
+                $longest = min($longest, $assistSeconds, self::ASSIST_CAPTIONS_SECONDS);
             }
         }
 
