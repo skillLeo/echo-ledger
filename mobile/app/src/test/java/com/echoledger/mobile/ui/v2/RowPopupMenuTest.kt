@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -115,11 +116,17 @@ class RowPopupMenuTest : ScreenTest() {
         .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { t -> t.startsWith(ACTION_TAG) }?.removePrefix(ACTION_TAG) }
         .filter { it.startsWith("recording.") || it.startsWith("file.") }
 
+    /**
+     * The menu is open while its Move to Trash line is: by the line's id, as every Library row has the same words behind
+     * its swipe.
+     */
+    private fun menuOpen() = "recording.moveToTrash" in menuIds()
+
     @Test
     fun withTheFlagOnALongPressOpensTheMenuInTheComputersOrder() {
         seed(rowMenu = true)
         longPress("Bilal Traders")
-        pumpUntil("the menu") { has("Move to Trash") }
+        pumpUntil("the menu") { menuOpen() }
         assertFalse("a long press no longer starts choosing", has("1 selected"))
         assertEquals(
             listOf(
@@ -140,17 +147,17 @@ class RowPopupMenuTest : ScreenTest() {
         )
         // A sub-menu takes the menu's place, and comes back.
         tap("Export")
-        pumpUntil("the formats") { !has("Move to Trash") && has("For AI, with screens").not() }
+        pumpUntil("the formats") { !menuOpen() && has("Subtitles (.srt)") }
         // Its first line is the way back, under the sub-menu's name.
         tap("Export")
-        pumpUntil("the menu again") { has("Move to Trash") }
+        pumpUntil("the menu again") { menuOpen() }
     }
 
     @Test
     fun selectStartsChoosingWithThatRow() {
         seed(rowMenu = true)
         longPress("Rehman and Sons Textiles")
-        pumpUntil("the menu") { has("Move to Trash") }
+        pumpUntil("the menu") { menuOpen() }
         tap("Select")
         pumpUntil("choosing") { has("1 selected") }
         assertFalse("the menu closed", has("For AI, with screens"))
@@ -160,11 +167,30 @@ class RowPopupMenuTest : ScreenTest() {
     fun moveToTrashMovesItAtOnceWithUndo() {
         seed(rowMenu = true)
         longPress("Rehman and Sons Textiles")
-        pumpUntil("the menu") { has("Move to Trash") }
+        pumpUntil("the menu") { menuOpen() }
         tap("Move to Trash")
         pumpUntil("the delete") { server.requestsTo("POST", "/api/sessions/bulk").any { it.bodyText().contains("\"delete\"") } }
         assertTrue(server.requestsTo("POST", "/api/sessions/bulk").last().bodyText().contains("01JB"))
         assertFalse("nothing asked first", has("Delete this recording?"))
+    }
+
+    @Test
+    fun whileChoosingTheBarOffersExportBesideMoveLabelsAndTrash() {
+        seed(rowMenu = true)
+        longPress("Bilal Traders")
+        pumpUntil("the menu") { menuOpen() }
+        tap("Select")
+        pumpUntil("choosing") { has("1 selected") }
+        compose.onAllNodes(hasContentDescription("Export") and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        pumpUntil("its formats") { has("Subtitles (.srt)") }
+    }
+
+    @Test
+    fun withTheFlagOffTheBarKeepsExportInItsMenu() {
+        seed(rowMenu = false)
+        longPress("Bilal Traders")
+        pumpUntil("choosing") { has("1 selected") }
+        assertTrue(compose.onAllNodes(hasContentDescription("Export") and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
