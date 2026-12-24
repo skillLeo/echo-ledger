@@ -8,12 +8,11 @@
 // a time, with Undo after a delete. The row ⋮, a right-click and the selection bar's ⋮ are one menu (organise.tsx).
 import { PanelToggle, usePageHistory } from "../shell/NavRail";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type BinItem, type BulkAction, type BulkExportFormat, type ClientFolder, type LibraryItem, type ListItem, type SearchResult, type SmartFolder } from "../../lib/ipc";
 import { formatDuration, rowDate, timestamp } from "../../lib/format";
 import { snippetParts } from "../../lib/player";
 import { useTrashKeepHours } from "../../lib/trash";
-import type { NoticeTarget, Notify } from "../../lib/notice";
+import type { Notify } from "../../lib/notice";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import {
   Badge, Banner, Button, Card, Dialog, PickBox, useFocusTrap, EmptyState, Icons, List, ListRow, ListSection, Loading, SearchField, SkeletonRow,
@@ -42,6 +41,7 @@ import type { CallAction } from "../../lib/ipc";
 import { isView, useMyViews, viewsStore, type ViewSpec } from "./myViews";
 import { ALL_SCOPE, fromFolder, fromOldView, scopeKey, scopeName, type LibraryScope } from "./scope";
 import { syncLibrary } from "./syncClock";
+import { useLiveLibrary } from "./liveLibrary";
 import { ViewNameDialog } from "./LibraryNav";
 import { groupPick, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup, type LibraryViewChoice } from "../../lib/libraryGroups";
 import { recordingName, type SortKey } from "../../lib/library";
@@ -50,7 +50,7 @@ import { changePreferences, DENSITIES, loadPreferences, PREFERENCES_EVENT, type 
 import { RecordingPage, type PaneHandle } from "./RecordingPage";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
-import { QueueV2, queueNeedsCount } from "./QueueV2";
+import { QueueV2, queueNeedsCount, queueNotice } from "./QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { addToListMenu, listKey, NewLabelFor, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
@@ -73,13 +73,8 @@ type Organise =
   | { kind: "move" | "label" | "transcribe"; ids: string[]; title?: string | null; current?: string | null; of?: number }
   | { kind: "rename" | "whatsapp"; item: LibraryItem };
 
-/** How often the list syncs while something uploads or is transcribed (classic's)… */
-export const RESYNC_MS = 5000;
-/** …for this long; something still under way after it (a transcript stuck waiting) is asked about once a minute. */
-export const RESYNC_FAST_FOR_MS = 10 * 60_000;
-export const RESYNC_SLOW_MS = 60_000;
-/** A transcript is being made for it. */
-const isUnderWay = (i: LibraryItem) => ["pending", "submitted", "processing"].includes(i.transcript?.final_status ?? "");
+// The list's live source, the project page's too (liveLibrary.ts): its sync times stay importable from here.
+export { RESYNC_FAST_FOR_MS, RESYNC_MS, RESYNC_SLOW_MS } from "./liveLibrary";
 
 /** The core's limits (src-tauri commands.rs MAX_BULK, MAX_TRANSCRIBE): more picked than this and the bar says so. */
 const MAX_BULK = 200;
@@ -163,16 +158,6 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 
 type Message = { id: number; text: string; action?: { label: string; run: () => void }; error?: boolean };
 
-/**
- * A notice of the queue's (classic's Notify) in the Library's toast. A fix done in place ("Deleted · Undo", its target
- * an action) becomes the toast's own button: "Deleted" with Undo, which runs it; the queue's other targets are places
- * this Library already is.
- */
-export function queueNotice(say: (text: string, action?: Message["action"], error?: boolean) => void, text: string, error?: boolean, target?: NoticeTarget): void {
-  if (target?.kind !== "action") return say(text, undefined, error);
-  const tail = / · ([^·]+)$/.exec(text);
-  say(tail ? text.slice(0, tail.index) : text, { label: tail ? tail[1] : t("Undo"), run: target.run }, error);
-}
 
 const readPanel = () => {
   try {
@@ -286,8 +271,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const recovered = useRecovered();
-  const [items, setItems] = useState<LibraryItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The recordings, live (liveLibrary.ts): the same source as a project's page, so the two show the same.
+  const libraryChanged = useRef<() => void>(() => undefined);
+  const { items, setItems, error, setError, synced, setSynced, syncError, setSyncError, load, quietSync } = useLiveLibrary(() => libraryChanged.current());
   const [scope, setScopeNow] = useState<LibraryScope>(ALL_SCOPE);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<LibraryTab>("all");
@@ -382,8 +368,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const [choice, setChoiceNow] = useState<LibraryViewChoice>(() => loadChoice("all"));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [syncing, setSyncing] = useState(false);
-  // The server didn't answer a sync: the list shown is what this computer saved (classic's banner, with Retry).
-  const [syncError, setSyncError] = useState<string | null>(null);
+  // The server didn't answer a sync (syncError): the list shown is what this computer saved (classic's banner, with Retry).
   // Show as List or Table, and the table's columns, kept on this computer (classic's).
   const [layout, setLayoutNow] = useState<Layout>(loadLayout);
   const [columns, setColumnsNow] = useState<Column[]>(loadColumns);
@@ -502,14 +487,6 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // the list is away (Trash, a selection, a recording open).
   const queue = useLibraryQueue(useCallback<Notify>((text, error, target) => queueNotice(say, text, error, target), [say]));
 
-  const load = useCallback(async () => {
-    try {
-      setItems(await api.library());
-      setError(null);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }, []);
   const loadBin = useCallback(async () => {
     try {
       setBin((await api.bin())?.data ?? []);
@@ -529,46 +506,19 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, []);
 
   // The rows' "Converting to Roman Urdu… 60%" (U19): asked about while written; once one is ready or failed the
-  // Library syncs, for the title the server may have written in Roman Urdu meanwhile.
-  // The server's list has come at least once (the local list is empty on a new computer until then): the first day
-  // (PR-H06) is decided only after it.
-  const [synced, setSynced] = useState(false);
-  const quietSync = useCallback(() => {
-    syncLibrary().then((list) => { setItems(list); setSynced(true); }).catch(() => undefined);
-  }, []);
+  // Library syncs, for the title the server may have written in Roman Urdu meanwhile. (`synced`: the server's list has
+  // come at least once, the local list being empty on a new computer until then; the first day, PR-H06, waits for it.)
   const rowViews = useRowViews(items, quietSync);
-  useEffect(() => {
-    void load().then(() => syncLibrary().then((list) => { setItems(list); setSynced(true); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e))));
-    loadImported();
-    const un = listen("library:updated", () => {
-      void load();
-      loadImported();
-    });
-    return () => {
-      void un.then((f) => f());
-    };
-  }, [load, loadImported]);
+  // Which recordings it imported and the projects: read at the start and with each change of the library.
+  libraryChanged.current = loadImported;
+  useEffect(() => loadImported(), [loadImported]);
   // The sidebar counts from the same recordings.
   const onItemsRef = useRef(onItems);
   onItemsRef.current = onItems;
   useEffect(() => {
     if (items) onItemsRef.current?.(items, readHere);
   }, [items, readHere]);
-  // While something uploads or is transcribed the list syncs every 5 s (classic's), until nothing is under way.
-  const busyItems = (items ?? []).some((i) => !i.deleted && (i.status === "uploading" || isUnderWay(i)));
-  useEffect(() => {
-    if (!busyItems) return;
-    const started = Date.now();
-    let timer = 0;
-    const next = () => {
-      timer = window.setTimeout(() => {
-        syncLibrary().then((list) => { setItems(list); setSynced(true); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e)));
-        next();
-      }, Date.now() - started < RESYNC_FAST_FOR_MS ? RESYNC_MS : RESYNC_SLOW_MS);
-    };
-    next();
-    return () => window.clearTimeout(timer);
-  }, [busyItems]);
+  // While something uploads or is transcribed the list syncs every 5 s (classic's): the live list does it (liveLibrary.ts).
   const trash = scope.kind === "trash";
   // UX-17: the pane beside the list, only with its flag, the list (not the table or Trash) and a window 1280 px or wider.
   const paneOn = previewPane && previewMode === "right" && layout === "list" && !trash && width >= PREVIEW_FROM;

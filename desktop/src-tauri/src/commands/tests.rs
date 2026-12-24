@@ -1061,3 +1061,19 @@ fn settings_that_can_not_be_written_back_after_a_failed_sign_in_say_so() {
     std::fs::remove_dir(data.path().join("settings.json.tmp")).unwrap();
     assert!(state.restore_sign_in(&before).is_ok());
 }
+
+#[test]
+fn a_quiet_library_check_tells_the_window_only_a_change() {
+    // An open page checks the server every 10 s while the window is in front (and when it comes back): with nothing
+    // new, the window hears nothing, so the pages that read the server again on library:updated don't each 10 s.
+    // Every other sync (startup, an upload that ended, Sync now, an action) tells it as before, changed or not.
+    let code = include_str!("../commands.rs");
+    let inner = body_of(code, "pub async fn refresh_library_inner(");
+    assert!(inner.contains("refresh_library(app, true).await"), "{inner}");
+    let sync = body_of(code, "async fn refresh_library(app: &AppHandle, say_unchanged: bool)");
+    assert!(sync.contains("if say_unchanged || changed > 0 {\n        let _ = app.emit(\"library:updated\", changed);"), "{sync}");
+    assert_eq!(sync.matches("app.emit(\"library:updated\"").count(), 1, "one place tells the window");
+    let command = body_of(code, "pub async fn library_refresh(app: AppHandle, quiet: Option<bool>)");
+    assert!(command.contains("refresh_library(&app, !quiet.unwrap_or(false)).await?;"), "{command}");
+    assert_eq!(code.matches("app.emit(\"library:updated\"").count(), 1, "no sync tells it elsewhere");
+}
