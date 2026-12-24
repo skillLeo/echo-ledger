@@ -2201,7 +2201,8 @@ show the settings and Submissions only while it is `true`.
   not count. Blank lines at the start and the end do not count. The server may count a little less than that (a run
   of spaces as one, several blank lines in a row as one), never more, so a page that counts this way is never
   refused for a message its counter allowed.
-- The HTML sent is at most 1 MB and 5,000 elements, else `422 message_too_long` too, before anything is read.
+- The HTML sent is at most 1 MB, 5,000 elements (a stray `</p>` or `</br>` makes one, as in a browser) and 10,000
+  tags of any kind (comments included), else `422 message_too_long` too, before anything is read.
 
 **Sending (the public page, no account).** While the flag is on for the link's maker, a send starts with a send
 token; the page then uploads each file with the calls of "Request links" (`POST /r/{token}/files`, its chunks,
@@ -2297,7 +2298,7 @@ changes its submissions; anyone else's is `404 not_found`.
   `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
   audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`.
 - Copy the message: from `message_text` (or `message_html`); there is no call for it.
-- Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}`)
+- Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
   submissions with no project.
 
