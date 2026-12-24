@@ -370,6 +370,12 @@
   white-space: normal; overflow-wrap: break-word;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
+/* A title that is a sentence (the claim row) takes two lines before it is cut: next to the row's buttons, in Urdu or in a
+   narrow window, its end stays on screen. */
+.el-row--title-2 .el-row__title {
+  white-space: normal; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
 
 /* The indicator slot (any row, D12): unread, pinned, important, then up to 3 label dots, always in that order, in a
    fixed place between the text and the end column. 16 px glyphs, 8 px dots, 4 px apart; an empty slot isn't drawn. */
