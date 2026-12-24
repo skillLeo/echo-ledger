@@ -1004,6 +1004,7 @@ pub fn run() {
             commands::hide_captions,
             commands::dictation_cancel,
             commands::retry_captions,
+            commands::see_plans,
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,

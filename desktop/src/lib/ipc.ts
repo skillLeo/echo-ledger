@@ -1892,11 +1892,14 @@ export interface TranscriptRevision {
 
 export type ExportFormat = "docx" | "html" | "txt" | "md" | "srt" | "vtt" | "json";
 
+/** Live captions refused for the plan (API 2.0.0-ch): the plan that has them (its key and its name), for See plans. */
+export type CaptionPlanOffer = { plan: string; name: string };
+
 export type CaptionEvent =
   | { kind: "partial"; speaker: string; channel: number; text: string }
   | { kind: "final"; speaker: string; channel: number; text: string; startMs: number; endMs: number }
-  /** `retry`: captions are reconnecting or unavailable and the window offers Retry. */
-  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
+  /** `retry`: reconnecting or unavailable, the window offers Retry; `plan`: refused for the plan, it offers See plans. */
+  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean; plan: CaptionPlanOffer | null }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
   | { kind: "probe"; id: number }
@@ -2829,6 +2832,8 @@ export const api = {
   hideCaptions: () => invoke<AppStatus>("hide_captions"),
   /** The caption window's Retry: one more try to connect captions (the recording is never affected). */
   retryCaptions: () => invoke<AppStatus>("retry_captions"),
+  /** See plans beside captions refused for the plan: the main window's upgrade sheet at `plan`. */
+  seePlans: (plan: string | null) => invoke<void>("see_plans", { plan }),
   micUsers: () => invoke<MicUser[]>("mic_users"),
   /** The last app not recorded since EchoLedger started, and when; null when there was none. */
   micLastNotRecorded: () => invoke<NotRecordedMic | null>("mic_last_not_recorded"),
