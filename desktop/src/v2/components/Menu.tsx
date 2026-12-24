@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Button, Icon, type ButtonProps, type IconType } from "./Button";
 import { CheckIcon, ChevronDownIcon, ChevronEndIcon, MinusIcon, PlusIcon } from "./icons";
 import { t } from "../../i18n";
+import { placeRowMenu, placeSubMenu, type RowMenuFrom } from "./rowMenuPlace";
 
 /**
  * One action in a menu. `group` puts a small header above the first item of each group (Organise, Export, Danger);
@@ -76,6 +77,11 @@ type ListProps = {
   up?: boolean;
   /** A rail's menu: beside its button when it fits whole neither under nor over it (placeMenu's `beside`). */
   beside?: boolean;
+  /**
+   * In a row's menu (ROW_MENU.md, RowMenu): whether the menu around it opened towards the start. Its sub-menus are then
+   * placed by placeSubMenu (8 px from every edge, the same way as their menu).
+   */
+  rowFlip?: boolean;
 };
 
 /** The gap a menu keeps from the window's edges. */
@@ -173,7 +179,7 @@ export function Layer({ from, children }: { from: Element | null; children: Reac
  * The list itself: arrow keys, Home and End move; Enter, Space or ArrowRight opens a sub-menu; Esc closes a level.
  * Exported for openers of their own (SplitButton); a page uses Menu or ContextMenu.
  */
-export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside }: ListProps) {
+export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, onAway, style, listRef, inline = false, anchor, align = "end", title, header, up: upward, beside, rowFlip }: ListProps) {
   const [active, setActive] = useState(initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
@@ -219,6 +225,13 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
     const box = el.getBoundingClientRect();
     if (!box.height) return;
     const bottom = window.innerHeight - EDGE;
+    if (className.includes("el-menu--sub") && rowFlip !== undefined) {
+      // A row menu's sub-menu: beside its item, the way its menu opened, 8 px inside the window (ROW_MENU.md 4).
+      const item = el.parentElement?.getBoundingClientRect();
+      const placed = placeSubMenu({ item: item && item.height ? item : box, size: box, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(el), flipped: rowFlip });
+      setFit({ flip: placed.side === "start", shift: placed.shift || undefined, room: placed.room });
+      return;
+    }
     if (className.includes("el-menu--sub")) {
       // Moved up as far as the top edge allows; still taller than the window, it scrolls.
       const room = window.innerHeight - 2 * EDGE;
@@ -373,7 +386,7 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
         </div>
         {subOpen && item.items && (
           <MenuList label={item.label} items={item.items} className={`el-menu el-menu--sub${room ? " el-menu--inline" : ""}`} initial={0}
-            inline={!!room} onBack={() => { setSub(null); }} onLeave={onLeave} onPick={onPick} />
+            inline={!!room} onBack={() => { setSub(null); }} onLeave={onLeave} onPick={onPick} rowFlip={rowFlip === undefined ? undefined : fit.flip ?? rowFlip} />
         )}
       </li>
       </Fragment>
@@ -573,6 +586,70 @@ export function ContextMenu({ label, items, at, onClose, title, wide = false, ab
         style={{ left: place.x, top: place.y }}
         onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }}
         onAway={(to) => { if (!closed.current && !opener?.current?.contains(to)) onClose(); }} />
+    </Layer>
+  );
+}
+
+/**
+ * A row's menu (ROW_MENU.md, flag row_menu_v2): one menu for the row's chevron, a right-click on the row, and Shift+F10
+ * or the Menu key on it. Ours on every system (decision RM1), so it is drawn with the app's look, in right to left too,
+ * and kept inside the window (placeRowMenu: under the chevron with their end edges lined up, or at the pointer; 8 px
+ * from every edge; upwards and towards the start when there is no room; sub-menus the same way). Closes on Esc, a press
+ * outside, a scroll of the page, the window losing focus, or a pick; arrow keys move and Enter picks; focus goes back to
+ * the row (what had it when the menu opened).
+ */
+export function RowMenu({ label, items, from, onClose, title }: {
+  label: string; items: readonly MenuItem[]; from: RowMenuFrom; onClose: () => void;
+  /** A title line on top, when several rows are chosen ("3 recordings"). */
+  title?: string;
+}) {
+  const list = useRef<HTMLUListElement | null>(null);
+  const back = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
+  const [place, setPlace] = useState<{ left: number; top: number; up: boolean; flipped: boolean; room?: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const box = el.getBoundingClientRect();
+    const size = { width: box.width, height: Math.max(box.height, el.scrollHeight) };
+    setPlace(placeRowMenu({ from, size, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(back.current ?? el) }));
+    // Placed once, where it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const done = useRef(false);
+  const shut = useRef(onClose);
+  shut.current = onClose;
+  useEffect(() => {
+    const away = (e: Event) => {
+      if (done.current || (e.target instanceof Node && list.current?.contains(e.target))) return;
+      done.current = true;
+      shut.current();
+    };
+    const blur = () => {
+      if (done.current) return;
+      done.current = true;
+      shut.current();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("scroll", away, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("scroll", away, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+  const close = () => {
+    done.current = true;
+    onClose();
+    back.current?.focus();
+  };
+  return (
+    <Layer from={back.current}>
+      <MenuList label={label} items={items} className="el-menu el-menu--context el-menu--row" initial={0} listRef={list} title={title}
+        style={{ left: place?.left ?? 0, top: place?.top ?? 0, ...(place?.room !== undefined ? { maxBlockSize: `${place.room}px`, overflowY: "auto" } : {}), visibility: place ? undefined : "hidden" }}
+        rowFlip={place?.flipped ?? false}
+        onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }}
+        onAway={() => { if (!done.current) { done.current = true; onClose(); } }} />
     </Layer>
   );
 }

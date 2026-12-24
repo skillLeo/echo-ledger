@@ -4,6 +4,10 @@
 // badge, no pin, no coloured chip but Failed · Retry; a meeting's screens mark stays (the project and the bookmarks are
 // the Table's, the recording's and the filters'). On hover or keyboard focus the end side shows the row's actions
 // (Transcribe for Audio only · Pin · Label · ⋯) in place of when and how long; the row's height doesn't change.
+// With row_menu_v2 (ROW_MENU.md) it is a chat app's row instead: no hover buttons and no hover box (the box shows only
+// in selection mode); one chevron at the end of line 2, under the time, shown on hover or keyboard focus in room kept
+// for it, opening the row's one menu; and its state drawn on it: a pin and a star by the time, an unread row's title in
+// bold with its dot, up to three label dots then "+2".
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useId } from "react";
 import type { LibraryItem } from "../../lib/ipc";
@@ -64,14 +68,18 @@ export type RecordingRowProps = {
   unread?: boolean;
   /** UX-17: the recording the preview pane shows beside the list (aria-current; a neutral grey with a start-side bar, never the selection's accent). */
   current?: boolean;
+  /** row_menu_v2: the chevron that opens the row's menu (its name, whether its menu is open), in place of the hover actions. */
+  menu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void };
+  /** row_menu_v2: marked important (a small star by the time). */
+  important?: boolean;
 };
 
-export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false }: RecordingRowProps) {
+export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false, menu, important = false }: RecordingRowProps) {
   const id = useId();
   // Said with the row, though not all shown: pinned (its section says so), every label (up to three dots show), Recovered.
-  const marks = [item.pinned ? t("Pinned") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
+  const marks = [item.pinned ? t("Pinned") : null, menu && important ? t("Important") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
   const described = [unread && `${id}-unread`, `${id}-meta`, marks && `${id}-marks`, recovered && `${id}-recovered`, `${id}-when`, `${id}-length`].filter(Boolean).join(" ");
-  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && "el-rec--actions"].filter(Boolean).join(" ");
+  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu && unread && "el-rec--unread"].filter(Boolean).join(" ");
   return (
     <li className={cls} onContextMenu={(e) => { e.preventDefault(); onContextMenu(e); }}>
       <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={described}
@@ -92,16 +100,30 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
               <LabelDot name={l.name} colour={l.colour} decorative />
             </button>
           ))}
+          {menu && labels.length > 3 && <span className="el-rec__more-labels el-caption el-num" aria-hidden="true">{`+${labels.length - 3}`}</span>}
           {marks && <span className="el-visually-hidden" id={`${id}-marks`}>{marks}</span>}
           {recovered && <span className="el-rec__recovered" id={`${id}-recovered`}>{recovered}</span>}
+          {menu && (important || item.pinned) && (
+            <span className="el-rec__state" aria-hidden="true" data-testid="row-state">
+              {important && <span className="el-rec__state-mark" data-mark="important"><Icon icon={Icons.ImportantIcon} /></span>}
+              {item.pinned && <span className="el-rec__state-mark" data-mark="pinned"><Icon icon={Icons.PinIcon} /></span>}
+            </span>
+          )}
           <span className="el-rec__end" id={`${id}-when`}><bdi>{r.when}</bdi></span>
         </span>
         <span className="el-rec__line el-rec__line--2 el-caption">
           <span className="el-rec__meta" id={`${id}-meta`}>{r.screens > 0 && <><ScreensMark count={r.screens} />{" "}</>}<RowMetaText r={r} /></span>
           <span className="el-rec__end" id={`${id}-length`}><bdi>{r.duration}</bdi></span>
+          {/* Its room is kept when hidden, so the row never moves as the pointer comes and goes. */}
+          {menu && (
+            <button type="button" className="el-rec__chevron" aria-label={menu.label} title={menu.label} aria-haspopup="menu" aria-expanded={menu.open}
+              onClick={(e) => { e.stopPropagation(); menu.onOpen(e.currentTarget); }}>
+              <Icon icon={Icons.ChevronDownIcon} />
+            </button>
+          )}
         </span>
       </span>
-      {actions && <span className="el-rec__actions">{actions}</span>}
+      {actions && !menu && <span className="el-rec__actions">{actions}</span>}
     </li>
   );
 }
