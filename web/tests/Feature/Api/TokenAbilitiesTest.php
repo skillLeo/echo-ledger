@@ -210,6 +210,9 @@ function abilityRoutes(): array
         'retention, read' => ['GET', '/api/settings/retention', 'config:read'],
         'retention preview' => ['GET', '/api/settings/retention/preview', 'config:read'],
         'retention, change' => ['PUT', '/api/settings/retention', 'sessions:write'],
+        // Since 2.0.0-cg: the person's sidebar.
+        'sidebar, read' => ['GET', '/api/settings/sidebar', 'config:read'],
+        'sidebar, change' => ['PUT', '/api/settings/sidebar', 'sessions:write'],
         'post account/avatar' => ['POST', '/api/account/avatar', 'sessions:write'],
         'delete account/avatar' => ['DELETE', '/api/account/avatar', 'sessions:write'],
         'post account/email' => ['POST', '/api/account/email', 'sessions:write'],

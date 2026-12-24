@@ -151,6 +151,8 @@ export type ShellProps = {
   nav?: {
     /** v21_panel_flyout (UX-02). */
     panelFlyout?: boolean;
+    /** sidebar_custom (contract 2.0.0-cg): the person's own sidebar. */
+    sidebarCustom?: boolean;
     /** Whose layout the panels keep (the server, the email and the workspace); null until known. */
     layoutFor?: string | null;
     /** The title row's status items (UX-20): Restart to update, the share badge, the zoom chip. */
@@ -429,7 +431,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
       tree={(list, current, open, how) => <ProjectTreeNav projects={list} current={current} onOpen={open} label={how.label} order={how.order} />} />
   );
   return (
-    <NavShell place={place} onPlace={onPlace} onHome={() => { setOwn(null); onGo("record"); }} status={status} coach={!!coach} panelFlyout={nav?.panelFlyout} layoutFor={nav?.layoutFor} titleEnd={nav?.titleEnd} titleStart={nav?.titleStart}
+    <NavShell place={place} onPlace={onPlace} onHome={() => { setOwn(null); onGo("record"); }} status={status} coach={!!coach} panelFlyout={nav?.panelFlyout} sidebarCustom={nav?.sidebarCustom} layoutFor={nav?.layoutFor} titleEnd={nav?.titleEnd} titleStart={nav?.titleStart}
       panels={{ library: library && <>{library}{drops}</>, projects: projectsPanel || undefined, ...nav?.panels }} feet={{ library: footStart, ...nav?.feet }}
       libraryCount={nav?.libraryCount} activityCount={activity} activityTone={activityTone} liveDot={nav?.liveDot ?? !!recording} liveDotWords={nav?.liveDotWords ?? (recording ? t("shell_context.live_recording") : undefined)}
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}

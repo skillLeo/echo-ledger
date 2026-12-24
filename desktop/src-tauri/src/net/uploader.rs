@@ -263,6 +263,9 @@ pub struct UploadItem {
     /// "in_person" for Record now's recording in the room (REC-02), so its row says Recording, not a call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recording_mode: Option<String>,
+    /// The project it goes into, so the project's open page lists it while it uploads, as the Library does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
     /// Kept here since then because the storage is full (`storage_full`): the row says so, and asks to free up space
     /// once it waited longer than the plan's days.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -289,6 +292,7 @@ impl From<&PendingUpload> for UploadItem {
             claimable: false,
             session_id: p.server_session(),
             recording_mode: p.recording_mode.clone(),
+            client_id: p.client_id.clone(),
             storage_full_at: p.storage_full_at.clone(),
             storage_full_days: p.storage_full_days,
         }

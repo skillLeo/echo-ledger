@@ -13,6 +13,7 @@ use App\Models\Workspace;
 use App\Services\Help\WhatsAppSupport;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\Retention\RetentionChoice;
+use App\Services\Sidebar\SidebarLayout;
 use App\Services\System\PlatformNotices;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\PlanLimits;
@@ -115,6 +116,10 @@ final class DeviceConfigPayload
             // while the call_rules flag is on for them.
             ...(app(InterfaceFlags::class)->active(InterfaceFlags::CALL_RULES, $device->user, $device->workspace_id)
                 ? ['call_rules' => app(CallRules::class)->settings($device->user)] : []),
+            // Since 2.0.0-cg (docs/API.md "Customizing the sidebar"): the version of the person's sidebar, only while the
+            // sidebar_custom flag is on for them; an app holding an older one reads GET /api/settings/sidebar.
+            ...(app(InterfaceFlags::class)->active(InterfaceFlags::SIDEBAR_CUSTOM, $device->user, $device->workspace_id)
+                ? ['sidebar' => app(SidebarLayout::class)->config($device->user)] : []),
             // Since 1.9.0-g (docs/API_ASSIST.md): the relay host's pins, only while Live Assist is on for this person.
             ...(app(InterfaceFlags::class)->active(InterfaceFlags::LIVE_ASSIST, $device->user, $device->workspace_id)
                 ? ['relay_pins' => $this->settings->relayPins()] : []),
