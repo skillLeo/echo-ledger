@@ -82,8 +82,8 @@ describe("D3c's words, in English as before and in Urdu", () => {
   it("why a call wasn't recorded: one sentence each, the app and the time as values", async () => {
     const last = { user: makeMicUser({ name: "Slack.exe", app: null, site: null, decision: "ignored", reason: "unknown_app" }), at: new Date(2026, 10, 26, 9, 40).toISOString() };
     expect(decisionText(last.user)).toBe("Not recorded: it isn't a call app EchoLedger knows");
-    expect(lastNotRecordedLine(last, NOW)).toBe("Last not recorded: Slack at 9:40 am, because it isn't a call app EchoLedger knows.");
-    expect(lastNotRecordedLine({ ...last, user: { ...last.user, reason: null } }, NOW)).toBe("Last not recorded: Slack at 9:40 am.");
+    expect(lastNotRecordedLine(last, NOW)).toBe("Last not recorded: Slack at 9:40 AM, because it isn't a call app EchoLedger knows.");
+    expect(lastNotRecordedLine({ ...last, user: { ...last.user, reason: null } }, NOW)).toBe("Last not recorded: Slack at 9:40 AM.");
     await urdu();
     expect(decisionText(last.user)).toBe("ریکارڈ نہیں ہوتی: یہ کوئی ایسی کال ایپ نہیں جسے EchoLedger جانتا ہو");
     // The time as every date line has it in Urdu (whenParts: kept whole with a no-break space).

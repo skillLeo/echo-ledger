@@ -164,6 +164,8 @@ final class SettingsRepository
         'streaming.open_grants' => 6,
         'streaming.charge_unreported' => true,
         'streaming.short_grants' => false,
+        // Since 2.0.0-ca: whether a key goes only to an app that reports every grant (SttGrants::reportsRequired).
+        'streaming.require_reports_all' => false,
         'streaming.grants_per_hour_free' => 20,
         'streaming.grants_per_hour_paid' => 60,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
