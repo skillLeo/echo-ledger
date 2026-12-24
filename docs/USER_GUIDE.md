@@ -351,11 +351,12 @@ The console in the browser has the computer app's frame.
   (sidebar style, density, 12- or 24-hour times, List or Table, the language your uploads start in, the keys; each
   choice says **Saved · just now**), **Plan & usage**, **Transcription key** (Free plan) and **Privacy & data**
   (export your data, delete your account, Support access).
-- **Settings → Calls & meetings** holds your account's call choices, the same on every device: **After each call**
-  (**Ask me**, **Transcribe every call**, **Save audio only** or **Don't record**), **When to ask**, **Don't keep short
-  calls**, and **Call rules** for an app or a contact. A contact's **Don't record** asks first: from then on the
-  recording stops and is deleted as soon as that person is known. **Show these offers again** brings back every
-  "Always …?" you turned down. Auto-record and each computer's own apps stay in the apps.
+- **Settings → Calls & meetings** holds your account's call choices, the same on your computers and the website:
+  **After each call** (**Ask me**, **Transcribe every call**, **Save audio only** or **Don't record**), **When to
+  ask**, **Don't keep short calls**, and **Call rules** for an app or a contact. A contact's **Don't record** asks
+  first: from then on the recording stops and is deleted as soon as that person is known. **Show these offers again**
+  brings back every "Always …?" you turned down. Auto-record and each computer's own apps stay in the apps. The phone
+  keeps its own **After each call** and short-call settings.
 - **Signing in (since v1.6.2):** type your email and press **Continue**, or use **Continue with Google** or
   **Passkey** under "or". A passkey saved in your browser is offered in the email box itself (Safari, Chrome, Edge),
   with no button to press. Creating an account may show Cloudflare's quick check under the
