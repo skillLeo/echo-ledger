@@ -95,6 +95,46 @@ it('shows how to pay: the exact amount, each detail with Copy, the IBAN in fours
         ->toContain('Put '.$request->fresh()->reference_code.' in the transfer')->toContain('Add payment receipt');
 });
 
+it('shows JazzCash under the bank once its number is set, each with Copy, and alone when no bank is set', function () {
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
+    SettingsContext::forget();
+    expect(Livewire::test(ChoosePlan::class)->html())->toContain(htmlspecialchars("You'll see our JazzCash details on the next screen.", ENT_NOQUOTES))
+        ->not->toContain('bank details on the next screen');
+    $request = flowRequest($this->person);
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('0300 1234567')->toContain('JazzCash number')->toContain('aria-label="Copy JazzCash number"')
+        ->toContain('aria-label="Copy account name"')->not->toContain('Pay by JazzCash')->not->toContain('IBAN')
+        ->toContain('Put '.$request->fresh()->reference_code.' in the transfer');
+
+    flowBankDetails();
+    SettingsContext::forget();
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('Pay by bank transfer')->toContain('Pay by JazzCash')->toContain('PK36 SCBL 0000 0011 2345 6702')->toContain('0300 1234567')
+        ->and(strpos($html, 'Pay by bank transfer'))->toBeLessThan((int) strpos($html, 'Pay by JazzCash'));
+});
+
+it('says how to send to JazzCash and checks its account name when only JazzCash is set, as the apps do', function () {
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'AYESHA KHAN', 'payment.jazzcash_number' => '03001234567']);
+    SettingsContext::forget();
+    $request = flowRequest($this->person);
+    $nameCheck = htmlspecialchars("Your app shows the account name before you confirm. It should say AYESHA KHAN. If it doesn't, stop and contact us.", ENT_NOQUOTES);
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('Send to this JazzCash number from JazzCash or any app that sends to JazzCash.')->toContain($nameCheck)
+        ->not->toContain('Pay from any bank app')->not->toContain('account title before you confirm');
+
+    // With a bank too: the any-bank line, the bank's title check, and the JazzCash name check only when it is a different name.
+    flowBankDetails();
+    SettingsContext::forget();
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.')->not->toContain('Send to this JazzCash number')
+        ->toContain('It should say EXAMPLE PRIVATE LIMITED.')->toContain($nameCheck);
+
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'Example Private Limited']);
+    SettingsContext::forget();
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    expect($html)->toContain('It should say EXAMPLE PRIVATE LIMITED.')->not->toContain('account name before you confirm');
+});
+
 it('shows the instructions text when no bank details are set', function () {
     $request = flowRequest($this->person);
     $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
@@ -243,4 +283,28 @@ it('keeps Pay and Send receipt for open requests only', function () {
     app(UpgradeRequests::class)->decline($request->fresh(), Fx::superAdmin(), 'No.');
     $this->get(UpgradeFlow::payUrl($request))->assertRedirect(UpgradeFlow::statusUrl($request));
     expect(Livewire::test(PayForPlan::class, ['request' => $request->id]))->not->toBeNull();
+});
+
+it('keeps a JazzCash or account number, the IBAN and the reference left to right on the Urdu page (BW-77)', function () {
+    flowBankDetails();
+    app(SettingsRepository::class)->setMany(['payment.account_number' => '0123 4567 8901', 'payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
+    $request = flowRequest($this->person);
+    // The console in Urdu (the new design follows the person's language).
+    foreach (\App\Services\InterfaceFlags::UI_V2 as $flag) {
+        app(\App\Services\InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    app('auth')->forgetGuards();
+    SettingsContext::forget();
+    $this->actingAs($this->person->fresh(), 'web');
+
+    $html = (string) $this->get(UpgradeFlow::payUrl($request))->assertOk()->getContent();
+    // The page reads right to left; each number is its own left-to-right run, so its digit groups keep their order.
+    expect($html)->toContain('dir="rtl"')
+        ->toContain('<bdi dir="ltr">0300 1234567</bdi>')
+        ->toContain('<bdi dir="ltr">0123 4567 8901</bdi>')
+        ->toContain('<bdi dir="ltr">PK36 SCBL 0000 0011 2345 6702</bdi>')
+        ->toContain('<bdi dir="ltr">'.$request->fresh()->reference_code.'</bdi>')
+        // Words (the bank, the account title) keep the page's direction.
+        ->not->toContain('<bdi dir="ltr">EXAMPLE PRIVATE LIMITED</bdi>');
 });

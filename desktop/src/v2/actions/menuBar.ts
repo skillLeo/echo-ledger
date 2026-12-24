@@ -12,7 +12,7 @@ import { t } from "../../i18n";
 
 /** One place in the layout: an action, a line, or a sub-menu (its own title, or an action's; its choices from the page). */
 export type Layout = string | { title?: string; action?: string; item?: string; items?: readonly Layout[]; choices?: true; after?: readonly Layout[];
-  only?: "privacyV2" | "notPrivacyV2" | "assistantNames" | "notAssistantNames" };
+  only?: "privacyV2" | "notPrivacyV2" | "assistantNames" | "notAssistantNames" | "sidebarCustom" };
 export const LINE = "-";
 
 /** The menus, in the plan's order (3b, FIX-05). */
@@ -39,7 +39,8 @@ export const MENU_BAR: readonly { title: string; role?: "window" | "help"; items
   {
     title: "View",
     items: [
-      "view.sidebar", "view.filters", LINE,
+      // View › Customize sidebar… only while the person's own sidebar is on (sidebar_custom, 2.0.0-cg).
+      "view.sidebar", { item: "view.customizeSidebar", only: "sidebarCustom" }, "view.filters", LINE,
       "view.asList", "view.asTable", { action: "view.sortBy", choices: true }, { action: "view.groupBy", choices: true }, { action: "view.density", choices: true }, LINE,
       { title: "Transcript", items: ["view.timestamps", "view.speakerNames", { title: "Script", items: ["view.scriptUrdu", "view.scriptRomanUrdu"] }] }, LINE,
       { title: "Theme", items: ["view.themeLight", "view.themeDark", "view.themeSystem", LINE, "view.compactRail"] }, LINE,

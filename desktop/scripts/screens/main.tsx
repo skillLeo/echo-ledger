@@ -22,10 +22,21 @@ import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc"
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
 import { assistantName } from "../../src/lib/assistantName";
+import { applyChange, type SidebarChange, type SidebarLayout } from "../../src/lib/sidebar";
 import { preloadArabicScriptFonts } from "../../src/lib/fonts";
 import urCatalogue from "../../src/i18n/ur.json";
 
 const params = new URLSearchParams(location.search);
+// The person's own sidebar (contract 2.0.0-cg; with sidebar_custom in uiflags): "&sidebar=default" as it comes;
+// "custom" Ask moved up, Activity and Help hidden (in More); "icons" icons only (names off); "new" the Assistant new.
+const SIDEBAR_ORDER = ["record", "library", "projects", "live", "coach", "ask", "activity", "help", "settings", "account"];
+let sidebar: SidebarLayout | null = params.get("sidebar") ? {
+  order: params.get("sidebar") === "custom" ? ["record", "ask", "library", "projects", "coach", "live", "activity", "help", "settings", "account"] : SIDEBAR_ORDER,
+  hidden: params.get("sidebar") === "custom" ? ["activity", "help"] : [], names: params.get("sidebar") !== "icons",
+  seen: params.get("sidebar") === "new" ? SIDEBAR_ORDER.filter((id) => id !== "coach") : SIDEBAR_ORDER, new: params.get("sidebar") === "new" ? ["coach"] : [],
+  phone_tabs: ["library", "projects", "live", "ask"], is_default: params.get("sidebar") === "default" || params.get("sidebar") === "new", version: 3, updated_at: null,
+  default: { order: SIDEBAR_ORDER, hidden: [], names: true, phone_tabs: ["library", "projects", "live", "ask"] },
+} : null;
 const screen = params.get("screen") ?? "library";
 const grouped = params.get("grouped") === "1";
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -489,7 +500,12 @@ const commands: Record<string, (args: Args) => unknown> = {
     language: accountLanguage,
   }),
   // Only the language is answered; every other account action (the Security page's "security"…) gets nothing, as before.
+  // With sidebar_custom in uiflags (contract 2.0.0-cg), the person's sidebar too ("&sidebar=", above).
   account_call: ({ action, body }) => {
+    if ((action === "sidebar" || action === "sidebar_save") && sidebar) {
+      if (action === "sidebar_save") sidebar = { ...applyChange(sidebar, (body ?? {}) as SidebarChange), version: sidebar.version + 1 };
+      return { ok: true, status: 200, data: sidebar, code: null, message: null, accepts: [], errorCodes: null, errors: null };
+    }
     if (action === "retention" && retention) {
       const change = (body ?? {}) as { days?: number | null; scope?: "audio" | "all" };
       const days = change.days === undefined ? retention.days : change.days;

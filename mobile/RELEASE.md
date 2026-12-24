@@ -38,7 +38,21 @@ debug-signed APK to the release app, so a debug-signed test APK could run its co
 
 - **Website build:** `assembleFullRelease` with no keystore configured gives
   `app/build/outputs/apk/full/release/app-full-release-unsigned.apk`. The person who holds the release key aligns and
-  signs it with that key alone (APK Signature Scheme v3), then runs the check below.
+  signs it with that key alone (APK Signature Scheme v3), then runs the check below. On release day that file comes
+  from CI, so the APK that passed CI's checks is the one released: "Android release build" keeps it as the artifact
+  `EchoLedger-android-full-release-unsigned` (14 days). Only this repository's own green run of the tag counts:
+  ```bash
+  export GH_REPO=skillLeo/echo-ledger TAG="v$v"
+  commit=$(git rev-parse "$TAG^{commit}")
+  run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/android-release.yml/runs" -f head_sha="$commit" -f status=success \
+    --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .head_branch == env.TAG and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+  gh run download "${run:?no green run of the tag yet}" -n EchoLedger-android-full-release-unsigned -D ../release/android
+  cd ../release/android
+  zipalign -P 16 -f 4 app-full-release-unsigned.apk app-full-release-aligned.apk
+  apksigner sign --ks <release keystore> --ks-key-alias <alias> --v2-signing-enabled true --v3-signing-enabled true \
+    --out app-full-release.apk app-full-release-aligned.apk
+  ```
+  (`zipalign` and `apksigner` are in the Android SDK's build-tools 37; `-P 16` keeps native libraries on 16 KB pages.)
 - **Google Play build:** `bundlePlayRelease` gives `app/build/outputs/bundle/playRelease/app-play-release.aab`, signed
   with the upload key. Play App Signing signs what people install with our release key, which is handed to Play once
   with Play's PEPK tool (an encrypted export), so the Play and website builds carry the same certificate.
@@ -66,6 +80,25 @@ refuses the same APKs on the server.
 Always sign updates with the same key: Android refuses an update whose certificate does not match the installed app.
 2.2.0 and earlier were signed with a debug key, so they cannot update to a release-signed build: they are uninstalled
 once (after checking that every recording shows as uploaded) and the new build installed. The downloads page says so.
+
+### Publish
+
+The version and code come from the signed APK itself, never typed by hand. The server reads them from the APK too and
+refuses a `--code` that disagrees; the code is passed only as digits, so a badging line without one publishes nothing:
+
+```bash
+badging=$(aapt2 dump badging app-full-release.apk | head -1)   # package: name='…' versionCode='43' versionName='2.3.0' …
+code=$(printf '%s' "$badging" | sed -nE "s/.*versionCode='([0-9]+)'.*/\1/p")   # digits, or empty
+name=$(printf '%s' "$badging" | sed -nE "s/.*versionName='([^']+)'.*/\1/p")
+if [ "$name" = "$v" ]; then
+  case "$code" in
+    '' | *[!0-9]*) echo "No version code read from the APK: nothing published." ;;
+    *) php artisan echoledger:publish-release app-full-release.apk --platform=android --app-version="$v" --code="$code" ;;
+  esac
+else
+  echo "The APK says ${name:-no version name}, not $v: nothing published."
+fi
+```
 
 ### Testing beside the release app
 

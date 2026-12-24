@@ -8,6 +8,7 @@ import type { ClientFolder } from "../../lib/ipc";
 import { ProjectsPanel, type PanelProject, type ProjectList } from "./NavRail";
 import { Shell } from "./Shell";
 import { ProjectsListV2, NO_PROJECTS } from "../workspace/ProjectsListV2";
+import { FIRST_PROJECT_POINTS } from "../../views/main/ProjectsView";
 import { PROJECT_SORT_KEY, projectOrder, resetProjectSortForTests } from "./projectSort";
 import { setProjectsAccount } from "./kept";
 import { noteRecentProject, recentProjects } from "./recentProjects";
@@ -211,20 +212,24 @@ describe("All projects (UX-09)", () => {
     expect([onRequest, onNew].every((f) => f.mock.calls.length === 1)).toBe(true);
   });
 
-  it("with no project: one empty state, New project the main button and Request files from a client", async () => {
+  it("with no project: what a project is, in three lines, and one button, Create your first project (owner, 24 Dec)", async () => {
     const onNew = vi.fn();
     const onRequest = vi.fn();
     page([], { onNew, onRequest });
     await act(flushAsync);
     const empty = screen.getByRole("region", { name: NO_PROJECTS });
-    expect(NO_PROJECTS).toBe("Keep each client's calls, files and notes together");
+    expect(NO_PROJECTS).toBe("No projects yet");
+    expect(within(empty).getAllByRole("listitem").map((li) => li.textContent)).toEqual([...FIRST_PROJECT_POINTS]);
     const buttons = within(empty).getAllByRole("button");
-    expect(buttons.map((b) => b.textContent)).toEqual(["New project", "Request files from a client"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Create your first project"]);
     expect(buttons[0]).toHaveClass("el-button--primary");
-    fireEvent.click(buttons[1]);
-    expect(onRequest).toHaveBeenCalled();
-    // Nothing else asks for a project: no Sort, no second New project.
-    expect(screen.getAllByRole("button", { name: "New project" })).toHaveLength(1);
+    // Nothing opens by itself; the button opens the dialog.
+    expect(onNew).not.toHaveBeenCalled();
+    fireEvent.click(buttons[0]);
+    expect(onNew).toHaveBeenCalledTimes(1);
+    // Nothing else asks for a project: no Sort, no New project, no Request files.
+    expect(screen.queryByRole("button", { name: "New project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Request files/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Sort projects/ })).toBeNull();
   });
 });

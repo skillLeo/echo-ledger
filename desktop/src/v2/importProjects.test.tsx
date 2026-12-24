@@ -214,12 +214,12 @@ describe("the Projects page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(p.onRetry).toHaveBeenCalled();
     rerender(<ProjectsListV2 projects={[]} {...p} onRequest={null} />);
-    // UX-09 changed its words: one empty state saying what a project is for, with the ways to start (no second New
-    // project in the header, and Request files from a client only where the server has request links).
-    expect(screen.getByRole("region", { name: "Keep each client's calls, files and notes together" })).toBeInTheDocument();
+    // UX-09, then the owner's first-project page (24 Dec): what a project is, in three lines, and one way to start
+    // (no second New project in the header, no Request files).
+    expect(screen.getByRole("region", { name: "No projects yet" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Request files/ })).toBeNull();
-    expect(screen.getAllByRole("button", { name: "New project" })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "New project" }));
+    expect(screen.queryByRole("button", { name: "New project" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create your first project" }));
     expect(p.onNew).toHaveBeenCalled();
   });
 });
