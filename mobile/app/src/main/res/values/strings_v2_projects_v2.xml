@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="v2_pc_title">Projects</string>
-    <string name="v2_pc_intro">Keep each client\'s calls, voice notes and files in one place.</string>
-    <string name="v2_pc_tab_yours">Your projects</string>
-    <string name="v2_pc_tab_shared">Shared with me</string>
-    <string name="v2_pc_sort_activity">Last activity</string>
-    <string name="v2_pc_sort_created">Created</string>
-    <plurals name="v2_pc_files">
+    <string name="v2_pj_title">Projects</string>
+    <string name="v2_pj_intro">Keep each client\'s calls, voice notes and files in one place.</string>
+    <string name="v2_pj_tab_yours">Your projects</string>
+    <string name="v2_pj_tab_shared">Shared with me</string>
+    <string name="v2_pj_sort_activity">Last activity</string>
+    <string name="v2_pj_sort_created">Created</string>
+    <plurals name="v2_pj_files">
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
-    <string name="v2_pc_last">Last activity %1$s</string>
-    <string name="v2_pc_archived_empty_title">No archived projects</string>
-    <string name="v2_pc_archived_empty_body">Projects you archive move here, with everything in them.</string>
-    <string name="v2_pc_first_title">What is a project?</string>
-    <string name="v2_pc_first_1">One place for each client or job</string>
-    <string name="v2_pc_first_2">Calls, voice notes and files go in by themselves with filing rules</string>
-    <string name="v2_pc_first_3">Ask about everything in it at once</string>
-    <string name="v2_pc_first_make">Create your first project</string>
+    <string name="v2_pj_last">Last activity %1$s</string>
+    <string name="v2_pj_archived_empty_title">No archived projects</string>
+    <string name="v2_pj_archived_empty_body">Projects you archive move here, with everything in them.</string>
+    <string name="v2_pj_first_title">What is a project?</string>
+    <string name="v2_pj_first_1">One place for each client or job</string>
+    <string name="v2_pj_first_2">Calls, voice notes and files go in by themselves with filing rules</string>
+    <string name="v2_pj_first_3">Ask about everything in it at once</string>
+    <string name="v2_pj_first_make">Create your first project</string>
 </resources>
