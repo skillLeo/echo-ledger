@@ -230,6 +230,14 @@ fun PrivacyPage(
                 supporting = stringResource(R.string.v2_priv_block_line),
                 modifier = Modifier.highlightedIf(highlight == "privacy.block")
             )
+            // Crashes and errors, scrubbed, so we can fix them (on by default; only in a build with error reports).
+            EchoSwitch(
+                checked = settings.errorReports,
+                onCheckedChange = { v -> update { it.copy(errorReports = v) } },
+                label = stringResource(R.string.v2_priv_errors),
+                supporting = stringResource(R.string.v2_priv_errors_line),
+                modifier = Modifier.highlightedIf(highlight == "privacy.errors")
+            )
         }
         // Each window's own switch, in its header, decides for that window until it closes or the call ends (CA-A4); with
         // ca_privacy_v2 the account's switch decides how each new call's windows start (V23-12).

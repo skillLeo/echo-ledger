@@ -2518,6 +2518,9 @@
   "Me": "میں",
   "Me level": "میری آواز کی سطح",
   "Client": "کلائنٹ",
+  "Can you send the estimate by Monday?": "کیا آپ پیر تک تخمینہ بھیج سکتے ہیں؟",
+  "Yes, with the timeline.": "جی، ٹائم لائن کے ساتھ۔",
+  "Great, thanks.": "بہت اچھا، شکریہ۔",
   "Client level": "کلائنٹ کی آواز کی سطح",
   "Accuracy is lower with Bluetooth mics": "Bluetooth مائیک کے ساتھ درستی کم ہوتی ہے",
   "Live captions": "لائیو کیپشنز",
@@ -4043,5 +4046,10 @@
   "Customize on the sidebar": "سائیڈ بار پر ہی ترتیب دیں",
   "Drag and hide items right on the sidebar, or right-click the sidebar.": "آئٹمز کو سائیڈ بار پر ہی گھسیٹیں اور چھپائیں، یا سائیڈ بار پر رائٹ کلک کریں۔",
   "Reset the sidebar": "سائیڈ بار ری سیٹ کریں",
-  "The original order, with every item shown.": "اصل ترتیب، سب آئٹمز دکھائے ہوئے۔"
+  "The original order, with every item shown.": "اصل ترتیب، سب آئٹمز دکھائے ہوئے۔",
+  "You're offline. Check your internet connection and try again.": "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+  "EchoLedger couldn't reach the server. Try again in a moment.": "EchoLedger سرور تک نہیں پہنچ سکا۔ ذرا دیر بعد دوبارہ کوشش کریں۔",
+  "The server took too long to answer. Try again in a moment.": "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔",
+  "The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.": "سرور کا سیکیورٹی سرٹیفکیٹ قبول نہیں ہوا، اس لیے EchoLedger نہیں جڑا۔ کسی دوسرے نیٹ ورک پر دوبارہ کوشش کریں۔",
+  "The connection to the server was lost. Try again.": "سرور سے کنکشن ٹوٹ گیا۔ دوبارہ کوشش کریں۔"
 }

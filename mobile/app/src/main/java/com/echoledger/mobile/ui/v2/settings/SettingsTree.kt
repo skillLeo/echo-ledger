@@ -241,6 +241,7 @@ object SettingsTree {
         "lock.hide" to R.string.v2_set_item_lock_hide,
         "privacy.share" to R.string.share_settings_title,
         "privacy.block" to R.string.cc_block_screens,
+        "privacy.errors" to R.string.v2_priv_errors,
         "storage.space" to R.string.v2_set_item_storage_space,
         "storage.kept" to R.string.v2_set_item_storage_kept,
         "plan.usage" to R.string.v2_set_item_plan_usage,

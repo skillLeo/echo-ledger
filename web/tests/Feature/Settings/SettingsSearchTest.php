@@ -99,7 +99,9 @@ it('never fuzzy-matches Roman Urdu: "kaal" finds nothing and Theme is nowhere', 
 it('matches Roman Urdu and Urdu words whole, never by their start', function () {
     expect(settingIds('dark'))->not->toContain('plan.request')
         ->and(settingIds('darkhwast'))->toContain('plan.request')
-        ->and(settingIds('awaz'))->toBe([]);
+        // Since PARITY 95 the one sound setting answers to it, whole.
+        ->and(settingIds('awaz'))->toBe(['notifications.sounds'])
+        ->and(settingIds('awa'))->toBe([]);
 });
 
 it('needs two characters, and every word must match', function () {
