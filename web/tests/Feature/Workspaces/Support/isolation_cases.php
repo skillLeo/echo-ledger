@@ -85,6 +85,7 @@ const ISO_WEB_BYPASS = [
     'request.files.store' => 'public request link: the token is the only key',
     'request.files.chunk' => 'public request link: the token is the only key',
     'request.files.complete' => 'public request link: the token is the only key',
+    'request.sends' => 'public request link: the token is the only key (2.0.0-cc, then the send token)',
     'app-links' => 'Android App Links statement: the app package and signing keys, no workspace data',
     'passkey-origins' => 'WebAuthn related origins: the names this server answers to, no workspace data',
     'site.home' => 'public landing page: no workspace data',
