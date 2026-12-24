@@ -621,6 +621,8 @@ export function RowMenu({ label, items, from, onClose, title }: {
   useEffect(() => {
     const away = (e: Event) => {
       if (done.current || (e.target instanceof Node && list.current?.contains(e.target))) return;
+      // A press on the chevron that opened it is the chevron's own: its click closes the menu (a toggle), not this.
+      if (e.type === "pointerdown" && e.target instanceof Element && e.target.closest('[aria-haspopup="menu"][aria-expanded="true"]')) return;
       done.current = true;
       shut.current();
     };

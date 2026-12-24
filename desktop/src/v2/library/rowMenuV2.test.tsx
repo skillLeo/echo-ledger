@@ -1,0 +1,217 @@
+// Rows with one menu (ROW_MENU.md, flag row_menu_v2): no hover buttons or hover box; one chevron under the time; the
+// chevron, a right-click and Shift+F10 or the Menu key open the same menu of the app's own (on a Mac too), in the plan's
+// order and words, kept inside the window; the row shows its state; selection mode ticks several.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { LibraryItem } from "../../lib/ipc";
+import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { makeItem } from "../../test/fixtures";
+import { LibraryV2 } from "./LibraryV2";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+const NOW = new Date(2026, 10, 24, 15, 0);
+const done = (preview: string, id: string) => ({ final_status: "completed", final_transcript_id: id, live_available: false, preview });
+const ITEMS: LibraryItem[] = [
+  makeItem("bilal", { title: "Bilal Usmani", source_app: "whatsapp", started_at: new Date(2026, 10, 24, 11).toISOString(), transcript: done("Payment terms", "t1"), opened: false, important: true }),
+  makeItem("usman", { title: "Usman Chaudhry", source_app: "phone_call", started_at: new Date(2026, 10, 24, 9).toISOString(), pinned: true, transcript: done("Steel", "t2"),
+    labels: ["Client", "Steel", "Urgent", "Karachi", "Q4"] }),
+];
+const list = () => document.querySelector(".el-lib-list") as HTMLElement;
+const row = (title: string) => within(list()).getByRole("button", { name: title });
+const rowOf = (title: string) => row(title).closest("li") as HTMLElement;
+const groups = (menu: HTMLElement) => {
+  const out: string[][] = [[]];
+  for (const el of menu.querySelectorAll(":scope > li")) {
+    if (el.getAttribute("role") === "separator") out.push([]);
+    const item = el.querySelector('[role^="menuitem"]');
+    if (item) out[out.length - 1].push(item.querySelector(".el-menu__label")?.textContent ?? "");
+  }
+  return out;
+};
+const setPlatform = (platform: string) => Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+
+async function show(rowMenu = true) {
+  render(<LibraryV2 rowMenu={rowMenu} />);
+  await act(flushAsync);
+}
+
+describe("rows with one menu (row_menu_v2)", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    window.localStorage.clear();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    setPlatform("Win32");
+    Object.assign(window, { innerWidth: 1280, innerHeight: 800 });
+    respond("library_list", ITEMS);
+    respond("library_refresh", ITEMS);
+    respond("bin_list", { data: [] });
+    respond("list_clients", { data: [{ id: "c1", name: "Qureshi Textiles" }] });
+    respondWith("sessions_bulk", (args) => (args as { ids: string[] }).ids.length);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setPlatform("");
+    resetLanguageForTests();
+  });
+
+  it("a row has no hover buttons and no hover box, only one chevron, named for the row, after the length", async () => {
+    await show();
+    const li = rowOf("Bilal Usmani");
+    expect(li).toHaveClass("el-rec--menu-v2");
+    expect(li.querySelector(".el-rec__actions")).toBeNull();
+    expect(within(li).queryByRole("button", { name: /^(Pin|Unpin|Label) / })).toBeNull();
+    const chevron = within(li).getByRole("button", { name: "More for Bilal Usmani" });
+    expect(chevron).toHaveClass("el-rec__chevron");
+    expect(chevron).toHaveAttribute("aria-haspopup", "menu");
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+    // Line 2's end: the length, then the chevron (its room kept, so nothing moves on hover).
+    const line2 = li.querySelector(".el-rec__line--2") as HTMLElement;
+    expect(line2.lastElementChild).toBe(chevron);
+  });
+
+  it("without the flag the row is as before: hover buttons, no chevron", async () => {
+    await show(false);
+    const li = rowOf("Bilal Usmani");
+    expect(li).not.toHaveClass("el-rec--menu-v2");
+    expect(li.querySelector(".el-rec__chevron")).toBeNull();
+    expect(li.querySelector(".el-rec__actions")).not.toBeNull();
+  });
+
+  it("the chevron opens the plan's menu, in its order and words, with this system's keys", async () => {
+    await show();
+    fireEvent.click(within(rowOf("Usman Chaudhry")).getByRole("button", { name: "More for Usman Chaudhry" }));
+    const menu = screen.getByRole("menu", { name: "Recording actions" });
+    expect(menu).toHaveClass("el-menu--row");
+    expect(groups(menu)).toEqual([
+      ["Open"],
+      ["Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project"],
+      ["Select", "Rename…", "Export", "For AI, with screens"],
+      ["Move to Trash"],
+    ]);
+    expect(within(menu).getByRole("menuitem", { name: "Move to Trash" })).toHaveClass("el-menu__option--danger");
+    expect(within(menu).queryByText(/Transcribe|Keep forever|Copy for AI|WhatsApp|Open full page/)).toBeNull();
+    // Shortcut hints where there are some (Windows' keys here).
+    expect(within(menu).getByRole("menuitem", { name: "Move to Trash" }).querySelector("kbd")?.textContent).toBe("Delete");
+    expect(within(menu).getByRole("menuitem", { name: "Select" }).querySelector("kbd")?.textContent).toBe("X");
+    expect(within(rowOf("Usman Chaudhry")).getByRole("button", { name: "More for Usman Chaudhry" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("a second press on the chevron closes its menu", async () => {
+    await show();
+    const chevron = within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" });
+    fireEvent.click(chevron);
+    expect(screen.getByRole("menu", { name: "Recording actions" })).toBeTruthy();
+    fireEvent.pointerDown(chevron);
+    fireEvent.click(chevron);
+    expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("an important row offers Remove important", async () => {
+    await show();
+    fireEvent.click(within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" }));
+    const menu = screen.getByRole("menu", { name: "Recording actions" });
+    expect(groups(menu)[1]).toEqual(["Pin", "Remove important", "Mark as read", "Labels", "Move to project"]);
+  });
+
+  it("on a Mac too it is the app's own menu (never the system's), in the same words, with a Mac's keys", async () => {
+    setPlatform("MacIntel");
+    respond("native_menu_popup", null);
+    await show();
+    fireEvent.contextMenu(row("Usman Chaudhry"), { clientX: 300, clientY: 200 });
+    expect(callsOf("native_menu_popup")).toHaveLength(0);
+    const menu = screen.getByRole("menu", { name: "Recording actions" });
+    expect(groups(menu)[1]).toEqual(["Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project"]);
+    expect(within(menu).getByRole("menuitem", { name: "Move to Trash" }).querySelector("kbd")?.textContent).toBe("⌘⌫");
+  });
+
+  it("a right-click opens it at the pointer, kept 8 px inside the window; near the edges it opens up and to the left", async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("el-menu--row")) return { left: 0, top: 0, right: 240, bottom: 320, width: 240, height: 320, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      await show();
+      fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 300, clientY: 200 });
+      let menu = screen.getByRole("menu", { name: "Recording actions" });
+      expect([menu.style.left, menu.style.top]).toEqual(["300px", "200px"]);
+      fireEvent.keyDown(menu, { key: "Escape" });
+      fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 1270, clientY: 790 });
+      menu = screen.getByRole("menu", { name: "Recording actions" });
+      expect([menu.style.left, menu.style.top]).toEqual(["1030px", "470px"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("Shift+F10 and the Menu key on a focused row open it under the row's chevron; Esc gives focus back to the row", async () => {
+    await show();
+    const hit = row("Bilal Usmani");
+    hit.focus();
+    fireEvent.keyDown(hit, { key: "F10", shiftKey: true });
+    const menu = screen.getByRole("menu", { name: "Recording actions" });
+    expect(within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
+    expect(document.activeElement).toBe(hit);
+    fireEvent.keyDown(hit, { key: "ContextMenu" });
+    expect(screen.getByRole("menu", { name: "Recording actions" })).toBeTruthy();
+  });
+
+  it("closes on a press outside, a scroll and the window losing focus", async () => {
+    await show();
+    for (const close of [() => fireEvent.pointerDown(document.body), () => fireEvent.scroll(document), () => fireEvent.blur(window)]) {
+      fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 300, clientY: 200 });
+      expect(screen.getByRole("menu", { name: "Recording actions" })).toBeTruthy();
+      act(close);
+      expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
+    }
+  });
+
+  it("Select starts selection mode: boxes on every row; the menu on a ticked row acts on all ticked", async () => {
+    await show();
+    expect(list().querySelectorAll(".el-rec--picking")).toHaveLength(0);
+    fireEvent.click(within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Recording actions" })).getByRole("menuitem", { name: "Select" }));
+    await act(flushAsync);
+    expect(list().querySelectorAll(".el-rec--picking")).toHaveLength(2);
+    fireEvent.click(row("Usman Chaudhry"));
+    fireEvent.contextMenu(row("Usman Chaudhry"), { clientX: 300, clientY: 200 });
+    const menu = screen.getByRole("menu", { name: "Actions for 2 recordings" });
+    expect(menu.querySelector(".el-menu__title")?.textContent).toBe("2 recordings");
+    expect(groups(menu)[0][0]).not.toBe("Open");
+  });
+
+  it("Ctrl-click and Shift-click start selection mode too", async () => {
+    await show();
+    fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });
+    expect(list().querySelectorAll(".el-rec--picking")).toHaveLength(2);
+  });
+
+  it("the row shows its state: a star and a pin by the time, an unread title in bold with its dot, three label dots then +2", async () => {
+    await show();
+    const bilal = rowOf("Bilal Usmani");
+    expect(bilal).toHaveClass("el-rec--unread");
+    expect(bilal.querySelector('[data-mark="important"]')).not.toBeNull();
+    expect(bilal.querySelector('[data-mark="pinned"]')).toBeNull();
+    const usman = rowOf("Usman Chaudhry");
+    expect(usman).not.toHaveClass("el-rec--unread");
+    expect(usman.querySelector('[data-mark="pinned"]')).not.toBeNull();
+    expect(usman.querySelectorAll(".el-rec__label")).toHaveLength(3);
+    expect(usman.querySelector(".el-rec__more-labels")?.textContent).toBe("+2");
+    // Said with the row: pinned, important and every label (the colour is never the only sign).
+    expect(bilal.textContent).toContain("Important");
+  });
+
+  it("in Urdu the menu's words are the window's", async () => {
+    await setLanguage("ur", { root: false });
+    await show();
+    fireEvent.contextMenu(row("Bilal Usmani"), { clientX: 300, clientY: 200 });
+    const menu = screen.getByRole("menu", { name: "ریکارڈنگ کے اختیارات" });
+    expect(groups(menu)[1]).toContain("اہم سے ہٹائیں");
+  });
+});

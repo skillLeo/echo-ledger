@@ -24,7 +24,7 @@ import { RecordingRow } from "./RecordingRow";
 import { useFitRow, useTabsFit } from "./fitRow";
 import { usePageTitle } from "../pageTitle";
 import { GROUP_NAMES, GROUP_ORDER, sections, SORT_NAMES, SORT_ORDER } from "./filters";
-import { contextItems, keyMatches, LIST_SPACE, manyTitle, RECORDING_MANY, RECORDING_ONE, TRASH, TRASH_ITEM } from "../actions/contextMenus";
+import { contextItems, keyMatches, LIST_SPACE, manyTitle, RECORDING_MANY, RECORDING_ONE, ROW_MENU_MANY, ROW_MENU_ONE, TRASH, TRASH_ITEM } from "../actions/contextMenus";
 import { confirmAction } from "../../lib/confirm";
 import { appWords, currentPlatform, popupNative } from "../actions/popup";
 import { latinKey } from "../actions/latinKey";
@@ -54,7 +54,8 @@ import { QueueV2, queueNeedsCount } from "./QueueV2";
 import { useLibraryQueue } from "../../views/main/LibraryQueue";
 import { addToListMenu, listKey, NewLabelFor, useLists } from "./lists";
 import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLayout, type Column, type Layout } from "./LibraryTable";
-import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
+import { ContextMenu, Menu, menuPointFor, RowMenu, type MenuItem } from "../components/Menu";
+import type { RowMenuFrom } from "../components/rowMenuPlace";
 import {
   copyForAiToClipboard, exportMenu, exportRecordings, knownLabels, shownExportView, LabelDialog, MoveDialog, RenameDialog,
   sayProblem, TranscribeDialog, WhatsAppDialog, ZIP_FORMATS, AI_EXPORT_FORMATS, exportForAi, aiTranscriptOf,
@@ -270,9 +271,11 @@ export type LibraryV2Props = {
    * nothing changes.
    */
   previewPane?: boolean;
+  /** ROW_MENU.md (flag row_menu_v2): rows with one chevron and one menu of the app's own, kept inside the window. */
+  rowMenu?: boolean;
 };
 
-export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false }: LibraryV2Props) {
+export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false, rowMenu: rowMenuOn = false }: LibraryV2Props) {
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const recovered = useRecovered();
@@ -473,6 +476,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const anchor = useRef<string | null>(null);
   /** Our right-click menu (Windows; a Mac shows the system's): a recording's or the picked ones', or the list's space. */
   const [context, setContext] = useState<{ at: { x: number; y: number }; ids: string[]; space?: true; trash?: true } | null>(null);
+  // row_menu_v2: the row menu that is open, from the row's chevron or the pointer, and the row it was opened on.
+  const [rowMenuAt, setRowMenuAt] = useState<{ ids: string[]; from: RowMenuFrom; rowId: string; chevron: boolean } | null>(null);
   const [organise, setOrganise] = useState<Organise | null>(null);
   const endSelection = useCallback(() => {
     setSelecting(false);
@@ -1398,7 +1403,16 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     else setOpenId(item.id);
   };
   const rowMenu = (item: LibraryItem, e: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLButtonElement>) => {
-    const at = "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget);
+    const pointer = "clientX" in e && (e.clientX || e.clientY);
+    if (rowMenuOn) {
+      // A right-click: at the pointer. Shift+F10 or the Menu key: under the row's chevron, as a click on it does.
+      const chevron = e.currentTarget.closest("li")?.querySelector<HTMLElement>(".el-rec__chevron");
+      if (pointer) openRowMenu(item, { point: { x: (e as ReactMouseEvent).clientX, y: (e as ReactMouseEvent).clientY } }, false);
+      else if (chevron) openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true);
+      else { const at = menuPointFor(e.currentTarget); openRowMenu(item, { point: at }, false); }
+      return;
+    }
+    const at = pointer ? { x: (e as ReactMouseEvent).clientX, y: (e as ReactMouseEvent).clientY } : menuPointFor(e.currentTarget);
     showMenu({ at, ids: choosing && picked.has(item.id) ? pickedIds : [item.id] });
   };
   /** A row's checkbox: ticks it (Shift: the range from the last one ticked). */
@@ -1697,11 +1711,14 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   };
   /** A choice of one (a project, a sort order): a radio item. */
   const oneOf = (item: MenuItem): MenuItem => ({ ...item, radio: true });
-  const recordingMenu = (ids: readonly string[]): { title?: string; items: MenuItem[] } => {
+  const recordingMenu = (ids: readonly string[], v2 = false): { title?: string; items: MenuItem[] } => {
     // More than the core takes at once: only Mark as read and unread (any number), then a line that says so.
     if (ids.length > MAX_BULK) {
       return { title: manyTitle(ids.length), items: [...readItems(ids, true).map(({ item }) => item), { label: overWords(ids.length), disabled: true, separator: true }] };
     }
+    // row_menu_v2: the row menu is the app's own on every system, so its words are the same everywhere (never a Mac's
+    // Title Case) and it shows this system's keys (ROW_MENU.md 5, RM3).
+    if (v2) return rowMenuItems(ids);
     const ctx = recordingContext(ids);
     const chosen = (items ?? []).filter((i) => ids.includes(i.id));
     const one = chosen.length === 1 ? chosen[0] : null;
@@ -1729,6 +1746,47 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         "recording.exportForAi": choiceItems("recording.exportForAi", AI_EXPORT_FORMATS.map((f) => ({ value: f.format, label: appWords(f.label, ctx.platform) })), ctx),
       }, LIBRARY_KEYS))).map((item) => (paneOn && item.action === "recording.open" ? { ...item, label: t("Open full page") } : item)),
     };
+  };
+  /** row_menu_v2's items (ROW_MENU.md 5): ROW_MENU_ONE or ROW_MENU_MANY, in sentence case, with this system's keys. */
+  const rowMenuItems = (ids: readonly string[]): { title?: string; items: MenuItem[] } => {
+    const real = currentPlatform();
+    const ctx: ActionContext = { ...recordingContext(ids), platform: "windows" };
+    const chosen = (items ?? []).filter((i) => ids.includes(i.id));
+    const one = chosen.length === 1 ? chosen[0] : null;
+    const list = one ? ROW_MENU_ONE.filter((id) => id !== "recording.exportForAi" || !!aiTranscriptOf(one)) : ROW_MENU_MANY;
+    const inList = (key: string) => chosen.length > 0 && chosen.every((i) => (i.labels ?? []).some((l) => listKey(l) === key));
+    const where = one ? one.client?.id ?? "none" : null;
+    // Mark as important, and Remove important (the plan's words) for any that are; both for a mix.
+    const important = (on: boolean) => contextItems(["recording.important"], { ...ctx, state: { ...ctx.state, important: on } }, {}, LIBRARY_KEYS);
+    const anyOff = chosen.length === 0 || chosen.some((i) => !i.important);
+    const both = [
+      ...(anyOff ? important(false) : []),
+      ...(chosen.some((i) => !!i.important) ? important(true).map((item) => ({ ...item, label: t("Remove important"), shortcut: anyOff ? undefined : item.shortcut })) : []),
+    ].map((item) => ({ item }));
+    const shown = withBothImportant(both, contextItems(list, ctx, {
+      "recording.labels": [
+        ...(lists ? choiceItems("recording.labels", lists.map((l) => ({ value: l.key, label: l.name, checked: inList(l.key) })), ctx) : []),
+        ...contextItems(["-", "label.new"], ctx).map((item, at) => (at === 0 && lists?.length ? { ...item, separator: true } : item)),
+      ],
+      "recording.moveToProject": choiceItems("recording.moveToProject", [
+        { value: "none", label: t("No project"), checked: where === "none" },
+        ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
+      ], ctx).map(oneOf),
+      "recording.exportAs": choiceItems("recording.exportAs", ZIP_FORMATS.map((f) => ({ value: f.format, label: t(f.label) })), ctx),
+      "recording.exportForAi": choiceItems("recording.exportForAi", AI_EXPORT_FORMATS.map((f) => ({ value: f.format, label: f.label })), ctx),
+    }, LIBRARY_KEYS));
+    // The keys this window answers, as this system writes them (⌘⌫ on a Mac, Delete on Windows); Select's own X.
+    const keys = (item: MenuItem): MenuItem => {
+      if (item.action === "recording.select") return { ...item, shortcut: "X" };
+      if (!item.action || item.choice !== undefined || !LIBRARY_KEYS.has(item.action)) return item;
+      return { ...item, shortcut: shortcutOf(item.action, real) ?? undefined };
+    };
+    return { title: manyTitle(ids.length), items: shown.map(keys) };
+  };
+  /** Opens the row menu (row_menu_v2) on a row: on the ticked rows when it is one of them in selection mode. */
+  const openRowMenu = (item: LibraryItem, from: RowMenuFrom, chevron: boolean) => {
+    setContext(null);
+    setRowMenuAt({ ids: choosing && picked.has(item.id) ? pickedIds : [item.id], from, rowId: item.id, chevron });
   };
   /** A recording in Trash: Restore | Delete immediately…; Trash itself (its empty space): Empty trash…. */
   const trashMenu = (ids: readonly string[]): MenuItem[] =>
@@ -1849,6 +1907,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       if (transcriptId && c.targets?.length === 1 && (c.value === "ai_zip" || c.value === "ai_pdf")) void exportForAi(transcriptId, c.value, say);
     },
     "recording.moveToTrash": (c) => deleteOrAsk(c.targets ?? []),
+    // row_menu_v2's Select: selection mode with this recording ticked (as X does).
+    "recording.select": (c) => { if (c.targets?.length === 1) startSelecting(c.targets[0]); },
     "file.newRecording": onRecord ? () => onRecord() : undefined,
     // A voice note from the microphone (3b's New voice note), where this computer can record.
     "file.newVoiceNote": onRecord ? () => void api.toggleMicNote().catch((e) => sayProblem(say, errorMessage(e))) : undefined,
@@ -1903,6 +1963,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const dialogs = (
     <>
       {context?.trash && <ContextMenu label={context.ids.length ? t("Deleted recording actions") : t("Trash actions")} items={trashMenu(context.ids)} at={context.at} onClose={() => setContext(null)} />}
+      {rowMenuAt && (
+        <RowMenu label={rowMenuAt.ids.length === 1 ? t("Recording actions") : t("Actions for :count recordings", { count: rowMenuAt.ids.length })} title={manyTitle(rowMenuAt.ids.length)}
+          items={recordingMenu(rowMenuAt.ids, true).items} from={rowMenuAt.from} onClose={() => setRowMenuAt(null)} />
+      )}
       {context && !context.trash && (context.space
         ? <ContextMenu label={t("List actions")} items={listSpaceMenu()} at={context.at} onClose={() => setContext(null)} />
         : <ContextMenu label={context.ids.length === 1 ? t("Recording actions") : t("Actions for :count recordings", { count: context.ids.length })} title={manyTitle(context.ids.length)}
@@ -2241,7 +2305,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                       onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
                       onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
                       current={paneOn && paneId === item.id && !choosing}
-                      actions={choosing ? undefined : rowActions(item, r)} />
+                      important={!!item.important}
+                      menu={rowMenuOn ? { label: t("More for :title", { title: r.title }), open: !!rowMenuAt?.chevron && rowMenuAt.rowId === item.id,
+                        onOpen: (chevron) => (rowMenuAt?.chevron && rowMenuAt.rowId === item.id ? setRowMenuAt(null) : openRowMenu(item, { anchor: chevron.getBoundingClientRect() }, true)) } : undefined}
+                      actions={choosing || rowMenuOn ? undefined : rowActions(item, r)} />
                   );
                 }),
               ])}

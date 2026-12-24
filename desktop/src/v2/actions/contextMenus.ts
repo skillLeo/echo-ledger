@@ -40,6 +40,23 @@ export const RECORDING_ONE = [
   "-", "file.rename", "file.share", "recording.exportAs", "recording.exportForAi",
   "-", "recording.moveToTrash",
 ] as const;
+/**
+ * A row's one menu with row_menu_v2 (ROW_MENU.md 5), the same on every system: Open | Pin · Important · Unread ·
+ * Labels › · Move to project › | Select · Rename… · Export › · For AI, with screens › | Move to Trash. ("Open in new
+ * window" follows in its own change: the core has no recording window yet.)
+ */
+export const ROW_MENU_ONE = [
+  "recording.open",
+  "-", "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",
+  "-", "recording.select", "file.rename", "recording.exportAs", "recording.exportForAi",
+  "-", "recording.moveToTrash",
+] as const;
+/** The same for several rows (titled "3 recordings"): Pin · Important · Unread · Labels › · Move › | Export › | Move to Trash. */
+export const ROW_MENU_MANY = [
+  "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",
+  "-", "recording.exportAs",
+  "-", "recording.moveToTrash",
+] as const;
 /** Several (titled "3 recordings"): Transcribe | Pin · Important · Unread · Labels › · Move › | Export › | Move to trash. */
 export const RECORDING_MANY = [
   "recording.transcribe",
