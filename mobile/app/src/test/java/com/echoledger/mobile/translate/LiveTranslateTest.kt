@@ -47,15 +47,32 @@ class LiveTranslateTest {
         server.close()
     }
 
-    private fun token(expiresAt: String = "2099-01-01T00:00:00Z") = LiveTranslateToken(
+    private fun token(expiresAt: String = "2099-01-01T00:00:00Z", grantId: String? = null) = LiveTranslateToken(
         provider = "soniox",
         apiKey = "temp:abc",
         expiresAt = expiresAt,
         websocketUrl = server.url("/transcribe-websocket").toString().replaceFirst("http", "ws"),
         model = "stt-rt-v5",
         translation = LiveTranslation("one_way", "en"),
-        languageHints = listOf("ar")
+        languageHints = listOf("ar"),
+        grantId = grantId
     )
+
+    /** What a session reported (API 2.0.0-bx): "open <grant>", "closed <grant> <ms>", "unused <grant>", in order. */
+    private class Recorded : TranslateUsageSink {
+        val said = CopyOnWriteArrayList<String>()
+        val running = CopyOnWriteArrayList<() -> Long>()
+
+        override fun opened(key: LiveTranslateToken, openMs: () -> Long): TranslateUsageSink.Stream {
+            said += "open ${key.grantId}"
+            running += openMs
+            return TranslateUsageSink.Stream { ms -> said += "closed ${key.grantId} $ms" }
+        }
+
+        override fun unused(key: LiveTranslateToken) {
+            said += "unused ${key.grantId}"
+        }
+    }
 
     private fun upgrade() {
         server.enqueue(
@@ -172,10 +189,14 @@ class LiveTranslateTest {
         var openMs = -1L
         var clock = 1_000L
         val session =
-            LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = { token() }, elapsed = { clock }, onOpenMs = {
-                openMs =
-                    it
-            })
+            LiveTranslateSession(
+                OkHttpClient(),
+                scope,
+                SpeedPreset.BALANCED,
+                fetchToken = { token() },
+                elapsed = { clock },
+                usage = TranslateUsageSink.openMs { openMs = it }
+            )
         session.send(speech())
         assertTrue(opened.await(10, TimeUnit.SECONDS))
         waitFor("the stream is live") { session.feed.value.status == TranslateFeed.Status.LIVE }
@@ -197,7 +218,7 @@ class LiveTranslateTest {
         val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
             asked++
             token()
-        }, backoffMs = { 50 }, onOpenMs = { reports += it })
+        }, backoffMs = { 50 }, usage = TranslateUsageSink.openMs { reports += it })
 
         session.send(speech())
         waitFor("the stream to be tried") { server.requestCount >= 1 }
@@ -219,7 +240,7 @@ class LiveTranslateTest {
         val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
             asked++
             token(expiresAt = soon)
-        }, elapsed = { clock }, onOpenMs = { reports += it })
+        }, elapsed = { clock }, usage = TranslateUsageSink.openMs { reports += it })
         session.send(speech())
         assertTrue(opened.await(10, TimeUnit.SECONDS))
         waitFor("the stream is live") { session.feed.value.status == TranslateFeed.Status.LIVE }
@@ -231,6 +252,53 @@ class LiveTranslateTest {
 
         assertEquals("no key fetched for a quiet box", 1, asked)
         assertEquals(listOf(5_000L), reports.toList())
+    }
+
+    /** API 2.0.0-bx: a stream's time is reported under the key it opened with, checkpointed meanwhile from its open time. */
+    @Test
+    fun `a stream's time is reported under the key it opened with, and its open time can be read while it runs`() {
+        upgrade()
+        var clock = 1_000L
+        val recorded = Recorded()
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            token(grantId = "grant-1")
+        }, elapsed = { clock }, usage = recorded)
+        session.send(speech())
+        assertTrue(opened.await(10, TimeUnit.SECONDS))
+        waitFor("the stream is live") { session.feed.value.status == TranslateFeed.Status.LIVE }
+        clock += 31_000
+        assertEquals("open so far, for its checkpoint", 31_000L, recorded.running.single()())
+        clock += 11_000
+
+        session.rest()
+        session.stop()
+
+        assertEquals(listOf("open grant-1", "closed grant-1 42000"), recorded.said.toList())
+    }
+
+    /**
+     * API 2.0.0-bx: a report closes only the key it names. A key put aside for a newer one before any stream used it (it
+     * ran low while the provider would not take the stream) is reported at 0 ms at once, under its own grant, and the
+     * last one when the box stops: every key once.
+     */
+    @Test
+    fun `every key no stream used is reported at 0 ms under its own grant, once`() {
+        repeat(40) { server.enqueue(MockResponse.Builder().code(404).build()) }
+        val recorded = Recorded()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        // 30 s left: too little to open a stream with, so each try asks for a new key.
+        val low = java.time.Instant.now().plusSeconds(30).toString()
+        val session = LiveTranslateSession(OkHttpClient(), scope, SpeedPreset.BALANCED, fetchToken = {
+            token(expiresAt = low, grantId = "grant-${asked.incrementAndGet()}")
+        }, backoffMs = { 20 }, usage = recorded)
+
+        session.send(speech())
+        waitFor("three keys") { asked.get() >= 3 }
+        session.stop()
+        Thread.sleep(200) // a key on its way when it stopped is reported too
+
+        val keys = (1..asked.get()).map { "unused grant-$it" }
+        assertEquals(keys, recorded.said.toList())
     }
 
     @Test
