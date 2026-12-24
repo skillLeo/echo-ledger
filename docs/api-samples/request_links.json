@@ -10,7 +10,12 @@
             "received": 0,
             "revoked_at": null,
             "active": true,
-            "created_at": "2026-11-06T18:28:34+00:00"
+            "created_at": "2026-11-06T18:28:34+00:00",
+            "message_max_chars": 20000,
+            "voice_note_max_minutes": 30,
+            "name_required": false,
+            "email_required": false,
+            "submissions": 0
         }
     ]
 }
