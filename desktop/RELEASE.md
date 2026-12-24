@@ -81,10 +81,13 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
 
 1. Tag the release on main or v1.1 (`git tag v1.8.1 && git push origin v1.8.1`) and wait for "Desktop (macOS)" to pass
    on both chips. Its "Check the signature" step must say "Signed with the self-signed identity".
-2. In the release shell, download both chips' artifacts of that run, one folder each:
+2. In the release shell, download both chips' artifacts of that run, one folder each. Only this repository's own green
+   run at the tag's commit counts (the tag's push, or a run started by hand on it), never a pull request's:
    ```bash
-   run=$(gh run list --workflow desktop-mac.yml --branch v1.8.1 --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-   gh run download "$run" -n EchoLedger-mac-apple-silicon -D release/mac-arm
+   commit=$(git rev-parse "v1.8.1^{commit}")
+   run=$(gh api -X GET "repos/{owner}/{repo}/actions/workflows/desktop-mac.yml/runs" -f head_sha="$commit" -f status=success \
+     --jq '[.workflow_runs[] | select(.head_repository.full_name == .repository.full_name and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+   gh run download "${run:?no green run of the tag yet}" -n EchoLedger-mac-apple-silicon -D release/mac-arm
    gh run download "$run" -n EchoLedger-mac-intel -D release/mac-intel
    ```
 3. With the updater key in the environment (`TAURI_SIGNING_PRIVATE_KEY` = the key file's content,
@@ -141,9 +144,12 @@ The order, with `v=1.9.0` standing for the release's version:
 3. **Sign the Windows installer that is on the GitHub Release.** CI has no updater key, so its installer has no `.sig`.
    Sign that exact file in the same release shell, so the GitHub download and the update are the same build. The
    updater installs the NSIS installer itself:
+   Like the Mac's, only this repository's own green run at the tag's commit:
    ```bash
-   run=$(gh run list --workflow desktop-windows.yml --branch "v$v" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-   gh run download "$run" -n EchoLedger-windows-x64 -D ../release/windows
+   commit=$(git rev-parse "v$v^{commit}")
+   run=$(gh api -X GET "repos/{owner}/{repo}/actions/workflows/desktop-windows.yml/runs" -f head_sha="$commit" -f status=success \
+     --jq '[.workflow_runs[] | select(.head_repository.full_name == .repository.full_name and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+   gh run download "${run:?no green run of the tag yet}" -n EchoLedger-windows-x64 -D ../release/windows
    setup=$(find ../release/windows -name "EchoLedger_${v}_x64-setup.exe")
    npx --no-install tauri signer sign --app-version "$v" "$setup"     # writes "$setup.sig"
    ```
