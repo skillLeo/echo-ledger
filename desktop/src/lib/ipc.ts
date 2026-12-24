@@ -2817,6 +2817,8 @@ export const api = {
   toggleMicNote: () => invoke<AppStatus>("toggle_mic_note"),
   /** Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop. */
   recordNow: () => invoke<AppStatus>("record_now"),
+  /** Record here (a project's page, projects_v2): Record now, the recording filed into the project from its start. */
+  recordInto: (clientId: string) => invoke<AppStatus>("record_into", { clientId }),
   // The Ready check (Phase 1C).
   readyCheck: () => invoke<ReadyReport>("ready_check"),
   readyLast: () => invoke<ReadyReport | null>("ready_last"),
@@ -2863,7 +2865,7 @@ export const api = {
   createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null) =>
     invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
   /** `parent_id` moves a project into another one, null to the top level (since v1.5). */
-  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
+  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever" | "icon" | "color_token" | "description">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
   // Projects, smart folders, filing rules, sharing and links (since v1.5).
   /** Its recordings go to the Inbox and its subfolders up a level. */
   deleteClient: (id: string) => invoke<{ moved_sessions?: number; moved_projects?: number }>("client_delete", { id }),

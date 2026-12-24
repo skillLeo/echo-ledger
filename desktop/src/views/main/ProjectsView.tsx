@@ -36,6 +36,10 @@ export interface ProjectPageContext {
   onMoveRecordings: (ids: string[], projectId: string | null) => void;
   /** The project's AI notes switch changed. */
   onProjectChanged: (change: Partial<ClientFolder> & { id: string }) => void;
+  /** Rename (the menu's): the redesigned page's name opens it. */
+  onRename: () => void;
+  /** Delete project… (the menu's), or null where the menu has none. */
+  onDelete: (() => void) | null;
 }
 
 type Dialog =
@@ -290,6 +294,8 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
             aiNotesInPlan,
             onMoveRecordings: (ids, target) => void dropMove(ids, target),
             onProjectChanged: (next) => onChanged((all) => all.map((c) => (c.id === next.id ? { ...c, ...next } : c))),
+            onRename: () => setDialog({ kind: "rename", project }),
+            onDelete: nested ? () => setDialog({ kind: "delete", project }) : null,
           })}
           {dialogs}
         </>

@@ -415,6 +415,17 @@ fn a_projects_keep_forever_switch_goes_through_the_patch() {
 }
 
 #[test]
+fn a_projects_looks_and_description_go_through_the_patch() {
+    // Contract 2.0.0-cd: the redesigned Projects' Settings sets them; the counts the server works out never go back.
+    let patch = json!({"icon": "briefcase", "color_token": "teal", "description": "Spare parts shop", "file_count": 2, "last_activity_at": "2026-12-24T10:00:00Z", "color_token_chosen": true})
+        .as_object().unwrap().clone();
+    assert_eq!(serde_json::Value::Object(allowed_patch(&patch, &CLIENT_PATCH_KEYS)), json!({"icon": "briefcase", "color_token": "teal", "description": "Spare parts shop"}));
+    // Back to the defaults: null is sent as null.
+    let reset = json!({"icon": null, "color_token": null, "description": null}).as_object().unwrap().clone();
+    assert_eq!(serde_json::Value::Object(allowed_patch(&reset, &CLIENT_PATCH_KEYS)), json!({"icon": null, "color_token": null, "description": null}));
+}
+
+#[test]
 fn the_screen_settings_page_opens_where_each_system_keeps_it() {
     assert_eq!(privacy_settings_url("screen", true), Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"));
     assert_eq!(privacy_settings_url("screen", false), Some("ms-settings:privacy-graphicscapturewithoutborder"));

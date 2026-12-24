@@ -1616,6 +1616,13 @@ pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
+/// Record here (a project's page): Record now, into that project.
+#[tauri::command]
+pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStatus> {
+    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await?;
+    Ok(status(&app))
+}
+
 /// Settings → Notifications → Test: one notification of the category, whatever its switch and the quiet hours say.
 #[tauri::command]
 pub fn notification_test(app: AppHandle, category: crate::notifications::Category) -> bool {
@@ -2856,7 +2863,8 @@ fn main_window_handle(app: &AppHandle) -> isize {
 /// `language` (since v1.2) changes the recording's language without re-transcribing it.
 pub const SESSION_PATCH_KEYS: [&str; 6] = ["title", "client_id", "pinned", "keep", "labels", "language"];
 /// `keep_forever` since 2.0.0-am (STO-A): the project's recordings are never deleted automatically.
-pub const CLIENT_PATCH_KEYS: [&str; 9] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever"];
+/// `icon`, `color_token` and `description` since contract 2.0.0-cd (the redesigned Projects).
+pub const CLIENT_PATCH_KEYS: [&str; 12] = ["name", "color", "avatar", "pinned", "language", "ai_notes", "parent_id", "screens", "keep_forever", "icon", "color_token", "description"];
 /// `important` and `unimportant` since UX-22 (Mark as important; the server has taken them since contract 2.0.0-i).
 pub const BULK_ACTIONS: [&str; 10] = ["move", "label", "unlabel", "pin", "unpin", "keep", "unkeep", "important", "unimportant", "delete"];
 pub const BULK_EXPORT_FORMATS: [&str; 6] = ["txt", "md", "srt", "vtt", "json", "docx"];

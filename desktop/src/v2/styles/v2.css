@@ -3776,3 +3776,38 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-pv2-tile--list .el-pv2-tile__main { align-items: center; gap: var(--el-space-12); min-block-size: calc(var(--el-space-48) + var(--el-space-8)); padding-block: var(--el-space-8); padding-inline: var(--el-space-12) calc(var(--el-space-12) + var(--el-space-24) + var(--el-space-8)); }
 .el-pv2-tile--list .el-pv2-tile__main:hover { background: var(--el-role-state-hover); }
 .el-pv2-tile--list .el-pv2-tile__more { inset-block: 0; margin-block: auto; }
+
+/* ---- A project's page in the redesigned Projects (flag projects_v2) -------------------------------------------------- */
+/* The header: the 48 px mark, the name (a click renames it), its line and counts; Overview's first steps, summary, Ask
+   box and recent recordings; Settings' looks (the mark's preview and the colours). */
+.el-pv2-project__head { align-items: flex-start; }
+.el-pv2-project__head > .el-project-icon { flex: none; }
+.el-pv2-project__name {
+  all: unset; box-sizing: border-box; cursor: text; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-4); margin-inline: calc(-1 * var(--el-space-4));
+  overflow-wrap: anywhere;
+}
+.el-pv2-project__name:hover { background: var(--el-role-state-hover); }
+.el-pv2-project__name:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); }
+.el-pv2-project__line { margin: 0; color: var(--el-role-text-primary); overflow-wrap: anywhere; }
+.el-pv2-overview { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-pv2-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-pv2-step {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16);
+  background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-md);
+}
+.el-pv2-step__text { display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: 0; }
+.el-pv2-summary { gap: var(--el-space-12); }
+.el-pv2-summary__what { margin: 0; overflow-wrap: anywhere; }
+.el-pv2-summary h3 { margin: 0 0 var(--el-space-4); }
+.el-pv2-overview__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-pv2-overview__item { display: flex; align-items: baseline; gap: var(--el-space-8); flex-wrap: wrap; }
+.el-pv2-ask { display: flex; align-items: flex-end; gap: var(--el-space-8); }
+.el-pv2-ask > .el-field { flex: 1; min-inline-size: 0; }
+.el-pv2-settings__looks { display: flex; align-items: center; gap: var(--el-space-16); flex-wrap: wrap; }
+.el-pv2-colours { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-pv2-colours__item {
+  all: unset; box-sizing: border-box; display: inline-flex; padding: var(--el-space-2); border-radius: var(--el-radius-md); cursor: pointer;
+  border: var(--el-focus-width) solid transparent;
+}
+.el-pv2-colours__item[aria-checked="true"] { border-color: var(--el-role-accent-default); }
+.el-pv2-colours__item:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-width); }
