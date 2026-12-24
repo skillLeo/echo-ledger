@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
-use App\Services\TranscriptExporter;
+use App\Support\MailText;
 use App\Support\WebAddresses;
 
 /**
@@ -39,9 +39,9 @@ final class PlanChangeRefundMail extends AccountMail
 
     protected function data(): array
     {
-        // What the customer wrote (their name) never becomes a link or a heading in the Markdown email.
-        $md = fn (string $text): string => TranscriptExporter::mdEscape($text);
-
-        return ['name' => $md($this->name), 'email' => $md($this->email), 'plan' => $md($this->plan), 'reference' => $md($this->reference), 'amount' => $this->amount, 'url' => $this->url];
+        // What the customer wrote (their name) never becomes a link, emphasis or a heading, and reads as typed (MailText).
+        // Under its own key: the view gets each public property by its name, over anything data() gives under that name.
+        return ['refund' => ['name' => MailText::of($this->name), 'email' => MailText::of($this->email), 'plan' => MailText::of($this->plan),
+            'reference' => MailText::of($this->reference), 'amount' => MailText::of($this->amount)]];
     }
 }
