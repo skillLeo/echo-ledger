@@ -12,8 +12,8 @@ import kotlinx.coroutines.launch
 /**
  * What a recording row's actions do, the same for every list that offers them: the Library's selection, a row's ⋮ and
  * its long-press menu, and a project's Recordings rows (row_menu_v2). Transcribe asks first through [onAsk]; Move to
- * Trash goes through [onTrash] (at once, with Undo: [trashWithUndo]). Gives Mark as read's or unread's outcome (what was
- * done, contract 2.0.0-y), already said; null for the other actions.
+ * Trash goes through [onTrash] (at once, with Undo: [trashWithUndo]). Mark as read's or unread's outcome (what was done,
+ * contract 2.0.0-y) goes to [onMarked] as soon as it is known, before it is said: a toast waits until it is gone.
  */
 internal suspend fun runRowAction(
     action: SelectionAction,
@@ -25,8 +25,9 @@ internal suspend fun runRowAction(
     settings: AppSettings,
     scope: CoroutineScope,
     onAsk: (TranscribeAsk) -> Unit,
-    onTrash: (List<LibraryItem>) -> Unit
-): MainViewModel.OpenedRun? {
+    onTrash: (List<LibraryItem>) -> Unit,
+    onMarked: (MainViewModel.OpenedRun) -> Unit = {}
+) {
     val res = context.resources
     when (action) {
         is SelectionAction.Move -> vm.bulk(ids, "move", clientId = action.clientId ?: "")
@@ -86,11 +87,10 @@ internal suspend fun runRowAction(
         // Contract 2.0.0-y: the words say how many were done.
         SelectionAction.MarkRead, SelectionAction.MarkUnread -> {
             val run = vm.setOpened(ids, action == SelectionAction.MarkRead)
+            onMarked(run)
             toasts.show(openedWords(res, run, action == SelectionAction.MarkRead))
-            return run
         }
     }
-    return null
 }
 
 /**
