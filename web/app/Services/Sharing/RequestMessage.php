@@ -56,6 +56,9 @@ final class RequestMessage implements AttributeSanitizerInterface
     private const DROPPED = ['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'img',
         'picture', 'video', 'audio', 'canvas', 'form', 'template', 'noscript', 'head', 'title', 'meta', 'link', 'base'];
 
+    /** How many levels in the readable copy sets out a nested list item at most (two spaces each). */
+    private const MAX_INDENT = 4;
+
     /** Blocks the plain-text copy puts on lines of their own. */
     private const BLOCKS = ['p', 'h2', 'h3', 'blockquote', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr'];
 
@@ -168,37 +171,56 @@ final class RequestMessage implements AttributeSanitizerInterface
     }
 
     /**
-     * The lines of what is in [$box]. Text and inline elements outside a paragraph make one, as the editor reads them;
-     * white space between blocks makes none.
+     * The lines of what is in [$box], [$depth] list items in. Text and inline elements outside a paragraph make one, as
+     * the editor reads them; white space between blocks makes none.
      *
      * @return list<string>
      */
-    private function lines(Node $box, bool $markers): array
+    private function lines(Node $box, bool $markers, int $depth = 0): array
     {
         $lines = [];
-        $inline = '';
-        foreach ($box->childNodes as $child) {
-            $name = $child instanceof Element ? strtolower($child->localName) : null;
-            if ($name === null || ! in_array($name, self::BLOCKS, true)) {
-                $inline .= $this->inline($child, $markers);
-
-                continue;
+        foreach ($this->parts($box, $markers) as [$text, $block]) {
+            if ($block === null) {
+                $lines[] = $text;
+            } else {
+                array_push($lines, ...$this->blockLines($block, $text, $markers, $depth));
             }
-            if (trim($inline) !== '') {
-                $lines[] = self::tidy($inline);
-            }
-            $inline = '';
-            array_push($lines, ...$this->blockLines($child, $name, $markers));
-        }
-        if (trim($inline) !== '') {
-            $lines[] = self::tidy($inline);
         }
 
         return $lines;
     }
 
+    /**
+     * What is in [$box], in order: a line of inline content (with no element), or a block element with its name.
+     *
+     * @return list<array{0: string, 1: ?Element}>
+     */
+    private function parts(Node $box, bool $markers): array
+    {
+        $parts = [];
+        $inline = '';
+        foreach ($box->childNodes as $child) {
+            $name = $child instanceof Element ? strtolower($child->localName) : null;
+            if (! $child instanceof Element || ! in_array($name, self::BLOCKS, true)) {
+                $inline .= $this->inline($child, $markers);
+
+                continue;
+            }
+            if (trim($inline) !== '') {
+                $parts[] = [self::tidy($inline), null];
+            }
+            $inline = '';
+            $parts[] = [(string) $name, $child];
+        }
+        if (trim($inline) !== '') {
+            $parts[] = [self::tidy($inline), null];
+        }
+
+        return $parts;
+    }
+
     /** @return list<string> */
-    private function blockLines(Element $block, string $name, bool $markers): array
+    private function blockLines(Element $block, string $name, bool $markers, int $depth): array
     {
         if (in_array($name, ['p', 'h2', 'h3'], true)) {
             $text = '';
@@ -212,18 +234,30 @@ final class RequestMessage implements AttributeSanitizerInterface
             $cells = [];
             for ($cell = $block->firstElementChild; $cell !== null; $cell = $cell->nextElementSibling) {
                 if (in_array(strtolower($cell->localName), ['td', 'th'], true)) {
-                    $cells[] = implode("\n", $this->lines($cell, $markers));
+                    $cells[] = implode("\n", $this->lines($cell, $markers, $depth));
                 }
             }
 
             return [implode("\t", $cells)];
         }
-        $lines = $this->lines($block, $markers);
-        if ($name === 'li' && $markers && $lines !== []) {
-            $list = $block->parentElement;
-            $marker = $list !== null && strtolower($list->localName) === 'ol' ? self::position($block).'. ' : '- ';
-            foreach ($lines as $i => $line) {
-                $lines[$i] = ($i === 0 ? $marker : '  ').$line;
+        if ($name !== 'li' || ! $markers) {
+            return $this->lines($block, $markers, $name === 'li' ? $depth + 1 : $depth);
+        }
+        // A list item's own lines get its marker (the first) or line up under its words, each once, at its own depth;
+        // a list or quote inside it brings its lines already set out a level further in.
+        $list = $block->parentElement;
+        $marker = $list !== null && strtolower($list->localName) === 'ol' ? self::position($block).'. ' : '- ';
+        $pad = str_repeat('  ', min($depth, self::MAX_INDENT));
+        $lines = [];
+        foreach ($this->parts($block, $markers) as [$text, $child]) {
+            if ($child !== null && ! in_array($text, ['p', 'h2', 'h3', 'tr'], true)) {
+                array_push($lines, ...$this->blockLines($child, $text, $markers, $depth + 1));
+
+                continue;
+            }
+            foreach ($child === null ? [$text] : $this->blockLines($child, $text, $markers, $depth) as $line) {
+                $lines[] = $pad.($marker ?? '  ').$line;
+                $marker = null;
             }
         }
 

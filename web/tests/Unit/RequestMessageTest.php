@@ -146,6 +146,19 @@ describe('the plain-text copy and the count', function () {
             ->and($this->message->length($row))->toBe(mb_strlen("Rent\t500\tdue\nMay"));
     });
 
+    it('sets out each nested list item once, at most four levels in, however deep the lists go', function () {
+        $levels = 1200; // four counted tags a level (ul, li, p and its end tag), under MAX_ELEMENTS
+        $clean = $this->message->clean(str_repeat('<ul><li><p>x</p>', $levels).str_repeat('</li></ul>', $levels));
+        $started = microtime(true);
+        $lines = explode("\n", $this->message->plainText($clean));
+
+        expect($lines)->toHaveCount($levels)
+            ->and(array_slice($lines, 0, 6))->toBe(['- x', '  - x', '    - x', '      - x', '        - x', '        - x'])
+            ->and(max(array_map(strlen(...), $lines)))->toBe(11)
+            ->and($this->message->length($clean))->toBe(2 * $levels - 1)
+            ->and(microtime(true) - $started)->toBeLessThan(10.0);
+    });
+
     it('counts each blank line the sender left, as the page does, and shows at most one', function () {
         $clean = $this->message->clean('<p>a</p><p></p><p></p><p>b</p>');
 
