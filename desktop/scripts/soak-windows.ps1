@@ -13,12 +13,13 @@
 # The recording starts as a person starts one, with the shortcut Ctrl+Alt+Shift+R (Start or stop recording), and stops
 # with it again after -Minutes. Every minute, from the start, one row of soak.csv: the app's private and working memory,
 # handles, threads, GDI and USER objects and CPU; the same for its WebView2 processes (all of the app's child processes);
-# how far mic.wav and system.wav have grown. Then the recording is finished (recording.ogg), uploaded to the stand-in in
+# how far mic.wav and system.wav have grown and how loud their last 10 s are. Then the recording is finished (recording.ogg), uploaded to the stand-in in
 # chunks, put together there and checked: its size and SHA-256 against what the app declared, and every Ogg page
 # (ogg-check.mjs); its length against the time it recorded for.
 #
 # It passes when, after -Warmup minutes, the app's private memory grew less than -AppGrowthMb, its WebView2 processes'
-# less than -WebViewGrowthMb, handles and GDI/USER objects less than their bounds; both files grew every minute; the app
+# less than -WebViewGrowthMb, handles and GDI/USER objects less than their bounds; both files grew every minute and
+# held sound (not silence); the app
 # never stopped, panicked or left a crash dump; the stand-in never answered an upload with an error; the upload is
 # whole; and its length is right to within -LengthToleranceS seconds. What it finds goes to -Out: soak.csv,
 # summary.md (also the job's summary), summary.json, the app's own output, the stand-in's request log (method, path,
@@ -76,6 +77,25 @@ public static class ElSoak {
     }
     /// A process's GDI objects (0) or USER objects (1).
     public static uint Gui(IntPtr process, uint which) { return GetGuiResources(process, which); }
+
+    /// The level, in dB below full scale, of the last `seconds` of a 16-bit mono WAV still being written (read without
+    /// locking it); -120 for silence or a file too short.
+    public static double Level(string path, int seconds) {
+        try {
+            using (var f = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete)) {
+                long want = 32000L * seconds, from = Math.Max(44, f.Length - want);
+                from -= (from - 44) % 2;
+                var bytes = new byte[f.Length - from];
+                f.Seek(from, System.IO.SeekOrigin.Begin);
+                int read = 0, n;
+                while (read < bytes.Length && (n = f.Read(bytes, read, bytes.Length - read)) > 0) read += n;
+                double sum = 0; int count = read / 2;
+                for (int i = 0; i < count; i++) { double v = BitConverter.ToInt16(bytes, i * 2) / 32768.0; sum += v * v; }
+                if (count == 0 || sum == 0) return -120;
+                return Math.Round(10 * Math.Log10(sum / count), 1);
+            }
+        } catch { return -120; }
+    }
 
     /// Whether the generic credential holds exactly `secret` as UTF-16LE for `user` ("ok"), else why not (never the value).
     public static string CheckCredential(string target, string user, string secret) {
@@ -195,14 +215,16 @@ function Sample([int]$minute, [string]$phase, [string]$folder) {
     system_wav_bytes  = $system
     mic_seconds       = Seconds $mic
     system_seconds    = Seconds $system
+    mic_db            = if ($folder) { [ElSoak]::Level((Join-Path $folder 'mic.wav'), 10) } else { '' }
+    system_db         = if ($folder) { [ElSoak]::Level((Join-Path $folder 'system.wav'), 10) } else { '' }
     requests          = $seen.Count
     server_errors     = @($seen | Where-Object { $_.status -ge 500 }).Count
   }
   $script:lastCpu = $appCpu; $script:lastKids = $kidsCpu; $script:lastAt = $now
   $rows.Add($row)
   $row | Export-Csv -Path $csv -Append -NoTypeInformation -Encoding utf8NoBOM
-  Say ("minute {0,3} {1}: app {2} MB private, {3} handles, {4}% CPU; WebView2 {5} MB in {6} processes, {7} handles; mic {8} s, system {9} s" -f `
-      $minute, $phase, $row.app_private_mb, $row.app_handles, $row.app_cpu_pct, $row.webview_private_mb, $row.webview_processes, $row.webview_handles, $row.mic_seconds, $row.system_seconds)
+  Say ("minute {0,3} {1}: app {2} MB private, {3} handles, {4}% CPU; WebView2 {5} MB in {6} processes, {7} handles; mic {8} s ({10} dB), system {9} s ({11} dB)" -f `
+      $minute, $phase, $row.app_private_mb, $row.app_handles, $row.app_cpu_pct, $row.webview_private_mb, $row.webview_processes, $row.webview_handles, $row.mic_seconds, $row.system_seconds, $row.mic_db, $row.system_db)
   $row
 }
 
@@ -340,6 +362,9 @@ try {
     # Each file holds about a minute more than a minute ago (16 kHz: a stalled or slowed side shows here).
     if ($row.mic_seconds - $micBefore -lt 50) { Fail "mic.wav grew $([math]::Round($row.mic_seconds - $micBefore, 1)) s in minute $minute." }
     if ($row.system_seconds - $systemBefore -lt 50) { Fail "system.wav grew $([math]::Round($row.system_seconds - $systemBefore, 1)) s in minute $minute." }
+    # And holds the call, not silence: the voices play at about -20 dB, VB-Cable carries them to both sides.
+    if ($row.mic_db -lt -50) { Fail "The microphone side was silent in minute $minute ($($row.mic_db) dB over the last 10 s)." }
+    if ($row.system_db -lt -50) { Fail "The computer's-sound side was silent in minute $minute ($($row.system_db) dB over the last 10 s)." }
     $micBefore = $row.mic_seconds; $systemBefore = $row.system_seconds
   }
 

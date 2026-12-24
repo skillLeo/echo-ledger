@@ -6,11 +6,14 @@
 # the runner a sound card; desktop/scripts/soak-windows.ps1 plays a made-up two-voice call into it, signs the app in
 # against a stand-in server on the runner (desktop/scripts/soak-stand-in.mjs), starts the recording with its shortcut,
 # stops it after the minutes asked, and checks that the file is finished, uploaded whole and as long as the recording.
-# Pass or fail by the bounds in that script. Kept for 14 days as the artifact soak-<runner>: soak.csv (one row a
+# Pass or fail by the bounds in that script. The Mac build of the same branch (the newest successful Desktop (Mac) run's
+# Apple silicon app) does the same on a macOS runner with BlackHole as its sound card (desktop/scripts/soak-mac.mjs):
+# those runners run with System Integrity Protection off, so the app's microphone and system-audio permissions are
+# written as a person's yes leaves them. Each is kept for 14 days as the artifact soak-<runner>: soak.csv (one row a
 # minute), the summary, the app's own output and the stand-in's logs. Never any audio.
 #
-# Runs only by hand, never on a push (heavy Windows runs start by hand), and only once this file is on the default
-# branch: gh workflow run desktop-soak.yml --ref v1.1 [-f installer_branch=<branch>] [-f minutes=60]
+# Runs only by hand, never on a push (heavy runs start by hand), and only once this file is on the default branch:
+# gh workflow run desktop-soak.yml --ref v1.1 [-f installer_branch=<branch>] [-f minutes=60] [-f mac=false]
 name: Desktop (long-recording soak)
 
 on:
@@ -24,6 +27,11 @@ on:
         description: How long the recording runs, in minutes (5 to 180)
         required: false
         default: "60"
+      mac:
+        description: The Mac build too, on a macOS runner
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -36,14 +44,15 @@ concurrency:
 
 jobs:
   installer:
-    name: The newest Windows build of ${{ inputs.installer_branch || 'v1.1' }}
+    name: The newest builds of ${{ inputs.installer_branch || 'v1.1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       run-id: ${{ steps.find.outputs.run-id }}
+      mac-run-id: ${{ steps.find.outputs.mac-run-id }}
       minutes: ${{ steps.find.outputs.minutes }}
     steps:
-      - name: Find the newest successful Desktop (Windows) run on the installer branch
+      - name: Find the newest successful Desktop (Windows) and Desktop (Mac) runs on the installer branch
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,6 +60,9 @@ jobs:
           # Read from the environment, never written into the script: a branch name is not trusted text.
           FROM: ${{ inputs.installer_branch || 'v1.1' }}
           MINUTES: ${{ inputs.minutes || '60' }}
+          # A push (the throwaway branch of a first run) has no inputs: the Mac runs too. (Not `inputs.mac != false`:
+          # GitHub's expressions take a missing input as equal to false.)
+          MAC: ${{ github.event_name != 'workflow_dispatch' || inputs.mac }}
         run: |
           case "$MINUTES" in
             ''|*[!0-9]*) echo "::error::minutes must be a whole number"; exit 1 ;;
@@ -60,18 +72,30 @@ jobs:
             exit 1
           fi
           # Only a run of this repository's own branch, pushed or started by hand: never a pull request's, whose branch
-          # may come from a fork under the same name.
-          run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/desktop-windows.yml/runs" -f branch="$FROM" -f status=success -f per_page=50 \
-            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))][0] // empty | "\(.id) \(.head_sha)"')
+          # may come from a fork under the same name. Prints "<run id> <commit>", or nothing.
+          newest() {
+            gh api -X GET "repos/$GH_REPO/actions/workflows/$1/runs" -f branch="$FROM" -f status=success -f per_page=50 \
+              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))][0] // empty | "\(.id) \(.head_sha)"'
+          }
+          run=$(newest desktop-windows.yml)
           if [ -z "$run" ]; then
             echo "::error::No successful Desktop (Windows) run of this repository's $FROM"
             exit 1
           fi
-          run_id=${run%% *}
-          sha=${run#* }
-          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "run-id=${run%% *}" >> "$GITHUB_OUTPUT"
           echo "minutes=$MINUTES" >> "$GITHUB_OUTPUT"
-          echo "The installer of Desktop (Windows) run $run_id ($FROM at ${sha:0:9}), recording for $MINUTES minutes." >> "$GITHUB_STEP_SUMMARY"
+          sha=${run#* }
+          echo "Windows: the installer of Desktop (Windows) run ${run%% *} ($FROM at ${sha:0:9}), recording for $MINUTES minutes." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MAC" = "true" ]; then
+            run=$(newest desktop-mac.yml)
+            if [ -z "$run" ]; then
+              echo "::error::No successful Desktop (Mac) run of this repository's $FROM"
+              exit 1
+            fi
+            echo "mac-run-id=${run%% *}" >> "$GITHUB_OUTPUT"
+            sha=${run#* }
+            echo "macOS: the Apple silicon app of Desktop (Mac) run ${run%% *} ($FROM at ${sha:0:9})." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   soak:
     name: Long recording, ${{ matrix.label }}
@@ -148,6 +172,65 @@ jobs:
         if: always()
         with:
           name: soak-${{ matrix.runner }}
+          path: ${{ runner.temp }}/soak
+          if-no-files-found: warn
+          retention-days: 14
+
+  soak-mac:
+    name: Long recording, macOS 15 (Apple silicon)
+    needs: installer
+    if: needs.installer.outputs.mac-run-id != ''
+    runs-on: macos-15
+    timeout-minutes: 220
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            desktop/scripts
+            docs/api-samples
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-mac-apple-silicon
+          path: mac
+          run-id: ${{ needs.installer.outputs.mac-run-id }}
+          github-token: ${{ github.token }}
+
+      # BlackHole, a virtual sound card (Homebrew checks the download against the cask's SHA-256), and a tool to make
+      # it the default output and input. No restart: Core Audio is started again and finds it.
+      - name: A virtual sound card (BlackHole)
+        run: |
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod || true
+          for _ in $(seq 1 30); do
+            case "$(SwitchAudioSource -a)" in *'BlackHole 2ch'*) break ;; esac
+            sleep 2
+          done
+          SwitchAudioSource -a
+
+      - name: The app as the update package has it
+        run: |
+          archive=$(find mac -name '*.app.tar.gz' | head -n 1)
+          [ -n "$archive" ] || { echo "::error::No app archive in the artifact"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/app"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/app"
+          echo "SOAK_APP=$RUNNER_TEMP/app/EchoLedger.app" >> "$GITHUB_ENV"
+
+      - name: Record for ${{ needs.installer.outputs.minutes }} minutes and check
+        env:
+          MINUTES: ${{ needs.installer.outputs.minutes }}
+        run: node desktop/scripts/soak-mac.mjs --app "$SOAK_APP" --minutes "$MINUTES" --out "$RUNNER_TEMP/soak"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: soak-macos-15
           path: ${{ runner.temp }}/soak
           if-no-files-found: warn
           retention-days: 14
