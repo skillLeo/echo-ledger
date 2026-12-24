@@ -173,7 +173,9 @@ final class SettingsRepository
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
             'elevenlabs' => ['live_captions' => 0.47, 'dictation' => 0.47, 'final_transcript' => 0.27, 'voice_note' => 0.27],
-            'azure_mai' => ['final_transcript' => 0.10, 'voice_note' => 0.10],
+            // Since 24 Dec 2026: Azure's MAI-Transcribe-2 price (US$0.54 an hour, Microsoft's retail price, a promotion until
+            // 31 Dec 2026; what it costs after that was not published). A stored 0.10 moves too (migration 2027_02_06).
+            'azure_mai' => ['final_transcript' => 0.54, 'voice_note' => 0.54],
             // Live captions and dictation (since CA-A9, the fallback past AssemblyAI's new sessions a minute): Soniox's
             // real-time price.
             'soniox' => ['live_captions' => 0.12, 'dictation' => 0.12, 'final_transcript' => 0.10, 'voice_note' => 0.10, 'game_translate' => 0.18, 'watch_translate' => 0.18],

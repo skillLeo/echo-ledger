@@ -937,6 +937,12 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_block_screens_help),
         settings.blockScreens
     ) { v -> vm.updateSettings { it.copy(blockScreens = v) } }
+    // Send error reports, as on the new design.
+    ScreenSwitch(
+        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_priv_errors),
+        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_priv_errors_line),
+        settings.errorReports
+    ) { v -> vm.updateSettings { it.copy(errorReports = v) } }
     // Each live-words window starts Private in a call; its own switch, in its header, decides until it closes (CA-A4).
     Text(
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.share_settings_title),

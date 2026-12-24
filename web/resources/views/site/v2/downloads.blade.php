@@ -65,7 +65,7 @@
                                 <p class="s-meta">{{ __('Windows may warn about the installer; the Store version updates itself.') }}</p>
                             </div>
                         @else
-                            <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download>{{ __('Download') }}</a>
+                            <a class="s-btn s-btn-primary" href="{{ route('downloads.file', ['name' => $release->file_name]) }}" download aria-label="{{ __('Download for :platform', ['platform' => \App\Support\DownloadsPage::platform(\App\Models\AppRelease::LABELS[$platform])]) }}">{{ __('Download') }}</a>
                         @endif
                         @if ($reinstall && $platform === \App\Models\AppRelease::ANDROID)
                             <p class="s-build-alt s-meta" data-android-reinstall>{{ __('Installed :app on Android before 24 December? Let its recordings finish uploading, then uninstall it and install this one. Uploaded recordings stay safe on the server.', ['app' => \App\Support\Brand::name()]) }}</p>

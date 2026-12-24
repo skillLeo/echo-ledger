@@ -261,6 +261,7 @@ class PrivacyPagesParityTest : ScreenTest() {
             "button: Back" to "button: Back",
             "switch: I understand" to "switch: I understand",
             "switch: Block screenshots of EchoLedger" to "switch: Block screenshots of EchoLedger",
+            "switch: Send error reports" to "switch: Send error reports",
             "button: Export or delete my data" to "button: Export or delete my data"
         )
         val first = { m: Map<String, List<PrivacyStep>> -> m.mapValues { it.value.first() } }

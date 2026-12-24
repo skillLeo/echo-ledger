@@ -1868,7 +1868,7 @@ fn the_queue_outcome_of_each_attempt() {
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Deleted { session_id: sid() })), AfterAttempt::Remove);
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Duplicate)), AfterAttempt::Remove);
 
-    let transient: Result<UploadOutcome, AppError> = Err(AppError::Network("timed out".into()));
+    let transient: Result<UploadOutcome, AppError> = Err(AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::TimedOut, detail: "timed out".into() }));
     assert_eq!(after_attempt(&mut item, false, &transient), AfterAttempt::Keep);
     assert_eq!((item.state.as_str(), item.attempts), (states::QUEUED, 1));
     assert_eq!(after_attempt(&mut item, true, &transient), AfterAttempt::Keep);

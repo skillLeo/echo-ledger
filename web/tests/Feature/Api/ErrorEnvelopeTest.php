@@ -50,6 +50,15 @@ const ENVELOPE_MISSING_ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
  */
 const ENVELOPE_PENDING_CODES = [
     'budget_exceeded',
+    // 2.0.0-cc, request messages: the contract came with the message cleaner, ahead of the routes that answer these.
+    'part_removed',
+    'message_too_long',
+    'empty_submission',
+    'uploads_not_ready',
+    'voice_note_too_long',
+    'send_token_invalid',
+    'already_sent',
+    'voice_unreadable',
 ];
 
 /** @return array<string, array{0: int, 1: string}> the docs table as code => [status, code] */
@@ -412,7 +421,7 @@ it('keeps streaming_busy\'s two starts in one clock minute, however long the fir
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(68);
+        ->and(count(documentedErrorCodes()))->toBe(76);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

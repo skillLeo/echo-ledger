@@ -290,6 +290,14 @@ time,
     color: var(--on-accent);
 }
 
+/* The keyboard focus on a button is a solid outline with a gap, as on the sign-in's passkey and Google buttons:
+   Filament's own ring is half-strength and touches the button, so it hardly shows on a filled one, and the quiet
+   buttons above have no ring at all. The new design's values, so its pages look the same. */
+.fi-btn:focus-visible {
+    outline: var(--el-focus-width, 2px) solid var(--el-role-accent-focus, var(--accent));
+    outline-offset: var(--el-focus-offset, 2px);
+}
+
 .fi-icon-btn {
     border-radius: var(--radius-full);
 }

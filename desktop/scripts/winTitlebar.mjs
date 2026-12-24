@@ -2,6 +2,9 @@
 // docs/design/screens/desktop/win-titlebar/:
 //   <width>-<lang>-<theme>.png      the Library at 1024, 1280 and 1440, English and Urdu, light and dark, with the row
 //   off-1280-en-light.png           the flag off: Windows' own title bar outside the page, the page as before
+//   cold-start-{waiting,ready}-<theme>.png   a cold start (the core's ui_heard): "Starting EchoLedger…" with the window's
+//                                   buttons until the core has the server's flags, then the new look; the classic look
+//                                   is never drawn on the way (Server 2025's first frame, run 51436833404)
 // Measured on each: the row 48 px from the window's top; Minimize, Maximize and Close 46 × 48 at the row's end edge
 // (the right in English, mirrored to the left in Urdu), flush with the window's edge, nothing of the page under them;
 // the app's mark in the rail's top cell; the title whole. The flag off has none of it, and its row is as before (52 px).
@@ -91,6 +94,39 @@ try {
     const m = await measure(page);
     console.log(`off-1280-en-light: row ${m.row.height} px at ${m.row.top}; buttons ${m.buttons.length}; mark ${m.mark} px`);
     if (m.buttons.length || m.mark || m.row.height !== 52) problems.push("the flag off is not the page as before");
+    await page.close();
+  }
+  for (const theme of ["light", "dark"]) {
+    const name = `cold-start-${theme}`;
+    const page = await browser.newPage({ viewport: { width: 1280, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
+    page.setDefaultTimeout(120_000);
+    // Any frame with the classic look's sidebar, from the first one.
+    await page.addInitScript(() => {
+      window.classicSeen = false;
+      new MutationObserver(() => { if (document.querySelector(".sidebar")) window.classicSeen = true; }).observe(document, { childList: true, subtree: true });
+    });
+    // The core hears from the server 2.5 s after the window first asks (well inside the window's wait, FLAGS_WAIT_MS).
+    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}&platform=windows&wintitle=1&coldstart=2500`);
+    await page.waitForFunction(() => window.flagsAsked === true);
+    await page.getByTestId("window-strip").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const waiting = await page.evaluate(() => ({
+      text: document.querySelector("main")?.textContent ?? "",
+      buttons: document.querySelectorAll('[data-testid="window-strip"] .el-winbutton').length,
+      shell: !!document.querySelector('[data-shell="v2"]'),
+    }));
+    await page.screenshot({ path: join(out, `cold-start-waiting-${theme}.png`) });
+    await page.locator('[data-shell="v2"]').waitFor();
+    await page.locator('nav[data-nav="main"]').getByRole("button", { name: "Library", exact: true }).click();
+    await page.locator("button[data-row-id]").first().waitFor();
+    await page.mouse.move(640, HEIGHT / 2);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(out, `cold-start-ready-${theme}.png`) });
+    const classic = await page.evaluate(() => window.classicSeen);
+    console.log(`${name}: waiting "${waiting.text.trim()}" with ${waiting.buttons} window buttons; then the new look; classic drawn: ${classic}`);
+    if (!waiting.text.includes("Starting EchoLedger…") || waiting.shell) problems.push(`${name}: the window drew before the core had the server's flags`);
+    if (waiting.buttons !== 3) problems.push(`${name}: ${waiting.buttons} window buttons while it waits`);
+    if (classic) problems.push(`${name}: the classic look was drawn on the way`);
     await page.close();
   }
 } finally {

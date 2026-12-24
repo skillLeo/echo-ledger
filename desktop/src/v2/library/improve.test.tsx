@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
 import { dayMonth } from "../../lib/format";
+import { CONNECTION_WORDS } from "../../lib/connection";
 import { LibraryV2 } from "./LibraryV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -487,11 +488,11 @@ describe("Improve on the recording page", () => {
   it("knows the core's refusals by its own words (desktop/src-tauri/src/error.rs), else says try again later", () => {
     const core = readFileSync(resolve(__dirname, "../../../src-tauri/src/error.rs"), "utf8");
     for (const words of ["This plan transcribes with your own Groq key.", "The transcript is being improved.", "This recording's audio isn't on the server yet",
-      "The server is busy.", "The transcript isn't being improved any more.", "That is no longer on the server.", "Network error: {0}"]) {
+      "The server is busy.", "The transcript isn't being improved any more.", "That is no longer on the server.", ...CONNECTION_WORDS]) {
       expect(core).toContain(words);
     }
     expect([
-      "The transcript is being improved. Try again when it is done.", "The server is busy. Try again in 30 s.", "Network error: timed out",
+      "The transcript is being improved. Try again when it is done.", "The server is busy. Try again in 30 s.", "The server took too long to answer. Try again in a moment.",
       "That is no longer on the server.", "Something else",
     ].map(improveRefusal)).toEqual(["busy", "rate_limited", "offline", "gone", "later"]);
   });
