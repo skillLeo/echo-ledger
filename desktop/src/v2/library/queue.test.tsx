@@ -286,11 +286,13 @@ describe("uploads at the top of the v2 Library", () => {
     const made = (id: string, title: string, startedAt: string) => makeUploadItem(id, { title, heldFor: "ledger.example.test", claimable: true, startedAt });
     const three = [made("c1", "First", "2026-10-21T10:00:00Z"), made("c2", "Second", "2026-10-23T10:00:00Z"), made("c3", "Third", "2026-10-24T10:00:00Z")];
     const claimRow = () => screen.getByTestId("claim-row").closest("li") as HTMLElement;
-    const signedIn = (hidden = false) => respond("upload_claim_state", { addTo: "ayesha@example.test", hidden });
+    const ACCOUNT = "sign-in-1 ayesha@example.test";
+    // The core counts what the row lists (its ids) in the sign-in it names (account).
+    const signedIn = (hidden = false, ids = ["c1", "c2", "c3", "m0", "m1", "m2", "m3", "m4"]) => respond("upload_claim_state", { addTo: "ayesha@example.test", hidden, account: ACCOUNT, ids });
 
     it("one row in Waiting for another account, with their days, instead of a group for the server; Add gives them to the account", async () => {
       signedIn();
-      respond("upload_claim", undefined);
+      respond("upload_claim", 3);
       await show([], three);
       expect(screen.getByRole("heading", { name: "Waiting for another account · 3" })).toBeInTheDocument();
       expect(claimRow()).toHaveTextContent("3 recordings made on this computer before you signed in");
@@ -302,20 +304,34 @@ describe("uploads at the top of the v2 Library", () => {
       expect(buttons).toEqual(["Delete", "Keep waiting", "Add to ayesha@example.test"]);
       fireEvent.click(within(claimRow()).getByRole("button", { name: "Add to ayesha@example.test" }));
       await act(flushAsync);
-      expect(callsOf("upload_claim")).toEqual([{}]);
+      expect(callsOf("upload_claim")).toEqual([{ account: ACCOUNT, ids: ["c1", "c2", "c3"] }]);
       expect(screen.getByText("Added 3 recordings to ayesha@example.test")).toBeInTheDocument();
       expect(screen.queryByTestId("claim-uploads")).toBeNull();
       expect(callsOf("upload_discard")).toEqual([]);
     });
 
-    it("Add refused by the core (the account changed meanwhile): its sentence, and the row as the core has it", async () => {
+    it("Add refused by the core (the account changed meanwhile): its sentence, and the row asked about again", async () => {
       signedIn();
       fail("upload_claim", "Sign in to your account on this server to add these recordings to it.");
       await show([], three);
+      expect(callsOf("upload_claim_state")).toHaveLength(1);
       fireEvent.click(within(claimRow()).getByRole("button", { name: "Add to ayesha@example.test" }));
       await act(flushAsync);
       expect(screen.getByText("Sign in to your account on this server to add these recordings to it.")).toBeInTheDocument();
       expect(callsOf("upload_list").length).toBeGreaterThan(1);
+      expect(callsOf("upload_claim_state")).toHaveLength(2);
+    });
+
+    it("lists what the core counted: a recording it didn't count isn't on the row, and Add doesn't send it", async () => {
+      signedIn(false, ["c1", "c2"]);
+      respond("upload_claim", 2);
+      await show([], three);
+      expect(screen.getByRole("heading", { name: "Waiting for another account · 2" })).toBeInTheDocument();
+      expect(claimRow()).toHaveTextContent("2 recordings made on this computer before you signed in");
+      fireEvent.click(within(claimRow()).getByRole("button", { name: "Add to ayesha@example.test" }));
+      await act(flushAsync);
+      expect(callsOf("upload_claim")).toEqual([{ account: ACCOUNT, ids: ["c1", "c2"] }]);
+      expect(screen.getByText("Added 2 recordings to ayesha@example.test")).toBeInTheDocument();
     });
 
     it("Keep waiting hides it for this sign-in, and they don't come back as a group for the server", async () => {
@@ -336,7 +352,7 @@ describe("uploads at the top of the v2 Library", () => {
       expect(screen.queryByTestId("claim-uploads")).toBeNull();
       expect(callsOf("upload_claim_state")).toHaveLength(1);
       signedIn(false);
-      await act(() => emitEvent("app:status", { signIn: "next-sign-in" }));
+      await act(() => emitEvent("signin:done", {}));
       await act(flushAsync);
       expect(callsOf("upload_claim_state")).toHaveLength(2);
       expect(claimRow()).toHaveTextContent("3 recordings made on this computer before you signed in");

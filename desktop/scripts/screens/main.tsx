@@ -906,8 +906,8 @@ if (params.get("uploads") === "claim") {
     { id, sourceApp, title: null, startedAt, durationMs, state: "queued", lastError: null, attempts: 0, imported: false, progress: null, heldFor: "server.example.test", claimable: true });
   let claimed = false;
   commands.upload_list = () => (claimed ? [] : [made("u-before1", "whatsapp", at(3, 10), 420_000), made("u-before2", "zoom", at(1, 16), 1_860_000), made("u-before3", "phone_call", at(0, 9), 240_000)]);
-  commands.upload_claim_state = () => ({ addTo: ACCOUNT.email, hidden: false });
-  commands.upload_claim = () => { claimed = true; return null; };
+  commands.upload_claim_state = () => (claimed ? null : { addTo: ACCOUNT.email, hidden: false, account: `fixture-sign-in ${ACCOUNT.email}`, ids: ["u-before1", "u-before2", "u-before3"] });
+  commands.upload_claim = () => { claimed = true; return 3; };
   commands.upload_claim_keep_waiting = () => null;
   commands.upload_discard = () => null;
 }

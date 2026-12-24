@@ -2014,11 +2014,16 @@ export interface UploadItem {
   recordingMode?: string | null;
 }
 
-/** The claim row in Waiting for another account: the account its recordings can be added to, and whether Keep waiting
- * hid it for this sign-in. None unless a known account of this server is signed in. */
+/** The claim row in Waiting for another account: the account its recordings can be added to, whether Keep waiting hid
+ * it for this sign-in, the sign-in it is drawn in and the recordings it lists (Add sends both back). None unless a known
+ * account of this server is signed in and something waits that it can take. */
 export interface ClaimState {
   addTo: string;
   hidden: boolean;
+  /** The sign-in the row is drawn in, as the core names it: Add is refused once another is here. */
+  account: string;
+  /** The uploads the row lists: Add takes these and nothing else. */
+  ids: string[];
 }
 
 /** What one import did: files queued, already in the queue, of a type that cannot be imported, or unreadable. */
@@ -3039,8 +3044,9 @@ export const api = {
   uploadDiscard: (id: string) => invoke<void>("upload_discard", { id }),
   /** The claim row's state (null: no row). */
   uploadClaimState: () => invoke<ClaimState | null>("upload_claim_state"),
-  /** Add to <account>: the recordings made before the sign-in become the account's and upload with it. */
-  uploadClaim: () => invoke<void>("upload_claim"),
+  /** Add to <account>: the recordings the row listed become the account's and upload with it, only in the sign-in the
+   * row was drawn in (`account`, `ids`: as uploadClaimState gave them). How many it added. */
+  uploadClaim: (account: string, ids: string[]) => invoke<number>("upload_claim", { account, ids }),
   /** Keep waiting: the claim row is hidden until the next sign-in. */
   uploadClaimKeepWaiting: () => invoke<void>("upload_claim_keep_waiting"),
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),

@@ -1892,18 +1892,21 @@ pub async fn upload_discard(app: AppHandle, id: String) -> AppResult<()> {
 }
 
 /// The Library's row for the recordings made here before this sign-in whose account was never read (the claim step):
-/// the account they can be added to and whether Keep waiting hid it; none without a known account signed in here.
+/// the account they can be added to, whether Keep waiting hid it, the sign-in it is drawn in and the recordings it
+/// lists; none without a known account of this server signed in here, or with nothing for it to take.
 #[tauri::command]
 pub fn upload_claim_state(app: AppHandle) -> Option<crate::actions::ClaimState> {
     crate::actions::claim_state(&app.state::<AppState>())
 }
 
-/// Add to <account> on the claim row: those recordings, and what waits with them, become the account here's.
+/// Add to <account> on the claim row: the recordings it listed (`ids`), with their screens and their sessions' usage
+/// and ends, become the account's, only while the sign-in it was drawn in (`account`, as upload_claim_state gave it)
+/// is the one here. How many it added.
 #[tauri::command]
-pub fn upload_claim(app: AppHandle) -> AppResult<()> {
-    crate::actions::claim_unknown(&app.state::<AppState>())?;
+pub fn upload_claim(app: AppHandle, account: String, ids: Vec<String>) -> AppResult<usize> {
+    let added = crate::actions::claim(&app.state::<AppState>(), &account, &ids)?;
     crate::actions::claimed(&app);
-    Ok(())
+    Ok(added)
 }
 
 /// Keep waiting on the claim row: hidden for the rest of this sign-in.

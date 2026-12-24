@@ -107,13 +107,13 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     api.uploadList().then((items) => setUploads(asList(items))).catch(() => undefined).finally(() => answer("uploads"));
   }, [answer]);
 
-  // The sign-in here (AppStatus.signIn): the claim row is asked about again in a new one.
-  const [signIn, setSignIn] = useState<string | null>(null);
+  // Bumped by a new sign-in and by a refused Add: the claim row is asked about again.
+  const [claimAsk, setClaimAsk] = useState(0);
   useEffect(() => {
     reloadPending();
     reloadUploads();
     const subs = [
-      listenTo("app:status", (status) => setSignIn(status?.signIn ?? null)),
+      listenTo("signin:done", () => setClaimAsk((n) => n + 1)),
       listenTo("pending:changed", (items) => {
         setPending(asList(items));
         answer("pending");
@@ -303,7 +303,8 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
   };
 
   // The claim row (the claim step): what was recorded here before anyone's account on this server was known, offered
-  // to the account signed in. Asked for whenever what it lists or the sign-in changes; none without a known account.
+  // to the account signed in. Asked for whenever what may be on it or the sign-in changes; none without a known account.
+  // It lists what the core counted (its ids), and Add sends those back with the sign-in the row was drawn in.
   const claimItems = useMemo(() => claimableUploads(uploads), [uploads]);
   const claimKey = claimItems.map((i) => i.id).join("\n");
   const [claimState, setClaimState] = useState<ClaimState | null>(null);
@@ -324,22 +325,26 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     return () => {
       live = false;
     };
-  }, [claimKey, signIn]);
-  const claim = claimState && claimItems.length > 0 ? { ...claimState, items: claimItems } : null;
+  }, [claimKey, claimAsk]);
+  const listedItems = claimState ? claimItems.filter((i) => claimState.ids.includes(i.id)) : [];
+  const claim = claimState && listedItems.length > 0 ? { ...claimState, items: listedItems } : null;
 
   /** Add to <account>: they become the account's and upload with it; the core sends the lists again. */
   const claimAdd = async () => {
     if (!claim) return;
     setBulkBusy(true);
+    const ids = claim.items.map((i) => i.id);
     try {
-      await api.uploadClaim();
-      notify(claimedNotice(claim.items.length, claim.addTo, lang), false, NO_TARGET);
-      const ids = new Set(claim.items.map((i) => i.id));
-      setUploads((list) => list.map((i) => (ids.has(i.id) ? { ...i, claimable: false, heldFor: null } : i)));
+      const added = await api.uploadClaim(claim.account, ids);
+      if (added > 0) notify(claimedNotice(added, claim.addTo, lang), false, NO_TARGET);
+      // The core sends the queue again; until then the ones the row listed leave it.
+      setUploads((list) => list.map((i) => (ids.includes(i.id) ? { ...i, claimable: false, heldFor: null } : i)));
     } catch (e) {
-      // The core's refusal (no known account of this server signed in now) is one of the catalogue's sentences.
+      // The core's refusal (the row was drawn in another sign-in, or no known account of this server is signed in now)
+      // is one of the catalogue's sentences. The row is asked about again, as the core has it now.
       notify(t(errorMessage(e)), true);
       reloadUploads();
+      setClaimAsk((n) => n + 1);
     } finally {
       setBulkBusy(false);
     }

@@ -2913,26 +2913,43 @@ pub fn queue_discard(app: &AppHandle, session_id: String) -> AppResult<()> {
     Ok(())
 }
 
-/// The Library's row for the recordings made on this computer before this sign-in whose account was never read (the
-/// claim step): the account here they can be added to, and whether Keep waiting hid the row in this sign-in.
+/// The Library's row for the recordings made here before this sign-in whose account was never read (the claim step): the
+/// account they can be added to, whether Keep waiting hid the row in this sign-in, the sign-in it was drawn in
+/// (`account`, as [`claim_account`] names it) and the recordings it lists (`ids`). Add sends the last two back.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimState {
     pub add_to: String,
     pub hidden: bool,
+    pub account: String,
+    pub ids: Vec<String>,
 }
 
-/// The claim row's state: none unless a known account of the server the settings name is signed in here.
+/// The claim row's state, read under the queue lock: none unless a known account of the server the settings name is
+/// signed in here and something waits that it can take.
 pub fn claim_state(state: &crate::AppState) -> Option<ClaimState> {
-    let now = state.signed_in_now();
-    let current = now.owner.filter(|_| now.signed_in)?;
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let now = state.signed_in_locked();
+    let current = now.owner.filter(|o| now.signed_in && o.is_known())?;
     let settings = state.settings();
     let server = crate::owner::Owner::new(settings.server_url.as_deref()?, None);
     if !crate::owner::claimable(Some(&server), Some(&current)) {
         return None;
     }
+    let ids: Vec<String> =
+        UploadQueue::load(&paths::uploads(&state.data_dir)).items.iter().filter(|i| crate::owner::claimable(i.owner.as_ref(), Some(&current))).map(|i| i.id()).collect();
+    if ids.is_empty() {
+        return None;
+    }
     let waiting_in = std::fs::read_to_string(paths::claim_waiting(&state.data_dir)).ok();
-    Some(ClaimState { add_to: current.label(), hidden: waiting_in.is_some() && waiting_in == Some(this_sign_in(&settings)) })
+    let hidden = waiting_in.is_some() && waiting_in == Some(this_sign_in(&settings));
+    Some(ClaimState { add_to: current.label(), hidden, account: claim_account(&settings, &current), ids })
+}
+
+/// The sign-in a claim row was drawn in: this sign-in's id and its account. Another sign-in, even of the same account,
+/// or another account under the same id (the moment between a hand-over and its new id) is another.
+fn claim_account(settings: &crate::settings::Settings, current: &crate::owner::Owner) -> String {
+    format!("{} {}", this_sign_in(settings), current.label())
 }
 
 /// The sign-in Keep waiting is kept for (an install from before sign-in ids: until the next sign-in gives it one).
@@ -2946,18 +2963,22 @@ pub fn claim_keep_waiting(state: &crate::AppState) -> AppResult<()> {
     Ok(())
 }
 
-/// Add to <account> on the claim row: under the queue lock, with the account signed in here known and of the server the
-/// settings name, what waits for an account of that server never read becomes its own (`owner::claim_unknown`), and the
-/// upload worker sends it with its token.
-pub fn claim_unknown(state: &crate::AppState) -> AppResult<()> {
-    {
+/// Add to <account> on the claim row: under the queue lock, only while the sign-in the row was drawn in (`account`) is
+/// the one here, with a known account of the server the settings name, the recordings it listed (`ids`) that still wait
+/// for an account never read become that account's (`owner::claim_listed`), and the upload worker sends them with its
+/// token. Refused with `owner::CLAIM_REFUSED` otherwise, nothing moved. How many it added.
+pub fn claim(state: &crate::AppState, account: &str, ids: &[String]) -> AppResult<usize> {
+    let added = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let now = state.signed_in_locked();
-        let current = now.owner.filter(|_| now.signed_in);
-        crate::owner::claim_unknown(&state.data_dir, current.as_ref(), state.settings().server_url.as_deref())?;
+        let settings = state.settings();
+        let current = now.owner.filter(|o| now.signed_in && o.is_known() && claim_account(&settings, o) == account);
+        crate::owner::claim_listed(&state.data_dir, current.as_ref(), settings.server_url.as_deref(), ids)?
+    };
+    if !added.is_empty() {
+        state.upload_notify.notify_one();
     }
-    state.upload_notify.notify_one();
-    Ok(())
+    Ok(added.len())
 }
 
 /// After Add on the claim row: the queue, the waiting calls, the skipped calls and the status as they are now.
@@ -4836,10 +4857,15 @@ mod upload_round_tests {
         *state.token.lock().unwrap() = Some(token.into());
     }
 
+    /// A queued upload of `owner`'s (recording folder `id` under `dir`).
+    fn queued(dir: &std::path::Path, id: &str, owner: &crate::owner::Owner) -> crate::net::uploader::PendingUpload {
+        crate::net::uploader::PendingUpload { client_ref: id.into(), dir: dir.join(id), primary: dir.join(id).join("recording.flac"), owner: Some(owner.clone()), ..Default::default() }
+    }
+
     #[test]
-    fn the_claim_row_adds_recordings_made_before_the_sign_in_to_the_known_account_here_and_keep_waiting_lasts_one_sign_in() {
+    fn the_claim_row_adds_only_what_it_listed_in_the_sign_in_it_was_drawn_in_and_keep_waiting_lasts_one_sign_in() {
         use crate::net::sync::paths;
-        use crate::net::uploader::{PendingUpload, UploadQueue};
+        use crate::net::uploader::UploadQueue;
         use crate::owner::Owner;
         let server = "https://ledger.example.test";
         let (ayesha, unknown, other) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, None), Owner::new("https://other.example.test", None));
@@ -4847,40 +4873,86 @@ mod upload_round_tests {
         let dir = data.path();
         let state = signed_in(dir, &ayesha, Some("AYESHA-TOKEN"));
         state.note_sign_in(server, &[], "D-1", "Mac").unwrap();
-        let item = |id: &str, owner: &Owner| PendingUpload { client_ref: id.into(), dir: dir.join(id), primary: dir.join(id).join("recording.flac"), owner: Some(owner.clone()), ..PendingUpload::default() };
-        UploadQueue { items: vec![item("u1", &unknown), item("u2", &unknown), item("o1", &other)] }.save(&paths::uploads(dir)).unwrap();
-        // The window's list says which ones the row offers; the row names Ayesha.
+        UploadQueue { items: vec![queued(dir, "u1", &unknown), queued(dir, "u2", &unknown), queued(dir, "o1", &other)] }.save(&paths::uploads(dir)).unwrap();
+        // The window's list says which ones the row offers; the row names Ayesha, its sign-in and what it lists.
         let listed: Vec<(String, bool)> = UploadQueue::load(&paths::uploads(dir)).ui_items(Some(&ayesha)).into_iter().map(|i| (i.id, i.claimable)).collect();
         assert_eq!(listed, [("u1".to_string(), true), ("u2".to_string(), true), ("o1".to_string(), false)]);
-        assert_eq!(super::claim_state(&state), Some(super::ClaimState { add_to: "ayesha@example.test".into(), hidden: false }));
+        let row = super::claim_state(&state).unwrap();
+        assert_eq!((row.add_to.as_str(), row.hidden, row.ids.as_slice()), ("ayesha@example.test", false, ["u1".to_string(), "u2".to_string()].as_slice()));
+        assert!(row.account.ends_with(" ayesha@example.test") && row.account.len() > " ayesha@example.test".len(), "{}", row.account);
         // Keep waiting: hidden for this sign-in only.
         super::claim_keep_waiting(&state).unwrap();
         assert!(super::claim_state(&state).unwrap().hidden);
         state.note_sign_in(server, &[], "D-1", "Mac").unwrap();
         assert!(!super::claim_state(&state).unwrap().hidden, "the next sign-in shows it again");
-        // Add: hers, sent with her token; the other server's still waits.
-        super::claim_unknown(&state).unwrap();
+        // A row drawn in the sign-in before, even Ayesha's own, adds nothing.
+        let before = std::fs::read(paths::uploads(dir)).unwrap();
+        assert_eq!(super::claim(&state, &row.account, &row.ids).unwrap_err().to_string(), crate::owner::CLAIM_REFUSED);
+        assert_eq!(std::fs::read(paths::uploads(dir)).unwrap(), before);
+        // Drawn again; meanwhile another recording of a sign-in never read joins the queue: Add takes what the row listed.
+        let row = super::claim_state(&state).unwrap();
+        let mut queue = UploadQueue::load(&paths::uploads(dir));
+        queue.items.push(queued(dir, "u3", &unknown));
+        queue.save(&paths::uploads(dir)).unwrap();
+        assert_eq!(super::claim(&state, &row.account, &row.ids).unwrap(), 2);
         let queue = UploadQueue::load(&paths::uploads(dir));
-        assert_eq!(queue.sendable(Some(&ayesha)), ["u1", "u2"]);
-        assert!(queue.ui_items(Some(&ayesha)).iter().all(|i| !i.claimable));
+        assert_eq!(queue.sendable(Some(&ayesha)), ["u1", "u2"], "sent with her token");
+        let claimable: Vec<String> = queue.ui_items(Some(&ayesha)).into_iter().filter(|i| i.claimable).map(|i| i.id).collect();
+        assert_eq!(claimable, ["u3"], "the one it didn't list still waits, for the next row");
+        assert_eq!(super::claim_state(&state).unwrap().ids, ["u3"]);
         // No row, and no claim, without a known account signed in here.
+        let row = super::claim_state(&state).unwrap();
         *state.token.lock().unwrap() = None;
         assert_eq!(super::claim_state(&state), None);
-        assert_eq!(super::claim_unknown(&state).unwrap_err().to_string(), crate::owner::CLAIM_REFUSED);
+        assert_eq!(super::claim(&state, &row.account, &row.ids).unwrap_err().to_string(), crate::owner::CLAIM_REFUSED);
         let unread = tempfile::tempdir().unwrap();
         let state = signed_in(unread.path(), &unknown, Some("TOKEN"));
+        UploadQueue { items: vec![queued(unread.path(), "u1", &unknown)] }.save(&paths::uploads(unread.path())).unwrap();
         assert_eq!(super::claim_state(&state), None, "an account never read can't take them");
-        assert!(super::claim_unknown(&state).is_err());
-        // The commands: the row's state, Add (then the lists again) and Keep waiting, each registered.
+        assert!(super::claim(&state, " ", &["u1".to_string()]).is_err());
+        // The commands: the row's state, Add with what the row showed (then the lists again) and Keep waiting, each
+        // registered; the sign-in compared and the recordings taken under the queue lock, in one step.
         let commands = include_str!("commands.rs");
-        let add = body(commands, "pub fn upload_claim(app: AppHandle)");
-        assert!(at(add, "crate::actions::claim_unknown(&app.state::<AppState>())?;") < at(add, "crate::actions::claimed(&app);"), "{add}");
+        let add = body(commands, "pub fn upload_claim(app: AppHandle, account: String, ids: Vec<String>) -> AppResult<usize>");
+        assert!(at(add, "crate::actions::claim(&app.state::<AppState>(), &account, &ids)?;") < at(add, "crate::actions::claimed(&app);"), "{add}");
         let lib = include_str!("lib.rs");
         for name in ["commands::upload_claim_state,", "commands::upload_claim,", "commands::upload_claim_keep_waiting,"] {
             assert!(lib.contains(name), "{name}");
         }
-        let claim = body(code(), "pub fn claim_unknown(");
-        assert!(at(claim, "let _guard = state.queue_lock.lock()") < at(claim, "crate::owner::claim_unknown(&state.data_dir, current.as_ref(), state.settings().server_url.as_deref())?;"), "{claim}");
+        let claim = body(code(), "pub fn claim(");
+        let lock = at(claim, "let _guard = state.queue_lock.lock()");
+        assert!(lock < at(claim, "let now = state.signed_in_locked();"), "{claim}");
+        assert!(at(claim, "claim_account(&settings, o) == account") < at(claim, "crate::owner::claim_listed(&state.data_dir, current.as_ref(), settings.server_url.as_deref(), ids)?"), "{claim}");
+        assert!(at(body(code(), "pub fn claim_state("), "let _guard = state.queue_lock.lock()") < at(body(code(), "pub fn claim_state("), "let now = state.signed_in_locked();"));
+    }
+
+    #[test]
+    fn a_claim_row_drawn_for_one_account_adds_nothing_once_another_is_signed_in() {
+        // Security review: the account can change between the row being drawn and Add being pressed. The recordings go to
+        // the account the row named, in the sign-in it was drawn in, or to nobody.
+        use crate::net::sync::paths;
+        use crate::net::uploader::UploadQueue;
+        use crate::owner::Owner;
+        let server = "https://ledger.example.test";
+        let (ayesha, sara, unknown) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")), Owner::new(server, None));
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let state = signed_in(dir, &ayesha, Some("AYESHA-TOKEN"));
+        state.note_sign_in(server, &[], "D-1", "Mac").unwrap();
+        UploadQueue { items: vec![queued(dir, "u1", &unknown), queued(dir, "u2", &unknown)] }.save(&paths::uploads(dir)).unwrap();
+        let row = super::claim_state(&state).unwrap();
+        assert_eq!(row.add_to, "ayesha@example.test");
+        // Sara signs in; Add is pressed on Ayesha's row, before the new sign-in's id is kept and after.
+        sign_in_as(&state, &ayesha, &sara, "SARA-TOKEN");
+        let before = std::fs::read(paths::uploads(dir)).unwrap();
+        assert_eq!(super::claim(&state, &row.account, &row.ids).unwrap_err().to_string(), crate::owner::CLAIM_REFUSED);
+        state.note_sign_in(server, &[], "D-2", "Mac").unwrap();
+        assert_eq!(super::claim(&state, &row.account, &row.ids).unwrap_err().to_string(), crate::owner::CLAIM_REFUSED);
+        assert_eq!(std::fs::read(paths::uploads(dir)).unwrap(), before, "nothing moved");
+        let queue = UploadQueue::load(&paths::uploads(dir));
+        assert!(queue.sendable(Some(&sara)).is_empty() && queue.items.iter().all(|i| i.owner.as_ref() == Some(&unknown)), "they still wait");
+        // Sara's own row names her.
+        assert_eq!(super::claim_state(&state).unwrap().add_to, "sara@example.test");
     }
 
     #[test]
