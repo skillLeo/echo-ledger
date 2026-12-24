@@ -263,7 +263,7 @@ final class SettingsRegistry
 
     /** @var array<string, array{0: string, 1: string, 2: string, 3: array<string, bool>}> help entries: question, answer, target, requires */
     public const HELP = [
-        'help.article.pay' => ['How do I pay for Pro or Business?', 'Choose Upgrade, pick a plan and send the amount to our bank account. Then add a screenshot of the receipt.', 'plan.upgrade', ['buyer' => true]],
+        'help.article.pay' => ['How do I pay for Pro or Business?', 'Choose Upgrade, pick a plan and send the amount to the account shown (bank transfer or JazzCash). Then add a screenshot of the receipt.', 'plan.upgrade', ['buyer' => true]],
         'help.article.approval_time' => ['How long does approval take?', 'We check receipts every day. Most are done within a few hours.', 'plan.request', ['buyer' => true]],
         'help.article.receipt' => ['How do I send my payment screenshot?', 'Open Settings › Plan & usage, open your request and choose Add receipt.', 'plan.receipt', ['buyer' => true]],
         'help.article.free_key' => ['When do transcripts use my own Groq key?', 'On a plan without included transcription, transcripts use your own free Groq key. Create one at console.groq.com and paste it in Settings › Transcription key. It takes about 2 minutes.', 'key', ['free_or_key' => true]],
