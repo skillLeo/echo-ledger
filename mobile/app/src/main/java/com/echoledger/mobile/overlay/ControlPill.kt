@@ -631,7 +631,7 @@ class CaptionPanel(
     private inner class PanelWindow(context: Context) : OverlayWindow(context, FloatingWindow.CAPTIONS) {
         fun open() {
             if (showing) return
-            params.width = minOf(screenWidth() - dp(24), dp(440))
+            params.width = dp(style.panelWidthDp((screenWidth() / density).toInt()))
             attach({ PanelContent() })
             move((screenWidth() - params.width) / 2, dp(48))
         }
