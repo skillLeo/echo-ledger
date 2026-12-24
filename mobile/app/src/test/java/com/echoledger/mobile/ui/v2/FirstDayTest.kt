@@ -126,6 +126,61 @@ class FirstDayTest {
         assertNull(plan("""{"plan":{"key":"free","name":"Free"}}""").trialDaysLeft)
     }
 
+    @Test fun `a new account from the app may start its free trial, never while one runs, after one or from an older server`() {
+        fun plan(json: String) = PlanState.withEntitlements(PlanState(), ApiJson.decodeFromString(EntitlementsDto.serializer(), json))
+        val offer = """"trial_offer":{"url":"https://ledger.example.com/app/trial","days":7,"plan":"pro"}"""
+        val plans = """"plans":[{"key":"pro","name":"Pro","badge":"PRO"}]"""
+        assertEquals(PlanState.TrialOffer(7, "Pro"), plan("""{"plan":{"key":"free","name":"Free",$offer},$plans}""").trialOffer)
+        // Its name from the plans on offer, else its key in sentence case.
+        assertEquals("Pro", plan("""{"plan":{"key":"free","name":"Free",$offer}}""").trialOffer?.plan)
+        assertNull(plan("""{"plan":{"key":"pro","name":"Pro","trial":{"days_left":5,"after":"free"},$offer}}""").trialOffer)
+        assertNull(plan("""{"plan":{"key":"free","name":"Free","trial_offer":null}}""").trialOffer)
+        assertNull(plan("""{"plan":{"key":"free","name":"Free"}}""").trialOffer)
+        // The page is this phone's own server's, never another address.
+        assertEquals("https://ledger.example.com/app/trial", PlanState.trialPage("https://ledger.example.com/"))
+        assertNull(PlanState.trialPage(null))
+    }
+
+    @Test fun `the top of Library offers the free trial while none runs, and its button opens the trial page`() {
+        var started = 0
+        var days by mutableStateOf<Int?>(null)
+        compose.setContent {
+            EchoV2Theme(language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    V2LibraryTop(
+                        emptyList(),
+                        false,
+                        null,
+                        actions,
+                        trialDays = days,
+                        trialOffer = PlanState.TrialOffer(7, "Pro"),
+                        onStartTrial = { started++ }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Everything in Pro for 7 days. No payment needed.").assertExists()
+        compose.onNodeWithText("Start your free trial").performClick()
+        assertEquals(1, started)
+        days = 7
+        compose.waitForIdle()
+        compose.onNodeWithText("Start your free trial").assertDoesNotExist()
+        compose.onNodeWithText("7 days left in your free Pro trial").assertExists()
+    }
+
+    @Test fun `the free trial's offer in Urdu`() {
+        compose.setContent {
+            EchoV2Theme(language = EchoLanguage.Urdu) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    V2LibraryTop(emptyList(), false, null, actions, trialOffer = PlanState.TrialOffer(7, "Pro"))
+                }
+            }
+        }
+        // The window's language follows the theme a moment later.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("اپنی مفت آزمائش شروع کریں").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Pro کی ہر سہولت 7 دن کے لیے۔ کوئی ادائیگی نہیں چاہیے۔").assertExists()
+    }
+
     private val actions = LibraryTopActions({}, {}, {}, {}, {}, {}, {}, {})
 
     @Test fun `the top of Library asks, opens the sample, and says the trial's days`() {

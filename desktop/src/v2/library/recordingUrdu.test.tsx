@@ -152,7 +152,7 @@ describe("the recording page in Urdu", () => {
     expect(copied).not.toMatch(/[\u2066-\u2069]/);
     // The header is the web's English, its date too: never an Urdu month inside it.
     const header = copied.split("\n\n")[0];
-    expect(header).toContain("17 November 2026, 11:42 am · WhatsApp · 1:02:10");
+    expect(header).toContain("17 November 2026, 11:42 AM · WhatsApp · 1:02:10");
     expect(header).not.toMatch(/[\u0600-\u06FF]/);
 
     const tools = screen.getByRole("toolbar", { name: "ٹرانسکرپٹ کے ٹولز" });
@@ -459,9 +459,9 @@ describe("the words the page shows, from lib", () => {
     expect(partsText({ done: 0, total: 4 }, "en")).toBe("part 1 of 4");
     expect(transcribingLine({ done: 1, total: 3, eta_seconds: 40 }, "en")).toBe("Transcribing… part 2 of 3 · about 40 s left");
     expect(failureLine("interrupted", "en")).toBe("Transcription was interrupted.");
-    expect(retryLine({ retry_at: new Date(2026, 10, 17, 15, 30).toISOString() }, NOW, "en")).toBe("Waiting to transcribe — retrying at 3:30 pm");
-    expect(retryLine({ retry_at: new Date(2026, 10, 18, 9, 5).toISOString() }, NOW, "en")).toBe("Waiting to transcribe — retrying tomorrow at 9:05 am");
-    expect(retryLine({ retry_at: new Date(2026, 10, 22, 9, 5).toISOString() }, NOW, "en")).toBe("Waiting to transcribe — retrying Nov 22 at 9:05 am");
+    expect(retryLine({ retry_at: new Date(2026, 10, 17, 15, 30).toISOString() }, NOW, "en")).toBe("Waiting to transcribe — retrying at 3:30 PM");
+    expect(retryLine({ retry_at: new Date(2026, 10, 18, 9, 5).toISOString() }, NOW, "en")).toBe("Waiting to transcribe — retrying tomorrow at 9:05 AM");
+    expect(retryLine({ retry_at: new Date(2026, 10, 22, 9, 5).toISOString() }, NOW, "en")).toBe("Waiting to transcribe — retrying Nov 22 at 9:05 AM");
     expect(skippedLine(3, "en")).toBe("Skipped 3 short calls");
     expect(heldLine("sara@example.com", 2, "en")).toBe("2 recordings made while signed in as sara@example.com wait for that account. Sign out and sign in as sara@example.com to upload them, or discard them.");
     expect(sourceAppLabel("phone_call", "en")).toBe("Phone call");
