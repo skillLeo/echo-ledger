@@ -482,11 +482,13 @@ export default function OverlayApp() {
           {assistError && <div className="caption-line small caption-message" role="alert" data-testid="caption-assist" dir="auto">{assistError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">{t("Listening…")}</div>}
+          {/* The words in their own direction (dir="auto"): an English line in an Urdu window ends with its own "?", on the
+              right, and an Urdu line in an English one reads right to left; the speaker stays where the window puts it. */}
           {state.lines.map((line) => (
-            <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{whoSays(line.channel)}</span>{line.text}</div>
+            <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{whoSays(line.channel)}</span><span className="caption-words" dir="auto">{line.text}</span></div>
           ))}
           {partials.map(([channel, text]) => (
-            <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{whoSays(channel)}</span>{text}</div>
+            <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{whoSays(channel)}</span><span className="caption-words" dir="auto">{text}</span></div>
           ))}
           {/* Where the live stream stands, below the newest words: the window follows them, so it is always in view. */}
           {state.message && (

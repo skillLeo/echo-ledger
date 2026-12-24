@@ -365,7 +365,14 @@ data class SttTokenResponse(
     val mode: String,
     @SerialName("expires_at") val expiresAt: String? = null,
     val keyterms: List<String> = emptyList(),
-    val grants: List<Grant> = emptyList()
+    val grants: List<Grant> = emptyList(),
+    /**
+     * The grant the server keeps for this token (API 2.0.0-bx), which every usage report of its streams names; null from
+     * an older server, or for an engine the server does not pay for.
+     */
+    @SerialName("grant_id") val grantId: String? = null,
+    /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
+    @kotlinx.serialization.Transient val account: UsageAccount? = null
 ) {
     override fun toString(): String = "SttTokenResponse($provider, $mode, expires $expiresAt, ${grants.size} grants)"
 }
@@ -496,8 +503,39 @@ data class UsageReport(
     @SerialName("session_id") val sessionId: String? = null,
     @SerialName("streamed_ms") val streamedMs: Long,
     val channels: Int,
-    @SerialName("ended_at") val endedAt: String? = null
-)
+    @SerialName("ended_at") val endedAt: String? = null,
+    /**
+     * The `grant_id` of the token the period streamed under (API 2.0.0-bx): the report counts against that grant, and a
+     * 0 ms one settles a token never used. Left out when null (an older server's token), so it is matched by time.
+     */
+    @SerialName("grant_id") val grantId: String? = null,
+    /**
+     * Whose report it is: the pairing that got its token, kept with it on this phone (the queue, the checkpoints) and
+     * never sent ([com.echoledger.mobile.net.ApiClient.reportUsage] leaves it out). Null for a report queued before it
+     * was kept, which goes with any pairing, as before.
+     */
+    val account: UsageAccount? = null
+) {
+    /** Whether the pairing [current] may send it: its own, or one with no account kept. */
+    fun goesWith(current: UsageAccount?): Boolean = account == null || account.same(current)
+}
+
+/**
+ * Whose a usage report is: the server and this phone's device there, which the server gives back to the same person on
+ * this install and to nobody else (and whose grants a report's `grant_id` names). A report is sent only by the pairing
+ * whose token got its grant; after a sign-out it waits on this phone for that account to sign in again, as a recording
+ * made under another account waits ([com.echoledger.mobile.core.Owner]).
+ */
+@Serializable
+data class UsageAccount(val server: String, val device: String) {
+    fun same(other: UsageAccount?): Boolean = other != null && server.equals(other.server, ignoreCase = true) && device == other.device
+
+    companion object {
+        /** The pairing of [server] and [device]; null while either is missing (not paired). */
+        fun of(server: String?, device: String?): UsageAccount? =
+            if (server.isNullOrBlank() || device.isNullOrBlank()) null else UsageAccount(server.trim().trimEnd('/'), device)
+    }
+}
 
 /** `POST /api/recordings/{id}/complete`: `ready` or `assembling`. */
 @Serializable
@@ -681,8 +719,17 @@ data class EntitlementPlanDto(
     /** Since 2.0.0-ap: the plan approved to start when this one ends, or null. */
     val next: PlanNextDto? = null,
     /** Since 2.2: the free Pro trial while it runs, else null. */
-    val trial: PlanTrialDto? = null
+    val trial: PlanTrialDto? = null,
+    /** Since 2.0.0-bt: the free trial an app sign-up may still start on the console's trial page, else null. */
+    @SerialName("trial_offer") val trialOffer: TrialOfferDto? = null
 )
+
+/**
+ * Since 2.0.0-bt (`plan.trial_offer`): an app sign-up's free trial, started on the console's page (`/app/trial`, where the
+ * anti-bot check runs): its address, its days and the plan it gives.
+ */
+@Serializable
+data class TrialOfferDto(val url: String = "", val days: Int = 0, val plan: String = "")
 
 /** Since 2.2 (`plan.trial`): the free Pro trial's days left and the plan it goes back to. */
 @Serializable
@@ -1535,7 +1582,11 @@ data class LiveTranslateToken(
     @SerialName("websocket_url") val websocketUrl: String,
     val model: String,
     val translation: LiveTranslation,
-    @SerialName("language_hints") val languageHints: List<String> = emptyList()
+    @SerialName("language_hints") val languageHints: List<String> = emptyList(),
+    /** The key's grant (API 2.0.0-bx), which the usage report of a stream opened with it names; null from an older server. */
+    @SerialName("grant_id") val grantId: String? = null,
+    /** Whose pairing got it (never on the wire): its usage reports are sent by that pairing only ([UsageAccount]). */
+    @kotlinx.serialization.Transient val account: UsageAccount? = null
 )
 
 @Serializable

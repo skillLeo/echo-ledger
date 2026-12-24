@@ -17,7 +17,7 @@
         [__('App'), V2RecordingRow::source($record->source_app)],
         // Since 2.0.0-ah: the name of the file it was imported as (the title is the automatic one).
         filled($record->file_name) ? [__('File name'), $record->file_name] : null,
-        [__('Started'), $at->translatedFormat('j F Y, '.(\App\Filament\Support\Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a'))],
+        [__('Started'), \App\Filament\Support\ConsoleDates::format($at, 'j F Y, '.\App\Filament\Support\Shell::timeFormat(), 'j F Y, '.\App\Filament\Support\Shell::timeFormat())],
         [__('Length'), CaptureSessionsTable::duration($record->duration_ms) ?: '—'],
         [__('Project'), $record->client?->name ?? '—'],
         [__('recording_context.with_person'), $with !== '' ? $with : '—'],
