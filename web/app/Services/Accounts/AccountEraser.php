@@ -22,6 +22,7 @@ use App\Models\ClientMemoryItem;
 use App\Models\Device;
 use App\Models\LabelColor;
 use App\Models\LabelList;
+use App\Models\LabelListUndo;
 use App\Models\RequestLink;
 use App\Models\RequestUpload;
 use App\Models\User;
@@ -125,8 +126,9 @@ final class AccountEraser
 
         // Since 2.0.0-i: their label colours (the foreign keys would take them with the account too).
         LabelColor::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
-        // Since 2.0.0-m: their lists.
+        // Since 2.0.0-m: their lists; since 2.0.0-ce what a deleted one took away, kept a minute for Undo.
         LabelList::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
+        LabelListUndo::query()->where(fn ($q) => $q->where('user_id', $user->id)->orWhereIn('workspace_id', $solo))->delete();
         // Since 2.0.0-w: their call rules, with the numbers and names of the people in them (the account's own column
         // goes with the row).
         CallRule::query()->where('user_id', $user->id)->delete();

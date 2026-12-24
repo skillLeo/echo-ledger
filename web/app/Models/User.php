@@ -90,6 +90,7 @@ use Laravel\Passport\HasApiTokens;
  * @property string|null $student_pending_email the university address whose link we sent and wait for
  * @property Carbon|null $student_sent_at when that link was sent (it works for StudentOffer::LINK_HOURS)
  * @property Carbon|null $student_verified_at when the university address was confirmed (the offer lasts StudentOffer::months() from then)
+ * @property Carbon|null $default_labels_at since 2.0.0-ce: when the default labels were settled for the account (given, or left out as it had labels); null = not yet
  * @property Carbon|null $created_at
  * @property-read Workspace|null $currentWorkspace
  * @property-read StaffRole|null $staffRole
@@ -306,6 +307,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'support_access_until' => 'datetime',
             'student_sent_at' => 'datetime',
             'student_verified_at' => 'datetime',
+            'default_labels_at' => 'datetime',
             'used_bytes' => 'integer',
             'storage_counted_at' => 'datetime',
             'alert_sent_at' => 'array',

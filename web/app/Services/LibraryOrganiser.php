@@ -75,12 +75,20 @@ final class LibraryOrganiser
     /** A label as stored: single spaces, no control characters, at most 40 characters; null when nothing is left. */
     public static function cleanLabel(mixed $label): ?string
     {
+        $clean = self::spacedLabel($label);
+
+        return $clean === null || mb_strlen($clean) > self::MAX_LABEL_CHARS ? null : $clean;
+    }
+
+    /** A label or a list's name with single spaces and no control characters, whatever its length; null when nothing is left. */
+    public static function spacedLabel(mixed $label): ?string
+    {
         if (! is_string($label)) {
             return null;
         }
         $clean = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/\p{C}+/u', '', $label)));
 
-        return $clean === '' || mb_strlen($clean) > self::MAX_LABEL_CHARS ? null : $clean;
+        return $clean === '' ? null : $clean;
     }
 
     /**
@@ -396,6 +404,9 @@ final class LibraryOrganiser
     /** @param list<mixed> $labels */
     private function replaceLabels(CaptureSession $session, array $labels): void
     {
+        // Since 2.0.0-ce, while labels_v2 is on for the person: a new label is at most 30 characters and the 101st list is
+        // refused, before anything changes.
+        app(LabelLists::class)->admit((int) $session->workspace_id, (int) $session->user_id, array_map(self::spacedLabel(...), $labels), 'labels');
         $clean = [];
         foreach ($labels as $label) {
             $value = self::cleanLabel($label);
@@ -429,6 +440,14 @@ final class LibraryOrganiser
         }
         if ($sessions->isEmpty()) {
             return 0;
+        }
+        if ($action === 'label') {
+            // Since 2.0.0-ce, while labels_v2 is on for the person: a new label is at most 30 characters and the 101st list
+            // is refused, before anything changes.
+            foreach ($sessions->map(fn (CaptureSession $s): string => $s->workspace_id.'|'.$s->user_id)->unique() as $person) {
+                [$personWorkspace, $personId] = array_map('intval', explode('|', $person));
+                app(LabelLists::class)->admit($personWorkspace, $personId, [self::spacedLabel($label)], 'label');
+            }
         }
         $label = in_array($action, ['label', 'unlabel'], true) ? self::cleanLabel($label) : null;
         if (in_array($action, ['label', 'unlabel'], true) && $label === null) {
