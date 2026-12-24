@@ -41,7 +41,8 @@ beforeEach(function () {
     ]);
     // The tests make their own plans on offer: Free's launch engines, and Pro's.
     Plan::query()->update(['on_offer' => false, 'is_default' => false]);
-    $this->free = enginePlan('free_engines', 0, ['own_groq', 'on_device', 'groq'], ['monthly_minutes' => 120, 'practice_minutes' => 600, 'practice_usd' => 10]);
+    $this->free = enginePlan('free_engines', 0, ['own_groq', 'on_device', 'groq'], ['monthly_minutes' => 120,
+        'assist_minutes' => 15, 'assist_usd' => 0.25, 'practice_minutes' => 600, 'practice_usd' => 10]);
     $this->pro = enginePlan('pro_engines', 10, ['own_groq', 'on_device', 'assemblyai', 'groq', 'soniox', 'azure_mai'], ['monthly_minutes' => 600]);
 });
 
@@ -68,12 +69,15 @@ function engineRecording(Device $device): CaptureSession
     return CaptureSession::factory()->open()->create(['user_id' => $device->user_id, 'device_id' => $device->id, 'workspace_id' => $device->workspace_id]);
 }
 
-/** [$device]'s Live Assist session: beside [$recording] unless it is a practice, running unless [$status] says otherwise. */
-function engineAssist(Device $device, ?CaptureSession $recording, bool $practice = false, string $status = 'active'): AssistSession
+/**
+ * [$device]'s Live Assist session, started [$minutes] ago and refreshed [$quiet] minutes ago: beside [$recording] unless
+ * it is a practice, running unless [$status] says otherwise.
+ */
+function engineAssist(Device $device, ?CaptureSession $recording, bool $practice = false, string $status = 'active', int $minutes = 5, int $quiet = 0): AssistSession
 {
     return AssistSession::query()->create(['workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'device_id' => $device->id,
         'capture_session_id' => $recording?->id, 'mode' => 'fast', 'practice' => $practice, 'platform' => 'desktop', 'status' => $status,
-        'started_at' => now()->subMinutes(5), 'last_token_at' => now(), 'ended_at' => $status === 'active' ? null : now()->subMinute()]);
+        'started_at' => now()->subMinutes($minutes), 'last_token_at' => now()->subMinutes($quiet), 'ended_at' => $status === 'active' ? null : now()->subMinute()]);
 }
 
 describe('a plan with no engine that streams', function () {
@@ -129,10 +133,30 @@ describe('a plan with no engine that streams', function () {
             'started_at' => now()->subMinutes(5), 'last_token_at' => now()]);
         $ask()->assertForbidden();
 
-        engineAssist($this->device, $recording);
-        $ask()->assertOk()->assertJsonPath('provider', 'assemblyai');
+        $assist = engineAssist($this->device, $recording);
+        $grant = $ask()->assertOk()->assertJsonPath('provider', 'assemblyai')->json();
+        // At most what is left of Free's 15 minutes: 5 are used.
+        expect($grant['grants'][0]['max_session_seconds'] ?? null)->toBeInt()->toBeGreaterThan(0)->toBeLessThanOrEqual(600);
         // Dictation is not the call's captions.
         $this->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertForbidden()->assertJsonPath('feature', 'dictation');
+
+        // A session still marked running whose app stopped refreshing it 21 minutes ago counts no more.
+        $assist->update(['last_token_at' => now()->subMinutes(21)]);
+        $ask()->assertForbidden()->assertJsonPath('code', 'feature_not_in_plan');
+    });
+
+    it('stops those captions once the month\'s Live Assist time or AI budget is used up', function () {
+        onEnginePlan($this->device, $this->free);
+        $recording = engineRecording($this->device);
+        $ask = fn () => $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $recording->id]);
+
+        $assist = engineAssist($this->device, $recording, minutes: 16);
+        $ask()->assertForbidden()->assertJsonPath('code', 'feature_not_in_plan');
+
+        $assist->update(['started_at' => now()->subMinutes(2)]);
+        $ask()->assertOk();
+        $this->free->update(['assist_usd' => 0]);
+        $ask()->assertForbidden()->assertJsonPath('code', 'feature_not_in_plan');
     });
 
     it('gives an engine the server pays nothing for, whatever the plan', function () {

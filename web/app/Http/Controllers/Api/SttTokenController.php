@@ -9,9 +9,11 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
+use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\Entitlements\Entitlements;
@@ -68,7 +70,8 @@ use Throwable;
  * Since 2.0.0-ch the person's plan's engines count: live captions take the first engine on the language's list the plan
  * allows (ElevenLabs too on a plan with AssemblyAI, where the language's list puts it first, as before), and a plan with
  * no engine the server can stream from (Free) gets `403 feature_not_in_plan` for live captions and dictation. A practice's
- * speech, and captions while the person's Live Assist session runs beside the recording, stay on.
+ * speech stays on, and so do captions while the person's Live Assist session runs beside the recording, is in use and
+ * has time and budget left (for at most that time).
  */
 final class SttTokenController extends Controller
 {
@@ -170,13 +173,19 @@ final class SttTokenController extends Controller
         $driver = $stt->driver($provider);
 
         // Since V23-32 captions a running Call Assistant listens to (its session beside this recording) hear differently
-        // (below); since 2.0.0-ch they also stay on for a plan without live captions, within Live Assist's own minutes.
+        // (below).
         $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
 
         // Since 2.0.0-ch: a plan whose engines hold none the server can stream from (Free: Groq, the person's own key, the
-        // computer) has no live captions and no dictation on the server's engines (403 feature_not_in_plan).
-        if ($allowed !== null && UsageLedger::isBillable($provider) && ! LanguageRouter::streamsAny($allowed) && $assist === null) {
-            throw self::notInPlan($useCase, $entitlements);
+        // computer) has no live captions and no dictation on the server's engines (403 feature_not_in_plan), except the
+        // captions of the person's own Live Assist call while that session is in use and has time and budget left; its
+        // grant then lasts at most that time.
+        $assistSeconds = null;
+        if ($allowed !== null && UsageLedger::isBillable($provider) && ! LanguageRouter::streamsAny($allowed)) {
+            $assistSeconds = $assist !== null ? self::assistSecondsLeft($assist) : 0;
+            if ($assistSeconds <= 0) {
+                throw self::notInPlan($useCase, $entitlements);
+            }
         }
 
         // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet, and its
@@ -186,6 +195,9 @@ final class SttTokenController extends Controller
         if (UsageLedger::isBillable($provider)) {
             $sttGrants->assertRoom($device, $kind);
             $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
+            if ($assistSeconds !== null) {
+                $longest = min($longest, $assistSeconds);
+            }
         }
 
         // Since V23-32: captions a running Call Assistant listens to (its session beside this recording, $assist above)
@@ -296,6 +308,21 @@ final class SttTokenController extends Controller
             'feature' => $dictation ? 'dictation' : 'live_captions',
             'lowest_plan' => $entitlements->lowestPlanWithEngine(LanguageRouter::STREAMING_ENGINES)?->key,
         ]);
+    }
+
+    /**
+     * The seconds [$assist] (the person's running Live Assist session beside the recording) has left for its captions on a
+     * plan without live captions (since 2.0.0-ch): 0 once the app stopped refreshing it (as an abandoned session,
+     * `assist.abandoned_after_seconds`), or once the month's Live Assist time or AI budget is used up.
+     */
+    private static function assistSecondsLeft(AssistSession $assist): int
+    {
+        if (($assist->last_token_at ?? $assist->started_at)->lt(now()->subSeconds((int) config('assist.abandoned_after_seconds', 1200)))) {
+            return 0;
+        }
+        $left = app(AssistPlans::class)->left((int) $assist->workspace_id, (int) $assist->user_id, false);
+
+        return $left['cents_left'] > 0 ? (int) $left['seconds_left'] : 0;
     }
 
     /**
