@@ -118,6 +118,9 @@ it('rejects an expired link', function () {
 });
 
 it('accepts the link right up to the expiry boundary and not after', function () {
+    // The clock held at a whole second: the link's expiry is a whole second, so on a running clock "59 seconds later"
+    // could already be past it.
+    $this->freezeSecond();
     $session = Fx::session(Fx::user());
     $recording = Fx::readyRecording($session, 'x');
     $url = URL::temporarySignedRoute('api.recordings.audio', now()->addSeconds(60), ['recording' => $recording->id]);
