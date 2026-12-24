@@ -274,7 +274,7 @@ export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, on
   const cards: Record<string, Card> = {
     awaiting_payment: {
       title: `${name} requested`, tag: "Waiting for payment",
-      body: <p>Send {amount ?? "the amount"} to our bank account, then add a screenshot of the receipt.{request.reference_code ? <> Reference <span className="mono">{request.reference_code}</span>.</> : ""}</p>,
+      body: <p>Send {amount ?? "the amount"} to our bank account, then add a screenshot of the receipt.{request.reference_code ? <> Reference <span className="mono" dir="ltr">{request.reference_code}</span>.</> : ""}</p>,
       primary: ["Payment details", onPay], secondary: ["Cancel request", onCancel, true],
     },
     in_review: {
@@ -521,7 +521,7 @@ export function PlanUsagePage({ e, role, workspace, onKey }: { e: Entitlements; 
                 <span className="set-title">{planName(e.plans.find((p) => p.key === request.plan) ?? { key: request.plan, name: "" })}, 1 month</span>
                 <span className="set-sub">{historyLine(request)}</span>
               </span>
-              {(request.amount_due_pkr || request.amount_due) && <span className="set-end"><span className="set-value tabular">{request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due}</span></span>}
+              {(request.amount_due_pkr || request.amount_due) && <span className="set-end"><span className="set-value tabular"><bdi dir="ltr">{request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due}</bdi></span></span>}
             </button>
           )}
           {!open && above.length > 0 && <ActionRow id="plan.promo" value="Add" onClick={() => openUpgradeSheet(null, { plan: next?.key ?? null, step: "choose" })} />}

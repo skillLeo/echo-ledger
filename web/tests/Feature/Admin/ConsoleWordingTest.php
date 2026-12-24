@@ -179,6 +179,8 @@ describe('the word for a folder', function () {
             'app/Filament/Pages/Live.php' => ['Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share.'],
             'resources/views/site/partials/home-faq.blade.php' => ['Use it only where it\'s allowed: follow each company\'s rules. Many people use Practice to get ready, then use the Assistant in their client calls and meetings.'],
             'resources/views/site/partials/pricing.blade.php' => ['Help in interviews and client calls. It follows the call with you and suggests what to say, live during a call or in a practice interview.'],
+            // The empty Projects page's first point, the apps' Projects page word for word: the client a project is kept for.
+            'resources/views/filament/clients/first-project.blade.php' => ["Keep a client's calls, voice notes and files in one place."],
         ]);
 
         expect($hits)->toBe([]);

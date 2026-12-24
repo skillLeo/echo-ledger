@@ -1815,3 +1815,106 @@ html[lang='ur'] .el-set-part .el-plan-name {
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
+
+/* ---------- Settings › Appearance › Sidebar (since 2.0.0-cg, sidebar_custom) ---------- */
+/* Each item: its handle, its icon, its name, Move up and Move down, and its switch; Record, Settings and the account
+   locked. A row dragged by its handle follows the pointer, the others make room and a line shows where it goes. */
+.el-sb-list {
+    position: relative;
+}
+
+.el-sb-row {
+    gap: 8px;
+    background-color: var(--surface, transparent);
+    transition: transform 150ms var(--ease-out);
+}
+
+.el-sb-list .el-sb-row + .el-sb-row::before,
+.el-sb-list + .el-sb-row::before,
+.el-set-row + .el-sb-list > .el-sb-row:first-child::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    inset-inline-start: 16px;
+    border-top: 1px solid var(--border);
+}
+
+.el-sb-row.is-lifted {
+    z-index: 2;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    transition: none;
+}
+
+.el-sb-grip {
+    display: inline-flex;
+    margin-inline-start: -6px;
+    color: var(--text-muted);
+    cursor: grab;
+    touch-action: none;
+}
+
+.el-sb-row.is-lifted .el-sb-grip {
+    cursor: grabbing;
+}
+
+.el-sb-lead {
+    display: inline-flex;
+    color: var(--text-muted);
+}
+
+.el-sb-grip .v2-icon,
+.el-sb-lead .v2-icon,
+.el-sb-move .v2-icon {
+    width: 18px;
+    height: 18px;
+}
+
+.el-sb-row .el-set-text {
+    flex: 1;
+}
+
+.el-sb-move {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-full);
+    color: var(--text);
+}
+
+.el-sb-move:hover:not(:disabled) {
+    background-color: var(--hover, rgba(0, 0, 0, 0.05));
+}
+
+.el-sb-move:disabled {
+    color: var(--text-muted);
+    opacity: 0.45;
+    cursor: default;
+}
+
+.el-sb-move:focus-visible {
+    outline: 2px solid var(--accent-ring);
+    outline-offset: 1px;
+}
+
+.el-sb-row > .el-toggle {
+    margin-inline-start: 4px;
+}
+
+.el-sb-drop {
+    position: absolute;
+    inset-inline: 16px;
+    height: 2px;
+    border-radius: var(--radius-full);
+    background-color: var(--accent);
+    pointer-events: none;
+    translate: 0 -50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .el-sb-row {
+        transition: none;
+    }
+}

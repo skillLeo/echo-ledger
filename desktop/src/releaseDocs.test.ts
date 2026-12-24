@@ -18,8 +18,8 @@ describe("the release steps take only the tag's own build (CI-OWN-RUNS)", () => 
     }
   });
 
-  it("every download of a run in desktop/RELEASE.md comes after a lookup of this repository's run at the tag's commit", () => {
-    const doc = read("desktop/RELEASE.md");
+  it.each(["desktop/RELEASE.md", "mobile/RELEASE.md"])("every download of a run in %s comes after a lookup of this repository's run of the tag at its commit", (path) => {
+    const doc = read(path);
     const downloads = [...doc.matchAll(/gh run download/g)].map((m) => m.index ?? 0);
     expect(downloads.length).toBeGreaterThan(0);
     for (const at of downloads) {
@@ -36,6 +36,15 @@ describe("the release steps take only the tag's own build (CI-OWN-RUNS)", () => 
     }
   });
 
+  it("the Store package carries the three identity values Partner Center gives, each from a repository variable", () => {
+    const workflow = read(".github/workflows/desktop-windows.yml");
+    for (const name of ["MSIX_IDENTITY_NAME", "MSIX_PUBLISHER", "MSIX_PUBLISHER_DISPLAY_NAME"]) {
+      expect(workflow).toContain(`\${{ vars.${name} }}`);
+      expect(read("docs/store/microsoft-store.md")).toContain(`repository variable \`${name}\``);
+    }
+    expect(workflow).toMatch(/-Out "msix\/store\/EchoLedger-\$env:ARCH\.msix" -IdentityName \$env:STORE_IDENTITY_NAME -Publisher \$env:STORE_PUBLISHER @display/);
+  });
+
   it("the Windows installer is signed only when it is a file of the tag's GitHub Release", () => {
     const doc = read("desktop/RELEASE.md");
     const sign = doc.indexOf('tauri signer sign --app-version "$v" "$setup"');
@@ -43,5 +52,15 @@ describe("the release steps take only the tag's own build (CI-OWN-RUNS)", () => 
     const block = doc.slice(doc.lastIndexOf("```bash", sign), sign);
     expect(block).toContain(`sum=$(shasum -a 256 "$setup" | cut -d' ' -f1)`);
     expect(block).toMatch(/if gh release view "\$TAG" --json assets --jq '\.assets\[\]\.digest' \| grep -qx "sha256:\$sum"; then\s*$/m);
+  });
+
+  it("the phone build is published with the version and code read from the signed APK, never typed", () => {
+    const doc = read("mobile/RELEASE.md");
+    const publish = doc.indexOf("php artisan echoledger:publish-release app-full-release.apk");
+    expect(publish).toBeGreaterThan(0);
+    expect(doc.slice(publish, doc.indexOf("\n", publish))).toContain('--platform=android --app-version="$v" --code="$code"');
+    const block = doc.slice(doc.lastIndexOf("```bash", publish), publish);
+    expect(block).toContain("badging=$(aapt2 dump badging app-full-release.apk | head -1)");
+    expect(block).toMatch(/^if \[ "\$name" = "\$v" \]; then\s*$/m);
   });
 });

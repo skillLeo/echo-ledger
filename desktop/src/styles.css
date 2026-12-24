@@ -496,6 +496,9 @@ select.chip option { color: var(--text); background: var(--surface); }
 .empty-state .empty-title { color: var(--text); font-size: var(--text-lg); font-weight: 600; }
 .empty-state p { margin: 0; max-width: 360px; font-size: var(--text-sm); }
 .empty-state .btn { margin-top: var(--space-2); }
+.empty-state .empty-points { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); text-align: start; max-width: 360px; font-size: var(--text-sm); }
+.empty-state .empty-points li { display: flex; align-items: flex-start; gap: var(--space-2); }
+.empty-state .empty-points svg { flex: none; margin-top: 2px; color: var(--accent); }
 
 /* Speaker blocks: an avatar with the speaker's initial, the name and the time, then the words; following lines of the
    same speaker join the block. */

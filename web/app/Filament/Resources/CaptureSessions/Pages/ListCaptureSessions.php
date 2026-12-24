@@ -7,6 +7,8 @@ namespace App\Filament\Resources\CaptureSessions\Pages;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Filament\Concerns\DropsRecordings;
+use App\Filament\Concerns\FollowsLiveList;
+use App\Filament\Concerns\LibraryRowActions;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Upload;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
@@ -19,6 +21,7 @@ use App\Filament\Resources\CaptureSessions\Widgets\WaitingDecisionsWidget;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LibraryFilterBar;
 use App\Filament\Support\LibraryView;
+use App\Filament\Support\LiveList;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
@@ -73,11 +76,12 @@ use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 use Livewire\Livewire;
-use RuntimeException;
 
 class ListCaptureSessions extends ListRecords
 {
     use DropsRecordings;
+    use FollowsLiveList;
+    use LibraryRowActions;
     use SendsToWhatsApp;
 
     protected static string $resource = CaptureSessionResource::class;
@@ -1047,23 +1051,24 @@ class ListCaptureSessions extends ListRecords
             FilamentView::registerRenderHook(TablesRenderHook::SELECTION_INDICATOR_ACTIONS_BEFORE, fn (): ViewContract => view(ConsoleV2::library() ? 'filament.v2.bulk-bar' : 'filament.library.bulk-bar'), scopes: self::class);
             // Since U9b: the new Library's Load more, under the list.
             FilamentView::registerRenderHook(TablesRenderHook::CONTENT_AFTER, fn (): string => ConsoleV2::library() ? view('filament.v2.library-more')->render() : '', scopes: self::class);
+            // The live lists' one source (LiveList): a recording from another device or the sidebar shows without a reload.
+            FilamentView::registerRenderHook(TablesRenderHook::CONTENT_AFTER, fn (): string => Livewire::current() instanceof self ? view('filament.v2.live-watch')->render() : '', scopes: self::class);
         }
     }
 
     /**
-     * The v2.0 row's star: pins the recording to the top (its Pinned section), or unpins it, as the classic row's star
-     * does. Only a recording of this Library, and never in a read-only console.
+     * The Library as it stands (LiveList): every recording of the person's here, trashed ones too, so a recording that
+     * comes from another device, is filed, moved, trashed or restored is drawn without a reload. Its moving rows have
+     * their own quicker poll (v2Poll, the classic table's poll), so this check stays at its quiet pace.
      */
-    public function togglePin(string $id): void
+    protected function liveStampNow(): string
     {
-        if (! ConsoleV2::library() || ConsoleAccess::readOnly()) {
-            return;
-        }
-        $session = CaptureSessionResource::getEloquentQuery()->find($id);
-        if (! $session instanceof CaptureSession) {
-            return;
-        }
-        app(LibraryOrganiser::class)->update($session, ['pinned' => ! $session->pinned]);
+        return LiveList::stamp(LiveList::recordings(CaptureSession::query()->withTrashed()->where('workspace_id', (int) CurrentWorkspace::id())->ofPerson()));
+    }
+
+    /** The row's star and Try again (LibraryRowActions): the list's cached rows are read again. */
+    protected function libraryRowChanged(): void
+    {
         $this->flushCachedTableRecords();
     }
 
@@ -1378,30 +1383,6 @@ class ListCaptureSessions extends ListRecords
                 'limit' => __('Up to :max at a time: unselect :count')],
             'max' => LibraryOrganiser::MAX_BULK,
         ];
-    }
-
-    /**
-     * Since U19: Try again beside a row's "Couldn't convert to Roman Urdu": the view it opens in is made again (the
-     * person's own recording; never from a read-only console).
-     */
-    public function retryViews(string $id): void
-    {
-        if (ConsoleAccess::readOnly()) {
-            return;
-        }
-        $session = CaptureSession::query()->where('workspace_id', (int) CurrentWorkspace::id())->ofPerson()->with('finalTranscript')->find($id);
-        $final = $session instanceof CaptureSession ? $session->finalTranscript : null;
-        if ($final === null) {
-            return;
-        }
-        try {
-            app(TranscriptViews::class)->request($final);
-        } catch (RuntimeException $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
-
-            return;
-        }
-        $this->flushCachedTableRecords();
     }
 
     /** The recording shown beside the list on wide screens (a plain click on a row picks it). */

@@ -14,6 +14,9 @@ desktop.ini
 *.key
 !**/fixtures/**/*.pem
 local.properties
+# The release shell's folder (desktop/RELEASE.md, mobile/RELEASE.md: ../release): downloaded builds, signed packages and
+# their .sig files, never committed
+/release/
 
 # Environment files at any depth (templates stay tracked)
 .env
