@@ -95,7 +95,7 @@ enum class NotifyCategory(
         "Plan & payments",
         "Your plan request, payment checks and your plan ending",
         Level.DEFAULT,
-        testTitle = "Checking your payment for Pro",
+        testTitle = "Checking your payment",
         testBody = "This is how a payment update looks. Nothing was sent."
     ),
     STORAGE(
