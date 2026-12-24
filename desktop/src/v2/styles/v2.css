@@ -54,6 +54,8 @@
   outline: var(--el-focus-width) solid var(--el-role-accent-focus);
   outline-offset: var(--el-focus-offset);
 }
+/* A heading given focus for screen readers (a new step, a page that opened) is not a control: no ring on it. */
+.el-root :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
 
 /* Type roles */
 .el-title-l { font-size: var(--el-text-title-l-size); line-height: var(--el-text-title-l-line); font-weight: var(--el-text-title-l-weight); }
@@ -2737,7 +2739,7 @@ span.el-projects__fold { cursor: default; }
 
 /* The first-run wizard (OnboardingV2): one card in the middle of the window, the steps across its top. */
 .el-wizard { min-block-size: 100%; display: flex; align-items: center; justify-content: center; padding: var(--el-space-32) var(--el-space-16); background: var(--el-role-bg-canvas); }
-.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 9); display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 9); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
 .el-wizard__brand { margin: 0; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-accent-text); }
 .el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8) var(--el-space-16); margin: 0; padding: 0; list-style: none; }
 .el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
@@ -2746,8 +2748,6 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
 .el-wizard__body { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
-.el-wizard__body > .el-title-l:focus { outline: none; }
-.el-wizard__body > .el-title-l:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); }
 .el-wizard__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }
 .el-wizard__consent { padding: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); align-self: stretch; }
 .el-wizard__consent > p { margin: 0; }
