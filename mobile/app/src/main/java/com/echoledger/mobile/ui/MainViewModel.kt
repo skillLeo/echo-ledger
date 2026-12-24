@@ -1621,7 +1621,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         id: String,
         settings: com.echoledger.mobile.data.RequestSettings
     ): com.echoledger.mobile.data.RequestLinkDto? =
-        workspaceCall("The request link's settings could not be saved.") { it.updateRequestLink(id, settings) }
+        workspaceCall("The settings could not be saved.") { it.updateRequestLink(id, settings) }
 
     // ---- Request submissions (2.0.0-cc, flag request_messages) ----
 
