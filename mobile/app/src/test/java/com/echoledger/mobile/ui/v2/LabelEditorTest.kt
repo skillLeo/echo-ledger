@@ -187,7 +187,7 @@ class LabelEditorTest : ScreenTest() {
         )
         assertTrue(older.length > LabelLook.MAX_NAME)
         menuOf(older)
-        compose.onNodeWithText("Rename…").performClick()
+        compose.onNodeWithText("Edit label…").performClick()
         awaitText("Edit label")
         val save = button("Save")
         save.performScrollTo().assert(isEnabled())
