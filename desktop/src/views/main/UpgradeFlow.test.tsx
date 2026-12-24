@@ -164,7 +164,7 @@ describe("step 2: Pay for Pro", () => {
   it("shows the exact amount, the accounts with Copy, the IBAN in fours and the reference", async () => {
     const sheet = open(withRequest("awaiting_payment"), { step: "pay" });
     expect(sheet()).toHaveAccessibleName("Pay for Pro");
-    expect(within(sheet()).getByText("Rs 2,999")).toHaveClass("flow-amount");
+    expect(within(sheet()).getByText("Rs 2,999").parentElement).toHaveClass("flow-amount");
     expect(sheet()).toHaveTextContent("Send exactly this amount. A different amount can slow down your upgrade.");
     expect(within(sheet()).getByText("PK36 SCBL 0000 0011 2345 6702")).toBeInTheDocument();
     expect(within(sheet()).getByText("EXAMPLE PRIVATE LIMITED")).toBeInTheDocument();
@@ -205,7 +205,7 @@ describe("step 2 with JazzCash (2.0.0-bw)", () => {
   it("a JazzCash account alone is its name and its number, with its own lines and no bank rows", async () => {
     const sheet = open(withAccounts(() => [{ ...jazzCash, title: "AYESHA KHAN" }]), { step: "pay" });
     expect(within(sheet()).getByRole("region", { name: "Pay to" })).toBeInTheDocument();
-    expect(within(sheet()).getByText("0300 1234567")).toHaveClass("mono");
+    expect(within(sheet()).getByText("0300 1234567").parentElement).toHaveClass("mono");
     expect(within(sheet()).getByText("Account name")).toBeInTheDocument();
     expect(within(sheet()).getByText("JazzCash number")).toBeInTheDocument();
     for (const label of ["Account title", "Account number", "IBAN", "Bank"]) expect(within(sheet()).queryByText(label), label).not.toBeInTheDocument();

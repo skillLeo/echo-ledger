@@ -86,6 +86,7 @@ function abilityRoutes(): array
         'remove shared item' => ['DELETE', "/api/shared-with-me/{$id}", 'sessions:write'],
         'make request link' => ['POST', '/api/request-links', 'sessions:write'],
         'list request links' => ['GET', '/api/request-links', 'library:read'],
+        'change request link' => ['PATCH', "/api/request-links/{$id}", 'sessions:write'],
         'revoke request link' => ['DELETE', "/api/request-links/{$id}", 'sessions:write'],
         'resolve app link' => ['GET', '/api/links/resolve', 'library:read'],
         'vocabulary' => ['GET', '/api/vocabulary', 'library:read'],
