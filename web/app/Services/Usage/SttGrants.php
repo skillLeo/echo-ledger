@@ -15,6 +15,7 @@ use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingGrant;
+use App\Support\Brand;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,29 @@ final class SttGrants
         return (bool) $this->settings->get(self::SHORT_SETTING, false);
     }
 
+    /**
+     * streaming.require_reports_all (since 2.0.0-ca): while on, a speech or Live Translate key goes only to an app that
+     * reports every grant it is given (`reports_all`); an older app is told to update (requireReports). Off, the default:
+     * every app gets its key as before. Turned on together with short grants on the day the apps that report every grant
+     * are out (docs/runbooks/RELEASE_DAY_COSTS.md).
+     */
+    public function reportsRequired(): bool
+    {
+        return (bool) $this->settings->get(self::REPORTS_SETTING, false);
+    }
+
+    /**
+     * Refuses a key to an app that does not report every grant while reportsRequired() is on: `403 not_allowed`, whose
+     * message the desktop apps from before 2.0.0-bx show as it comes (their plain codes) and the phone's say as "not
+     * available"; [$feature] names what stops, in the sentence's own words. Nothing is noted or counted.
+     */
+    public function requireReports(bool $reportsAll, string $feature): void
+    {
+        if (! $reportsAll && $this->reportsRequired()) {
+            throw new ApiError(403, 'not_allowed', 'Update '.Brand::name()." to keep using {$feature}.");
+        }
+    }
+
     /** The longest session a grant gives now: MAX_SESSION_SECONDS with short grants on, else LONG_SESSION_SECONDS. */
     public function longestSession(): int
     {
@@ -120,6 +144,12 @@ final class SttGrants
      * next grant without a pause are out: an older app's stream that ends at 15 minutes reconnects after a pause.
      */
     public const SHORT_SETTING = 'streaming.short_grants';
+
+    /**
+     * Whether a key goes only to an app that reports every grant (Admin › Settings › Monthly limit). Off until the apps
+     * that send `reports_all` are out: an older app would lose its live captions, dictation and Live Translate.
+     */
+    public const REPORTS_SETTING = 'streaming.require_reports_all';
 
     /** Soniox's longest stream (300 minutes): how long a stream opened with a Live Translate key may run. */
     public const TRANSLATE_STREAM_SECONDS = 18000;
