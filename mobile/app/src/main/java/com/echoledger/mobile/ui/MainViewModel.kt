@@ -1612,6 +1612,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun createRequestLink(title: String, clientId: String?, expiresAt: String?): com.echoledger.mobile.data.RequestLinkDto? =
         workspaceCall("The request link could not be made.") { it.createRequestLink(title.trim(), clientId, expiresAt) }
 
+    // ---- Request submissions (2.0.0-cc, flag request_messages) ----
+
+    suspend fun submissions(clientId: String?, cursor: String? = null): com.echoledger.mobile.data.SubmissionsPage? =
+        workspaceCall("The submissions could not be loaded.") { it.submissions(clientId, cursor) }
+
+    suspend fun submission(id: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("The submission could not be loaded.") { it.submission(id) }
+
+    suspend fun moveSubmission(id: String, clientId: String?, partIds: List<String>? = null): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("The submission could not be moved.") { it.moveSubmission(id, clientId, partIds) }
+
+    suspend fun removeSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("It could not be moved to Trash.") { it.removeSubmissionPart(id, part) }
+
+    suspend fun restoreSubmissionPart(id: String, part: String): com.echoledger.mobile.data.SubmissionDto? =
+        workspaceCall("It could not be brought back.") { it.restoreSubmissionPart(id, part) }
+
+    suspend fun deleteSubmission(id: String): Boolean =
+        workspaceCall("The submission could not be deleted.") { it.deleteSubmission(id) } != null
+
+    /** The submission as one ZIP in the cache (the message and the originals), to share; null when it failed (said). */
+    suspend fun submissionZip(id: String): File? = workspaceCall("The ZIP could not be made.") { api ->
+        val (bytes, name) = api.submissionZip(id)
+        val dir = File(getApplication<Application>().cacheDir, "exports").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        File(dir, name.replace('/', '_').ifBlank { "Submission.zip" }).apply { writeBytes(bytes) }
+    }
+
     suspend fun revokeRequestLink(id: String): Boolean =
         workspaceCall("The request link could not be turned off.") { it.revokeRequestLink(id) } != null
 
