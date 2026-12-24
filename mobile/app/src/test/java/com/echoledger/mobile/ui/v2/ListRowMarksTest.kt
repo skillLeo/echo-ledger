@@ -88,8 +88,8 @@ class ListRowMarksTest {
                 EchoListRow("بلال ٹریڈرز", marks = urdu, onClick = {})
             }
         }
-        // The fourth label isn't drawn, so it isn't said either (the desktop's rule).
-        assertEquals("ابھی کھولی نہیں گئی اہم گاہک, گھر, ادائیگی", stateOf("بلال ٹریڈرز"))
+        // The fourth label isn't drawn, so its name isn't said either (the desktop's rule): "+1" after the three is.
+        assertEquals("ابھی کھولی نہیں گئی اہم گاہک, گھر, ادائیگی +1", stateOf("بلال ٹریڈرز"))
     }
 
     @Test
