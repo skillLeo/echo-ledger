@@ -11,11 +11,12 @@ const appCss = readFileSync(`${dir}/../styles.css`, "utf8");
 
 let style: HTMLStyleElement;
 
+// Both whole style sheets are parsed here: under load that ran past the default 10 s for a hook.
 beforeAll(() => {
   style = document.createElement("style");
   style.textContent = `${appCss}\n${controlsCss}`;
   document.head.appendChild(style);
-});
+}, 60_000);
 
 afterAll(() => {
   style.remove();
