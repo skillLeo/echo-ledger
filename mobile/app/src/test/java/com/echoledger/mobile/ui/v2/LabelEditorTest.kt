@@ -142,9 +142,8 @@ class LabelEditorTest : ScreenTest() {
         nameField().performTextInput("  Suppliers ")
         tap("label-colour-cyan")
         tap("label-icon-$icon")
-        compose.onNode(hasTestTag("label-preview")).assert(SemanticsMatcher("shows the name") { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "Suppliers" }
-        })
+        // The chip as it will look says the new name.
+        compose.onNode(hasText("Suppliers") and hasAnyAncestor(hasTestTag("label-preview"))).assertExists()
         button("Create").performScrollTo().performClick()
         pumpUntil("created") { server.requestsTo("POST", "/api/lists").isNotEmpty() }
         val sent = body("POST", "/api/lists")
