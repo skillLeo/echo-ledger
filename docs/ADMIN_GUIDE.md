@@ -407,6 +407,11 @@ Server settings (`.env`):
   With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
   keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
   it is.
+- **Rows with one menu** (since 2.3): **Interface flags › Desktop: rows with one menu (an arrow and a right-click), kept
+  inside the window, and selection mode** (`row_menu_v2`) is off until you turn it on. With it, the desktop's rows lose
+  their hover buttons and tick box: an arrow under the time and a right-click open one menu that always stays inside
+  the window, the row shows when it is pinned, unread, important or labelled, and Select ticks several rows. Off keeps
+  today's rows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
