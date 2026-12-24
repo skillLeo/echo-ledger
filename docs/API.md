@@ -2378,8 +2378,9 @@ them only while the flag is `true`.
 - `color_token`: one of `teal`, `blue`, `indigo`, `purple`, `pink`, `red`, `amber`, `green`. Never `null` in an answer:
   a project with none chosen answers its default, the one at position CRC-32 (IEEE) of its name (trimmed, lower case,
   UTF-8) modulo 8 in that list, so the New project dialog can show it while the name is typed. Each name is the colour
-  of the same name in the labels' presets (see "Icons and colours"), so projects and labels look like one family;
-  each app picks the shade of text and icons on it for its light and dark themes.
+  of the same name in the labels' presets (see "Icons and colours", which 2.0.0-ce adds; this contract's server part
+  lands after the labels one), so projects and labels look like one family; each app picks the shade of text and
+  icons on it for its light and dark themes.
 - `color_token_chosen`: `true` once the person picked a colour (the default then no longer follows the name).
 - `description`: one line, at most 140 characters, or `null`.
 - `file_count`: the project's files (documents, images and pasted instructions).
@@ -2402,8 +2403,8 @@ saves, and the 140 characters are counted after. Anything else is `422 validatio
 **The icons** (Tabler names): `briefcase`, `building`, `building-store`, `user`, `users`, `phone`, `device-mobile`,
 `code`, `heart`, `home`, `star`, `rocket`, `school`, `stethoscope`, `scale`, `shopping-cart`, `truck`, `plane`,
 `camera`, `microphone`, `music`, `palette`, `book`, `file-text`, `chart-bar`, `coin`, `tool`, `leaf`, `world`, `flag`.
-All 30 are in the shared icon list (see "Icons and colours"), and the Projects picker shows these 30. The list may grow;
-an app that does not know a name draws the initials.
+All 30 are in the shared icon list (2.0.0-ce, "Icons and colours"), and the Projects picker shows these 30. The list
+may grow; an app that does not know a name draws the initials.
 
 ### `GET /api/clients/{id}/overview` — `library:read` (since 2.0.0-cd)
 A project's Overview tab: a summary from the project's own brief and memory (the AI already writes them from its files
