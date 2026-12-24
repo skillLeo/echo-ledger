@@ -63,6 +63,8 @@ export const UI_FLAG_NAMES = [
   // R3 (contract 2.0.0-cc): a request link's message page. Request files shows the link's message settings, and the
   // project (or Library's Submissions) the messages people sent.
   "request_messages",
+  // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (lib/sidebar.ts, shell/sidebarStore.ts).
+  "sidebar_custom",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;
