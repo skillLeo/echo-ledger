@@ -8,20 +8,21 @@ import { t, useLanguage } from "../../i18n";
 import { Banner, Button, Card, Icons, TextField } from "../components";
 import { ProjectIcon } from "./ProjectIcon";
 import { colorOf, type ColorToken } from "./looks";
+import { drawnAs, type DrawnColour } from "../../lib/projectColours";
 
 /**
- * The colours offered: indigo and purple are left out while they are drawn as blue and pink (the avatar rule keeps
- * hues 225–300 out of marks), so no two choices look the same; a project that has one keeps it until another is picked.
+ * The colours offered: the 6 the app draws (lib/projectColours), so no two choices look the same; a project with one of
+ * the other two keeps it until another is picked.
  */
-export const PICKABLE_COLOURS: readonly { value: ColorToken; label: string }[] = [
+export const PICKABLE_COLOURS: readonly { value: DrawnColour; label: string }[] = [
   { value: "teal", label: "Teal" }, { value: "blue", label: "Blue" }, { value: "green", label: "Green" },
   { value: "amber", label: "Amber" }, { value: "red", label: "Red" }, { value: "pink", label: "Pink" },
 ];
 export const NAME_MAX = 120;
 export const DESCRIPTION_MAX = 140;
 
-/** The swatch a colour is drawn as: indigo as blue, purple as pink (looks.ts, v2.css). */
-export const shownAs = (value: ColorToken): ColorToken => (value === "indigo" ? "blue" : value === "purple" ? "pink" : value);
+/** The swatch a colour is drawn as (lib/projectColours). */
+export const shownAs = drawnAs;
 
 /** The 6 colours as one choice (arrow keys move it), each a swatch with the project's initials. */
 export function ColourChoice({ name, value, onChange }: { name: string; value: ColorToken; onChange: (value: ColorToken) => void }) {

@@ -2,40 +2,21 @@
 // looks and Overview"): its icon, or its initials on its colour. The server answers `color_token` (never null) and
 // `icon`; until it does, the app works out the same default here, so a project looks the same before and after.
 import type { ClientFolder } from "../../lib/ipc";
+import { COLOR_TOKENS, defaultColorToken, drawnAs, type ColorToken, type DrawnColour } from "../../lib/projectColours";
 
-/** The 8 colours a project can have, in the contract's order. */
-export const COLOR_TOKENS = ["teal", "blue", "indigo", "purple", "pink", "red", "amber", "green"] as const;
-export type ColorToken = (typeof COLOR_TOKENS)[number];
+export { COLOR_TOKENS, crc32, defaultColorToken, type ColorToken } from "../../lib/projectColours";
 
 /** A project as its looks need it (a panel's row, a card, the page's header). */
 export type ProjectLooks = Pick<ClientFolder, "name"> & Partial<Pick<ClientFolder, "avatar" | "icon" | "color_token">>;
-
-let table: Uint32Array | null = null;
-/** CRC-32 (IEEE, as PHP's crc32 and zlib's) of some bytes. */
-export function crc32(bytes: Uint8Array): number {
-  if (!table) {
-    table = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      table[n] = c >>> 0;
-    }
-  }
-  let crc = 0xffffffff;
-  for (const b of bytes) crc = table[(crc ^ b) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-/** The colour a project with none chosen has: its name's (trimmed, lower case, UTF-8) CRC-32 modulo 8 in the list. */
-export function defaultColorToken(name: string): ColorToken {
-  return COLOR_TOKENS[crc32(new TextEncoder().encode(name.trim().toLowerCase())) % COLOR_TOKENS.length];
-}
 
 /** The project's colour: the server's when it is one of the 8, else the default from its name. */
 export function colorOf(project: ProjectLooks): ColorToken {
   const sent = project.color_token;
   return sent && (COLOR_TOKENS as readonly string[]).includes(sent) ? (sent as ColorToken) : defaultColorToken(project.name);
 }
+
+/** The colour the project's mark is drawn in (lib/projectColours). */
+export const drawnColourOf = (project: ProjectLooks): DrawnColour => drawnAs(colorOf(project));
 
 /** The letters as a reader sees them (an accented or Urdu letter with its marks is one). */
 function letters(text: string): string[] {

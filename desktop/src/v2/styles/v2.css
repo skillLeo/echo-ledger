@@ -3667,9 +3667,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 /* Shared › By me: your links, then your request links, each under its title. */
 .el-shared-by-me { display: flex; flex-direction: column; gap: var(--el-space-24); }
 
-/* PROJECTS_REDESIGN.md (flag projects_v2): a project's mark, its initials on its colour in a rounded square. The
-   contract's 8 colours are the labels' of the same name; indigo and purple show as blue and pink until the labels'
-   12 presets bring theirs (LABELS.md LB6). */
+/* PROJECTS_REDESIGN.md (flag projects_v2): a project's mark, its initials on its colour in a rounded square. The 6
+   colours drawn are the labels' of the same name; the contract's other two are drawn as blue and pink
+   (lib/projectColours.ts) until the labels' 12 presets bring theirs (LABELS.md LB6). */
 .el-project-icon {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   inline-size: var(--el-space-20); block-size: var(--el-space-20); border-radius: var(--el-radius-sm);
@@ -3680,8 +3680,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-project-icon--lg { inline-size: var(--el-space-48); block-size: var(--el-space-48); font-size: var(--el-text-title-s-size); border-radius: var(--el-radius-lg); }
 .el-project-icon__letters { overflow: hidden; white-space: nowrap; }
 .el-project-icon--teal { background: var(--el-role-label-teal-fill); color: var(--el-role-label-teal-text); }
-.el-project-icon--blue, .el-project-icon--indigo { background: var(--el-role-label-blue-fill); color: var(--el-role-label-blue-text); }
-.el-project-icon--pink, .el-project-icon--purple { background: var(--el-role-label-pink-fill); color: var(--el-role-label-pink-text); }
+.el-project-icon--blue { background: var(--el-role-label-blue-fill); color: var(--el-role-label-blue-text); }
+.el-project-icon--pink { background: var(--el-role-label-pink-fill); color: var(--el-role-label-pink-text); }
 .el-project-icon--red { background: var(--el-role-label-red-fill); color: var(--el-role-label-red-text); }
 .el-project-icon--amber { background: var(--el-role-label-amber-fill); color: var(--el-role-label-amber-text); }
 .el-project-icon--green { background: var(--el-role-label-green-fill); color: var(--el-role-label-green-text); }
