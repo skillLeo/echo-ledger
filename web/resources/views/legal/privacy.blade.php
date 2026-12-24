@@ -1,4 +1,4 @@
-@extends('site.layout')
+@extends('site.frame')
 
 @section('title', 'Privacy Policy · '.\App\Support\Brand::name())
 @section('description', 'What '.\App\Support\Brand::name().' keeps, how your recordings are protected, who processes them, how long we keep them, and your rights.')
