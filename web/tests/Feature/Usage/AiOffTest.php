@@ -19,6 +19,7 @@ use App\Services\SettingsSearch;
 use App\Services\Titles\AutoTitles;
 use App\Services\Titles\TitleWriter;
 use App\Services\Usage\AiOff;
+use App\Stt\Audio\AudioPrep;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -146,13 +147,20 @@ it('fails a new final transcript with turned_off before any engine is asked, and
     aiOff(AiOff::TRANSCRIPTION);
     $device->user->forceFill(['transcription_key' => 'gsk_own_key_0123456789abcdef', 'transcription_key_provider' => 'groq', 'transcription_key_last4' => 'cdef'])->save();
     Http::fake(['api.groq.com/*' => Http::response(['error' => ['message' => 'busy']], 503)]);
+    // No ffmpeg, wherever the tests run (a runner with /usr/bin/ffmpeg would cut this fake audio into pieces and fail):
+    // Groq gets the whole file.
+    app()->instance(AudioPrep::class, new class(app(SettingsRepository::class)) extends AudioPrep
+    {
+        public function available(): bool
+        {
+            return false;
+        }
+    });
     $own = $this->makeReadySession($device, Fixtures::audio(4000), ['final_provider' => 'groq', 'language' => 'en', 'duration_ms' => 60_000], ['channels' => 1, 'duration_ms' => 60_000])
         ->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Pending, 'language' => 'en', 'meta' => ['own_key' => true]]);
     dispatch_sync(new TranscribeFinalJob($own->id));
     expect($own->fresh()->error_code)->not->toBe('turned_off');
-    // Diagnostic for a CI-only failure: what the own-key transcript became when Groq was not asked.
-    $state = json_encode($own->fresh()->only('status', 'provider', 'error_code', 'error', 'meta'));
-    expect(Http::recorded(fn ($request) => str_contains($request->url(), 'api.groq.com'))->isNotEmpty())->toBeTrue("Groq was not asked: {$state}");
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'api.groq.com'));
 });
 
 it('gives the relay no screen help and no looks while screen help is off for the person', function () {
