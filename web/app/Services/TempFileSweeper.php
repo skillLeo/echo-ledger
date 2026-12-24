@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\UploadStatus;
 use App\Models\Recording;
 use App\Models\RequestLink;
+use App\Models\RequestSend;
 use App\Models\RequestUpload;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\RecordingFiles;
@@ -82,6 +83,18 @@ final class TempFileSweeper
                 $removed++;
             } catch (Throwable $e) {
                 report($e); // the next run tries again
+            }
+        }
+        // Since 2.0.0-cc: a message page's finished files whose send was never sent, once its token has ended.
+        $unsent = RequestUpload::query()->where('status', 'ready')->whereNotNull('path')->whereNull('request_submission_id')
+            ->whereIn('request_send_id', RequestSend::query()->where('expires_at', '<=', now())->select('id'))
+            ->orderBy('updated_at')->limit(self::REQUEST_UPLOADS_PER_RUN)->get();
+        foreach ($unsent as $upload) {
+            try {
+                app(RequestLinks::class)->forgetUnsent($upload);
+                $removed++;
+            } catch (Throwable $e) {
+                report($e);
             }
         }
 

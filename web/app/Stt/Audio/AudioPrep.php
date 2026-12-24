@@ -207,6 +207,26 @@ class AudioPrep
         return $chunks;
     }
 
+    /**
+     * Seconds of sound [$input] really holds, decoded (local files only) up to [$maxSeconds], never what its header says;
+     * null when ffmpeg cannot read it. Since 2.0.0-cc: a request link's voice notes.
+     */
+    public function decodedSeconds(string $input, float $maxSeconds): ?float
+    {
+        try {
+            [, $log] = $this->run(['-protocol_whitelist', 'file', '-i', $input, '-t', (string) $maxSeconds, '-vn', '-f', 'null', '-']);
+        } catch (RuntimeException) {
+            return null;
+        }
+        // The last progress line, "time=00:01:05.04"; a file with no sound in it reports none.
+        if (preg_match_all('/time=(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/', $log, $times, PREG_SET_ORDER) < 1) {
+            return null;
+        }
+        $last = $times[count($times) - 1];
+
+        return (int) $last[1] * 3600 + (int) $last[2] * 60 + (float) $last[3];
+    }
+
     /** Seconds of audio in a WAV written by [extractChannel]. */
     public function durationSeconds(string $wav): float
     {
