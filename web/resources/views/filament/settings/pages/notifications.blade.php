@@ -3,7 +3,7 @@
     $off = ! $browser['on'];
     $quietOff = $off || ! $browser['quiet'];
     $words = [
-        'title' => 'EchoLedger',
+        'title' => \App\Support\Brand::name(),
         'body' => __('Notifications from the console look like this.'),
     ];
 @endphp

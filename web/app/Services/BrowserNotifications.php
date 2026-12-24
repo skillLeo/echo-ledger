@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\User;
+use App\Support\Brand;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
 
@@ -140,7 +141,7 @@ final class BrowserNotifications
                 'tag' => 'el-'.$notification->getKey().'-'.$at,
                 'at' => $at,
                 'kind' => $kind,
-                'title' => mb_substr(trim($words['title']) !== '' ? $words['title'] : 'EchoLedger', 0, 200),
+                'title' => mb_substr(trim($words['title']) !== '' ? $words['title'] : Brand::name(), 0, 200),
                 'body' => mb_substr($words['body'], 0, 400),
                 'url' => route('notices.open', ['notification' => $notification->getKey()], absolute: false),
             ];
