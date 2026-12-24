@@ -532,6 +532,8 @@
 .el-toast .el-button--quiet { color: inherit; }
 .el-toast .el-button--quiet:hover { background: color-mix(in srgb, var(--el-role-bg-surface) 14%, transparent); }
 .el-toast__action.el-button--quiet { color: var(--el-role-accent-soft); }
+/* Nastaliq has no bold to tell the action from the message: in Urdu it is drawn as the toast's link. */
+:lang(ur) .el-toast__action.el-button--quiet { text-decoration: underline; text-decoration-thickness: var(--el-border-hairline); text-underline-offset: 0.4em; }
 .el-toast :focus-visible { outline-color: var(--el-role-bg-surface); }
 
 /* ---- Dialog and Sheet --------------------------------------------------------------------------------------- */
@@ -2432,6 +2434,10 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-label-chip .el-label-dot { background: var(--label-text); }
 /* A colour outside the eight can be anything (an older app, the API): a hairline ring keeps its dot visible. */
 .el-label--other.el-label-dot, .el-label--other .el-label-dot { background: var(--label-dot); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
+/* Yellow, bright enough to read as yellow, sits under 3:1 on a light background: its dot has a hairline ring in its text
+   shade, over 3:1 on the dot and the backgrounds (tokens test RINGED_DOTS), and its icon takes the text shade. */
+.el-label--yellow.el-label-dot, .el-label--yellow .el-label-dot { box-shadow: inset 0 0 0 var(--el-border-hairline) var(--label-text); }
+.el-label-icon.el-label--yellow { color: var(--label-text); }
 .el-label-chip__name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 /* labels_v2: a label's icon in its colour's dot shade (3:1 on the backgrounds, as the dot); outside the eight, the text's. */
 .el-label-icon { display: inline-flex; flex: none; color: var(--label-dot); }
@@ -2487,6 +2493,11 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-colour-picker__option:hover .el-colour-picker__dot { outline: var(--el-border-hairline) solid var(--el-role-border-strong); outline-offset: var(--el-space-2); }
 /* The chosen colour: a 2 px ring in the primary text colour and a check, which is over 4:1 on every dot in both themes (3:1 is the bar for a graphic). */
 .el-colour-picker__option[aria-checked="true"] .el-colour-picker__dot { outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: var(--el-space-2); }
+/* The dark theme's yellow dot is bright, so its check takes the yellow's dark fill (over 4:1 on it) in place of the light text. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .el-colour-picker__dot.el-label--yellow { color: var(--label-fill); }
+}
+:root[data-theme="dark"] .el-colour-picker__dot.el-label--yellow { color: var(--label-fill); }
 
 .el-newlist { display: flex; flex-direction: column; gap: var(--el-space-16); }
 /* labels_v2: a chip with its icon in place of the dot, the icon in the chip's text colour (AA on its fill). */
@@ -2500,6 +2511,13 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle);
 }
 .el-label-editor__preview .el-label-chip { max-inline-size: 100%; }
+/* A dialog in the dark theme is the subtle background already: the preview's panel steps down to the surface there. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .el-label-editor__preview { background: var(--el-role-bg-surface); }
+}
+:root[data-theme="dark"] .el-label-editor__preview { background: var(--el-role-bg-surface); }
+/* Twelve colours, grey and your own: two rows of seven. */
+.el-label-editor .el-colour-picker__options { display: grid; grid-template-columns: repeat(7, max-content); }
 .el-label-editor__custom { display: flex; align-items: flex-start; gap: var(--el-space-8); }
 .el-label-editor__custom .el-field { flex: 1; }
 .el-label-editor__well {

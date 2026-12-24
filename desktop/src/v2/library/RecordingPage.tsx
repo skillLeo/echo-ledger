@@ -97,6 +97,11 @@ export type RecordingPageProps = {
   menu: (own: RecordingMenuParts) => MenuItem[];
   /** What the page read about the transcript's views, for the recording's row in the Library. */
   onViews?: (views: TranscriptViewsState) => void;
+  /**
+   * A label's look as the Library's rows draw it: the person's label's colour (else the one the recording carries) and,
+   * with labels_v2, its icon. Without it the chips use the colours the recording carries.
+   */
+  labelLook?: (label: string) => { colour: string | null; icon?: string | null };
   /** The recording changed here (renamed by its title, a label taken off): the Library shows it at once. */
   onItemChanged?: (item: Partial<LibraryItem> & { id: string }) => void;
   /**
@@ -134,7 +139,7 @@ type ShowAs = "original" | TranscriptView;
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest('[role="dialog"]:not(.el-drawer), [role="alertdialog"], [role="menu"], [role="listbox"]'));
 
-export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane, takeFocus = false }: RecordingPageProps) {
+export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane, takeFocus = false, labelLook }: RecordingPageProps) {
   const { t, tc, rtl, lang } = useT();
   const [sharing, setSharing] = useState(false);
   // Rename by pressing the title (a click, a tap, or Enter on it): the Rename dialog, as the Library's Rename… and the
@@ -1074,7 +1079,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           </p>
           {(item.labels?.length ?? 0) > 0 && (
             <ul className="el-recording__labels" aria-label={t("Labels")}>
-              {item.labels!.map((l) => <li key={l}><LabelChip name={l} colour={item.label_colors?.[l] ?? null} onRemove={() => void removeLabel(l)} /></li>)}
+              {item.labels!.map((l) => {
+                const look = labelLook?.(l);
+                return <li key={l}><LabelChip name={l} colour={look ? look.colour : item.label_colors?.[l] ?? null} icon={look?.icon} onRemove={() => void removeLabel(l)} /></li>;
+              })}
             </ul>
           )}
           <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} say={onMessage} />

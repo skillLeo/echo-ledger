@@ -124,6 +124,7 @@ const plan = makePlan({
 });
 const opened = screen === "library-backup" ? "r2" : "r5";
 /** "&labels=defaults": the suggested labels with their icons (contract 2.0.0-ce), the person's Kick-off and Invoice, and Suppliers in a custom colour. */
+const URDU_DEFAULT_NAMES: Record<string, string> = { urgent: "فوری", pending: "زیر التوا", "in progress": "جاری", "follow up": "فالو اپ", done: "مکمل" };
 const SUGGESTED_LABELS = [
   { key: "urgent", name: "Urgent", color: "#e15f56", icon: "flame", position: 0, count: 0 },
   { key: "pending", name: "Pending", color: "#b3820f", icon: "clock-hour-4", position: 1, count: 0 },
@@ -133,7 +134,11 @@ const SUGGESTED_LABELS = [
   { key: "kick-off", name: "Kick-off", color: LABEL_COLOURS.teal, icon: null, position: 5, count: 1 },
   { key: "invoice", name: "Invoice", color: LABEL_COLOURS.amber, icon: null, position: 6, count: 1 },
   { key: "suppliers", name: "Suppliers", color: "#8a5a2b", icon: null, position: 7, count: 0 },
-];
+].map((l) => {
+  // An Urdu account's defaults are added in Urdu (LB3, the server's LabelLists::DEFAULTS); a key is the name in lower case.
+  const ur = params.get("applang") === "ur" ? URDU_DEFAULT_NAMES[l.key] : undefined;
+  return ur ? { ...l, key: ur, name: ur } : l;
+});
 // `&untitled=1`: the opened recording has no title (D-031: it is called Recording everywhere).
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).

@@ -3,6 +3,8 @@
 // refusal in the dialog, only what changed sent, the delete question with its count, and Undo where the server allows it.
 // The icon picker has its own tests (iconPicker.test.tsx): this app draws none of the list until its drawings come.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ListItem } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
@@ -219,5 +221,27 @@ describe("what Create, Save, Delete and Undo send", () => {
 
     fail("list_restore", "It's too late to undo that.");
     await expect(restoreLabel(LISTS[1], LISTS)).rejects.toThrow("It's too late to undo that.");
+  });
+});
+
+describe("how the label colours are drawn (v2.css)", () => {
+  const css = readFileSync(join(__dirname, "../styles/v2.css"), "utf8");
+  const dark = (rule: string) => css.includes(`:root[data-theme="dark"] ${rule}`) && css.includes(`:root:not([data-theme="light"]) ${rule}`);
+
+  it("yellow's dot is ringed in its text shade and its icon takes that shade, as the tokens test allows it under 3:1", () => {
+    expect(css).toContain(".el-label--yellow.el-label-dot, .el-label--yellow .el-label-dot { box-shadow: inset 0 0 0 var(--el-border-hairline) var(--label-text); }");
+    expect(css).toContain(".el-label-icon.el-label--yellow { color: var(--label-text); }");
+    // The dark theme's yellow is bright: its check in the picker takes the dark fill.
+    expect(dark(".el-colour-picker__dot.el-label--yellow { color: var(--label-fill); }")).toBe(true);
+  });
+
+  it("the editor lays the colours out in two rows of seven, and its preview keeps a panel in the dark theme", () => {
+    expect(css).toContain(".el-label-editor .el-colour-picker__options { display: grid; grid-template-columns: repeat(7, max-content); }");
+    expect(PRESETS.length + 1).toBe(14);
+    expect(dark(".el-label-editor__preview { background: var(--el-role-bg-surface); }")).toBe(true);
+  });
+
+  it("in Urdu a toast's action is drawn as its link (Nastaliq has no bold to tell it apart)", () => {
+    expect(css).toMatch(/:lang\(ur\) \.el-toast__action\.el-button--quiet \{ text-decoration: underline;/);
   });
 });

@@ -62,6 +62,8 @@ describe("Settings › Labels", () => {
   it("Restore default labels adds only the missing ones, and says when there were none to add", async () => {
     respond("lists_defaults", { data: DEFAULTS, added: [] });
     await show();
+    // What it does, in whole sentences: the labels you have stay as they are.
+    expect(screen.getByText(/where you don't have them\. Labels you already have stay as they are\.$/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Restore default labels" }));
     await act(flushAsync);
     expect(toast()).toHaveTextContent("You already have every suggested label.");

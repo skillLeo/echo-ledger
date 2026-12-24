@@ -233,7 +233,7 @@
         },
         "dot": {
           "$type": "color",
-          "$value": "{color.labelyellow.600}"
+          "$value": "{color.labelyellow.200}"
         }
       },
       "lime": {

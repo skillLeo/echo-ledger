@@ -103,7 +103,7 @@ export function LabelsPageV2() {
         </div>
       )}
       <p className="el-labels-page__note el-caption el-secondary">
-        {t("Restore default labels adds Urgent, Pending, In progress, Follow up and Done where you don't have them. Nothing you have changes.")}
+        {t("Restore default labels adds Urgent, Pending, In progress, Follow up and Done where you don't have them. Labels you already have stay as they are.")}
       </p>
       {editing && (
         <LabelEditor label={editing === "new" ? null : editing} lists={all} reserved={reserved} onClose={() => setEditing(null)}
