@@ -272,7 +272,8 @@
         "aud_win10_follow": true,
         "ui_compact_floating": false,
         "export_proof": false,
-        "request_messages": false
+        "request_messages": false,
+        "row_menu_v2": false
     },
     "ui_classic": false,
     "ui_design": {
