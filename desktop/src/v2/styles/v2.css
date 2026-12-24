@@ -3416,6 +3416,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 [data-titlebar="win"] .el-titlerow, [data-titlebar="win"] .el-panel__head { block-size: var(--el-desktop-titlerow-height-windows); }
 [data-titlebar="win"] .el-titlerow { padding-inline-end: 0; }
 [data-titlebar="win"] .el-titlerow__end { align-self: stretch; }
+/* The screens before the shell (Starting…, sign-in, setup, the lock screen; WindowStrip): the window's buttons at the
+   top end, over the page, the strip's empty space dragging the window. */
+.el-window-strip { position: fixed; inset-block-start: 0; inset-inline: 0; z-index: var(--el-layer-sticky); display: flex; justify-content: flex-end; }
 /* The full 48 px: over the row's hairline too, as a system title bar's buttons reach its edge. */
 .el-winbuttons { display: flex; flex: none; align-self: flex-start; block-size: var(--el-desktop-titlerow-height-windows); margin-inline-start: var(--el-space-8); }
 .el-winbutton {

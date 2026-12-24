@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NavShell } from "./NavShell";
 import { MAXIMIZE_ID } from "./WindowButtons";
+import { WindowStrip } from "./WindowStrip";
+import { isDragRegion } from "../../lib/titleClick";
 import { applyTitlebar, applyWinTitlebar } from "../../lib/titlebar";
 import { setZoom } from "../../lib/zoom";
 
@@ -135,5 +137,44 @@ describe("Windows' own title row (UX-20, v21_win_titlebar)", () => {
       setZoom(100, false, apply);
       delete (window as unknown as { snapLayout?: typeof snap }).snapLayout;
     }
+  });
+});
+
+describe("the screens before the shell (Starting…, sign-in, setup, the lock screen)", () => {
+  const path = (el: Element) => { const out: HTMLElement[] = []; for (let at: Element | null = el; at; at = at.parentElement) out.push(at as HTMLElement); return out; };
+  beforeEach(() => win.close.mockClear());
+  afterEach(() => applyTitlebar("none"));
+
+  it("with Windows' title bar they have no strip; with the page's own row, a strip with the three buttons that drags the window", async () => {
+    render(<WindowStrip />);
+    expect(screen.queryByTestId("window-strip")).toBeNull();
+    act(() => applyWinTitlebar(true));
+    const strip = screen.getByTestId("window-strip");
+    expect(within(strip).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Minimize", "Maximize", "Close"]);
+    // Its own empty space drags (Tauri's rule); the buttons and their group never do.
+    expect(isDragRegion(path(strip))).toBe(true);
+    for (const b of within(strip).getAllByRole("button")) expect(isDragRegion(path(b))).toBe(false);
+    expect(isDragRegion(path(within(strip).getByTestId("window-buttons")))).toBe(false);
+    fireEvent.click(within(strip).getByRole("button", { name: "Close" }));
+    await flush();
+    expect(win.close).toHaveBeenCalledTimes(1);
+    act(() => applyWinTitlebar(false));
+    expect(screen.queryByTestId("window-strip")).toBeNull();
+  });
+
+  it("every screen MainApp draws before the shell has it, at the window's top end, drawn with tokens", () => {
+    const app = readFileSync(join(here, "..", "..", "views", "main", "MainApp.tsx"), "utf8");
+    for (const screenOf of ["<LockScreen ", "<OnboardingView ", "Starting EchoLedger…"]) {
+      const at = app.indexOf(screenOf);
+      expect(at, screenOf).toBeGreaterThan(-1);
+      const rest = app.slice(at, app.indexOf("{menuBarView}", at));
+      expect(rest, screenOf).toContain("<WindowStrip />");
+    }
+    const css = readFileSync(join(here, "..", "styles", "v2.css"), "utf8");
+    const rule = css.match(/\.el-window-strip \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("position: fixed");
+    expect(rule).toContain("inset-block-start: 0");
+    expect(rule).toContain("justify-content: flex-end");
+    expect(rule).toContain("z-index: var(--el-layer-sticky)");
   });
 });

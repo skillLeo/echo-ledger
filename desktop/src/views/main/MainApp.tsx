@@ -42,6 +42,7 @@ import { listenToWindowsMenuKeys, windowCommands } from "../../v2/actions/window
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
 import { AppMenu } from "../../v2/shell/AppMenu";
+import { WindowStrip } from "../../v2/shell/WindowStrip";
 import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
@@ -1059,6 +1060,7 @@ export default function MainApp() {
     return (
       <>
         <LockScreen status={lock} onUnlocked={setLock} />
+        <WindowStrip />
         {menuBarView}
         {toastView}
       </>
@@ -1074,6 +1076,7 @@ export default function MainApp() {
             <div className="el-root el-embedded"><OnboardingV2 status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} /></div>
           </Suspense>
         ) : <OnboardingView status={status} onStatus={setStatus} onFinished={() => setSetupDone(true)} notify={notify} />}
+        <WindowStrip />
         {menuBarView}
         {toastView}
       </>
@@ -1084,6 +1087,7 @@ export default function MainApp() {
     return (
       <main className="gate">
         {status && !status.paired ? <SignInView onSignedIn={signedIn} notify={notify} serverUrl={status.serverUrl} /> : <div className="empty">Starting EchoLedger…</div>}
+        <WindowStrip />
         {menuBarView}
         {toastView}
       </main>
