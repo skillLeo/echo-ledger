@@ -138,7 +138,7 @@ internal object MessageHtml {
                 table != null && tag == "tr" -> if (closing) {
                     val r = row
                     val t = table
-                    if (r != null && t != null && r.isNotEmpty()) {
+                    if (r != null && r.isNotEmpty()) {
                         if (rowHeader) header += t.size
                         t.add(r)
                     }
@@ -287,7 +287,7 @@ internal object MessageHtml {
             when {
                 link != null -> {
                     val linked = TextLinkStyles(SpanStyle(color = look.link, textDecoration = TextDecoration.Underline))
-                    withLink(LinkAnnotation.Url(link, linked)) { mark?.style?.let { withStyle(it) { append(t) } } ?: append(t) }
+                    withLink(LinkAnnotation.Url(link, linked)) { mark.style?.let { withStyle(it) { append(t) } } ?: append(t) }
                 }
 
                 mark?.style != null -> withStyle(mark.style) { append(t) }
