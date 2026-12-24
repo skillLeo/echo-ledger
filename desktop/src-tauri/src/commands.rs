@@ -307,16 +307,18 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // in memory, set under the lock below. A keychain that refuses leaves everything as it was; so does a queue that
     // can't be handed over, the keychain given back the token before (`restore_token`).
     // One sign-in at a time from here until its mark is gone: the mark's entries follow the keychain's writes in order.
+    // A sign-out waits for it too (`unpair`).
     let one_at_a_time = state.sign_in_lock.lock().await;
-    let previous = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
     // A sign-in a crash cut short that is not finished yet is finished first (its queue set aside for its account), under
-    // the queue lock: a new sign-in never takes over its mark or its token before that.
-    {
+    // the queue lock: a new sign-in never takes over its mark or its token before that. Then the token before and the
+    // sign-in it is, which a failure below gives back to the keychain while they are still the ones here.
+    let previous = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         if !state.finish_cut_short_locked() {
             return Err(AppError::msg(LAST_SIGN_IN_UNFINISHED));
         }
-    }
+        TokenBefore::now(&state)
+    };
     // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
     // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
     // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
@@ -374,7 +376,7 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         }
     };
     if let Err((e, settings_back)) = handed {
-        roll_back_keychain(state.token_store.as_ref(), previous, settings_back, &state.data_dir, &signing_in);
+        roll_back_keychain(&state, previous, settings_back, &signing_in);
         return Err(e);
     }
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
@@ -406,19 +408,45 @@ fn forget_sign_in_mark(data_dir: &std::path::Path, id: &str, handed: bool) {
     }
 }
 
-/// The keychain after a sign-in that could not take over (`id`, its mark). With settings.json the sign-in before's again
-/// (`settings_back`), it gets the token before back, and the mark goes once both are back. Settings that could not be
-/// written back may still name this sign-in's server, where the token before must never go: the keychain forgets it
-/// (the sign-in before signs in again) and the mark stays for the next start (`owner::cut_short`).
-fn roll_back_keychain(store: &dyn crate::net::keychain::TokenStore, previous: Option<String>, settings_back: bool, data_dir: &std::path::Path, id: &str) {
-    if !settings_back {
+/// The token in memory and the sign-in's number as a sign-in begins (`adopt_registration`), read under the queue lock.
+struct TokenBefore {
+    token: Option<String>,
+    sign_in: u64,
+}
+
+impl TokenBefore {
+    fn now(state: &AppState) -> Self {
+        Self { token: state.token.lock().unwrap_or_else(|p| p.into_inner()).clone(), sign_in: state.sign_in_number() }
+    }
+
+    /// Nobody signed in or out since: the same token in memory, the same sign-in.
+    fn still_here(&self, state: &AppState) -> bool {
+        let now = Self::now(state);
+        now.token == self.token && now.sign_in == self.sign_in
+    }
+}
+
+/// The keychain after a sign-in that could not take over (`id`, its mark; `before`, as it began). With settings.json the
+/// sign-in before's again (`settings_back`) and that sign-in still the one here, it gets the token before back, and the
+/// mark goes once both are back. Else the keychain forgets the token and the mark stays for the next start
+/// (`owner::cut_short`): settings that could not be written back may still name this sign-in's server, where the token
+/// before must never go, and after a sign-out (or another sign-in) the token before is not this computer's any more.
+fn roll_back_keychain(state: &AppState, before: TokenBefore, settings_back: bool, id: &str) {
+    // Looked at under the queue lock, as a sign-out or a sign-in changes them. Both hold `sign_in_lock` while they do, as
+    // the sign-in rolled back here still does: nothing changes them before the keychain is written.
+    let still_here = {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        before.still_here(state)
+    };
+    let store = state.token_store.as_ref();
+    if !settings_back || !still_here {
         if let Err(e) = store.forget() {
             eprintln!("[echoledger] the keychain kept the new sign-in's token, which the next start deals with: {e}");
         }
         return;
     }
-    if restore_token(store, previous) {
-        forget_sign_in_mark(data_dir, id, false);
+    if restore_token(store, before.token) {
+        forget_sign_in_mark(&state.data_dir, id, false);
     }
 }
 
@@ -678,6 +706,9 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
     crate::secret_copy::clear_now(&app).await;
+    // One sign-in or sign-out at a time (`adopt_registration`): a sign-in that fails never gives the keychain the token
+    // before back after this forgot it. Held until the token in memory is gone and the settings say signed out.
+    let one_at_a_time = state.sign_in_lock.lock().await;
     state.token_store.forget().map_err(AppError::Keychain)?;
     {
         // The sign-in ends as the account it was, under the queue lock with the token (as a sign-in does). The token
@@ -709,6 +740,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
+    drop(one_at_a_time);
     // Nothing of this account's storage stays (the banner, the tray, the refusals).
     crate::storage::forget(&app);
     let _ = std::fs::remove_file(paths::library(&state.data_dir));

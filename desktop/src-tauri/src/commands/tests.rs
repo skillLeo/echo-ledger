@@ -712,11 +712,11 @@ fn a_sign_in_or_sign_out_ends_the_sign_in_before_under_the_queue_lock_and_always
     assert!(handed < failed_here && failed_here < ended && adopt[failed_here..ended].contains("let settings_back = state.restore_sign_in(&before).is_ok();"), "{adopt}");
     assert!(at(&adopt, "let before = state.settings();") < stamped, "{adopt}");
     assert_eq!(adopt.matches("owner_checked.store(").count(), 1, "the account counts as read only once it is handed over: {adopt}");
-    let previous = at(&adopt, "let previous = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone();");
+    let previous = at(&adopt, "TokenBefore::now(&state)");
     let saved = at(&adopt, "state.token_store.save(&registered.token)");
     let failed = at(&adopt, "if let Err((e, settings_back)) = handed {");
     assert!(previous < saved && saved < lock && token < failed, "{adopt}");
-    let rolled_back = failed + adopt[failed..].find("roll_back_keychain(state.token_store.as_ref(), previous, settings_back, &state.data_dir, &signing_in);").expect("the keychain rolled back");
+    let rolled_back = failed + adopt[failed..].find("roll_back_keychain(&state, previous, settings_back, &signing_in);").expect("the keychain rolled back");
     assert!(rolled_back < failed + adopt[failed..].find("return Err(e);").unwrap(), "{adopt}");
     // The account counts as read only when the server answered (an account, or none).
     assert!(at(&adopt, "let read = account.is_ok();") < at(&adopt, "let incoming = crate::owner::Owner::new("), "{adopt}");
@@ -907,25 +907,30 @@ fn a_sign_in_keeps_its_mark_from_before_its_token_until_its_queue_is_handed_over
     let lock = at("let _guard = state.queue_lock.lock()");
     let finished = at("if !state.finish_cut_short_locked() {\n            return Err(AppError::msg(LAST_SIGN_IN_UNFINISHED));\n        }");
     let mark = at("let signing_in = crate::owner::begin_sign_in(&state.data_dir, api.base_url(), &final_pins)?;");
-    assert!(lock < finished && finished < mark && adopt[finished..mark].contains("\n    }\n"), "under the lock, before the mark: {adopt}");
+    assert!(lock < finished && finished < mark && adopt[finished..mark].contains("\n    };\n"), "under the lock, before the mark: {adopt}");
     let saved = at("if let Err(e) = state.token_store.save(&registered.token) {");
     let refused = at("return Err(AppError::Keychain(e));");
     assert!(mark < saved && saved < refused && adopt[saved..refused].contains("forget_sign_in_mark(&state.data_dir, &signing_in, false);"), "{adopt}");
     let failed = at("if let Err((e, settings_back)) = handed {");
-    let restored = at("roll_back_keychain(state.token_store.as_ref(), previous, settings_back, &state.data_dir, &signing_in);");
+    let restored = at("roll_back_keychain(&state, previous, settings_back, &signing_in);");
     let done = at("    forget_sign_in_mark(&state.data_dir, &signing_in, true);\n    state.cut_short_replaced();\n    drop(one_at_a_time);\n");
     assert!(failed < restored && restored < done && at("*state.token.lock().unwrap() = Some(registered.token);") < failed, "{adopt}");
     assert_eq!(adopt.matches("forget_sign_in_mark(").count(), 2, "{adopt}");
     // One sign-in at a time, from the token before until its mark is gone (the mark follows the keychain's order).
     let one = at("let one_at_a_time = state.sign_in_lock.lock().await;");
-    assert!(one < at("let previous = state.token.lock()") && one < lock, "{adopt}");
+    let previous = at("let previous = {");
+    assert!(one < previous && one < lock, "{adopt}");
+    // The token before and its sign-in are read under the queue lock, after a sign-in cut short is finished.
+    assert!(previous < lock && finished < at("TokenBefore::now(&state)") && at("TokenBefore::now(&state)") < mark, "{adopt}");
     assert_eq!(adopt.matches("drop(one_at_a_time);").count(), 1, "{adopt}");
     assert_eq!(adopt[one..done].matches(".await").count(), 1, "nothing else waits while it is held: {adopt}");
     // The rollback: the token before goes back only with settings.json, and the mark only with both.
     let roll = &code[code.find("fn roll_back_keychain(").unwrap()..];
     let roll = &roll[..roll.find("\n}\n").unwrap()];
-    let forget = roll.find("if !settings_back {\n        if let Err(e) = store.forget() {").expect("settings not back: the keychain forgets");
-    assert!(forget < roll.find("return;").unwrap() && roll.find("return;").unwrap() < roll.find("if restore_token(store, previous) {\n        forget_sign_in_mark(data_dir, id, false);").unwrap(), "{roll}");
+    let checked = roll.find("let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());\n        before.still_here(state)").expect("looked at under the queue lock");
+    let forget = roll.find("if !settings_back || !still_here {\n        if let Err(e) = store.forget() {").expect("settings not back, or signed out since: the keychain forgets");
+    let restore = roll.find("if restore_token(store, before.token) {\n        forget_sign_in_mark(&state.data_dir, id, false);").unwrap();
+    assert!(checked < forget && forget < roll.find("return;").unwrap() && roll.find("return;").unwrap() < restore, "{roll}");
     assert_eq!(adopt.matches(", true);").count(), 1, "only a sign-in handed over takes the marks before it: {adopt}");
     let lib = include_str!("../lib.rs");
     let load = &lib[lib.find("    fn load(data_dir: PathBuf, smoke: bool) -> Self {").unwrap()..];
@@ -937,27 +942,39 @@ fn a_sign_in_keeps_its_mark_from_before_its_token_until_its_queue_is_handed_over
     assert!(forget < read.find("self.token_store.load()").unwrap() && read[forget..read.find("self.token_store.load()").unwrap()].contains("return;"), "never read: {read}");
 }
 
+/// A state signed in with `OLD-TOKEN` (in memory and in the keychain) and a sign-in that began on top of it: the token
+/// before as it read it, its mark, and the keychain holding its own token.
+fn sign_in_on_top_of(state: &crate::AppState) -> (TokenBefore, String) {
+    *state.token.lock().unwrap() = Some("OLD-TOKEN".into());
+    state.token_store.save("OLD-TOKEN").unwrap();
+    let before = {
+        let _guard = state.queue_lock.lock().unwrap();
+        TokenBefore::now(state)
+    };
+    let id = crate::owner::begin_sign_in(&state.data_dir, "https://new.example.test", &[]).unwrap();
+    state.token_store.save("NEW-TOKEN").unwrap();
+    (before, id)
+}
+
 #[test]
 fn a_rollback_whose_settings_could_not_be_written_back_never_gives_the_keychain_the_token_before() {
-    use crate::net::keychain::{MemoryStore, TokenStore};
     // Security review: the new sign-in's server is in settings.json, then the hand-over fails and settings.json can't be
     // written back. The token before must never go to the new server at the next start: the keychain forgets it and the
     // mark stays; only with settings.json back does it get the token before, and the mark goes only with both.
     let data = tempfile::tempdir().unwrap();
-    let dir = data.path();
-    let store = MemoryStore::default();
-    let id = crate::owner::begin_sign_in(dir, "https://new.example.test", &[]).unwrap();
-    store.save("NEW-TOKEN").unwrap();
-    roll_back_keychain(&store, Some("OLD-TOKEN".into()), false, dir, &id);
-    assert_eq!(store.load().unwrap(), None, "forgotten, never the token before");
-    assert!(crate::owner::sign_in_cut_short(dir), "the mark stays for the next start");
-    store.save("NEW-TOKEN").unwrap();
-    roll_back_keychain(&store, Some("OLD-TOKEN".into()), true, dir, &id);
-    assert_eq!(store.load().unwrap().as_deref(), Some("OLD-TOKEN"));
-    assert!(!crate::owner::sign_in_cut_short(dir), "both back: the mark goes");
+    let mut state = crate::AppState::load(data.path().to_path_buf(), true);
+    let (before, id) = sign_in_on_top_of(&state);
+    roll_back_keychain(&state, before, false, &id);
+    assert_eq!(state.token_store.load().unwrap(), None, "forgotten, never the token before");
+    assert!(crate::owner::sign_in_cut_short(data.path()), "the mark stays for the next start");
+    crate::owner::forgotten(data.path()).unwrap();
+    let (before, id) = sign_in_on_top_of(&state);
+    roll_back_keychain(&state, before, true, &id);
+    assert_eq!(state.token_store.load().unwrap().as_deref(), Some("OLD-TOKEN"));
+    assert!(!crate::owner::sign_in_cut_short(data.path()), "both back: the mark goes");
     // A keychain that can't take the token before back keeps the mark.
     struct Refusing;
-    impl TokenStore for Refusing {
+    impl crate::net::keychain::TokenStore for Refusing {
         fn load(&self) -> Result<Option<String>, String> {
             Ok(Some("NEW-TOKEN".into()))
         }
@@ -968,9 +985,53 @@ fn a_rollback_whose_settings_could_not_be_written_back_never_gives_the_keychain_
             Err("refused".into())
         }
     }
-    let id = crate::owner::begin_sign_in(dir, "https://new.example.test", &[]).unwrap();
-    roll_back_keychain(&Refusing, Some("OLD-TOKEN".into()), true, dir, &id);
-    assert!(crate::owner::sign_in_cut_short(dir));
+    state.token_store = Box::new(Refusing);
+    let before = TokenBefore::now(&state);
+    let id = crate::owner::begin_sign_in(data.path(), "https://new.example.test", &[]).unwrap();
+    roll_back_keychain(&state, before, true, &id);
+    assert!(crate::owner::sign_in_cut_short(data.path()));
+}
+
+#[test]
+fn a_sign_out_while_a_sign_in_fails_is_never_undone_by_its_rollback() {
+    // Security review: a sign-out forgets the token while a sign-in that is failing still holds the token before. Its
+    // rollback must not put that token back in the keychain: this computer stays signed out. A sign-out waits for a
+    // sign-in (`sign_in_lock`), and the rollback looks again at the token and the sign-in before it writes.
+    let data = tempfile::tempdir().unwrap();
+    let state = crate::AppState::load(data.path().to_path_buf(), true);
+    let (before, id) = sign_in_on_top_of(&state);
+    // The sign-out's own steps, as `unpair` takes them.
+    state.token_store.forget().unwrap();
+    {
+        let _guard = state.queue_lock.lock().unwrap();
+        state.end_sign_in(state.owner());
+        *state.token.lock().unwrap() = None;
+    }
+    roll_back_keychain(&state, before, true, &id);
+    assert_eq!(state.token_store.load().unwrap(), None, "still signed out");
+    assert_eq!(*state.token.lock().unwrap(), None);
+    // A sign-in in between counts the same: the token before is not this computer's any more.
+    crate::owner::forgotten(data.path()).unwrap();
+    let (before, id) = sign_in_on_top_of(&state);
+    {
+        let _guard = state.queue_lock.lock().unwrap();
+        state.end_sign_in(state.owner());
+    }
+    roll_back_keychain(&state, before, true, &id);
+    assert_eq!(state.token_store.load().unwrap(), None, "another sign-in's: never the token before");
+    // And the sign-out waits for the sign-in lock from before it forgets the token until it is signed out.
+    let code = include_str!("../commands.rs");
+    let unpair = &code[code.find("pub async fn unpair(").unwrap()..];
+    let unpair = &unpair[..unpair.find("\n}\n").unwrap()];
+    let at = |needle: &str| unpair.find(needle).unwrap_or_else(|| panic!("{needle}: {unpair}"));
+    let one = at("let one_at_a_time = state.sign_in_lock.lock().await;");
+    let done = at("    state.note_sign_out()?;\n    drop(one_at_a_time);\n");
+    assert!(one < at("state.token_store.forget()") && at("*state.token.lock().unwrap() = None;") < done, "{unpair}");
+    assert_eq!(unpair[one..done].matches(".await").count(), 1, "nothing else waits while it is held: {unpair}");
+    assert_eq!(unpair.matches("drop(one_at_a_time);").count(), 1, "{unpair}");
+    // A sign-in never signs out on its way (it holds the lock).
+    let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
+    assert!(!adopt[..adopt.find("\n}\n").unwrap()].contains("unpair("), "{adopt}");
 }
 
 #[test]
