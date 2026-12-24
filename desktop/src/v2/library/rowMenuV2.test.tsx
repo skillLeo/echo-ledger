@@ -186,6 +186,19 @@ describe("rows with one menu (row_menu_v2)", () => {
     expect(groups(menu)[0][0]).not.toBe("Open");
   });
 
+  it("selection mode's bar: N selected, Move to project, Labels, Export, Move to Trash, ⋯ (Transcribe there) and ✕", async () => {
+    await show();
+    fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });
+    fireEvent.click(row("Usman Chaudhry"));
+    const bar = screen.getByRole("toolbar", { name: "Selected recordings" });
+    expect(within(bar).getByText("2 selected")).toBeTruthy();
+    const names = within(bar).getAllByRole("button").map((b) => b.getAttribute("aria-label") || b.textContent?.trim());
+    expect(names).toEqual(expect.arrayContaining(["Move to project", "Labels", "Share or export", "Move to Trash", "More actions", "Cancel selection"]));
+    expect(within(bar).queryByRole("button", { name: /^Transcribe/ })).toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: "More actions" }));
+    expect(within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitem", { name: /Transcribe/ })).toBeTruthy();
+  });
+
   it("Ctrl-click and Shift-click start selection mode too", async () => {
     await show();
     fireEvent.click(row("Bilal Usmani"), { ctrlKey: true });

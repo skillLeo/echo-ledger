@@ -2116,24 +2116,27 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               <h2 className="el-body-strong el-lib-row2__selected" aria-live="polite" dir="auto">{pickedIds.length ? t(":count selected", { count: pickedIds.length }) : t("Select recordings")}</h2>
               {tooMany && <span className="el-caption el-secondary" role="status">{overWords(pickedIds.length)}</span>}
               <div className="el-lib-row2__end">
-                <Button size="sm" variant="quiet" icon={Icons.TranscriptIcon} disabled={!pickedIds.length || tooMany || pickedIds.length > MAX_TRANSCRIBE}
-                  onClick={() => setOrganise({ kind: "transcribe", ids: pickedIds })}>
-                  {pickedIds.length > MAX_TRANSCRIBE && !tooMany ? t("Transcribe (:max at a time)", { max: MAX_TRANSCRIBE }) : t("Transcribe")}
-                </Button>
+                {/* row_menu_v2 (ROW_MENU.md 5): Move to project, Labels, Export, Move to Trash and ✕; Transcribe in ⋯. */}
+                {!rowMenuOn && (
+                  <Button size="sm" variant="quiet" icon={Icons.TranscriptIcon} disabled={!pickedIds.length || tooMany || pickedIds.length > MAX_TRANSCRIBE}
+                    onClick={() => setOrganise({ kind: "transcribe", ids: pickedIds })}>
+                    {pickedIds.length > MAX_TRANSCRIBE && !tooMany ? t("Transcribe (:max at a time)", { max: MAX_TRANSCRIBE }) : t("Transcribe")}
+                  </Button>
+                )}
                 <Button size="sm" variant="quiet" icon={Icons.MoveIcon} disabled={!pickedIds.length || tooMany}
                   onClick={() => setOrganise({ kind: "move", ids: pickedIds })}>{t("Move to project")}</Button>
                 <Button size="sm" variant="quiet" icon={Icons.LabelIcon} disabled={!pickedIds.length || tooMany}
-                  onClick={() => setOrganise({ kind: "label", ids: pickedIds })}>{t("Label")}</Button>
+                  onClick={() => setOrganise({ kind: "label", ids: pickedIds })}>{rowMenuOn ? t("Labels") : t("Label")}</Button>
                 {pickedIds.length > 0 && !tooMany && (
                   <Menu label={t("Share or export")} button={{ variant: "quiet", size: "sm", icon: Icons.ShareIcon, text: t("Export"), "aria-label": t("Share or export"), title: t("Share or export") }}
                     items={[...exportMenu((format) => void exportRecordings(pickedIds, format, say, shownExportView((items ?? []).filter((i) => pickedIds.includes(i.id))))).items!.map((i) => ({ ...i, group: t("Export transcripts") })),
                       { label: t("Copy for AI"), icon: Icons.SparkleIcon, group: t("Copy"), onPick: () => void copyForAiToClipboard((items ?? []).filter((i) => pickedIds.includes(i.id)), say) }]} />
                 )}
                 <Button size="sm" variant="quiet" icon={Icons.TrashIcon} title={t("Delete (:key)", { key: "Del" })} aria-keyshortcuts="Delete" disabled={!pickedIds.length || tooMany}
-                  onClick={() => deleteOrAsk(pickedIds)}>{t("Delete")}</Button>
+                  onClick={() => deleteOrAsk(pickedIds)}>{rowMenuOn ? t("Move to Trash") : t("Delete")}</Button>
                 {pickedIds.length > 0 && (
                   <Menu label={t("More actions")} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }}
-                    items={menuFor(pickedIds, new Set(["open", "select", "move", "label", "transcribe", "export", "ai", "delete"]))} />
+                    items={menuFor(pickedIds, new Set(["open", "select", "move", "label", ...(rowMenuOn ? [] : ["transcribe"]), "export", "ai", "delete"]))} />
                 )}
                 <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Cancel selection")} aria-keyshortcuts="Escape" onClick={endSelection} />
               </div>
