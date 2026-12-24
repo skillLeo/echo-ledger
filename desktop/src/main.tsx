@@ -11,6 +11,7 @@ import { installNativeFeel, SYNC_NOW_EVENT } from "./lib/nativeFeel";
 import { watchTitleDoubleClick } from "./lib/titleClick";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WindowErrorBoundary } from "./components/WindowErrorBoundary";
+import { installErrorReports } from "./lib/errorReports";
 import { preloadArabicScriptFonts } from "./lib/fonts";
 
 // One index.html for every window; the view is chosen from the window label.
@@ -54,6 +55,8 @@ function currentLabel(): string {
 
 const label = currentLabel();
 document.documentElement.dataset.window = label;
+// Every window's uncaught errors become error reports while Send error reports is on (lib/errorReports.ts).
+installErrorReports();
 // The card's Urdu and Arabic faces before its first answer (lib/fonts.ts).
 if (label === "assist") void preloadArabicScriptFonts();
 applyTheme(getThemeChoice());

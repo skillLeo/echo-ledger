@@ -642,6 +642,7 @@ export interface Settings {
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
+  errorReports: boolean; // Settings › Privacy › Send error reports (error_reports.rs); on by default, this computer only
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   assistHeadphonesTip: boolean; // the card suggested headphones once, when the microphone heard the other side (V23-27)
@@ -878,6 +879,7 @@ export interface SettingsPatch {
   screensDuring?: ScreensDuring;
   screenHelpTarget?: Settings["screenHelpTarget"];
   assistPhoneActions?: boolean;
+  errorReports?: boolean;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -3201,6 +3203,8 @@ export const api = {
   macCheckRun: () => invoke<CheckReport>("mac_check_run"),
   macCheckLast: () => invoke<CheckReport | null>("mac_check_last"),
   macCheckCopy: () => invoke<void>("mac_check_copy"),
+  /** A window's uncaught error, without its text (lib/errorReports.ts); the core sends it only while reports are on. */
+  errorReport: (kind: "error" | "rejection" | "render", name: string, stack: string) => invoke<void>("error_report", { kind, name, stack }),
   macCheckSend: () => invoke<string>("mac_check_send"),
   searchLibrary: (query: SearchQuery) => invoke<SearchResult>("search_library", { query }),
   /** The edited transcript; for a client's recording `learn` lists words to offer "Always write X as Y" for (v1.4). */

@@ -1279,6 +1279,8 @@ pub struct SettingsPatch {
     screen_help_target: Option<String>,
     /// Let my phone press Help me now (V23-33): a running session's phone hears the change at once.
     assist_phone_actions: Option<bool>,
+    /// Send error reports (error_reports.rs): followed at once.
+    error_reports: Option<bool>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1342,6 +1344,7 @@ impl SettingsPatch {
         if let Some(v) = self.screens_during { s.screens_during = v; }
         if let Some(v) = &self.screen_help_target && crate::settings::SCREEN_HELP_TARGETS.contains(&v.as_str()) { s.screen_help_target = v.clone(); }
         if let Some(v) = self.assist_phone_actions { s.assist_phone_actions = v; }
+        if let Some(v) = self.error_reports { s.error_reports = v; }
     }
 
     /// Why the patch is refused, before anything changes (pure): for now screen help's "Looks at".
@@ -2397,9 +2400,10 @@ pub async fn whatsapp_share_voice(app: AppHandle, id: String, text: String, shar
 /// `installId` (v1.6) is this install's own: another computer that imported it would sign in as this one. `signInId`
 /// (2.0.0-p) is this sign-in's: imported, the window would read what it kept for another sign-in as this one's.
 /// Screen help's switch and window (`call_prefs::DEVICE_ONLY`) stay on this computer: never in a file either.
-pub const NOT_PORTABLE: [&str; 11] = [
+/// `errorReports` is the person's choice on this computer (error_reports.rs): a file from another never turns it back on.
+pub const NOT_PORTABLE: [&str; 12] = [
     "serverUrl", "pins", "deviceId", "deviceName", "installId", "signInId", "clientId", "onboardingDone", "consentAcknowledged", "assistScreenHelp",
-    "screenHelpTarget",
+    "screenHelpTarget", "errorReports",
 ];
 /// The `format` marker of an exported settings file.
 pub const SETTINGS_FORMAT: &str = "echoledger-settings";
@@ -4846,6 +4850,14 @@ pub fn diagnostic_report_copy(app: AppHandle) -> AppResult<()> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
     let text = crate::diagnostics::report_text(&crate::diagnostics::gather(&app));
     app.clipboard().write_text(text).map_err(|e| AppError::msg(e.to_string()))
+}
+
+/// A window's uncaught error (src/lib/errorReports.ts): its kind, its error's name and its stack's lines, sent as an error
+/// report while Send error reports is on, in a build with a DSN (error_reports.rs). The window is the one Tauri says sent
+/// it; nothing of the error's text is read. Nothing is answered.
+#[tauri::command]
+pub fn error_report(window: WebviewWindow, kind: String, name: String, stack: String) {
+    crate::error_reports::report_window_error(&crate::error_reports::WindowError { kind, name, stack, window: window.label().to_owned() });
 }
 
 /// The last Mac check of this run, to show it again when the page opens.
