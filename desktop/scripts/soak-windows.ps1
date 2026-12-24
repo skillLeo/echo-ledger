@@ -36,8 +36,14 @@ param(
   [int]$GuiGrowth = 100,
   [double]$LengthToleranceS = 10
 )
+# A GitHub Windows runner only, before anything else: it puts a throwaway sign-in in Credential Manager where the app
+# keeps its own (and deletes it afterwards), writes the app's settings and data, and sets the microphone, crash-dump
+# and first-run keys. On a person's PC those are their sign-in, settings and recordings.
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) {
+  throw 'soak-windows.ps1 runs on a GitHub Windows runner only: it replaces the app''s sign-in, settings and data.'
+}
 $ErrorActionPreference = 'Stop'
-$temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
+$temp = $env:RUNNER_TEMP
 if (-not $Out) { $Out = Join-Path $temp 'soak' }
 $null = New-Item -ItemType Directory -Force -Path $Out
 $Out = (Resolve-Path $Out).Path
