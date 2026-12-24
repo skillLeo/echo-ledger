@@ -279,7 +279,7 @@ final class UpgradeFlow
         return $date !== null ? ConsoleDates::format($date, 'j F Y', 'j F Y') : '';
     }
 
-    /** A time as Formats::time writes it ("3:42 pm" or "15:42", as the person chose), in Urdu "3:42 شام". */
+    /** A time as Formats::time writes it ("3:42 PM" or "15:42", as the person chose), in Urdu "3:42 شام". */
     public static function clock(DateTimeInterface|string|null $at): string
     {
         $date = Formats::local($at);
@@ -287,7 +287,7 @@ final class UpgradeFlow
             return Formats::time($at);
         }
 
-        return ConsoleDates::time($date, Shell::preferences()['clock'] === '24h' ? 'H:i' : 'g:i a');
+        return ConsoleDates::time($date, Shell::timeFormat());
     }
 
     public static function approvedLine(UpgradeRequest $request, string $plan): string

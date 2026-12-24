@@ -196,7 +196,7 @@ final class V2RecordingRow
         $now = Carbon::now($zone);
         $local = $at->copy()->locale(app()->getLocale());
         if ($at->isSameDay($now)) {
-            return $local->translatedFormat(Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a');
+            return $local->translatedFormat(Shell::timeFormat());
         }
 
         return $local->translatedFormat($at->year === $now->year ? 'j M' : 'j M Y');
