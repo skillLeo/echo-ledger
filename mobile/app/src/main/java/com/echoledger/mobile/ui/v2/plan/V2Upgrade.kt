@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui.v2.plan
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.Resources
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.PayTo
 import com.echoledger.mobile.core.PlanFormat
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.core.Receipts
@@ -109,11 +111,46 @@ private fun stamp(iso: String?, locale: Locale, is24: Boolean): String? {
 /** The amount to send: "Rs 1,500", or the server's words for it. */
 private fun amountOf(r: UpgradeRequestDto): String? = r.amountDuePkr?.let { PlanFormat.rupees(it) } ?: r.amountDue
 
+/** A payment detail's name on the Pay screen. */
+private val PayTo.Label.words: Int
+    get() = when (this) {
+        PayTo.Label.AccountTitle -> R.string.v2_up_account_title
+        PayTo.Label.Iban -> R.string.v2_up_iban
+        PayTo.Label.AccountNumber -> R.string.v2_up_account_number
+        PayTo.Label.Bank -> R.string.v2_up_bank
+        PayTo.Label.AccountName -> R.string.v2_up_account_name
+        PayTo.Label.JazzCashNumber -> R.string.v2_up_jazzcash_number
+    }
+
+/** An account's section heading: "Pay to" alone, "Pay by bank transfer" and "Pay by JazzCash" side by side. */
+private val PayTo.Heading.words: Int
+    get() = when (this) {
+        PayTo.Heading.PayTo -> R.string.v2_up_pay_to
+        PayTo.Heading.BankTransfer -> R.string.v2_up_pay_by_bank
+        PayTo.Heading.JazzCash -> R.string.v2_up_pay_by_jazzcash
+    }
+
+/**
+ * Share details' text: the plan, the amount, every account with its own labels (each under its heading when there are
+ * more than one), the reference; the server's written instructions when it lists no account.
+ */
+internal fun payShareText(res: Resources, request: UpgradeRequestDto, planName: String): String {
+    val payment = request.payment
+    val accounts = PayTo.accounts(payment?.accounts.orEmpty())
+    return buildString {
+        appendLine(res.getString(R.string.v2_up_share_head, planName))
+        amountOf(request)?.let { appendLine(res.getString(R.string.v2_up_amount) + ": " + it) }
+        PayTo.shareLines(accounts, { res.getString(it.words) }, { res.getString(it.words) }).forEach { appendLine(it) }
+        request.referenceCode?.let { appendLine(res.getString(R.string.v2_up_reference) + ": " + it) }
+        if (accounts.isEmpty()) (payment?.note ?: request.paymentInstructions)?.let { appendLine(it) }
+    }.trim()
+}
+
 /**
  * Upgrading in the new design (classic's UpgradeFlow, the same calls and steps): choose a plan above yours (and a promo
- * code) → pay by bank transfer, every detail copyable → send the receipt (screenshots or a PDF, the transaction ID) →
- * the request's status with its timeline, Cancel request and Request again. An open request opens where it stands;
- * a 100 % code switches the plan on at once. Errors stay in the step, under its button.
+ * code) → pay by bank transfer or JazzCash, every detail copyable → send the receipt (screenshots or a PDF, the
+ * transaction ID) → the request's status with its timeline, Cancel request and Request again. An open request opens
+ * where it stands; a 100 % code switches the plan on at once. Errors stay in the step, under its button.
  */
 @Composable
 fun V2UpgradeFlow(
@@ -610,7 +647,7 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
     val res = context.resources
     val c = EchoV2.colors
     val payment = request.payment
-    val account = payment?.accounts?.firstOrNull()
+    val accounts = PayTo.accounts(payment?.accounts.orEmpty())
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = EchoTokens.Space.s8)) {
@@ -622,7 +659,7 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
                 )
             }
             Text(stringResource(R.string.v2_up_exact), style = EchoV2.type.meta, color = c.textSecondary, modifier = pad)
-            if (payment?.accounts.isNullOrEmpty()) {
+            if (accounts.isEmpty()) {
                 val text = payment?.note ?: request.paymentInstructions
                 if (!text.isNullOrBlank()) {
                     EchoSectionHeader(stringResource(R.string.v2_up_pay_to))
@@ -630,12 +667,11 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
                     CopyRow(stringResource(R.string.v2_up_all_details), stringResource(R.string.v2_up_all_details_help), text)
                 }
             } else {
-                payment?.accounts?.forEach { a ->
-                    EchoSectionHeader(stringResource(R.string.v2_up_pay_to))
-                    a.title?.let { CopyRow(stringResource(R.string.v2_up_account_title), it) }
-                    a.iban?.let { CopyRow(stringResource(R.string.v2_up_iban), PlanFormat.groupIban(it), it.replace(" ", "")) }
-                    a.accountNumber?.let { CopyRow(stringResource(R.string.v2_up_account_number), it, it.filter(Char::isDigit)) }
-                    a.bank?.let { CopyRow(stringResource(R.string.v2_up_bank), listOfNotNull(it, a.branch).joinToString(", "), it) }
+                // Since 2.0.0-bw: with a bank and JazzCash, each section says how it is paid; a JazzCash account is its
+                // name and number only.
+                accounts.forEach { a ->
+                    EchoSectionHeader(stringResource(a.heading.words))
+                    a.rows.forEach { row -> CopyRow(stringResource(row.label.words), row.shown, row.copied) }
                 }
             }
             request.referenceCode?.let { ref ->
@@ -644,26 +680,21 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
                 Text(stringResource(R.string.v2_up_reference_help), style = EchoV2.type.meta, color = c.textSecondary, modifier = pad)
             }
             Column(pad.padding(vertical = EchoTokens.Space.s12), verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                Text(stringResource(R.string.v2_up_any_bank), style = EchoV2.type.body, color = c.textPrimary)
-                account?.title?.let {
+                val anyApp = if (PayTo.onlyJazzCash(accounts)) R.string.v2_up_any_jazzcash else R.string.v2_up_any_bank
+                Text(stringResource(anyApp), style = EchoV2.type.body, color = c.textPrimary)
+                PayTo.bankTitle(accounts)?.let {
                     Text(stringResource(R.string.v2_up_title_check, it), style = EchoV2.type.body, color = c.textPrimary)
                 }
-                if (!payment?.accounts.isNullOrEmpty()) {
+                PayTo.jazzCashName(accounts)?.let {
+                    Text(stringResource(R.string.v2_up_name_check, it), style = EchoV2.type.body, color = c.textPrimary)
+                }
+                if (accounts.isNotEmpty()) {
                     payment?.note?.takeIf { it.isNotBlank() }?.let {
                         Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary)
                     }
                 }
                 EchoButton(stringResource(R.string.v2_up_share_details), {
-                    val text = buildString {
-                        appendLine(res.getString(R.string.v2_up_share_head, planName))
-                        amountOf(request)?.let { appendLine(res.getString(R.string.v2_up_amount) + ": " + it) }
-                        account?.title?.let { appendLine(res.getString(R.string.v2_up_account_title) + ": " + it) }
-                        account?.iban?.let { appendLine(res.getString(R.string.v2_up_iban) + ": " + it.replace(" ", "")) }
-                        account?.accountNumber?.let { appendLine(res.getString(R.string.v2_up_account_number) + ": " + it) }
-                        account?.bank?.let { appendLine(res.getString(R.string.v2_up_bank) + ": " + it) }
-                        request.referenceCode?.let { appendLine(res.getString(R.string.v2_up_reference) + ": " + it) }
-                        if (account == null) (payment?.note ?: request.paymentInstructions)?.let { appendLine(it) }
-                    }.trim()
+                    val text = payShareText(res, request, planName)
                     runCatching {
                         context.startActivity(
                             Intent.createChooser(
