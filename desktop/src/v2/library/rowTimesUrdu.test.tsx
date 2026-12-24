@@ -121,7 +121,7 @@ describe("a row's time", () => {
     await urdu();
     expect(formatTime(on(15, 42), "en")).toBe("3:42 PM");
     expect(aiHeader(makeItem("x", { title: "Call", started_at: at(15, 42), duration_ms: 60_000 }), [])).toMatch(/, 3:42 PM( · |$)/m);
-    expect(timeRange("22:00", "07:00")).toBe("10 pm–7 am");
+    expect(timeRange("22:00", "07:00")).toBe("10 PM–7 AM");
     expect(backAbout(at(23, 50), NOW)).toMatch(/^Back about 11:50\sPM\.$/);
     expect(clockTime(on(23, 50), "en")).toMatch(/^11:50\sPM$/);
     setClock24(true);
