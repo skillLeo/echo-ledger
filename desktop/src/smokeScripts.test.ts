@@ -193,7 +193,7 @@ describe("the workflows run the smoke test", () => {
 
   it("on both Mac chips, on real runners, with the release job only on tags", () => {
     const mac = workflow("desktop-mac.yml");
-    const all = { event_name: "workflow_dispatch", ref: "refs/heads/v1.1" };
+    const all = { event_name: "push", ref: "refs/heads/v1.1" };
     expect(macMatrix(mac, "build", all).map((leg) => leg.runner)).toEqual(["macos-15", "macos-15-intel"]);
     expect(macMatrix(mac, "smoke", all).map((leg) => leg.runner)).toEqual(["macos-26", "macos-26-intel"]);
     expect(mac).not.toContain("checks: false");
@@ -218,6 +218,14 @@ describe("the workflows run the smoke test", () => {
     const silicon = ["EchoLedger-mac-apple-silicon"];
     expect(chips("workflow_dispatch", "refs/heads/ci/train-7")).toEqual([silicon, silicon]);
     expect(chips("workflow_dispatch", "refs/heads/ci/train-7", { intel: true })).toEqual([both, both]);
+    // A run by hand follows "intel" on v1.1 and main too (an Apple Silicon check of v1.1 waited about 70 min for Intel);
+    // a v* tag is a release and always builds both, by hand too.
+    for (const ref of ["refs/heads/v1.1", "refs/heads/main"]) {
+      expect(chips("workflow_dispatch", ref), ref).toEqual([silicon, silicon]);
+      expect(chips("workflow_dispatch", ref, { intel: false }), ref).toEqual([silicon, silicon]);
+      expect(chips("workflow_dispatch", ref, { intel: true }), ref).toEqual([both, both]);
+    }
+    expect(chips("workflow_dispatch", "refs/tags/v2.3.0")).toEqual([both, both]);
     expect(chips("pull_request", "refs/pull/12/merge")).toEqual([silicon, silicon]);
     // Each smoke leg tests an app its build leg made, on the same chip.
     const build = macMatrix(mac, "build", { event_name: "push", ref: "refs/heads/v1.1" });
