@@ -121,7 +121,7 @@
   padding-block: var(--el-space-4);
   padding-inline: var(--el-component-button-padding-x);
   border: var(--el-border-hairline) solid transparent;
-  border-radius: var(--el-component-button-radius);
+  border-radius: var(--el-desktop-control-radius);
   font-weight: var(--el-text-body-strong-weight);
   white-space: nowrap;
   cursor: pointer;
@@ -133,11 +133,11 @@
 .el-button--sm.el-button--icon { min-inline-size: calc(var(--el-space-24) + var(--el-space-4)); }
 .el-button--primary { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
 .el-button--primary:hover:not(:disabled) { background: var(--el-role-accent-hover); }
-.el-button--secondary { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); border-color: var(--el-role-border-strong); }
-.el-button--secondary:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
+.el-button--secondary { background: transparent; color: var(--el-role-text-primary); border-color: var(--el-role-border-control); }
+.el-button--secondary:hover:not(:disabled) { background: var(--el-role-state-hover); }
 .el-button--quiet { background: transparent; color: var(--el-role-text-primary); }
-.el-button--quiet:hover:not(:disabled) { background: var(--el-role-bg-subtle); }
-.el-button--danger { background: var(--el-role-bg-surface); color: var(--el-role-danger-default); border-color: var(--el-role-danger-default); }
+.el-button--quiet:hover:not(:disabled) { background: var(--el-role-state-hover); }
+.el-button--danger { background: transparent; color: var(--el-role-danger-default); border-color: var(--el-role-border-control); }
 .el-button--danger:hover:not(:disabled) { background: var(--el-role-danger-soft); }
 /* Disabled: its border kept and its words a 75% mix of secondary text into disabled text, at least 4:1 on its fill
    and on the surface in both themes (4.3:1 and 4.8:1 light, 5.4:1 and 5.9:1 dark; Urdu's thin strokes need the 4:1;
@@ -157,7 +157,7 @@
   padding-inline: var(--el-space-12);
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-strong);
-  border-radius: var(--el-component-field-radius);
+  border-radius: var(--el-desktop-control-radius);
   color: var(--el-role-text-secondary);
 }
 .el-input:focus-within { border-color: var(--el-role-accent-default); }
@@ -186,7 +186,7 @@
   padding-inline: var(--el-space-12) var(--el-space-8);
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-strong);
-  border-radius: var(--el-component-field-radius);
+  border-radius: var(--el-desktop-control-radius);
   text-align: start;
   cursor: pointer;
 }
@@ -275,10 +275,10 @@
   min-block-size: var(--el-component-list-row-height);
   padding-block: var(--el-space-8);
   padding-inline: var(--el-space-12);
-  border-radius: var(--el-radius-md);
+  border-radius: var(--el-desktop-row-radius);
 }
 .el-row--compact { min-block-size: var(--el-component-list-row-height-compact); padding-block: var(--el-space-4); }
-.el-row--interactive:hover { background: var(--el-role-bg-subtle); }
+.el-row--interactive:hover { background: var(--el-role-state-hover); }
 .el-row[aria-current="true"], .el-row--selected { background: var(--el-role-accent-soft); }
 .el-row__hit:focus-visible { outline-offset: calc(var(--el-focus-offset) * -1); }
 .el-row__hit {
@@ -398,7 +398,7 @@
   padding-block: var(--el-space-12);
   padding-inline: var(--row-pad);
   margin-inline: var(--el-space-8);
-  border-radius: var(--el-radius-md);
+  border-radius: var(--el-desktop-row-radius);
 }
 .el-row--library.el-row--compact { min-block-size: calc(var(--el-space-48) + var(--el-space-8)); padding-block: var(--el-space-4); }
 .el-row--library > .el-row__main, .el-row--library > .el-row__end { display: contents; }
@@ -440,7 +440,7 @@
 .el-row--library.el-row--pick + .el-row--library.el-row--pick::before { inset-inline-start: calc(var(--row-pad) + var(--el-space-16) + var(--el-space-8) + var(--el-space-40) + var(--el-space-16)); }
 .el-row--library:is(.el-row--interactive:hover, .el-row--selected, :has(> .el-row__hit:focus-visible))::before,
 .el-row--library:is(.el-row--interactive:hover, .el-row--selected, :has(> .el-row__hit:focus-visible)) + .el-row--library::before { border-color: transparent; }
-.el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible) { background: var(--el-role-bg-subtle); --row-bg: var(--el-role-bg-subtle); }
+.el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible) { background: var(--el-role-state-hover); --row-bg: var(--el-role-bg-subtle); }
 .el-row--library.el-row--selected { background: var(--el-role-accent-soft); --row-bg: var(--el-role-accent-soft); }
 
 /* ---- Chip and FilterBar ------------------------------------------------------------------------------------- */
@@ -470,7 +470,7 @@
 :lang(ur) .el-chip { min-block-size: calc(var(--el-text-urdu-caption-line) + var(--el-space-8)); line-height: var(--el-text-urdu-caption-line); padding-block: 0; }
 .el-chip-clear { margin-inline-start: calc(-1 * var(--el-space-4)); }
 .el-list-section__button { display: inline-flex; align-items: center; gap: var(--el-space-8); border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.el-list-section__button .el-icon { transition: transform var(--el-motion-fast); }
+.el-list-section__button .el-icon { transition: transform var(--el-motion-fast) var(--el-motion-ease-out); }
 .el-list-section__button[aria-expanded="false"] .el-icon { transform: rotate(-90deg); }
 .el-list-section__count { color: var(--el-role-text-secondary); font-weight: var(--el-text-body-weight); }
 .el-list-section--pick { display: flex; align-items: center; gap: var(--el-space-8); }
@@ -573,7 +573,7 @@
   margin: var(--el-space-12) var(--el-space-32) 0;
   padding: var(--el-space-8) var(--el-space-8) var(--el-space-8) var(--el-space-16);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
   background: var(--el-role-bg-surface);
 }
 .el-banner--warning { background: var(--el-role-warning-soft); }
@@ -721,7 +721,7 @@
 .el-card {
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
 }
 /* The avatar: a circle with the initials, or the photo filling it. Classic keeps its neutral circle. */
 .el-avatar {
@@ -764,7 +764,7 @@
   inline-size: var(--el-sidebar-width, calc(var(--el-space-64) * 3.5));
   flex: none;
   padding: var(--el-space-16) var(--el-space-8);
-  background: var(--el-role-bg-subtle);
+  background: var(--el-role-bg-panel);
   border-inline-end: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 .el-sidebar__brand { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-4) var(--el-space-8) var(--el-space-16); font-weight: var(--el-text-body-strong-weight); }
@@ -773,16 +773,16 @@
   display: flex; align-items: center; gap: var(--el-space-12);
   min-block-size: var(--el-component-button-height);
   padding-inline: var(--el-space-8);
-  border: 0; border-radius: var(--el-radius-sm);
+  border: 0; border-radius: var(--el-desktop-control-radius);
   background: transparent; color: var(--el-role-text-secondary);
   text-align: start; cursor: pointer;
 }
-.el-nav-item:hover { background: var(--el-role-border-default); color: var(--el-role-text-primary); }
-.el-nav-item[aria-current="page"] { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-border-default); }
+.el-nav-item:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.el-nav-item[aria-current="page"] { background: var(--el-role-state-selected); color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-nav-item__count { margin-inline-start: auto; }
 .el-nav-item__dot {
   display: none; position: absolute; inset-block-start: var(--el-space-4); inset-inline-end: var(--el-space-8);
-  box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-subtle);
+  box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-panel);
 }
 /* A panel row's dot at its end (Setup & health's "needs setup", DES-07): the rail's dot, in the row; amber, as the
    status line's "Needs setup". */
@@ -790,8 +790,9 @@
   flex: none; margin-inline-start: auto; inline-size: var(--el-desktop-badge-dot); block-size: var(--el-desktop-badge-dot);
   border-radius: var(--el-radius-full); background: var(--el-role-warning-default);
 }
-.el-nav-item:hover .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-border-default); }
-.el-nav-item[aria-current="page"] .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-surface); }
+/* The wash under a hovered or current item is see-through: the dot's ring stays the panel's colour. */
+.el-nav-item:hover .el-nav-item__dot,
+.el-nav-item[aria-current="page"] .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-panel); }
 
 .el-player { display: flex; align-items: center; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); }
 .el-player__play.el-button { border-radius: var(--el-radius-full); min-inline-size: var(--el-space-40); min-block-size: var(--el-space-40); }
@@ -850,10 +851,10 @@
 .el-shell__status { padding: var(--el-space-8); }
 .el-shell__me {
   display: flex; align-items: center; gap: var(--el-space-8);
-  padding: var(--el-space-8); border: 0; border-radius: var(--el-radius-sm);
+  padding: var(--el-space-8); border: 0; border-radius: var(--el-desktop-control-radius);
   background: transparent; text-align: start; cursor: pointer; min-inline-size: 0;
 }
-.el-shell__me:hover { background: var(--el-role-border-default); }
+.el-shell__me:hover { background: var(--el-role-state-hover); }
 .el-sidebar .el-avatar { background: var(--el-role-border-default); }
 .el-shell__me-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-2); min-inline-size: 0; }
 .el-shell__me-name { font-weight: var(--el-text-body-strong-weight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
@@ -1201,7 +1202,7 @@ button.el-step__head { cursor: pointer; }
 .el-mic-chip .el-button--primary { background: var(--el-role-hud-accent); color: var(--el-role-hud-surface); }
 .el-mic-chip .el-button--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 88%, var(--el-role-hud-text)); }
 .el-mic-chip .el-button--primary:active:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 80%, var(--el-role-hud-text)); }
-.el-mic-chip :focus-visible, .el-mic-chip__menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-space-2); }
+.el-mic-chip :focus-visible, .el-mic-chip__menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-focus-offset); }
 .el-mic-chip__error { margin: 0; color: var(--el-role-hud-danger); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 .el-mic-chip__line { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: var(--el-space-2); background: var(--el-role-hud-separator); }
 .el-mic-chip__line > span { display: block; block-size: 100%; background: var(--el-role-hud-accent); transform-origin: left center; animation: el-aftercall-line linear both; }
@@ -1401,7 +1402,7 @@ button.el-step__head { cursor: pointer; }
   background: var(--el-role-hud-accent); box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-hud-surface);
 }
 .el-pill__controls .el-button .el-icon, .el-pill__controls .el-button svg { inline-size: var(--el-component-pill-icon); block-size: var(--el-component-pill-icon); }
-.el-pill :focus-visible, .el-pill-menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-space-2); }
+.el-pill :focus-visible, .el-pill-menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-focus-offset); }
 .el-pill-menu {
   min-inline-size: var(--el-component-pill-menu-width-min);
   border-radius: var(--el-component-pill-menu-radius);
@@ -1462,7 +1463,7 @@ button.el-step__head { cursor: pointer; }
   padding: var(--el-space-8) var(--el-space-12) var(--el-space-12);
   background: var(--el-role-bg-overlay);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
   box-shadow: var(--el-shadow-2);
 }
 .el-assist__offer { display: flex; flex-direction: column; gap: var(--el-space-8); }
@@ -1780,7 +1781,7 @@ div.el-assist__practice-hold > p { margin: 0; }
   border-radius: var(--el-radius-sm);
 }
 .el-more > summary::-webkit-details-marker { display: none; }
-.el-more > summary > .el-icon { transition: transform var(--el-motion-fast); }
+.el-more > summary > .el-icon { transition: transform var(--el-motion-fast) var(--el-motion-ease-out); }
 .el-more[open] > summary > .el-icon { transform: rotate(90deg); }
 [dir="rtl"] .el-more[open] > summary > .el-icon { transform: rotate(-90deg); }
 .el-more > summary:hover { text-decoration: underline; }
@@ -1796,7 +1797,7 @@ div.el-assist__practice-hold > p { margin: 0; }
    Change; Needs setup · Fix; a viewer's "Recording is off for viewers", with nothing to press. */
 .el-live-auto { margin: 0 0 var(--el-space-16); }
 .el-live-auto--problem { color: var(--el-role-text-primary); }
-.el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
+.el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: var(--el-text-body-strong-weight); cursor: pointer; }
 .el-live-auto__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
 /* Tools' overview: one card of rows, as Settings' groups (never a grid that leaves one alone): each row its icon (bare,
    in the accent, as the Assistant page's choices have theirs: assistant.css .el-hub-choice__icon), the tool's name, what
@@ -1805,7 +1806,7 @@ div.el-assist__practice-hold > p { margin: 0; }
   margin: 0; padding: 0; list-style: none;
   background: var(--el-role-bg-surface);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
   overflow: hidden;
 }
 .el-live-card {
@@ -1842,7 +1843,7 @@ div.el-assist__practice-hold > p { margin: 0; }
   padding: var(--el-space-20); margin-block-end: var(--el-space-24);
   background: var(--el-role-accent-soft);
   border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
 }
 .el-coach-card__icon {
   display: inline-flex; align-items: center; justify-content: center;
@@ -2236,7 +2237,7 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-first-day__choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--el-space-64) * 2.5)), 1fr)); gap: var(--el-space-8); }
 .el-first-day__choice {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--el-space-12); row-gap: var(--el-space-2); align-items: center;
-  padding: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-component-card-radius);
+  padding: var(--el-space-12); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-desktop-card-radius);
   background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font: inherit; text-align: start; cursor: pointer;
   transition: border-color var(--el-motion-fast) var(--el-motion-ease-out), background var(--el-motion-fast) var(--el-motion-ease-out);
 }
@@ -2478,7 +2479,7 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-split > .el-split__main {
   padding-inline: var(--el-component-button-padding-x) var(--el-space-16);
   border-inline-end: 0;
-  border-start-start-radius: var(--el-component-button-radius); border-end-start-radius: var(--el-component-button-radius);
+  border-start-start-radius: var(--el-desktop-control-radius); border-end-start-radius: var(--el-desktop-control-radius);
   border-start-end-radius: 0; border-end-end-radius: 0;
 }
 .el-split > .el-split__more {
@@ -2486,7 +2487,7 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
   border-inline-start: 0;
   min-inline-size: calc(var(--el-space-40) + var(--el-space-4));
   padding-inline: var(--el-space-12);
-  border-start-end-radius: var(--el-component-button-radius); border-end-end-radius: var(--el-component-button-radius);
+  border-start-end-radius: var(--el-desktop-control-radius); border-end-end-radius: var(--el-desktop-control-radius);
   border-start-start-radius: 0; border-end-start-radius: 0;
 }
 .el-split > .el-split__more::before {
@@ -2525,7 +2526,7 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 
 /* The word being heard now, on the line being played (parity DT-REC-110). */
 .el-word--on { background: var(--el-role-accent-soft); border-radius: var(--el-radius-sm); box-shadow: 0 0 0 var(--el-space-2) var(--el-role-accent-soft); }
-@media (prefers-reduced-motion: no-preference) { .el-word--on { transition: background-color var(--el-motion-fast); } }
+@media (prefers-reduced-motion: no-preference) { .el-word--on { transition: background-color var(--el-motion-fast) var(--el-motion-ease-out); } }
 
 /* The player's waveform (parity DT-REC-129, DT-REC-053): who speaks when, the bookmarks, how far it has played. */
 .el-wave { position: relative; display: flex; align-items: center; gap: var(--el-border-hairline); block-size: var(--el-space-40); padding-inline: var(--el-space-16); cursor: pointer; }
@@ -2714,7 +2715,7 @@ span.el-projects__fold { cursor: default; }
 .el-banner__actions { display: inline-flex; flex-wrap: wrap; gap: var(--el-space-8); }
 .el-banner--app .btn {
   display: inline-flex; align-items: center; gap: var(--el-space-4); min-block-size: calc(var(--el-space-24) + var(--el-space-4));
-  padding-inline: var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-component-button-radius);
+  padding-inline: var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-desktop-control-radius);
   background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font: inherit; font-size: var(--el-text-caption-size); font-weight: var(--el-text-body-strong-weight); cursor: pointer;
 }
 .el-banner--app .btn.primary { background: var(--el-role-accent-default); border-color: transparent; color: var(--el-role-text-on-accent); }
@@ -2927,10 +2928,10 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
   display: flex; align-items: center; gap: var(--el-space-12);
   block-size: var(--el-layout-row-comfortable);
   padding-inline: var(--el-space-16);
-  border-radius: var(--el-radius-md);
+  border-radius: var(--el-desktop-row-radius);
 }
 .el-rec--compact { block-size: var(--el-layout-row-compact); }
-.el-rec:hover { background: var(--el-role-bg-subtle); }
+.el-rec:hover { background: var(--el-role-state-hover); }
 .el-rec--selected { background: var(--el-role-accent-soft); }
 /* UX-17: the recording the preview pane shows: a neutral grey with a bar on the start side, never the selection's accent
    (UX-25 keeps the accent for picked rows); none while selecting. */
@@ -3117,7 +3118,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-rail {
   grid-column: 1; display: flex; flex-direction: column; align-items: center; gap: var(--el-space-2);
   inline-size: var(--el-desktop-rail-width); padding-block: var(--el-space-8); min-block-size: 0; overflow: hidden;
-  background: var(--el-role-bg-subtle); border-inline-end: var(--el-border-hairline) solid var(--el-role-border-default);
+  background: var(--el-role-bg-panel); border-inline-end: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 .el-rail__top { display: none; flex: none; align-self: stretch; }
 [data-platform="macos"] .el-shell--nav .el-rail { padding-block-start: 0; }
@@ -3169,7 +3170,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   inline-size: var(--el-desktop-rail-pill-width); block-size: var(--el-desktop-rail-pill-height); border-radius: var(--el-radius-full);
 }
-.el-rail__item:hover .el-rail__icon { background: color-mix(in srgb, var(--el-role-text-primary) 8%, transparent); }
+.el-rail__item:hover .el-rail__icon { background: var(--el-role-state-selected); }
 .el-rail__item:focus-visible .el-rail__icon { box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-focus); }
 .el-rail__item[aria-current="page"] .el-rail__icon { background: var(--el-role-accent-soft); }
 .el-rail__item[aria-current="page"] { color: var(--el-role-accent-text); }
@@ -3478,7 +3479,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   position: absolute; inset-block-end: 0; inset-inline-end: calc(-1 * (var(--el-space-12) + var(--el-space-16)));
   inline-size: var(--el-space-40); block-size: var(--el-space-40); padding: 0; border-radius: var(--el-radius-full);
   background: var(--el-role-bg-surface); box-shadow: var(--el-shadow-1);
-  pointer-events: auto; transition: opacity var(--el-motion-fast), visibility var(--el-motion-fast);
+  pointer-events: auto; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out), visibility var(--el-motion-fast) var(--el-motion-ease-out);
 }
 .el-back-top[data-shown="false"] .el-back-top__button { opacity: 0; visibility: hidden; pointer-events: none; }
 
@@ -3575,7 +3576,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status--problem .el-panel-status__mark { color: var(--el-role-warning-default); }
 .el-panel-status__time { flex: none; }
 .el-panel-status__sep { flex: none; }
-.el-panel-status__action { flex: none; border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
+.el-panel-status__action { flex: none; border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: var(--el-text-body-strong-weight); cursor: pointer; }
 .el-panel-status__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
 /* Retry while it runs: off, and still focused (aria-disabled). */
 .el-panel-status__action[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; text-decoration: none; }
