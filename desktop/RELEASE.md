@@ -120,9 +120,13 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
 What installed apps read is `<server>/downloads/desktop.json`. Nobody writes that file: `DownloadsController::desktop`
 builds it on each request from the releases that `echoledger:publish-release` stored with a signature. It offers the
 newest signed version and lists only the platforms published at that version (`darwin-aarch64`, `darwin-x86_64`,
-`windows-x86_64`). Each package URL is `<APP_URL>/downloads/files/<name>`. The app takes a package only from the server
-it is signed in to (same scheme, host and port), so `APP_URL` must be the address the apps sign in to. The answer may
-be cached for 5 minutes (`Cache-Control: max-age=300`). Apps check about 45 s after they start and then every 6 hours,
+`windows-x86_64`). Each package URL is `<address>/downloads/files/<name>`, on the address the feed was asked on when
+it is `APP_URL` or one of `ECHOLEDGER_OTHER_URLS` (`web/app/Support/ServerNames.php`), else on `APP_URL`. The app takes
+a package only from the server it is signed in to (same scheme, host and port), so the address apps sign in to must be
+one of those. Today `APP_URL` and the repository variable `ECHOLEDGER_DEFAULT_SERVER` are the same address (checked
+24 Dec 2026). If the main host ever moves (to echoledger.app, say), change the two together and list the old address
+in `ECHOLEDGER_OTHER_URLS`: installed apps keep signing in to the old address, and their feed keeps listing packages
+on it. The answer may be cached for 5 minutes (`Cache-Control: max-age=300`). Apps check about 45 s after they start and then every 6 hours,
 so every running app has the update within about 6 hours of the publish. A Microsoft Store (MSIX) install never checks:
 the Store updates it (`updates::runs`, and the "updater off" row of `src-tauri/src/package_check.rs`, which passed on a
 real MSIX install).
