@@ -586,7 +586,7 @@ class Plans extends Page implements HasTable
                 ]),
             CheckboxList::make('engines')->label('Engines')->columns(2)
                 ->options(self::ENGINE_LABELS)
-                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature.'),
+                ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature. Live captions and dictation need AssemblyAI, ElevenLabs, Soniox or Azure Speech; with AssemblyAI, captions also use ElevenLabs where a language\'s list puts it first.'),
             ...array_map(fn (string $feature): Toggle => Toggle::make("feature_{$feature}")->label(Plan::featureLabel($feature))
                 ->helperText(Features::all()[$feature]['description']), Plan::FEATURES),
         ];
