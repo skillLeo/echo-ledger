@@ -284,7 +284,7 @@ fn the_app_starts_reports_follows_the_switch_and_sends_what_is_queued_when_it_qu
     let run = &lib[lib.find("pub fn run() {").unwrap()..];
     let started = run.find("let _reports = error_reports::init(smoke_dir.is_some());").expect("started in run, never in the smoke test");
     assert!(started < run.find("let mut builder = tauri::Builder::default();").unwrap(), "before anything can panic in the app");
-    let load = &lib[lib.find("fn load(data_dir: PathBuf, smoke: bool) -> Self {").unwrap()..];
+    let load = &lib[lib.find("fn load(data_dir: PathBuf, keychain: Option<&str>) -> Self {").unwrap()..];
     assert!(load[..load.find("token_store").unwrap()].contains("error_reports::set_allowed(settings.error_reports);"));
     let update = &lib[lib.find("pub fn update_settings(").unwrap()..];
     assert!(update[..update.find("guard.save(").unwrap()].contains("error_reports::set_allowed(guard.error_reports);"), "every change, from any page or an import");
