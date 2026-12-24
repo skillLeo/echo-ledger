@@ -66,4 +66,6 @@
     <string name="v2_priv_not_checked_line">اس فون پر ابھی تصدیق نہیں ہوئی: Android 15 اور بعد کے ورژنز میں یہ اسکرین شیئرز سے باہر رہنے چاہییں۔</string>
     <string name="v2_priv_learn_more">مزید جانیں</string>
     <string name="v2_priv_learn_more_sub">اسکرین شیئر پرائیویسی کیسے کام کرتی ہے</string>
+    <string name="v2_priv_errors">خرابی کی رپورٹس بھیجیں</string>
+    <string name="v2_priv_errors_line">جب ایپ بند ہو جائے یا کچھ کام نہ کرے تو بھیجیں کہ کیا غلط ہوا اور ہمارے کوڈ میں کہاں، تاکہ ہم اسے ٹھیک کر سکیں۔ آپ کی ریکارڈنگز، ٹرانسکرپٹس، نام، ای میل یا نمبر کبھی نہیں۔</string>
 </resources>

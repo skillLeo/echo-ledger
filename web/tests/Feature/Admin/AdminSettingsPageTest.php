@@ -500,7 +500,7 @@ it('shows no monthly limit, an 80 % warning and the default price table when not
         'price__assemblyai__final_transcript' => 0.26,
         'price__elevenlabs__dictation' => 0.47,
         'price__elevenlabs__voice_note' => 0.27,
-        'price__azure_mai__final_transcript' => 0.10,
+        'price__azure_mai__final_transcript' => 0.54,
     ]);
     expect(array_column(Settings::priceFields(), 2))->toContain('AssemblyAI · Live captions', 'ElevenLabs · Final transcript', 'Azure MAI · Voice notes')
         // since v1.5 Gemini's final transcripts and voice notes too; since 2.0.0-ba Soniox's live streams (CA-A9's fallback)

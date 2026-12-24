@@ -174,7 +174,7 @@
             
                         <div class="fi-input-wrp-content-ctn">
                 
-        <input autocomplete="name" id="form.name" maxlength="120" required="required" type="text" wire:model="data.name" class="fi-input" />
+        <input autocomplete="name" id="form.name" maxlength="120" required="required" type="text" wire:model="data.name" x-init="$nextTick(() => $el.focus())" class="fi-input" />
 
         
                     </div>

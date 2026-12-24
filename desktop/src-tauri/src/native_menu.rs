@@ -33,7 +33,7 @@ pub fn menu_words(words: &str) -> String {
 }
 
 /// What the system shows for a label it is given (muda's own reading, its macOS `strip_mnemonic`; Windows hides the
-/// marker the same way): "&&" one "&", a lone "&" nothing. A Mac's popup measures its lines with it (`mac::width`).
+/// marker the same way): "&&" one "&", a lone "&" nothing. A Mac's popup measures its lines with it (`mac::size`).
 #[cfg(any(target_os = "macos", test))]
 pub fn shown(label: &str) -> String {
     let mut out = String::with_capacity(label.len());
@@ -550,13 +550,77 @@ fn native_line(app: &AppHandle, item: &NativeItem, depth: usize, menu: Option<u6
     }))
 }
 
-/// Opens the page's menu at `x`, `y` (CSS pixels from the window's top left), drawn by the system. Nothing of it stays
+/// The page's size in CSS pixels as it asked for a menu (`innerWidth`, `innerHeight`): with the window's own size it gives
+/// the page's zoom, so a point of the page can be put in the window's points.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+pub struct PageSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// How far inside every edge of the window a menu of the page's stays (points).
+pub const MENU_MARGIN: f64 = 8.0;
+
+/// Where a menu of the page opens, in the window's own points from its content's top left (pure). `x`, `y` are CSS
+/// pixels of the page; a zoomed page has more or fewer of them than the window has points (Chrome-like zoom, UX-07), so
+/// they are scaled by the window's size over the page's (`page`, when the page sent it and it reads as a real size).
+/// The point is kept [`MENU_MARGIN`] inside the window. With the menu's size known (`menu`, measured on a Mac; zero when
+/// not) it ends at the point when `end` (a right-to-left page's menu), opens to the point's left when there is no room
+/// on its right, upwards when there is none below, and is moved in to keep the margin. Never screen coordinates: the
+/// system puts the window's point on the screen itself (Retina, Windows' 125 % and 150 %, a second monitor, a moved
+/// window).
+pub fn window_point(x: f64, y: f64, page: Option<PageSize>, window: (f64, f64), menu: (f64, f64), end: bool) -> (f64, f64) {
+    let real = |v: f64| v.is_finite() && v > 0.0;
+    let (win_w, win_h) = window;
+    let ratio = |win: f64, css: Option<f64>| match css {
+        // Zoom runs from 67 % to 200 %; a ratio far outside that is a page that measured itself wrong.
+        Some(css) if real(css) && real(win) => (win / css).clamp(0.25, 4.0),
+        _ => 1.0,
+    };
+    let (sx, sy) = (ratio(win_w, page.map(|p| p.width)), ratio(win_h, page.map(|p| p.height)));
+    let (mut px, mut py) = (if x.is_finite() { x * sx } else { 0.0 }, if y.is_finite() { y * sy } else { 0.0 });
+    let (menu_w, menu_h) = (if real(menu.0) { menu.0 } else { 0.0 }, if real(menu.1) { menu.1 } else { 0.0 });
+    // A right-to-left menu ends at the point; any other goes left only when it would not fit to the right.
+    let no_room_right = menu_w > 0.0 && real(win_w) && px + menu_w > win_w - MENU_MARGIN && px - menu_w >= MENU_MARGIN;
+    if end || no_room_right {
+        px -= menu_w;
+    }
+    if menu_h > 0.0 && real(win_h) && py + menu_h > win_h - MENU_MARGIN && py - menu_h >= MENU_MARGIN {
+        py -= menu_h;
+    }
+    // Inside the margin: the menu's far edge when its size is known (as far as the window allows), its point else.
+    let keep = |v: f64, size: f64, win: f64| {
+        if !real(win) {
+            return v.max(MENU_MARGIN);
+        }
+        let last = (win - MENU_MARGIN - size).max(MENU_MARGIN);
+        v.clamp(MENU_MARGIN, last)
+    };
+    (keep(px, menu_w, win_w), keep(py, menu_h, win_h))
+}
+
+/// A size in the screen's pixels as points (pure): a Retina Mac has 2 pixels a point, Windows at 125 % 1.25.
+pub fn points_of(pixels: (u32, u32), scale: f64) -> (f64, f64) {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    (f64::from(pixels.0) / scale, f64::from(pixels.1) / scale)
+}
+
+/// The window's content size in points (what the page fills); none when the system can't say.
+fn window_points(window: &Window) -> Option<(f64, f64)> {
+    let scale = window.scale_factor().ok()?;
+    let size = window.inner_size().ok()?;
+    Some(points_of((size.width, size.height), scale))
+}
+
+/// Opens the page's menu at `x`, `y` (CSS pixels from the page's top left), drawn by the system. Nothing of it stays
 /// on the page's side: a pick comes back as `menu:action` with its id after the prefix, and with `menu` (a right-click
 /// menu's number) its every pick carries `~<menu>`. With `first` it opens with its first item highlighted, as a menu
 /// opened from the keyboard does, so Enter starts it (Record's menu, REC-01). With `end` it ends at `x` (its right edge
-/// there), as a right-to-left page's own menu does.
+/// there), as a right-to-left page's own menu does. `page` is the page's size in CSS pixels: the point is put in the
+/// window's points with it and kept inside the window ([`window_point`]).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>, first: Option<bool>, end: Option<bool>) -> Result<(), String> {
+pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>, first: Option<bool>, end: Option<bool>, page: Option<PageSize>) -> Result<(), String> {
     let app = window.app_handle().clone();
     let lines = Menu::new(&app).map_err(|e| e.to_string())?;
     for item in &items {
@@ -564,6 +628,7 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
             lines.append(line.as_ref()).map_err(|e| e.to_string())?;
         }
     }
+    let size = window_points(&window).unwrap_or((0.0, 0.0));
     #[cfg(target_os = "macos")]
     {
         // On the main thread, where the menu is measured and `popup_menu_at` runs at once (until the menu closes); the
@@ -571,7 +636,7 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
         let (tx, rx) = tokio::sync::oneshot::channel();
         let shown = window.clone();
         app.run_on_main_thread(move || {
-            let x = if end == Some(true) { x - mac::width(&items) } else { x };
+            let (x, y) = window_point(x, y, page, size, mac::size(&items), end == Some(true));
             // A ↓ once the menu tracks, never before (it would reach the page): the first item it can pick is highlighted.
             let _arrow = (first == Some(true)).then(mac::arrow_down_once_open);
             let _ = tx.send(shown.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string()));
@@ -582,7 +647,9 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
     #[cfg(not(target_os = "macos"))]
     {
         // Windows' menu opens from the point by the system's own rules (right to left included); none is highlighted.
+        // Its size is not known here, so only the point is kept inside the window.
         let _ = (first, end);
+        let (x, y) = window_point(x, y, page, size, (0.0, 0.0), false);
         window.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
     }
 }
@@ -648,10 +715,10 @@ mod mac {
     use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuDidBeginTrackingNotification, NSMenuItem};
     use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSString};
 
-    /// How wide the system draws a menu of these lines (points), measured on a twin of it: the same words, keys, ticks
-    /// and sub-menu arrows. None off the main thread.
-    pub fn width(items: &[super::NativeItem]) -> f64 {
-        let Some(mtm) = MainThreadMarker::new() else { return 0.0 };
+    /// How big the system draws a menu of these lines (points: width, height), measured on a twin of it: the same
+    /// words, keys, ticks, lines and sub-menu arrows. Zero off the main thread.
+    pub fn size(items: &[super::NativeItem]) -> (f64, f64) {
+        let Some(mtm) = MainThreadMarker::new() else { return (0.0, 0.0) };
         let twin = NSMenu::new(mtm);
         for item in items {
             if item.action.is_none() && item.label.is_empty() {
@@ -673,7 +740,8 @@ mod mac {
             }
             twin.addItem(&line);
         }
-        twin.size().width
+        let size = twin.size();
+        (size.width, size.height)
     }
 
     /// Posts one ↓ as the next menu begins tracking (this thread's next popup); stops watching when dropped.
@@ -765,6 +833,96 @@ mod tests {
         let step = &step[..step.find("CoreStep::NewRecording =>").unwrap()];
         assert!(step.contains("crate::actions::set_pill_hidden(app, false);"), "{step}");
         assert!(!step.contains("record_now"), "{step}");
+    }
+
+    const NO_MENU: (f64, f64) = (0.0, 0.0);
+    const fn page(width: f64, height: f64) -> Option<PageSize> {
+        Some(PageSize { width, height })
+    }
+
+    #[test]
+    fn at_100_percent_the_page_s_point_is_the_window_s_point() {
+        assert_eq!(window_point(300.0, 200.0, page(1440.0, 900.0), (1440.0, 900.0), NO_MENU, false), (300.0, 200.0));
+        // An older page sends no size: its point is taken as it is.
+        assert_eq!(window_point(300.0, 200.0, None, (1440.0, 900.0), NO_MENU, false), (300.0, 200.0));
+    }
+
+    #[test]
+    fn a_zoomed_page_s_point_is_scaled_to_the_window_s_points() {
+        // 80 %: the page is 1800 CSS pixels across a 1440-point window; a click at its right end is at 1400 points, not
+        // 1750 (which would open the menu 310 points past the window's edge, the bug the owner saw).
+        assert_eq!(window_point(1750.0, 500.0, page(1800.0, 1000.0), (1440.0, 800.0), NO_MENU, false), (1400.0, 400.0));
+        // 150 %: 960 CSS pixels across the same window.
+        assert_eq!(window_point(600.0, 300.0, page(960.0, 600.0), (1440.0, 900.0), NO_MENU, false), (900.0, 450.0));
+        // 67 % and 200 %, the zoom's ends.
+        let (x, _) = window_point(1000.0, 10.0, page(1440.0 / 0.67, 900.0 / 0.67), (1440.0, 900.0), NO_MENU, false);
+        assert!((x - 670.0).abs() < 0.01, "{x}");
+        assert_eq!(window_point(360.0, 225.0, page(720.0, 450.0), (1440.0, 900.0), NO_MENU, false), (720.0, 450.0));
+    }
+
+    #[test]
+    fn a_size_that_cannot_be_a_page_s_is_not_used() {
+        for bad in [page(0.0, 0.0), page(f64::NAN, 900.0), page(-1440.0, 900.0), page(f64::INFINITY, 900.0)] {
+            assert_eq!(window_point(300.0, 200.0, bad, (1440.0, 900.0), NO_MENU, false).0, 300.0, "{bad:?}");
+        }
+        // A ratio far outside the zoom's range is held to it (a page that measured itself wrong).
+        assert_eq!(window_point(10.0, 10.0, page(1.0, 1.0), (1440.0, 900.0), NO_MENU, false), (40.0, 40.0));
+    }
+
+    #[test]
+    fn the_point_stays_eight_points_inside_every_edge_of_the_window() {
+        let win = (1280.0, 800.0);
+        assert_eq!(window_point(2000.0, 2000.0, page(1280.0, 800.0), win, NO_MENU, false), (1272.0, 792.0));
+        assert_eq!(window_point(-50.0, -50.0, page(1280.0, 800.0), win, NO_MENU, false), (MENU_MARGIN, MENU_MARGIN));
+        assert_eq!(window_point(f64::NAN, f64::INFINITY, page(1280.0, 800.0), win, NO_MENU, false), (MENU_MARGIN, MENU_MARGIN));
+        // A window the system could not measure: the point is kept off the top and left only.
+        assert_eq!(window_point(-5.0, 300.0, None, (0.0, 0.0), NO_MENU, false), (MENU_MARGIN, 300.0));
+    }
+
+    #[test]
+    fn a_measured_menu_opens_left_or_up_when_there_is_no_room_and_never_leaves_the_window() {
+        let win = (1280.0, 800.0);
+        let menu = (240.0, 320.0);
+        // Room on the right and below: from the point.
+        assert_eq!(window_point(400.0, 200.0, page(1280.0, 800.0), win, menu, false), (400.0, 200.0));
+        // The last row at the foot of the list: upwards, its bottom at the point.
+        assert_eq!(window_point(400.0, 700.0, page(1280.0, 800.0), win, menu, false), (400.0, 380.0));
+        // A row's end at the window's right edge: to the left, its right edge at the point.
+        assert_eq!(window_point(1200.0, 200.0, page(1280.0, 800.0), win, menu, false), (960.0, 200.0));
+        // Both at once (the bottom right corner).
+        assert_eq!(window_point(1250.0, 790.0, page(1280.0, 800.0), win, menu, false), (1010.0, 470.0));
+        // No room either way (a short window): moved in to keep the margin at the bottom, never past the top.
+        assert_eq!(window_point(400.0, 150.0, page(1280.0, 300.0), (1280.0, 300.0), menu, false), (400.0, MENU_MARGIN));
+        // A menu wider than the window starts at the margin.
+        assert_eq!(window_point(100.0, 100.0, page(200.0, 800.0), (200.0, 800.0), menu, false).0, MENU_MARGIN);
+    }
+
+    #[test]
+    fn a_right_to_left_menu_ends_at_the_point_and_is_kept_inside() {
+        let win = (1440.0, 900.0);
+        assert_eq!(window_point(1376.0, 48.0, page(1440.0, 900.0), win, (200.0, 160.0), true), (1176.0, 48.0));
+        assert_eq!(window_point(100.0, 48.0, page(1440.0, 900.0), win, (200.0, 160.0), true), (MENU_MARGIN, 48.0));
+    }
+
+    #[test]
+    fn the_window_s_size_is_read_in_points_at_every_screen_scale() {
+        assert_eq!(points_of((2880, 1800), 2.0), (1440.0, 900.0)); // Retina
+        assert_eq!(points_of((1920, 1080), 1.25), (1536.0, 864.0)); // Windows 125 %
+        assert_eq!(points_of((1920, 1080), 1.5), (1280.0, 720.0)); // Windows 150 %
+        assert_eq!(points_of((1280, 800), 0.0), (1280.0, 800.0));
+        // At 125 % a page at 100 % zoom fills the window's points: its point is the window's.
+        assert_eq!(window_point(1500.0, 800.0, page(1536.0, 864.0), points_of((1920, 1080), 1.25), NO_MENU, false), (1500.0, 800.0));
+    }
+
+    #[test]
+    fn the_popup_is_placed_in_window_points_on_every_system_never_on_the_screen() {
+        let source = include_str!("native_menu.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let popup = &source[source.find("pub async fn native_menu_popup(").unwrap()..];
+        let popup = &popup[..popup.find("\n}\n").unwrap()];
+        assert_eq!(popup.matches("window_point(x, y, page, size,").count(), 2, "{popup}");
+        for screen in ["outer_position", "inner_position", "cursor_position", "PhysicalPosition", "current_monitor"] {
+            assert!(!popup.contains(screen), "{screen}");
+        }
     }
 
     #[test]
@@ -995,7 +1153,8 @@ mod tests {
         let tray = include_str!("tray.rs");
         assert!(tray.contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
         assert!(include_str!("lib.rs").contains("native_menu::native_menu_popup,"));
-        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false })"#));
+        // The page's size goes with every point (window_point turns it into the window's points at any zoom).
+        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false, page: pageSize() })"#));
     }
 
     #[test]

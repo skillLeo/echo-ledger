@@ -84,7 +84,7 @@
                                     <div class="el-set-row el-copy-row" x-data="{ copied: false }">
                         <span class="el-set-text">
                             <span class="el-copy-label">Account number</span>
-                            <span class="el-copy-value is-mono">0123456789</span>
+                            <span class="el-copy-value is-mono"><bdi dir="ltr">0123456789</bdi></span>
                         </span>
                         <!--[if BLOCK]><![endif]-->                            <button type="button" class="el-copy-btn" x-on:click="navigator.clipboard?.writeText(&quot;0123456789&quot;); copied = true; setTimeout(() =&gt; copied = false, 2000); new FilamentNotification().title(&#039;Copied&#039;).success().send()" aria-label="Copy Account number">
                                 <span x-show="! copied"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
@@ -98,7 +98,7 @@
                                     <div class="el-set-row el-copy-row" x-data="{ copied: false }">
                         <span class="el-set-text">
                             <span class="el-copy-label">IBAN</span>
-                            <span class="el-copy-value is-mono">PK36 SCBL 0000 0011 2345 6702</span>
+                            <span class="el-copy-value is-mono"><bdi dir="ltr">PK36 SCBL 0000 0011 2345 6702</bdi></span>
                         </span>
                         <!--[if BLOCK]><![endif]-->                            <button type="button" class="el-copy-btn" x-on:click="navigator.clipboard?.writeText(&quot;PK36SCBL0000001123456702&quot;); copied = true; setTimeout(() =&gt; copied = false, 2000); new FilamentNotification().title(&#039;Copied&#039;).success().send()" aria-label="Copy IBAN">
                                 <span x-show="! copied"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
@@ -121,7 +121,7 @@
         <div class="el-set-row el-copy-row" x-data="{ copied: false }">
                     <span class="el-set-text">
                         <span class="el-copy-label">Reference</span>
-                        <span class="el-copy-value is-mono">REFERENCE</span>
+                        <span class="el-copy-value is-mono"><bdi dir="ltr">REFERENCE</bdi></span>
                     </span>
                     <button type="button" class="el-copy-btn" x-on:click="navigator.clipboard?.writeText(&quot;REFERENCE&quot;); copied = true; setTimeout(() =&gt; copied = false, 2000); new FilamentNotification().title(&#039;Copied&#039;).success().send()" aria-label="Copy the reference">
                         <span x-show="! copied"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
@@ -139,7 +139,7 @@
         <!--[if ENDBLOCK]><![endif]-->
         <!--[if BLOCK]><![endif]-->            <p class="el-prose" style="padding-inline:16px">Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.</p>
             <!--[if BLOCK]><![endif]-->                <p class="el-prose" style="padding-inline:16px">Your app shows the account title before you confirm. It should say EXAMPLE PRIVATE LIMITED. If it doesn't, stop and contact us.</p>
-            <!--[if ENDBLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->
+            <!--[if ENDBLOCK]><![endif]-->            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->
         
         <p class="el-prose el-set-sub" style="padding-inline:16px" data-refund-line>If a paid plan is not right for you, ask within 14 days of your first payment and we refund it in full. <a class="el-set-link" href="https://echoledger.test/refund" target="_blank" rel="noopener">Read the refund policy</a></p>
 

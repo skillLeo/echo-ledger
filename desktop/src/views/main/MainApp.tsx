@@ -217,8 +217,9 @@ export default function MainApp() {
   }, [pairedNow]);
   const [tab, setTab] = useState<Tab>("library");
   // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
-  // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts).
-  const [ui, setUi, flagsReadFor] = useUiFlags(!!status?.paired, tab, !!status?.recording);
+  // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts). At start the window
+  // waits for them (flagsWaiting: "Starting EchoLedger…" stays), so it never draws the classic look on its way to v2.
+  const [ui, setUi, flagsReadFor, flagsWaiting] = useUiFlags(!!status?.paired, tab, !!status?.recording);
   // V23-02: the Call Assistant's names in this window while `ca_names` is on, before its page draws.
   setNewNames(!!ui.flags.ca_names);
   // UX-07 (v21_zoom): zoom like Chrome, in this window only. Off, the window is at 100% (main.tsx may have put a kept
@@ -518,9 +519,9 @@ export default function MainApp() {
   // Import: the files of the open import sheet, and whether files are being dragged over the window.
   const [importPaths, setImportPaths] = useState<string[] | null>(null);
   const [dragging, setDragging] = useState(false);
-  // Drops count only on the app itself, never on the lock screen, the sign-in form or the first-run wizard.
+  // Drops count only on the app itself, never on the lock screen, the sign-in form, the first-run wizard or Starting….
   const acceptDrops = useRef(false);
-  acceptDrops.current = !!status?.paired && restored && !lock?.locked && setupDone !== false;
+  acceptDrops.current = !!status?.paired && restored && !lock?.locked && setupDone !== false && !flagsWaiting;
   // A viewer (v1.5) imports nothing: a drop or the Import button says why instead of opening the sheet.
   const viewer = useRef<string | null>(null);
   viewer.current = isViewer(status) ? viewerSentence(status?.plan.workspace) : null;
@@ -1001,9 +1002,9 @@ export default function MainApp() {
   // A message that confirms something carries the check that pops in (as on the phone).
   // Its target opens only in the main window itself (never on the lock screen, the sign-in or the first-run wizard).
   const goRef = useRef<((target: NoticeTarget) => void) | null>(null);
-  const inApp = !!status?.paired && restored && !lock?.locked && setupDone !== false;
-  // The window's own menu commands, only while the app is in use (signed in, unlocked, set up): on the lock screen, at
-  // sign-in and in setup nothing here can run them, so the menu bar greys them. Their functions are the latest render's.
+  const inApp = !!status?.paired && restored && !lock?.locked && setupDone !== false && !flagsWaiting;
+  // The window's own menu commands, only while the app is in use (signed in, unlocked, set up, drawn): on the lock
+  // screen, at sign-in, in setup and on Starting… nothing here can run them, so the menu bar greys them and a pick waits. Their functions are the latest render's.
   useEffect(() => {
     if (!inApp) return;
     const target = (ctx: { targets?: readonly string[] }) => ctx.targets?.[0];
@@ -1084,7 +1085,7 @@ export default function MainApp() {
     );
   }
 
-  if (!status || !status.paired || !restored) {
+  if (!status || !status.paired || !restored || flagsWaiting) {
     return (
       <main className="gate">
         {status && !status.paired ? <SignInView onSignedIn={signedIn} notify={notify} serverUrl={status.serverUrl} /> : <div className="empty">Starting EchoLedger…</div>}

@@ -67,6 +67,12 @@ class Login extends BaseLogin
 
     public const STEP_PROFILE = 'profile';
 
+    /**
+     * A step's first field takes the keyboard focus when it appears: the button or field that had it is gone or read-only,
+     * and Filament's autofocus only works for a field that is there when the page loads (Alpine runs this when Livewire adds it).
+     */
+    public const FOCUS_WHEN_SHOWN = ['x-init' => '$nextTick(() => $el.focus())'];
+
     /** The tries of everyone on one network together, at one sign-in step, in a minute, on both pages (rateLimit). */
     public const PER_NETWORK_PER_MINUTE = 30;
 
@@ -613,13 +619,15 @@ class Login extends BaseLogin
             Hidden::make('turnstile'),
             TextInput::make('code')->label(__('Code from the email'))->placeholder(__('6 digits'))
                 ->required(fn (): bool => in_array($this->step, [self::STEP_CODE, self::STEP_OTP], true))
-                ->autocomplete('one-time-code')->extraInputAttributes(['inputmode' => 'numeric', 'maxlength' => '9'])
-                ->maxLength(9)->autofocus()
+                ->autocomplete('one-time-code')->extraInputAttributes(['inputmode' => 'numeric', 'maxlength' => '9'] + self::FOCUS_WHEN_SHOWN)
+                ->maxLength(9)
                 ->visible(fn (): bool => $this->step === self::STEP_CODE),
             TextInput::make('otp')->label(__('Code from your authenticator app'))->helperText(__('Or one of your recovery codes.'))
                 ->required(fn (): bool => $this->step === self::STEP_OTP)->autocomplete('one-time-code')->maxLength(64)
+                ->extraInputAttributes(self::FOCUS_WHEN_SHOWN)
                 ->visible(fn (): bool => $this->step === self::STEP_OTP),
             TextInput::make('name')->label(__('Your name'))->required(fn (): bool => $this->step === self::STEP_PROFILE)->maxLength(120)->autocomplete('name')
+                ->extraInputAttributes(self::FOCUS_WHEN_SHOWN)
                 ->visible(fn (): bool => $this->step === self::STEP_PROFILE),
             Text::make(__(RecordingConsent::TEXT))->visible(fn (): bool => $this->step === self::STEP_PROFILE),
             Checkbox::make('accept_terms')
@@ -655,7 +663,8 @@ class Login extends BaseLogin
         /** @var TextInput $field */
         $field = parent::getPasswordFormComponent();
 
-        return $field->visible(fn (): bool => $this->step === self::STEP_PASSWORD);
+        return $field->extraInputAttributes(self::FOCUS_WHEN_SHOWN, merge: true)
+            ->visible(fn (): bool => $this->step === self::STEP_PASSWORD);
     }
 
     protected function getRememberFormComponent(): Component

@@ -21,6 +21,7 @@ use App\Models\Plan;
 use App\Models\UserAddon;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\Accounts\SettingsRegistry;
+use App\Services\BrowserNotifications;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\InterfaceFlags;
 use App\Services\Retention\RetentionChoice;
@@ -160,6 +161,10 @@ trait ManagesAppPages
                         $this->js("window.dispatchEvent(new CustomEvent('theme-changed', { detail: 'system' }))");
                     }
                 }
+                // Notifications: the browser's own go back to off, with their kinds, sounds and quiet hours.
+                if ($page === 'notifications') {
+                    BrowserNotifications::reset($user);
+                }
                 // Calls & meetings: the account's After each call, When to ask and Short calls, in one change.
                 if ($page === 'calls') {
                     $this->resetCallSettings();
@@ -188,10 +193,50 @@ trait ManagesAppPages
         return is_string($page) && in_array($page, $this->settingsGroup()['pages'] ?? [], true) ? $page : $this->subpage;
     }
 
-    /** @return array<string, mixed> Notifications: the emails, each on or off */
+    /** @return array<string, mixed> Notifications: the browser's own (since PARITY 95), then the emails, each on or off */
     public function notificationsData(): array
     {
-        return ['rows' => EmailPreferences::rows($this->account())];
+        return ['rows' => EmailPreferences::rows($this->account()), 'browser' => BrowserNotifications::settings($this->account()), 'kinds' => BrowserNotifications::KINDS];
+    }
+
+    /**
+     * Settings › Notifications in this browser: Show notifications, Play sounds and Quiet hours (true or false), its
+     * From and To ("HH:MM"). Turning them on starts them in this tab at once; the page asked the browser first.
+     */
+    public function setBrowserNotify(string $key, bool|string $value): bool
+    {
+        if (! BrowserNotifications::set($this->account(), $key, $value)) {
+            return false;
+        }
+        SettingsContext::forget();
+        if (in_array($key, ['from', 'to'], true)) {
+            // The field already shows the time: the page is not drawn again for it.
+            $this->skipRender();
+        }
+        if ($key === 'on' && $value === true) {
+            $this->js(view('filament.browser-notify-script')->render());
+        }
+
+        return true;
+    }
+
+    /** One kind of browser notification on or off. */
+    public function toggleNotifyKind(string $kind): void
+    {
+        $settings = BrowserNotifications::settings($this->account());
+        if (isset($settings['kinds'][$kind])) {
+            BrowserNotifications::setKind($this->account(), $kind, ! $settings['kinds'][$kind]);
+            SettingsContext::forget();
+        }
+    }
+
+    /** Send a test notification: the page showed it, or the browser would not (it says why). */
+    public function browserTestShown(bool $shown): void
+    {
+        $this->skipRender();
+        $shown
+            ? Notification::make()->title(__('Test notification sent'))->success()->send()
+            : Notification::make()->title(__('The browser didn\'t show it. Allow notifications for this site in your browser.'))->danger()->send();
     }
 
     /** Settings › Appearance → Try the new design (since 2.0.0-g): the same setting as PUT /api/account/ui. */

@@ -40,10 +40,8 @@ tab.
    case-sensitive:
    - `Package/Identity/Name` → repository variable `MSIX_IDENTITY_NAME`;
    - `Package/Identity/Publisher` → repository variable `MSIX_PUBLISHER`;
-   - `Package/Properties/PublisherDisplayName` → must equal the package's publisher name, `SkillLeo` by default in
-     `desktop/scripts/make-msix.ps1`. If it differs, the workflow's Store line needs `-PublisherDisplayName` with
-     Partner Center's value, a one-line change to the "Pack the MSIX for the Microsoft Store" step, made before the
-     release build.
+   - `Package/Properties/PublisherDisplayName` → repository variable `MSIX_PUBLISHER_DISPLAY_NAME`. The package must
+     carry exactly this name; without the variable it is `SkillLeo`, the default in `desktop/scripts/make-msix.ps1`.
 3. **Build.** The release tag's run of `.github/workflows/desktop-windows.yml` makes the artifact
    `EchoLedger-windows-x64-msix`:
    - `msix/store/EchoLedger-x64.msix` is the one to upload. It is unsigned, and the Store signs it.
