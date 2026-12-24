@@ -97,6 +97,21 @@ describe("no checkout leaves the job token on disk (SN-05)", () => {
   });
 });
 
+describe("a runner installs only builds of this repository's own runs, never a fork pull request's (CI-OWN-RUNS)", () => {
+  it("each download of another run's artifact takes a run found among this repository's pushes and runs by hand", () => {
+    const own = 'select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))';
+    const fromOtherRuns = workflows.filter((name) =>
+      steps(read(`workflows/${name}`)).some((step) => step.name.startsWith("actions/download-artifact@") && /\n\s+run-id: /.test(step.text)));
+    expect(fromOtherRuns, "the workflows that install another run's build are still found").toContain("desktop-wintitle-shots.yml");
+    for (const name of fromOtherRuns) {
+      const text = read(`workflows/${name}`);
+      expect(text, `${name}: the run is not checked to be this repository's push or run by hand`).toContain(own);
+      // `gh run list --branch` lists pull requests' runs too, a fork's among them under the same branch name.
+      expect(text, name).not.toMatch(/gh run list[^\n]*--branch/);
+    }
+  });
+});
+
 describe("the repository's own checks run on every push and before one (CI-SCAN)", () => {
   const checks = read("workflows/repo-checks.yml");
   const hook = read("hooks/pre-push");
