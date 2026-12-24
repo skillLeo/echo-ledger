@@ -13,11 +13,11 @@ use App\Filament\Concerns\DropsRecordings;
 use App\Filament\Concerns\FollowsLiveList;
 use App\Filament\Concerns\LibraryRowActions;
 use App\Filament\Concerns\RatesAnswers;
+use App\Filament\Pages\RequestLinksPage;
+use App\Filament\Pages\Upload;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
-use App\Filament\Pages\RequestLinksPage;
-use App\Filament\Pages\Upload;
 use App\Filament\Support\AllProjectsV2;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
@@ -758,7 +758,8 @@ class ViewClient extends ViewRecord
             'steps' => $empty && $open ? array_filter([
                 'record' => Upload::canAccess() ? Upload::getUrl(['record' => 1, 'project' => $client->id]) : null,
                 'request' => RequestLinksPage::canAccess() ? RequestLinksPage::getUrl(['action' => 'create', 'actionArguments' => ['project' => $client->id]]) : null,
-                'rule' => true,
+                // Not once it has one (New project's Auto-file calls from makes one).
+                'rule' => ! FilingRule::query()->where('client_id', $client->id)->exists(),
             ]) : [],
         ];
     }

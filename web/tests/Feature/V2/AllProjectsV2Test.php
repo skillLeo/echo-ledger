@@ -7,7 +7,6 @@ use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Support\AllProjectsV2;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
-use App\Models\Client;
 use App\Models\ClientFile;
 use App\Services\InterfaceFlags;
 use App\Services\Sharing\Teammates;

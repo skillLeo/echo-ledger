@@ -30,8 +30,7 @@
     $flyouts = \App\Filament\Support\ConsoleV2::panelFlyout();
     // projects_v2: the redesigned Projects panel, with Find a project and New project in its head.
     $projectsV2 = \App\Filament\Support\ConsoleV2::projectsV2();
-    $newProject = $projectsV2 && ! \App\Services\Workspaces\ConsoleAccess::readOnly() && \App\Filament\Resources\Clients\ClientResource::canCreate()
-        ? \App\Filament\Resources\Clients\ClientResource::getUrl('create') : null;
+    $newProject = $projectsV2 && ! \App\Services\Workspaces\ConsoleAccess::readOnly() && \App\Filament\Resources\Clients\ClientResource::canCreate();
     if ($flyouts) {
         $config['flyouts'] = true;
         $config['show'] = in_array($here, $panels, true) ? __('Show the :place panel', ['place' => $places[$here]['label']]) : null;

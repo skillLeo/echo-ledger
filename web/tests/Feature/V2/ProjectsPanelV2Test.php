@@ -79,7 +79,7 @@ it('draws All projects, Pinned, Projects and Archived, with the head\'s search a
         ->and(projectsSection($panel, 'pinned'))->toBe(['Beta'])
         ->and(projectsSection($panel, 'projects'))->toBe(['Acme Holdings', 'Quiet'])
         ->and(projectsSection($panel, 'archived'))->toBe(['Old work'])
-        ->and($html)->toContain('data-projects-find')->toMatch('~<a href="[^"]*/app/clients/create" class="v2-icon-btn v2-panel-tool" aria-label="New project"~');
+        ->and($html)->toContain('data-projects-find')->toContain('<button type="button" class="v2-icon-btn v2-panel-tool" wire:click="mountAction(\'newProject\')" x-on:el-new-project.window="$wire.mountAction(\'newProject\')" aria-label="New project"');
 });
 
 it('gives each project its mark, its menu\'s chevron and the project\'s right-click menu', function () {

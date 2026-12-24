@@ -3316,6 +3316,22 @@ button.v2-pp-name:focus-visible,
     max-inline-size: calc(var(--el-space-16) * 55);
 }
 
+/* New project (projects_v2, NewProjectV2): the mark as Projects will draw it, following the name. */
+.v2-np-mark {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-12);
+    min-inline-size: 0;
+}
+
+.v2-np-mark-name {
+    overflow: hidden;
+    font-weight: 600;
+    color: var(--el-role-text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .v2-ps-rules {
     display: flex;
     flex-direction: column;

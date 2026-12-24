@@ -11,6 +11,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\NewProjectV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
@@ -330,6 +331,12 @@ class Sidebar extends FilamentSidebar
             ->modalSubmitActionLabel(__('Delete label'))
             ->action(fn (array $arguments) => $this->changeLabels(fn (LabelLists $lists) => $lists->delete((int) CurrentWorkspace::id(),
                 (int) CurrentWorkspace::userId(), (string) ($arguments['key'] ?? ''))));
+    }
+
+    /** projects_v2: the Projects panel's + › New project (PROJECTS_REDESIGN.md 4), on whichever page is open. */
+    public function newProjectAction(): Action
+    {
+        return NewProjectV2::action();
     }
 
     /** UX-22 3b: a project's menu › Rename… (a name its siblings don't have). */

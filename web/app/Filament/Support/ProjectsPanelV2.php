@@ -13,7 +13,6 @@ use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 
 /**
  * The redesigned Projects panel (projects_v2, PROJECTS_REDESIGN.md 1; the desktop's ProjectsSidebar): All projects, then

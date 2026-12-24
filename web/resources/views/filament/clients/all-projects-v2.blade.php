@@ -11,8 +11,7 @@
     $tabs = ['mine' => __('Your projects'), 'archived' => __('Archived')] + ($data['sharing'] ? ['shared' => __('Shared with me')] : []);
     $sorts = array_map(fn (string $label): string => __($label), \App\Filament\Support\AllProjectsV2::SORTS);
     $sortWords = __('Sort: :sort', ['sort' => $sorts[$data['sort']]]);
-    $first = ! \App\Services\Workspaces\ConsoleAccess::readOnly() && \App\Filament\Resources\Clients\ClientResource::canCreate()
-        ? \App\Filament\Resources\Clients\ClientResource::getUrl('create') : null;
+    $first = ! \App\Services\Workspaces\ConsoleAccess::readOnly() && \App\Filament\Resources\Clients\ClientResource::canCreate();
     $searching = trim($this->find) !== '';
 @endphp
 <div class="v2-ap-page" data-all-projects="{{ $data['tab'] }}">
@@ -23,9 +22,9 @@
                 <div class="fi-ta-empty-state-icon-bg">{{ \Filament\Support\generate_icon_html(\Filament\Support\Icons\Heroicon::OutlinedFolder, size: \Filament\Support\Enums\IconSize::Large) }}</div>
                 <h2 class="fi-ta-empty-state-heading">{{ __('No projects yet') }}</h2>
                 <p class="fi-ta-empty-state-description">@include('filament.clients.first-project')</p>
-                @if ($first !== null)
+                @if ($first)
                     <div class="fi-ta-actions fi-align-center fi-wrapped">
-                        <x-filament::button tag="a" :href="$first" icon="heroicon-o-plus" data-first-project>{{ __('Create your first project') }}</x-filament::button>
+                        <x-filament::button wire:click="mountAction('firstProject')" icon="heroicon-o-plus" data-first-project>{{ __('Create your first project') }}</x-filament::button>
                     </div>
                 @endif
             </div>

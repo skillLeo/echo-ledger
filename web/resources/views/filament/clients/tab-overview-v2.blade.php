@@ -21,10 +21,12 @@
                         <span class="v2-po-step-text"><a class="v2-po-step-link" href="{{ $steps['request'] }}" data-step="request">{{ __('Request files') }}</a><span class="v2-po-muted">{{ __('Send a link; voice notes and files people send land here.') }}</span></span>
                     </li>
                 @endif
-                <li class="v2-po-step">
-                    <x-el.v2.icon name="tune" />
-                    <span class="v2-po-step-text"><button type="button" class="v2-po-step-link" wire:click="setTab('settings')" data-step="rule">{{ __('Add a filing rule') }}</button><span class="v2-po-muted">{{ __('Calls that match a rule go into this project by themselves.') }}</span></span>
-                </li>
+                @if (isset($steps['rule']))
+                    <li class="v2-po-step">
+                        <x-el.v2.icon name="tune" />
+                        <span class="v2-po-step-text"><button type="button" class="v2-po-step-link" wire:click="setTab('settings')" data-step="rule">{{ __('Add a filing rule') }}</button><span class="v2-po-muted">{{ __('Calls that match a rule go into this project by themselves.') }}</span></span>
+                    </li>
+                @endif
             </ol>
         </section>
     @endif

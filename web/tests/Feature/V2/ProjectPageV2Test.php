@@ -10,6 +10,7 @@ use App\Filament\Support\Shell;
 use App\Models\ClientBrief;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
+use App\Models\FilingRule;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
@@ -104,6 +105,11 @@ it('shows three first steps while a project holds nothing', function () {
     expect($html)->toContain('data-project-steps')->toContain('data-step="record"')->toContain('data-step="rule"')
         ->toContain('A call or meeting you record goes straight into Fresh start.')
         ->not->toContain('data-project-recent')->not->toContain('data-project-ask');
+
+    // A project made with Auto-file calls from has its rule already: no step to add one.
+    FilingRule::query()->create(['workspace_id' => $this->empty->workspace_id, 'user_id' => $this->owner->id, 'client_id' => $this->empty->id,
+        'kind' => 'contact', 'value' => '+92 300 1234567', 'match_value' => 'phone:923001234567']);
+    expect(($this->page)('/app/clients/'.$this->empty->id))->toContain('data-step="record"')->not->toContain('data-step="rule"');
 });
 
 it('makes the summary from the brief\'s goal and the memory\'s open questions and decisions', function () {

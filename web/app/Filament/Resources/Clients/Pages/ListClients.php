@@ -10,6 +10,7 @@ use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\AllProjectsV2;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LiveList;
+use App\Filament\Support\NewProjectV2;
 use App\Filament\Support\ObjectMenus;
 use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Shell;
@@ -117,6 +118,12 @@ class ListClients extends ListRecords
         return AllProjectsV2::data($tab, $this->find, $prefs['projects_page_sort']) + ['sort' => $prefs['projects_page_sort'], 'view' => $prefs['projects_page_view']];
     }
 
+    /** projects_v2: the empty page's Create your first project, the same New project dialog as the header's. */
+    public function firstProjectAction(): Action
+    {
+        return NewProjectV2::action('firstProject');
+    }
+
     /** @return array<string, mixed> the project menu's words (filament.v2.object-menus) */
     public function objectMenus(): array
     {
@@ -181,9 +188,7 @@ class ListClients extends ListRecords
                     ->tooltip(__('A link anyone can use to send you voice notes and files'))
                     ->url(fn (): string => RequestLinksPage::getUrl(['action' => 'create']))
                     ->visible($can && RequestLinksPage::canAccess())->extraAttributes(['data-projects-request' => true]),
-                Action::make('newProject')->label(__('New project'))->icon(Heroicon::OutlinedPlus)
-                    ->url(fn (): string => ClientResource::getUrl('create'))
-                    ->visible($can && ClientResource::canCreate())->extraAttributes(['data-projects-new' => true]),
+                NewProjectV2::action()->hidden(! $can)->extraAttributes(['data-projects-new' => true]),
             ];
         }
         if (ConsoleV2::frame()) {
