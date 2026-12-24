@@ -1187,7 +1187,8 @@ If you paid for it, write to us and we refund it.
   after adding it, use **Re-transcribe** on that recording.
 - The computer app has no transcription engine of its own: its transcripts come from your plan's minutes, or from your
   Groq key on a plan without included transcription. Live captions during a call use EchoLedger's speech service and
-  follow your plan.
+  follow your plan: Free has no live captions or dictation (the apps offer the upgrade), except captions during your
+  Live Assist session, within its minutes.
 
 ## 15b. Screen moments: what was on the screen (since v1.5)
 
