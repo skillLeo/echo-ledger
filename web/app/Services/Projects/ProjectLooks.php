@@ -8,6 +8,7 @@ use App\Models\Client;
 use Closure;
 use Illuminate\Contracts\Database\Eloquent\Builder as BuilderContract;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A project's look (docs/API.md "Project looks and Overview", 2.0.0-cd): an icon from a fixed list, a colour token and a
@@ -29,6 +30,9 @@ final class ProjectLooks
     public const COLOR_TOKENS = [...self::DEFAULT_TOKENS, 'orange', 'yellow', 'lime', 'cyan', 'grey'];
 
     public const DESCRIPTION_MAX = 140;
+
+    /** The attribute withActivity reads a project's newest submission into. */
+    private const NEWEST_SUBMISSION = 'request_submissions_max_created_at';
 
     /** The colour a project answers while none was chosen: picked from its name, so every app shows the same one. */
     public static function defaultToken(string $name): string
@@ -91,8 +95,8 @@ final class ProjectLooks
     }
 
     /**
-     * Adds what a project's payload counts beyond its recordings: its files, and the newest recording and file for its
-     * last activity.
+     * Adds what a project's payload counts beyond its recordings: its files, and the newest recording, file and
+     * submission (2.0.0-cc, its maker's) for its last activity.
      *
      * @template TBuilder of BuilderContract
      *
@@ -101,20 +105,24 @@ final class ProjectLooks
      */
     public static function withActivity(BuilderContract $query): BuilderContract
     {
-        return $query->withCount('files')->withMax('captureSessions', 'started_at')->withMax('files', 'created_at');
+        return $query->withCount('files')->withMax('captureSessions', 'started_at')->withMax('files', 'created_at')
+            ->addSelect([self::NEWEST_SUBMISSION => DB::table('request_submissions')->selectRaw('max(created_at)')
+                ->whereColumn('request_submissions.client_id', 'clients.id')->whereColumn('request_submissions.user_id', 'clients.user_id')]);
     }
 
     /** The same for one project already read. */
     public static function loadActivity(Client $client): Client
     {
-        return $client->loadCount('files')->loadMax('captureSessions', 'started_at')->loadMax('files', 'created_at');
+        $client->loadCount('files')->loadMax('captureSessions', 'started_at')->loadMax('files', 'created_at');
+
+        return $client->setAttribute(self::NEWEST_SUBMISSION, DB::table('request_submissions')->where('client_id', $client->id)->where('user_id', $client->user_id)->max('created_at'));
     }
 
-    /** The newest of a recording started in it and a file added to it, or null (both read by withActivity). */
+    /** The newest of a recording started in it, a file added and a submission received, or null (read by withActivity). */
     public static function lastActivity(Client $client): ?Carbon
     {
         $newest = null;
-        foreach (['capture_sessions_max_started_at', 'files_max_created_at'] as $attribute) {
+        foreach (['capture_sessions_max_started_at', 'files_max_created_at', self::NEWEST_SUBMISSION] as $attribute) {
             $value = $client->getAttribute($attribute);
             if ($value === null || $value === '') {
                 continue;

@@ -10,11 +10,16 @@ use App\Models\ClientMemoryItem;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestLinks;
 use App\Services\Usage\AiOff;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -166,6 +171,35 @@ it('shows no summary and starts nothing while the project\'s AI is off', functio
             'unit_price_usd' => 0, 'cost_usd' => 0.02, 'billable' => true, 'occurred_at' => now()]);
     }],
 ]);
+
+it('lists submissions with their sender\'s name while request messages are on, and counts them in the last activity', function () {
+    ['link' => $link] = app(RequestLinks::class)->create($this->client->workspace_id, $this->device->user_id, $this->client, 'Send me your files', null, 20, 100);
+    $submission = fn (?string $name, string $at): string => tap((string) Str::ulid(), fn (string $id) => DB::table('request_submissions')->insert([
+        'id' => $id, 'request_link_id' => $link->id, 'workspace_id' => $this->client->workspace_id, 'user_id' => $this->device->user_id, 'client_id' => $this->client->id,
+        'sender_name' => $name === null ? null : Crypt::encryptString($name), 'created_at' => $at, 'updated_at' => $at]));
+    $ahmed = $submission('Ahmed Raza', '2026-12-04 08:00:00');
+    $submission(null, '2026-12-03 08:00:00');
+    overviewFile($this->client, 'scope.pdf', '2026-12-02T10:00:00Z');
+    // Another person's submission filed in this project by mistake is not this project's.
+    $mate = User::factory()->create(['name' => 'Sara Khan']);
+    DB::table('request_submissions')->insert(['id' => (string) Str::ulid(), 'request_link_id' => $link->id, 'workspace_id' => $this->client->workspace_id, 'user_id' => $mate->id,
+        'client_id' => $this->client->id, 'sender_name' => Crypt::encryptString('Not this one'), 'created_at' => '2026-12-09 08:00:00', 'updated_at' => '2026-12-09 08:00:00']);
+
+    // Off: the files only, though the last activity counts the submission received.
+    $this->getJson("/api/clients/{$this->client->id}/overview")->assertOk()
+        ->assertJsonPath('data.stats.submissions', 0)->assertJsonPath('data.stats.last_activity_at', '2026-12-04T08:00:00+00:00')
+        ->assertJsonPath('data.recent', fn (array $recent): bool => array_column($recent, 'type') === ['file']);
+    expect(collect($this->getJson('/api/clients')->json('data'))->firstWhere('id', $this->client->id)['last_activity_at'])->toBe('2026-12-04T08:00:00+00:00');
+
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, true, 0, [], [], 'everyone');
+    $data = $this->getJson("/api/clients/{$this->client->id}/overview")->assertOk()->json('data');
+    expect($data['stats']['submissions'])->toBe(2)
+        ->and($data['recent'])->toBe([
+            ['type' => 'submission', 'id' => $ahmed, 'title' => 'Ahmed Raza', 'at' => '2026-12-04T08:00:00+00:00'],
+            ['type' => 'submission', 'id' => $data['recent'][1]['id'], 'title' => 'Submission', 'at' => '2026-12-03T08:00:00+00:00'],
+            ['type' => 'file', 'id' => $data['recent'][2]['id'], 'title' => 'scope.pdf', 'at' => '2026-12-02T10:00:00+00:00'],
+        ]);
+});
 
 it('does not find another person\'s project, in this workspace or another', function () {
     $mate = User::factory()->create(['name' => 'Sara Khan']);
