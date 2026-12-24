@@ -512,6 +512,9 @@ pub async fn picked(app: &AppHandle, id: &str) -> crate::error::AppResult<()> {
             };
         }
         Route::Drop => return Ok(()),
+        // A recording's window in front: the main window's chosen recordings aren't the one in front, so a command on
+        // them (a key such as ⌘⌫ too) is left alone (recording_window::works_on_the_chosen).
+        Route::Send | Route::OpenQuietly if crate::recording_window::in_front() && crate::recording_window::works_on_the_chosen(&pick.action) => return Ok(()),
         Route::OpenQuietly => crate::lifecycle::show_main_quietly(app),
         Route::Send if !acts_outside_main(&pick.action) => crate::lifecycle::bring_forward_quietly(app),
         Route::Send => {}

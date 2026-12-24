@@ -39,7 +39,10 @@ if (params.get("lang") === "ur") {
   document.documentElement.dir = "rtl";
 }
 const controls = screen.startsWith("controls");
-document.documentElement.dataset.window = controls ? "controls" : "main";
+// "recording-window": a recording in a window of its own (the row menu's Open in new window), r5's, as the core builds it:
+// the system's title bar above the page, so no strip of ours and no lights.
+const recordingWindow = screen === "recording-window";
+document.documentElement.dataset.window = controls ? "controls" : recordingWindow ? "recording" : "main";
 // "&platform=macos" (or "windows"): the main window as on that computer, as main.tsx sets it from window_appearance.
 // "&lights=1" draws macOS's close, minimize and zoom where the app puts them (tauri.conf.json trafficLightPosition), so
 // a picture shows whether anything sits under them; "&fullscreen=1" is the window in full screen (no lights).
@@ -52,8 +55,8 @@ const fullscreen = params.get("fullscreen") === "1";
 // full screen only after that many milliseconds, as main.tsx asks it. Otherwise the answer is the one main.tsx keeps.
 const start = params.get("start");
 if (start !== null && platform === "macos") watchTitlebar("macos", () => new Promise((done) => window.setTimeout(() => done(fullscreen), Number(start))));
-else applyTitlebar(titlebarMode(platform, fullscreen));
-if (platform === "macos" && params.get("lights") === "1" && !fullscreen) drawTrafficLights(params.get("inactive") === "1");
+else if (!recordingWindow) applyTitlebar(titlebarMode(platform, fullscreen));
+if (platform === "macos" && params.get("lights") === "1" && !fullscreen && !recordingWindow) drawTrafficLights(params.get("inactive") === "1");
 // "&wintitle=1" (with platform=windows): the main window with its own title row (v21_win_titlebar), as the core builds it
 // without Windows' title bar (wintitle.rs) and its start script marks the page.
 if (platform === "windows" && params.get("wintitle") === "1") applyWinTitlebar(true);
@@ -1081,7 +1084,7 @@ if (params.get("assistant") === "1") {
   };
 }
 
-mockWindows("main");
+mockWindows(recordingWindow ? `recording-${opened}` : "main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());
 if (inPersonNow) {
@@ -1096,6 +1099,13 @@ async function render() {
   // The Urdu and Arabic faces before the first picture, as the card's window does (src/lib/fonts.ts).
   void preloadArabicScriptFonts();
   const root = ReactDOM.createRoot(document.getElementById("root")!);
+  if (recordingWindow) {
+    // "&applang=ur": the main window speaks Urdu, as kept on this computer, so the recording's window speaks it too.
+    if (params.get("applang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: RecordingWindowApp } = await import("../../src/views/recording/RecordingWindowApp");
+    root.render(<React.StrictMode><RecordingWindowApp /></React.StrictMode>);
+    return;
+  }
   if (!controls) {
     const { default: MainApp } = await import("../../src/views/main/MainApp");
     root.render(<React.StrictMode><MainApp /></React.StrictMode>);

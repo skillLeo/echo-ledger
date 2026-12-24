@@ -334,6 +334,7 @@ pub fn window_name(label: &str) -> &'static str {
         CHECK_CONTROL => "green square of the check",
         GUIDED_CARD => "test card",
         crate::overlay::MIC_PROMPT => "microphone prompt",
+        _ if crate::recording_window::is_label(label) => "recording window",
         _ => "floating window",
     }
 }
@@ -826,7 +827,9 @@ fn prepare<'a, R: Runtime, M: Manager<R>>(app: &AppHandle<R>, builder: WebviewWi
         // Only a test app without the service gets here: the window is protected, never the reverse.
         return builder.content_protected(kind != Kind::Control);
     };
-    debug_assert!(privacy.kind_of(label) == Some(kind), "the {label} window is not in privacy::KNOWN as {kind:?}");
+    // A recording's own window (recording_window.rs) has a label per recording, so it is not in KNOWN: the main window's kind.
+    let recording = crate::recording_window::is_label(label) && kind == Kind::Main;
+    debug_assert!(recording || privacy.kind_of(label) == Some(kind), "the {label} window is not in privacy::KNOWN as {kind:?}");
     privacy.register(label, kind);
     let own_hidden = app.try_state::<crate::AppState>().is_some_and(|s| s.screens.own_hidden());
     builder.content_protected(capture_hidden(kind, &choice_now(app), own_hidden))
@@ -1217,6 +1220,10 @@ pub fn destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
         lock(&privacy.held_back).remove(label);
         if label == crate::lifecycle::MAIN {
             privacy.main_closed();
+        }
+        // A recording's own window has a label of its own: forgotten with it, so the list never grows.
+        if crate::recording_window::is_label(label) {
+            lock(&privacy.registry).remove(label);
         }
         // A window's own screen-share choice ends with it (CA-A4).
         if let Some(which) = share::Pinned::of_label(label)

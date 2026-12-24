@@ -117,6 +117,8 @@ export {
   ColumnsIcon,
   SidebarIcon,
   LinkIcon,
+  // A recording in a window of its own (the row menu's Open in new window).
+  LucideExternalLinkIcon as OpenWindowIcon,
   PlusIcon,
   UsersIcon,
   RequestFilesIcon,

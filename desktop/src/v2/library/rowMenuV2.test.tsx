@@ -87,7 +87,7 @@ describe("rows with one menu (row_menu_v2)", () => {
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     expect(menu).toHaveClass("el-menu--row");
     expect(groups(menu)).toEqual([
-      ["Open"],
+      ["Open", "Open in new window"],
       ["Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project"],
       ["Select", "Rename…", "Share", "Export", "For AI, with screens"],
       ["Move to Trash"],
@@ -138,7 +138,7 @@ describe("rows with one menu (row_menu_v2)", () => {
 
   it("an Audio only row offers Transcribe after Open, and it asks first, as Transcribe does everywhere", async () => {
     const menu = await openMenuOf("Aisha Khan");
-    expect(groups(menu)[0]).toEqual(["Open", "Transcribe"]);
+    expect(groups(menu)[0]).toEqual(["Open", "Open in new window", "Transcribe"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^Transcribe/ }));
     await act(flushAsync);
     expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
@@ -182,10 +182,25 @@ describe("rows with one menu (row_menu_v2)", () => {
 
     fireEvent.click(within(rowOf("Quiet call")).getByRole("button", { name: "More for Quiet call" }));
     menu = screen.getByRole("menu", { name: "Recording actions" });
-    expect(groups(menu)[0]).toEqual(["Open"]);
+    expect(groups(menu)[0]).toEqual(["Open", "Open in new window"]);
     fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "Share" }));
     expect(within(screen.getByRole("menu", { name: "Share" })).getAllByRole("menuitem").map((el) => el.querySelector(".el-menu__label")?.textContent))
       .toEqual(["Share with people…"]);
+  });
+
+  it("Open in new window opens the recording in a window of its own; past eight open it says to close one", async () => {
+    respond("recording_window_open", null);
+    let menu = await openMenuOf("Usman Chaudhry");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in new window" }));
+    await act(flushAsync);
+    expect(callsOf("recording_window_open")).toEqual([{ id: "usman" }]);
+    expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
+    respondWith("recording_window_open", () => Promise.reject({ code: "recording_windows_full", max: 8, message: "At most 8 recordings open in windows of their own. Close one first." }));
+    fireEvent.click(within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" }));
+    menu = screen.getByRole("menu", { name: "Recording actions" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in new window" }));
+    await act(flushAsync);
+    expect(screen.getByText("At most 8 recordings open in windows of their own. Close one first.")).toBeTruthy();
   });
 
   it("an important row offers Remove important", async () => {

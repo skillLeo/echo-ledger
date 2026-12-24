@@ -702,6 +702,8 @@ pub async fn finish_browser_sign_in(app: &AppHandle, link: crate::account::Callb
 #[tauri::command]
 pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let state = app.state::<AppState>();
+    // The account's recordings in windows of their own go first, before any later step can stop the sign-out.
+    crate::recording_window::close_all(&app);
     // First, so the share copies, kept pictures and copied recovery codes go even when a later step (the keychain) fails.
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
@@ -2552,6 +2554,10 @@ pub fn ensure_unlocked(state: &AppState) -> AppResult<()> {
 
 fn emit_lock(app: &AppHandle) {
     let status = lock_status_of(&app.state::<AppState>());
+    // A recording's own window shows what the lock covers: it closes with the lock (the main window's page locks itself).
+    if status.locked {
+        crate::recording_window::close_all(app);
+    }
     let _ = app.emit("lock:changed", status);
 }
 

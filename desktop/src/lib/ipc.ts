@@ -2823,6 +2823,9 @@ export const api = {
   pickImportFiles: () => invoke<string[]>("import_pick"),
   copyLastMinutes: (minutes = 2) => invoke<string>("copy_last_minutes", { minutes }),
   library: () => invoke<LibraryItem[]>("library_list"),
+  /** A recording in a window of its own (the row menu's Open in new window); an open one comes to the front. Up to 8 at
+   * once: one more is refused with `recording_windows_full`. */
+  openRecordingWindow: (id: string) => invoke<void>("recording_window_open", { id }),
   refreshLibrary: () => invoke<LibraryItem[]>("library_refresh"),
   session: (id: string) => invoke<Record<string, unknown>>("session_detail", { id }),
   transcript: (id: string) => invoke<TranscriptDetail>("transcript_detail", { id }),
