@@ -553,8 +553,9 @@ interface flag, off for everyone; while it is off nothing changes anywhere, and 
 **Setting it up (super admin, once):**
 1. In the Freemius Developer Dashboard, make the product and one plan for each paid plan sold by card, priced in US
    dollars: **Pro** at US$ 12 a month (US$ 108 a year; EchoLedger's checkout sells the month). **Business** has no card
-   price at launch: give it no Freemius plan ID, so it stays bank transfer and JazzCash. The card price lives only in
-   Freemius; the rupee price on **Plans** stays the bank transfer price.
+   price at launch: give it no Freemius plan ID, so it stays bank transfer and JazzCash. Give these plans **no free
+   trial** in Freemius: a trial license would switch a plan on before anything is paid (EchoLedger's own free trial is
+   separate). The card price lives only in Freemius; the rupee price on **Plans** stays the bank transfer price.
 2. **Admin panel → API Credentials → Freemius (card payments, optional):** **Product ID**, **Public key** and
    **Secret key**, from the product's settings in the Freemius dashboard. They are stored encrypted and never shown
    again; card payments count as set up only with all three.
