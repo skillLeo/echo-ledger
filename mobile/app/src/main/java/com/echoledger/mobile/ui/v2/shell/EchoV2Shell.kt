@@ -125,6 +125,9 @@ sealed interface V2Route {
      * [projectId] when a project's page asked (UX-09).
      */
     data class Requests(val from: V2Route = Tabs, val startNew: Boolean = false, val projectId: String? = null) : V2Route
+
+    /** Shared ▸ My links: every link the person made. */
+    data object MyLinks : V2Route
 }
 
 /**
@@ -682,6 +685,13 @@ private fun ShellBody(
                             }
                         }
 
+                        V2Route.MyLinks -> com.echoledger.mobile.ui.v2.workspace.V2MyLinksPage(
+                            vm,
+                            onBack = { route = V2Route.Tabs },
+                            onOpenRecording = { id -> route = V2Route.Recording(id, from = V2Route.MyLinks) },
+                            onOpenProject = { id -> route = V2Route.Project(id) }
+                        )
+
                         is V2Route.Requests -> com.echoledger.mobile.ui.v2.workspace.V2RequestsPage(
                             vm,
                             onBack = { route = r.from },
@@ -840,6 +850,7 @@ private fun ShellBody(
                                         extras = extras,
                                         onSharedWithMe = { route = V2Route.Folder(com.echoledger.mobile.ui.SmartFolder.SHARED.key) },
                                         onRequests = { route = V2Route.Requests() },
+                                        onMyLinks = { route = V2Route.MyLinks },
                                         onReviewWaiting = { route = V2Route.Activity }
                                     )
                                 }

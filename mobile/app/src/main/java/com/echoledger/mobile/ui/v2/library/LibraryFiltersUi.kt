@@ -428,6 +428,8 @@ class LibraryMenuActions(
     val onDeleteLabel: (ListDto) -> Unit,
     val onSharedWithMe: () -> Unit,
     val onRequests: () -> Unit,
+    /** Shared ▸ My links (as the desktop's): every link the person made. */
+    val onMyLinks: () -> Unit = {},
     val onTrash: () -> Unit,
     /** Unread's own ⋮ › Mark all as read (contract 2.0.0-y), while it has some. */
     val onMarkAllRead: (() -> Unit)? = null
@@ -435,7 +437,7 @@ class LibraryMenuActions(
 
 /**
  * The title's menu (docs/PLAN_NAV_3_LEVELS.md §7): Views (All recordings, Needs you, Unread, Important, Not transcribed,
- * Audio only, Shared ▸ Shared with me and Request files), My views with + New view, Labels (the lists, each with its
+ * Audio only, Shared ▸ Shared with me, My links and Request files), My views with + New view, Labels (the lists, each with its
  * colour and count) with + New label, and Trash. Counts sit at the end, secondary; only Needs you's and Unread's are
  * bold. Each view and label has ⋮: Rename…, Move up or down, Delete…; a label also Change colour….
  */
@@ -464,6 +466,7 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
             MenuRow(PhoneAction.Shared, null, false, false, expandable = shared) { shared = !shared }
             if (shared) {
                 MenuRow(null, stringResource(R.string.v2_fold_shared), null, false, false, indent = true, onClick = actions.onSharedWithMe)
+                MenuRow(null, stringResource(R.string.v2_links_title), null, false, false, indent = true, onClick = actions.onMyLinks)
                 MenuRow(null, stringResource(R.string.v2_req_title), null, false, false, indent = true, onClick = actions.onRequests)
             }
             EchoSectionHeader(stringResource(R.string.v2_lf_my_views))

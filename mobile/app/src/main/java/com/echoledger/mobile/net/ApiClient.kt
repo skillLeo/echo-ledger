@@ -1240,6 +1240,9 @@ class ApiClient(
     suspend fun projectMembers(clientId: String): ProjectMembersResponse =
         call(request("clients/$clientId/members").get().build(), ProjectMembersResponse.serializer())!!
 
+    /** `GET /api/shares`: every link the person made, a recording's or a project's, newest first (Shared › My links). */
+    suspend fun allShares(): ShareListResponse = call(request("shares").get().build(), ShareListResponse.serializer())!!
+
     /** `GET /api/shares?client_id=`: a project's links. */
     suspend fun projectShares(clientId: String): ShareListResponse =
         call(request("shares?client_id=$clientId").get().build(), ShareListResponse.serializer())!!
