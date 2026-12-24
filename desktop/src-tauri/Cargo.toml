@@ -124,6 +124,9 @@ windows = { version = "0.62.2", features = [
   "Security_Cryptography",
   "Graphics_DirectX_Direct3D11",
   "Security_Authorization_AppCapabilityAccess",
+  # The Microsoft Store's package (package.rs): its StartupTask, and whether Windows started this run at login.
+  "ApplicationModel",
+  "ApplicationModel_Activation",
   "Win32_Graphics_Direct3D",
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dxgi_Common",

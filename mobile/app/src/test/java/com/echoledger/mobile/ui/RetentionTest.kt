@@ -72,6 +72,44 @@ class RetentionTest : ScreenTest() {
         assertNull(storage.diskTotalBytes)
     }
 
+    /** Empty Trash erases each recording in it; one the server refuses stays, and the count says so. */
+    @Test
+    fun `emptying the trash erases each recording and counts what went`() {
+        runBlocking { app.pairLocally(server) }
+        server.on("DELETE", "/api/bin/01JA", FakeServer.empty(204))
+        server.on("DELETE", "/api/bin/01JB", FakeServer.json(404, """{"code":"session_not_found","message":"Session not found."}"""))
+        server.on("DELETE", "/api/bin/01JC", FakeServer.empty(204))
+        com.echoledger.mobile.calls.CallShotsStore.markAdded(app, "01JA", listOf("file:///shots/1.png"))
+        assertEquals(2, runBlocking { vm.emptyTrash(listOf("01JA", "01JB", "01JC")) })
+        assertEquals(1, server.requestsTo("DELETE", "/api/bin/01JB").size)
+        assertEquals(emptySet<String>(), com.echoledger.mobile.calls.CallShotsStore.added(app, "01JA"))
+    }
+
+    @Test
+    fun `empty trash asks first with the count and is there only while trash holds something`() {
+        val items = androidx.compose.runtime.mutableStateOf(listOf(BinItemDto("01JA", "Acme kickoff"), BinItemDto("01JB", "Weekly call")))
+        var emptied = 0
+        compose.setContent {
+            val english = com.echoledger.mobile.ui.v2.theme.EchoLanguage.English
+            com.echoledger.mobile.ui.v2.theme.EchoV2Theme(darkTheme = false, language = english) {
+                com.echoledger.mobile.ui.v2.library.V2TrashContent(items.value, 48, {}, {}, {}, onEmpty = { emptied++ })
+            }
+        }
+        compose.onNodeWithText("Empty Trash").performClick()
+        compose.onNodeWithText("Empty the Trash?").assertExists()
+        compose.onNodeWithText("2 recordings and their transcripts are erased from the server. This can't be undone.").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(0, emptied)
+        compose.onNodeWithText("Empty Trash").performClick()
+        compose.onNode(
+            androidx.compose.ui.test.hasText("Empty Trash") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        ).performClick()
+        assertEquals(1, emptied)
+        items.value = emptyList()
+        compose.waitForIdle()
+        compose.onNodeWithText("Empty Trash").assertDoesNotExist()
+    }
+
     /** Erased for good, what the phone kept about the recording's call pictures (MOM-03) goes too. */
     @Test
     fun `erasing a recording forgets its call pictures`() {
@@ -86,7 +124,7 @@ class RetentionTest : ScreenTest() {
     }
 
     @Test
-    fun `recently deleted restores and erases after a second tap`() {
+    fun `trash restores and erases after a second tap`() {
         val items = mutableListOf(
             BinItemDto("s1", "Acme kickoff", eraseAt = Instant.now().plusSeconds(5 * 3600 + 60).toString()),
             BinItemDto("s2", "Old call", NamedRef("c1", "Acme"), eraseAt = Instant.now().plusSeconds(30 * 3600).toString())

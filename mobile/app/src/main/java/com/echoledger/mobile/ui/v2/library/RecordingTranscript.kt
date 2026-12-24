@@ -216,7 +216,7 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
         Modifier
             .fillMaxWidth()
             .padding(horizontal = EchoTokens.Space.s8)
-            .clip(RoundedCornerShape(EchoTokens.Component.buttonRadius))
+            .clip(RoundedCornerShape(EchoTokens.Phone.controlRadius))
             .background(
                 when {
                     line.found -> c.warningSoft

@@ -13,6 +13,8 @@
 {!! __('The password of your account was changed :where.', ['where' => $whereText]) !!}
 @elseif ($change === 'google_unlinked')
 {!! __('Google was unlinked from your account :where. Google no longer signs you in.', ['where' => $whereText]) !!}
+@elseif ($change === 'two_step_guessed')
+{!! __('Someone got your password or an email code right when signing in to your account, then typed :count wrong codes from your authenticator app. Two-step sign-in kept them out.', ['count' => $guesses]) !!}
 @elseif ($change === 'app_connected')
 {!! __('**:name** was connected to your account and can now read your recordings and their transcripts.', ['name' => $deviceText]) !!}
 @elseif ($change === 'google_linked')
@@ -43,6 +45,8 @@
 
 @if ($change === 'app_connected')
 {!! __('If this was you, there is nothing to do. If it was not, open Devices, disconnect it under Connected apps, change your password and sign out everywhere.') !!}
+@elseif ($change === 'two_step_guessed')
+{!! __('If this was not you, someone has your password or can read your email. Change your email\'s password and your password now, then sign out everywhere in Sign-in & security. After :max wrong codes, your password stops signing you in for up to a day; an email code still works.', ['max' => $dailyMax]) !!}
 @elseif ($change === 'password_reset')
 {!! __('If this was you, there is nothing else to do. If it was not, someone can read your email: change your email\'s password first, then use "Forgot password?" again.') !!}
 @else

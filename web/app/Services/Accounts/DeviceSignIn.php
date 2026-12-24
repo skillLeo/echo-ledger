@@ -57,6 +57,7 @@ final class DeviceSignIn
         private readonly SignUp $signUp,
         private readonly AccountDeletion $deletion,
         private readonly SettingsRepository $settings,
+        private readonly TwoStepGuesses $guesses,
     ) {}
 
     /**
@@ -103,11 +104,15 @@ final class DeviceSignIn
             if ($otp === '') {
                 throw new ApiError(401, 'otp_required', 'Enter the code from your authenticator app.');
             }
+            // After a day's share of wrong codes the password no longer leads to the code (TwoStepGuesses); the email
+            // code way still does. Nothing is checked, so the try gives its place back (settlingClaim).
+            $paused = $this->guesses->pausedFor($user);
+            if ($paused > 0) {
+                throw new ApiError(429, 'too_many_attempts', TwoStepGuesses::PAUSED, [], ['Retry-After' => (string) $paused]);
+            }
             $this->assertNotScheduled($user, $keep, fn (): bool => $this->codes->peek($user, $otp), $email);
             if (! $this->codes->verify($user, $otp)) {
-                $this->failed($email, $user);
-
-                throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
+                $this->wrongCode($email, $user);
             }
         }
         $this->assertNotScheduled($user, $keep);
@@ -157,9 +162,7 @@ final class DeviceSignIn
             }
             $this->assertNotScheduled($user, $keep, fn (): bool => $this->codes->peek($user, $otp), $email);
             if (! $this->codes->verify($user, $otp)) {
-                $this->failed($email, $user);
-
-                throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
+                $this->wrongCode($email, $user);
             }
         }
         $this->assertNotScheduled($user, $keep);
@@ -270,9 +273,7 @@ final class DeviceSignIn
             return;
         }
         if ($proof !== null && ! $proof()) {
-            $this->failed((string) $email, $user);
-
-            throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
+            $this->wrongCode((string) $email, $user);
         }
         $date = $user->deletes_at?->copy()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y');
 
@@ -412,6 +413,15 @@ final class DeviceSignIn
     {
         $this->claimed = null;
         $this->guard->clear($email);
+    }
+
+    /** A wrong authenticator code: a failed sign-in, and one of the day's wrong codes for the account. */
+    private function wrongCode(string $email, User $user): never
+    {
+        $this->failed($email, $user);
+        $this->guesses->wrong($user);
+
+        throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
     }
 
     private function failed(string $email, ?User $user): void

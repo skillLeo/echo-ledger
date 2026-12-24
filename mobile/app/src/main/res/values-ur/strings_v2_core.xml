@@ -29,6 +29,17 @@
     <string name="v2_cancel">منسوخ</string>
     <string name="v2_restore">واپس لائیں</string>
     <string name="v2_trash_empty_title">ردی خالی ہے</string>
+    <string name="v2_trash_empty">ردی خالی کریں</string>
+    <string name="v2_trash_empty_title_ask">ردی خالی کریں؟</string>
+    <plurals name="v2_trash_empty_body">
+        <item quantity="one">%1$d ریکارڈنگ اور اس کا ٹرانسکرپٹ سرور سے مٹا دیے جائیں گے۔ یہ واپس نہیں ہو سکتا۔</item>
+        <item quantity="other">%1$d ریکارڈنگز اور ان کے ٹرانسکرپٹس سرور سے مٹا دیے جائیں گے۔ یہ واپس نہیں ہو سکتا۔</item>
+    </plurals>
+    <plurals name="v2_trash_emptied">
+        <item quantity="one">ردی خالی ہو گئی · %1$d ریکارڈنگ</item>
+        <item quantity="other">ردی خالی ہو گئی · %1$d ریکارڈنگز</item>
+    </plurals>
+    <string name="v2_trash_emptied_part">%2$d میں سے %1$d مٹا دی گئیں؛ باقی ردی میں ہیں</string>
     <string name="v2_trash_error">ردی لوڈ نہیں ہو سکی۔ انٹرنیٹ کنکشن چیک کریں۔</string>
     <string name="v2_trash_keeps">حذف کی ہوئی ریکارڈنگز یہاں %1$s رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹ مٹا دیے جاتے ہیں۔</string>
     <string name="v2_erases_on">%1$s کو مٹ جائے گی</string>
@@ -165,6 +176,8 @@
     <string name="v2_vm_ws_the_links_could_not_be_loaded">لنکس لوڈ نہیں ہو سکے۔</string>
     <string name="v2_vm_ws_the_notes_could_not_be_started">نوٹس شروع نہیں ہو سکے۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_deleted">پروجیکٹ حذف نہیں ہو سکا۔</string>
+    <string name="v2_vm_ws_the_screen_could_not_be_deleted">اسکرین حذف نہیں ہو سکی۔</string>
+    <string name="v2_vm_the_audio_could_not_be_saved">آڈیو محفوظ نہیں ہو سکی۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_moved">پروجیکٹ منتقل نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_pinned">پروجیکٹ پن نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_renamed">پروجیکٹ کا نام نہیں بدل سکا۔</string>

@@ -224,13 +224,17 @@ final class ErrorAlerts
 
     /**
      * The message with what could be a person's data taken out: a database error loses its SQL (with the values in it),
-     * then email addresses, links, long numbers and every quoted text go, and it is cut short.
+     * then email addresses, links, IP addresses, long numbers and every quoted text go, and it is cut short.
      */
     public static function clean(string $message): string
     {
         $message = (string) preg_replace('/\s*\(Connection: .*$/s', '', $message);
         $message = (string) preg_replace('/[^\s@,;:<>()"\']+@[^\s@,;:<>()"\']+\.[a-z]{2,}/i', '[email]', $message);
         $message = (string) preg_replace('#https?://\S+#i', '[link]', $message);
+        // IP addresses: IPv4, then IPv6 written with "::" or in eight groups and holding a digit, so a time (10:15:30)
+        // or a Class::method stays.
+        $message = (string) preg_replace('/(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/', '[ip]', $message);
+        $message = (string) preg_replace('/(?<![\w:])(?=[0-9a-f:]*\d)(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){7})(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])/i', '[ip]', $message);
         $message = (string) preg_replace('/\d{5,}/', '[number]', $message);
         // Every quoted string, however short: a client or a project is often named in quotes ('Ali Khan'). A quote
         // inside a word (can't) opens nothing, and one inside the quoted name ('Ali Khan's project') does not close it:

@@ -76,7 +76,7 @@ fun V2AfterCallCard(
         LaunchedEffect(mode, visibleMs) { if (countdown) left.animateTo(0f, tween(visibleMs.toInt(), easing = LinearEasing)) }
         val duration = formatClock(durationMs)
         Surface(
-            shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+            shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
             color = c.bgOverlay,
             contentColor = c.textPrimary,
             border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),

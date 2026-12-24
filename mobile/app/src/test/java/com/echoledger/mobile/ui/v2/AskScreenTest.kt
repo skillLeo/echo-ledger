@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -59,6 +60,22 @@ class AskScreenTest : ScreenTest() {
         compose.waitUntil(5_000) { has("Launch is on November 15.") }
         val body = server.requestsTo("POST", "/api/clients/01JCLIENT0000000000000000A/ask").single().bodyText()
         assertTrue(body, body.contains("\"language\":\"roman_urdu\""))
+    }
+
+    @Test
+    fun copyAnswerPutsItOnTheClipboardAndClearTakesItAway() {
+        open()
+        server.on("POST", "/api/clients/.+/ask", FakeServer.json(200, answer))
+        ask()
+        compose.waitUntil(5_000) { has("Launch is on November 15.") }
+        compose.onNodeWithText("Copy answer").performClick()
+        val clip = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+        assertEquals("Launch is on November 15.", clip?.getItemAt(0)?.text?.toString())
+        compose.onNodeWithText("Copied").assertExists()
+        compose.onNodeWithContentDescription("Clear the answer").performClick()
+        compose.waitForIdle()
+        assertTrue(!has("Launch is on November 15."))
+        compose.onNodeWithText("Ask your recordings").assertExists()
     }
 
     @Test

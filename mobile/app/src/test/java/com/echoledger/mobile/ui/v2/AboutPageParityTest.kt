@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.runtime.getValue
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.echoledger.mobile.core.PlanState
+import com.echoledger.mobile.core.SettingsIndex
 import com.echoledger.mobile.data.AndroidReleaseDto
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.FeatureDto
@@ -24,10 +26,12 @@ import com.echoledger.mobile.data.UpgradeRequestDto
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.FlowStep
+import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.SettingsScreen
 import com.echoledger.mobile.ui.v2.settings.AboutActions
 import com.echoledger.mobile.ui.v2.settings.AboutPage
 import com.echoledger.mobile.ui.v2.settings.StateLine
+import com.echoledger.mobile.ui.v2.settings.websitePage
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.update.UpdateStatus
@@ -133,6 +137,8 @@ class AboutPageParityTest : ScreenTest() {
         val same =
             listOf("button: Back", "button: Export settings", "button: Import settings", "button: Setup guide", "button: Check for updates")
         val reasons = mapOf("button: Search settings" to "v2 Settings searches from its first page; Back leads there")
+        val legal = "the website's legal pages, as on the computer's About; classic had them on sign-in only"
+        val v2Only = mapOf("button: Privacy policy" to legal, "button: Terms" to legal)
         assertEquals(
             emptyList<String>(),
             ParityKit.problems(
@@ -141,7 +147,8 @@ class AboutPageParityTest : ScreenTest() {
                 },
                 v2.associateWith { 0 },
                 same.associateWith { it },
-                reasons
+                reasons,
+                v2Only
             )
         )
     }
@@ -188,6 +195,22 @@ class AboutPageParityTest : ScreenTest() {
         assertTrue(shown("Galaxy S25"))
         press("Setup guide")
         assertEquals(1, setupOpened)
+    }
+
+    @Test
+    fun privacyPolicyAndTermsOpenTheWebsiteOnThisPhonesServerAsOnTheComputer() {
+        showBoth()
+        press("Privacy policy")
+        val privacy = shadowOf(app).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, privacy.action)
+        assertEquals(Uri.parse("https://echoledger.test/privacy"), privacy.data)
+        press("Terms")
+        assertEquals(Uri.parse("https://echoledger.test/terms"), shadowOf(app).nextStartedActivity.data)
+        // Before sign-in the phone has no server yet: the build's own one is used, as sign-in's Terms and Privacy do.
+        assertEquals(Uri.parse("${MainViewModel.defaultServer.trimEnd('/')}/terms"), websitePage(null, "/terms"))
+        assertEquals(Uri.parse("https://echoledger.test/privacy"), websitePage("https://echoledger.test/", "/privacy"))
+        // Settings search finds them on About.
+        assertEquals("about", SettingsIndex.search("privacy policy").first { it.item.id == "about.legal" }.item.page)
     }
 
     private fun inDays(n: Long) = LocalDate.now().plusDays(n).atTime(12, 0).toInstant(ZoneOffset.UTC).toString()
@@ -245,7 +268,8 @@ class AboutPageParityTest : ScreenTest() {
     fun inUrduAboutAndTheLineSpeakUrdu() {
         language = EchoLanguage.Urdu
         showBoth()
-        pumpUntil("Urdu") { listOf("اپ ڈیٹس دیکھیں", "ترتیبات ایکسپورٹ کریں", "یہ فون", "سیٹ اپ گائیڈ").all(::shown) }
+        val words = listOf("اپ ڈیٹس دیکھیں", "ترتیبات ایکسپورٹ کریں", "یہ فون", "سیٹ اپ گائیڈ", "پرائیویسی پالیسی", "شرائط")
+        pumpUntil("Urdu") { words.all(::shown) }
     }
 
     private fun keyless() = PlanState(

@@ -783,10 +783,18 @@ fn usage_reports_serialise_with_the_documented_keys() {
         streamed_ms: 4_200,
         channels: 1,
         ended_at: "2026-10-24T09:43:00Z".into(),
+        grant_id: None,
     };
     assert_eq!(
         serde_json::to_value(&report).unwrap(),
         json!({"report_id": "6c0d0b2e-2a4e-4c8e-9a9f-0c3f1f5b7d11", "use_case": "dictation", "provider": "elevenlabs", "session_id": null, "streamed_ms": 4200, "channels": 1, "ended_at": "2026-10-24T09:43:00Z"})
+    );
+    // API 2.0.0-bx: the token's grant, when it had one.
+    let named = UsageReport { grant_id: Some("01JGRANT00000000000000000A".into()), ..report };
+    assert_eq!(
+        serde_json::to_value(&named).unwrap(),
+        json!({"report_id": "6c0d0b2e-2a4e-4c8e-9a9f-0c3f1f5b7d11", "use_case": "dictation", "provider": "elevenlabs", "session_id": null, "streamed_ms": 4200, "channels": 1, "ended_at": "2026-10-24T09:43:00Z",
+               "grant_id": "01JGRANT00000000000000000A"})
     );
 }
 

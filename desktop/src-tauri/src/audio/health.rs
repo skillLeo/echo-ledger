@@ -392,14 +392,23 @@ pub fn microphone_permission() -> &'static str {
     }
 }
 
-/// The Windows privacy switches (Settings → Privacy → Microphone): the device-wide one, the per-user one and
-/// "Let desktop apps access your microphone". Any `Deny` blocks capture.
+/// Where Windows keeps the microphone privacy switches (Settings → Privacy → Microphone), in HKLM and HKCU.
+pub const MIC_CONSENT_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+
+/// The app's own switch under [`MIC_CONSENT_KEY`] (pure): "Let desktop apps access your microphone" (`NonPackaged`) for
+/// the installer's app; in a package (the Microsoft Store's), the package's own row, under its family name.
+pub fn app_consent_key(family: Option<&str>) -> String {
+    format!(r"{MIC_CONSENT_KEY}\{}", family.unwrap_or("NonPackaged"))
+}
+
+/// The Windows privacy switches (Settings → Privacy → Microphone): the device-wide one, the per-user one and the app's
+/// own ([`app_consent_key`]). Any `Deny` blocks capture.
 #[cfg(windows)]
 fn windows_microphone_consent() -> &'static str {
     use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
     use windows::core::{HSTRING, PCWSTR};
 
-    const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+    const BASE: &str = MIC_CONSENT_KEY;
     let read = |root: HKEY, key: &str| -> Option<String> {
         let mut buf = [0u16; 32];
         let mut size = (buf.len() * 2) as u32;
@@ -408,7 +417,7 @@ fn windows_microphone_consent() -> &'static str {
         };
         status.is_ok().then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
     };
-    let values = [read(HKEY_LOCAL_MACHINE, BASE), read(HKEY_CURRENT_USER, BASE), read(HKEY_CURRENT_USER, &format!(r"{BASE}\NonPackaged"))];
+    let values = [read(HKEY_LOCAL_MACHINE, BASE), read(HKEY_CURRENT_USER, BASE), read(HKEY_CURRENT_USER, &app_consent_key(crate::package::family_name().as_deref()))];
     consent_from(&values)
 }
 

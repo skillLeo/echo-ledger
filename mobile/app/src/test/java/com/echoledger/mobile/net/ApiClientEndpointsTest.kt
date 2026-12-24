@@ -657,6 +657,16 @@ class ApiClientEndpointsTest {
         assertEquals("Bearer $token", request.headers["Authorization"])
     }
 
+    @Test
+    fun `deleteScreen sends DELETE for the one screen and accepts a bodiless 204`() = runBlocking {
+        val path = "/api/sessions/${ServerFixtures.SESSION_ID}/screens/01JSCREEN0000000000000000A"
+        server.on("DELETE", path, FakeServer.empty(204))
+
+        client().deleteScreen(ServerFixtures.SESSION_ID, "01JSCREEN0000000000000000A")
+
+        assertEquals("Bearer $token", only("DELETE", path).headers["Authorization"])
+    }
+
     // ---- request construction ------------------------------------------------------------------------------------
 
     @Test

@@ -26,9 +26,27 @@ final class MailDates
     /** "Dec 24, 2026 at 9:05 PM PKT" · "24 دسمبر 2026 · 9:05 شام PKT" */
     public static function dateTime(CarbonInterface $at, User $for): string
     {
-        $time = Shell::preferences($for)['clock'] === '24h' ? 'H:i' : 'g:i A';
+        $time = self::clock($for);
 
         return ConsoleDates::format(self::local($at, $for), 'M j, Y \a\t '.$time.' T', 'j F Y · '.$time.' T', $for->preferredLocale());
+    }
+
+    /** A weekday and its date, without the year: "Monday 21 December" · "پیر 21 دسمبر" */
+    public static function weekday(CarbonInterface $at, User $for): string
+    {
+        return ConsoleDates::format(self::local($at, $for), 'l j F', 'l j F', $for->preferredLocale());
+    }
+
+    /** A time alone: "9:05 PM PKT" · "9:05 شام PKT" */
+    public static function time(CarbonInterface $at, User $for): string
+    {
+        return ConsoleDates::time(self::local($at, $for), self::clock($for).' T', $for->preferredLocale());
+    }
+
+    /** The person's 12- or 24-hour clock, as a format. */
+    private static function clock(User $for): string
+    {
+        return Shell::preferences($for)['clock'] === '24h' ? 'H:i' : 'g:i A';
     }
 
     private static function local(CarbonInterface $at, User $for): CarbonInterface

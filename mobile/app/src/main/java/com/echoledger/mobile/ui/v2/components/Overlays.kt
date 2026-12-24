@@ -131,7 +131,7 @@ fun EchoBottomSheet(onDismiss: () -> Unit, title: String? = null, content: @Comp
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
-        shape = RoundedCornerShape(topStart = EchoTokens.Component.sheetRadius, topEnd = EchoTokens.Component.sheetRadius),
+        shape = RoundedCornerShape(topStart = EchoTokens.Phone.sheetRadius, topEnd = EchoTokens.Phone.sheetRadius),
         containerColor = c.bgOverlay,
         contentColor = c.textPrimary,
         dragHandle = { SheetHandle() }
@@ -153,7 +153,7 @@ fun EchoSheetContent(title: String?, onClose: () -> Unit, modifier: Modifier = M
     val c = EchoV2.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = EchoTokens.Component.sheetRadius, topEnd = EchoTokens.Component.sheetRadius),
+        shape = RoundedCornerShape(topStart = EchoTokens.Phone.sheetRadius, topEnd = EchoTokens.Phone.sheetRadius),
         color = c.bgOverlay,
         contentColor = c.textPrimary,
         shadowElevation = EchoTokens.Elevation.modal

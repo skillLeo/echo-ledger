@@ -224,6 +224,14 @@ describe("availability and limits", () => {
     expect(searchSettings("minutes").settings.length).toBeLessThanOrEqual(30);
   });
 
+  it("ties the own Groq key help to a plan without included transcription, not to Free", () => {
+    const article = setting("help.article.free_key");
+    expect(article.title).toBe("When do transcripts use my own Groq key?");
+    expect(firstSentence(article.answer ?? "")).toBe("On a plan without included transcription, transcripts use your own free Groq key.");
+    expect(`${article.title} ${article.answer}`).not.toMatch(/on Free/i);
+    expect(searchSettings("groq key").help.map((r) => r.entry.id)).toContain("help.article.free_key");
+  });
+
   it("reads the first sentence of an answer", () => {
     expect(firstSentence("Go to Settings. Then choose Dark.")).toBe("Go to Settings.");
     expect(firstSentence("No full stop")).toBe("No full stop");

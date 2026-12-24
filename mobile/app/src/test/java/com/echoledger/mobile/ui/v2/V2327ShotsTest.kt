@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -310,10 +311,20 @@ class V2327ShotsTest : ScreenTest() {
     }
 
     @Test
+    fun `before a check the meter and what to say are there`() {
+        screen { Check(CheckStep.Idle) }
+        compose.onNodeWithText("Say a few words while the check runs.").assertExists()
+        compose.onNodeWithContentDescription("Your microphone's level").assertExists()
+    }
+
+    @Test
     fun `the check waits while something records`() {
         screen { Check(CheckStep.Idle, recording = true) }
         compose.onNodeWithText("You can check your setup once this recording ends.").assertExists()
         compose.onNodeWithTag(SETUP_CHECK_BUTTON_TAG).assertIsNotEnabled()
+        // Nothing to ask yet: no meter and no "say a few words" while the check can't run.
+        compose.onNodeWithText("Say a few words while the check runs.").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Your microphone's level").assertDoesNotExist()
     }
 
     // ---- the hub ----------------------------------------------------------------------------------------------------

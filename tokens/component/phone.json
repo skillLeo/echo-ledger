@@ -1,0 +1,9 @@
+{
+  "phone": {
+    "$description": "RD-0 (phone): the Android v2 app's corners. Compose only; the web and the desktop keep their own groups. Settings groups keep radius.group (One UI cards).",
+    "control-radius": { "$type": "dimension", "$value": "{radius.md}", "$description": "RD-0: buttons, inputs and nav items." },
+    "row-radius": { "$type": "dimension", "$value": "{radius.lg}", "$description": "RD-0: rows." },
+    "card-radius": { "$type": "dimension", "$value": "{radius.sheet}", "$description": "RD-0: phone cards." },
+    "sheet-radius": { "$type": "dimension", "$value": "{radius.sheet}", "$description": "RD-0: sheets and dialogs." }
+  }
+}
