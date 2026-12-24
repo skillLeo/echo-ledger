@@ -13,7 +13,7 @@ final class DeletionScheduledMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return 'Your '.Brand::name()." account will be deleted on {$this->date}";
+        return __('Your :app account will be deleted on :date', ['app' => Brand::name(), 'date' => $this->date]);
     }
 
     protected function template(): string

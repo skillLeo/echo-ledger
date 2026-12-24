@@ -20,7 +20,7 @@ final class PlanChangeCancelledMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "Your move to {$this->plan} is cancelled";
+        return __('Your move to :plan is cancelled', ['plan' => $this->plan]);
     }
 
     protected function template(): string

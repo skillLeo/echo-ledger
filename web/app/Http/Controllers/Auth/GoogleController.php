@@ -229,7 +229,7 @@ final class GoogleController extends Controller
     /** The account holder hears of a Google account linked (SecurityChangeMail), with the browser it was linked in. */
     private static function tellLinked(User $user): void
     {
-        Mail::to($user->email)->queue(new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED,
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail(SecurityChangeMail::GOOGLE_LINKED,
             WebSessions::describe((string) request()->userAgent()), EditProfile::settingsUrl('security'), web: true));
     }
 
