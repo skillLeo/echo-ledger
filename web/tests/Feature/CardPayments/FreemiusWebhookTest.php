@@ -426,6 +426,28 @@ describe('what staff are told', function () {
             ->and(array_count_values(fsxStaffBell($this->staff))['Card payment refunded: Nida Shah'] ?? 0)->toBe(2);
     });
 
+    it('reads a refund of a positive amount with the type refund as Freemius may send it, and never keeps a refund as the last payment', function () {
+        $user = ['email' => 'nida.shah@example.test'];
+        $payment = fn (string $id, float $gross, string $type, string $event = 'payment.refund'): array => fsxEvent($event, 'nida.shah@example.test', null,
+            ['objects' => ['user' => $user, 'payment' => ['id' => $id, 'license_id' => '5001', 'gross' => $gross, 'bound_payment_id' => '6100', 'type' => $type]]]);
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        fsxPost($this, $payment('6100', 12.0, 'payment', 'payment.created'))->assertOk();
+        // A refund's payment.created (should Freemius send one) is not the license's last payment.
+        fsxPost($this, $payment('6150', 12.0, 'refund', 'payment.created'))->assertOk();
+        expect(FreemiusLicense::query()->sole()->only(['last_payment_id', 'last_payment_gross']))->toBe(['last_payment_id' => '6100', 'last_payment_gross' => 12.0]);
+
+        // Part of it, as a positive amount: the plan runs on.
+        fsxPost($this, $payment('6200', 5.0, 'refund'))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', fsxEnds('2027-02-10 09:00:00')]);
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'payment 6200') && str_contains($m->body, 'It was a partial refund: their plan is unchanged.'));
+
+        // All of it, as a positive amount: the plan ends now.
+        Carbon::setTestNow(now()->addMinute());
+        fsxPost($this, $payment('6201', 12.0, 'refund'))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe([Plan::defaultPlan()->key, null]);
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'payment 6201') && str_contains($m->body, 'Their card plan ended now.'));
+    });
+
     it('ends the card plan on a dispute, and tells staff when a refund cannot be told full or partial', function () {
         $user = ['email' => 'nida.shah@example.test'];
         fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
