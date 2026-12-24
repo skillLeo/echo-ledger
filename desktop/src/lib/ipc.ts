@@ -2021,6 +2021,8 @@ export interface UploadItem {
   storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
+  /** The project it goes into: the project's open page lists it while it uploads (PROJECT_LIVE.md). */
+  clientId?: string | null;
 }
 
 /** The claim row in Waiting for another account: the account its recordings can be added to, whether Keep waiting hid
@@ -2835,7 +2837,8 @@ export const api = {
   pickImportFiles: () => invoke<string[]>("import_pick"),
   copyLastMinutes: (minutes = 2) => invoke<string>("copy_last_minutes", { minutes }),
   library: () => invoke<LibraryItem[]>("library_list"),
-  refreshLibrary: () => invoke<LibraryItem[]>("library_refresh"),
+  /** `quiet`: an open page's check (every 10 s while the window is in front): library:updated only when something changed. */
+  refreshLibrary: (quiet = false) => invoke<LibraryItem[]>("library_refresh", { quiet }),
   session: (id: string) => invoke<Record<string, unknown>>("session_detail", { id }),
   transcript: (id: string) => invoke<TranscriptDetail>("transcript_detail", { id }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),

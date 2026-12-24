@@ -54,12 +54,14 @@ export type RecordingRowProps = {
   choosing: boolean;
   picked: boolean;
   labels: readonly { name: string; key: string; colour: string | null; icon?: string | null }[];
-  onLabel: (key: string) => void;
+  /** A label's dot shows only that label (the Library's filter); without it the dots only say the labels. */
+  onLabel?: (key: string) => void;
   recovered: ReactNode;
   onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void;
   onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
   onContextMenu: (e: ReactMouseEvent<HTMLElement>) => void;
-  onPick: (e: ReactMouseEvent<HTMLElement>) => void;
+  /** The box that picks the row; without it (a list with no selection, a project's page) there is none. */
+  onPick?: (e: ReactMouseEvent<HTMLElement>) => void;
   /** The hover actions (in place of when and how long), the ⋯ last. */
   actions?: ReactNode;
   /** The recording you came back from (UX-25): a quiet tint, not the selection's. */
@@ -68,6 +70,8 @@ export type RecordingRowProps = {
   unread?: boolean;
   /** UX-17: the recording the preview pane shows beside the list (aria-current; a neutral grey with a start-side bar, never the selection's accent). */
   current?: boolean;
+  /** Just arrived in an open list (imported, moved here, filed by a rule): a short highlight, no jump (PROJECT_LIVE.md). */
+  fresh?: boolean;
   /** row_menu_v2: the chevron that opens the row's menu (its name, whether its menu is open), in place of the hover actions. */
   menu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void; active?: boolean };
   /** row_menu_v2: marked important (a small star by the time). */
@@ -76,20 +80,22 @@ export type RecordingRowProps = {
   labelChips?: boolean;
 };
 
-export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false, menu, important = false, labelChips = false }: RecordingRowProps) {
+export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false, fresh = false, menu, important = false, labelChips = false }: RecordingRowProps) {
   const id = useId();
   // Said with the row, though not all shown: pinned (its section says so), every label (up to three dots show), Recovered.
   const marks = [item.pinned ? t("Pinned") : null, menu && important ? t("Important") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
   const described = [unread && `${id}-unread`, `${id}-meta`, marks && `${id}-marks`, recovered && `${id}-recovered`, `${id}-when`, `${id}-length`].filter(Boolean).join(" ");
-  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu?.active && "el-rec--menu-open", menu && unread && "el-rec--unread"].filter(Boolean).join(" ");
+  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && !menu && "el-rec--actions", menu && "el-rec--menu-v2", menu?.active && "el-rec--menu-open", menu && unread && "el-rec--unread", fresh && "el-rec--fresh"].filter(Boolean).join(" ");
   return (
     <li className={cls} onContextMenu={(e) => { e.preventDefault(); onContextMenu(e); }}>
       <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={described}
         aria-pressed={choosing ? picked : undefined} aria-current={current || undefined} onClick={onClick} onPointerDown={onPointerDown} data-row-id={item.id}
         onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); onContextMenu(e as unknown as ReactMouseEvent<HTMLElement>); } }} />
-      <span className="el-rec__pick">
-        <PickBox checked={picked} label={t("Select :title", { title: r.title })} onClick={(e) => onPick(e)} />
-      </span>
+      {onPick && (
+        <span className="el-rec__pick">
+          <PickBox checked={picked} label={t("Select :title", { title: r.title })} onClick={(e) => onPick(e)} />
+        </span>
+      )}
       {/* The mark only says who or what (a label dot still filters; Source is Filters', the kind tabs' and ⌘K's). */}
       <span className="el-rec__mark"><RowAvatar item={item} r={r} /></span>
       <span className="el-rec__main">
@@ -97,13 +103,19 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
           {/* Not opened yet by this person (the server's `opened`, contract v1.3; Mark as unread brings it back, 2.0.0-t). */}
           {unread && <span className="el-rec__unread" id={`${id}-unread`} role="img" aria-label={t("Not opened yet")} title={t("Not opened yet")} />}
           <span className="el-rec__title" id={`${id}-title`} dir="auto">{r.title}</span>
-          {labels.slice(0, 3).map((l) => (
-            <button key={l.key} type="button" className={`el-rec__label${labelChips ? " el-rec__label--chip" : ""}`} title={t("Show only :name", { name: l.name })} aria-label={t("Show only label :name", { name: l.name })} onClick={() => onLabel(l.key)}>
-              {labelChips
-                ? <><LabelMark name={l.name} colour={l.colour} icon={l.icon} decorative /><span className="el-rec__label-name" dir="auto">{l.name}</span></>
-                : <LabelDot name={l.name} colour={l.colour} decorative />}
-            </button>
-          ))}
+          {labels.slice(0, 3).map((l) => {
+            const look = labelChips
+              ? <><LabelMark name={l.name} colour={l.colour} icon={l.icon} decorative /><span className="el-rec__label-name" dir="auto">{l.name}</span></>
+              : <LabelDot name={l.name} colour={l.colour} decorative />;
+            const className = `el-rec__label${labelChips ? " el-rec__label--chip" : ""}`;
+            return onLabel ? (
+              <button key={l.key} type="button" className={className} title={t("Show only :name", { name: l.name })} aria-label={t("Show only label :name", { name: l.name })} onClick={() => onLabel(l.key)}>
+                {look}
+              </button>
+            ) : (
+              <span key={l.key} className={className} title={l.name}>{look}</span>
+            );
+          })}
           {(menu || labelChips) && labels.length > 3 && <span className="el-rec__more-labels el-caption el-num" aria-hidden="true">{`+${labels.length - 3}`}</span>}
           {marks && <span className="el-visually-hidden" id={`${id}-marks`}>{marks}</span>}
           {recovered && <span className="el-rec__recovered" id={`${id}-recovered`}>{recovered}</span>}
