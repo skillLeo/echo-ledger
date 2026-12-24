@@ -18,4 +18,12 @@
     <string name="v2_pc_first_2">فائلنگ رولز سے کالز، وائس نوٹس اور فائلیں خود اس میں جاتی ہیں</string>
     <string name="v2_pc_first_3">اس کی ہر چیز کے بارے میں ایک ساتھ پوچھیں</string>
     <string name="v2_pc_first_make">اپنا پہلا پروجیکٹ بنائیں</string>
+    <string name="v2_pc_change_icon">آئیکن بدلیں…</string>
+    <string name="v2_pc_colour">رنگ</string>
+    <string name="v2_pc_colour_auto">خودکار</string>
+    <string name="v2_pc_icon">آئیکن</string>
+    <string name="v2_pc_icon_initials">ابتدائی حروف</string>
+    <string name="v2_pc_description">یہ پروجیکٹ کیا ہے؟ (اختیاری)</string>
+    <string name="v2_pc_c_indigo">گہرا نیلا</string>
+    <string name="v2_pc_c_purple">جامنی</string>
 </resources>

@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
@@ -48,6 +49,7 @@ import com.echoledger.mobile.ui.v2.components.EchoTabs
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.LocalPageMargin
 import com.echoledger.mobile.ui.v2.library.LibraryModel
+import com.echoledger.mobile.ui.v2.library.rememberRowPress
 import com.echoledger.mobile.ui.v2.shell.AccountButton
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -135,8 +137,8 @@ class CardsActions(
     val onNew: () -> Unit,
     val onRequests: () -> Unit,
     val onFolder: (SmartFolder) -> Unit = {},
-    /** A card's long-press and ⋮: the project's menu. */
-    val onMenu: ((ClientDto) -> Unit)? = null
+    /** A card's long-press: the project's menu, where the finger is (window pixels). */
+    val onMenu: ((ClientDto, IntOffset) -> Unit)? = null
 )
 
 /**
@@ -168,11 +170,12 @@ fun V2ProjectCards(
     val lines = remember(projects, archived, library) { ProjectList.lines(projects + archived, library) }
     val last: (ClientDto) -> Long? = { ProjectCards.lastActivity(it, lines[it.id]?.last) }
     val margin = LocalPageMargin.current
+    val press = rememberRowPress()
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_pc_title), onBack = onBack, large = onBack == null) {
             if (onBack == null) AccountButton()
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).then(press.modifier).verticalScroll(rememberScrollState())) {
             Text(
                 stringResource(R.string.v2_pc_intro),
                 style = EchoV2.type.body,
@@ -242,7 +245,7 @@ fun V2ProjectCards(
                                     recordings = recordings,
                                     lastWords = last(project)?.let { ProjectCards.dayWords(it, now, text, locale) },
                                     onOpen = { actions.onOpen(project.id) },
-                                    onMenu = actions.onMenu?.let { menu -> { menu(project) } }
+                                    onMenu = actions.onMenu?.let { menu -> { menu(project, press.at()) } }
                                 )
                             }
                         }

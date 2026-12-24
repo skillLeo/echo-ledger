@@ -18,4 +18,12 @@
     <string name="v2_pc_first_2">Calls, voice notes and files go in by themselves with filing rules</string>
     <string name="v2_pc_first_3">Ask about everything in it at once</string>
     <string name="v2_pc_first_make">Create your first project</string>
+    <string name="v2_pc_change_icon">Change icon…</string>
+    <string name="v2_pc_colour">Colour</string>
+    <string name="v2_pc_colour_auto">Automatic</string>
+    <string name="v2_pc_icon">Icon</string>
+    <string name="v2_pc_icon_initials">Initials</string>
+    <string name="v2_pc_description">What is this project? (optional)</string>
+    <string name="v2_pc_c_indigo">Indigo</string>
+    <string name="v2_pc_c_purple">Purple</string>
 </resources>

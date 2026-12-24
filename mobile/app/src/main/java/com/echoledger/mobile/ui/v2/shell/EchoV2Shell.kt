@@ -670,7 +670,8 @@ private fun ShellBody(
                             onRequests = { route = V2Route.Requests(from = V2Route.Projects) },
                             onBack = { route = V2Route.Tabs },
                             onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) },
-                            onOpenShared = { item -> route = V2Route.Recording(item.id, from = V2Route.Projects, item = item) }
+                            onOpenShared = { item -> route = V2Route.Recording(item.id, from = V2Route.Projects, item = item) },
+                            onRequestFor = { id -> route = V2Route.Requests(from = V2Route.Projects, projectId = id) }
                         )
 
                         V2Route.ClassicProjects -> classic.ask()
@@ -891,7 +892,8 @@ private fun ShellBody(
                                     onRequests = { route = V2Route.Requests() },
                                     onBack = null,
                                     onRequestNew = { route = V2Route.Requests(startNew = true) },
-                                    onOpenShared = { item -> route = V2Route.Recording(item.id, item = item) }
+                                    onOpenShared = { item -> route = V2Route.Recording(item.id, item = item) },
+                                    onRequestFor = { id -> route = V2Route.Requests(projectId = id) }
                                 )
                             } else {
                                 classic.ask()

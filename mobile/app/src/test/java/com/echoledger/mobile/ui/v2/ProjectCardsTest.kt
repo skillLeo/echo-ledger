@@ -79,7 +79,7 @@ class ProjectCardsTest : ScreenTest() {
                     onOpen = { opened += it },
                     onNew = { news++ },
                     onRequests = {},
-                    onMenu = { menus += it.id }
+                    onMenu = { project, _ -> menus += project.id }
                 )
             )
         }
