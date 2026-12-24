@@ -111,3 +111,47 @@ it('keeps the trial to the person\'s own workspace while they work in a team', f
 
     expect(Trials::endsAt($own->fresh()))->not->toBeNull()->and(Trials::endsAt($team->fresh()))->toBeNull();
 });
+
+it('says the trial is on, with its days left, once it runs, also while the person works in a team', function () {
+    $user = Fx::user();
+    trialPageWorkspace($user)->forceFill(['trial_started_at' => now(), 'trial_ends_at' => now()->addDays(7)->subMinute()])->save();
+    $this->actingAs($user, 'web');
+
+    $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()
+        ->assertSee('7 days left in your free Pro trial')->assertDontSee('cannot start a free trial')->assertDontSee('Start my free trial');
+
+    $team = trialPageWorkspace(Fx::user());
+    app(Workspaces::class)->addMember($team, $user);
+    app(Workspaces::class)->switchTo($user, $team);
+    $this->actingAs($user->fresh(), 'web');
+    $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()->assertSee('7 days left in your free Pro trial');
+});
+
+it('still says no trial can start when the person never had one and cannot', function () {
+    $user = Fx::user();
+    app(Trials::class)->remember($user);
+    $this->actingAs($user, 'web');
+
+    $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()
+        ->assertSee('This account cannot start a free trial.')->assertDontSee('left in your free Pro trial');
+});
+
+it('heads the page to fit: the offer, the trial that runs, or neither, also in Urdu', function () {
+    $user = Fx::user();
+    $this->actingAs($user, 'web');
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('Start your free trial');
+
+    trialPageWorkspace($user)->forceFill(['trial_started_at' => now(), 'trial_ends_at' => now()->addDays(7)->subMinute()])->save();
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('Your free trial');
+    $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()->assertDontSee('Start your free trial');
+
+    app()->setLocale('ur');
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('آپ کی مفت آزمائش');
+    app()->setLocale('en');
+
+    $other = Fx::user();
+    app(Trials::class)->remember($other);
+    $this->actingAs($other, 'web');
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('Free trial');
+    $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()->assertDontSee('Start your free trial');
+});

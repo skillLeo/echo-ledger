@@ -1,26 +1,26 @@
 <x-mail::message>
-# {{ $heading ?? ($signUp ? 'Your code to create your account' : 'Your code to sign in') }}
+# {{ $heading ?? ($signUp ? __('Your code to create your account') : __('Your code to sign in')) }}
 
-Enter this code in @brand:
+{{ __('Enter this code in :app:', ['app' => \App\Support\Brand::name()]) }}
 
 <x-mail::panel>
 {{ $code }}
 </x-mail::panel>
 
 @if (! empty($url))
-Or confirm it here:
+{{ __('Or confirm it here:') }}
 
 <x-mail::button :url="$url">
-Confirm this address
+{{ __('Confirm this address') }}
 </x-mail::button>
 
 @endif
-It works for {{ $minutes }} minutes, once.
+{{ __('It works for :minutes minutes, once.', ['minutes' => $minutes]) }}
 @if ($signIn ?? true)
-If you did not ask for it, you can ignore this email: nobody can sign in without the code.
+{{ __('If you did not ask for it, you can ignore this email: nobody can sign in without the code.') }}
 @elseif (! empty($url))
-If you did not ask for it, you can ignore this email: the address is not changed without the code or the button.
+{{ __('If you did not ask for it, you can ignore this email: the address is not changed without the code or the button.') }}
 @else
-If you did not ask for it, someone may know your password: change it in @brand's Settings.
+{{ __('If you did not ask for it, someone may know your password: change it in :app\'s Settings.', ['app' => \App\Support\Brand::name()]) }}
 @endif
 </x-mail::message>

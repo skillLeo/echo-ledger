@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Support\Brand;
+use App\Support\MailText;
 use App\Support\WebAddresses;
 
 /**
@@ -35,17 +36,18 @@ final class SecurityChangeMail extends AccountMail
 
     public const APP_CONNECTED = 'app_connected';
 
+    // The English lines; subjectLine() and data() pass them through the translator (lang/ur.json).
     private const SUBJECTS = [
-        self::TWO_FACTOR_ON => 'Two-step sign-in is on for your account',
-        self::PASSKEY_ADDED => 'A passkey was added to your account',
-        self::RECOVERY_CODES => 'New recovery codes were made for your account',
-        self::TWO_FACTOR_OFF => 'Two-step sign-in was turned off for your account',
-        self::PASSWORD_CHANGED => 'The password of your account was changed',
-        self::GOOGLE_UNLINKED => 'Google was unlinked from your account',
-        self::PASSKEY_REMOVED => 'A passkey was removed from your account',
-        self::PASSWORD_RESET => 'The password of your account was reset',
-        self::GOOGLE_LINKED => 'A Google account was linked to your account',
-        self::APP_CONNECTED => 'An app was connected to your account',
+        self::TWO_FACTOR_ON => 'Two-step sign-in is on for your :app account',
+        self::PASSKEY_ADDED => 'A passkey was added to your :app account',
+        self::RECOVERY_CODES => 'New recovery codes were made for your :app account',
+        self::TWO_FACTOR_OFF => 'Two-step sign-in was turned off for your :app account',
+        self::PASSWORD_CHANGED => 'The password of your :app account was changed',
+        self::GOOGLE_UNLINKED => 'Google was unlinked from your :app account',
+        self::PASSKEY_REMOVED => 'A passkey was removed from your :app account',
+        self::PASSWORD_RESET => 'The password of your :app account was reset',
+        self::GOOGLE_LINKED => 'A Google account was linked to your :app account',
+        self::APP_CONNECTED => 'An app was connected to your :app account',
     ];
 
     private const HEADINGS = [
@@ -77,7 +79,7 @@ final class SecurityChangeMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return str_replace('your account', 'your '.Brand::name().' account', self::SUBJECTS[$this->change] ?? self::SUBJECTS[self::PASSKEY_ADDED]);
+        return __(self::SUBJECTS[$this->change] ?? self::SUBJECTS[self::PASSKEY_ADDED], ['app' => Brand::name()]);
     }
 
     protected function template(): string
@@ -88,7 +90,7 @@ final class SecurityChangeMail extends AccountMail
     protected function data(): array
     {
         return [
-            'heading' => self::HEADINGS[$this->change] ?? self::HEADINGS[self::PASSKEY_ADDED],
+            'heading' => __(self::HEADINGS[$this->change] ?? self::HEADINGS[self::PASSKEY_ADDED]),
             'change' => $this->change,
             // Names the person or an app chose: plain text, never Markdown or HTML (the template prints them with {!! !!}).
             // Other keys than the public properties, which the view would otherwise get as they are.
@@ -96,9 +98,9 @@ final class SecurityChangeMail extends AccountMail
             'passkeyText' => $this->passkey !== null ? self::plain($this->passkey) : null,
             // Where the change was made: the app on a device, or since QA-H03 the website in a browser.
             'whereText' => match (true) {
-                $this->bySupport => 'by **'.self::plain(Brand::name()).' support**, at the request of someone who said they were you',
-                $this->web => 'on the '.self::plain(Brand::name()).' website in **'.self::plain($this->device).'**',
-                default => 'from the '.self::plain(Brand::name()).' app on **'.self::plain($this->device).'**',
+                $this->bySupport => __('by **:app support**, at the request of someone who said they were you', ['app' => self::plain(Brand::name())]),
+                $this->web => __('on the :app website in **:device**', ['app' => self::plain(Brand::name()), 'device' => self::plain($this->device)]),
+                default => __('from the :app app on **:device**', ['app' => self::plain(Brand::name()), 'device' => self::plain($this->device)]),
             },
             'googleUnlinked' => $this->googleUnlinked,
             'removedText' => array_map(fn (string $name): string => '“'.self::plain($name).'”', $this->removedPasskeys),
@@ -122,6 +124,6 @@ final class SecurityChangeMail extends AccountMail
         $value = WebAddresses::unlinked(mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 80));
 
         // Letters, marks, numbers and spaces stay; anything else (HTML, Markdown, link and URL characters) is a reference.
-        return (string) preg_replace_callback('/[^\p{L}\p{M}\p{N} ]/u', fn (array $m): string => '&#'.mb_ord($m[0]).';', $value);
+        return MailText::references($value);
     }
 }

@@ -2,6 +2,7 @@
 @extends('site.layout')
 
 @section('title', __('Refund policy').' · '.\App\Support\Brand::name())
+@section('description', __('If a paid plan is not right for you, ask within :days days of your first payment and we refund it in full.', ['days' => \App\Support\Company::refundDays()]))
 @section('languages', 'en ur')
 
 @php

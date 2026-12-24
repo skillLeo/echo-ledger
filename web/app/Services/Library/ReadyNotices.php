@@ -55,7 +55,7 @@ final class ReadyNotices
                 return;
             }
             $url = url('/app/sessions/'.$session->id);
-            Mail::to($owner->email)->queue($ready
+            Mail::to($owner->email)->locale($owner->preferredLocale())->queue($ready
                 ? new TranscriptReadyMail($session->displayTitle(), $url, asked: true)
                 : new TranscriptFailedMail($session->displayTitle(), $url));
         } catch (Throwable $e) {

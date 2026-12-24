@@ -13,6 +13,7 @@
 @endisset
 
 <x-slot:footer>
-@brand · Privacy: {{ url('/privacy') }} · Terms: {{ url('/terms') }}
+@brand · {{ __('Privacy') }}: {{ url('/privacy') }} · {{ __('Terms') }}: {{ url('/terms') }}
+{{ \App\Support\Company::legalName() }} · {{ \App\Support\Company::supportEmail() }}
 </x-slot:footer>
 </x-mail::layout>

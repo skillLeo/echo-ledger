@@ -263,7 +263,8 @@ describe('starting a session', function () {
         $prep = $api->postJson('/api/assist/preps', ['meeting_type' => 'existing_client', 'mode' => 'fast', 'language_help' => 'urdu'])->json('id');
         $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'prep_id' => $prep])->assertCreated()
             ->assertJsonPath('session.auto_saved', true)->assertJsonPath('session.mode', 'fast')
-            ->assertJsonPath('stt.provider', 'soniox')->assertJsonPath('stt.token', 'temp:abc')->assertJsonPath('stt.translate_other', true);
+            // Since 1.10.11 no captions key of its own (its captions come from POST /api/stt/token).
+            ->assertJsonPath('stt', null);
         expect($api->getJson("/api/assist/preps/{$prep}")->json('status'))->toBe('done');
     });
 
@@ -364,34 +365,24 @@ describe('starting a session', function () {
             ->assertStatus(503)->assertJsonPath('message', 'Live captions are not set up on the server yet.');
         expect(AssistSession::query()->withoutGlobalScopes()->count())->toBe(0);
 
-        // The provider set up but not answering: the same.
-        app(CredentialVault::class)->put('soniox', 'api_key', 'snx-test-key-0123456789');
-        Http::swap(new HttpFactory);
-        Http::fake(fn () => Http::response('down', 500));
-        $api->postJson('/api/assist/sessions', ['platform' => 'android', 'practice' => true])->assertStatus(503);
         // With a running recording it starts without captions: the recording has its own.
         $recording = Fx::session($device->user, $device, ['status' => SessionStatus::Recording]);
         $api->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast', 'recording_session_id' => $recording->id])
             ->assertCreated()->assertJsonPath('stt', null);
     });
 
-    it('never fails a token refresh because the captions are down: stt is null and the session goes on (1.9.0-j)', function () {
+    it('gives no Soniox key on a start or a token refresh, and asks Soniox for none (1.10.11)', function () {
         $api = $this->api(Fx::token(assistPerson('pro')));
-        $id = $api->postJson('/api/assist/sessions', ['platform' => 'android', 'practice' => true])->assertCreated()->assertJsonPath('stt.token', 'temp:abc')->json('session.id');
-
+        $prep = $api->postJson('/api/assist/preps', ['meeting_type' => 'existing_client', 'mode' => 'fast', 'language_help' => 'urdu'])->json('id');
         Http::swap(new HttpFactory);
-        Http::fake(fn () => Http::response('down', 500));
-        $refresh = $api->postJson("/api/assist/sessions/{$id}/token")->assertOk()->assertJsonPath('stt', null);
-        expect(relayClaims($refresh->json('relay.token'))['sid'])->toBe($id);
-        app(CredentialVault::class)->forget('soniox', 'api_key');
-        $api->postJson("/api/assist/sessions/{$id}/token")->assertOk()->assertJsonPath('stt', null);
-        $api->getJson("/api/assist/sessions/{$id}")->assertJsonPath('status', 'active');
+        Http::fake();
 
-        // Back up: the next refresh has captions again.
-        app(CredentialVault::class)->put('soniox', 'api_key', 'snx-test-key-0123456789');
-        Http::swap(new HttpFactory);
-        Http::fake(['api.soniox.com/*' => Http::response(['api_key' => 'temp:back', 'expires_at' => '2026-12-01T10:10:00Z'])]);
-        $api->postJson("/api/assist/sessions/{$id}/token")->assertOk()->assertJsonPath('stt.token', 'temp:back');
+        // A key no app read opened any number of streams nothing counted: the provider only has to be set up.
+        $start = $api->postJson('/api/assist/sessions', ['platform' => 'android', 'practice' => true, 'prep_id' => $prep])->assertCreated()->assertJsonPath('stt', null);
+        $api->postJson('/api/assist/sessions/'.$start->json('session.id').'/token')->assertOk()->assertJsonPath('stt', null);
+        expect($start->getContent())->not->toContain('temp:');
+        Http::assertNothingSent();
+        $api->getJson('/api/assist/sessions/'.$start->json('session.id'))->assertJsonPath('status', 'active');
     });
 });
 

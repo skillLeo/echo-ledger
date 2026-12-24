@@ -43,8 +43,9 @@ function targetOf(goal: { page: string; setting: string | null }, seq: number, g
   return { id: goal.page, seq, how: group && entryOf(group) === goal.page ? "top" : "part" };
 }
 
-/** The Mac's menu bar icon, its timer and the Dock's number, under their own title. */
+/** The Mac's menu bar icon, its timer and the Dock's number, under their own title; Windows' notification area icon, its timer and the taskbar icon's number under theirs. */
 const ICON_IDS: readonly string[] = ["app.menu_bar_icon", "app.menu_bar_timer", "app.dock_badge"];
+const TRAY_IDS: readonly string[] = ["app.tray_icon", "app.tray_timer", "app.taskbar_badge"];
 
 export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true }: {
   section: { id: string; seq: number };
@@ -219,13 +220,15 @@ function GroupParts({ group, available, body, settings, onSettings, onHelp }: {
     if ((STARTUP_IDS as readonly string[]).includes(id)) {
       if (id !== startup[0]) continue;
       const row = (rowId: string) => <StartupRowV2 key={rowId} id={rowId} settings={settings} onSettings={onSettings} />;
-      const own = startup.filter((s) => !ICON_IDS.includes(s));
+      const own = startup.filter((s) => !ICON_IDS.includes(s) && !TRAY_IDS.includes(s));
       const icons = startup.filter((s) => ICON_IDS.includes(s));
+      const tray = startup.filter((s) => TRAY_IDS.includes(s));
       // The start-up switches, with a title of their own on the group's page (Shortcuts & start-up).
       parts.push({ key: "startup", title: t("Start-up"), body: (
         <>
           {own.length > 0 && <Group>{own.map(row)}</Group>}
           {icons.length > 0 && <Group title={t("Menu bar & Dock")}>{icons.map(row)}</Group>}
+          {tray.length > 0 && <Group title={t("Taskbar")}>{tray.map(row)}</Group>}
         </>
       ) });
       continue;

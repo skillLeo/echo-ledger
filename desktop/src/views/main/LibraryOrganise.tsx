@@ -364,7 +364,7 @@ export function eraseIn(eraseAt: string, now: number = Date.now()): string {
   return hours >= 1 ? `erased in ${hours} hour${hours === 1 ? "" : "s"}` : "erased soon";
 }
 
-/** Recently deleted (B17): the undo bin (for the server's hours, lib/trash.ts) with Restore and Delete now. */
+/** Trash (B17): the undo bin (for the server's hours, lib/trash.ts) with Restore and Delete now. */
 export function BinPanel({ notify, onClose }: { notify: Notify; onClose: () => void }) {
   const keepHours = useTrashKeepHours();
   const [items, setItems] = useState<BinItem[] | null>(null);
@@ -393,12 +393,12 @@ export function BinPanel({ notify, onClose }: { notify: Notify; onClose: () => v
     }
   };
   return (
-    <div className="card bin-panel" role="region" aria-label="Recently deleted">
-      <div className="row"><b>Recently deleted</b><span className="spacer" /><button type="button" className="btn ghost small" onClick={onClose}>Close</button></div>
+    <div className="card bin-panel" role="region" aria-label="Trash">
+      <div className="row"><b>Trash</b><span className="spacer" /><button type="button" className="btn ghost small" onClick={onClose}>Close</button></div>
       <p className="small muted">{`Deleted recordings stay here for ${hoursWords(keepHours)}, then their audio and transcripts are erased.`}</p>
       {failed ? (
         <div className="row">
-          <p className="small muted">Couldn't load Recently deleted. Check the internet connection.</p>
+          <p className="small muted">Couldn't load Trash. Check the internet connection.</p>
           <span className="spacer" />
           <button type="button" className="btn ghost small" onClick={() => { setFailed(false); setItems(null); void load(); }}>Try again</button>
         </div>

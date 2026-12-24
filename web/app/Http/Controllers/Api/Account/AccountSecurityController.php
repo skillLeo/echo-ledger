@@ -260,7 +260,7 @@ final class AccountSecurityController extends Controller
     /** The account holder hears of a way to sign in added from an app (SecurityChangeMail). */
     private static function notify(User $user, string $change, Device $device, ?string $passkey = null): void
     {
-        Mail::to($user->email)->queue(new SecurityChangeMail($change, $device->readableName(), EditProfile::settingsUrl('security'), $passkey));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail($change, $device->readableName(), EditProfile::settingsUrl('security'), $passkey));
     }
 
     /** @return array{id: string, name: string, created_at: string, last_used_at: string|null} */

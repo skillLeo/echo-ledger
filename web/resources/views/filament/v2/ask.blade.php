@@ -37,7 +37,7 @@
                             <button type="button" role="radio" aria-checked="{{ $askLanguage === $value ? 'true' : 'false' }}" wire:click="$set('askLanguage', '{{ $value }}')">{{ $label }}</button>
                         @endforeach
                     </span>
-                    <button type="submit" class="v2-btn v2-btn-primary" wire:loading.attr="disabled" wire:target="ask">
+                    <button type="submit" class="v2-btn v2-btn-primary" wire:loading.attr="disabled" wire:target="ask" @disabled(! $configured)>
                         <span wire:loading.remove wire:target="ask">{{ __('Ask') }}</span>
                         <span wire:loading wire:target="ask">{{ __('Asking') }}</span>
                     </button>
