@@ -12,7 +12,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, 
 import { useId } from "react";
 import type { LibraryItem } from "../../lib/ipc";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
-import { Badge, Icon, Icons, LabelDot, PickBox } from "../components";
+import { Badge, Icon, Icons, LabelDot, LabelMark, PickBox } from "../components";
 import type { RowModel } from "./model";
 import { sourceWords } from "./SourceAvatar";
 import { t } from "../../i18n";
@@ -53,7 +53,7 @@ export type RecordingRowProps = {
   /** Selection mode: the box shows on every row, and a click ticks the row. */
   choosing: boolean;
   picked: boolean;
-  labels: readonly { name: string; key: string; colour: string | null }[];
+  labels: readonly { name: string; key: string; colour: string | null; icon?: string | null }[];
   onLabel: (key: string) => void;
   recovered: ReactNode;
   onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void;
@@ -72,9 +72,11 @@ export type RecordingRowProps = {
   menu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void; active?: boolean };
   /** row_menu_v2: marked important (a small star by the time). */
   important?: boolean;
+  /** labels_v2: the labels as chips (icon and name, up to three then "+N"), dots alone when the list is narrow. */
+  labelChips?: boolean;
 };
 
-export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false, menu, important = false }: RecordingRowProps) {
+export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false, menu, important = false, labelChips = false }: RecordingRowProps) {
   const id = useId();
   // Said with the row, though not all shown: pinned (its section says so), every label (up to three dots show), Recovered.
   const marks = [item.pinned ? t("Pinned") : null, menu && important ? t("Important") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
@@ -96,11 +98,13 @@ export function RecordingRow({ item, r, compact, choosing, picked, labels, onLab
           {unread && <span className="el-rec__unread" id={`${id}-unread`} role="img" aria-label={t("Not opened yet")} title={t("Not opened yet")} />}
           <span className="el-rec__title" id={`${id}-title`} dir="auto">{r.title}</span>
           {labels.slice(0, 3).map((l) => (
-            <button key={l.key} type="button" className="el-rec__label" title={t("Show only :name", { name: l.name })} aria-label={t("Show only label :name", { name: l.name })} onClick={() => onLabel(l.key)}>
-              <LabelDot name={l.name} colour={l.colour} decorative />
+            <button key={l.key} type="button" className={`el-rec__label${labelChips ? " el-rec__label--chip" : ""}`} title={t("Show only :name", { name: l.name })} aria-label={t("Show only label :name", { name: l.name })} onClick={() => onLabel(l.key)}>
+              {labelChips
+                ? <><LabelMark name={l.name} colour={l.colour} icon={l.icon} decorative /><span className="el-rec__label-name" dir="auto">{l.name}</span></>
+                : <LabelDot name={l.name} colour={l.colour} decorative />}
             </button>
           ))}
-          {menu && labels.length > 3 && <span className="el-rec__more-labels el-caption el-num" aria-hidden="true">{`+${labels.length - 3}`}</span>}
+          {(menu || labelChips) && labels.length > 3 && <span className="el-rec__more-labels el-caption el-num" aria-hidden="true">{`+${labels.length - 3}`}</span>}
           {marks && <span className="el-visually-hidden" id={`${id}-marks`}>{marks}</span>}
           {recovered && <span className="el-rec__recovered" id={`${id}-recovered`}>{recovered}</span>}
           {menu && (important || item.pinned) && (

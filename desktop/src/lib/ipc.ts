@@ -1282,6 +1282,8 @@ export interface ListItem {
   position: number;
   /** The person's recordings in it, not in Trash. */
   count: number;
+  /** Its icon, a name from the shared icon list (contract 2.0.0-ce), or null (or absent, from an older server): its dot. */
+  icon?: string | null;
 }
 
 /** An Improve of a recording's transcript (contract 2.0.0-ab, RTX-01): nothing of its text. */
