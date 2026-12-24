@@ -124,14 +124,19 @@ it('keeps secrets, tokens and pairing codes out of the application log', functio
     $this->api($plainToken)->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $open->id, 'client_id' => $client->id])->assertStatus(502);
     $this->api()->postJson('/api/webhooks/stt/assemblyai?rid=abc', ['transcript_id' => 'job'], ['X-EchoLedger-Webhook-Token' => 'LEAKY-TOKEN-VALUE-123'])->assertStatus(401);
     $this->api()->postJson('/api/webhooks/stt/elevenlabs', ['type' => 'x'], ['elevenlabs-signature' => 't=1,v0=LEAKY-SIGNATURE-456'])->assertStatus(401);
+    // Card payments: a Freemius event with a wrong signature is refused and logged without the signature or the key.
+    foreach (['product_id' => '24680', 'public_key' => 'pk_FREEMIUS-PUBLIC-SENTINEL-2d7e', 'secret_key' => 'sk_FREEMIUS-SECRET-SENTINEL-8a1c'] as $field => $value) {
+        app(CredentialVault::class)->put('freemius', $field, $value);
+    }
+    $this->api()->postJson('/api/webhooks/freemius', ['type' => 'license.created'], ['x-signature' => 'LEAKY-FREEMIUS-SIGNATURE-789'])->assertStatus(401);
     $this->api($plainToken)->postJson('/api/devices/rotate-token')->assertOk();
 
     $log = is_file($logFile) ? (string) file_get_contents($logFile) : '';
     @unlink($logFile);
-    foreach ([SEC_KEY_AAI, SEC_KEY_AAI_HOOK, SEC_KEY_EL, SEC_KEY_EL_HOOK, SEC_KEY_AZURE, $bearerSecret, $plainToken, str_replace('-', '', $pairing), 'LEAKY-TOKEN-VALUE-123', 'LEAKY-SIGNATURE-456'] as $secret) {
+    foreach ([SEC_KEY_AAI, SEC_KEY_AAI_HOOK, SEC_KEY_EL, SEC_KEY_EL_HOOK, SEC_KEY_AZURE, $bearerSecret, $plainToken, str_replace('-', '', $pairing), 'LEAKY-TOKEN-VALUE-123', 'LEAKY-SIGNATURE-456', 'pk_FREEMIUS-PUBLIC-SENTINEL-2d7e', 'sk_FREEMIUS-SECRET-SENTINEL-8a1c', 'LEAKY-FREEMIUS-SIGNATURE-789'] as $secret) {
         expect($log)->not->toContain($secret);
     }
-    expect($log)->toContain('Rejected STT webhook'); // the log is live, so the absence above means something
+    expect($log)->toContain('Rejected STT webhook')->toContain('Rejected Freemius webhook'); // the log is live, so the absence above means something
 });
 
 it('hides stack traces, paths and SQL when debug is off', function (string $kind) {
