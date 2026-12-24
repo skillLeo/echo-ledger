@@ -12,6 +12,7 @@ use App\Services\Assist\AssistStats;
 use App\Services\Assist\HedgeTiming;
 use App\Services\Assist\RelayHealth;
 use App\Services\SettingsRepository;
+use App\Support\Limits;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -89,12 +90,11 @@ class LiveAssistStats extends Page
                 ->visible(fn (): bool => app(RelayHealth::class)->host() !== null)
                 ->action(function (): void {
                     $key = 'check-relay:'.auth()->id();
-                    if (RateLimiter::tooManyAttempts($key, 6)) {
+                    if (! Limits::take($key, 6, 60)) {
                         Notification::make()->title('Wait a moment')->body('Check the relay again in '.RateLimiter::availableIn($key).' seconds.')->warning()->send();
 
                         return;
                     }
-                    RateLimiter::hit($key, 60);
                     $result = app(AssistMonitor::class)->checkNow(AssistRelayCheck::MANUAL);
                     if ($result === null) {
                         return;

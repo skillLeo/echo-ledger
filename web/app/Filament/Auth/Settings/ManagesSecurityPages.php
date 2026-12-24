@@ -23,6 +23,7 @@ use App\Services\WebSessions;
 use App\Support\Brand;
 use App\Support\ClientCountry;
 use App\Support\Formats;
+use App\Support\Limits;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\App\Actions\DisableAppAuthenticationAction;
 use Filament\Auth\MultiFactor\App\Actions\RegenerateAppAuthenticationRecoveryCodesAction;
@@ -34,7 +35,6 @@ use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
@@ -334,7 +334,7 @@ trait ManagesSecurityPages
             return;
         }
         $user = $this->account();
-        $sent = RateLimiter::attempt('web-proof-code:'.$user->id, 5, fn () => app(AccountProof::class)->sendCode($user), 3600);
+        $sent = Limits::attempt('web-proof-code:'.$user->id, 5, fn () => app(AccountProof::class)->sendCode($user), 3600);
         if ($sent === false) {
             Notification::make()->title(__('Too many codes'))->body(__('Use the last code we sent, or try again in an hour.'))->warning()->send();
         }

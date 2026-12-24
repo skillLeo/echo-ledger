@@ -41,10 +41,11 @@ final class AccountDeletion
      */
     public function confirm(User $user, #[\SensitiveParameter] ?string $password, #[\SensitiveParameter] ?string $otp): void
     {
-        $this->guard->assertNotLocked($user->email);
+        // Counted before it is checked (SignInGuard::claim), so tries sent at once cannot all pass.
+        $this->guard->claim($user->email);
         if (filled($password)) {
             if (! Hash::check((string) $password, $user->password)) {
-                $this->guard->fail($user->email, $user->id);
+                $this->guard->claimedFailed($user->email, $user->id);
 
                 // An account made with Google has a password nobody saw: the public page confirms with Google instead.
                 throw new ApiError(422, 'invalid_credentials', $user->google_id !== null && ! $user->hasTwoFactor()
@@ -52,7 +53,7 @@ final class AccountDeletion
                     : 'That password is wrong.');
             }
         } elseif (! filled($otp) || ! $this->codes->verify($user, (string) $otp)) {
-            $this->guard->fail($user->email, $user->id);
+            $this->guard->claimedFailed($user->email, $user->id);
 
             throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
         }

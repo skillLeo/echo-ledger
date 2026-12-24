@@ -18,13 +18,13 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\AskOnce;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Support\AssistName;
+use App\Support\Limits;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Pages\Page;
 use Filament\Panel;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -92,12 +92,11 @@ class AssistReportPage extends Page
                 ->modalSubmitActionLabel(__('Ask'))
                 ->action(function (array $data): void {
                     $key = 'ask:'.self::personId();
-                    if (RateLimiter::tooManyAttempts($key, 20)) {
+                    if (! Limits::take($key, 20, 60)) {
                         Notification::make()->title(__('Too many questions. Try again in a minute.'))->danger()->send();
 
                         throw new Halt;
                     }
-                    RateLimiter::hit($key, 60);
                     try {
                         $session = $this->session();
                         $answer = AskOnce::answer(['call', $session->user_id, $session->workspace_id, $session->id], (string) $data['question'], null,

@@ -13,12 +13,12 @@ use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAlerts;
 use App\Support\Api\AccountRules;
+use App\Support\Limits;
 use App\Support\ServerNames;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
@@ -194,13 +194,8 @@ final class StudentOffer
         }
         // Per person (3 an hour) and per address (3 a day, whichever accounts ask), so nobody floods an inbox.
         $limits = [['student-offer-send:'.$user->id, self::SENDS_PER_HOUR, 3600], ['student-offer-to:'.hash('sha256', $email), self::SENDS_PER_ADDRESS_PER_DAY, 86400]];
-        foreach ($limits as [$key, $max]) {
-            if (RateLimiter::tooManyAttempts($key, $max)) {
-                throw new ApiError(429, 'rate_limited', 'Too many tries. Please try again later.');
-            }
-        }
-        foreach ($limits as [$key, , $decay]) {
-            RateLimiter::hit($key, $decay);
+        if (! Limits::takeAll($limits)) {
+            throw new ApiError(429, 'rate_limited', 'Too many tries. Please try again later.');
         }
         $user->forceFill(['student_pending_email' => $email, 'student_sent_at' => now()])->save();
         $language = StorageAlerts::language($user);
