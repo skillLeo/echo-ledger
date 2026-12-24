@@ -69,7 +69,11 @@ it('is there only while call rules are on for the person, with the apps\' four c
         ->toContain('Transcribe every call')->toContain('Save audio only')->toContain('No question. Transcribe later from the Library if you want.')
         ->toContain("Don't record calls")->toContain('Calls are not recorded. You can still record one from the pill or Record.')
         ->toContain('After the call (recommended)')->toContain('At the start of the call')
-        ->toContain("Automatically recorded calls shorter than 30 seconds, and missed calls, aren't kept. This is your account's setting, the same on every device.")
+        ->toContain("Automatically recorded calls shorter than 30 seconds, and missed calls, aren't kept. This is your account's setting, the same on your computers and the website. The phone keeps its own setting for short calls.")
+        // The phone keeps its own After each call and short calls: no line says every device.
+        ->toContain("This is your account's setting, the same on your computers and the website. The phone keeps its own After each call setting.")
+        ->toContain('For a contact or an app, on your computers and the website. The phone keeps its own After each call setting.')
+        ->not->toContain('every device')
         ->toContain('No rules yet.')->not->toContain('this computer');
     // Ask me is the account's until it chooses, and When to ask shows under it.
     expect(preg_match_all('/role="radio" aria-checked="true"[^>]*data-call-choice="([a-z_]+)"/', $html, $m))->toBe(1)
