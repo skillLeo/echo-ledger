@@ -6,6 +6,7 @@ comes back for a missing item. The rules behind the answers, with their sources,
 | File | What it is for |
 |---|---|
 | [google-play.md](google-play.md) | Google Play: listing (English and Urdu), App content, Data safety, permissions, release |
+| [microsoft-store.md](microsoft-store.md) | Microsoft Store: the company account, package identity and CI artifact, age rating, listing, certification notes |
 | [review-account.md](review-account.md) | The reviewers' sign-in: how it is made, its sample content, the instructions to paste |
 | [ASSETS.md](ASSETS.md) | Icons, feature graphic and screenshots for every store |
 | [ai-answer-reports.md](ai-answer-reports.md) | How people report an AI answer (Play's AI-generated content policy) |
