@@ -142,6 +142,42 @@ class SubmissionsListTest : ScreenTest() {
     }
 
     @Test
+    fun aProjectsPageOpensItsSubmissionsOnceThereIsOne() {
+        WorkspaceFixtures.serve(server, vm, app)
+        val counts = """{"voice_notes":0,"recordings":0,"screenshots":0,"files":1}"""
+        server.on(
+            "GET",
+            "/api/request-submissions",
+            FakeServer.json(200, """{"data":[${row("sub1", "Ahmed", "Invoices", counts)},${row("sub2", "Sara", "Invoices", counts)}]}""")
+        )
+        vm.updateSettings { it.copy(uiFlags = it.uiFlags + (com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES to true)) }
+        pumpUntil("the flag") { vm.settings.value.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.REQUEST_MESSAGES] == true }
+        val asked = mutableListOf<String>()
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    com.echoledger.mobile.ui.v2.workspace.V2WorkspaceScreen(
+                        vm,
+                        WorkspaceFixtures.PROJECT,
+                        onBack = {},
+                        onOpenProject = {},
+                        onOpenRecording = {},
+                        onOpenAt = { _, _ -> },
+                        onSubmissions = { asked += it }
+                    )
+                }
+            }
+        }
+        pumpUntil("the button") { has("2 submissions") }
+        assertEquals(
+            WorkspaceFixtures.PROJECT,
+            server.requestsTo("GET", "/api/request-submissions").first().url.queryParameter("client_id")
+        )
+        tap("2 submissions")
+        assertEquals(listOf(WorkspaceFixtures.PROJECT), asked)
+    }
+
+    @Test
     fun theBellsRequestReceivedOpensItsSubmission() {
         val submissions = mutableListOf<String>()
         val answer = ActivityResponse(

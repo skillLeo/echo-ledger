@@ -730,7 +730,8 @@ private fun ShellBody(
                             onOpenProject = { id -> route = id?.let { V2Route.Project(it) } ?: V2Route.Tabs },
                             onOpenRecording = { route = V2Route.Recording(it.id, from = r) },
                             onOpenAt = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) },
-                            onRequest = { id -> route = V2Route.Requests(from = r, projectId = id) }
+                            onRequest = { id -> route = V2Route.Requests(from = r, projectId = id) },
+                            onSubmissions = { id -> route = V2Route.Submissions(id, from = r) }
                         )
 
                         V2Route.Trash -> V2TrashScreen(vm, configKeepHours = settings.trashKeepHours, onBack = { route = V2Route.Tabs })
