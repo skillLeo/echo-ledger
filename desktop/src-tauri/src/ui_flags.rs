@@ -19,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 32] = [
+pub const KNOWN: [&str; 33] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
