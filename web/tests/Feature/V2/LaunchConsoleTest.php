@@ -82,7 +82,7 @@ describe('Live Assist time left (PR-C02)', function () {
         $user = launchConsoleAs($this, assistPerson('free')->user, 'en');
 
         $plan = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($plan)->toContain(oldNameNow('Live Assist 15 minutes of 15 minutes left'))->toContain('Practice: 30 minutes left')->not->toContain(otherNameNow());
+        expect($plan)->toContain(oldNameNow('Live Assist 15 of 15 min left'))->toContain('Practice: 30 minutes left')->not->toContain(otherNameNow());
         $html = (string) $this->get(EditProfile::settingsUrl('plan'))->getContent();
         expect($html)->toContain('id="setting-plan.usage.live_assist"');
 
@@ -90,24 +90,24 @@ describe('Live Assist time left (PR-C02)', function () {
         launchAssistUsed($user, 12, practice: true);
         SettingsContext::forget();
         $plan = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($plan)->toContain('10 minutes of 15 minutes left')->toContain('Practice: 18 minutes left');
+        expect($plan)->toContain('10 of 15 min left')->toContain('Practice: 18 minutes left');
 
         $overview = launchConsoleWords((string) $this->get('/app/settings')->assertOk()->getContent());
-        expect($overview)->toContain('10 minutes of 15 minutes left');
+        expect($overview)->toContain('10 of 15 min left');
     });
 
-    it('shows hours on Pro, and no time left once the month\'s AI budget is spent, with captions still working', function () {
+    it('counts Pro\'s time in minutes, as Transcription does, and no time left once the month\'s AI budget is spent, with captions still working', function () {
         $user = launchConsoleAs($this, assistPerson('pro')->user, 'en');
         launchAssistUsed($user, 50);
 
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain('4 hours 10 minutes of 5 hours left');
+        expect($html)->toContain('250 of 300 min left')->not->toContain('of 5 hours left');
 
         $budget = (float) AssistPlans::config('pro', Plan::query()->where('key', 'pro')->first())['cents'] / 100;
         launchAssistUsed($user, 1, usd: $budget);
         SettingsContext::forget();
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain('0 minutes of 5 hours left')->toContain('Captions keep working.');
+        expect($html)->toContain('0 of 300 min left')->toContain('Captions keep working.');
     });
 
     it('shows Practice only on a plan without live minutes, and nothing to a person without Live Assist', function () {
@@ -146,7 +146,7 @@ describe('Live Assist time left (PR-C02)', function () {
         launchConsoleAs($this, assistPerson('free')->user, 'ur');
 
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain(oldNameNow('لائیو اسسٹ'))->toContain('15 منٹ میں سے 15 منٹ باقی')->toContain('مشق: 30 منٹ باقی')
+        expect($html)->toContain(oldNameNow('لائیو اسسٹ'))->toContain('15 میں سے 15 منٹ باقی')->toContain('مشق: 30 منٹ باقی')
             ->not->toContain('minutes left');
     });
 });
