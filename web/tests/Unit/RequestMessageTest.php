@@ -159,6 +159,16 @@ describe('the size it reads at all', function () {
             ->and($this->message->fits('a &lt; b '.str_repeat('&lt;', $tags)))->toBeTrue();
     });
 
+    it('counts the tags a direction control would hide', function () {
+        $hidden = str_repeat("<\u{202E}div>", RequestMessage::MAX_ELEMENTS + 1);
+
+        expect($this->message->fits($hidden))->toBeFalse()
+            ->and($this->message->clean(''))->toBe('')
+            ->and($this->message->clean("\u{202E}"))->toBe('');
+
+        $this->message->clean($hidden);
+    })->throws(InvalidArgumentException::class);
+
     it('reads the deepest nesting it takes in well under the time a request has', function () {
         $deep = str_repeat('<span>', RequestMessage::MAX_ELEMENTS).'x'.str_repeat('</span>', RequestMessage::MAX_ELEMENTS);
         $started = microtime(true);

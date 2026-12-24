@@ -72,18 +72,17 @@ final class RequestMessage implements AttributeSanitizerInterface
     /** Whether the page's HTML is small enough to be read at all (else `422 message_too_long`). */
     public function fits(string $html): bool
     {
-        return strlen($html) <= self::MAX_HTML_BYTES && substr_count($html, '<') <= self::MAX_TAGS
-            && preg_match_all(self::ELEMENT_TAGS, $html) <= self::MAX_ELEMENTS;
+        return strlen($html) <= self::MAX_HTML_BYTES && self::countsFit(self::readable($html));
     }
 
     /** The message as it is stored and shown: only the allow-listed elements, attributes and values. */
     public function clean(string $html): string
     {
-        if (! $this->fits($html)) {
+        // Counted on what the parser reads: a direction control taken out could otherwise turn "<" and a letter into a tag.
+        if (strlen($html) > self::MAX_HTML_BYTES || ! self::countsFit($html = self::readable($html))) {
             throw new \InvalidArgumentException('The message is too large to read.');
         }
         // Character references are read by the sanitizer, so the direction controls go from its output as well.
-        $html = (string) preg_replace(self::BIDI_CONTROLS, '', mb_scrub($html, 'UTF-8'));
         $clean = trim((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($html)));
         $boxes = implode('|', [...self::BOXES, ...array_keys(self::HEADINGS)]);
         if ($clean === '' || preg_match('~<(?:a|'.$boxes.')[\s>]~', $clean) !== 1) {
@@ -229,6 +228,17 @@ final class RequestMessage implements AttributeSanitizerInterface
         $document = HTMLDocument::createFromString('<!DOCTYPE html><html><body>'.$clean.'</body></html>', LIBXML_NOERROR, 'UTF-8');
 
         return $document->body ?? throw new \RuntimeException('No body.');
+    }
+
+    /** The HTML as the parser gets it: valid UTF-8, without direction controls. */
+    private static function readable(string $html): string
+    {
+        return (string) preg_replace(self::BIDI_CONTROLS, '', mb_scrub($html, 'UTF-8'));
+    }
+
+    private static function countsFit(string $readable): bool
+    {
+        return substr_count($readable, '<') <= self::MAX_TAGS && preg_match_all(self::ELEMENT_TAGS, $readable) <= self::MAX_ELEMENTS;
     }
 
     /**
