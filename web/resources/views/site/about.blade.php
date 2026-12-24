@@ -1,5 +1,5 @@
 {{-- About (since v2.1): the company behind the product, its registrations and its city. --}}
-@extends('site.layout')
+@extends('site.frame')
 
 @section('title', __('About').' · '.\App\Support\Brand::name())
 @section('description', __(':name is made by :company, a software company in :city, Pakistan.', ['name' => \App\Support\Brand::name(), 'company' => \App\Support\Company::legalName(), 'city' => \App\Support\Company::city()]))
