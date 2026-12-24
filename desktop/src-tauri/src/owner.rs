@@ -861,6 +861,74 @@ pub fn hold_discard(data_dir: &Path, owner: &Owner, session_id: &str) -> AppResu
     Ok(())
 }
 
+/// Who the server sessions of a recording are deleted for ([`delete_for`]): a call rule's "Don't record", a skipped or
+/// silent call, a recording discarded as it ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeleteFor {
+    /// The account signed in here, whose recording it is: with its token (`discards.json`).
+    Here,
+    /// Another account's, or an account of a server not known (its server alone: the server's shared bucket): held for
+    /// it and sent with its token at its next sign-in ([`queue_deletes`]).
+    Held(Owner),
+    /// A sign-in that ended with nothing known of it, not even its server: never sent with the token here.
+    Nobody,
+}
+
+/// Who the server sessions of a recording that started in sign-in `started` are deleted for while `now` is the sign-in
+/// here (pure; `ended_as` what that sign-in ended as, `current` the account here). With the token here only while it is
+/// the recording's: its sign-in is still the one here (none bound: this run's account), or the same account signed in
+/// again. Else the account the recording is, as its upload would be ([`owner_at_end`]).
+pub fn delete_for(started: Option<&SignIn>, now: &SignIn, ended_as: Option<&Owner>, current: Option<&Owner>) -> DeleteFor {
+    let Some(started) = started.filter(|s| s.number != now.number) else { return DeleteFor::Here };
+    match owner_at_end(started.owner.as_ref(), ended_as) {
+        Some(owner) if may_upload(Some(&owner), current) => DeleteFor::Here,
+        Some(owner) => DeleteFor::Held(owner),
+        None => DeleteFor::Nobody,
+    }
+}
+
+/// Queues the server `sessions` of a recording to be deleted for `to` ([`delete_for`]), and with `erase` erased from the
+/// Trash too (a call rule's "Don't record", `purges.json`). The account here's go to the live queues. Another account's
+/// wait in `held.json` with its other work (an account not known: its server's shared bucket), written there before the
+/// live queues let go of any copy, so the upload worker never sends them with this token ([`held_sessions`]). The
+/// caller holds the queue lock.
+pub fn queue_deletes(data_dir: &Path, to: &DeleteFor, sessions: &[String], erase: bool) -> AppResult<()> {
+    let sessions: Vec<String> = sessions.iter().filter(|id| !id.is_empty()).cloned().collect();
+    if sessions.is_empty() {
+        return Ok(());
+    }
+    let (discards_path, purges_path) = (paths::discards(data_dir), paths::purges(data_dir));
+    let mut discards = DiscardQueue::load(&discards_path);
+    let mut purges = PurgeSet::load(&purges_path);
+    match to {
+        DeleteFor::Here => {
+            sessions.iter().for_each(|id| discards.push(id.clone()));
+            discards.save(&discards_path)?;
+            if erase {
+                sessions.iter().for_each(|id| purges.add(id));
+                purges.save(&purges_path)?;
+            }
+        }
+        DeleteFor::Held(owner) => {
+            // A purge mark goes with its deletion, one queued before as well.
+            let marked: Vec<String> = sessions.iter().filter(|id| erase || purges.contains(id)).cloned().collect();
+            let mut held = Held::load(data_dir);
+            held.bucket(owner).absorb(Vec::new(), sessions.clone(), Vec::new(), marked.clone());
+            held.save(data_dir)?;
+            if discards.items.iter().any(|id| sessions.contains(id)) {
+                discards.items.retain(|id| !sessions.contains(id));
+                discards.save(&discards_path)?;
+            }
+            if purges.items.iter().any(|id| marked.contains(id)) {
+                purges.items.retain(|id| !marked.contains(id));
+                purges.save(&purges_path)?;
+            }
+        }
+        DeleteFor::Nobody => eprintln!("[echoledger] a deletion of a sign-in whose server is not known was not kept"),
+    }
+    Ok(())
+}
+
 /// A usage report of `owner`'s while another account is signed in here (API 2.0.0-bx: a live session granted to them
 /// that ended after the switch, or that a crash ended and the next start found): it waits with their other work instead
 /// of going with this account's token, which would count it as this account's. Once per `report_id`. The caller holds
@@ -975,6 +1043,66 @@ mod tests {
 
     fn report(id: &str) -> UsageReport {
         UsageReport { report_id: id.into(), use_case: "live_captions".into(), provider: "assemblyai".into(), streamed_ms: 60_000, channels: 2, ..UsageReport::default() }
+    }
+
+    #[test]
+    fn a_recording_s_sessions_are_deleted_with_the_token_here_only_while_it_is_the_recording_s_account_s() {
+        let (a, b) = (Owner::new(SERVER, Some("ayesha@example.test")), Owner::new(SERVER, Some("sara@example.test")));
+        let sign_in = |number: u64, owner: Option<&Owner>| SignIn { number, signed_in: true, owner: owner.cloned() };
+        let started = sign_in(0, Some(&a));
+        // Its sign-in still here, or none bound (made before this run): the account here's.
+        assert_eq!(delete_for(Some(&started), &started, None, Some(&a)), DeleteFor::Here);
+        assert_eq!(delete_for(None, &sign_in(4, Some(&b)), None, Some(&b)), DeleteFor::Here);
+        // Sara signed in during it: held for Ayesha.
+        assert_eq!(delete_for(Some(&started), &sign_in(1, Some(&b)), Some(&a), Some(&b)), DeleteFor::Held(a.clone()));
+        // Signed out since (the account named is still Ayesha's): hers, in the queue a sign-in as someone else sets aside.
+        assert_eq!(delete_for(Some(&started), &SignIn { number: 1, signed_in: false, owner: Some(a.clone()) }, Some(&a), Some(&a)), DeleteFor::Here);
+        // Ayesha again after Sara: hers, with her token.
+        assert_eq!(delete_for(Some(&started), &sign_in(2, Some(&a)), Some(&a), Some(&a)), DeleteFor::Here);
+        // A sign-in whose account was never read: its server's shared bucket, for a server without accounts only; told
+        // by what it ended as when that came to be known.
+        let unread = sign_in(0, Some(&Owner::new(SERVER, None)));
+        assert_eq!(delete_for(Some(&unread), &sign_in(1, Some(&b)), None, Some(&b)), DeleteFor::Held(Owner::new(SERVER, None)));
+        assert_eq!(delete_for(Some(&unread), &sign_in(1, Some(&b)), Some(&a), Some(&b)), DeleteFor::Held(a.clone()));
+        // Nothing known of it at all: never with the token here.
+        assert_eq!(delete_for(Some(&sign_in(0, None)), &sign_in(1, Some(&b)), None, Some(&b)), DeleteFor::Nobody);
+    }
+
+    #[test]
+    fn a_recording_s_deletions_for_another_account_wait_for_its_sign_in_with_their_trash_marks() {
+        use crate::net::uploader::with_purges;
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let (a, b) = (Owner::new(SERVER, Some("ayesha@example.test")), Owner::new(SERVER, Some("sara@example.test")));
+        let to_delete = || with_purges(DiscardQueue::load(&paths::discards(dir)).items, &PurgeSet::load(&paths::purges(dir)), &held_sessions(dir));
+        b.save(dir).unwrap();
+        // Sara's own: in the live queues, erased from the Trash only when asked.
+        queue_deletes(dir, &DeleteFor::Here, &["B-SKIP".into(), String::new()], false).unwrap();
+        queue_deletes(dir, &DeleteFor::Here, &["B-RULE".into()], true).unwrap();
+        assert_eq!(to_delete(), ["B-SKIP", "B-RULE"]);
+        assert_eq!(PurgeSet::load(&paths::purges(dir)).items, ["B-RULE"]);
+        // Ayesha's, with Sara signed in: held for Ayesha, a copy in the live queues taken out (held first).
+        let mut purges = PurgeSet::load(&paths::purges(dir));
+        purges.add("A-EARLIER");
+        purges.save(&paths::purges(dir)).unwrap();
+        queue_deletes(dir, &DeleteFor::Held(a.clone()), &["A-RULE".into()], true).unwrap();
+        queue_deletes(dir, &DeleteFor::Held(a.clone()), &["A-SKIP".into(), "A-EARLIER".into()], false).unwrap();
+        assert_eq!(to_delete(), ["B-SKIP", "B-RULE"], "nothing of Ayesha's with Sara's token");
+        assert_eq!(PurgeSet::load(&paths::purges(dir)).items, ["B-RULE"], "her marks went with her deletions");
+        // A sign-in whose account was never read: its server's shared bucket, which an account of the server never takes.
+        queue_deletes(dir, &DeleteFor::Held(Owner::new(SERVER, None)), &["U-SILENT".into()], false).unwrap();
+        // Nobody known: kept nowhere.
+        queue_deletes(dir, &DeleteFor::Nobody, &["N-1".into()], true).unwrap();
+        assert!(!held_sessions(dir).contains("N-1") && !to_delete().contains(&"N-1".to_string()));
+        // Ayesha signs in again: hers come back, erased from the Trash where they were to be; the unknown one waits.
+        hand_over(dir, Some(&b), &a, true).unwrap();
+        assert_eq!(to_delete(), ["A-RULE", "A-SKIP", "A-EARLIER"]);
+        let marks = PurgeSet::load(&paths::purges(dir));
+        assert!(marks.contains("A-RULE") && marks.contains("A-EARLIER") && !marks.contains("A-SKIP"));
+        assert!(held_sessions(dir).contains("U-SILENT") && held_sessions(dir).contains("B-RULE"));
+        // Only a server without accounts takes the shared bucket's.
+        hand_over(dir, Some(&a), &Owner::new(SERVER, None), true).unwrap();
+        assert!(to_delete().contains(&"U-SILENT".to_string()));
     }
 
     #[test]
