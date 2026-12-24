@@ -130,7 +130,7 @@ it('keeps the recordings forever from Settings, with the filing rules there', fu
 it('chooses the project on the Record page that Record here opens, only the person\'s own', function () {
     $html = ($this->page)('/app/upload?record=1&project='.$this->acme->id);
     // The uploader's settings, as @js writes them.
-    expect($html)->toContain('\\u0022project\\u0022:\\u0022'.$this->acme->id.'\\u0022');
+    expect($html)->toContain('\\u0022project\\u0022:\\u0022'.$this->acme->id.'\\u0022')->toContain("clientId: config.project || '',");
 
     $stranger = Fx::client(Fx::user(), 'Not mine');
     expect(($this->page)('/app/upload?record=1&project='.$stranger->id))->toContain('\\u0022project\\u0022:\\u0022\\u0022');
