@@ -103,6 +103,23 @@ it('emails the holder at the fifth wrong code, once a day, naming no device', fu
     expect($mail->locale('ur')->render())->toContain("آتھنٹیکیٹر ایپ کے \u{2068}5\u{2069} غلط کوڈ");
 });
 
+it('never counts a code typed in one account\'s challenge for another account named in the form', function () {
+    $other = Fx::user(['email' => 'day-cap-other@example.test', 'password' => 'another-good-password-7']);
+    accountsEnrolTotp($other);
+    $login = Livewire::test(Login::class)->fillForm(['email' => 'day-cap-other@example.test', 'password' => 'another-good-password-7'])->call('authenticate');
+
+    foreach (range(1, TwoStepGuesses::EMAIL_AT) as $try) {
+        $login->set('data.email', 'day-cap@example.test')->set('data.multiFactor.app.code', '000000')->call('authenticate');
+    }
+
+    expect(dayCapWarnings())->toBe(0)
+        ->and(app(TwoStepGuesses::class)->pausedFor($this->person))->toBe(0);
+    // Those were wrong passwords for the address typed: its 15-minute lock, as for anyone's wrong passwords, then no pause.
+    $this->travel(16)->minutes();
+    dayCapChallenge()->set('data.multiFactor.app.code', accountsTotp($this->person, $this->secret))->call('authenticate');
+    $this->assertAuthenticatedAs($this->person, 'web');
+});
+
 it('counts a wrong code after an email code too', function () {
     $page = Livewire::test(Login::class)->fillForm(['email' => 'day-cap@example.test'])->call('authenticate')->call('emailCode');
     $page->fillForm(['code' => dayCapEmailCode()])->call('authenticate')->assertSet('step', Login::STEP_OTP);

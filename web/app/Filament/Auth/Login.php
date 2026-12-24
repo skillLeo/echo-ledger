@@ -144,9 +144,13 @@ class Login extends BaseLogin
         // in 15 minutes close the address for the rest of them, however slowly they come, and tries sent at once cannot
         // all pass the check. A right one starts the count again; a try that checked nothing gives its place back.
         $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        // The day's wrong codes are the account's whose code is asked (the challenge's own), and only while that is the
+        // account typed: never one named by an address changed in the form.
+        $challenger = $challenged ? $this->getUserUndertakingMultiFactorAuthentication() : null;
+        $coded = $challenger instanceof User && $account instanceof User && $challenger->is($account) ? $account : null;
         // After a day's share of wrong codes the password no longer leads to the code (TwoStepGuesses): back to the start,
         // where an email code still signs in. Nothing is checked, so nothing is counted.
-        if ($challenged && $account instanceof User && app(TwoStepGuesses::class)->pausedFor($account) > 0) {
+        if ($coded !== null && app(TwoStepGuesses::class)->pausedFor($coded) > 0) {
             $this->startOver();
             Notification::make()->title(__(TwoStepGuesses::PAUSED))->danger()->send();
 
@@ -167,8 +171,8 @@ class Login extends BaseLogin
             if ($guard->holds($key)) {
                 if ($challenged) {
                     $guard->claimedFailed($key, $account?->id);
-                    if ($account instanceof User) {
-                        app(TwoStepGuesses::class)->wrong($account);
+                    if ($coded !== null) {
+                        app(TwoStepGuesses::class)->wrong($coded);
                     }
                 } else {
                     $guard->release($key);
