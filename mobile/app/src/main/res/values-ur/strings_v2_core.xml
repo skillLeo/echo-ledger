@@ -29,6 +29,17 @@
     <string name="v2_cancel">منسوخ</string>
     <string name="v2_restore">واپس لائیں</string>
     <string name="v2_trash_empty_title">ردی خالی ہے</string>
+    <string name="v2_trash_empty">ردی خالی کریں</string>
+    <string name="v2_trash_empty_title_ask">ردی خالی کریں؟</string>
+    <plurals name="v2_trash_empty_body">
+        <item quantity="one">%1$d ریکارڈنگ اور اس کا ٹرانسکرپٹ سرور سے مٹا دیے جائیں گے۔ یہ واپس نہیں ہو سکتا۔</item>
+        <item quantity="other">%1$d ریکارڈنگز اور ان کے ٹرانسکرپٹس سرور سے مٹا دیے جائیں گے۔ یہ واپس نہیں ہو سکتا۔</item>
+    </plurals>
+    <plurals name="v2_trash_emptied">
+        <item quantity="one">ردی خالی ہو گئی · %1$d ریکارڈنگ</item>
+        <item quantity="other">ردی خالی ہو گئی · %1$d ریکارڈنگز</item>
+    </plurals>
+    <string name="v2_trash_emptied_part">%2$d میں سے %1$d مٹا دی گئیں؛ باقی ردی میں ہیں</string>
     <string name="v2_trash_error">ردی لوڈ نہیں ہو سکی۔ انٹرنیٹ کنکشن چیک کریں۔</string>
     <string name="v2_trash_keeps">حذف کی ہوئی ریکارڈنگز یہاں %1$s رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹ مٹا دیے جاتے ہیں۔</string>
     <string name="v2_erases_on">%1$s کو مٹ جائے گی</string>

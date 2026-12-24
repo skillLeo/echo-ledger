@@ -29,6 +29,17 @@
     <string name="v2_cancel">Cancel</string>
     <string name="v2_restore">Restore</string>
     <string name="v2_trash_empty_title">Trash is empty</string>
+    <string name="v2_trash_empty">Empty Trash</string>
+    <string name="v2_trash_empty_title_ask">Empty the Trash?</string>
+    <plurals name="v2_trash_empty_body">
+        <item quantity="one">%1$d recording and its transcript are erased from the server. This can\'t be undone.</item>
+        <item quantity="other">%1$d recordings and their transcripts are erased from the server. This can\'t be undone.</item>
+    </plurals>
+    <plurals name="v2_trash_emptied">
+        <item quantity="one">Trash emptied · %1$d recording</item>
+        <item quantity="other">Trash emptied · %1$d recordings</item>
+    </plurals>
+    <string name="v2_trash_emptied_part">Erased %1$d of %2$d; the rest stay in Trash</string>
     <string name="v2_trash_error">Couldn\'t load the Trash. Check the internet connection.</string>
     <string name="v2_trash_keeps">Deleted recordings stay here for %1$s, then their audio and transcripts are erased.</string>
     <string name="v2_erases_on">Erased on %1$s</string>
