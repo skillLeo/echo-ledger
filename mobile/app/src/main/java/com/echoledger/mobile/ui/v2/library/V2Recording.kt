@@ -470,17 +470,22 @@ private fun V2RecordingPage(
     // UX-23: the Ask tab's question, started from words selected in the transcript.
     var askAbout by remember(item.id) { mutableStateOf<String?>(null) }
     lineActions?.let { line ->
-        LineActionsSheet(line, player.ready, onCopy = { words ->
-            copyToClipboard(context, "EchoLedger line", words)
-            say(res.getString(R.string.v2_rec_line_copied))
-        }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null }, onCopyTurn = {
-            copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
-            say(res.getString(R.string.v2_rec_copied))
-        }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null, onEdit = if (editable) {
-            { editing = line }
-        } else {
-            null
-        })
+        LineActionsSheet(
+            line,
+            player.ready,
+            onCopy = { words ->
+                copyToClipboard(context, "EchoLedger line", words)
+                say(res.getString(R.string.v2_rec_line_copied))
+            },
+            onPlay = { page.playFrom(it) },
+            onDismiss = { lineActions = null },
+            onCopyTurn = {
+                copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
+                say(res.getString(R.string.v2_rec_copied))
+            },
+            onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null,
+            onEdit = if (editable) ({ editing = line }) else null
+        )
     }
     // Edit line (the computer's Edit text), then "Always write X as Y" for the project, else new words for the vocabulary.
     editing?.let { line ->
