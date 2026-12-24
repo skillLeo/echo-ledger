@@ -243,7 +243,7 @@ describe("ListRow", () => {
     );
     expect(screen.getByRole("list", { name: "Recordings" })).toBeInTheDocument();
     const row = screen.getByRole("button", { name: "Voice note" });
-    expect(row).toHaveAccessibleDescription("Call the customs agent 9:18 am2:14");
+    expect(row).toHaveAccessibleDescription("Call the customs agent 9:18 AM2:14");
     fireEvent.click(row);
     expect(onClick).toHaveBeenCalledTimes(1);
     // A time and a length keep their own order inside a right-to-left row.

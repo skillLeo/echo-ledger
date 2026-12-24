@@ -390,7 +390,7 @@ export function formatTime(date: Date, lang: Lang = language()): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-/** A range of times: "10 pm–7 am" (":00" dropped) or "22:00–07:00". English: its one caller, classic Security's "Quiet …", is. */
+/** A range of times: "10 PM–7 AM" (":00" dropped) or "22:00–07:00". English: its one caller, classic Security's "Quiet …", is. */
 export function timeRange(from: string, to: string): string {
   const parse = (hhmm: string) => {
     const [h, m] = hhmm.split(":").map(Number);
