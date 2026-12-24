@@ -87,7 +87,7 @@ internal fun RecordingRowMenu(vm: MainViewModel, at: RowMenuAt?, onClose: () -> 
  */
 @Composable
 internal fun RowShareSheet(vm: MainViewModel, item: LibraryItem, title: String, onDismiss: () -> Unit) {
-    val transcriptId = item.transcript?.finalTranscriptId?.takeIf { item.transcript?.finalStatus == "completed" }
+    val transcriptId = item.transcript?.takeIf { it.finalStatus == "completed" }?.finalTranscriptId
     RecordingShareSheet(
         vm,
         item,
