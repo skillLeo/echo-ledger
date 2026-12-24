@@ -609,7 +609,8 @@ fun V2SettingsRoot(
     }
 ) {
     val c = EchoV2.colors
-    val res = LocalContext.current.resources
+    val context = LocalContext.current
+    val res = context.resources
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     val hits = remember(query, res, signedIn) { SettingsSearch.search(res, query, signedIn) }
     val helpHits = remember(query, res, signedIn) { SettingsSearch.help(res, query, signedIn) }
@@ -667,7 +668,10 @@ fun V2SettingsRoot(
                     showMinutes = settings.plan.usedMinutes == null,
                     upgrade = com.echoledger.mobile.ui.v2.shell.upgradeLook(settings.plan, signedIn),
                     // The card opens Profile (UX-11), the first section of Account & plan.
-                    onOpenProfile = { onOpen("profile", null) }.takeIf { signedIn }
+                    onOpenProfile = { onOpen("profile", null) }.takeIf { signedIn },
+                    trial = settings.plan.trialOffer?.takeIf { signedIn }?.let { offer ->
+                        offer to { com.echoledger.mobile.ui.v2.shell.openTrial(context, settings.serverUrl) }
+                    }
                 )
             }
             // One line under the card while something needs the person (classic's), each opening what it is about.
