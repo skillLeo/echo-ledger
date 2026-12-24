@@ -401,6 +401,7 @@ private fun Crumbs(path: List<ClientDto>, onOpenProject: (String?) -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun RecordingsTab(
     vm: MainViewModel,
@@ -455,8 +456,9 @@ private fun RecordingsTab(
                 stringResource(R.string.v2_ws_search, project.name),
                 Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
             )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
+            // Wrapping, so every order stays on the screen at large text (never one scrolled out of reach).
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
             ) {
                 PROJECT_SORTS.forEach { (order, words) ->
