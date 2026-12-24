@@ -4010,5 +4010,10 @@
   "Send error reports": "خرابی کی رپورٹیں بھیجیں",
   "When something in EchoLedger fails, it sends the kind of error and where in the app it happened. Never your recordings, transcripts, names or files.": "جب EchoLedger میں کچھ ناکام ہو تو یہ خرابی کی قسم اور ایپ میں اس کی جگہ بھیجتا ہے۔ آپ کی ریکارڈنگز، ٹرانسکرپٹ، نام یا فائلیں کبھی نہیں۔",
   "Mic changed to :device. Still recording.": "مائیک اب :device ہے۔ ریکارڈنگ جاری ہے۔",
-  "Mic changed. Still recording.": "مائیک بدل گیا۔ ریکارڈنگ جاری ہے۔"
+  "Mic changed. Still recording.": "مائیک بدل گیا۔ ریکارڈنگ جاری ہے۔",
+  "You're offline. Check your internet connection and try again.": "آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+  "EchoLedger couldn't reach the server. Try again in a moment.": "EchoLedger سرور تک نہیں پہنچ سکا۔ ذرا دیر بعد دوبارہ کوشش کریں۔",
+  "The server took too long to answer. Try again in a moment.": "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔",
+  "The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.": "سرور کا سیکیورٹی سرٹیفکیٹ قبول نہیں ہوا، اس لیے EchoLedger نہیں جڑا۔ کسی دوسرے نیٹ ورک پر دوبارہ کوشش کریں۔",
+  "The connection to the server was lost. Try again.": "سرور سے کنکشن ٹوٹ گیا۔ دوبارہ کوشش کریں۔"
 }

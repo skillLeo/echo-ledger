@@ -14,7 +14,7 @@ use rcgen::{CertificateParams, KeyPair, PublicKeyData};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use common::{MockServer, Router, fixture_text};
-use desktop_lib::error::AppError;
+use desktop_lib::error::{AppError, Connection};
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::net::pinning::{build_http_client, is_local_dev, parse_pins, spki_sha256};
 
@@ -265,7 +265,11 @@ async fn a_tls_failure_is_distinguishable_from_the_server_being_offline() {
     )
     .unwrap();
     let message = match client.config().await {
-        Err(AppError::Network(message)) => message.to_ascii_lowercase(),
+        // People are told it is the certificate; the log keeps the transport's words.
+        Err(AppError::Network(failure)) => {
+            assert_eq!(failure.kind, Connection::Certificate, "{failure:?}");
+            failure.detail.to_ascii_lowercase()
+        }
         other => panic!("{other:?}"),
     };
     assert!(
@@ -287,10 +291,11 @@ async fn a_pinned_client_reports_a_rejected_certificate_as_such() {
     )
     .unwrap();
     match client.config().await {
-        Err(AppError::Network(message)) => assert!(
-            message.contains("certificate"),
-            "no certificate detail: {message:?}"
-        ),
+        Err(AppError::Network(failure)) => {
+            assert_eq!(failure.kind, Connection::Certificate, "{failure:?}");
+            assert!(failure.detail.contains("certificate"), "no certificate detail: {failure:?}");
+            assert!(failure.to_string().contains("security certificate"), "said as such: {failure}");
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -309,10 +314,10 @@ async fn an_offline_server_is_not_blamed_on_the_certificate() {
     )
     .unwrap();
     match client.config().await {
-        Err(AppError::Network(message)) => assert!(
-            !message.contains("certificate"),
-            "a refused connection is not a certificate problem: {message:?}"
-        ),
+        Err(AppError::Network(failure)) => {
+            assert_eq!(failure.kind, Connection::Unreachable, "a refused connection is not a certificate problem: {failure:?}");
+            assert!(!failure.detail.contains("certificate"), "{failure:?}");
+        }
         other => panic!("{other:?}"),
     }
 }
