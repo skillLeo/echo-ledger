@@ -324,7 +324,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('shared-with-me/{id}', [TeammateController::class, 'destroy'])->name('api.shared.destroy');
             // Request links (v1.5): a public page others send files through.
             Route::post('request-links', [RequestLinkController::class, 'store'])->middleware(EnsureCanRecord::class)->name('api.request-links.store');
-            Route::patch('request-links/{id}', [RequestLinkController::class, 'update'])->name('api.request-links.update');
+            // Changing what a link takes is like making one: a viewer may do neither.
+            Route::patch('request-links/{id}', [RequestLinkController::class, 'update'])->middleware(EnsureCanRecord::class)->name('api.request-links.update');
             Route::delete('request-links/{id}', [RequestLinkController::class, 'destroy'])->name('api.request-links.destroy');
             Route::post('vocabulary/keyterms', [VocabularyController::class, 'addKeyterm'])->middleware($own)->name('api.vocabulary.keyterms');
             Route::post('vocabulary/replacements', [VocabularyController::class, 'addReplacement'])->middleware($own)->name('api.vocabulary.replacements');
