@@ -70,10 +70,12 @@ describe("Ask: every word has its Urdu, and English is as it was", () => {
 
   it("the failure words and a file's page, in English as before and in Urdu", async () => {
     expect([OFFLINE, TRY_AGAIN]).toEqual(["The answer couldn't be made. Check the internet connection and try again.", "The answer couldn't be made. Try again."]);
-    expect([askFailureWords("Network error: dns error", true), askFailureWords("Server returned 502: Bad gateway", true)]).toEqual([OFFLINE, TRY_AGAIN]);
+    expect([askFailureWords("You're offline. Check your internet connection and try again.", true), askFailureWords("Server returned 502: Bad gateway", true)]).toEqual([OFFLINE, TRY_AGAIN]);
     expect(citationValue({ type: "file", title: "x", page: 3 })).toBe("Page 3");
     await urdu();
-    expect(askFailureWords("Network error: dns error", true)).toBe("جواب نہیں بن سکا۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔");
+    // The core says its sentence in the window's language (words.rs), or in English before it has the Urdu.
+    expect(askFailureWords("آپ آف لائن ہیں۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔", true)).toBe("جواب نہیں بن سکا۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔");
+    expect(askFailureWords("The server took too long to answer. Try again in a moment.", true)).toBe("جواب نہیں بن سکا۔ انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔");
     expect(askFailureWords("Server returned 502: Bad gateway", true)).toBe("جواب نہیں بن سکا۔ دوبارہ کوشش کریں۔");
     // The server's own sentence for people, as it comes.
     expect(askFailureWords("This month's AI budget ($5.00) is used up.", true)).toBe("This month's AI budget ($5.00) is used up.");
@@ -134,7 +136,7 @@ describe("Ask in Urdu", () => {
   });
 
   it("a failed answer in the app's words with Ask again; no AI on the server says so before anything is asked", async () => {
-    fail("client_ask", "Network error: error sending request");
+    fail("client_ask", "EchoLedger سرور تک نہیں پہنچ سکا۔ ذرا دیر بعد دوبارہ کوشش کریں۔");
     await urdu();
     const { unmount } = render(<AskV2 projects={PROJECTS} {...props()} />);
     await act(flushAsync);
