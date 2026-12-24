@@ -286,12 +286,17 @@ export interface PaymentState {
   max_bytes: number | null;
   accepts: string[];
 }
+/**
+ * One account to pay into. Since 2.0.0-bw `method` is "bank" (as before) or "jazzcash" (a JazzCash mobile account:
+ * `title` its name, `account_number` 03 and 9 digits, no branch or IBAN); an older server sends none: a bank.
+ */
 export interface PaymentAccount {
   bank: string | null;
   branch: string | null;
   title: string | null;
   account_number: string | null;
   iban: string | null;
+  method?: "bank" | "jazzcash" | string | null;
 }
 /** One receipt on a request; its picture is read through the core (`receiptFile`). */
 export interface Proof {
@@ -1277,6 +1282,8 @@ export interface ListItem {
   position: number;
   /** The person's recordings in it, not in Trash. */
   count: number;
+  /** Its icon, a name from the shared icon list (contract 2.0.0-ce), or null (or absent, from an older server): its dot. */
+  icon?: string | null;
 }
 
 /** An Improve of a recording's transcript (contract 2.0.0-ab, RTX-01): nothing of its text. */
@@ -2014,6 +2021,8 @@ export interface UploadItem {
   storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
+  /** The project it goes into: the project's open page lists it while it uploads (PROJECT_LIVE.md). */
+  clientId?: string | null;
 }
 
 /** The claim row in Waiting for another account: the account its recordings can be added to, whether Keep waiting hid
@@ -2651,6 +2660,9 @@ export type Material = "hud" | "solid";
 /** A shape the pill page draws on the material, in its CSS pixels from the viewport's top-left corner. */
 export interface MaterialShape { x: number; y: number; width: number; height: number; radius: number }
 
+/** The page's size in CSS pixels, sent with a point the core turns into the window's points (native_menu_popup). */
+const pageSize = () => ({ width: window.innerWidth, height: window.innerHeight });
+
 export const api = {
   status: () => invoke<AppStatus>("app_status"),
   // Screen-share privacy (since v1.8.1).
@@ -2773,8 +2785,10 @@ export const api = {
   /** `menu`: a right-click menu's number (UX-22), which each of its picks carries as `~<menu>`. */
   /** `first`: the menu opens with its first item highlighted, so Enter starts it (Record's menu, REC-01). */
   /** `end`: the menu ends at x (its right edge there), right to left, as the page's own menu does. */
+  /** x, y are the page's CSS pixels; the page's size goes with them, so the core puts them in the window's points at any
+   * zoom and keeps the menu inside the window (native_menu.rs window_point). */
   nativeMenuPopup: (items: NativeMenuItem[], x: number, y: number, menu?: number, first?: boolean, end?: boolean) =>
-    invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false }),
+    invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false, page: pageSize() }),
   /**
    * The Mac menu bar (FIX-05, v2/actions/menuBar.ts), drawn by the system; a pick comes back as `menu:action`. Null puts
    * classic's own bar back (the new design's shell turned off).
@@ -2825,7 +2839,8 @@ export const api = {
   pickImportFiles: () => invoke<string[]>("import_pick"),
   copyLastMinutes: (minutes = 2) => invoke<string>("copy_last_minutes", { minutes }),
   library: () => invoke<LibraryItem[]>("library_list"),
-  refreshLibrary: () => invoke<LibraryItem[]>("library_refresh"),
+  /** `quiet`: an open page's check (every 10 s while the window is in front): library:updated only when something changed. */
+  refreshLibrary: (quiet = false) => invoke<LibraryItem[]>("library_refresh", { quiet }),
   session: (id: string) => invoke<Record<string, unknown>>("session_detail", { id }),
   transcript: (id: string) => invoke<TranscriptDetail>("transcript_detail", { id }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),

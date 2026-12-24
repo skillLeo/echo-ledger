@@ -213,7 +213,6 @@ test.describe('Change plan on Free', () => {
     // Screen help is off at launch: this runs in the pass that turns it on (E2E_SCREEN_HELP=1, README).
     test('BW-50: with screen help on, Change plan counts its looks like the pricing page', async ({ page }) => {
         test.skip(process.env.E2E_SCREEN_HELP !== '1', 'only with screen help on');
-        test.fail(true, 'BW-50 open');
         await page.goto('/app/settings/plan/upgrade');
         await settle(page);
         // Free 5 looks a month, Pro 60 (config/assist.php, the pricing page).
@@ -256,5 +255,15 @@ test.describe('admin', () => {
         await settle(page);
         const axe = await new AxeBuilder({ page }).include('.fi-main').withRules(['color-contrast']).analyze();
         expect(axe.violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')))).toEqual([]);
+    });
+
+    test('BW-72: on a phone, Storage alerts\' Quiet hours fields are wide enough to read', async ({ page }, testInfo) => {
+        test.skip(!testInfo.project.name.startsWith('phone'), 'about a phone-sized window');
+        await page.goto('/admin/storage-alerts');
+        await settle(page);
+        // The time zone picker holds "Asia/Karachi" on one line, as on a desktop, not one letter per line.
+        const zone = await page.locator('button.fi-select-input-btn').filter({ hasText: 'Asia/Karachi' }).boundingBox();
+        expect(zone!.width).toBeGreaterThan(150);
+        expect(zone!.height).toBeLessThan(60);
     });
 });

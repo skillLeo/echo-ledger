@@ -86,8 +86,8 @@ const LEFTOVER_FRAME = ['Help & shortcuts', 'Search recordings, transcripts, pag
  */
 const LEFTOVER_FRAMED = ['projects' => ['Automatic' => null, 'Last call Nov 17' => 'Last activity Nov 17'],
     // FIX-09 (W-244): a project's page has no column of projects in the new frame (the panel is that tree), so no
-    // "+ New project" of its own.
-    'project-recordings' => ['="New project"' => null],
+    // "+ New project" of its own. Its recordings are the new Library's rows under the new Library's day headings.
+    'project-recordings' => ['="New project"' => null, 'Nov 15' => 'Sunday, 15 November', '="Nov 15, 2026 · 5:00 PM"' => '="15 November 2026, 5:00 PM"'],
     // UX-18: the plan's page is Plan & billing in the new console, as the account menu says.
     'settings' => ['Plan & usage' => 'Plan & billing']];
 

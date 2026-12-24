@@ -283,6 +283,8 @@ describe("Record, one button and one menu (REC-01)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     const [call] = callsOf("native_menu_popup");
     expect(call.first).toBe(true);
+    // The page's size goes with the point, so the core puts it in the window's points at any zoom (native_menu.rs).
+    expect(call.page).toEqual({ width: window.innerWidth, height: window.innerHeight });
     expect(call.items).toEqual([
       { action: "live.stopRecording", label: "Stop Recording", accelerator: "CmdOrCtrl+.", enabled: true, checked: null },
       { action: "live.pauseRecording", label: "Pause Recording", accelerator: "Alt+CmdOrCtrl+.", enabled: true, checked: null },
