@@ -33,6 +33,7 @@ use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\SttManager;
+use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
@@ -667,8 +668,12 @@ final class ClientWorkspace
      */
     public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId): ClientFile
     {
-        app(StorageAccount::class)->assertRoom($userId, $size);
         $image = str_starts_with($mime, 'image/');
+        if ($image) {
+            // Kept as sent, but without what it says beyond its pixels (where a photo was taken, the camera).
+            $size = PictureMetadata::stripFile($plainPath);
+        }
+        app(StorageAccount::class)->assertRoom($userId, $size);
         $file = ClientFile::query()->withoutGlobalScopes()->create([
             'workspace_id' => $client->workspace_id,
             'user_id' => $userId,
