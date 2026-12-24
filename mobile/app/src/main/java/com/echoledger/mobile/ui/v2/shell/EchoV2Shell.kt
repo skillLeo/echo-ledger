@@ -490,6 +490,9 @@ private fun ShellBody(
     }
     // An app shortcut's page (v2.1 UX-24); Search opens over the Library.
     var searchAsked by remember { mutableIntStateOf(0) }
+    // Search's "Ask about “…”": the words Ask starts from, until its field has them.
+    var askStart by rememberSaveable { mutableStateOf<String?>(null) }
+    val askOn = flags.isOn(UiFlags.ASK)
     // A storage notification's Free up space (STO-C), over whatever is open.
     var freeUpAsked by remember { mutableIntStateOf(0) }
     LaunchedEffect(openShortcut.serial) {
@@ -772,7 +775,8 @@ private fun ShellBody(
                                     settings.closedAnnouncements,
                                     searchAsked,
                                     firstDay,
-                                    settings.plan.trialDaysLeft
+                                    settings.plan.trialDaysLeft,
+                                    askOn
                                 ) {
                                     LibraryExtras(
                                         actions = { ActivityBell(badge) { route = V2Route.Activity } },
@@ -822,7 +826,15 @@ private fun ShellBody(
                                             )
                                         },
                                         scrollToTop = reselected,
-                                        openSearch = searchAsked
+                                        openSearch = searchAsked,
+                                        onAsk = if (askOn) {
+                                            { words ->
+                                                askStart = words
+                                                tab = V2Tab.Ask
+                                            }
+                                        } else {
+                                            null
+                                        }
                                     )
                                 }
                                 SideEffect { ShellStats.libraryCompositions++ }
@@ -900,7 +912,7 @@ private fun ShellBody(
                                 // A citation opens its recording at that moment (the v2 page with ui_v2.library, else Library).
                                 V2AskScreen(vm, onOpenAt = { id, at ->
                                     if (flags.library) route = V2Route.Recording(id, atMs = at) else tab = V2Tab.Library
-                                }, onOpenFile = { route = V2Route.Project(it) })
+                                }, onOpenFile = { route = V2Route.Project(it) }, start = askStart, onStarted = { askStart = null })
                             } else {
                                 classic.ask()
                             }
