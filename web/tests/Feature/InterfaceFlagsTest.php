@@ -73,6 +73,8 @@ it('answers every flag by default, off but aud_win10_follow, in the contract\'s 
         'ui_compact_floating',
         // Since 2.0.0-bq.
         'export_proof',
+        // Since 2.0.0-cc.
+        'request_messages',
         // Since 2.0.0-cf.
         'row_menu_v2',
     ])->and($classic)->toBeFalse();
@@ -167,6 +169,47 @@ describe('the Windows 10 Their voice flag (contract 2.0.0-be)', function () {
             ->and($urdu)->toBe('ڈیسک ٹاپ، Windows 10: ان کی آواز اسی اسپیکر یا ہیڈفون سے ریکارڈ ہوتی ہے جس پر کال ایپ کی آواز آتی ہے (شروع سے آن)');
         foreach ([$english, $urdu] as $line) {
             expect($line)->not->toMatch('/output|input|endpoint|loopback|render|device|aud_|آؤٹ پٹ|ان پٹ|ڈیوائس/i');
+        }
+    });
+});
+
+describe('request messages (contract 2.0.0-cc)', function () {
+    it('starts off for everyone, turns on for the admin\'s lists or everyone, never opt-in', function () {
+        [$listed, $other] = [Fx::user(), Fx::user()];
+        $flags = app(InterfaceFlags::class);
+
+        expect(InterfaceFlags::names())->toContain('request_messages')
+            ->and(InterfaceFlags::defaultAvailability('request_messages'))->toBe('off')
+            ->and(InterfaceFlags::hasOptIn('request_messages'))->toBeFalse()
+            ->and(uiFlagsOf($listed)[0]['request_messages'])->toBeFalse();
+
+        $flags->set('request_messages', false, 0, [], [$listed->id], 'opt_in');
+        expect(InterfaceFlag::query()->where('flag', 'request_messages')->value('availability'))->toBe('off')
+            ->and(uiFlagsOf($listed)[0])->toBe(flagsWith(['request_messages']))
+            ->and(uiFlagsOf($other)[0])->toBe(flagsWith());
+
+        $flags->set('request_messages', true, 0, [], []);
+        expect(uiFlagsOf($other)[0]['request_messages'])->toBeTrue()->and($flags->active('request_messages', $other))->toBeTrue();
+    });
+
+    it('is not the design: "Switch back to classic" leaves it as it is', function () {
+        $user = Fx::user();
+        $api = $this->api(Fx::token(Fx::device($user, ['workspace_id' => $user->current_workspace_id])));
+        app(InterfaceFlags::class)->set('request_messages', true, 0, [], []);
+
+        $api->putJson('/api/account/ui', ['design' => 'classic'])->assertOk()->assertJsonPath('ui_flags.request_messages', true);
+    });
+
+    it('says what it does in plain words, in English and Urdu', function () {
+        $english = InterfaceFlags::LABELS['request_messages'];
+        app()->setLocale('ur');
+        $urdu = __($english);
+        app()->setLocale('en');
+
+        expect($english)->toBe('Request links: the sender writes a message, records voice notes and adds screenshots and files, sent together')
+            ->and($urdu)->not->toBe($english)->toContain('وائس نوٹس');
+        foreach ([$english, $urdu] as $line) {
+            expect($line)->not->toContain('_')->not->toMatch('/submission|payload|html/i');
         }
     });
 });
@@ -332,11 +375,11 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
 
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
-        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating, 2.0.0-bq export_proof, 2.0.0-cf row_menu_v2).
-        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::ROW_MENU_V2]), 'ui_classic' => true,
+        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating, 2.0.0-bq export_proof, 2.0.0-cc request_messages, 2.0.0-cf row_menu_v2).
+        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);
-    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::ROW_MENU_V2]))
+    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2]))
         ->and($user->fresh()->ui_classic)->toBeTrue();
 
     $api->putJson('/api/account/ui', ['classic' => false])->assertOk()->assertJsonPath('ui_classic', false);
