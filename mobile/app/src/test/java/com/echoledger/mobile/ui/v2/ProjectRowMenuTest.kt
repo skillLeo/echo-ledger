@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -76,8 +77,10 @@ class ProjectRowMenuTest : ScreenTest() {
         compose.waitForIdle()
     }
 
-    private fun tap(text: String) {
-        compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+    /** Taps the menu's line for [id] (actions.json's), whatever its words. */
+    private fun tap(id: String) {
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, ACTION_TAG + id) and hasClickAction())
+            .onFirst().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
@@ -113,7 +116,7 @@ class ProjectRowMenuTest : ScreenTest() {
             ),
             menuIds()
         )
-        tap("Pin")
+        tap("recording.pin")
         pumpUntil("pinned") { bulk("pin") }
         assertTrue("the menu closed", menuIds().isEmpty())
     }
@@ -123,7 +126,7 @@ class ProjectRowMenuTest : ScreenTest() {
         open(rowMenu = true)
         longPress()
         pumpUntil("the menu") { "recording.moveToTrash" in menuIds() }
-        tap("Move to Trash")
+        tap("recording.moveToTrash")
         pumpUntil("the delete") { bulk("delete") }
         pumpUntil("Undo") { has("Undo") }
     }
@@ -133,7 +136,7 @@ class ProjectRowMenuTest : ScreenTest() {
         open(rowMenu = true)
         longPress()
         pumpUntil("the menu") { "recording.moveToTrash" in menuIds() }
-        tap("Open")
+        tap("recording.open")
         pumpUntil("opened") { opened == listOf("s1") }
     }
 
