@@ -277,6 +277,10 @@ pub fn keep<R: Runtime>(app: &AppHandle<R>, label: &str, edge: Option<Edge>) {
 /// The person let go of `label` after dragging it from `from`: it stays where it was dropped (wholly on its display)
 /// and that place is kept. A press that moved nothing (a click on the bar) keeps nothing.
 pub fn dropped<R: Runtime>(app: &AppHandle<R>, label: &str, from: Option<(i32, i32)>) {
+    // Small by default (RD-1): onto the margin line near an edge, and kept for its display.
+    if super::floating::dropped(app, label, from) {
+        return;
+    }
     let Some(window) = app.get_webview_window(label) else { return };
     let Some((at, size)) = super::frame_of(&window) else { return };
     if from == Some(at) {
@@ -313,7 +317,8 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
     let start = Frame { x, y, w, h };
     let (area, scale) = desk.holding((x + w as i32 / 2, y + h as i32 / 2));
     let unit = super::frame_scale(window);
-    let least = min_size(label);
+    // Small by default (RD-1): never smaller than S in its language, with its tab and shadow room.
+    let least = super::floating::least(label).unwrap_or_else(|| min_size(label));
     let min = ((least.0 * unit).round() as u32, (least.1 * unit).round() as u32);
     eprintln!("[echoledger] resize from {start:?} on {area:?}, pointer {pressed:?}, least {min:?}");
     let _ = app.emit_to(label, "overlay:resize", Some(edge));
@@ -335,7 +340,8 @@ pub fn start_resize<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, e
         super::drag::end();
         eprintln!("[echoledger] resize let go: {label} {edge:?} at {last:?}");
         let _ = app.emit_to(label, "overlay:resize", None::<Edge>);
-        if last != start {
+        // Small by default (RD-1): kept between S and the display less its margins, and its page told the size.
+        if last != start && !super::floating::let_go(&app, label) {
             if label == ASSIST {
                 super::follow::dragged(edge, f64::from(last.h) / unit);
             }
@@ -361,11 +367,13 @@ pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
         OVERLAY => {
             s.caption_place = None;
             s.caption_offset = None;
+            s.floating_places.captions.clear();
         }
         ASSIST => {
             s.assist_card_place = None;
             s.assist_card_offset = None;
             s.assist_card_position = None;
+            s.floating_places.assist.clear();
         }
         DICTATION => s.dictation_place = None,
         _ => {}
@@ -373,6 +381,10 @@ pub fn reset<R: Runtime>(app: &AppHandle<R>, label: &str) {
     let Ok(settings) = saved else { return };
     let _ = app.emit("settings:changed", &settings);
     let Some(window) = app.get_webview_window(label) else { return };
+    // Small by default (RD-1): its default place at S on this display.
+    if super::floating::reopen(&window) {
+        return;
+    }
     if label == DICTATION {
         if crate::lifecycle::on_screen(app, super::PILL) {
             super::restack_later(app);

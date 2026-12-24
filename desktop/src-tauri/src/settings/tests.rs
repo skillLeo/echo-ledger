@@ -72,6 +72,18 @@ fn customised() -> Settings {
         private_calls_notice: true,
         assist_card_place: Some(crate::overlay::place::WindowPlace { x: 900, y: 120, w: 610.0, h: 420.0 }),
         dictation_place: Some(crate::overlay::place::WindowPlace { x: 600, y: 32, w: 320.0, h: 52.0 }),
+        floating_places: crate::overlay::compact::FloatPlaces {
+            captions: vec![crate::overlay::compact::FloatSpot {
+                display: [0, 25, 1440, 875],
+                body: crate::overlay::compact::Rect { x: 40.0, y: 500.0, width: 520.0, height: 120.0 },
+                size: Some(crate::overlay::compact::FloatSize::M),
+            }],
+            assist: vec![crate::overlay::compact::FloatSpot {
+                display: [1440, 0, 1920, 1080],
+                body: crate::overlay::compact::Rect { x: 24.0, y: 56.0, width: 500.0, height: 300.0 },
+                size: None,
+            }],
+        },
         ask_unknown_apps: true,
         site_rules: vec![crate::detect::sites::SiteRule {
             id: "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f".into(),
@@ -255,6 +267,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "dictationSounds",
             "dockBadge",
             "farSideWarning",
+            "floatingPlaces",
             "hideFromSharing",
             "inputDevice",
             "installId",
@@ -295,7 +308,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 84, "section 4.7 of the IPC contract, the one-time Private during calls migration and its line (V23-11), the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2), the prep's Screen help switch (CA-C1), what screen help looks at (V23-17), the language the card answers in for each prep (V23-22), Let my phone press Help me now (V23-33) and whether headphones were suggested (V23-27)");
+    assert_eq!(keys.len(), 85, "section 4.7 of the IPC contract, the one-time Private during calls migration and its line (V23-11), the Automation permission asked once (CA-A6), whether the captions' saved place holds their screen-share line (CA-A4), with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version, the apps whose slides are not captured automatically (MOM-01), the captions' and the Live Assist card's places relative to the pill (PILL-06), which recordings keep screens (SCR-01), where the person dragged or resized the captions and the card, where the dictation capsule was dragged to, and the Live Assist card's last style and thinking level, whether Live Assist helps on every call, the recording reminder (PR-H07), and whether the card's choices went back to Natural once (CA-A2), the prep's Screen help switch (CA-C1), what screen help looks at (V23-17), the language the card answers in for each prep (V23-22), Let my phone press Help me now (V23-33), whether headphones were suggested (V23-27) and where the captions and the card small by default were left on each display (RD-1)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
