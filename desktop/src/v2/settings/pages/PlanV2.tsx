@@ -16,7 +16,7 @@ import { setting } from "../../../lib/settingsRegistry";
 import { canUpgrade, dismissRequest, limitText, percentOf, planHighlights, planMoveCancelled, planMoveWaiting, requestShown, usageText } from "../../../views/main/Upgrade";
 import { Badge, Button, Card, Dialog, Icons, ListRow } from "../../components";
 import { Group, SectionTitle, type Run } from "./rows";
-import { dateLocale, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
+import { dateLocale, isolate, isRtl, language, lineDir, t, tc, withParts } from "../../../i18n";
 
 /** The meters under Transcription: the limit, its name in the window's language, the row's id. */
 const meters = (): readonly (readonly [string, string, string])[] => [
@@ -138,6 +138,10 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
     ? t("Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.", { amount: amount ?? t("the amount") })
     : t("Send :amount to our bank account, then add a screenshot of the receipt.", { amount: amount ?? t("the amount") });
   const received = paidAt ? `${t("We got your receipt on :date at :time.", { date: rowDate(paidAt), time: formatTime(new Date(paidAt)) })} ` : "";
+  // The server's sentence about when receipts are checked, in the window's language when known, else in its own isolate so
+  // an English sentence after the Urdu one keeps its full stop where it belongs.
+  const hours = request.payment?.review_hours;
+  const review = hours ? (t(hours) === hours && isRtl() ? isolate(hours) : t(hours)) : t("We check receipts every day.");
   const thanks = until ? t("Thank you. :plan is on until :date.", { plan: name, date: sentenceDate(until) }) : t("Thank you. :plan is on.", { plan: name });
   type Shape = { title: string; tag: string; tone?: "warning" | "success"; body: ReactNode; primary?: [string, () => void]; secondary?: [string, () => void, boolean?] };
   const cards: Record<string, Shape> = {
@@ -148,7 +152,7 @@ function RequestCardV2({ e, request, onOpen, onPay, onReceipt, onCancel, onAgain
     },
     in_review: {
       title: t("Checking your payment"), tag: t("In review"),
-      body: <p dir={lineDir(`${received}${request.payment?.review_hours ?? t("We check receipts every day.")}`)}>{received}{request.payment?.review_hours ?? t("We check receipts every day.")}</p>,
+      body: <p dir={lineDir(`${received}${review}`)}>{received}{review}</p>,
       primary: [t("View request"), onOpen],
     },
     needs_receipt: {

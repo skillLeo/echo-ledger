@@ -391,18 +391,17 @@ describe("a screen's own menus in an Urdu window: English where the screen still
     return screen.getByText("Transcript ready").closest("li") as HTMLElement;
   };
 
-  it("Activity (English, not yet in Urdu): an item's right-click menu in English, on Windows and on a Mac", async () => {
+  it("Activity: an item's right-click menu in Urdu as the page is, on Windows and on a Mac", async () => {
     await urdu();
     fireEvent.contextMenu(await activity(), { clientX: 20, clientY: 30 });
     const menu = screen.getByRole("menu");
-    expect(words(menu)).toEqual(["Open", "Mark as read"]);
-    expect(menu.textContent).not.toMatch(URDU_OR_ISOLATE);
+    expect(words(menu)).toEqual(["کھولیں", "پڑھی ہوئی کریں"]);
     cleanup();
     setPlatform("MacIntel");
     respond("native_menu_popup", null);
     fireEvent.contextMenu(await activity(), { clientX: 20, clientY: 30 });
     await act(flushAsync);
-    expect(popupWords()).toEqual(["Open", "Mark as Read"]);
+    expect(popupWords()).toEqual(["کھولیں", "پڑھی ہوئی کریں"]);
   });
 
   function Projects() {

@@ -743,6 +743,12 @@ says what went wrong and what happens next, in plain words: an upload from a pho
 device the next time EchoLedger is open there and online; **Retry** carries on an upload from this browser (choose the same file again) or transcribes a recording again
 (after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in Recently deleted, where it waits 7 days before it is erased.
 
+**Recordings made before you signed in (computer).** Recordings made on a computer while it was not yet signed in to
+an account wait there. The Library's **Needs you** shows one row for them, such as "3 recordings made on this computer
+before you signed in", with their dates. **Add to** your email adds them to the account signed in now: they upload, and
+their minutes count for that account. **Keep waiting** hides the row until you next sign in. **Delete** asks first, then
+deletes them from this computer; this cannot be undone.
+
 ## 10. Import, rename, export and share
 
 ### Import files

@@ -81,17 +81,20 @@ final class UsageSummary
      */
     private function totals(array $period, ?int $workspaceId): array
     {
+        $translate = LiveTranslateBudget::useCases();
         $totals = UsageLedgerEntry::query()->withoutGlobalScope(WorkspaceScope::class)
-            ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId))
+            ->when($workspaceId !== null, fn ($q) => $q->where('workspace_id', $workspaceId)
+                // A workspace's own totals leave Live Translate out: it has its own budget there (LiveTranslateBudget).
+                ->whereNotIn('use_case', $translate))
             ->where('billable', true)
-            // Live Translate has its own monthly budget (LiveTranslateBudget): a game night never stops call transcripts. A
-            // practice's speech (since 2.0.0-ax) counts in the spend with no billed minutes: Practice's budget is its own,
-            // the server's spending stop still sees what it cost.
-            ->whereNotIn('use_case', LiveTranslateBudget::useCases())
             ->where('occurred_at', '>=', $period['start'])
             ->where('occurred_at', '<', $period['end'])
             ->toBase()
-            ->selectRaw('coalesce(sum(billed_ms), 0) as billed_ms, coalesce(sum(cost_usd), 0) as cost_usd')
+            // Since 2.0.0-cb the whole server's cost counts Live Translate too, as it does the AI features, so the US$ limit
+            // and AI stops at see it (it pauses there, AiPause); its minutes are not transcription minutes and count in no
+            // minutes limit. A practice's speech (since 2.0.0-ax) counts in the spend with no billed minutes: Practice's
+            // budget is its own, the server's spending stop still sees what it cost.
+            ->selectRaw('coalesce(sum(case when use_case in (?, ?) then 0 else billed_ms end), 0) as billed_ms, coalesce(sum(cost_usd), 0) as cost_usd', $translate)
             ->first();
 
         return [(float) ($totals->billed_ms ?? 0) / 60000, (float) ($totals->cost_usd ?? 0)];

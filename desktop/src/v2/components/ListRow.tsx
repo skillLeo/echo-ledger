@@ -128,6 +128,8 @@ export type ListRowProps = {
   actionsShown?: "hover" | "always";
   /** 2: the meta line wraps onto a second line before it is cut, so a time at its end isn't lost in a narrow window. */
   metaLines?: 1 | 2;
+  /** How many lines the title may take before it is cut: 2 for a title that is a sentence (the claim row). */
+  titleLines?: 1 | 2;
   selected?: boolean;
   compact?: boolean;
   /** At most one badge per row. */
@@ -154,12 +156,12 @@ export type ListRowProps = {
  */
 export function ListRow({
   title, meta, lang, icon, iconStyle = "avatar", leading, endTop, endBottom, value, control, chevron, onClick, selected, compact, badge, onPointerDown, rowId, label, mark, anchor, disabled, expanded,
-  onContextMenu, checked, actions, strong, actionsShown = "hover", metaLines = 1, pick, variant = "default", indicators,
+  onContextMenu, checked, actions, strong, actionsShown = "hover", metaLines = 1, titleLines = 1, pick, variant = "default", indicators,
 }: ListRowProps) {
   const library = variant === "library";
   const id = useId();
   const interactive = Boolean(onClick) && !control;
-  const cls = ["el-row", library && "el-row--library", interactive && "el-row--interactive", disabled && "el-row--disabled", (selected || checked || pick?.checked) && "el-row--selected", pick && "el-row--pick", pick?.shown && "el-row--picking", compact && "el-row--compact", actions && "el-row--actions", actions && actionsShown === "always" && "el-row--actions-always", metaLines === 2 && "el-row--meta-2"]
+  const cls = ["el-row", library && "el-row--library", interactive && "el-row--interactive", disabled && "el-row--disabled", (selected || checked || pick?.checked) && "el-row--selected", pick && "el-row--pick", pick?.shown && "el-row--picking", compact && "el-row--compact", actions && "el-row--actions", actions && actionsShown === "always" && "el-row--actions-always", metaLines === 2 && "el-row--meta-2", titleLines === 2 && "el-row--title-2"]
     .filter(Boolean).join(" ");
   // A library row's source mark ("WhatsApp, on a computer") is read with it, after its snippet.
   const describedBy = [mark && `${id}-mark`, meta && `${id}-meta`, library && isValidElement(leading) && `${id}-source`, anyIndicator(indicators) && `${id}-slot`, (endTop || endBottom) && `${id}-end`, value && `${id}-value`, badge && `${id}-badge`]
