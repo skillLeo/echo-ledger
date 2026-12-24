@@ -44,8 +44,14 @@ final class RequestMessage implements AttributeSanitizerInterface
     /** Blocks the plain-text copy puts on lines of their own. */
     private const BLOCKS = ['p', 'h2', 'h3', 'blockquote', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr'];
 
-    /** Direction controls that make text read as something else; `dir` does their honest work. */
-    private const BIDI_CONTROLS = '/[\x{202A}-\x{202E}]/u';
+    /** Direction controls (embeddings, overrides, isolates) that make text read as something else; `dir` does their honest work. */
+    private const BIDI_CONTROLS = '/[\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
+
+    /** Other heading levels, made the editor's two after the sanitizer has read them. */
+    private const HEADINGS = ['h1' => 'h2', 'h4' => 'h3', 'h5' => 'h3', 'h6' => 'h3'];
+
+    /** Boxes of text from pasted pages: a paragraph, or nothing when they hold blocks themselves. */
+    private const BOXES = ['div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'address', 'figure', 'figcaption', 'pre', 'dl', 'dt', 'dd'];
 
     private ?HtmlSanitizer $sanitizer = null;
 
@@ -61,23 +67,58 @@ final class RequestMessage implements AttributeSanitizerInterface
         if (! $this->fits($html)) {
             throw new \InvalidArgumentException('The message is too large to read.');
         }
+        // Character references are read by the sanitizer, so the direction controls go from its output as well.
         $html = (string) preg_replace(self::BIDI_CONTROLS, '', mb_scrub($html, 'UTF-8'));
-        $clean = trim($this->sanitizer()->sanitize(self::blocks($html)));
-        if ($clean === '' || ! str_contains($clean, '<a')) {
+        $clean = trim((string) preg_replace(self::BIDI_CONTROLS, '', $this->sanitizer()->sanitize($html)));
+        $boxes = implode('|', [...self::BOXES, ...array_keys(self::HEADINGS)]);
+        if ($clean === '' || preg_match('~<(?:a|'.$boxes.')[\s>]~', $clean) !== 1) {
             return $clean;
         }
-        // A link to anything else than http, https or mailto has lost its address: it keeps its words, not the link.
-        $body = self::body($clean);
-        foreach (iterator_to_array($body->getElementsByTagName('a')) as $link) {
-            if (! $link->hasAttribute('href')) {
-                while ($link->firstChild !== null) {
-                    $link->parentNode?->insertBefore($link->firstChild, $link);
-                }
-                $link->remove();
+
+        // Only the sanitizer's own output is read again here: whole, closed elements.
+        return trim(self::shape(self::body($clean))->innerHTML);
+    }
+
+    /**
+     * The editor's shapes: other heading levels become its two, a box of text (div, section …) a paragraph, or nothing
+     * when it holds blocks itself, and a link that lost its address (anything but http, https or mailto) keeps its
+     * words, not the link. Only renames and unwraps.
+     */
+    private static function shape(Element $body): Element
+    {
+        $blocks = [...self::BOXES, ...self::BLOCKS, 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+        // The deepest first, so a box is looked at once its own boxes are paragraphs.
+        foreach (array_reverse(iterator_to_array($body->getElementsByTagName('*'))) as $element) {
+            $name = strtolower($element->localName);
+            $to = match (true) {
+                isset(self::HEADINGS[$name]) => self::HEADINGS[$name],
+                in_array($name, self::BOXES, true) => self::holds($element, $blocks) ? null : 'p',
+                $name === 'a' && ! $element->hasAttribute('href') => null,
+                default => false,
+            };
+            if ($to === false) {
+                continue;
+            }
+            $replacement = $to === null ? null : $element->ownerDocument?->createElement($to);
+            while ($element->firstChild !== null) {
+                $replacement !== null ? $replacement->appendChild($element->firstChild) : $element->parentNode?->insertBefore($element->firstChild, $element);
+            }
+            $replacement !== null ? $element->replaceWith($replacement) : $element->remove();
+        }
+
+        return $body;
+    }
+
+    /** @param  list<string>  $blocks */
+    private static function holds(Element $box, array $blocks): bool
+    {
+        for ($child = $box->firstElementChild; $child !== null; $child = $child->nextElementSibling) {
+            if (in_array(strtolower($child->localName), $blocks, true)) {
+                return true;
             }
         }
 
-        return trim($body->innerHTML);
+        return false;
     }
 
     /**
@@ -167,49 +208,6 @@ final class RequestMessage implements AttributeSanitizerInterface
         return $n;
     }
 
-    /**
-     * Pasted pages keep their shape: other heading levels become the editor's two, and a box of text (div, section …)
-     * a paragraph, or nothing when it holds blocks itself. Only renames and unwraps: the sanitizer decides what stays.
-     */
-    private static function blocks(string $html): string
-    {
-        if (preg_match('~<(?:h[1456]|div|section|article|header|footer|main|aside|nav|address|figure|figcaption|pre|dl|dt|dd)[\s/>]~i', $html) !== 1) {
-            return $html;
-        }
-        $body = self::body($html);
-        $boxes = ['div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'address', 'figure', 'figcaption', 'pre', 'dl', 'dt', 'dd'];
-        $blocks = [...$boxes, ...self::BLOCKS, 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
-        $holdsBlocks = static function (Element $box) use ($blocks): bool {
-            for ($child = $box->firstElementChild; $child !== null; $child = $child->nextElementSibling) {
-                if (in_array(strtolower($child->localName), $blocks, true)) {
-                    return true;
-                }
-            }
-
-            return false;
-        };
-        // The deepest first, so a box is looked at once its own boxes are paragraphs.
-        foreach (array_reverse(iterator_to_array($body->getElementsByTagName('*'))) as $element) {
-            $name = strtolower($element->localName);
-            $to = match (true) {
-                $name === 'h1' => 'h2',
-                in_array($name, ['h4', 'h5', 'h6'], true) => 'h3',
-                in_array($name, $boxes, true) => $holdsBlocks($element) ? null : 'p',
-                default => false,
-            };
-            if ($to === false) {
-                continue;
-            }
-            $replacement = $to === null ? null : $element->ownerDocument?->createElement($to);
-            while ($element->firstChild !== null) {
-                $replacement !== null ? $replacement->appendChild($element->firstChild) : $element->parentNode?->insertBefore($element->firstChild, $element);
-            }
-            $replacement !== null ? $element->replaceWith($replacement) : $element->remove();
-        }
-
-        return $body->innerHTML;
-    }
-
     /** The body of a document made of already cleaned HTML. */
     private static function body(string $clean): Element
     {
@@ -233,7 +231,7 @@ final class RequestMessage implements AttributeSanitizerInterface
             ->forceAttribute('a', 'target', '_blank')
             ->allowElement('span', ['data-size', 'data-color'])
             ->withAttributeSanitizer($this);
-        foreach (['br', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'table', 'thead', 'tbody', 'tr'] as $element) {
+        foreach (['br', 'strong', 'b', 'em', 'i', 'u', 's', 'ul', 'ol', 'table', 'thead', 'tbody', 'tr', ...self::BOXES, ...array_keys(self::HEADINGS)] as $element) {
             $config = $config->allowElement($element);
         }
         foreach (self::WITH_DIR as $element) {

@@ -55,8 +55,18 @@ describe('what the server never keeps', function () {
             .'<table><tbody><tr><td colspan="2">d</td></tr></tbody></table>');
     });
 
-    it('takes out the characters that make text read as something else', function () {
-        expect($this->message->clean("<p>invoice\u{202E}fdp.exe</p>"))->toBe('<p>invoicefdp.exe</p>');
+    it('takes out the characters that make text read as something else, written out or as references', function (string $html) {
+        expect($this->message->clean($html))->toBe('<p>invoicefdp.exe</p>');
+    })->with([
+        'an override' => ["<p>invoice\u{202E}fdp.exe</p>"],
+        'a hex reference' => ['<p>invoice&#x202E;fdp.exe</p>'],
+        'a decimal reference' => ['<p>invoice&#8238;fdp.exe</p>'],
+        'an embedding' => ['<p>invoice&#x202A;fdp.exe</p>'],
+        'isolates' => ["<p>invoice\u{2066}\u{2067}&#x2068;&#8297;fdp.exe</p>"],
+    ]);
+
+    it('leaves no address it dropped behind in a link, even written as references', function () {
+        expect($this->message->clean('<a href="&#x6A;&#x61;&#x76;&#x61;&#x73;&#x63;&#x72;&#x69;&#x70;&#x74;:alert(1)">x</a>'))->toBe('x');
     });
 });
 
@@ -129,6 +139,19 @@ describe('the size it reads at all', function () {
         $clean = $this->message->clean($deep);
 
         expect($this->message->plainText($clean))->toBe('x')->and(microtime(true) - $started)->toBeLessThan(10.0);
+    });
+
+    it('reads a flood of unclosed formatting before many blocks quickly', function () {
+        $flood = '';
+        for ($i = 0; $i < 2400; $i++) {
+            $flood .= '<b data-i="'.$i.'">';
+        }
+        $flood .= str_repeat('<p>x', 2400).'<div>y</div><h1>z</h1>';
+        $started = microtime(true);
+        $clean = $this->message->clean($flood);
+
+        expect($clean)->not->toContain('data-i')->not->toContain('<div')->not->toContain('<h1')
+            ->and(microtime(true) - $started)->toBeLessThan(10.0);
     });
 
     it('keeps a message longer than the sanitizer\'s own default of 20,000 characters whole', function () {
