@@ -343,6 +343,17 @@ class RecordingService : LifecycleService() {
         lifecycleScope.launch {
             AssistHub.active.collect { running ->
                 capture?.let { session -> refresh(session) }
+                // API 2.0.0-ch: a plan without live captions gives them during the person's own session only. Captions
+                // refused before it started (for the plan, or for now) are asked for once more now; a second refusal stands.
+                if (running != null && !running.practice) {
+                    capture?.let { session ->
+                        if (session.assistCaptions.sessionStarted() && session.active && session.captionsStarted) {
+                            session.quietRefusal = null
+                            CaptureLog.add(this@RecordingService, "captions", "asked again: Call Assistant started")
+                            lifecycleScope.launch { startCaptions(session, session.clientId) }
+                        }
+                    }
+                }
                 // A session started on a call: minutes are left, so Help on every call tries again.
                 if (running != null && !running.practice) com.echoledger.mobile.assist.EveryCall.Budget.of(this@RecordingService).started()
             }
@@ -1669,6 +1680,7 @@ class RecordingService : LifecycleService() {
             main.post { if (stillWanted()) captionFeed.value = captionFeed.value.copy(notice = words, calm = calm) }
         }
         // The Call Assistant session's names reach these captions (V23-32): noted before the token is asked for.
+        val askedAt = session.assistCaptions.asking()
         val outcome = CaptionTokens(api, terms = com.echoledger.mobile.net.AssistTerms.shared).fetch(
             settings.serverIsV1_1,
             open,
@@ -1700,6 +1712,8 @@ class RecordingService : LifecycleService() {
         if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
         val token = when (outcome) {
             is CaptionTokens.Outcome.Token -> {
+                session.assistCaptions.running()
+                session.quietRefusal = null
                 // A start a busy provider refused, or one after a failure, keeps its line until its streams have started.
                 if (session.capacity.quiet()) {
                     main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.copy(notice = null, calm = false) }
@@ -1708,6 +1722,26 @@ class RecordingService : LifecycleService() {
             }
 
             is CaptionTokens.Outcome.Refused -> {
+                // Around the person's Call Assistant start (API 2.0.0-ch): a token on its way while its session started is
+                // asked for once more, and captions turned on for a start say nothing until its session asks again.
+                when (session.assistCaptions.refused(askedAt, forAStart = session.everyCallCaptions)) {
+                    com.echoledger.mobile.assist.AssistCaptions.Refusal.ASK_AGAIN -> {
+                        CaptureLog.add(this, "captions", "asked again: refused while Call Assistant started")
+                        lifecycleScope.launch { startCaptions(session, clientId) }
+                        return
+                    }
+
+                    com.echoledger.mobile.assist.AssistCaptions.Refusal.QUIET -> {
+                        // The start failed already and took its captions with it: nothing to say.
+                        if (run != session.captionsRun || !session.captionsStarted) return
+                        // "Starting…", as the desktop says while its start is on its way; said if that start fails.
+                        session.quietRefusal = outcome.why
+                        notice(captionWords(R.string.v2_cap_notice_starting), true)
+                        return
+                    }
+
+                    com.echoledger.mobile.assist.AssistCaptions.Refusal.SAY -> Unit
+                }
                 // Captions never stop the recording; the caption panel says why they are missing, as calmly as the
                 // desktop when they are only unavailable for now.
                 notice(captionWords(CaptionTokens.words(outcome.why)), outcome.why == CaptionTokens.Why.UNAVAILABLE)
@@ -1898,7 +1932,18 @@ class RecordingService : LifecycleService() {
      * stays: the hub's On a call card stays, and a start on this call turns them on again first ([captionsForStart]).
      */
     private fun dropEveryCallCaptions(session: Capture) {
-        if (!session.everyCallCaptions) return
+        val quiet = session.quietRefusal
+        session.quietRefusal = null
+        if (!session.everyCallCaptions) {
+            // The person kept them while the start they were turned on for failed: the refusal held back is said now.
+            if (quiet != null && capture === session && session.active) {
+                captionFeed.value = captionFeed.value.copy(
+                    notice = captionWords(CaptionTokens.words(quiet)),
+                    calm = quiet == CaptionTokens.Why.UNAVAILABLE
+                )
+            }
+            return
+        }
         session.everyCallCaptions = false
         if (capture !== session || !session.active) return
         session.captionsRun++
@@ -2530,6 +2575,12 @@ class RecordingService : LifecycleService() {
 
         /** Counts the times the captions were stopped while running, so a start still waiting starts nothing. */
         @Volatile var captionsRun = 0
+
+        /** Captions a plan gives only during the person's Call Assistant session: asked for once more when it starts. */
+        val assistCaptions = com.echoledger.mobile.assist.AssistCaptions()
+
+        /** Why captions turned on for a Call Assistant start were refused, held back until its session asks again. */
+        @Volatile var quietRefusal: CaptionTokens.Why? = null
         val streamers = ConcurrentHashMap<Int, SttStreamer>()
 
         /** The captions' busy refusals (CA-A9); each token's set of streams by number, and the set starting again. */

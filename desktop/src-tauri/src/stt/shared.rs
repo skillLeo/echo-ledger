@@ -117,6 +117,93 @@ pub struct SharedStream {
     /// The language practice's run listens in while it isn't the person's own (V23-23's Say it in Urdu first); none:
     /// the recordings' language.
     practice_language: Mutex<Option<String>>,
+    /// Call Assistant's start beside this recording, for captions its plan gives only during that session
+    /// ([`AssistGate`]).
+    assist_gate: Mutex<AssistGate>,
+}
+
+/// Call Assistant's start beside the recording, for its captions (API 2.0.0-ch). A plan without live captions gives them
+/// during the person's own Call Assistant session only, and the app asks for the captions' token before that session
+/// exists (the session is started beside the recording's open server session). So a refusal for the plan
+/// (`403 feature_not_in_plan`) waits, saying "Starting…", while a start is on its way, and is asked again once the
+/// session has started; a run asked before the session started is asked again too, once. The next refusal is final:
+/// no loop, and the recording always continues.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum AssistGate {
+    /// No start on its way, and none started that a refused run was asked before.
+    #[default]
+    Closed,
+    /// A start is on its way. `held`: the refusal that waits for its answer.
+    Starting { held: Option<HeldRefusal> },
+    /// The start's session began at `at`: a run asked before then and refused for the plan is asked again, once.
+    Started { at: Instant },
+}
+
+/// A refusal for the plan held back while Call Assistant starts: the sentence it shows and the card's code when it
+/// stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldRefusal {
+    pub note: Option<String>,
+    pub trouble: &'static str,
+}
+
+/// What a run refused for the plan does ([`AssistGate::refused`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum PlanRefusal {
+    /// A Call Assistant start is on its way: wait for its answer.
+    Wait,
+    /// It was asked before the session started: ask once more.
+    AskAgain,
+    /// The plan has no captions now: say so, and stop asking.
+    Final,
+}
+
+/// How long a refusal for the plan waits for Call Assistant's start: its answer asks again at once; one that takes longer
+/// (the busy minute, CA-A9) is asked again after this.
+pub const ASSIST_START_WAIT: Duration = Duration::from_secs(90);
+
+impl AssistGate {
+    /// A start is on its way.
+    pub fn starting(&mut self) {
+        *self = Self::Starting { held: None };
+    }
+
+    /// The start's session began at `now`. True when a refusal waited for it: those captions are asked for again now.
+    pub fn started(&mut self, now: Instant) -> bool {
+        let held = matches!(self, Self::Starting { held: Some(_) });
+        *self = if held { Self::Closed } else { Self::Started { at: now } };
+        held
+    }
+
+    /// The start failed (refused, stopped, another session active, the call gone): the refusal that waited for it
+    /// stands.
+    pub fn failed(&mut self) -> Option<HeldRefusal> {
+        match std::mem::take(self) {
+            Self::Starting { held } => held,
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+
+    /// A run whose token was asked for at `asked_at` was refused for the plan.
+    pub fn refused(&mut self, asked_at: Option<Instant>, refusal: HeldRefusal) -> PlanRefusal {
+        match self {
+            Self::Starting { held } => {
+                *held = Some(refusal);
+                PlanRefusal::Wait
+            }
+            Self::Started { at } if asked_at.is_some_and(|asked| asked < *at) => {
+                *self = Self::Closed;
+                PlanRefusal::AskAgain
+            }
+            _ => {
+                *self = Self::Closed;
+                PlanRefusal::Final
+            }
+        }
+    }
 }
 
 /// The language practice listens in while the person answers in Urdu first (V23-23): Urdu with English, which the
@@ -483,9 +570,43 @@ impl SharedStream {
         let recording = app.recording();
         self.change(app, |plan| {
             *lock(&self.ended_for) = recording;
+            *lock(&self.assist_gate) = AssistGate::Closed;
             self.forget_note();
             plan.stop()
         })
+    }
+
+    /// Call Assistant is starting beside the recording: captions refused for the plan meanwhile wait for its answer
+    /// ([`AssistGate`]).
+    pub fn assist_starting(&self) {
+        lock(&self.assist_gate).starting();
+    }
+
+    /// Call Assistant's session has started (before it listens to the stream): captions refused for the plan while it
+    /// started, or refused for good before it and still on, are asked for again now, once.
+    pub fn assist_started(&self, app: &impl Carrier) {
+        self.change(app, |plan| {
+            let now = Instant::now();
+            let held = lock(&self.assist_gate).started(now);
+            if held || (plan.wants(Feature::Captions) && plan.phase() == Phase::GaveUp) {
+                self.forget_note();
+                plan.retry(now)
+            } else {
+                Vec::new()
+            }
+        });
+    }
+
+    /// Call Assistant's start failed: a refusal for the plan that waited for it stands now (its sentence shown once).
+    pub fn assist_failed(&self, app: &impl Carrier) {
+        let Some(held) = lock(&self.assist_gate).failed() else {
+            return;
+        };
+        self.change(app, |plan| {
+            *lock(&self.note) = held.note;
+            *lock(&self.trouble) = Some(held.trouble);
+            plan.gave_up()
+        });
     }
 
     /// The recording's language changed: once the chip has rested, the session reopens in it (within the start window).
@@ -563,6 +684,19 @@ impl SharedStream {
                 OpenFailure::Throttled(wait) => plan.throttled(now, wait),
                 OpenFailure::Dropped => plan.ended(Ended::Dropped, now),
                 OpenFailure::Note(note) => {
+                    // Refused for the plan around a Call Assistant start (API 2.0.0-ch): its session may let captions in.
+                    if e.code() == Some("feature_not_in_plan") {
+                        let refusal = HeldRefusal { note: note.clone(), trouble: assist_trouble(&e) };
+                        match lock(&self.assist_gate).refused(plan.opening_since(), refusal) {
+                            PlanRefusal::Wait => return plan.queued(now, ASSIST_START_WAIT),
+                            PlanRefusal::AskAgain => {
+                                let mut steps = plan.gave_up();
+                                steps.extend(plan.retry(now));
+                                return steps;
+                            }
+                            PlanRefusal::Final => {}
+                        }
+                    }
                     *lock(&self.note) = note;
                     *lock(&self.trouble) = Some(assist_trouble(&e));
                     plan.gave_up()
