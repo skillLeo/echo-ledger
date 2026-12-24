@@ -62,6 +62,9 @@ data class UiFlags(
         /** Screen help on card v2 (CA-C1, V23-28): Look at screen with Android's own consent each time, off by default. */
         const val SCREEN_HELP = "ca_screen_help"
 
+        /** Request messages (2.0.0-cc, plans/REQUEST_MESSAGES.md): a link's message settings and its Submissions. */
+        const val REQUEST_MESSAGES = "request_messages"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 
