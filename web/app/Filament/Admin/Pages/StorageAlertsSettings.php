@@ -91,6 +91,10 @@ class StorageAlertsSettings extends Page
         $this->form->fill($state);
     }
 
+
+    /** Four fields in a row on a wide screen, two from 640 px, one under the other on a phone (BW-72). */
+    private const FOUR_ACROSS = ['default' => 1, 'sm' => 2, 'lg' => 4];
+
     public function form(Schema $schema): Schema
     {
         $times = fn (string $name, string $label): TextInput => TextInput::make($name)->label($label)->integer()->required()->minValue(0)->maxValue(Alerts::MAX_TIMES);
@@ -98,7 +102,7 @@ class StorageAlertsSettings extends Page
 
         return $schema->statePath('data')->components([
             Section::make('Levels')->description('How full the storage is when each level starts. Full is the limit itself: from there new recordings are not saved to the account.')
-                ->columns(['default' => 4])->schema([
+                ->columns(self::FOUR_ACROSS)->schema([
                     TextInput::make('percent_notice')->label('Notice (%)')->integer()->required()->minValue(1)->maxValue(97)
                         ->rule(fn (Get $get): \Closure => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
                             if ((int) $value >= (int) $get('percent_warning')) {
@@ -115,14 +119,14 @@ class StorageAlertsSettings extends Page
                     TextInput::make('percent_full')->label('Full (%)')->disabled()->dehydrated(false)->helperText('Always the limit.'),
                 ]),
             Section::make('How often')->description('At most this many notifications and emails per level. "A day" spreads them over the hours outside the quiet hours (3 a day: morning, afternoon, evening). 0 sends none.')
-                ->schema(array_map(fn (string $level): Grid => Grid::make(['default' => 4])->schema([
+                ->schema(array_map(fn (string $level): Grid => Grid::make(self::FOUR_ACROSS)->schema([
                     $times("{$level}_push_times", self::LEVEL_NAMES[$level].': notifications'),
                     $per("{$level}_push_per"),
                     $times("{$level}_email_times", self::LEVEL_NAMES[$level].': emails'),
                     $per("{$level}_email_per"),
                 ]), Alerts::LEVELS)),
             Section::make('Quiet hours')->description('No storage notification or email is sent in these hours. A recording refused because storage is full is still told at once.')
-                ->columns(['default' => 4])->schema([
+                ->columns(self::FOUR_ACROSS)->schema([
                     Toggle::make('quiet_on')->label('Quiet hours on'),
                     TextInput::make('quiet_start')->label('From (HH:MM)')->required()->regex('/^([01]\d|2[0-3]):[0-5]\d$/')->placeholder('22:00'),
                     TextInput::make('quiet_end')->label('Until (HH:MM)')->required()->regex('/^([01]\d|2[0-3]):[0-5]\d$/')->placeholder('08:00'),
