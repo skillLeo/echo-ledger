@@ -111,6 +111,17 @@ describe("rows with one menu (row_menu_v2)", () => {
     expect(chevron).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("the pointer's arrival on Move to project opens it, and the click that follows keeps it open", async () => {
+    await show();
+    fireEvent.click(within(rowOf("Usman Chaudhry")).getByRole("button", { name: "More for Usman Chaudhry" }));
+    const move = within(screen.getByRole("menu", { name: "Recording actions" })).getByRole("menuitem", { name: "Move to project" });
+    fireEvent.mouseEnter(move);
+    expect(move).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(move);
+    expect(move).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menu", { name: "Move to project" })).toBeTruthy();
+  });
+
   it("an important row offers Remove important", async () => {
     await show();
     fireEvent.click(within(rowOf("Bilal Usmani")).getByRole("button", { name: "More for Bilal Usmani" }));

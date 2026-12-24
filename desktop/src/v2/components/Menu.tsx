@@ -358,7 +358,9 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
           data-action={item.action}
           data-active={i === active || undefined}
           onMouseEnter={() => { setActive(i); if (!room) setSub(item.items ? i : null); }}
-          onClick={() => (item.items ? setSub(subOpen ? null : i) : choose(i))}>
+          // A click on an item with a sub-menu opens it and keeps it open, as the systems' menus do (the pointer's
+          // arrival opened it a moment before); only one shown in place, under its item, closes again on a click.
+          onClick={() => (item.items ? setSub(room && subOpen ? null : i) : choose(i))}>
           {item.checked !== undefined ? <span className="el-menu__check" aria-hidden="true">{item.checked && <Icon icon={CheckIcon} />}</span>
             : ticks && <span className="el-menu__check" aria-hidden="true" />}
           {item.icon ? <Icon icon={item.icon} /> : item.checked === undefined && <span className="el-menu__icon-space" aria-hidden="true" />}
