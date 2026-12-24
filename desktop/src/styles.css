@@ -784,7 +784,8 @@ html[data-window="dictation"] .overlay-root { justify-content: center; align-ite
 .icon-btn:hover { color: var(--glass-text); background: var(--glass-hover); }
 .grip { cursor: grab; }
 .caption-line { font-size: 15px; line-height: 1.38; margin: 2px 0; }
-.caption-line .who { font-size: var(--text-xs); font-weight: 600; margin-right: var(--space-2); }
+/* The room after the speaker's name is on its end side: between the name and the words in an Urdu window too. */
+.caption-line .who { font-size: var(--text-xs); font-weight: 600; margin-inline-end: var(--space-2); }
 /* The words still coming: the glass's muted colour (about 5:1 on it in both themes), the speaker's label in its own;
    in the one-colour view (compact) a light fade of the speaker's colour. */
 .caption-line.partial { color: var(--glass-muted); }
@@ -1985,7 +1986,9 @@ span.window-share-badge.shown, span.window-share-badge.could_not_hide { color: v
 .share-toggle svg { flex: none; }
 .share-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .share-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
-.share-line-reason { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The same gap as the line's own on both sides of each "·", so the dot sits between its words, never against the next
+   one (it read as "Private ·.Set for your account"). */
+.share-line-reason { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .share-line-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .share-line--private { color: var(--share-private); }
 .share-line--caution, .share-line--visible { color: var(--share-visible); }

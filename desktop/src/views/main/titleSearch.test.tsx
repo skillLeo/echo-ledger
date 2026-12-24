@@ -90,6 +90,35 @@ describe("the title row's search of everything (UX-20)", () => {
     expect(screen.queryByRole("option", { name: /Print transcript/ })).toBeNull();
   });
 
+  it("opened from Search with nothing typed, no row is highlighted, so Enter runs nothing (Record is never one key away)", () => {
+    const p = search();
+    const input = screen.getByRole("combobox");
+    const options = screen.getAllByRole("option");
+    expect(options.length).toBeGreaterThan(1);
+    expect(screen.queryByRole("option", { selected: true })).toBeNull();
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.run).not.toHaveBeenCalled();
+    expect(p.onGo).not.toHaveBeenCalled();
+    expect(p.onClose).not.toHaveBeenCalled();
+    p.pages.forEach((page) => expect(page.open).not.toHaveBeenCalled());
+    // The arrows start the choice: down at the first row, up at the last.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { selected: true })).toBe(screen.getAllByRole("option")[0]);
+    cleanup();
+    search();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowUp" });
+    const shown = screen.getAllByRole("option");
+    expect(screen.getByRole("option", { selected: true })).toBe(shown[shown.length - 1]);
+    // Typing gives the best match the highlight again.
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "acme" } });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Acme Holdings");
+    // Cmd+K (not the title row) keeps its default: the best row is highlighted on open.
+    cleanup();
+    search({ inRow: false });
+    expect(screen.getByRole("option", { selected: true })).toBeTruthy();
+  });
+
   it("arrow keys and Enter choose (the best row first, a recording only when nothing else matches); Esc closes", async () => {
     const p = search();
     const input = screen.getByRole("combobox");
