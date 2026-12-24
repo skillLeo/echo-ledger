@@ -71,6 +71,8 @@ final class LiveTranslateTokenController extends Controller
         if ($spending['reached']) {
             $this->assertMayContinue($device, (float) $spending['used_usd'], (float) $spending['limit_usd'], $request->boolean('continue_over_budget'));
         }
+        // Since 2.0.0-ca: while the server asks for it, a key goes only to an app that reports every key it is given.
+        $sttGrants->requireReports($request->boolean('reports_all'), 'Live Translate');
         $sttGrants->assertRoom($device, SttGrants::KIND_TRANSLATE);
         $key = $vault->get('soniox', 'api_key');
         if ($key === null || $key === '') {

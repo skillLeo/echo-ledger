@@ -94,6 +94,16 @@ class ApiCredentials extends Page
                 Text::make(rtrim((string) config('app.url'), '/').'/api/webhooks/stt/elevenlabs')
                     ->fontFamily(FontFamily::Mono)->copyable()
                     ->extraAttributes(['style' => 'overflow-wrap: anywhere; word-break: break-all;']),
+                // Card payments: the events to send are in docs/ADMIN_GUIDE.md, "Card payments (Freemius)".
+                Text::make('Freemius webhook (card payments):'),
+                Text::make(rtrim((string) config('app.url'), '/').'/api/webhooks/freemius')
+                    ->fontFamily(FontFamily::Mono)->copyable()
+                    ->extraAttributes(['style' => 'overflow-wrap: anywhere; word-break: break-all;']),
+                // Freemius sends the person back here after paying (its checkout's success redirect).
+                Text::make('Freemius return address after checkout (card payments):'),
+                Text::make(rtrim((string) config('app.url'), '/').route('filament.app.pages.upgrade.card-done', absolute: false))
+                    ->fontFamily(FontFamily::Mono)->copyable()
+                    ->extraAttributes(['style' => 'overflow-wrap: anywhere; word-break: break-all;']),
             ]),
         ];
 
@@ -146,6 +156,7 @@ class ApiCredentials extends Page
                 'turnstile' => 'Turnstile (optional, the web sign-up\'s check against robots)',
                 'moonshot' => 'Moonshot (Kimi, optional, for Call Assistant later)',
                 'assist_relay' => 'Call Assistant relay',
+                'freemius' => 'Freemius (card payments, optional)',
             })->columns(2)->collapsible()->schema($inputs);
             if ($provider === 'groq') {
                 $section->description(fn (): ?string => self::groqUse());
@@ -166,6 +177,9 @@ class ApiCredentials extends Page
                     ...$inputs,
                 ]);
                 $section->description('Signs the relay tokens and the relay\'s requests to this server. Generate one, or paste one of at least '.RelaySecret::MIN_LENGTH.' characters; the old one keeps working for 15 minutes, so the relay can be given the new one without a gap.');
+            }
+            if ($provider === 'freemius') {
+                $section->description('The product\'s ID (digits) and its public and secret keys, from the Freemius Developer Dashboard. Card payments stay hidden until all three are saved and the card_payments interface flag is on for the person. Each plan\'s Freemius plan ID and the test mode (sandbox) are on Admin › Plans › Card payments.');
             }
             if ($provider === 'google') {
                 $section->description('An OAuth client ID of type "Web application" from the Google Cloud console (APIs & Services → Credentials). Its authorised redirect URI: '.GoogleSignIn::redirectUri().' — Sign in with Google appears on the sign-in page once both values are saved.');

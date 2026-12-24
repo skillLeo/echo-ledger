@@ -25,8 +25,10 @@ import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.ShareGuard
+import com.echoledger.mobile.data.LiveTranslateToken
 import com.echoledger.mobile.data.UsageReport
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.UsageWorker
 import com.echoledger.mobile.overlay.TranslateBoxActions
 import com.echoledger.mobile.overlay.TranslateOverlay
@@ -47,6 +49,41 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+
+/**
+ * Live Translate's usage on the phone (API 2.0.0-bx): each stream's open time (counted in this month's Live Translate
+ * time too) and each key no stream used at 0 ms, sent with `POST /api/usage` under the key's grant, as [mode]'s use
+ * case. A stream's report is checkpointed while it is open ([LiveUsage]), so a crash costs what it streamed up to its
+ * last checkpoint. The service's streams and the Test translate preview's both report here: every key is reported.
+ */
+class TranslateUsageReports(context: Context, private val mode: () -> TranslateMode) : TranslateUsageSink {
+    private val context = context.applicationContext
+
+    override fun opened(key: LiveTranslateToken, openMs: () -> Long): TranslateUsageSink.Stream {
+        val run = LiveUsage.of(context).start(newReportId()) { id -> report(id, openMs(), key) }
+        return TranslateUsageSink.Stream { ms ->
+            TranslateUsage(context).add(mode(), ms)
+            run.end(report(run.reportId, ms, key))
+        }
+    }
+
+    override fun unused(key: LiveTranslateToken) {
+        UsageWorker.report(context, report(newReportId(), 0L, key))
+    }
+
+    private fun newReportId() = "lt-" + UUID.randomUUID().toString().take(24)
+
+    private fun report(reportId: String, ms: Long, key: LiveTranslateToken) = UsageReport(
+        reportId = reportId,
+        useCase = if (mode() == TranslateMode.GAME) "game_translate" else "watch_translate",
+        provider = "soniox",
+        streamedMs = ms.coerceIn(0, 86_400_000),
+        channels = 1,
+        endedAt = Instant.now().toString(),
+        grantId = key.grantId,
+        account = key.account
+    )
+}
 
 /**
  * Game and Watch translate (since v1.3, Phase B). One app's sound → [SpeechGate] → [LiveTranslateSession] (Soniox,
@@ -235,7 +272,7 @@ class LiveTranslateService :
                     }
                 },
                 onSentence = { sentences += it },
-                onOpenMs = { ms -> reportUsage(ms) }
+                usage = usageSink
             )
             val problemText = chosen.start({ frame -> onFrame(frame) }, { main.post { if (running.value != null) finishAndStop() } })
             if (problemText != null) {
@@ -367,20 +404,8 @@ class LiveTranslateService :
         thermal = listener
     }
 
-    private fun reportUsage(ms: Long) {
-        TranslateUsage(this).add(mode, ms)
-        UsageWorker.report(
-            this,
-            UsageReport(
-                reportId = "lt-" + UUID.randomUUID().toString().take(24),
-                useCase = if (mode == TranslateMode.GAME) "game_translate" else "watch_translate",
-                provider = "soniox",
-                streamedMs = ms,
-                channels = 1,
-                endedAt = Instant.now().toString()
-            )
-        )
-    }
+    /** Each stream's time and each key no stream used, as this mode's, under the key's grant (API 2.0.0-bx). */
+    private val usageSink by lazy { TranslateUsageReports(this) { mode } }
 
     /** Says what went wrong in the notification (never a toast or a popup over the game) and stops. */
     private fun problem(text: String) {

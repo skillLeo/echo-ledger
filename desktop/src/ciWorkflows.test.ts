@@ -72,6 +72,18 @@ describe("every action a workflow runs is pinned to a full commit (CI-PIN)", () 
   });
 });
 
+describe("every Rust build uses one pinned toolchain, never whatever stable is that day (CI-RUST)", () => {
+  it("each workflow that installs Rust names the same version, the chip's own build of it on Windows", () => {
+    const pinned = workflows.flatMap((name) => steps(read(`workflows/${name}`)).filter((step) => step.name.startsWith("dtolnay/rust-toolchain@"))
+      .map((step) => ({ name, toolchain: step.text.match(/\n\s+toolchain: ([^\n]+)/)?.[1].trim() ?? "" })));
+    expect(pinned.map((step) => step.name).sort()).toEqual(["desktop-mac.yml", "desktop-windows.yml", "relay.yml"]);
+    const versions = pinned.map((step) => step.toolchain.replace(/-\$\{\{ matrix\.target \}\}$/, ""));
+    for (const version of versions) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(new Set(versions).size, "one version in all three").toBe(1);
+    expect(pinned.find((step) => step.name === "desktop-windows.yml")?.toolchain).toMatch(/-\$\{\{ matrix\.target \}\}$/);
+  });
+});
+
 describe("no checkout leaves the job token on disk (SN-05)", () => {
   it("every actions/checkout step in every workflow sets persist-credentials: false", () => {
     let checkouts = 0;
@@ -352,6 +364,15 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     expect(on(read("workflows/desktop-mac.yml"))).toMatch(/\n {2}workflow_dispatch:\n {4}inputs:\n {6}intel:\n[^\n]*\n {8}type: boolean\n {8}default: false\n/);
   });
 
+  it("a run by hand on v1.1 or main follows intel too, and a v* tag always builds Intel", () => {
+    // An Apple Silicon check of v1.1 run by hand waited about 70 min for Intel: v1.1 and main add Intel on their pushes
+    // only, a run by hand follows its box, and a release (a v* tag) builds Intel however it started.
+    const mac = read("workflows/desktop-mac.yml");
+    const intel = "(startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))";
+    expect(mac.split(intel), "the build and the smoke matrices, one rule").toHaveLength(3);
+    expect(mac).not.toContain("inputs.intel) || github.ref == 'refs/heads/main'");
+  });
+
   it("the fast checks still run on every branch's push", () => {
     for (const name of ["web.yml", "relay.yml", "repo-checks.yml"]) expect(on(read(`workflows/${name}`)), name).toContain("branches: ['**']");
   });
@@ -387,5 +408,9 @@ describe("the heavy builds run only for v1.1, main, v* tags, pull requests into 
     // A job that never got a runner is re-run (at most twice), not reported.
     expect(alert).toMatch(/\[ "\$ATTEMPT" -lt 3 \]/);
     expect(alert).toContain('gh run rerun "$RUN_ID" -R "$REPO" --failed');
+    // Only the newest push run of that workflow on the ref: re-running an older one would cancel a newer waiting run.
+    expect(alert).toContain("WF_ID: ${{ github.event.workflow_run.workflow_id }}");
+    expect(alert).toContain('newest=$(gh run list -R "$REPO" --workflow "$WF_ID" --branch "$REF" --event push --limit 1');
+    expect(alert).toMatch(/if \[ "\$newest" = "\$RUN_ID" \] && \[ "\$other" = cancelled \] && gh run rerun "\$RUN_ID"/);
   });
 });

@@ -5,6 +5,7 @@
     <string name="v2_pl_member">%1$s is on %2$s. Its owner manages the plan.</string>
     <string name="v2_pl_your_workspace">Your workspace</string>
     <string name="v2_pl_free_key">Transcripts use your own free Groq key.</string>
+    <string name="v2_pl_free_minutes">%1$s transcription minutes a month, free.</string>
     <string name="v2_pl_no_end">No end date</string>
     <string name="v2_pl_ends_today">Ends today, %1$s.</string>
     <plurals name="v2_pl_ends_in">

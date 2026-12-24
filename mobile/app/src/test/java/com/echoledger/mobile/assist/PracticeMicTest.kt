@@ -4,12 +4,20 @@ import com.echoledger.mobile.data.Grant
 import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.net.LiveUsage
+import com.echoledger.mobile.net.StreamingCheckpoints
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
+import com.echoledger.mobile.net.UsageQueue
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -96,7 +104,19 @@ class PracticeMicTest {
 
         /** Whether the provider takes the streams' sockets. */
         var connects = true
-        val reports = CopyOnWriteArrayList<UsageReport>()
+
+        /** A token whose grant is no stream the phone opens (another engine's). */
+        var unusable = false
+
+        /** The usage files of this phone, and the checkpoints' ticks (every 10 ms here). */
+        val dir: File = Files.createTempDirectory("practice-usage").toFile()
+        val ticks: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+        private val queue = UsageQueue(File(dir, "usage.json"))
+        val checkpoints = StreamingCheckpoints(File(dir, "streaming.json"), queue)
+        override val usage = LiveUsage(checkpoints, ticks = ticks, everyMs = 10)
+
+        /** The reports queued, in order (API 2.0.0-bx: each under its token's grant). */
+        val reports: List<UsageReport> get() = queue.all()
 
         override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse {
             tokens += language
@@ -105,12 +125,18 @@ class PracticeMicTest {
             refuse?.let { throw it }
             if (queued.isNotEmpty()) throw queued.removeAt(0)
             val soniox = fallback
+            // Each token its own grant (API 2.0.0-bx): the n-th token's is grant-n.
+            val grantId = "grant-${tokens.size}"
+            if (unusable) {
+                return SttTokenResponse("azure_mai", "cloud", grants = listOf(Grant("me", "azure_speech_sdk")), grantId = grantId)
+            }
             return SttTokenResponse(
                 provider = if (soniox) "soniox" else "assemblyai",
                 mode = "cloud",
                 grants = listOf(
                     Grant("me", "websocket", protocol = if (soniox) "soniox_rt" else "assemblyai_v3", wsUrl = "wss://stt.example/x")
-                )
+                ),
+                grantId = grantId
             )
         }
 
@@ -138,15 +164,18 @@ class PracticeMicTest {
             return FakeMic(reads).also { mics += it }
         }
 
-        override fun report(usage: UsageReport) {
-            reports += usage
-        }
-
         // Stopping runs here, at once.
         override fun background(work: () -> Unit) = work()
     }
 
     private val parts = Parts()
+
+    @After
+    fun clean() {
+        parts.ticks.shutdownNow()
+        parts.dir.deleteRecursively()
+    }
+
     private val words = CopyOnWriteArrayList<PracticeMic.Words>()
     private val troubles = CopyOnWriteArrayList<PracticeMic.Trouble>()
     private val mic = PracticeMic("as-1", onWords = { words += it }, onTrouble = { troubles += it }, parts = parts)
@@ -180,10 +209,45 @@ class PracticeMicTest {
         assertTrue(parts.streams.isEmpty())
         assertTrue(parts.mics.isEmpty())
         assertTrue(troubles.isEmpty())
-        // The token came all the same: 0 ms, so the server closes its grant at nothing.
+        // The token came all the same: 0 ms, so the server closes its grant at nothing (API 2.0.0-bx: that grant).
         val report = parts.reports.single()
-        assertEquals(listOf("practice", "as-1"), listOf(report.useCase, report.sessionId))
+        assertEquals(listOf("practice", "as-1", "grant-1"), listOf(report.useCase, report.sessionId, report.grantId))
         assertEquals(0L, report.streamedMs)
+    }
+
+    /** API 2.0.0-bx: a token none of whose streams the phone opens is settled at 0 ms under its grant. */
+    @Test
+    fun `a token with no stream the phone opens is settled at 0 ms, and practice says it is not set up`() = runTest {
+        parts.unusable = true
+        assertFalse(mic.start())
+        assertEquals(listOf(PracticeMic.Trouble.NotSetUp), troubles.toList())
+        val report = parts.reports.single()
+        assertEquals(listOf("grant-1", "practice"), listOf(report.grantId, report.useCase))
+        assertEquals(0L, report.streamedMs)
+    }
+
+    /**
+     * API 2.0.0-bx: while a stream runs its report is checkpointed (the same report id, the time so far, its grant); the
+     * stop queues the final report in its place. Each stream's report names its own token's grant.
+     */
+    @Test
+    fun `a running stream is checkpointed under its grant, and its final report takes the checkpoint's place`() = runTest {
+        assertTrue(mic.start())
+        waitFor("the stream's time checkpointed") { parts.checkpoints.all().values.singleOrNull()?.streamedMs == 1_500L }
+        val running = parts.checkpoints.all().values.single()
+        assertEquals(listOf("grant-1", "practice", "as-1"), listOf(running.grantId, running.useCase, running.sessionId))
+        assertTrue("nothing sent while it runs", parts.reports.isEmpty())
+
+        assertTrue(mic.listenIn(PracticeMic.URDU))
+        waitFor("the Urdu stream checkpointed") { parts.checkpoints.all().values.singleOrNull()?.grantId == "grant-2" }
+        mic.stop()
+
+        assertEquals(listOf("grant-1", "grant-2"), parts.reports.map { it.grantId })
+        assertEquals("the first report has its checkpoint's id", running.reportId, parts.reports.first().reportId)
+        assertEquals(listOf(1_500L, 1_500L), parts.reports.map { it.streamedMs })
+        assertEquals(2, parts.reports.map { it.reportId }.toSet().size)
+        Thread.sleep(50)
+        assertTrue("no checkpoint left after the stop", parts.checkpoints.all().isEmpty())
     }
 
     @Test
@@ -326,6 +390,8 @@ class PracticeMicTest {
         assertEquals(listOf("Salaam"), words.map { (it as PracticeMic.Words.Final).text })
         mic.stop()
         assertEquals(listOf("assemblyai", "assemblyai", "assemblyai", "soniox"), parts.reports.map { it.provider })
+        // A new start is a new token: each stream's period under its own token's grant (API 2.0.0-bx).
+        assertEquals(listOf("grant-1", "grant-2", "grant-3", "grant-4"), parts.reports.map { it.grantId })
     }
 
     @Test

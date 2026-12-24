@@ -11,6 +11,7 @@ use App\Filament\Auth\EditProfile;
 use App\Mail\PlanChangeCancelledMail;
 use App\Mail\PlanChangeMovedMail;
 use App\Mail\PlanChangeRefundMail;
+use App\Mail\StaffNoticeMail;
 use App\Mail\UpgradeDecidedMail;
 use App\Mail\UpgradeRequestAlertMail;
 use App\Models\Plan;
@@ -26,6 +27,7 @@ use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use App\Services\Storage\StorageAddons;
 use App\Services\Workspaces\Workspaces;
+use App\Support\MailDates;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -88,6 +90,19 @@ final class UpgradeRequests
     {
         $this->staffWhoAnswer()
             ->each(fn (User $staff) => app(ActivityFeed::class)->post($staff, 'upgrade_requested', $title, $body, null, 'heroicon-o-arrow-trending-up', url: $url, actor: $customer));
+    }
+
+    /**
+     * A bell notice and an email to every member of staff who answers upgrade requests (card payments: a refund, a
+     * dispute, or a payment that could not be applied by itself). [$url] is where both open, under [$button] in the
+     * email.
+     */
+    public function alertStaffAbout(string $title, string $body, ?User $customer, string $url, string $button): void
+    {
+        $this->tellStaff($title, $body, $customer, $url);
+        foreach ($this->staffWhoAnswer() as $member) {
+            Mail::to($member->email)->queue(new StaffNoticeMail($title, $body, $url, $button));
+        }
     }
 
     /** What [alertStaff()] says: a new request, a receipt (or one sent again after staff asked), a plan a promo code paid for. */
@@ -315,6 +330,22 @@ final class UpgradeRequests
      */
     public function approve(UpgradeRequest $request, User $admin, string $planKey, ?Carbon $until, ?string $message = null, bool $noEndDate = false): void
     {
+        $this->decideApproved($request, $admin, $planKey, $until, $message, $noEndDate);
+    }
+
+    /**
+     * Card payments: approves [$request] for [$plan] until [$until] exactly as staff approve a bank transfer (approve():
+     * the same limits, notices and audit), with no member of staff deciding: [$by] (Freemius::ACTOR) is who the audit
+     * log names. A license with no end gives the plan with no end date, recorded as such.
+     */
+    public function approveByCard(UpgradeRequest $request, Plan $plan, ?Carbon $until, string $by): void
+    {
+        $this->decideApproved($request, null, $plan->key, $until, null, $until === null, $by);
+    }
+
+    /** approve()'s work, by [$admin], or by [$by] with no member of staff (approveByCard()). */
+    private function decideApproved(UpgradeRequest $request, ?User $admin, string $planKey, ?Carbon $until, ?string $message, bool $noEndDate, ?string $by = null): void
+    {
         $message = filled($message) ? mb_substr(trim((string) $message), 0, 1000) : null;
         self::assertKind($request, UpgradeRequest::KIND_PLAN);
         $plan = Plan::query()->where('key', $planKey)->firstOrFail();
@@ -338,16 +369,19 @@ final class UpgradeRequests
             }
             $request->forceFill([
                 'status' => UpgradeRequest::APPROVED, 'approved_plan' => $plan->key, 'approved_until' => $until,
-                'decided_by' => $admin->id, 'decided_at' => now(), 'reply' => $message,
+                'decided_by' => $admin?->id, 'decided_at' => now(), 'reply' => $message,
                 'starts_at' => $startsAt ?? now(), 'started_at' => $startsAt === null ? now() : null,
             ])->save();
         });
         app(Entitlements::class)->forget();
-        $this->audit->record('upgrade_approved', $admin->id, $request, self::waitsToStart($request)
+        // Staff's own approval is in their name; one with no member of staff names who did it and is the customer's.
+        $actor = $admin->id ?? $request->user_id;
+        $suffix = $admin === null && $by !== null ? " by {$by}" : '';
+        $this->audit->record('upgrade_approved', $actor, $request, (self::waitsToStart($request)
             ? "{$plan->name} approved for {$request->user->email} from {$request->starts_at?->toDateString()}"
-            : "Upgrade to {$plan->name} approved for ".$request->user->email);
+            : "Upgrade to {$plan->name} approved for ".$request->user->email).$suffix);
         if ($forever) {
-            $this->audit->record('plan_no_end_date', $admin->id, $request, "{$plan->name} given to {$request->user->email} with no end date by {$admin->email}");
+            $this->audit->record('plan_no_end_date', $actor, $request, "{$plan->name} given to {$request->user->email} with no end date by ".($admin->email ?? (string) $by));
         }
         $this->tell($request, true, $plan->name, $until, $message);
     }
@@ -628,10 +662,12 @@ final class UpgradeRequests
     {
         $name = $this->planName((string) $waiting->approved_plan);
         $zone = $this->settings->timezoneFor($waiting->user);
+        // The Activity line keeps the date as it was; the email writes it in the person's language (MailDates).
         $from = (string) $waiting->starts_at?->copy()->setTimezone($zone)->format('M j, Y');
-        $until = $waiting->approved_until?->copy()->setTimezone($zone)->format('M j, Y');
         $this->audit->record('plan_change_moved', $staff->id, $waiting, "Move to {$name} now on {$waiting->starts_at?->toDateString()}");
-        Mail::to($waiting->user->email)->queue(new PlanChangeMovedMail($name, $current->name, $from, $until, self::accountUrl()));
+        Mail::to($waiting->user->email)->locale($waiting->user->preferredLocale())->queue(new PlanChangeMovedMail($name, $current->name,
+            $waiting->starts_at !== null ? MailDates::date($waiting->starts_at, $waiting->user) : '',
+            $waiting->approved_until !== null ? MailDates::date($waiting->approved_until, $waiting->user) : null, self::accountUrl()));
         app(ActivityFeed::class)->post($waiting->user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $name, 'date' => $from]),
             ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
     }
@@ -657,7 +693,7 @@ final class UpgradeRequests
     {
         $user = $request->user;
         $current = app(Entitlements::class)->plan($request->workspace_id)->name;
-        Mail::to($user->email)->queue(new PlanChangeCancelledMail($planName, $current, $reply, $byTeam, self::accountUrl()));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new PlanChangeCancelledMail($planName, $current, $reply, $byTeam, self::accountUrl()));
         app(ActivityFeed::class)->post($user, 'upgrade_declined', ActivityFeed::line('Your move to :plan is cancelled', ['plan' => $planName]),
             $reply ?? ActivityFeed::line('You stay on :plan. Nothing is deleted.', ['plan' => $current]), null, 'heroicon-o-x-circle');
     }
@@ -684,13 +720,14 @@ final class UpgradeRequests
         if ($approved && self::waitsToStart($request)) {
             // Since 2.0.0-ap: a lower plan that starts when the paid one ends.
             $from = $request->starts_at?->copy()->setTimezone($zone)->format('M j, Y');
-            Mail::to($user->email)->queue(new UpgradeDecidedMail(true, $planName, $when, $reply, url('/app'), $from));
+            Mail::to($user->email)->locale($user->preferredLocale())->queue(new UpgradeDecidedMail(true, $planName, $until !== null ? MailDates::date($until, $user) : null, $reply,
+                url('/app'), $request->starts_at !== null ? MailDates::date($request->starts_at, $user) : null));
             app(ActivityFeed::class)->post($user, 'upgrade_approved', ActivityFeed::line('You move to :plan on :date', ['plan' => $planName, 'date' => (string) $from]),
                 $reply ?? ActivityFeed::line('Your plan stays as it is until then. Nothing is deleted.'), null, 'heroicon-o-check-badge');
 
             return;
         }
-        Mail::to($user->email)->queue(new UpgradeDecidedMail($approved, $planName, $when, $reply, url('/app')));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new UpgradeDecidedMail($approved, $planName, $until !== null ? MailDates::date($until, $user) : null, $reply, url('/app')));
         $approved
             // Lines in the reader's language (W-218); staff's reply as they wrote it.
             ? app(ActivityFeed::class)->post($user, 'upgrade_approved', ActivityFeed::line('You are on :plan now', ['plan' => $planName]),

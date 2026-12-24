@@ -35,7 +35,7 @@ final class ShareReceivedMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "{$this->sender} sent you {$this->what}";
+        return __(':sender sent you :what', ['sender' => $this->sender, 'what' => $this->what]);
     }
 
     protected function template(): string

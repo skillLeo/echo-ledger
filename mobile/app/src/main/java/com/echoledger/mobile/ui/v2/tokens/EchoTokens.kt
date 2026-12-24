@@ -287,6 +287,14 @@ object EchoTokens {
         const val pillOpenMs = 200
     }
 
+    /** RD-0 corners on the phone: controls 8, rows 12, cards and sheets 16 (settings groups keep Radius.group). */
+    object Phone {
+        val controlRadius = 8.dp
+        val rowRadius = 12.dp
+        val cardRadius = 16.dp
+        val sheetRadius = 16.dp
+    }
+
     object Motion {
         const val fastMs = 150
         const val baseMs = 200

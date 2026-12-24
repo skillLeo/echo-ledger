@@ -2,7 +2,7 @@
 // the privacy lock) and the window's body. The tab shows while the pointer is over the window or the keyboard is in
 // it, and never changes the window's size by itself: only a click on S, M or L, or a double-click on the body, asks
 // for a new size. The body dims after a while without the pointer (useIdleDim) and is dashed green while private.
-import type { MouseEvent, ReactNode } from "react";
+import type { MouseEvent, PointerEvent, ReactNode } from "react";
 import { prettyShortcut } from "../../lib/format";
 import { ShareToggle } from "../../components/ShareVisibility";
 import type { WindowShareView } from "../../lib/ipc";
@@ -27,25 +27,29 @@ export type FloatingTabProps = {
   /** The call-only shortcuts for S, M and L as the person has them (accelerators), for the buttons' tips. */
   keys?: Partial<Record<FloatSize, string>>;
   platform?: string;
+  /** A press on the tab outside its buttons: the window is dragged from there. */
+  onGrab?: (e: PointerEvent<HTMLDivElement>) => void;
 };
 
-export function FloatingTab({ name, size, onSize, shown, share, onShare, keys, platform = "macos" }: FloatingTabProps) {
+export function FloatingTab({ name, size, onSize, shown, share, onShare, keys, platform = "macos", onGrab }: FloatingTabProps) {
+  // Its parts take clicks only while it shows: hidden, the window lets them through to the app below.
+  const hit = shown || undefined;
   return (
-    <div className="el-ftab" role="toolbar" aria-label={name} data-shown={shown} data-testid="floating-tab">
+    <div className="el-ftab" role="toolbar" aria-label={name} data-shown={shown} data-hit={onGrab ? hit : undefined} data-testid="floating-tab" onPointerDown={onGrab}>
       <span className="el-ftab__name">{name}</span>
       <div className="el-ftab__sizes" role="group" aria-label={t("Window size")}>
         {FLOAT_SIZES.map((s) => {
           const word = t(SIZE_NAMES[s]);
           const shortcut = keys?.[s];
           return (
-            <button key={s} type="button" className="el-ftab__size" data-hit aria-pressed={size === s} aria-label={word}
+            <button key={s} type="button" className="el-ftab__size" data-hit={hit} aria-pressed={size === s} aria-label={word}
               title={shortcut ? `${word} · ${prettyShortcut(shortcut, platform)}` : word} onClick={() => size !== s && onSize(s)}>
               <span aria-hidden="true">{s}</span>
             </button>
           );
         })}
       </div>
-      {share && onShare && <ShareToggle view={share} onToggle={onShare} compact testId="floating-tab-share" />}
+      {share && onShare && <ShareToggle view={share} onToggle={onShare} compact testId="floating-tab-share" hit={shown} />}
     </div>
   );
 }
@@ -71,7 +75,9 @@ const OWN_DOUBLE_CLICK = "button, a, input, textarea, select, [role='button'], [
  */
 export function FloatingBody({ children, size, onSize, private: hidden = false, dimmed = false, solid = false, className = "" }: FloatingBodyProps) {
   const doubleClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.target instanceof Element && e.target.closest(OWN_DOUBLE_CLICK)) return;
+    // Only what is inside the body counts: the window around it may be a hit region itself.
+    const own = e.target instanceof Element ? e.target.closest(OWN_DOUBLE_CLICK) : null;
+    if (own && own !== e.currentTarget && e.currentTarget.contains(own)) return;
     if (!(window.getSelection()?.isCollapsed ?? true)) return;
     onSize(toggledSize(size));
   };

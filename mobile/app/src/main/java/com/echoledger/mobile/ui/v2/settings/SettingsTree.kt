@@ -262,6 +262,7 @@ object SettingsTree {
         "about.version" to R.string.v2_set_item_about_version,
         "about.transfer" to R.string.v2_set_item_about_transfer,
         "about.phone" to R.string.v2_set_item_about_phone,
+        "about.legal" to R.string.v2_set_item_about_legal,
         "setup.helper" to R.string.v2_set_item_setup_helper,
         "setup.checks" to R.string.v2_set_item_setup_checks
     )

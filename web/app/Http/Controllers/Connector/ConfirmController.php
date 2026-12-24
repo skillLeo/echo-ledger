@@ -8,9 +8,9 @@ use App\Exceptions\ApiError;
 use App\Models\User;
 use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\WebProof;
+use App\Support\Limits;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 use SensitiveParameter;
 
 /**
@@ -45,7 +45,7 @@ final class ConfirmController
         if ((AccountProof::accepts($user)[0] ?? null) !== 'email_code') {
             return redirect()->to($back);
         }
-        $sent = RateLimiter::attempt('web-proof-code:'.$user->id, 5, fn () => $proof->sendCode($user), 3600);
+        $sent = Limits::attempt('web-proof-code:'.$user->id, 5, fn () => $proof->sendCode($user), 3600);
 
         return $sent === false
             ? redirect()->to($back)->withErrors(['proof' => __('Use the last code we sent, or try again in an hour.')])

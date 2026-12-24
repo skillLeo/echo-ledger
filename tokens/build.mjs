@@ -51,7 +51,8 @@ function cssLines(tokens) {
   return out;
 }
 
-function css(light, dark, { tailwind }) {
+function css(all, dark, { tailwind }) {
+  const light = all.filter((t) => t.path[0] !== 'phone'); // the phone group is Compose only
   const isRole = (t) => t.path[0] === 'role';
   const ind = (lines, n) => lines.map((l) => ' '.repeat(n) + l).join('\n');
   const shared = cssLines(light.filter((t) => !isRole(t)));
@@ -149,6 +150,11 @@ ${dims('elevation')}
 
     object Component {
 ${comp}
+    }
+
+    /** RD-0 corners on the phone: controls 8, rows 12, cards and sheets 16 (settings groups keep Radius.group). */
+    object Phone {
+${dims('phone')}
     }
 
     object Motion {

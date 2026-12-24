@@ -4,8 +4,10 @@
 //!
 //! The window asks with `ui_flags` (answered from the last config read, no request) and sets "Switch back to classic"
 //! with `ui_classic_set` (`PUT /api/account/ui`, which updates the cached config). Both answer
-//! `{"ui_flags": {"<name>": bool, …}, "ui_classic": bool}` (desktop/src/v2/flags.ts reads that shape), and `ui:flags`
-//! carries it whenever the cached flags change. A window that read before the first config answer (everything off)
+//! `{"ui_flags": {"<name>": bool, …}, "ui_classic": bool, "ui_design": …, "ui_heard": bool}` (desktop/src/v2/flags.ts
+//! reads that shape), and `ui:flags` carries it whenever the cached flags change. `ui_heard` is false at start until the
+//! first config read has ended ([`heard`]), so a window can wait for the server's flags instead of drawing the classic
+//! look it would show with everything off; `ui:flags` says when it turns true, even with no flag changed. A window that read before the first config answer (everything off)
 //! takes the first `ui:flags` at once, or when its recording ends; after that it reads them again on its next screen or
 //! when a recording ends, never in the middle of one. The config is read at start, every minute while the app runs
 //! (so within a minute of a resume, well inside the contract's 15 minutes) and right after `ui_classic_set`.
@@ -17,7 +19,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 28] = [
+pub const KNOWN: [&str; 29] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -63,6 +65,8 @@ pub const KNOWN: [&str; 28] = [
     "ca_tiers",
     // V23-33 (API_ASSIST 1.10.4): Show on my phone in the card's ⋯ menu, and Let my phone press Help me now.
     "ca_phone_view",
+    // RD-1 (contract 2.0.0-bm): the captions and the card small by default, in sizes S, M and L (overlay::floating).
+    "ui_compact_floating",
 ];
 
 /// The event the window hears when the cached flags change.
@@ -88,6 +92,10 @@ pub struct UiFlags {
     pub classic: bool,
     #[serde(rename = "ui_design")]
     pub design: Option<UiDesign>,
+    /// The server's flags are in: false only at start, until the first config read has ended (answered, failed, or
+    /// nobody signed in to read for: [`heard`]). Flags read from a server's answer are heard.
+    #[serde(rename = "ui_heard")]
+    pub heard: bool,
 }
 
 /// The design switch (contract 2.0.0-g, docs/API.md "The design switch"): what the person chose (`v2`, `classic`, or
@@ -121,8 +129,9 @@ impl UiDesign {
 }
 
 impl Default for UiFlags {
+    /// Everything off, not heard: the app before the first config read has ended.
     fn default() -> Self {
-        Self::read(None, false)
+        Self { heard: false, ..Self::read(None, false) }
     }
 }
 
@@ -143,7 +152,7 @@ impl UiFlags {
                 ((*name).to_string(), sent || (all_ca && name.starts_with("ca_")))
             })
             .collect();
-        UiFlags { flags, classic, design: None }
+        UiFlags { flags, classic, design: None, heard: true }
     }
 
     /// The same with the design switch's block (contract 2.0.0-g), as sent.
@@ -170,9 +179,17 @@ pub fn on_unless_off(raw: Option<&serde_json::Value>, name: &str) -> bool {
     raw.and_then(|flags| flags.get(name)) != Some(&serde_json::Value::Bool(false))
 }
 
-/// The flags of the last config read: all off before the first one.
+/// The flags of the last config read: all off before the first one, heard once the start's read has ended ([`heard`]).
 pub fn cached(state: &crate::AppState) -> UiFlags {
-    state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(crate::net::models::ServerConfig::ui).unwrap_or_default()
+    let config = state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(crate::net::models::ServerConfig::ui);
+    config.unwrap_or_else(|| UiFlags { heard: state.flags_heard.load(std::sync::atomic::Ordering::SeqCst), ..UiFlags::default() })
+}
+
+/// The start's config read has ended, however it went (answered, failed, nobody signed in): the flags are heard, and
+/// the window is told (`ui:flags`) even when none changed, so it never waits for an answer that already came.
+pub fn heard(app: &AppHandle) {
+    app.state::<crate::AppState>().flags_heard.store(true, std::sync::atomic::Ordering::SeqCst);
+    announce(app);
 }
 
 /// The flags last announced as `ui:flags`, to say only a change.
@@ -259,7 +276,7 @@ mod tests {
             let on: Vec<String> = UiFlags::read(raw.as_ref(), false).flags.into_iter().filter(|(_, on)| *on).map(|(name, _)| name).collect();
             assert!(on.iter().all(|name| ca_flags_on_in_tests() && name.starts_with("ca_")), "{raw:?}: {on:?}");
         }
-        assert_eq!(UiFlags::default(), UiFlags::read(None, false));
+        assert_eq!(UiFlags { heard: true, ..UiFlags::default() }, UiFlags::read(None, false), "as sent: heard");
     }
 
     #[test]
@@ -311,7 +328,9 @@ mod tests {
         assert_eq!(json["ui_flags"]["live_assist"], false);
         assert_eq!(json["ui_classic"], true);
         assert_eq!(json["ui_design"], serde_json::Value::Null, "an older server: no design switch block");
-        assert_eq!(json.as_object().unwrap().len(), 3);
+        assert_eq!(json["ui_heard"], true, "read from an answer");
+        assert_eq!(serde_json::to_value(UiFlags::default()).unwrap()["ui_heard"], false, "before the first answer");
+        assert_eq!(json.as_object().unwrap().len(), 4);
         let with = serde_json::to_value(UiFlags::default().with_design(Some(&json!({"choice": "v2", "current": "v2", "can_try": false, "can_switch_back": true})))).unwrap();
         assert_eq!(with["ui_design"], json!({"choice": "v2", "current": "v2", "can_try": false, "can_switch_back": true}));
     }
@@ -332,6 +351,37 @@ mod tests {
         assert!(!UiFlags::read(Some(&json!({"live_assist": true})), false).offers_classic_switch(), "live_assist is not a screen");
         assert!(UiFlags::read(Some(&json!({"ui_v2.home": true})), false).offers_classic_switch());
         assert!(UiFlags::read(None, true).offers_classic_switch(), "chosen: it can be switched back");
+    }
+
+    #[test]
+    fn the_window_hears_when_the_flags_are_in_even_when_they_are_all_off() {
+        // Design enhancement 1's cold start (run 51436833404): the page took the all-off flags of a core that had not
+        // heard from the server yet as an answer, and drew the classic look before the real one.
+        let start = UiFlags::default();
+        assert!(!start.heard);
+        let announced = Announced::default();
+        assert_eq!(announced.changed(start.clone()), None, "not heard at first: the window already has that");
+        // The read ended with everything off (failed, nobody signed in, or so for this person): told once all the same.
+        let in_ = UiFlags { heard: true, ..start.clone() };
+        assert_eq!(announced.changed(in_.clone()), Some(Change { now: in_.clone(), before: start }));
+        assert_eq!(announced.changed(in_), None, "said once");
+        // Every way the start's read ends marks the flags heard, and any config that comes does too.
+        let lib = include_str!("lib.rs");
+        let startup = &lib[lib.find("let startup = handle.clone();").unwrap()..];
+        let startup = &startup[..startup.find("\n            });\n").unwrap()];
+        let read = startup.find("if let Ok(config) = api.config().await {").expect("the start's read");
+        let after = startup.find("ui_flags::heard(&startup);\n                    let _ = commands::refresh_library_inner").expect("heard after it, however it went");
+        let none = startup.find("} else {\n                    // Nobody signed in: no flags to wait for.\n                    ui_flags::heard(&startup);").expect("nobody signed in");
+        assert!(read < after && after < none, "{startup}");
+        let apply = &lib[lib.find("pub fn apply_config(").unwrap()..];
+        assert!(apply[..apply.find("\n    }\n").unwrap()].contains("self.flags_heard.store(true, std::sync::atomic::Ordering::SeqCst);"));
+        // Before any config, the cached flags say whether the read ended; heard() tells the window then.
+        let code = include_str!("ui_flags.rs");
+        let cached = &code[code.find("pub fn cached(").unwrap()..];
+        assert!(cached[..cached.find("\n}\n").unwrap()].contains("UiFlags { heard: state.flags_heard.load(std::sync::atomic::Ordering::SeqCst), ..UiFlags::default() }"));
+        let told = &code[code.find("pub fn heard(app: &AppHandle) {").unwrap()..];
+        let told = &told[..told.find("\n}\n").unwrap()];
+        assert!(told.find("flags_heard.store(true").unwrap() < told.find("announce(app);").unwrap(), "{told}");
     }
 
     #[test]

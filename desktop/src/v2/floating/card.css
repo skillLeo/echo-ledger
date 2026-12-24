@@ -1,0 +1,75 @@
+/* The Call Assistant card small by default (flag ui_compact_floating, RD-1), in the frame the captions have
+   (captions.css): the card's own background, border and corners give way to the frame's body, and what it shows
+   follows the size.
+   S (320 x 120): the answer alone in the body text's size, its key words tinted.
+   M (380 x 260): adds the question line, what to say next, the chips and Help me now.
+   L (440 x 440) and a dragged size: adds the earlier answers, the transcript and the card's bar (its More menu).
+   Its notes (an error, the audio fix, the plan's line, another session running) show at every size. */
+
+.el-fcard-root {
+  position: fixed;
+  inset: 0;
+}
+.el-fcard .el-fbody {
+  container: assist-card / size;
+}
+.el-fcard__inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+/* The share warning: above the card, never scrolled away with it. */
+.el-fcard__warn {
+  flex: none;
+  padding: var(--el-space-8) var(--el-space-16) 0;
+  font-size: var(--el-text-caption-size);
+}
+.el-fcard__share { margin: 0; }
+.el-fcard__problem {
+  margin: 0;
+  font-size: var(--el-text-caption-size);
+  line-height: var(--el-text-caption-line);
+  color: var(--el-role-danger-default);
+}
+
+.el-fcard .el-assist {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  block-size: 100%;
+  max-block-size: none;
+  padding: var(--el-space-12) var(--el-space-16);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.el-fcard .el-assist--offer,
+.el-fcard .el-assist--minimised { block-size: auto; }
+
+/* S: the answer alone. */
+.el-fcard[data-size="S"] .el-assist:not(.el-assist--offer, .el-assist--minimised) > .el-assist__bar,
+.el-fcard[data-size="S"] .el-assist__question,
+.el-fcard[data-size="S"] .el-assist__next,
+.el-fcard[data-size="S"] .el-assist__language,
+.el-fcard[data-size="S"] .el-assist__chips,
+.el-fcard[data-size="S"] .el-assist__earlier,
+.el-fcard[data-size="S"] .el-assist__captions,
+.el-fcard[data-size="S"] .el-feedback,
+.el-fcard[data-size="S"] .el-sh {
+  display: none;
+}
+.el-fcard[data-size="S"] .el-assist__answer:not(:lang(ur)) {
+  font-size: var(--el-text-body-size);
+  line-height: var(--el-text-body-line);
+}
+.el-fcard[data-size="S"] .el-assist__body[data-below] {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+/* M: the question, the answer, what to say next, the chips and Help me now. */
+.el-fcard[data-size="M"] .el-assist:not(.el-assist--offer, .el-assist--minimised) > .el-assist__bar,
+.el-fcard[data-size="M"] .el-assist__earlier,
+.el-fcard[data-size="M"] .el-assist__captions {
+  display: none;
+}

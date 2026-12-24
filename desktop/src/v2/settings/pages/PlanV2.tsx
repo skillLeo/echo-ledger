@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, freeLine, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
 import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
@@ -315,7 +315,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
               {!allowed && workspace && <Line text={name !== null ? t(":workspace is on :plan. Its owner manages the plan.", { workspace, plan: name })
                 // No plan known (D-230): who manages it.
                 : t(":workspace's plan is managed by its owner.", { workspace })} />}
-              {isFree && allowed && <Line text={t("Transcripts use your own free Groq key.")} />}
+              {isFree && allowed && <Line text={freeLine(!isLocked(e, "platform_transcription"), minutes?.limit)} />}
               {!isFree && price && <Line className="el-tabular" text={price} />}
               {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
               {plan?.trial_minutes_left ? <Line text={tc(":minutes trial minutes left", plan.trial_minutes_left, { minutes: count(plan.trial_minutes_left) })} /> : null}
@@ -397,7 +397,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
               <div className="el-plan-card" data-testid={`plan-${p.key}`}>
                 <div className="el-plan-card__head"><span className="el-title-s">{planName(p)}</span>{planPrice(p) && <span className="el-secondary el-tabular">{planPrice(p)}</span>}</div>
                 {/* Free says how transcripts are made (the web's line); another plan its description, the server's Urdu when sent. */}
-                {(p.key === "free" || planDescription(p)) && <div className="el-plan-card__body el-secondary"><Line className="el-plan-card__about" text={keepStop(p.key === "free" ? t("Transcripts use your own free Groq key.") : planDescription(p)!)} /></div>}
+                {(p.key === "free" || planDescription(p)) && <div className="el-plan-card__body el-secondary"><Line className="el-plan-card__about" text={keepStop(p.key === "free" ? offeredFreeLine(p) : planDescription(p)!)} /></div>}
                 {/* What changes is said in Change plan, before anything is asked; nothing more while a change waits to start. */}
                 {!open && <div className="el-plan-card__actions"><Button onClick={() => openChangePlan(p.key)}>{t("Choose :plan", { plan: planName(p) })}</Button></div>}
               </div>

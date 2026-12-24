@@ -193,7 +193,7 @@ fun EchoSegmented(
         val stacked = with(density) { widestWord.toDp() } > segment
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(EchoTokens.Component.buttonRadius),
+            shape = RoundedCornerShape(EchoTokens.Phone.controlRadius),
             color = c.bgSurface,
             border = BorderStroke(EchoTokens.Border.hairline, c.borderStrong)
         ) {

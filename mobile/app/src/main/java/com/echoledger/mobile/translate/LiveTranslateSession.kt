@@ -63,6 +63,34 @@ interface LiveTranslateEngine {
     fun stop()
 }
 
+/**
+ * Where a Live Translate session's usage goes (API 2.0.0-bx): each stream's open time under the key it opened with,
+ * and each key no stream used at 0 ms, both naming the key's grant, so the server settles every key it gave.
+ */
+interface TranslateUsageSink {
+    /** A stream opened with [key]; [openMs] is how long it has been open so far. Its [Stream.closed] comes once. */
+    fun opened(key: LiveTranslateToken, openMs: () -> Long): Stream
+
+    /** [key] was let go with no stream opened on it: 0 ms under its grant. */
+    fun unused(key: LiveTranslateToken)
+
+    fun interface Stream {
+        /** The stream closed after [ms] open (what Soniox bills). */
+        fun closed(ms: Long)
+    }
+
+    companion object {
+        val NONE: TranslateUsageSink = openMs {}
+
+        /** Only the milliseconds each stream stayed open, 0 for a key no stream used. */
+        fun openMs(onOpenMs: (Long) -> Unit): TranslateUsageSink = object : TranslateUsageSink {
+            override fun opened(key: LiveTranslateToken, openMs: () -> Long) = Stream { onOpenMs(it) }
+
+            override fun unused(key: LiveTranslateToken) = onOpenMs(0L)
+        }
+    }
+}
+
 /** Why a key could not be had: [message] is the server's own words ("Soniox has no credit left…") when it gave some. */
 class TokenUnavailable(message: String?, val permanent: Boolean) : Exception(message)
 
@@ -82,8 +110,8 @@ class LiveTranslateSession(
     private val elapsed: () -> Long = { System.nanoTime() / 1_000_000 },
     private val backoffMs: (Int) -> Long = { attempt -> minOf(30_000L, 1_000L shl attempt.coerceAtMost(5)) },
     private val onSentence: (TranslatedSentence) -> Unit = {},
-    /** Called with the milliseconds each stream stayed open (what Soniox bills). */
-    private val onOpenMs: (Long) -> Unit = {}
+    /** Each stream's open time (what Soniox bills) and each key no stream used, under the key's grant (API 2.0.0-bx). */
+    private val usage: TranslateUsageSink = TranslateUsageSink.NONE
 ) : LiveTranslateEngine {
     private val state = MutableStateFlow(TranslateFeed())
     override val feed: StateFlow<TranslateFeed> = state.asStateFlow()
@@ -97,10 +125,15 @@ class LiveTranslateSession(
     private var token: LiveTranslateToken? = null
 
     /**
-     * A key was fetched since the last report: the server counts a key with no report at its whole lifetime, so a box
-     * that goes quiet or stops before a stream used it reports 0 ms ([releaseUnusedKey]), closing it at nothing.
+     * The keys fetched that no report named yet: the server counts a key with no report, so a box that goes quiet or
+     * stops before a stream used one reports it at 0 ms ([releaseUnusedKey]), closing it at nothing. Since API 2.0.0-bx a
+     * report closes only the key it names: each key is reported on its own, and one put aside for a newer key before a
+     * stream used it is reported at once.
      */
-    private var keyUnreported = false
+    private val unreported = ArrayList<LiveTranslateToken>()
+
+    /** The open stream's usage, under the key it opened with. */
+    private var openUsage: TranslateUsageSink.Stream? = null
     private var connectJob: Job? = null
     private var keepAliveJob: Job? = null
     private var rotateJob: Job? = null
@@ -194,16 +227,30 @@ class LiveTranslateSession(
         if (openedAt > 0) {
             val ms = elapsed() - openedAt
             openedAt = 0
-            keyUnreported = false
-            runCatching { onOpenMs(ms) }
+            val stream = openUsage
+            openUsage = null
+            runCatching { stream?.closed(ms) }
         }
     }
 
-    /** A key fetched since the last report that no stream used: 0 ms, so the server closes it at nothing. Must hold [lock]. */
+    /** The keys fetched that no report named: 0 ms each, so the server closes them at nothing. Must hold [lock]. */
     private fun releaseUnusedKey() {
-        if (!keyUnreported) return
-        keyUnreported = false
-        runCatching { onOpenMs(0L) }
+        if (unreported.isEmpty()) return
+        val keys = unreported.toList()
+        unreported.clear()
+        keys.forEach { runCatching { usage.unused(it) } }
+    }
+
+    /**
+     * [fresh] is the key from now on (must hold [lock]): the one it replaces, if no stream used it nor a report named it,
+     * will never be used now, so it is reported at 0 ms at once.
+     */
+    private fun keep(fresh: LiveTranslateToken) {
+        token?.let { old ->
+            if (old !== fresh && unreported.remove(old)) runCatching { usage.unused(old) }
+        }
+        token = fresh
+        unreported += fresh
     }
 
     /** Must hold [lock]. */
@@ -239,10 +286,7 @@ class LiveTranslateSession(
         val left = cached?.let { expiresInMs(it) } ?: 0L
         if (cached != null && left > MIN_KEY_LEFT_MS) return cached
         val fresh = fetchToken()
-        synchronized(lock) {
-            token = fresh
-            keyUnreported = true
-        }
+        synchronized(lock) { keep(fresh) }
         return fresh
     }
 
@@ -298,6 +342,10 @@ class LiveTranslateSession(
             live = true
             attempt = 0
             openedAt = elapsed()
+            // Its stream's report names the key from here on, checkpointed while it is open (API 2.0.0-bx).
+            unreported.remove(key)
+            val since = openedAt
+            openUsage = runCatching { usage.opened(key) { elapsed() - since } }.getOrNull()
             rateFrom = openedAt
             sentBytes = 0
             while (pending.isNotEmpty()) write(ws, pending.removeFirst())
@@ -326,8 +374,7 @@ class LiveTranslateSession(
                 if (synchronized(lock) { !stopped && token === key && socket === ws }) {
                     runCatching { fetchToken() }.onSuccess { fresh ->
                         synchronized(lock) {
-                            token = fresh
-                            keyUnreported = true
+                            keep(fresh)
                             // Stopped or quiet while it came: no stream will use it.
                             if (stopped || socket == null) releaseUnusedKey()
                         }

@@ -344,14 +344,20 @@ private fun CurrentPlan(
     val paid = !plan.isFree
     val until = PlanFormat.dateWithYear(plan.expiresAt, locale = screenLocale())
     val left = PlanFormat.daysUntil(plan.expiresAt)
-    EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)) {
+    EchoCard(
+        Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+        radius = EchoTokens.Radius.group
+    ) {
         Text(stringResource(R.string.v2_pl_plan, plan.displayName), style = EchoV2.type.titleS, color = c.textPrimary)
         when {
             member -> Line(
                 stringResource(R.string.v2_pl_member, plan.workspace ?: stringResource(R.string.v2_pl_your_workspace), plan.displayName)
             )
 
-            !paid -> Line(stringResource(R.string.v2_pl_free_key))
+            !paid -> Line(
+                plan.freeMinutes?.let { stringResource(R.string.v2_pl_free_minutes, "%,d".format(java.util.Locale.ENGLISH, it)) }
+                    ?: stringResource(R.string.v2_pl_free_key)
+            )
 
             else -> {
                 if (showPrice) {
@@ -433,7 +439,8 @@ private fun RequestCard(plan: PlanState, r: UpgradeRequestDto, onStep: (FlowStep
     val openLabel = stringResource(R.string.v2_pl_open_request)
     EchoCard(
         Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
-            .clickable(onClickLabel = openLabel) { onStep(FlowStep.Status) }
+            .clickable(onClickLabel = openLabel) { onStep(FlowStep.Status) },
+        radius = EchoTokens.Radius.group
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             Text(words.title, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
@@ -623,13 +630,17 @@ private fun Plans(plan: PlanState, enabled: Boolean, onChoose: (PlanOfferDto) ->
 @Composable
 private fun PlanCard(offer: PlanOfferDto, enabled: Boolean, onChoose: (PlanOfferDto) -> Unit, lines: @Composable () -> Unit) {
     val c = EchoV2.colors
-    EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)) {
+    EchoCard(
+        Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4),
+        radius = EchoTokens.Radius.group
+    ) {
         val price = PlanFormat.price(offer.priceText, offer.pricePkr, offer.price)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
             price?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
         }
-        // A plan that costs nothing says what it is instead ("Transcripts use your own free Groq key.").
+        // A plan that costs nothing says what it is instead, in the server's words ("Transcription on EchoLedger: 120
+        // minutes a month.").
         if (price == null) {
             offer.description?.takeIf {
                 it.isNotBlank()

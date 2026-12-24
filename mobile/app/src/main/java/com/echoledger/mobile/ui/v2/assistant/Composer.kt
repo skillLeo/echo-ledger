@@ -162,7 +162,7 @@ fun BoxComposer(
             }
         }
         Surface(
-            shape = RoundedCornerShape(EchoTokens.Component.cardRadius * 3),
+            shape = RoundedCornerShape(EchoTokens.Radius.group),
             color = c.bgSurface,
             border = BorderStroke(EchoTokens.Border.hairline, if (recording != null) c.record else c.borderDefault),
             modifier = Modifier.fillMaxWidth()
@@ -443,7 +443,7 @@ private fun Bubble(item: PrepItem, onMore: () -> Unit) {
     val look = PrepRules.lookOf(item)
     val failed = item.status == "failed"
     Surface(
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius * 2),
+        shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
         color = if (failed) c.dangerSoft else c.bgSubtle,
         modifier = Modifier.fillMaxWidth().testTag("$BUBBLE_TAG-${item.id}")
     ) {

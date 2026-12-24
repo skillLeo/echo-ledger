@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\Shell;
 use App\Services\SettingsRepository;
 use DateTimeInterface;
@@ -81,7 +82,7 @@ final class Formats
         return self::local($at)?->format('j F Y') ?? '';
     }
 
-    /** "3:42 pm" or "15:42", as the person chose under Appearance › Times. */
+    /** "3:42 PM" or "15:42", as the person chose under Appearance › Times, as the apps write it; in Urdu "3:42 شام". */
     public static function time(DateTimeInterface|string|null $at): string
     {
         $date = self::local($at);
@@ -89,7 +90,7 @@ final class Formats
             return '';
         }
 
-        return Shell::preferences()['clock'] === '24h' ? $date->format('H:i') : strtolower($date->format('g:i a'));
+        return ConsoleDates::time($date, Shell::timeFormat());
     }
 
     /** "6m ago" in rows; in Urdu its words, "6 منٹ قبل" (Carbon has no short Urdu units: "6m قبل" otherwise). */

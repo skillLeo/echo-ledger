@@ -8,7 +8,7 @@ import { acceleratorFromEvent, prettyShortcut } from "../../../lib/format";
 import { changePreferences, DEFAULT_PREFERENCES, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../../lib/shell";
 import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from "../../../lib/theme";
 import { conflictOwner } from "../../../lib/shortcutConflicts";
-import { DURING_CALLS, DURING_CALLS_LINE, SHORTCUT_ACTIONS, setting, type SettingEntry } from "../../../lib/settingsRegistry";
+import { SHORTCUT_ACTIONS, setting, shortcutWhen, type SettingEntry } from "../../../lib/settingsRegistry";
 import { appKeys } from "../../../views/main/AppSettings";
 import { Button, ListRow } from "../../components";
 import { Group, ResetDefaults, SegmentedSetting, SliderSetting, SwitchSetting, type Run } from "./rows";
@@ -146,8 +146,9 @@ export function ShortcutsPageV2({ settings, status, run, onSettings, threeLevels
           const title = setting(id).title;
           const keys = settings.shortcuts[a];
           const note = noteFor(a);
-          // The call's keys say when they work.
-          const during = DURING_CALLS.has(a) ? t(DURING_CALLS_LINE) : null;
+          // The call's keys and the window sizes' say when they work.
+          const when = shortcutWhen(a);
+          const during = when ? t(when) : null;
           return (
             <ListRow key={a} compact anchor={id} title={title}
               meta={note || during ? <>{during && <span className="el-shortcut-note">{during}</span>}{note && <span className="el-shortcut-note" role="status">{note}</span>}</> : undefined}

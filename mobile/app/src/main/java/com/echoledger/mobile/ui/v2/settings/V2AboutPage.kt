@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
+import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
@@ -71,7 +72,8 @@ class AboutActions(
 /**
  * About on the v2 components (classic's About and This phone, the same actions): the version and the server, Check for
  * updates (download, install, Allow installing) in the website build, Export settings and Import settings through the
- * system's file picker (never the pairing, token or lock), this phone's name and the Setup guide.
+ * system's file picker (never the pairing, token or lock), this phone's name and the Setup guide, the Privacy policy and
+ * the Terms on the website.
  */
 @Composable
 fun AboutPage(
@@ -163,7 +165,26 @@ fun AboutPage(
             }
             EchoButton(stringResource(R.string.v2_ab_setup_guide), onSetup, pad, kind = EchoButtonKind.Secondary)
         }
+        // The website's Privacy policy and Terms, in the browser, as the computer's About opens them.
+        Column(Modifier.highlightedIf(highlight == "about.legal")) {
+            EchoSectionHeader(stringResource(R.string.v2_ab_legal))
+            Row(pad, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                listOf(R.string.v2_ab_privacy to "/privacy", R.string.v2_ab_terms to "/terms").forEach { (label, path) ->
+                    EchoButton(stringResource(label), {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, websitePage(settings.serverUrl, path)).addCategory(Intent.CATEGORY_BROWSABLE)
+                            )
+                        }
+                    }, kind = EchoButtonKind.Secondary)
+                }
+            }
+        }
     }
 }
+
+/** A page of the website on the server this phone uses (the build's server before sign-in), as sign-in opens them. */
+fun websitePage(serverUrl: String?, path: String): Uri =
+    Uri.parse(serverUrl?.takeIf { it.isNotBlank() }.orEmpty().ifBlank { MainViewModel.defaultServer }.trimEnd('/') + path)
 
 private const val NOTES_MAX = 600

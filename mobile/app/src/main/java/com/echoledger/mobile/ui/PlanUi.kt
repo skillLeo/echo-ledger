@@ -191,7 +191,12 @@ private fun CurrentPlanCard(plan: PlanState, canUpgrade: Boolean, member: Boolea
                     color = c.textMuted
                 )
             } else if (!paid) {
-                Text("Transcripts use your own free Groq key.", style = type.body, color = c.textMuted)
+                Text(
+                    plan.freeMinutes?.let { "${"%,d".format(java.util.Locale.ENGLISH, it)} transcription minutes a month, free." }
+                        ?: "Transcripts use your own free Groq key.",
+                    style = type.body,
+                    color = c.textMuted
+                )
             } else {
                 if (manualPayments) {
                     plan.offers.firstOrNull { it.key == plan.key }?.let { o -> PlanFormat.price(o.priceText, o.pricePkr, o.price) }?.let {
@@ -645,7 +650,10 @@ fun TranscriptionKeySection(vm: MainViewModel, plan: PlanState) {
             Text("Your Groq key ending in ${saved.last4 ?: "····"} is saved. New recordings are transcribed with it.", color = Brand.Text)
             EchoButton("Remove key", { removing = true }, kind = ButtonKind.Text)
         } else {
-            Text("The Free plan transcribes with your own free Groq key. It takes two minutes:", color = Brand.Text)
+            Text(
+                "On a plan without included transcription, transcripts use your own free Groq key. It takes two minutes:",
+                color = Brand.Text
+            )
             Text("1. Open console.groq.com and sign in (free).", color = Brand.Text)
             Text("2. API Keys → Create API key, then copy it.", color = Brand.Text)
             Text("3. Paste it here and tap Save.", color = Brand.Text)

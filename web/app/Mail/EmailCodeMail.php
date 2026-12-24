@@ -21,7 +21,7 @@ final class EmailCodeMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return 'Your '.Brand::name()." code: {$this->code}";
+        return __('Your :app code: :code', ['app' => Brand::name(), 'code' => $this->code]);
     }
 
     protected function template(): string
@@ -33,10 +33,10 @@ final class EmailCodeMail extends AccountMail
     {
         // Since 2.0.0-l also `confirm` (proof for an account change) and `email_change` (the new address of a change).
         $heading = match ($this->purpose) {
-            'sign_up' => 'Your code to create your account',
-            'confirm' => 'Your code to confirm it is you',
-            'email_change' => 'Your code to confirm your new email address',
-            default => 'Your code to sign in',
+            'sign_up' => __('Your code to create your account'),
+            'confirm' => __('Your code to confirm it is you'),
+            'email_change' => __('Your code to confirm your new email address'),
+            default => __('Your code to sign in'),
         };
 
         return ['code' => $this->code, 'signUp' => $this->purpose === 'sign_up', 'heading' => $heading, 'minutes' => $this->minutes, 'url' => $this->url,

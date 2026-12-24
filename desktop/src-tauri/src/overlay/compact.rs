@@ -269,3 +269,88 @@ pub fn remember(list: &[FloatSpot], display: [i64; 4], body: Rect, size: Option<
 pub fn spot_on(list: &[FloatSpot], display: [i64; 4], work: Rect) -> Option<FloatSpot> {
     list.iter().find(|s| s.display == display).map(|s| FloatSpot { body: kept_on(s.body, work), ..*s })
 }
+
+/// Where the captions and the card were left on each display (Settings' `floatingPlaces`), each list as [`remember`]
+/// keeps it. A body is in the display's own CSS px, from its usable area's top-left corner ([`local_work`]), so a
+/// display that moved in the arrangement keeps the places on it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FloatPlaces {
+    pub captions: Vec<FloatSpot>,
+    pub assist: Vec<FloatSpot>,
+}
+
+impl FloatPlaces {
+    pub fn of(&self, kind: FloatKind) -> &[FloatSpot] {
+        match kind {
+            FloatKind::Captions => &self.captions,
+            FloatKind::Assist => &self.assist,
+        }
+    }
+
+    pub fn of_mut(&mut self, kind: FloatKind) -> &mut Vec<FloatSpot> {
+        match kind {
+            FloatKind::Captions => &mut self.captions,
+            FloatKind::Assist => &mut self.assist,
+        }
+    }
+}
+
+/// A display's usable area in its own CSS px, from its top-left corner: what the places on it are worked out in.
+/// `unit`: the screen units in one CSS px there (1 on a Mac, whose screens are in points; the display's scale on Windows).
+pub fn local_work(area: WorkArea, unit: f64) -> Rect {
+    Rect { x: 0.0, y: 0.0, width: f64::from(area.w) / unit, height: f64::from(area.h) / unit }
+}
+
+/// The window's frame for `body` on the display `area` ([`local_work`]'s px): its top-left in screen units and its size
+/// in CSS px.
+pub fn frame_on(body: Rect, area: WorkArea, unit: f64) -> ((i32, i32), (f64, f64)) {
+    let window = window_at(body);
+    let at = |start: i32, v: f64| start + (v * unit).round() as i32;
+    ((at(area.x, window.x), at(area.y, window.y)), (window.width, window.height))
+}
+
+/// The body of a window whose frame is at `at` with `size`, both in screen units, on the display `area` ([`frame_on`]
+/// the other way round).
+pub fn body_on(at: (i32, i32), size: (u32, u32), area: WorkArea, unit: f64) -> Rect {
+    let window = Rect {
+        x: f64::from(at.0 - area.x) / unit,
+        y: f64::from(at.1 - area.y) / unit,
+        width: f64::from(size.0) / unit,
+        height: f64::from(size.1) / unit,
+    };
+    body_in(window)
+}
+
+/// Where a window opens on a display, and at which size: where it was left there (an S, M or L at that size in the
+/// window's language now, grown from its corner; a dragged size kept within its limits), else the default places at S
+/// ([`default_places`]; the card under where the captions open). `urdu`: whether each window's text is Urdu (the Urdu
+/// captions are taller), the captions' first.
+pub fn opening(kind: FloatKind, places: &FloatPlaces, display: [i64; 4], work: Rect, urdu: (bool, bool)) -> FloatSpot {
+    let language = |k: FloatKind| if k == FloatKind::Captions { urdu.0 } else { urdu.1 };
+    let at_size = |k: FloatKind, spot: FloatSpot| -> Rect {
+        let size = match spot.size {
+            Some(size) => float_box(k, size, language(k)),
+            None => dragged_box(k, spot.body.size(), work, language(k)),
+        };
+        resized(spot.body, size, work)
+    };
+    if let Some(spot) = spot_on(places.of(kind), display, work) {
+        return FloatSpot { body: at_size(kind, spot), ..spot };
+    }
+    let captions = spot_on(places.of(FloatKind::Captions), display, work)
+        .map_or_else(|| float_box(FloatKind::Captions, FloatSize::S, urdu.0), |spot| at_size(FloatKind::Captions, spot).size());
+    let defaults = default_places(work, captions, float_box(FloatKind::Assist, FloatSize::S, urdu.1));
+    let body = match kind {
+        FloatKind::Captions => defaults.captions,
+        FloatKind::Assist => defaults.assist,
+    };
+    FloatSpot { display, body, size: Some(FloatSize::S) }
+}
+
+/// A body after its corner was let go: within the limits ([`dragged_box`]) and on the display, with the size it now
+/// matches (none for a size of its own).
+pub fn let_go(kind: FloatKind, body: Rect, work: Rect, urdu: bool) -> (Rect, Option<FloatSize>) {
+    let size = dragged_box(kind, body.size(), work, urdu);
+    (kept_on(Rect::at(body.x, body.y, size), work), size_of(kind, size, urdu))
+}

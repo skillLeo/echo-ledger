@@ -51,7 +51,8 @@ final class AccountGate
             return redirect()->to(AccountBeingDeleted::getUrl(panel: 'app'));
         }
         if (! $user->isBeingDeleted() && $user->consent_seen_at === null && $route !== RecordingConsentNotice::getRouteName($app) && $this->isPage($request)) {
-            return redirect()->to(RecordingConsentNotice::getUrl(panel: 'app'));
+            // The page asked for (one of ours: this request's own address) opens once the notice is understood.
+            return redirect()->guest(RecordingConsentNotice::getUrl(panel: 'app'));
         }
 
         return $next($request);

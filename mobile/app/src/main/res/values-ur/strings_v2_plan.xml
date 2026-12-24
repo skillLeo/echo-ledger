@@ -5,6 +5,7 @@
     <string name="v2_pl_member">%1$s، %2$s پر ہے۔ پلان اس کا مالک سنبھالتا ہے۔</string>
     <string name="v2_pl_your_workspace">آپ کی ورک اسپیس</string>
     <string name="v2_pl_free_key">ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے بنتی ہیں۔</string>
+    <string name="v2_pl_free_minutes">%1$s ٹرانسکرپشن منٹ ہر مہینے، مفت۔</string>
     <string name="v2_pl_no_end">کوئی آخری تاریخ نہیں</string>
     <string name="v2_pl_ends_today">آج ختم ہو رہا ہے، %1$s۔</string>
     <plurals name="v2_pl_ends_in">

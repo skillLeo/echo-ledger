@@ -159,12 +159,13 @@ object ServerFixtures {
 
     fun validationError(message: String, field: String = "pairing_code") = """{"message":"$message","errors":{"$field":["$message"]}}"""
 
-    /** AssemblyAI streaming grants as produced by AssemblyAiDriver::streamingGrant. */
+    /** AssemblyAI streaming grants as produced by AssemblyAiDriver::streamingGrant; [grantId] the grant kept (API 2.0.0-bx). */
     fun assemblyAiGrants(
         channels: List<String> = listOf("me", "client"),
         keyterms: List<String> = listOf("Acme Holdings", "Farah Khan"),
         wsUrl: String =
-            "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=120&token=abc"
+            "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=120&token=abc",
+        grantId: String? = null
     ): String {
         val terms = keyterms.joinToString(",") { "\"$it\"" }
         val init = if (keyterms.isEmpty()) "[]" else """[{"type":"UpdateConfiguration","keyterms_prompt":[$terms]}]"""
@@ -175,14 +176,21 @@ object ServerFixtures {
                 "audio":{"encoding":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":50},"init_messages":$init}"""
         }
         return """{"provider":"assemblyai","mode":"cloud","expires_at":"2026-10-24T09:01:00+00:00",""" +
-            """"keyterms":[$terms],"grants":[$grants]}"""
+            """"keyterms":[$terms],"grants":[$grants]${grantField(grantId)}}"""
     }
+
+    /** A token answer's `grant_id` (API 2.0.0-bx), left out for none. */
+    private fun grantField(grantId: String?) = grantId?.let { ""","grant_id":"$it"""" }.orEmpty()
 
     /**
      * A Soniox grant in a busy AssemblyAI's place (CA-A9, API 2.0.0-ba): its configuration with a temporary key (made
      * here, never a real one) is the one init message; [wsUrl] the stream's address (a test's own server).
      */
-    fun sonioxGrants(channels: List<String> = listOf("me"), wsUrl: String = "wss://stt-rt.soniox.com/transcribe-websocket"): String {
+    fun sonioxGrants(
+        channels: List<String> = listOf("me"),
+        wsUrl: String = "wss://stt-rt.soniox.com/transcribe-websocket",
+        grantId: String? = null
+    ): String {
         val grants = channels.joinToString(",") { channel ->
             val config = """{"api_key":"temp:${"t".repeat(16)}","model":"stt-rt-v5","audio_format":"pcm_s16le","sample_rate":16000,""" +
                 """"num_channels":1,"enable_endpoint_detection":true,"language_hints":["ur","en"],"context":{"terms":["Acme Holdings"]}}"""
@@ -191,6 +199,6 @@ object ServerFixtures {
                 "audio":{"encoding":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":50},"init_messages":[$config]}"""
         }
         return """{"provider":"soniox","mode":"cloud","expires_at":"2026-10-24T09:01:00+00:00",""" +
-            """"keyterms":["Acme Holdings"],"grants":[$grants]}"""
+            """"keyterms":["Acme Holdings"],"grants":[$grants]${grantField(grantId)}}"""
     }
 }

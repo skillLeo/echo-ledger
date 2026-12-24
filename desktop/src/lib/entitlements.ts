@@ -67,6 +67,16 @@ export function refreshUpgradeRequest(): Promise<void> {
   }, () => undefined);
 }
 
+/**
+ * The free trial this account may still start (`plan.trial_offer`, 2.0.0-bt): its days and the plan's name, from the
+ * plans on offer. None while a trial runs, after one, or on an older server.
+ */
+export function trialOffer(e: Entitlements | null | undefined): { days: number; plan: string } | null {
+  const offer = e?.plan?.trial_offer;
+  if (!offer || !offer.plan || !Number.isFinite(offer.days) || offer.days <= 0 || e?.plan?.trial) return null;
+  return { days: Math.round(offer.days), plan: planName(e?.plans?.find((p) => p.key === offer.plan) ?? { key: offer.plan, name: "" }) };
+}
+
 /** Tests start from nothing. */
 export function resetEntitlementsForTests(value: Entitlements | null | undefined = undefined): void {
   reading = null;
@@ -267,6 +277,22 @@ export function monthlyPrice(plan: Pick<OfferedPlan, "price" | "price_pkr" | "pr
   const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? Math.round(plan.price_pkr) : null;
   if (lang === "en" || pkr === null) return priceText(plan);
   return wordsIn(lang).t(":price a month", { price: `Rs ${pkr.toLocaleString("en-US")}` });
+}
+
+/**
+ * A free plan's line where a price would be, as the web says it (UpgradeFlow::freeLine): its transcription minutes when
+ * EchoLedger makes its transcripts ("120 transcription minutes a month, free."), else the person's own Groq key.
+ */
+export function freeLine(platform: boolean, minutes: number | null | undefined, lang: Lang = language()): string {
+  const { t } = wordsIn(lang);
+  return platform && typeof minutes === "number" && minutes > 0
+    ? t(":minutes transcription minutes a month, free.", { minutes: Math.round(minutes).toLocaleString("en-US") })
+    : t("Transcripts use your own free Groq key.");
+}
+
+/** [freeLine] for a plan on offer: the features it includes and its own monthly minutes. */
+export function offeredFreeLine(plan: Pick<OfferedPlan, "features" | "limits">, lang: Lang = language()): string {
+  return freeLine((plan.features ?? []).includes("platform_transcription"), plan.limits?.monthly_minutes, lang);
 }
 
 /** Whether this person transcribes with their own key: the plan has no platform transcription. */

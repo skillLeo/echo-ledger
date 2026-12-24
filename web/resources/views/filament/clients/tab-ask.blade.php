@@ -14,7 +14,7 @@
                 <button type="button" wire:click="$set('askLanguage', 'en')" aria-pressed="{{ $this->askLanguage === 'en' ? 'true' : 'false' }}">{{ __('English') }}</button>
                 <button type="button" wire:click="$set('askLanguage', 'roman_urdu')" aria-pressed="{{ $this->askLanguage === 'roman_urdu' ? 'true' : 'false' }}">{{ __('Roman Urdu') }}</button>
             </span>
-            <button type="submit" class="el-pill el-pill-primary" wire:loading.attr="disabled" wire:target="ask">
+            <button type="submit" class="el-pill el-pill-primary" wire:loading.attr="disabled" wire:target="ask" @disabled(! $configured)>
                 <span wire:loading.remove wire:target="ask">{{ __('Ask') }}</span>
                 <span wire:loading wire:target="ask">{{ __('Asking…') }}</span>
             </button>

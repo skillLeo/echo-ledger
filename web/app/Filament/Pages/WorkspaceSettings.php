@@ -27,6 +27,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\WorkspaceEraser;
 use App\Services\Workspaces\Workspaces;
 use App\Support\EmailAddress;
+use App\Support\Limits;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -263,7 +264,7 @@ class WorkspaceSettings extends Page implements HasTable
                 ->authorize(fn (): bool => $this->can('manage'))
                 ->modalDescription(__('AI apps read what a person can open here, once that person connects one. Turned off, nobody here but you can use them, and connections made before stop.'))
                 ->fillForm(fn (): array => ['ai_apps' => $this->workspace()->ai_apps ?? true])
-                ->schema([Toggle::make('ai_apps')->label(__('Let people here use AI apps'))])
+                ->schema([Toggle::make('ai_apps')->label(__('Let people here use AI apps'))])->modalSubmitActionLabel(__('Save'))
                 ->action(function (array $data): void {
                     $workspace = $this->workspaceOrFail();
                     $on = (bool) ($data['ai_apps'] ?? true);
@@ -378,13 +379,12 @@ class WorkspaceSettings extends Page implements HasTable
             return;
         }
         $key = 'add-member:'.$this->user()->id;
-        if (RateLimiter::tooManyAttempts($key, self::ADDS_PER_HOUR)) {
+        if (! Limits::take($key, self::ADDS_PER_HOUR, 3600)) {
             Notification::make()->title(__('Too many invitations sent for now'))
                 ->body(__('Try again in :minutes minutes.', ['minutes' => ceil(RateLimiter::availableIn($key) / 60)]))->danger()->send();
 
             return;
         }
-        RateLimiter::hit($key, 3600);
         $this->attempt(fn () => app(Invitations::class)->invite($this->workspaceOrFail(), $this->user(), $invitation->email, $invitation->role), __('Invitation sent again to :email', ['email' => $invitation->email]));
     }
 
@@ -395,13 +395,12 @@ class WorkspaceSettings extends Page implements HasTable
             return;
         }
         $key = 'cancel-invitation:'.$this->user()->id;
-        if (RateLimiter::tooManyAttempts($key, self::CANCELS_PER_HOUR)) {
+        if (! Limits::take($key, self::CANCELS_PER_HOUR, 3600)) {
             Notification::make()->title(__('Too many invitations cancelled for now'))
                 ->body(__('Try again in :minutes minutes.', ['minutes' => ceil(RateLimiter::availableIn($key) / 60)]))->danger()->send();
 
             return;
         }
-        RateLimiter::hit($key, 3600);
         $invitation = WorkspaceInvitation::query()->where('workspace_id', CurrentWorkspace::id())->whereNull('accepted_at')->find($id);
         if ($invitation instanceof WorkspaceInvitation) {
             $invitation->delete();
@@ -415,20 +414,19 @@ class WorkspaceSettings extends Page implements HasTable
     {
         // Each one emails the address: 20 an hour, so a workspace cannot be used to send this server's emails to a
         // list of strangers.
-        $key = 'add-member:'.$this->user()->id;
-        if (RateLimiter::tooManyAttempts($key, self::ADDS_PER_HOUR)) {
-            Notification::make()->title(__('Too many people added for now'))
-                ->body(__('Try again in :minutes minutes.', ['minutes' => ceil(RateLimiter::availableIn($key) / 60)]))->danger()->send();
-
-            return;
-        }
         $role = WorkspaceRole::tryFrom($data['role']);
         if ($role === null || ! $this->can('assignRole', $role)) {
             Notification::make()->title(__('You cannot give that role.'))->danger()->send();
 
             return;
         }
-        RateLimiter::hit($key, 3600);
+        $key = 'add-member:'.$this->user()->id;
+        if (! Limits::take($key, self::ADDS_PER_HOUR, 3600)) {
+            Notification::make()->title(__('Too many people added for now'))
+                ->body(__('Try again in :minutes minutes.', ['minutes' => ceil(RateLimiter::availableIn($key) / 60)]))->danger()->send();
+
+            return;
+        }
         $email = EmailAddress::normalize($data['email']);
         $user = User::query()->where('email', $email)->first();
         // While nobody may sign up, an address without an account gets one with a one-time password and joins at once
