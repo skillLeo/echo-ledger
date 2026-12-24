@@ -313,7 +313,7 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
 }
 
 /** The dialog for a new label from a recording's Labels ▸ New label…: made, then the recordings go in it. */
-export function NewLabelFor({ ids, onClose, onMade }: { ids: readonly string[]; onClose: () => void; onMade: (list: ListItem, ids: readonly string[]) => void }) {
+export function NewLabelFor({ ids, name, onClose, onMade }: { ids: readonly string[]; name?: string; onClose: () => void; onMade: (list: ListItem, ids: readonly string[]) => void }) {
   const { lists: all, setLists } = useLists();
   useLanguage();
   const words = labelWords();
@@ -325,7 +325,7 @@ export function NewLabelFor({ ids, onClose, onMade }: { ids: readonly string[]; 
     onMade(made, ids);
   };
   return (
-    <NewListDialog open onClose={onClose} existing={(all ?? []).map((l) => l.name)} reserved={reserved} usedColours={(all ?? []).map((l) => l.color)}
+    <NewListDialog open initialName={name} onClose={onClose} existing={(all ?? []).map((l) => l.name)} reserved={reserved} usedColours={(all ?? []).map((l) => l.color)}
       words={{ ...words.newDialog, ...nameWords(words.newDialog.duplicate, reserved) }} onCreate={(name, color) => void create(name, color).catch(() => undefined)} />
   );
 }
