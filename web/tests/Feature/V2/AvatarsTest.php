@@ -146,7 +146,7 @@ it('shows the workspace\'s people with their avatars, and each invitation and in
 
     avatarsV2(false);
     $html = (string) $this->get('/app/workspace')->assertOk()->getContent();
-    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);';
+    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
     expect($html)->not->toContain('v2-avatar')->not->toContain('v2-person')
         ->toContain('<td style="'.$cell.'">hamza@example.com</td><td style="'.$cell.'">Member</td>')
         ->toContain('<td style="'.$cell.'">Member</td><td style="'.$cell.'">Saif Hassam</td>');
