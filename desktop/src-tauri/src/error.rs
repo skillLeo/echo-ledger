@@ -10,8 +10,10 @@ pub enum AppError {
     Coded { code: String, detail: serde_json::Value },
     #[error("This computer is not signed in to an EchoLedger server yet.")]
     NotPaired,
-    #[error("Network error: {0}")]
-    Network(String),
+    /// A request that didn't reach the server, or whose answer didn't come back: said in the app's own words
+    /// ([`Connection`]), its transport text logged once where it happened (DP-B8).
+    #[error("{0}")]
+    Network(NetworkFailure),
     /// A non-2xx answer other than 401. `code` is the machine-readable `code` of docs/API.md (since v1.1);
     /// `retry_after_secs` is the `Retry-After` header in seconds (always present on a 429).
     #[error("{}", server_text(*.status, .message, .code.as_deref(), .retry_after_secs))]
@@ -280,11 +282,116 @@ impl AppError {
     }
 }
 
-impl From<reqwest::Error> for AppError {
-    fn from(e: reqwest::Error) -> Self {
-        // reqwest errors may embed the URL; ours never carry tokens in URLs.
-        Self::Network(network_detail(&e))
+/// Why a request didn't get through, as people are told it (DP-B8): one calm sentence for each, never the transport's
+/// own words ("error sending request for url …", in English in an Urdu window too). Each is a core line
+/// (src/i18n/coreWords.json), said in the window's language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// The server's name could not be looked up, or this computer has no network: offline.
+    Offline,
+    /// The network is there and the server didn't take the connection (refused, reset, no route to it).
+    Unreachable,
+    /// The server took the connection and didn't answer in time.
+    TimedOut,
+    /// The server's certificate, or its pin, was refused (A6.DR12): a network that reads the traffic, as some hotel
+    /// and office networks do.
+    Certificate,
+    /// The connection broke after it was made, or anything else on the way.
+    Lost,
+}
+
+impl Connection {
+    pub const ALL: [Connection; 5] = [Self::Offline, Self::Unreachable, Self::TimedOut, Self::Certificate, Self::Lost];
+
+    /// The English sentence (desktop/src/lib/connection.ts CONNECTION_WORDS knows them too).
+    pub const fn sentence(self) -> &'static str {
+        match self {
+            Self::Offline => "You're offline. Check your internet connection and try again.",
+            Self::Unreachable => "EchoLedger couldn't reach the server. Try again in a moment.",
+            Self::TimedOut => "The server took too long to answer. Try again in a moment.",
+            Self::Certificate => "The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.",
+            Self::Lost => "The connection to the server was lost. Try again.",
+        }
     }
+}
+
+/// A transport failure: its kind, which is what people read, and the transport's own text, which only the log gets.
+#[derive(Clone, Debug)]
+pub struct NetworkFailure {
+    pub kind: Connection,
+    pub detail: String,
+}
+
+impl std::fmt::Display for NetworkFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::words::tr(self.kind.sentence()))
+    }
+}
+
+/// Tests make one from a few words: a server that couldn't be reached.
+#[cfg(test)]
+impl From<&str> for NetworkFailure {
+    fn from(detail: &str) -> Self {
+        Self { kind: Connection::Unreachable, detail: detail.into() }
+    }
+}
+
+impl From<reqwest::Error> for AppError {
+    fn from(mut e: reqwest::Error) -> Self {
+        // reqwest's text carries the URL, and some of ours are signed (a recording's playback, an avatar, the account
+        // export: ?expires=…&signature=…): the log keeps where it went, never its query, fragment or sign-in.
+        if let Some(url) = e.url_mut() {
+            url.set_query(None);
+            url.set_fragment(None);
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+        }
+        let failure = NetworkFailure { kind: connection_of(&e), detail: network_detail(&e) };
+        eprintln!("[echoledger] network ({:?}): {}", failure.kind, failure.detail);
+        Self::Network(failure)
+    }
+}
+
+/// The kind of a transport failure, from what reqwest and the system say about it (pure).
+fn connection_of(e: &reqwest::Error) -> Connection {
+    use std::io::ErrorKind;
+    if tls_failure(e).is_some() {
+        return Connection::Certificate;
+    }
+    let io = io_kind(e);
+    if e.is_timeout() || io == Some(ErrorKind::TimedOut) {
+        return Connection::TimedOut;
+    }
+    if e.is_connect() {
+        let offline = looked_up_in_vain(e) || matches!(io, Some(ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown | ErrorKind::HostUnreachable));
+        return if offline { Connection::Offline } else { Connection::Unreachable };
+    }
+    Connection::Lost
+}
+
+/// The kind of the first system error in the cause chain.
+fn io_kind(e: &(dyn std::error::Error + 'static)) -> Option<std::io::ErrorKind> {
+    let mut current = Some(e);
+    while let Some(err) = current {
+        if let Some(io) = err.downcast_ref::<std::io::Error>() {
+            return Some(io.kind());
+        }
+        current = err.source();
+    }
+    None
+}
+
+/// Whether the server's name could not be looked up: hyper-util says "dns error" for every resolver failure, in its
+/// own words (never the system's, which are in the system's language).
+fn looked_up_in_vain(e: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current = Some(e);
+    while let Some(err) = current {
+        if err.to_string() == "dns error" {
+            return true;
+        }
+        current = err.source();
+    }
+    false
 }
 
 /// The text of a transport failure with its causes. reqwest's own message ("error sending request for url ...")
@@ -311,14 +418,14 @@ fn network_detail(e: &reqwest::Error) -> String {
 fn tls_failure(e: &(dyn std::error::Error + 'static)) -> Option<String> {
     let mut current = Some(e);
     while let Some(err) = current {
-        if let Some(tls) = err.downcast_ref::<rustls::Error>() {
-            return Some(tls.to_string());
-        }
-        if let Some(io) = err.downcast_ref::<std::io::Error>()
-            && let Some(inner) = io.get_ref()
-            && let Some(tls) = inner.downcast_ref::<rustls::Error>()
-        {
-            return Some(tls.to_string());
+        // A system error's source() skips the error it wraps, and the TLS connector wraps rustls's in two of them
+        // (Other around InvalidData): each layer is looked inside.
+        let mut layer = Some(err);
+        while let Some(inner) = layer {
+            if let Some(tls) = inner.downcast_ref::<rustls::Error>() {
+                return Some(tls.to_string());
+            }
+            layer = inner.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()).map(|wrapped| wrapped as &(dyn std::error::Error + 'static));
         }
         current = err.source();
     }
@@ -482,5 +589,127 @@ mod server_text_tests {
         assert_eq!(locked(None).to_string(), "Too many sign-in attempts. Wait a few minutes, then try again.");
         assert_eq!(server(403, "Screen moments are not in your plan", Some("feature_not_in_plan")).to_string(), "Screen moments are not in your plan");
         assert_eq!(server(403, "Your plan has 3 seats.", Some("seat_limit_reached")).to_string(), "Your plan has 3 seats.");
+    }
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::{AppError, Connection, connection_of};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    /// What a request to `url` fails with, from a client that waits at most a second.
+    async fn failure(url: &str, client: reqwest::ClientBuilder) -> reqwest::Error {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        client.timeout(Duration::from_secs(1)).build().unwrap().get(url).send().await.expect_err("it can't succeed")
+    }
+
+    /// A port nothing listens on.
+    fn closed_port() -> u16 {
+        TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    }
+
+    struct NoNames;
+    impl reqwest::dns::Resolve for NoNames {
+        fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            Box::pin(async { Err("no network".into()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_cannot_be_looked_up_is_offline() {
+        let e = failure("http://server.example.test/api/config", reqwest::Client::builder().dns_resolver(NoNames)).await;
+        assert_eq!(connection_of(&e), Connection::Offline, "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_connection_is_a_server_out_of_reach() {
+        let e = failure(&format!("http://127.0.0.1:{}/api/config", closed_port()), reqwest::Client::builder()).await;
+        assert_eq!(connection_of(&e), Connection::Unreachable, "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_timed_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Takes the connection and keeps it open without a word.
+        std::thread::spawn(move || {
+            if let Ok((socket, _)) = listener.accept() {
+                std::thread::sleep(Duration::from_secs(3));
+                drop(socket);
+            }
+        });
+        let e = failure(&format!("http://127.0.0.1:{port}/api/config"), reqwest::Client::builder()).await;
+        assert_eq!(connection_of(&e), Connection::TimedOut, "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn a_connection_closed_before_the_answer_is_lost() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Reads the request, then hangs up without an answer.
+        std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut request = [0u8; 1024];
+                let _ = socket.read(&mut request);
+                let _ = socket.flush();
+            }
+        });
+        let e = failure(&format!("http://127.0.0.1:{port}/api/config"), reqwest::Client::builder()).await;
+        assert_eq!(connection_of(&e), Connection::Lost, "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn the_log_never_keeps_a_signed_link_s_query_or_a_sign_in() {
+        let url = format!("http://someone:hunter2@127.0.0.1:{}/api/recordings/rec-1/audio?expires=1&signature=SECRET#private", closed_port());
+        let e: AppError = failure(&url, reqwest::Client::builder()).await.into();
+        let AppError::Network(failure) = &e else { panic!("{e:?}") };
+        assert!(failure.detail.contains("127.0.0.1") && failure.detail.contains("/api/recordings/rec-1/audio"), "where it went: {}", failure.detail);
+        for secret in ["SECRET", "signature", "expires", "private", "someone", "hunter2"] {
+            assert!(!failure.detail.contains(secret), "{secret} in: {}", failure.detail);
+            assert!(!e.to_string().contains(secret), "{secret} in: {e}");
+            assert!(!format!("{e:?}").contains(secret), "{secret} in: {e:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn people_read_the_calm_sentence_and_never_the_transport_s_words() {
+        let e: AppError = failure(&format!("http://127.0.0.1:{}/api/config", closed_port()), reqwest::Client::builder()).await.into();
+        let AppError::Network(failure) = &e else { panic!("{e:?}") };
+        assert!(failure.detail.contains("127.0.0.1"), "the log keeps the transport's words: {}", failure.detail);
+        // As the window gets it (a command's error) and as a toast shows it.
+        let shown = serde_json::to_value(&e).unwrap();
+        assert_eq!(shown, serde_json::json!("EchoLedger couldn't reach the server. Try again in a moment."));
+        assert_eq!(e.to_string(), Connection::Unreachable.sentence());
+        for word in ["Network error", "error sending request", "127.0.0.1", "tcp", "Connection refused"] {
+            assert!(!e.to_string().contains(word), "{word} in {e}");
+        }
+    }
+
+    #[test]
+    fn each_sentence_is_a_core_line_with_its_urdu() {
+        // The window sends the core its lines in its language (words.rs): each sentence must be one it knows, with an
+        // Urdu line the core takes, so an Urdu window never reads English here.
+        let known = crate::words::known();
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        for kind in Connection::ALL {
+            let sentence = kind.sentence().to_string();
+            assert!(known.contains(&sentence), "in src/i18n/coreWords.json: {sentence}");
+            let urdu = catalogue.get(&sentence).unwrap_or_else(|| panic!("no Urdu in ur.json: {sentence}"));
+            let words = crate::words::accept("ur", [(sentence.clone(), urdu.clone())].into());
+            assert_eq!(words.lines.get(&sentence), Some(urdu), "the core takes its Urdu line");
+        }
+        let distinct: std::collections::HashSet<_> = Connection::ALL.iter().map(|k| k.sentence()).collect();
+        assert_eq!(distinct.len(), Connection::ALL.len());
+    }
+
+    #[test]
+    fn the_window_knows_each_sentence() {
+        // desktop/src/lib/connection.ts tells a connection failure by these sentences (in English, or as its catalogue says them).
+        let window = include_str!("../../src/lib/connection.ts");
+        for kind in Connection::ALL {
+            assert!(window.contains(&format!("{:?}", kind.sentence())), "CONNECTION_WORDS lacks: {}", kind.sentence());
+        }
     }
 }
