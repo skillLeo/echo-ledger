@@ -49,7 +49,8 @@ if lineage=$("$tools/apksigner" lineage --in "$apk" --print-certs 2>/dev/null); 
   grep -qi "$old_debug" <<<"$lineage" && fail "the debug key of the builds up to 2.2.0 is in the signing history"
 fi
 pass "signed, and with no debug key"
-signers=$( (grep -i "^Signer.*certificate SHA-256 digest: " <<<"$verify" || true) | sed 's/.*digest: //' | tr 'A-F' 'a-f' | sort -u)
+# apksigner up to 36 says "Signer #1 certificate …"; 37 says "V2 Signer: certificate …" (and V3, V3.1).
+signers=$( (grep -iE "^(Signer #[0-9]+|V[0-9.]+ Signer:) certificate SHA-256 digest: " <<<"$verify" || true) | sed 's/.*digest: //' | tr 'A-F' 'a-f' | sort -u)
 [ -n "$signers" ] || fail "no signer certificate in apksigner's answer"
 while read -r digest; do
   [ "$digest" = "$release_cert" ] || fail "signed with another key ($digest), not the release key: phones would refuse this update"
