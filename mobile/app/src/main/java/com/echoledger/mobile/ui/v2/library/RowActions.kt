@@ -97,7 +97,13 @@ internal suspend fun runRowAction(
  * Move to Trash for one recording or many (classic's path: bulk "delete"): said at once, and Undo shows only once they
  * went, bringing back exactly those.
  */
-internal suspend fun trashWithUndo(vm: MainViewModel, context: Context, toasts: EchoToastState, scope: CoroutineScope, items: List<LibraryItem>) {
+internal suspend fun trashWithUndo(
+    vm: MainViewModel,
+    context: Context,
+    toasts: EchoToastState,
+    scope: CoroutineScope,
+    items: List<LibraryItem>
+) {
     val res = context.resources
     val outcome = vm.deleteMany(items.map { it.id }) ?: return
     val went = outcome.went

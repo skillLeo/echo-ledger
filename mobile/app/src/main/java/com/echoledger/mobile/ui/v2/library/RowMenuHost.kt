@@ -42,7 +42,7 @@ internal fun RecordingRowMenu(vm: MainViewModel, at: RowMenuAt?, onClose: () -> 
     }
     fun act(action: SelectionAction, item: LibraryItem) {
         scope.launch {
-            runRowAction(action, listOf(item.id), listOf(item), vm, context, toasts, settings, scope, onAsk = { asking = it }, onTrash = ::trash)
+            runRowAction(action, listOf(item.id), listOf(item), vm, context, toasts, settings, scope, { asking = it }, ::trash)
         }
     }
     at?.let { open ->

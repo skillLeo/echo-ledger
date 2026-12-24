@@ -470,7 +470,7 @@ fun V2LibraryScreen(
     // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
     fun act(action: SelectionAction, ids: List<String> = ticked.toList(), items: List<LibraryItem> = visible.filter { it.id in ticked }) {
         scope.launch {
-            val run = runRowAction(action, ids, items, vm, context, toasts, settings, scope, onAsk = { asking = it }, onTrash = ::deleteRows)
+            val run = runRowAction(action, ids, items, vm, context, toasts, settings, scope, { asking = it }, ::deleteRows)
             // Only what was done or is gone leaves: a tick changed meanwhile, or one a filter hides, stays.
             run?.let { picked = picked - it.done - it.notFound }
             val keepsSelection =
