@@ -749,7 +749,8 @@ starts, never to one already running.
 - **Live sessions given and refused** (same section, since 2.0.0-ca; read-only): how many times the apps asked for live
   captions, dictation, a practice's speech or Live Translate in the last hour and the last 24 hours. It shows how many
   were given and how many refused, by reason: **Update needed** (the switch above), **Hourly limit**, **Too many open**,
-  **Monthly limit**, **Busy (app retries)** and **Other**. It also counts the accounts and the paying accounts refused,
+  **Monthly limit**, **Not in the plan** (a plan without live captions or dictation on the server's engines, such as
+  Free), **Busy (app retries)** and **Other**. It also counts the accounts and the paying accounts refused,
   and shows the last 24 hours by app and version. Counts only, no names; each answer is kept 7 days. A red banner says
   when more than 5 paying accounts were asked to update within 30 minutes: then turn **Only apps that report every live
   session** off until the update reaches them (docs/runbooks/RELEASE_DAY_COSTS.md, section 3).

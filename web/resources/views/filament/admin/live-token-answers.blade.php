@@ -6,6 +6,7 @@
         \App\Services\Usage\LiveTokenAnswers::HOURLY => __('Hourly limit'),
         \App\Services\Usage\LiveTokenAnswers::OPEN => __('Too many open'),
         \App\Services\Usage\LiveTokenAnswers::MONTHLY => __('Monthly limit'),
+        \App\Services\Usage\LiveTokenAnswers::PLAN => __('Not in the plan'),
         \App\Services\Usage\LiveTokenAnswers::BUSY => __('Busy (app retries)'),
         \App\Services\Usage\LiveTokenAnswers::OTHER => __('Other'),
     ];
