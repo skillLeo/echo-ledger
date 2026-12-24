@@ -5886,8 +5886,9 @@ Request link</span>
                             <div
                     class="fi-sc-component"
                 >
-                    <div hidden data-live-watch="10s" wire:key="KEY" wire:poll.10s="liveCheck"
-    x-data x-on:focus.window.debounce.300ms="$wire.liveCheck()" x-on:visibilitychange.document.debounce.300ms="document.hidden || $wire.liveCheck()"
+                    <div hidden data-live-watch="10s" wire:key="KEY"
+    x-data="{ timer: null, last: Date.now(), init() { this.timer = setInterval(() => { if (document.hidden || Date.now() - this.last < (parseInt(this.$el.dataset.liveWatch, 10) || 10) * 1000) return; this.last = Date.now(); this.$wire.liveCheck() }, 1000) }, destroy() { clearInterval(this.timer) } }"
+    x-on:focus.window.debounce.300ms="$wire.liveCheck()" x-on:visibilitychange.document.debounce.300ms="document.hidden || $wire.liveCheck()"
     x-on:el-library-changed.window.debounce.400ms="$wire.liveCheck()"></div>
                 </div>
                     </div>

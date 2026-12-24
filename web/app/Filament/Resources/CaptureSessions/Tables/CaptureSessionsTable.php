@@ -1013,6 +1013,21 @@ final class CaptureSessionsTable
         return $final !== null && $final->status === TranscriptStatus::Completed && (TranscriptViews::rowSummary($final)['status'] ?? null) === 'making';
     }
 
+    /**
+     * The newest recordings of [$sessions] as a live check reads them (App\Filament\Support\LiveList::moving): their
+     * status and when they changed, with their final transcript's row columns (rowTranscriptColumns), never its lines.
+     *
+     * @param  Builder<CaptureSession>  $sessions
+     * @return Collection<int, CaptureSession>
+     */
+    public static function forMovingCheck(Builder $sessions, int $limit = 50): Collection
+    {
+        return (clone $sessions)->reorder()->latest('capture_sessions.started_at')->limit($limit)
+            ->select(['capture_sessions.id', 'capture_sessions.status', 'capture_sessions.started_at', 'capture_sessions.updated_at'])
+            ->with(['finalTranscript' => fn ($final) => self::rowTranscriptColumns($final)])
+            ->get();
+    }
+
     /** @param  iterable<mixed>|null  $records  the rows the list shows now */
     public static function showsPending(?iterable $records): bool
     {

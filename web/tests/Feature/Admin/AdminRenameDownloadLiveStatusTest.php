@@ -248,7 +248,7 @@ describe('live status', function () {
         // Since the project pages follow live, the list keeps one quiet check every 10 seconds that draws nothing unless
         // the person's recordings changed; the list itself is drawn again every 5 seconds only while a row moves.
         $done = CaptureSession::factory()->create(['user_id' => $this->admin->id, 'status' => SessionStatus::Completed]);
-        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll.5s')->toContain('wire:poll.10s="liveCheck"');
+        expect($this->panelComponent(ListCaptureSessions::class)->html())->not->toContain('wire:poll.5s')->toContain('data-live-watch="10s"')->not->toContain('wire:poll.10s');
 
         $uploading = CaptureSession::factory()->create(['user_id' => $this->admin->id, 'status' => SessionStatus::Uploading]);
         expect($this->panelComponent(ListCaptureSessions::class)->html())->toContain('wire:poll.5s');

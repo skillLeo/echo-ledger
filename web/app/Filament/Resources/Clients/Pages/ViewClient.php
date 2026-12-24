@@ -514,7 +514,8 @@ class ViewClient extends ViewRecord
         $client = $this->client();
         $projects = $this->withDescendants();
         $sessions = CaptureSession::query()->where('workspace_id', $client->workspace_id)->where('user_id', $client->user_id)->whereIn('client_id', $projects);
-        $this->liveMoving = LiveList::moving((clone $sessions)->latest('started_at')->limit(50)->with('finalTranscript')->get());
+        // The newest rows' status and their transcript's row columns only: a quiet check never reads a transcript's lines.
+        $this->liveMoving = LiveList::moving(CaptureSessionsTable::forMovingCheck($sessions));
 
         return LiveList::stamp(LiveList::recordings($sessions), LiveList::rows(ClientFile::query()->where('client_id', $client->id)),
             LiveList::rows(Client::query()->where('parent_id', $client->id)), $this->liveMoving ? [LiveList::step()] : []);

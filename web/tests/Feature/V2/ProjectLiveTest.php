@@ -20,6 +20,7 @@ use App\Services\Projects\FilingRules;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\Teammates;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -119,17 +120,33 @@ it('shows one moved in from another project, filed by a rule, or arriving from a
 
 it('follows a row\'s status as the Library does, checking as often as the Library while one is moving', function () {
     $page = liveProject($this);
-    expect($page->html())->toContain('data-live-watch="10s"')->toContain('wire:poll.10s="liveCheck"');
+    expect($page->html())->toContain('data-live-watch="10s"')->not->toContain('wire:poll');
 
     $call = liveRecording($this->owner, 'Live status call', $this->project);
     $transcript = Fx::transcript($call);
     $transcript->forceFill(['status' => TranscriptStatus::Processing])->save();
     $moving = $page->call('liveCheck')->html();
-    expect($moving)->toContain('Live status call')->toContain('data-live-watch="5s"')->toContain('wire:poll.5s="liveCheck"');
+    expect($moving)->toContain('Live status call')->toContain('data-live-watch="5s"')->not->toContain('wire:poll');
 
     Carbon::setTestNow(now()->addSeconds(5));
     $transcript->forceFill(['status' => TranscriptStatus::Completed])->save();
     expect($page->call('liveCheck')->html())->toContain('data-live-watch="10s"');
+});
+
+it('reads no transcript\'s lines on a quiet check, only the rows\' status columns', function () {
+    $page = liveProject($this);
+    $call = liveRecording($this->owner, 'Long call', $this->project);
+    Fx::transcript($call)->forceFill(['status' => TranscriptStatus::Processing])->save();
+    $sql = [];
+    DB::listen(function ($query) use (&$sql): void {
+        $sql[] = $query->sql;
+    });
+    $page->call('liveCheck');
+
+    // The queries read from transcripts themselves (their first table), never a transcript's whole text or lines.
+    $transcripts = array_values(array_filter($sql, fn (string $q): bool => preg_match('/^\s*select\b.*?\bfrom\s+[`"]?(\w+)/is', $q, $m) === 1 && $m[1] === 'transcripts'));
+    expect($transcripts)->not->toBe([])
+        ->and(array_values(array_filter($transcripts, fn (string $q): bool => preg_match('/select \*|[`"]transcripts[`"]\.\*|[`"](segments|text)[`"]/i', $q) === 1)))->toBe([]);
 });
 
 it('draws the Library\'s own row for a recording, the same in the project as in the Library', function () {
@@ -154,7 +171,10 @@ it('watches on focus, when the tab is shown again and when the Library changed, 
     $html = liveProject($this)->html();
 
     expect($html)->toContain('data-live-watch')->toContain('x-on:focus.window.debounce.300ms="$wire.liveCheck()"')
-        ->toContain('x-on:visibilitychange.document.debounce.300ms')->toContain('x-on:el-library-changed.window.debounce.400ms="$wire.liveCheck()"');
+        ->toContain('x-on:visibilitychange.document.debounce.300ms')->toContain('x-on:el-library-changed.window.debounce.400ms="$wire.liveCheck()"')
+        // Its timer asks nothing while the tab is hidden (a browser only slows wire:poll there), at the pace drawn last.
+        ->toContain('if (document.hidden || Date.now() - this.last < (parseInt(this.$el.dataset.liveWatch, 10) || 10) * 1000) return;')
+        ->toContain('destroy() { clearInterval(this.timer) }')->not->toContain('wire:poll');
 });
 
 it('counts the All projects cards again when a recording is filed elsewhere', function () {

@@ -218,7 +218,7 @@ describe('ask', function () {
 describe('polling', function () {
     it('refreshes only while the brief is being made, a file read or notes written', function () {
         // The quick refresh only while something is being made; the live lists' quiet check (filament.v2.live-watch) is always there.
-        expect(workspacePage($this)->html())->not->toContain('="refreshWorkspace"')->toContain('wire:poll.10s="liveCheck"');
+        expect(workspacePage($this)->html())->not->toContain('="refreshWorkspace"')->toContain('data-live-watch="10s"');
 
         $brief = ClientBrief::query()->create(['workspace_id' => $this->client->workspace_id, 'client_id' => $this->client->id, 'status' => 'working', 'sections' => ClientBrief::emptySections()]);
         expect(workspacePage($this)->html())->toContain('wire:poll.5s="refreshWorkspace"');
