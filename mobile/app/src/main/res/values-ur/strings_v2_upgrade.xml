@@ -36,10 +36,16 @@
     <string name="v2_up_iban">IBAN</string>
     <string name="v2_up_account_number">اکاؤنٹ نمبر</string>
     <string name="v2_up_bank">بینک</string>
+    <string name="v2_up_pay_by_bank">بینک ٹرانسفر سے ادائیگی</string>
+    <string name="v2_up_pay_by_jazzcash">JazzCash سے ادائیگی</string>
+    <string name="v2_up_account_name">اکاؤنٹ کا نام</string>
+    <string name="v2_up_jazzcash_number">JazzCash نمبر</string>
     <string name="v2_up_reference">ریفرنس</string>
-    <string name="v2_up_reference_help">اگر آپ کی بینک ایپ میں نوٹ یا ریمارکس کا خانہ ہے تو یہ لکھیں۔ بھول جائیں تو کوئی بات نہیں، آپ کی رسید کافی ہے۔</string>
+    <string name="v2_up_reference_help">اگر آپ کی ادائیگی کی ایپ میں نوٹ یا ریمارکس کا خانہ ہے تو یہ لکھیں۔ بھول جائیں تو کوئی بات نہیں، آپ کی رسید کافی ہے۔</string>
     <string name="v2_up_any_bank">کسی بھی بینک ایپ، JazzCash، Easypaisa، NayaPay یا SadaPay سے ادائیگی کریں۔</string>
     <string name="v2_up_title_check">آپ کی بینک ایپ تصدیق سے پہلے اکاؤنٹ ٹائٹل دکھاتی ہے۔ اس میں %1$s لکھا ہونا چاہیے۔ اگر نہیں تو رک جائیں اور ہم سے رابطہ کریں۔</string>
+    <string name="v2_up_any_jazzcash">اس JazzCash نمبر پر JazzCash سے یا کسی بھی ایسی ایپ سے بھیجیں جو JazzCash پر رقم بھیجتی ہو۔</string>
+    <string name="v2_up_name_check">تصدیق سے پہلے آپ کی ایپ اکاؤنٹ کا نام دکھاتی ہے۔ اس پر %1$s لکھا ہونا چاہیے۔ اگر ایسا نہ ہو تو رک جائیں اور ہم سے رابطہ کریں۔</string>
     <string name="v2_up_share_details">تفصیلات شیئر کریں</string>
     <string name="v2_up_share_head">EchoLedger %1$s کی ادائیگی</string>
     <string name="v2_up_paid_add">ادائیگی کر دی؟ رسید کا اسکرین شاٹ شامل کریں تاکہ ہم اسے دیکھ سکیں۔</string>

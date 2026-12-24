@@ -277,6 +277,17 @@ describe("Settings › Calls › Call rules", () => {
     expect(screen.getByText(/^Automatically recorded calls shorter than 45 seconds, and missed calls, aren't kept\./)).toBeInTheDocument();
   });
 
+  it.each(["new", "classic"] as const)("%s look: the account's call choices say they are the computers' and the website's, and the phone keeps its own", async (look) => {
+    respond("call_rules_get", ACCOUNT);
+    if (look === "new") render(<CallsPageV2 settings={makeSettings()} patch={vi.fn()} platform="windows" onSites={vi.fn()} onConsent={vi.fn()} onRules={vi.fn()} />);
+    else render(<CallsPage settings={makeSettings()} patch={vi.fn()} platform="windows" onSites={vi.fn()} consentRead onConsent={vi.fn()} onRules={vi.fn()} />);
+    await flush();
+    // The phone doesn't read the account's call rules yet: no line may say every device.
+    expect(screen.getByText("For a contact or an app, on your computers and the website. The phone keeps its own After each call setting.")).toBeInTheDocument();
+    expect(screen.getByText(/the same on your computers and the website; this computer's own seconds don't apply while it is on\. The phone keeps its own setting for short calls\.$/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/every device/);
+  });
+
   it("the words: After each call from the account, never chosen is Ask me; the start notes only with a contact rule", () => {
     expect(accountAfterEachCall({ after_call: null })).toBe("ask");
     expect(accountAfterEachCall({ after_call: "dont_record" })).toBe("off");

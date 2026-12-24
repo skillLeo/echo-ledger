@@ -125,8 +125,9 @@ so Store installs show no SmartScreen warning and need no certificate of ours. T
   the job. The "MSIX check" job installs it on Server 2025 and Server 2022 and proves, in the packaged app, sound
   capture, the microphone, a global shortcut, windows hidden from capture, start at login, links, file types, the tray
   icon and the updater being off (`desktop/scripts/msix-check.ps1`).
-- **Once Partner Center gives the identity.** Set the repository variables `MSIX_IDENTITY_NAME` (Package/Identity/Name)
-  and `MSIX_PUBLISHER` (Package/Identity/Publisher, the `CN=…` string) from Partner Center › Product identity. Builds
+- **Once Partner Center gives the identity.** Set the repository variables `MSIX_IDENTITY_NAME` (Package/Identity/Name),
+  `MSIX_PUBLISHER` (Package/Identity/Publisher, the `CN=…` string) and `MSIX_PUBLISHER_DISPLAY_NAME`
+  (Package/Properties/PublisherDisplayName) from Partner Center › Product identity. Builds
   then also pack `desktop/msix/store/EchoLedger-<chip>.msix`, unsigned: that is the file to upload in the submission.
   They are variables, not secrets: they appear in the Store listing anyway.
 - **What a package changes in the app** (`desktop/src-tauri/src/package.rs`):
@@ -162,5 +163,7 @@ above): put the five `APPLE_*` secrets in place and the next build is signed and
 - Mac: `codesign --verify --deep --strict --verbose=2 EchoLedger.app`, `spctl --assess --type execute --verbose=4
   EchoLedger.app` ("source=Notarized Developer ID"), `xcrun stapler validate EchoLedger.app`; a download opened on
   another Mac starts without the warning.
-- Updates: the `.sig` next to each package goes to `echoledger:publish-release --signature=<file.sig>`; an installed
-  app finds the update under Settings → About → Check for updates.
+- Updates: the `.sig` next to each package goes to `echoledger:publish-release --signature=<file.sig>`, which refuses
+  a signature made with another key, for another file or another version (the same checks as
+  `desktop/scripts/check-updater-signature.mjs`); an installed app finds the update under Settings → About → Check for
+  updates.

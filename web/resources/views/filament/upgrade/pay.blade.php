@@ -1,8 +1,9 @@
 {{--
     Pay for {Pro} (since v1.7): send exactly this amount to this account, with this reference, then add the receipt.
-    Every detail has Copy; nothing important is in a toast. Where card payments are offered, Pay by card comes first,
-    above the bank details (filament.upgrade._card); the include stands alone at the start of its line, so the page
-    is byte for byte the same without it.
+    Every detail has Copy; nothing important is in a toast. A number, IBAN or reference reads left to right on its own
+    (bdi dir="ltr"), so the Urdu page shows "0300 1234567" as it is typed, never its groups swapped (BW-77). Where card
+    payments are offered, Pay by card comes first, above the bank details (filament.upgrade._card); the include stands
+    alone at the start of its line, so the page is byte for byte the same without it.
 --}}
 @php
     $copy = fn (string $label, string $value): string => "navigator.clipboard?.writeText(".json_encode($value)."); copied = true; setTimeout(() => copied = false, 2000); new FilamentNotification().title(".\Illuminate\Support\Js::from(__('Copied')).").success().send()";
@@ -28,12 +29,12 @@
 
 @includeWhen($card !== null, 'filament.upgrade._card', ['card' => $card])
         @foreach ($accounts as $account)
-            <x-el.section :title="$loop->count > 1 ? __('Pay to, account :number', ['number' => (string) $loop->iteration]) : __('upgrade_context.pay_to_label')">
+            <x-el.section :title="$loop->count > 1 ? ($account['method'] === 'jazzcash' ? __('Pay by JazzCash') : __('Pay by bank transfer')) : __('upgrade_context.pay_to_label')">
                 @foreach ($account['rows'] as [$label, $value, $copies, $mono, $copyLabel])
                     <div class="el-set-row el-copy-row" x-data="{ copied: false }">
                         <span class="el-set-text">
                             <span class="el-copy-label">{{ $label }}</span>
-                            <span @class(['el-copy-value', 'is-mono' => $mono])>{{ $value }}</span>
+                            <span @class(['el-copy-value', 'is-mono' => $mono])>{!! $mono ? '<bdi dir="ltr">'.e($value).'</bdi>' : e($value) !!}</span>
                         </span>
                         @if ($copies !== null)
                             <button type="button" class="el-copy-btn" x-on:click="{{ $copy($label, $copies) }}" aria-label="{{ $copyLabel }}">
@@ -57,7 +58,7 @@
                 <div class="el-set-row el-copy-row" x-data="{ copied: false }">
                     <span class="el-set-text">
                         <span class="el-copy-label">{{ __('Reference') }}</span>
-                        <span class="el-copy-value is-mono">{{ $reference }}</span>
+                        <span class="el-copy-value is-mono"><bdi dir="ltr">{{ $reference }}</bdi></span>
                     </span>
                     <button type="button" class="el-copy-btn" x-on:click="{{ $copy('reference', $reference) }}" aria-label="{{ __('Copy the reference') }}">
                         <span x-show="! copied">@svg('heroicon-o-document-duplicate', ['aria-hidden' => 'true'])</span>
@@ -68,9 +69,12 @@
         @endif
 
         @if ($accounts !== [])
-            <p class="el-prose" style="padding-inline:16px">{{ __('Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.') }}</p>
+            <p class="el-prose" style="padding-inline:16px">{{ $onlyJazzCash ? __('Send to this JazzCash number from JazzCash or any app that sends to JazzCash.') : __('Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.') }}</p>
             @if ($accountTitle)
                 <p class="el-prose" style="padding-inline:16px">{!! __("Your app shows the account title before you confirm. It should say :title. If it doesn't, stop and contact us.", ['title' => e($accountTitle)]) !!}</p>
+            @endif
+            @if ($jazzCashName)
+                <p class="el-prose" style="padding-inline:16px">{!! __("Your app shows the account name before you confirm. It should say :name. If it doesn't, stop and contact us.", ['name' => e($jazzCashName)]) !!}</p>
             @endif
         @endif
 
