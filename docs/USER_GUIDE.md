@@ -1107,8 +1107,8 @@ the add-on just ends. Nothing you stored is deleted.
   transcribing.
 
 **3 days before**, the Activity list gets one item a day, for example "12 recordings will lose their audio in 3 days".
-You also get a notification and an email with **Open recordings** and **Change Keep recordings for**. Mark the ones you
-need as **Keep forever**, or keep a whole project in its settings.
+You also get a notification and an email with **Open recordings** and **Choose how long to keep recordings**. Mark
+the ones you need as **Keep forever**, or keep a whole project in its settings.
 
 On the day, they move to the **Trash**. Trash keeps them for 7 days, so you can still
 bring them back. After that they are erased for good.
