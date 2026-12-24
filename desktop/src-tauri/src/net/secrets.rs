@@ -26,12 +26,38 @@ pub struct Item {
     pub user: &'static str,
 }
 
-/// The one item (a Mac): both secrets.
+/// The installed app's one item (a Mac): both secrets.
 pub const ONE: Item = Item { service: keychain::SERVICE, user: "app-secrets" };
-/// The device token's own item (Windows, and a Mac before the move).
+/// The installed app's device token item (Windows, and a Mac before the move).
 pub const TOKEN: Item = Item { service: keychain::SERVICE, user: keychain::USER };
-/// The screens key's own item (Windows, and a Mac before the move).
+/// The installed app's screens key item (Windows, and a Mac before the move).
 pub const SCREENS_KEY: Item = Item { service: store::KEY_SERVICE, user: store::KEY_USER };
+
+/// The keychain items of one app identifier (tauri.conf.json `identifier`): the one item's and the token's service is
+/// the identifier, the screens key's is the identifier and `.screens`. The installed app (com.echoledger.desktop) keeps
+/// the names it always had (`INSTALLED`); a build with another identifier, a development or renamed build, has items of
+/// its own and never reads the installed app's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Names {
+    pub one: Item,
+    pub token: Item,
+    pub screens_key: Item,
+}
+
+impl Names {
+    pub const INSTALLED: Names = Names { one: ONE, token: TOKEN, screens_key: SCREENS_KEY };
+
+    /// The items of `identifier`. Made once a run (`system`), so the names live as long as the app.
+    pub fn of(identifier: &str) -> Names {
+        let service: &'static str = identifier.to_owned().leak();
+        let screens: &'static str = format!("{identifier}.screens").leak();
+        Names {
+            one: Item { service, user: ONE.user },
+            token: Item { service, user: TOKEN.user },
+            screens_key: Item { service: screens, user: SCREENS_KEY.user },
+        }
+    }
+}
 
 /// Keychain items as text.
 pub trait Items: Send + Sync {
@@ -113,15 +139,17 @@ enum Mode {
 pub struct Secrets {
     items: Arc<dyn Items>,
     one_item: bool,
+    /// This app identifier's items.
+    names: Names,
     /// Held while the keychain is read or written, so a token saved and a key made at once both stay. Nothing else is
     /// locked under it.
     mode: Mutex<Option<Mode>>,
 }
 
 impl Secrets {
-    /// Reads nothing yet. `one_item`: keep both secrets in one item (a Mac).
-    pub fn new(items: Arc<dyn Items>, one_item: bool) -> Self {
-        Self { items, one_item, mode: Mutex::new(None) }
+    /// Reads nothing yet. `one_item`: keep both secrets in one item (a Mac). `names`: the app identifier's items.
+    pub fn new(items: Arc<dyn Items>, one_item: bool, names: Names) -> Self {
+        Self { items, one_item, names, mode: Mutex::new(None) }
     }
 
     /// This run's mode, settled on first use. A keychain that cannot be read is asked again next time.
@@ -137,7 +165,7 @@ impl Secrets {
         if !self.one_item {
             return Ok(Mode::Two { one_left: false });
         }
-        match self.items.get(ONE)? {
+        match self.items.get(self.names.one)? {
             Some(text) => match Content::parse(&text) {
                 Some(content) => Ok(Mode::One(content)),
                 // Not written by EchoLedger as it is: left alone, and the two items used as before.
@@ -155,7 +183,7 @@ impl Secrets {
     /// version put back can still read the screens waiting for their upload. Any failure keeps the two items, for this
     /// run, and the next run tries again.
     fn move_into_one(&self) -> Mode {
-        let (token, key) = match (self.items.get(TOKEN), self.items.get(SCREENS_KEY)) {
+        let (token, key) = match (self.items.get(self.names.token), self.items.get(self.names.screens_key)) {
             (Ok(token), Ok(key)) => (token, key),
             (token, key) => {
                 let e = token.err().or(key.err()).unwrap_or_default();
@@ -172,7 +200,7 @@ impl Secrets {
         if content == Content::default() {
             return Mode::One(content);
         }
-        let written = content.text().and_then(|text| self.items.set(ONE, &text)).and_then(|()| match self.items.get(ONE)? {
+        let written = content.text().and_then(|text| self.items.set(self.names.one, &text)).and_then(|()| match self.items.get(self.names.one)? {
             Some(text) if Content::parse(&text).as_ref() == Some(&content) => Ok(()),
             _ => Err("the shared item did not read back as written".to_string()),
         });
@@ -180,7 +208,7 @@ impl Secrets {
             eprintln!("[echoledger] keychain: the separate items stay: {e}");
             // Taken back, so the next run moves the two items afresh instead of trusting a copy that never read back
             // right. One that cannot be taken back is noted: it goes before this run writes anything (`one_left`).
-            let one_left = match self.items.delete(ONE) {
+            let one_left = match self.items.delete(self.names.one) {
                 Ok(()) => false,
                 Err(e) => {
                     eprintln!("[echoledger] keychain: the shared item could not be taken back: {e}");
@@ -189,7 +217,7 @@ impl Secrets {
             };
             return Mode::Two { one_left };
         }
-        if let Err(e) = self.items.delete(TOKEN) {
+        if let Err(e) = self.items.delete(self.names.token) {
             eprintln!("[echoledger] keychain: the old token item stays (it is no longer read): {e}");
         }
         Mode::One(content)
@@ -200,7 +228,7 @@ impl Secrets {
     fn take_back_one(&self, one_left: &mut bool) -> Result<(), String> {
         if *one_left {
             // The person reads this after AppError::Keychain's own words; the details go to the log only.
-            self.items.delete(ONE).map_err(|e| {
+            self.items.delete(self.names.one).map_err(|e| {
                 eprintln!("[echoledger] keychain: the shared item left by an unfinished move could not be removed, so nothing is written: {e}");
                 BUSY.to_string()
             })?;
@@ -212,7 +240,7 @@ impl Secrets {
     pub fn token(&self) -> Result<Option<String>, String> {
         match self.mode()?.as_ref().expect("settled") {
             Mode::One(content) => Ok(content.device_token.clone()),
-            Mode::Two { .. } => self.items.get(TOKEN),
+            Mode::Two { .. } => self.items.get(self.names.token),
         }
     }
 
@@ -221,13 +249,13 @@ impl Secrets {
         match mode.as_mut().expect("settled") {
             Mode::One(content) => {
                 let next = Content { device_token: Some(token.to_string()), ..content.clone() };
-                self.items.set(ONE, &next.text()?)?;
+                self.items.set(self.names.one, &next.text()?)?;
                 *content = next;
                 Ok(())
             }
             Mode::Two { one_left } => {
                 self.take_back_one(one_left)?;
-                self.items.set(TOKEN, token)
+                self.items.set(self.names.token, token)
             }
         }
     }
@@ -239,18 +267,18 @@ impl Secrets {
             Mode::One(content) => {
                 if content.device_token.is_some() {
                     let next = Content { device_token: None, ..content.clone() };
-                    self.items.set(ONE, &next.text()?)?;
+                    self.items.set(self.names.one, &next.text()?)?;
                     *content = next;
                 }
                 // A token item a move could not delete goes too.
-                if let Err(e) = self.items.delete(TOKEN) {
+                if let Err(e) = self.items.delete(self.names.token) {
                     eprintln!("[echoledger] keychain: the old token item stays: {e}");
                 }
                 Ok(())
             }
             Mode::Two { one_left } => {
                 self.take_back_one(one_left)?;
-                self.items.delete(TOKEN)
+                self.items.delete(self.names.token)
             }
         }
     }
@@ -266,16 +294,16 @@ impl Secrets {
                 }
                 let key = store::new_key()?;
                 let next = Content { screens_key: Some(store::encode_key(&key)), ..content.clone() };
-                self.items.set(ONE, &next.text()?)?;
+                self.items.set(self.names.one, &next.text()?)?;
                 *content = next;
                 Ok(key)
             }
-            Mode::Two { one_left } => match self.items.get(SCREENS_KEY)? {
+            Mode::Two { one_left } => match self.items.get(self.names.screens_key)? {
                 Some(stored) => store::decode_key(&stored),
                 None => {
                     self.take_back_one(one_left)?;
                     let key = store::new_key()?;
-                    self.items.set(SCREENS_KEY, &store::encode_key(&key))?;
+                    self.items.set(self.names.screens_key, &store::encode_key(&key))?;
                     Ok(key)
                 }
             },
@@ -309,16 +337,18 @@ impl KeySource for SecretKeys {
     }
 }
 
-/// The app's token store and screens key source: one keychain item on a Mac, the two items elsewhere. Reads nothing.
-pub fn system() -> (Box<dyn TokenStore>, Box<dyn KeySource>) {
+/// The app's token store and screens key source, in the items of its `identifier` (`Names::of`): one keychain item on a
+/// Mac, the two items elsewhere. Reads nothing.
+pub fn system(identifier: &str) -> (Box<dyn TokenStore>, Box<dyn KeySource>) {
+    let names = Names::of(identifier);
     #[cfg(target_os = "macos")]
     {
-        let secrets = Arc::new(Secrets::new(Arc::new(SystemItems), true));
+        let secrets = Arc::new(Secrets::new(Arc::new(SystemItems), true, names));
         (Box::new(SecretToken(secrets.clone())), Box::new(SecretKeys(secrets)))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        (Box::new(keychain::KeyringStore), Box::new(store::KeychainKeys))
+        (Box::new(keychain::KeyringStore { service: names.token.service }), Box::new(store::KeychainKeys { service: names.screens_key.service }))
     }
 }
 
@@ -425,12 +455,12 @@ mod tests {
 
     /// One run of the app on a Mac over this keychain.
     fn mac(fake: &Arc<Fake>) -> (SecretToken, SecretKeys) {
-        let secrets = Arc::new(Secrets::new(fake.clone(), true));
+        let secrets = Arc::new(Secrets::new(fake.clone(), true, Names::INSTALLED));
         (SecretToken(secrets.clone()), SecretKeys(secrets))
     }
 
     fn windows(fake: &Arc<Fake>) -> (SecretToken, SecretKeys) {
-        let secrets = Arc::new(Secrets::new(fake.clone(), false));
+        let secrets = Arc::new(Secrets::new(fake.clone(), false, Names::INSTALLED));
         (SecretToken(secrets.clone()), SecretKeys(secrets))
     }
 
@@ -548,7 +578,7 @@ mod tests {
             }
         }
         let fake = old_items();
-        let secrets = Arc::new(Secrets::new(Arc::new(Garbled(fake.clone())), true));
+        let secrets = Arc::new(Secrets::new(Arc::new(Garbled(fake.clone())), true, Names::INSTALLED));
         assert_eq!(secrets.token(), Ok(Some("tok-1".into())));
         assert_eq!(secrets.screens_key(), Ok(KEY));
         assert!(!fake.has(ONE), "a next run moves again");
@@ -687,13 +717,59 @@ mod tests {
     #[test]
     fn windows_keeps_the_stores_it_had() {
         let source = include_str!("secrets.rs");
-        let system = &source[source.find("pub fn system()").unwrap()..];
+        let system = &source[source.find("pub fn system(identifier: &str)").unwrap()..];
         let system = &system[..system.find("\n}\n").unwrap()];
+        assert!(system.contains("let names = Names::of(identifier);"), "{system}");
         let other = &system[system.find("#[cfg(not(target_os = \"macos\"))]").expect("a branch for Windows")..];
-        assert!(other.contains("(Box::new(keychain::KeyringStore), Box::new(store::KeychainKeys))"), "{other}");
+        assert!(
+            other.contains("(Box::new(keychain::KeyringStore { service: names.token.service }), Box::new(store::KeychainKeys { service: names.screens_key.service }))"),
+            "{other}"
+        );
         assert!(!other.contains("Secrets::new"), "{other}");
         let mac = &system[system.find("#[cfg(target_os = \"macos\")]").expect("a branch for a Mac")..];
-        assert!(mac.contains("Secrets::new(Arc::new(SystemItems), true)"), "{mac}");
+        assert!(mac.contains("Secrets::new(Arc::new(SystemItems), true, names)"), "{mac}");
+    }
+
+    #[test]
+    fn the_installed_app_keeps_the_keychain_items_it_always_had() {
+        let installed = Names::of("com.echoledger.desktop");
+        assert_eq!(installed, Names::INSTALLED);
+        assert_eq!(installed.one, Item { service: "com.echoledger.desktop", user: "app-secrets" });
+        assert_eq!(installed.token, Item { service: "com.echoledger.desktop", user: "device-token" });
+        assert_eq!(installed.screens_key, Item { service: "com.echoledger.desktop.screens", user: "screens-key" });
+        // The identifier the app is built with is the installed app's.
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(Names::of(conf["identifier"].as_str().unwrap()), Names::INSTALLED);
+    }
+
+    #[test]
+    fn a_build_with_another_identifier_has_items_of_its_own() {
+        let installed = [ONE, TOKEN, SCREENS_KEY];
+        for identifier in ["com.echoledger.desktop.dev", "com.echoledger.desktop-dev", "com.example.renamed", "com.echoledger.desktop.screens"] {
+            let names = Names::of(identifier);
+            for item in [names.one, names.token, names.screens_key] {
+                assert!(!installed.contains(&item), "{identifier}: {item:?} is the installed app's");
+            }
+            assert_eq!((names.one.service, names.token.service), (identifier, identifier));
+            assert_eq!(names.screens_key.service, format!("{identifier}.screens"));
+        }
+
+        // Signed in on the installed app; a development build on the same Mac (or Windows PC) neither reads nor
+        // changes its items.
+        for one_item in [true, false] {
+            let fake = Fake::with(&[(ONE, r#"{"device_token":"tok-owner"}"#), (TOKEN, "tok-owner-old"), (SCREENS_KEY, &store::encode_key(&KEY))]);
+            let dev = Arc::new(Secrets::new(fake.clone(), one_item, Names::of("com.echoledger.desktop.dev")));
+            let (token, keys) = (SecretToken(dev.clone()), SecretKeys(dev));
+            assert_eq!(token.load().unwrap(), None, "the installed app's token is not this build's");
+            let key = keys.load_or_create().unwrap();
+            assert_ne!(key, KEY, "the installed app's screens key is not this build's");
+            token.save("tok-dev").unwrap();
+            token.forget().unwrap();
+            assert_eq!(fake.reads_of(ONE) + fake.reads_of(TOKEN) + fake.reads_of(SCREENS_KEY), 0, "nothing of the installed app's was read");
+            assert_eq!(fake.value(ONE).as_deref(), Some(r#"{"device_token":"tok-owner"}"#));
+            assert_eq!(fake.value(TOKEN).as_deref(), Some("tok-owner-old"));
+            assert_eq!(fake.value(SCREENS_KEY), Some(store::encode_key(&KEY)));
+        }
     }
 
     /// A move that wrote the one item but could neither confirm it nor take it back.
@@ -795,7 +871,7 @@ mod tests {
         }
         let fake = old_items();
         fake.break_deletes(ONE);
-        let secrets = Secrets::new(Arc::new(Garbled(fake.clone())), true);
+        let secrets = Secrets::new(Arc::new(Garbled(fake.clone())), true, Names::INSTALLED);
         assert_eq!(secrets.token(), Ok(Some("tok-1".into())));
         assert!(secrets.save_token("tok-2").is_err());
         fake.mend();
@@ -816,8 +892,10 @@ mod tests {
     #[test]
     fn the_app_uses_these_stores_and_the_smoke_test_none() {
         let lib = include_str!("../lib.rs");
-        let load = &lib[lib.find("    fn load(data_dir: PathBuf, smoke: bool) -> Self {").unwrap()..];
-        assert!(load.contains("net::secrets::system()"), "{}", &load[..400]);
+        let load = &lib[lib.find("    fn load(data_dir: PathBuf, keychain: Option<&str>) -> Self {").unwrap()..];
+        assert!(load.contains("net::secrets::system(identifier)"), "{}", &load[..600]);
+        // The identifier the app runs with, from its own config: never a name written here.
+        assert!(lib.contains("app.manage(AppState::load(data_dir, (!smoke_test).then_some(app.config().identifier.as_str())));"));
         assert!(load.contains("smoke::NoKeys") && load.contains("MemoryStore::default()"));
         let screens = include_str!("../screens/mod.rs");
         assert!(!screens.contains("KeychainKeys"));
