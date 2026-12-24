@@ -150,7 +150,9 @@ it('fails a new final transcript with turned_off before any engine is asked, and
         ->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Pending, 'language' => 'en', 'meta' => ['own_key' => true]]);
     dispatch_sync(new TranscribeFinalJob($own->id));
     expect($own->fresh()->error_code)->not->toBe('turned_off');
-    Http::assertSent(fn ($request) => str_contains($request->url(), 'api.groq.com'));
+    // Diagnostic for a CI-only failure: what the own-key transcript became when Groq was not asked.
+    $state = json_encode($own->fresh()->only('status', 'provider', 'error_code', 'error', 'meta'));
+    expect(Http::recorded(fn ($request) => str_contains($request->url(), 'api.groq.com'))->isNotEmpty())->toBeTrue("Groq was not asked: {$state}");
 });
 
 it('gives the relay no screen help and no looks while screen help is off for the person', function () {
