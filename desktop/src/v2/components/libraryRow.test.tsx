@@ -120,7 +120,7 @@ describe("the library variant", () => {
     expect(base).toContain("min-block-size: calc(var(--el-space-64) + var(--el-space-8))");
     expect(base).toContain("padding-block: var(--el-space-12)");
     expect(base).toContain("margin-inline: var(--el-space-8)");
-    expect(base).toContain("border-radius: var(--el-radius-md)");
+    expect(base).toContain("border-radius: var(--el-desktop-row-radius)");
     expect(rule(".el-row--library.el-row--compact")).toContain("min-block-size: calc(var(--el-space-48) + var(--el-space-8))");
     expect(rule(".el-row--library .el-row__title")).toContain("font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line)");
     expect(rule(".el-row--library .el-row__meta")).toContain("font-size: var(--el-text-body-size)");
@@ -131,12 +131,12 @@ describe("the library variant", () => {
     expect(rule(".el-row__meta-text")).toContain("text-overflow: ellipsis");
   });
 
-  it("draws a hairline between rows from the text's start, none after the last, and hover, focus and selection on the 8 radius", () => {
+  it("draws a hairline between rows from the text's start, none after the last, and hover, focus and selection on the row radius", () => {
     const divider = rule(".el-row--library + .el-row--library::before");
     expect(divider).toContain("inset-inline-start: calc(var(--row-pad) + var(--el-space-40) + var(--el-space-16))");
     expect(divider).toContain("border-block-start: var(--el-border-hairline) solid var(--el-role-border-default)");
     expect(css).not.toMatch(/\.el-row--library::after/);
-    expect(css).toContain(".el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible) { background: var(--el-role-bg-subtle);");
+    expect(css).toContain(".el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible) { background: var(--el-role-state-hover);");
     expect(css).toContain(".el-row--library.el-row--selected { background: var(--el-role-accent-soft);");
     const c = row({ selected: true });
     expect(c.querySelector(".el-row")).toHaveClass("el-row--selected");
