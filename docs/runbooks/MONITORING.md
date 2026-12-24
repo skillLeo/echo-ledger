@@ -91,15 +91,26 @@ history, so we see which error hits how many people after a release.
 - A report carries the kind of error, its stack, the log event's fixed label, the OS and the Rust version: never the
   text of a panic or an error (it can quote data), other log fields, breadcrumbs or the host name.
 
-### Desktop and phone apps: no crash reports
+### Phone app: error reports
 
-The release checklists promise "no telemetry or crash library" (desktop/RELEASE.md, mobile/RELEASE.md), and the
-Play Store answer drafted in docs/LAUNCH.md says "Crash logs: not collected". Adding Sentry to the apps would break both.
+The owner decided on 23 Dec 2026 that the apps report errors too, with the same scrubbing as the server and relay.
 
-- **Decided for launch:** no crash library in the apps. App problems reach us through "Copy diagnostics",
-  the device check's "Send to my admin" and support email, and the server's own errors through Sentry.
-- **Maybe after launch:** a "Send crash reports" switch, **off by default**, with Sentry, the store forms changed to
-  "Crash logs: collected, optional", and the privacy policy updated.
+- **Library:** `io.sentry:sentry-android-core` only, exact version in `mobile/gradle/libs.versions.toml`; no NDK,
+  replay, performance or Gradle plugin. Its start-up provider is removed: the app starts it itself.
+- **When:** only in a build made with the phone project's DSN (`SENTRY_DSN_PHONE`, a Gradle property or environment
+  variable; empty means off) and while Settings › Privacy & data › **Send error reports** is on (on by default).
+  Turned off, reports stop at once and reports waiting to be sent are deleted.
+- **What a report carries:** the error's type and stack, the release and app version, the phone's maker and model, the
+  Android version. Never the error's text (it can quote a transcript, a name or a number), a message, the user (not
+  even an install id), a request, breadcrumbs, tags, extra data, the device's name or ids, the time zone or language,
+  screenshots, the view hierarchy, thread dumps or native crash files (`mobile/app/src/main/java/com/echoledger/mobile/reports/`).
+- **No sessions or performance:** no release-health sessions, traces, profiles or logs.
+- **In Sentry (the project's settings):** Data Scrubber on, "Prevent Storing of IP Addresses" on.
+- **Play:** Data safety's Crash logs and Diagnostics answers say collected, not shared, optional (docs/LAUNCH.md).
+
+### Desktop app
+
+Added the same way on its own branch; until then the desktop sends no reports (desktop/RELEASE.md).
 
 ## Who reacts
 

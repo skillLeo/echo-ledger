@@ -16,6 +16,9 @@ import com.echoledger.mobile.recording.AutoRecordKeeper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class EchoLedgerApp : Application() {
@@ -24,6 +27,9 @@ class EchoLedgerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Error reports first, so a crash while the app starts is reported too (only with a DSN and the switch on).
+        com.echoledger.mobile.reports.ErrorReports.load(this)
+        com.echoledger.mobile.reports.ErrorReports.start(this)
         // Screen-share privacy: every live-words window starts Private in each process until the settings are read; then
         // the account's "During calls, keep EchoLedger windows private" decides how each new call's windows start
         // (core.ShareGuard, core.PrivateCalls). The person's Hide lasts the session only.
@@ -34,6 +40,14 @@ class EchoLedgerApp : Application() {
         // The capture journal (since v1.8): a call the last process left open was lost with it.
         com.echoledger.mobile.recording.CallJournal.processStarted(this)
         graph = AppGraph(this)
+        // Send error reports follows the settings as saved, newest last (liveSettings: the store publishes a save only if no
+        // later one was), and the kept copy is corrected once the settings are first read; turned off, reports stop at once.
+        // Not the store itself: reading liveSettings never makes it (nor opens the settings file).
+        graph.scope.launch {
+            graph.liveSettings.filterNotNull().map { it.errorReports }.distinctUntilChanged().collect { on ->
+                com.echoledger.mobile.reports.ErrorReports.keep(this@EchoLedgerApp, on)
+            }
+        }
         // The screenshots taken on the pill during recordings are read without a context (MOM-03).
         com.echoledger.mobile.recording.RecordingShots.attach(this)
         // They are the call's own pictures on its recording page, by the phone's id or the reference a copy went with.
