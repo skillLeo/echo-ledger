@@ -412,6 +412,11 @@ Server settings (`.env`):
   With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
   keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
   it is.
+- **Messages on request links** (since 2.0.0-cc): **Interface flags › Request links: the sender writes a message,
+  records voice notes and adds screenshots and files, sent together** (`request_messages`) is off until you turn it on.
+  It is decided for the person who made the link: with it, their link's page becomes a message page and what is sent
+  arrives as one submission. Off keeps today's files page. Turn it on only once the server parts and the apps that
+  show submissions are released; "Switch back to classic" leaves it as it is.
 - **Rows with one menu** (since 2.3): **Interface flags › Desktop: rows with one menu (an arrow and a right-click), kept
   inside the window, and selection mode** (`row_menu_v2`) is off until you turn it on. With it, the desktop's rows lose
   their hover buttons and tick box: an arrow under the time and a right-click open one menu that always stays inside
@@ -1104,7 +1109,10 @@ gets only the kind of error.
 ## 7f. After a release: the downloads check (since 2.3)
 
 Each build goes on the server with `php artisan echoledger:publish-release` (desktop/RELEASE.md has the steps for each
-platform). Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
+platform). It stores only what installed apps will take: an APK signed with the release key (set
+`ECHOLEDGER_ANDROID_FINGERPRINTS` to the release key's SHA-256 first; App Links and phone passkeys need it too), with
+the version code and name the APK itself carries, and a desktop updater signature made with the apps' key for that
+file and version. Anything else is refused with the reason, and nothing is stored. Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
 "up to date". After publishing, run on the server in the app folder:
 
 ```bash
