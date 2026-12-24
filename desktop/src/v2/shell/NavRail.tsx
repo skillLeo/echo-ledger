@@ -230,8 +230,10 @@ export function PanelToggle() {
   );
 }
 
-export function PlacePanel({ place, menu, onHide, flyout, onClose, children, foot, pin, width = null, resize }: {
+export function PlacePanel({ place, menu, actions, onHide, flyout, onClose, children, foot, pin, width = null, resize }: {
   place: Place; menu?: MenuItem[]; onHide: () => void; flyout: boolean; onClose: (why: FlyoutClose) => void; children: ReactNode; foot?: ReactNode;
+  /** Buttons of the place's own in the head, after its name (the redesigned Projects' search and New project). */
+  actions?: ReactNode;
   /** A small window (UX-02): the pin that docks the panel there, or takes it back to a flyout. */
   pin?: { pinned: boolean; onPin: () => void };
   /** UX-03: the width kept for this place (the CSS's usual width when null). */
@@ -285,6 +287,7 @@ export function PlacePanel({ place, menu, onHide, flyout, onClose, children, foo
       {/* The panel's top cell of the title row: its empty part and its name move the window (UX-20). */}
       <div className="el-panel__head" data-tauri-drag-region="deep">
         <h2 className="el-panel__title">{placeName(place)}</h2>
+        {actions}
         {menu && menu.length > 0 && <Menu label={t("More for :name", { name: placeName(place) })} items={menu} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />}
         {pin && <Button size="sm" variant="quiet" icon={pin.pinned ? Icons.PinOffIcon : Icons.PinIcon} aria-label={pin.pinned ? t("Unpin the panel") : t("Pin the panel")}
           title={pin.pinned ? t("Unpin: the panel opens over the page in a small window") : t("Pin: keep the panel beside the page in a small window")} onClick={pin.onPin} />}

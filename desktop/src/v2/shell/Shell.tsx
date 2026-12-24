@@ -11,11 +11,13 @@ import { Menu, type MenuItem } from "../components/Menu";
 import { useScrollEdges } from "../components/scrollEdges";
 import { initials } from "../settings/initials";
 import type { MainTab } from "../../lib/mainView";
+import type { ClientFolder, LibraryItem } from "../../lib/ipc";
 import { isConfirmOpen } from "../../lib/confirm";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 import { clampSidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "../../lib/shell";
 import { NavShell, type NavShellProps } from "./NavShell";
 import { NoProjectDrop, ProjectsPanel, spokenParts, type Place } from "./NavRail";
+import { ProjectsSidebar } from "../projects/ProjectsSidebar";
 import { setProjectsAccount } from "./kept";
 import { keyboardPoint, useProjectMenu } from "./ProjectMenu";
 import { t } from "../../i18n";
@@ -163,6 +165,11 @@ export type ShellProps = {
     feet?: Partial<Record<Place, ReactNode>>;
     /** The projects are read and there are none (UX-09): Projects has no panel. */
     noProjects?: boolean;
+    /**
+     * PROJECTS_REDESIGN.md (flag projects_v2): the redesigned Projects sidebar, with each project's newest recordings
+     * (the Library's, on this computer) and the one open.
+     */
+    projectsV2?: { items: readonly LibraryItem[] | null; currentItem?: string | null; onOpenItem: (id: string) => void } | null;
     /** The projects are being read (the panel shows shapes of rows), or couldn't be (offline). */
     projectsLoading?: boolean;
     projectsError?: string | null;
@@ -270,7 +277,7 @@ function ResizeEdge({ width, onWidth }: { width: number; onWidth: (width: number
 }
 
 /** A project in the sidebar's tree: its folder (`parent_id`, null at the top) and whether it is pinned. */
-export type SidebarProject = { id: string; name: string; parent_id?: string | null; pinned?: boolean; archived?: boolean };
+export type SidebarProject = { id: string; name: string; parent_id?: string | null; pinned?: boolean; archived?: boolean } & Partial<Pick<ClientFolder, "avatar" | "icon" | "color_token">>;
 
 /** Which projects' subfolders are folded in the sidebar, kept on this computer (classic's: a group stays as left). */
 export const FOLDS_KEY = "echoledger-v2-sidebar-folds";
@@ -380,6 +387,9 @@ export function Shell(props: ShellProps) {
 function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, activity, activityTone, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onSearch,
   searchKeys, onHelp, projectTree, projectId = null, onProject, library, footStart, nav, children }: ShellProps) {
   const [own, setOwn] = useState<"live" | "coach" | "ask" | null>(null);
+  // The redesigned Projects sidebar (projects_v2): its search box, opened from the panel's head, and its rows' menu.
+  const [projectSearch, setProjectSearch] = useState(false);
+  const projectMenu = useProjectMenu();
   const [lastTab, setLastTab] = useState(tab);
   if (tab !== lastTab) {
     setLastTab(tab);
@@ -422,15 +432,33 @@ function ShellNav({ tab, onGo, status, me, live, ask, coach, notices, banners, a
   // The projects' sort and Recent are this account's (kept.ts).
   useEffect(() => setProjectsAccount(nav?.layoutFor), [nav?.layoutFor]);
   // UX-09: no Projects panel while there is no project (the page has one empty state saying how to start).
-  const projectsPanel = onProject && !nav?.noProjects && (
+  // PROJECTS_REDESIGN.md (projects_v2): the redesigned sidebar, its search and New project in the panel's head.
+  const v2 = nav?.projectsV2;
+  const projectsPanel = onProject && !nav?.noProjects && (v2 ? (
+    <>
+      <ProjectsSidebar projects={projectTree ?? []} items={v2.items} current={tab === "projects" ? projectId : null} currentItem={v2.currentItem ?? null}
+        allCurrent={tab === "projects" && !projectId} onAll={() => { setOwn(null); onGo("projects"); }} onOpen={(id) => { setOwn(null); onProject(id); }}
+        onOpenItem={(id) => { setOwn(null); v2.onOpenItem(id); }} onMenu={(p, at) => projectMenu.openAt(p, at)}
+        searching={projectSearch} onSearchDone={() => setProjectSearch(false)} loading={!!nav?.projectsLoading} error={nav?.projectsError ?? null} />
+      {projectMenu.view}
+    </>
+  ) : (
     <ProjectsPanel projects={projectTree ?? []} current={tab === "projects" ? projectId : null} allCurrent={tab === "projects" && !projectId}
       onAll={() => { setOwn(null); onGo("projects"); }} onOpen={(id) => { setOwn(null); onProject(id); }} onNew={onNewProject}
       loading={!!nav?.projectsLoading} error={nav?.projectsError ?? null}
       tree={(list, current, open, how) => <ProjectTreeNav projects={list} current={current} onOpen={open} label={how.label} order={how.order} />} />
-  );
+  ));
+  const projectsHead = v2 && projectsPanel ? (
+    <>
+      <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={t("Find a project")} title={t("Find a project")} aria-pressed={projectSearch}
+        onClick={() => setProjectSearch((s) => !s)} />
+      {onNewProject && <Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New project")} title={t("New project")} onClick={onNewProject} />}
+    </>
+  ) : undefined;
   return (
     <NavShell place={place} onPlace={onPlace} onHome={() => { setOwn(null); onGo("record"); }} status={status} coach={!!coach} panelFlyout={nav?.panelFlyout} layoutFor={nav?.layoutFor} titleEnd={nav?.titleEnd} titleStart={nav?.titleStart}
       panels={{ library: library && <>{library}{drops}</>, projects: projectsPanel || undefined, ...nav?.panels }} feet={{ library: footStart, ...nav?.feet }}
+      panelActions={projectsHead ? { projects: projectsHead } : undefined}
       libraryCount={nav?.libraryCount} activityCount={activity} activityTone={activityTone} liveDot={nav?.liveDot ?? !!recording} liveDotWords={nav?.liveDotWords ?? (recording ? t("shell_context.live_recording") : undefined)}
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}
       recording={recording} onRecord={onRecord} onUpload={onUpload} onVoiceNote={onVoiceNote} callRecording={nav?.callRecording}

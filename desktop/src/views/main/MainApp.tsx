@@ -748,7 +748,13 @@ export default function MainApp() {
   useEffect(() => {
     if (restored) rememberMainView({ tab });
   }, [restored, tab]);
-  const rememberRecording = useCallback((id: string | null) => rememberMainView({ recordingId: id }), []);
+  // The recording open in the Library: kept for the next start, and marked in its project's row of the redesigned
+  // Projects sidebar (projects_v2).
+  const [openRecordingId, setOpenRecordingId] = useState<string | null>(null);
+  const rememberRecording = useCallback((id: string | null) => {
+    setOpenRecordingId(id);
+    rememberMainView({ recordingId: id });
+  }, []);
   const paired = status?.paired === true;
   const unlocked = !lock?.locked;
 
@@ -1596,7 +1602,8 @@ export default function MainApp() {
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
             pinnedProjects={(projects ?? []).filter((p) => p.pinned).map((p) => ({ id: p.id, name: p.name }))} projectId={projectId} onProject={(id) => openProject(id)}
-            projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at }))}
+            projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at,
+              avatar: p.avatar, icon: p.icon, color_token: p.color_token }))}
             shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
             onUpload={canRecord ? () => void pickImport() : undefined} onNewProject={newProject} onRequestLink={() => setRequestSheet({ projectId: null })} onSearch={(typed?: string) => { setPaletteFrom(typed ?? ""); setPalette(true); }} searchKeys={paletteKeys(status.platform)} onHelp={openHelp}
             library={ui.flags["ui_v2.library"] ? (
@@ -1612,6 +1619,7 @@ export default function MainApp() {
             nav={{
               panelFlyout: ui.flags.v21_panel_flyout,
               noProjects: projects !== null ? projects.length === 0 : hadNoProjects,
+              projectsV2: ui.flags.projects_v2 ? { items: libraryItems?.items ?? null, currentItem: openRecordingId, onOpenItem: (id: string) => openRecording(id) } : null,
               projectsLoading: projects === null && !projectsError,
               projectsError: projects === null ? projectsError : null,
               layoutFor: liveViews ?? lastViews,

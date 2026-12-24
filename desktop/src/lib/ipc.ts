@@ -1440,6 +1440,18 @@ export interface ClientFolder {
    */
   archived?: boolean;
   archived_at?: string | null;
+  /** Its icon, one of the contract's Tabler names, or null for its initials (since 2.0.0-cd, used with projects_v2). */
+  icon?: string | null;
+  /** Its colour, one of 8 names; the server answers the default from the name when none was chosen (since 2.0.0-cd). */
+  color_token?: string | null;
+  /** The person picked its colour (since 2.0.0-cd). */
+  color_token_chosen?: boolean;
+  /** One line about it, at most 140 characters (since 2.0.0-cd). */
+  description?: string | null;
+  /** Its files: documents, images and pasted instructions (since 2.0.0-cd). */
+  file_count?: number;
+  /** Its newest recording, file or submission (since 2.0.0-cd); "Last activity" sorts by it. */
+  last_activity_at?: string | null;
 }
 
 /** The smart folders of the Library (since v1.5): views the server computes, never copies. */
