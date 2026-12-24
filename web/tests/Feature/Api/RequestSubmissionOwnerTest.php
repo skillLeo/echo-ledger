@@ -8,10 +8,12 @@ use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\RequestLink;
 use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSends;
 use App\Services\Sharing\RequestSubmissionFiling;
+use App\Services\Storage\RecordingFiles;
 use App\Stt\Audio\AudioPrep;
 use App\Stt\Support\WavFile;
 use Illuminate\Support\Facades\Queue;
@@ -21,7 +23,7 @@ uses(InteractsWithDeviceApi::class);
 
 /*
  * docs/API.md "Request messages" (since 2.0.0-cc), the owner's calls: list (a project's, the Library's Submissions or
- * all) and one. Only the link's maker sees them, and only while the flag is on for them.
+ * all), one, and delete. Only the link's maker sees them, and only while the flag is on for them.
  */
 
 beforeEach(function () {
@@ -141,9 +143,53 @@ it('shows a submission only to its maker, and none while the flag is off for the
     app('auth')->forgetGuards();
     $this->asToken($otherToken)->getJson("/api/request-submissions/{$submission->id}")->assertNotFound()->assertJsonPath('code', 'not_found');
     app('auth')->forgetGuards();
+    $this->asToken($otherToken)->deleteJson("/api/request-submissions/{$submission->id}")->assertNotFound();
+    app('auth')->forgetGuards();
     expect($this->asToken($otherToken)->getJson('/api/request-submissions')->assertOk()->json('data'))->toBe([]);
 
     app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], []);
     ownerApi($this)->getJson('/api/request-submissions')->assertNotFound();
     ownerApi($this)->getJson("/api/request-submissions/{$submission->id}")->assertNotFound();
+});
+
+it('deletes a submission: recordings to Trash, its files erased, a part moved to another project stays there', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this);
+    $elsewhere = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Other']);
+    $moved = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $moved->forceFill(['client_id' => $elsewhere->id])->save();
+    $gone = ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->whereKeyNot($moved->id)->get();
+    // A send not filed yet keeps its files on the submission until then.
+    $waiting = ownerSend($this, file: false);
+    $held = RequestUpload::query()->where('request_submission_id', $waiting->id)->pluck('path')->filter()->all();
+
+    ownerApi($this)->deleteJson("/api/request-submissions/{$submission->id}")->assertNoContent();
+    ownerApi($this)->deleteJson("/api/request-submissions/{$waiting->id}")->assertNoContent();
+
+    $session = CaptureSession::acrossPeople()->withTrashed()->where('client_id', $this->project->id)->sole();
+    expect($session->trashed())->toBeTrue()->and($session->request_submission_id)->toBeNull()
+        ->and(RequestSubmission::acrossPeople()->count())->toBe(0)
+        ->and($moved->fresh())->client_id->toBe($elsewhere->id)->request_submission_id->toBeNull()
+        ->and(ClientFile::query()->withoutGlobalScopes()->whereIn('id', $gone->pluck('id'))->count())->toBe(0)
+        ->and(RequestUpload::query()->whereNotNull('path')->count())->toBe(0);
+    foreach ([...$gone->pluck('path')->all(), ...$held] as $path) {
+        expect(app(RecordingFiles::class)->exists((string) $path))->toBeFalse();
+    }
+    ownerApi($this)->getJson("/api/request-submissions/{$submission->id}")->assertNotFound();
+});
+
+it('files nothing more of a submission deleted while its parts are being filed', function () {
+    ownerLink($this, withProject: true);
+    $submission = ownerSend($this, file: false);
+    // Deleted the moment its voice note became a recording, as a delete from the app would land mid-run.
+    CaptureSession::created(function (CaptureSession $session) use ($submission): void {
+        if ($session->request_submission_id === $submission->id) {
+            RequestSubmission::acrossPeople()->whereKey($submission->id)->delete();
+        }
+    });
+
+    (new FileRequestSubmissionJob($submission->id))->handle(app(RequestSubmissionFiling::class));
+
+    expect(ClientFile::query()->withoutGlobalScopes()->count())->toBe(0)
+        ->and(CaptureSession::acrossPeople()->count())->toBe(1);
 });

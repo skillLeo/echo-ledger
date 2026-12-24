@@ -99,7 +99,6 @@ const NOT_SERVED_YET = [
     'POST /api/request-submissions/{}/move',
     'DELETE /api/request-submissions/{}/parts/{}',
     'POST /api/request-submissions/{}/parts/{}/restore',
-    'DELETE /api/request-submissions/{}',
     'GET /api/request-submissions/{}/zip',
 ];
 

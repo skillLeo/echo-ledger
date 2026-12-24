@@ -9,10 +9,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Models\RequestSubmission;
 use App\Services\InterfaceFlags;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionView;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 /**
  * docs/API.md "Request messages" (since 2.0.0-cc): the maker's own submissions. Only the link's maker sees and changes
@@ -61,6 +63,14 @@ final class RequestSubmissionController extends Controller
     public function show(Request $request, string $id): JsonResponse
     {
         return response()->json(['data' => $this->view->one($this->find($request, $id))]);
+    }
+
+    /** DELETE /api/request-submissions/{id}: its recordings to Trash, the rest erased; parts moved elsewhere stay. */
+    public function destroy(Request $request, string $id, RequestSubmissionChanges $changes): Response
+    {
+        $changes->delete($this->find($request, $id), $this->device($request)->user);
+
+        return response()->noContent();
     }
 
     private function find(Request $request, string $id): RequestSubmission
