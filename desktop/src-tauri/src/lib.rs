@@ -55,6 +55,7 @@ pub mod screens;
 pub mod secret_copy;
 pub mod sentence;
 pub mod settings;
+pub mod sidebar;
 pub mod share_sheet;
 pub mod sharing;
 pub mod shortcuts;
