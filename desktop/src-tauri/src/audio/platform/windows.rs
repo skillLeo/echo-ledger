@@ -584,6 +584,63 @@ fn look_loop(looker: Looker) {
     }
 }
 
+/// The package check's sound (package_check.rs: CI's MSIX job, with a virtual sound card that plays a tone): each way
+/// EchoLedger records sound on Windows, for `listen`, as its level (RMS, none when nothing came): `tone_pid`'s sound alone
+/// (Windows 11's per-app loopback, as Live Translate hears one app), all the computer's sound (Windows 10's endpoint
+/// loopback), the system sound a recording takes on this build (its own loopback), and the microphone. The same
+/// streams a recording opens, in this process, so a package's limits show.
+pub fn sound_check(tone_pid: Option<u32>, listen: Duration) -> Vec<(&'static str, Result<f32, String>)> {
+    fn level(samples: &[f32]) -> Result<f32, String> {
+        if samples.is_empty() {
+            return Err("no sound came".into());
+        }
+        Ok((samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt())
+    }
+    let stop_after = |stop: &AtomicBool| {
+        std::thread::sleep(listen);
+        stop.store(true, Ordering::SeqCst);
+    };
+    let stream = |channel: Channel, process_loopback: bool| -> Result<f32, String> {
+        let stop = AtomicBool::new(false);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let log = DeviceLog::default();
+        std::thread::scope(|scope| {
+            scope.spawn(|| stop_after(&stop));
+            capture_loop(channel, process_loopback, &stop, &tx, &log);
+        });
+        drop(tx);
+        let samples: Vec<f32> = rx.try_iter().filter(|chunk: &AudioChunk| chunk.channel == channel).flat_map(|chunk| chunk.samples).collect();
+        level(&samples).map_err(|e| format!("{e} ({:?})", log.take()))
+    };
+    // Each named before it opens, so a stream that takes the process down is the last one named.
+    let named = |name: &str| eprintln!("[echoledger] package check: checking {name}");
+    named("one app's sound");
+    let one_app = match tone_pid {
+        None => Err("no tone player was named".into()),
+        Some(pid) => {
+            let stop = AtomicBool::new(false);
+            let mut samples = Vec::new();
+            let heard = std::thread::scope(|scope| {
+                scope.spawn(|| stop_after(&stop));
+                app_loopback(pid, &stop, |more| samples.extend(more))
+            });
+            heard.and_then(|()| level(&samples))
+        }
+    };
+    let own = os_build().is_some_and(supports_process_loopback);
+    let mut rows = vec![("one app's sound (Windows 11 per-app)", one_app)];
+    named("all sound");
+    rows.push(("all sound (Windows 10)", stream(Channel::System, false)));
+    named("a recording's system sound");
+    let recording = if own { "a recording's system sound (per-app, all but EchoLedger)" } else { "a recording's system sound (all sound)" };
+    rows.push((recording, stream(Channel::System, own)));
+    named("microphone");
+    // What Windows' privacy switches say, for a microphone that gives nothing (its stream is refused while one is off).
+    let consent = |e: String| format!("{e}; microphone consent: {}", crate::audio::health::microphone_permission());
+    rows.push(("microphone", stream(Channel::Mic, false).map_err(consent)));
+    rows
+}
+
 /// One app's sound for Live Translate (v1.3): process loopback that INCLUDES `pid` and its child processes (a
 /// browser with all its tabs), 16 kHz mono f32 (WASAPI converts), handed to `on_samples` until `stop` is set. Needs
 /// Windows build 20348 or later; no injection into the app, only the audio engine's own copy of its sound.

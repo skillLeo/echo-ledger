@@ -226,9 +226,9 @@ private fun ReportPanel(
             .padding(top = EchoTokens.Space.s4)
             .padding(horizontal = inset)
             .fillMaxWidth()
-            .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Component.cardRadius))
+            .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Phone.rowRadius))
             // Its frame shows where its tint barely does (Call Assistant's card is dark).
-            .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Component.cardRadius))
+            .border(EchoTokens.Border.hairline, c.borderDefault, RoundedCornerShape(EchoTokens.Phone.rowRadius))
             .padding(EchoTokens.Space.s12)
             .testTag(REPORT_TAG),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)

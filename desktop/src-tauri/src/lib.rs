@@ -58,6 +58,8 @@ pub mod share_sheet;
 pub mod sharing;
 pub mod shortcuts;
 pub mod skipped;
+pub mod package;
+pub mod package_check;
 pub mod smoke;
 pub mod start_log;
 pub mod stall;
@@ -75,7 +77,7 @@ pub mod win_check;
 pub mod wintitle;
 pub mod server_notice;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
@@ -105,6 +107,9 @@ pub struct AppState {
     pub server_config: Mutex<Option<ServerConfig>>,
     /// The interface flags last announced as `ui:flags` (contract 2.0.0-a).
     pub ui_announced: ui_flags::Announced,
+    /// The start's config read has ended (answered, failed or nobody signed in), or a config came: the flags are heard
+    /// (`ui_flags::UiFlags::heard`).
+    pub flags_heard: AtomicBool,
     /// The Live Assist session that runs, if any.
     pub assist: assist::Registry,
     /// The recording a Live Assist session from a prep saves without the after-call card (its `client_ref`).
@@ -180,9 +185,9 @@ pub struct AppState {
     pub browser_sign_in: Mutex<Option<account::BrowserSignIn>>,
     /// A new email's sign-up between its code and its name (v1.6), in memory only.
     pub pending_sign_up: Mutex<Option<account::PendingSignUp>>,
-    /// The account the running recording was made under, when another account signed in while it ran (its client
-    /// reference and the account).
-    pub recording_owner: Mutex<Option<(String, owner::Owner)>>,
+    /// The sign-in each recording of this run started in, kept until its decision is stored: whose it is is told from
+    /// it as the decision is stored (`owner::recording_owner`).
+    pub recording_sign_ins: owner::RecordingSignIns,
     /// The recording started from the "Record?" chip (its client_ref): the person's own act, so no call rule, Don't
     /// record or short call deletes it (decisions 28 and 29); it still stops by itself.
     pub chip_recording: Mutex<Option<String>>,
@@ -193,6 +198,16 @@ pub struct AppState {
     pub prefs_drain: crate::call_prefs::Drain,
     /// The server said who this computer is signed in as (or that it has no accounts) this run.
     pub owner_checked: AtomicBool,
+    /// One sign-in at a time (`adopt_registration`), from reading the token before to its mark gone: the mark's entries
+    /// follow the keychain's writes in the same order, and no update of the mark is lost.
+    pub sign_in_lock: tokio::sync::Mutex<()>,
+    /// What is left of a sign-in a crash cut short (`owner::cut_short`): one the start could not finish is finished by
+    /// the upload worker first (nothing is sent until then) or by the next sign-in before it begins; a token to forget is
+    /// forgotten as the keychain is read (`load_token`).
+    pub cut_short: Mutex<owner::CutShort>,
+    /// The sign-in's number this run, moved on by every sign-in and sign-out under the queue lock (what was asked for
+    /// in one sign-in is told from what a later one asks, [`owner::SignIn`]), and the account each that ended was.
+    sign_ins: owner::SignIns,
     /// Signed updates from the server (v1.5): the status, the one running job, the update ready to install.
     pub updates: updates::Updates,
     /// What the system does not let the running recording use, and what it holds without it (Phase 1B).
@@ -227,7 +242,10 @@ pub struct AppState {
 impl AppState {
     /// `smoke`: the smoke test's state, with nothing that reads the keychain.
     fn load(data_dir: PathBuf, smoke: bool) -> Self {
-        let settings = Settings::load(&data_dir.join("settings.json"));
+        let mut settings = Settings::load(&data_dir.join("settings.json"));
+        // A sign-in a crash cut short between keeping its token and handing its queue over: finished before anything
+        // records, queues or sends, as a sign-in whose account is not read yet.
+        let cut_short = Self::finish_cut_short(&data_dir, &mut settings);
         // One keychain item for the token and the screens key on a Mac, so an update asks for the password once.
         let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) =
             if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };
@@ -251,6 +269,7 @@ impl AppState {
             token_store,
             server_config: Mutex::new(None),
             ui_announced: ui_flags::Announced::default(),
+            flags_heard: AtomicBool::new(false),
             assist: assist::Registry::default(),
             assist_auto_saved: Mutex::new(None),
             capture: audio::CaptureController::default(),
@@ -293,11 +312,14 @@ impl AppState {
             screens: screens::Screens::new(Box::new(screens::platform::Native), screen_keys),
             browser_sign_in: Mutex::new(None),
             pending_sign_up: Mutex::new(None),
-            recording_owner: Mutex::new(None),
+            recording_sign_ins: owner::RecordingSignIns::default(),
             chip_recording: Mutex::new(None),
             rule_offer: Mutex::new(crate::call_prefs::OfferSlot::default()),
             prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
+            sign_in_lock: tokio::sync::Mutex::new(()),
+            cut_short: Mutex::new(cut_short),
+            sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
             permission_memory: Mutex::new(permission_memory),
@@ -319,6 +341,15 @@ impl AppState {
     /// Reads the account's token from the keychain (it may wait on the keychain's prompt): right after the state is
     /// managed, in the setup.
     pub fn load_token(&self) {
+        // A sign-in a crash cut short whose token may be for another server than the settings name, or whose mark can't
+        // be read: that token is forgotten, never used, and the person signs in again (`owner::CutShort::Forget`).
+        if *self.lock_cut_short() == owner::CutShort::Forget {
+            match self.token_store.forget().map_err(AppError::Keychain).and_then(|()| owner::forgotten(&self.data_dir)) {
+                Ok(()) => *self.lock_cut_short() = owner::CutShort::Nothing,
+                Err(e) => eprintln!("[echoledger] the token of a sign-in cut short is not used, and forgotten at the next start: {e}"),
+            }
+            return;
+        }
         let token = self.token_store.load().unwrap_or_else(|e| {
             eprintln!("[echoledger] keychain unavailable: {e}");
             None
@@ -328,6 +359,61 @@ impl AppState {
 
     pub fn settings(&self) -> Settings {
         self.lock_settings().clone()
+    }
+
+    fn lock_cut_short(&self) -> MutexGuard<'_, owner::CutShort> {
+        self.cut_short.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A sign-in a crash cut short, as the start finds it (`owner::cut_short`): one whose token is for the server the
+    /// settings name is finished now, the settings taking its pins and a fresh id. What is left: one that could not be
+    /// finished, or a token to forget.
+    fn finish_cut_short(data_dir: &Path, settings: &mut Settings) -> owner::CutShort {
+        let found = owner::cut_short(data_dir, settings.server_url.as_deref());
+        let owner::CutShort::Finish { pins } = &found else { return found };
+        let server = settings.server_url.clone();
+        let path = data_dir.join("settings.json");
+        let finished = owner::finish_cut_short(data_dir, server.as_deref(), || {
+            settings.pins = pins.clone();
+            settings.sign_in_id = Some(uuid::Uuid::new_v4().to_string());
+            Ok(settings.save(&path)?)
+        });
+        match finished {
+            Ok(()) => owner::CutShort::Nothing,
+            Err(e) => {
+                eprintln!("[echoledger] a sign-in cut short is finished later, nothing is sent until then: {e}");
+                found
+            }
+        }
+    }
+
+    /// A sign-in a crash cut short that the start could not finish, finished now (the caller holds the queue lock). True
+    /// when nothing is left to finish (a token to forget was never read: nothing of it goes).
+    pub fn finish_cut_short_locked(&self) -> bool {
+        let owner::CutShort::Finish { pins } = self.lock_cut_short().clone() else { return true };
+        let server = self.lock_settings().server_url.clone();
+        let renew = || {
+            self.update_settings(|s| {
+                s.pins = pins;
+                s.sign_in_id = Some(uuid::Uuid::new_v4().to_string());
+            })
+            .map(|_| ())
+        };
+        match owner::finish_cut_short(&self.data_dir, server.as_deref(), renew) {
+            Ok(()) => {
+                *self.lock_cut_short() = owner::CutShort::Nothing;
+                true
+            }
+            Err(e) => {
+                eprintln!("[echoledger] a sign-in cut short is still not finished: {e}");
+                false
+            }
+        }
+    }
+
+    /// A sign-in was handed over: its token replaced whatever a sign-in cut short left in the keychain.
+    pub fn cut_short_replaced(&self) {
+        *self.lock_cut_short() = owner::CutShort::Nothing;
     }
 
     /// A look at a few settings without copying them all (the screen-share safety net reads two of them several times
@@ -470,6 +556,59 @@ impl AppState {
         owner::current(&self.data_dir, self.lock_settings().server_url.as_deref())
     }
 
+    /// The API client and the sign-in it is (its number and account), read together under the queue lock (a sign-in
+    /// or sign-out changes them under it): what a token asked with this client is granted to.
+    pub fn api_signed_in(&self) -> AppResult<(ApiClient, owner::SignIn)> {
+        let _guard = self.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        self.api_signed_in_locked()
+    }
+
+    /// [`Self::api_signed_in`] for a caller that holds the queue lock already: the upload worker reads the queues in the
+    /// same step, so what it sends, whose it is and the token it goes with all belong to one sign-in.
+    pub fn api_signed_in_locked(&self) -> AppResult<(ApiClient, owner::SignIn)> {
+        Ok((self.api()?, self.signed_in_locked()))
+    }
+
+    /// The sign-in here now, read under the queue lock.
+    pub fn signed_in_now(&self) -> owner::SignIn {
+        let _guard = self.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        self.signed_in_locked()
+    }
+
+    /// The sign-in here now; the caller holds the queue lock. Signed in while a token is in place: after a sign-out the
+    /// account is still named (`account.json` is kept until the next sign-in), but nobody is signed in.
+    pub fn signed_in_locked(&self) -> owner::SignIn {
+        let signed_in = self.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+        owner::SignIn { number: self.sign_in_number(), signed_in, owner: self.owner() }
+    }
+
+    /// The sign-in's number now (a key asked for in an earlier one is not asked for: `translate::asking_in`).
+    pub fn sign_in_number(&self) -> u64 {
+        self.sign_ins.number()
+    }
+
+    /// The sign-in here ends (a sign-out, or a sign-in that replaces it) as `ended_as`, the account it was, read before
+    /// anything of the next one is in place; the caller holds the queue lock.
+    pub fn end_sign_in(&self, ended_as: Option<owner::Owner>) {
+        self.sign_ins.end(ended_as);
+    }
+
+    /// The account sign-in `number` was as it ended this run (as far as known then); none while it is the one here.
+    pub fn ended_as(&self, number: u64) -> Option<owner::Owner> {
+        self.sign_ins.ended_as(number)
+    }
+
+    /// The sign-in a sign-in that could not be taken over leaves (`before`, the settings as they were): its server,
+    /// pins, device and sign-in id again, nothing else touched.
+    /// An error when settings.json could not be written back (they are the sign-in before's in memory all the same).
+    pub fn restore_sign_in(&self, before: &Settings) -> AppResult<()> {
+        let restored = self.update_settings(|s| s.keep_sign_in_of(before));
+        if let Err(e) = &restored {
+            eprintln!("[echoledger] the sign-in before could not be kept on disk: {e}");
+        }
+        restored.map(|_| ())
+    }
+
     pub fn api(&self) -> AppResult<ApiClient> {
         let settings = self.settings();
         let url = settings.server_url.ok_or(AppError::NotPaired)?;
@@ -507,6 +646,7 @@ impl AppState {
         // Windows 10: whether a recording of their voice follows the call app's device (a switch the server can turn off).
         audio::sound_route::set_allowed(ui_flags::on_unless_off(config.ui_flags.as_ref(), audio::sound_route::FLAG));
         *self.server_config.lock().unwrap_or_else(|p| p.into_inner()) = Some(config);
+        self.flags_heard.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Notes an answer that holds the queue (maintenance, a refused version); true when it was one.
@@ -558,8 +698,9 @@ pub fn run() {
 
     // The smoke test runs beside a running EchoLedger instead of handing itself over to it.
     let smoke_dir = smoke::requested(std::env::args(), std::env::var(smoke::ENV).ok()).then(smoke::begin);
-    // Started at login (the autostart launch agent): no window, and on a Mac the focus stays with the app in front.
-    let autostart = std::env::args().any(|a| a == "--autostart");
+    // Started at login (the autostart value, or a package's StartupTask): no window, and on a Mac the focus stays with the
+    // app in front.
+    let autostart = package::started_at_login(&std::env::args().collect::<Vec<_>>());
     let mut builder = tauri::Builder::default();
     if smoke_dir.is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| actions::show_main_from_outside(app, &argv))); // must be first
@@ -613,6 +754,9 @@ pub fn run() {
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
                 if smoke::share_check_requested(std::env::args()) {
                     smoke::drive_share_check(handle);
+                } else if let Some(out) = crate::package_check::requested(std::env::args(), std::env::var(crate::package_check::OUT_ENV).ok()) {
+                    // The Microsoft Store's package, checked from inside (CI's MSIX job: package_check.rs).
+                    package_check::drive(handle, out);
                 } else {
                     smoke::drive(handle);
                 }
@@ -661,8 +805,8 @@ pub fn run() {
             // follow "After a call"; encoding takes a moment, so it runs beside the start-up.
             let recovering = handle.clone();
             std::thread::spawn(move || {
-                let data_dir = recovering.state::<AppState>().data_dir.clone();
-                let recovery = recovery::recover(&data_dir, chrono::Utc::now());
+                let state = recovering.state::<AppState>();
+                let recovery = recovery::recover(&state.data_dir, chrono::Utc::now(), &state.queue_lock);
                 if !recovery.recovered.is_empty() {
                     actions::after_recovery(&recovering, &recovery.cut_short);
                 }
@@ -702,8 +846,13 @@ pub fn run() {
                         // The tray follows the role too: a viewer's menu has no recording lines.
                         actions::emit_status(&startup);
                     }
+                    // Heard however the read went: the window stops waiting for the server's flags (ui_flags::heard).
+                    ui_flags::heard(&startup);
                     let _ = commands::refresh_library_inner(&startup).await;
                     state.upload_notify.notify_one(); // send what is still queued from the last run
+                } else {
+                    // Nobody signed in: no flags to wait for.
+                    ui_flags::heard(&startup);
                 }
             });
 

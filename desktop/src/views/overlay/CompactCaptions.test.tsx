@@ -44,6 +44,8 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   });
   afterEach(() => {
+    // A test on fake timers gives them back even when it fails, so the next one never waits on a clock that doesn't move.
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -57,6 +59,8 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     // M draws the newest four (three show, the one above is clipped at the top edge); the newest is at the bottom.
     expect(lines.map((l) => l.textContent)).toEqual(["ClientLine 3", "MeLine 4", "ClientLine 5", "MeLine 6"]);
     expect(lines[2]).toHaveAttribute("data-channel", "them");
+    // The words in their own direction, apart from the speaker's name: in an Urdu window an English line keeps its "?".
+    expect(lines.map((l) => l.querySelector(".el-fcap__words")?.getAttribute("dir"))).toEqual(["auto", "auto", "auto", "auto"]);
     expect(container.querySelector(".el-fcap__time")).toBeNull();
   });
 
@@ -148,8 +152,10 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
 
   it("auto-hide fades it out after the quiet time, its clicks going through, until the next words", async () => {
     const settings = makeSettings();
+    // Fake timers before the window draws: its quiet-time timer starts as it shows, so it is one this test's clock moves.
+    // They still run with real time, for the waits in show().
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { container } = await show("S", { ui_compact_floating: true }, makeSettings({ captionStyle: { ...settings.captionStyle!, autoHideSeconds: 5 } }));
-    vi.useFakeTimers();
     await act(async () => {
       await pushChannelMessage({ kind: "status", live: true, recording: true, provider: null, message: null });
     });
@@ -164,7 +170,6 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
       await pushChannelMessage(final(1, "back", 1_000));
     });
     expect(root).not.toHaveClass("el-fcap-root--idle");
-    vi.useRealTimers();
   });
 
   it("with the flag off, the window is as before and never asks the core for a size", async () => {

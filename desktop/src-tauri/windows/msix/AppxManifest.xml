@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EchoLedger's MSIX package for the Microsoft Store (desktop/scripts/make-msix.ps1 fills the {{…}} values).
+  A full-trust desktop app: what the installer's EchoLedger writes in the registry at run time (start at login, Open
+  with, the right-click verb, echoledger:// links) a package declares here instead, since MSIX keeps run-time registry
+  writes inside the package (src-tauri/src/package.rs; tests there hold these names to the code's).
+  Until Partner Center gives the real identity, CI fills in a test name and publisher and signs with a throwaway
+  certificate made inside the job; the Store signs what it publishes itself.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap2="http://schemas.microsoft.com/appx/manifest/uap/windows10/2"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap2 uap3 desktop rescap">
+  <Identity Name="{{IDENTITY_NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="{{ARCH}}" />
+  <Properties>
+    <DisplayName>EchoLedger</DisplayName>
+    <PublisherDisplayName>{{PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Private, accurate transcription for calls and meetings</Description>
+  </Properties>
+  <Dependencies>
+    <!-- 1809 and later: the StartupTask, the execution alias and the WebView2 runtime the app runs in. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="EchoLedger" Executable="EchoLedger.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="EchoLedger" Description="Private, accurate transcription for calls and meetings" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- EchoLedger.exe with arguments, as the packaged app (CI's checks start it so: smoke.rs, package_check.rs). -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="EchoLedger.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="EchoLedger.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+        <!-- Start at login: off until the person turns it on (Settings, or the first run), package.rs. -->
+        <desktop:Extension Category="windows.startupTask" Executable="EchoLedger.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="EchoLedgerStartup" Enabled="false" DisplayName="EchoLedger" />
+        </desktop:Extension>
+        <!-- echoledger://open?link=… and echoledger://signed-in: the link reaches the app as its argument (deep_link.rs).
+             uap3, as a full-trust app's protocol takes Parameters only there. -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="echoledger" Parameters="&quot;%1&quot;" />
+        </uap3:Extension>
+        <!-- Open with and "Transcribe with EchoLedger" for the types EchoLedger imports (files.rs IMPORT_EXTENSIONS), never
+             their default app: the file's path is the argument, as taskbar.rs open_with_values gives it. -->
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="audio" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>Audio to transcribe with EchoLedger</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.opus</uap:FileType>
+              <uap:FileType>.ogg</uap:FileType>
+              <uap:FileType>.oga</uap:FileType>
+              <uap:FileType>.mp3</uap:FileType>
+              <uap:FileType>.m4a</uap:FileType>
+              <uap:FileType>.aac</uap:FileType>
+              <uap:FileType>.wav</uap:FileType>
+              <uap:FileType>.flac</uap:FileType>
+              <uap:FileType>.amr</uap:FileType>
+              <uap:FileType>.mp4</uap:FileType>
+              <uap:FileType>.webm</uap:FileType>
+            </uap:SupportedFileTypes>
+            <uap2:SupportedVerbs>
+              <uap3:Verb Id="transcribe" Parameters="&quot;%1&quot;">Transcribe with EchoLedger</uap3:Verb>
+            </uap2:SupportedVerbs>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

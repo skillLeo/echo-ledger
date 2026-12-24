@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, isLocked, lowestPlan, needsOwnKey, pendingRequest, planName, refreshEntitlements, resetEntitlementsForTests, useEntitlements } from "./entitlements";
+import { PAID_FEATURES, allFeatures, badgeText, featureWords, featuresSummary, forgetEntitlements, freeLine, isLocked, lowestPlan, needsOwnKey, offeredFreeLine, pendingRequest, planName, refreshEntitlements, resetEntitlementsForTests, useEntitlements } from "./entitlements";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FEATURE_REGISTRY, makeEntitlements, sampleEntitlements } from "../test/fixtures";
 import { callsOf, fail, resetTauriMock, respond } from "../test/tauri";
+import { resetLanguageForTests, setLanguage } from "../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eventModule);
@@ -51,6 +52,25 @@ describe("what the plan allows (v1.6)", () => {
     expect(pendingRequest(makeEntitlements({ upgrade_request: request }))).toEqual(request);
     expect(pendingRequest(makeEntitlements({ upgrade_request: { ...request, status: "declined" } }))).toBeNull();
     expect(pendingRequest(null)).toBeNull();
+  });
+});
+
+describe("a free plan's line, as the web says it (UpgradeFlow::freeLine)", () => {
+  it("says its minutes when EchoLedger makes the transcripts, else the person's own Groq key, in Urdu too", async () => {
+    expect(freeLine(true, 120, "en")).toBe("120 transcription minutes a month, free.");
+    expect(freeLine(true, 1200, "en")).toBe("1,200 transcription minutes a month, free.");
+    await setLanguage("ur", { root: false });
+    try {
+      expect(freeLine(true, 120)).toContain("ٹرانسکرپشن منٹ ہر مہینے، مفت");
+      expect(freeLine(true, 120, "en")).toBe("120 transcription minutes a month, free.");
+    } finally {
+      resetLanguageForTests();
+    }
+    for (const [platform, minutes] of [[false, 120], [true, 0], [true, null], [true, undefined]] as const) {
+      expect(freeLine(platform, minutes, "en")).toBe("Transcripts use your own free Groq key.");
+    }
+    expect(offeredFreeLine({ features: ["platform_transcription"], limits: { monthly_minutes: 120 } }, "en")).toBe("120 transcription minutes a month, free.");
+    expect(offeredFreeLine({ features: [], limits: { monthly_minutes: 120 } }, "en")).toBe("Transcripts use your own free Groq key.");
   });
 });
 

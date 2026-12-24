@@ -833,6 +833,8 @@ pub fn open_failure(e: &AppError) -> OpenFailure {
         AppError::Server { status, .. } if *status == 408 || *status >= 500 => OpenFailure::Dropped,
         // The server session could not be opened for now (`token_error` words a lost connection or a lost session so).
         AppError::Message(sentence) if sentence == super::CAPTIONS_UNAVAILABLE => OpenFailure::Dropped,
+        // Someone else signed in while the token came: a new one is asked for as after a lost connection.
+        AppError::Message(sentence) if sentence == super::ACCOUNT_CHANGED => OpenFailure::Dropped,
         AppError::Message(sentence) => OpenFailure::Note(Some(sentence.clone())),
         _ => OpenFailure::Note(None),
     }

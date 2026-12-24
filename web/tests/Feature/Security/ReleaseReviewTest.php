@@ -416,9 +416,10 @@ it('M8 refuses the right password while the email is locked, in the page\'s word
     }
     expect(app(SignInGuard::class)->lockedFor('target@corp.test'))->toBeGreaterThan(0);
 
+    // The lock counts from the first failure, 5 minutes 5 seconds before this try: 10 of its 15 minutes left.
     $this->travel(61)->seconds();
     Livewire::test(Login::class)->fillForm(['email' => 'TARGET@corp.test', 'password' => 'correct-password-123'])->call('authenticate')
-        ->assertNotified('Too many login attempts');
+        ->assertNotified('Too many failed sign-ins. Try again in 10 minutes.');
     expect(Auth::guard('web')->check())->toBeFalse();
 
     $this->travel(16)->minutes();

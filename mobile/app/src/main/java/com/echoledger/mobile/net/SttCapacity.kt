@@ -30,6 +30,14 @@ object SttCapacity {
      */
     val LIVE_WAITS_MS = listOf(5_000L, 15_000L, 30_000L, 60_000L)
 
+    /**
+     * A stream that was live and dropped reopens at most this many times in any [RECONNECT_WINDOW_MS]; one more waits,
+     * still reconnecting, until the window allows it (the desktop's). Each start clears the failures, so a link that drops
+     * right after each start would otherwise open a new provider session every 5 s for the whole call.
+     */
+    const val RECONNECTS_PER_WINDOW = 3
+    const val RECONNECT_WINDOW_MS = 300_000L
+
     /** The busy refusals in a row after which a token asks for Soniox (a refusal, then its two retries)… */
     const val FALLBACK_AFTER = 3
 
@@ -78,7 +86,8 @@ object SttCapacity {
      * Before captions first went live a busy provider is waited out ("Starting…"), and once it has held them back for
      * [BUSY_UNAVAILABLE_AFTER_MS] the bubble says they aren't available while the tries go on. After that a busy end is a
      * failure as a dropped stream is: it reconnects after 5, 15, 30 and 60 s, saying unavailable from its third failure
-     * in a row, and after the last no more. A refused one isn't tried again. Each token's streams are a set ([opened]);
+     * in a row, and after the last no more; a stream that was live and dropped reopens at most [RECONNECTS_PER_WINDOW]
+     * times in any [RECONNECT_WINDOW_MS] (a start clears the failures). A refused one isn't tried again. Each token's streams are a set ([opened]);
      * only once every stream of the set has started ([started]) are the refusals over.
      */
     class Plan(
@@ -106,6 +115,10 @@ object SttCapacity {
         private var streams = 0
         private val begun = HashSet<Int>()
 
+        /** When the streams reopened after a live stream dropped, within the last window; whether the next open is one. */
+        private val reconnects = ArrayDeque<Long>()
+        private var reconnectNext = false
+
         /** A token came ([provider] its engine): an AssemblyAI start is the one the server's Soniox counts its 2 minutes from. */
         @Synchronized
         fun granted(provider: String?) {
@@ -115,6 +128,10 @@ object SttCapacity {
         /** Set [set] of [streams] streams opens (one per channel of the token): none of them has started yet. */
         @Synchronized
         fun opened(set: Int, streams: Int) {
+            if (reconnectNext) {
+                reconnectNext = false
+                reconnects.addLast(clock())
+            }
             this.set = set
             this.streams = streams
             begun.clear()
@@ -158,8 +175,26 @@ object SttCapacity {
 
             End.Dropped -> {
                 busy = 0
-                failed()
+                val next = failed()
+                val wait = next.waitMs
+                if (live && wait != null) {
+                    val now = clock()
+                    next.copy(waitMs = reconnectAt(now + wait) - now)
+                } else {
+                    next
+                }
             }
+        }
+
+        /**
+         * When a live stream that dropped reopens, from [at] on: no sooner than [RECONNECT_WINDOW_MS] after the
+         * [RECONNECTS_PER_WINDOW]th last reopen. The next [opened] counts as one.
+         */
+        private fun reconnectAt(at: Long): Long {
+            while (reconnects.firstOrNull()?.let { at - it >= RECONNECT_WINDOW_MS } == true) reconnects.removeFirstOrNull()
+            reconnectNext = true
+            val oldest = reconnects.size - RECONNECTS_PER_WINDOW
+            return if (oldest >= 0) maxOf(at, reconnects[oldest] + RECONNECT_WINDOW_MS) else at
         }
 
         /** One more failure in a row: the next wait (none after the last), unavailable from the [UNAVAILABLE_AFTER]th. */

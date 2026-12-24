@@ -161,7 +161,7 @@ fun eraseIn(eraseAt: String?, now: java.time.Instant = java.time.Instant.now()):
 }
 
 /**
- * Recently deleted (B17): the undo bin with Restore, and Delete now after a second tap; it keeps recordings for
+ * Trash (B17): the undo bin with Restore, and Delete now after a second tap; it keeps recordings for
  * [keepHours], the server's `trash.keep_hours`.
  */
 @Composable
@@ -183,9 +183,9 @@ fun BinSection(
         failed = items == null
     }
     androidx.compose.runtime.LaunchedEffect(Unit) { reload() }
-    SectionCard(Modifier.fillMaxWidth().semantics { contentDescription = "Recently deleted" }) {
+    SectionCard(Modifier.fillMaxWidth().semantics { contentDescription = "Trash" }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Recently deleted", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text("Trash", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(onClick = onClose) { Text("Close") }
         }
         Text(
@@ -197,7 +197,7 @@ fun BinSection(
         when {
             failed -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Couldn't load Recently deleted. Check the internet connection.",
+                    "Couldn't load Trash. Check the internet connection.",
                     color = Brand.Muted,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f)

@@ -92,9 +92,14 @@ export default defineConfig({
     webServer: {
         command: `php artisan config:clear -q && php artisan serve --host=localhost --port=${port} --no-reload`,
         cwd: web,
-        url: `${baseURL}/health/php`,
+        // A file the PHP server sends itself, without the app: the app needs the database, which global setup makes
+        // only once this answers (on a fresh checkout an app address would answer 500 until the wait times out).
+        url: `${baseURL}/favicon.svg`,
         env: serverEnv,
         reuseExistingServer: true,
         timeout: 60_000,
+        // `artisan serve` runs its PHP workers in their own process group and stops them only on a signal it can
+        // catch. Playwright's default stop (SIGKILL) leaves them running and holding the output, so the run never ends.
+        gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
     },
 });

@@ -16,6 +16,7 @@ use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\Auth\InvitationController;
 use App\Http\Controllers\Auth\JoinController;
 use App\Http\Controllers\BrowserTimezoneController;
+use App\Http\Controllers\CardCheckoutController;
 use App\Http\Controllers\ConsoleUploadController;
 use App\Http\Controllers\DownloadsController;
 use App\Http\Controllers\LegacyConsoleRedirect;
@@ -131,6 +132,11 @@ Route::get('/admin-media/screens/{screen}/{variant}', [ScreenMediaController::cl
 Route::get('/account-media/payment-proofs/{proof}/{variant}', PaymentProofMediaController::class)
     ->whereUlid('proof')->whereIn('variant', ['thumb', 'full'])
     ->middleware([...$console, 'throttle:account'])->name('account.payment-proofs');
+
+// Card payments (behind the card_payments flag): Pay by card on the person's own plan request goes to Freemius's checkout;
+// anyone else's request, and every one while the flag is off for them, is 404 (CardCheckoutController).
+Route::post('/app/settings/plan/requests/{request}/card', CardCheckoutController::class)
+    ->whereUlid('request')->middleware([...$console, 'throttle:account'])->name('upgrade.card-checkout');
 
 // Console exports of a transcript (download; `html` opens for printing to PDF).
 Route::get('/admin-export/transcripts/{transcript}/{format}', AdminExportController::class)

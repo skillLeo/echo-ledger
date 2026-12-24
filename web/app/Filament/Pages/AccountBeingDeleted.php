@@ -30,9 +30,10 @@ class AccountBeingDeleted extends Page
 
     protected static bool $shouldRegisterNavigation = false;
 
+    /** Reached without a deletion under way (a bookmark, Back after Keep my account): it says so, not the opposite. */
     public function getTitle(): string
     {
-        return __('Your account is being deleted');
+        return $this->account()->isBeingDeleted() ? __('Your account is being deleted') : __('Your account is not being deleted');
     }
 
     public function content(Schema $schema): Schema
@@ -40,7 +41,7 @@ class AccountBeingDeleted extends Page
         if (! $this->account()->isBeingDeleted()) {
             return $schema->components([
                 Section::make()->schema([
-                    Text::make(__('Your account is not being deleted.')),
+                    Text::make(__('Nothing is set to be erased. Your recordings and settings stay as they are.')),
                     Actions::make([Action::make('openDashboard')->label(__('Open the dashboard'))->url(Dashboard::getUrl())]),
                 ]),
             ]);

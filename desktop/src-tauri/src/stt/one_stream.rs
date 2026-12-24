@@ -135,6 +135,57 @@ impl SetStarts {
     pub fn one_started(&self) -> bool {
         self.started.fetch_add(1, Ordering::SeqCst) + 1 >= self.streams
     }
+
+    /// Whether any stream of the set has started.
+    pub fn any(&self) -> bool {
+        self.started.load(Ordering::SeqCst) > 0
+    }
+}
+
+/// When a run hands over to the next one before its grant runs out (API 2.0.0-by, `stt::handover`): how long before
+/// the grant's end the next token is asked for, the latest the audio moves before the end, and the shortest grant worth
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HandoverTiming {
+    pub lead: Duration,
+    pub margin: Duration,
+    pub min_grant: Duration,
+}
+
+impl HandoverTiming {
+    /// Ask 20 s before the end (a token and two sockets take a few seconds on a slow network), move the audio 5 s before
+    /// it at the latest (the old run's last turn comes back before the engine ends it), and never for a grant under a
+    /// minute (a budget nearly spent: the run ends there and reconnects, as before).
+    pub const GRANTS: Self = Self { lead: Duration::from_secs(20), margin: Duration::from_secs(5), min_grant: Duration::from_secs(60) };
+}
+
+/// A run's hand-over times ([`handover`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Handover {
+    /// When the next token is asked for.
+    pub ask_at: Instant,
+    /// The latest the audio moves to the next run.
+    pub switch_by: Instant,
+    /// When the grant ends (the engine ends the stream there).
+    pub ends_at: Instant,
+}
+
+/// When a run hands over (pure): from each socket's connect (`None` before it connected) and its grant's
+/// `max_session_seconds`, the earliest end counting. None while a socket has not connected, for a run with no limit,
+/// and for one whose grant is shorter than `timing.min_grant`.
+pub fn handover(sockets: &[(Option<Instant>, Option<u64>)], timing: &HandoverTiming) -> Option<Handover> {
+    let mut ends_at: Option<Instant> = None;
+    for (connected, limit) in sockets {
+        let connected = (*connected)?;
+        let Some(limit) = limit.filter(|s| *s > 0).map(Duration::from_secs) else { continue };
+        if limit < timing.min_grant {
+            return None;
+        }
+        let end = connected + limit;
+        ends_at = Some(ends_at.map_or(end, |e| e.min(end)));
+    }
+    let ends_at = ends_at?;
+    Some(Handover { ask_at: ends_at.checked_sub(timing.lead)?, switch_by: ends_at.checked_sub(timing.margin)?, ends_at })
 }
 
 /// What the stream is doing.

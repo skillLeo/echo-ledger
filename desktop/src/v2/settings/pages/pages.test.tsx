@@ -308,6 +308,9 @@ describe("Transcription & language v2", () => {
     respond("groq_console_open", null);
     respond("entitlements_get", sampleEntitlements("free"));
     await show("key");
+    // Free includes minutes: the own key belongs to a plan without included transcription.
+    expect(screen.getByText("On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.")).toBeInTheDocument();
+    expect(screen.queryByText(/on Free/i)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open console.groq.com" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Groq key"), { target: { value: "gsk_abcdefghijklmnopqrstuvwxyz" } });
@@ -938,6 +941,16 @@ describe("Plan & usage v2", () => {
     expect(screen.getByRole("button", { name: /^See every feature/ })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Promo code" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
+  });
+
+  it("Free with minutes included (the launch's plan): its minutes where the own key's line was", async () => {
+    const e = sampleEntitlements("free");
+    e.features.platform_transcription = { ...e.features.platform_transcription, enabled: true };
+    e.limits.monthly_minutes = { limit: 120, used: 0, resets_at: "2027-01-01" };
+    await showPlan(e);
+    expect(screen.getByText("Free plan")).toBeInTheDocument();
+    expect(screen.getByText("120 transcription minutes a month, free.")).toBeInTheDocument();
+    expect(screen.queryByText("Transcripts use your own free Groq key.")).toBeNull();
   });
 
   it("Pro: minutes as a meter with their reset, amber from 80 % and red with what stops when storage is full", async () => {

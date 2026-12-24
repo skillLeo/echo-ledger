@@ -16,10 +16,10 @@ use desktop_lib::error::AppError;
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::net::models::{SegmentDto, ServerConfig, UsageReport};
 use desktop_lib::net::uploader::{
-    AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
+    AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, StreamingCheckpoints, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
     UploadTiming, UsageQueue, after_attempt, delete_local_audio, drain_discards, drain_ends, drain_usage,
-    effective_ended_at, file_sha256, flac_stream_info, is_final_failure, missing_chunks, mime_for,
-    plan_chunks, states, upload, upload_percent, upload_with, use_case,
+    effective_ended_at, file_sha256, finish_report, flac_stream_info, is_final_failure, keep_checkpoint, missing_chunks, mime_for,
+    plan_chunks, recover_checkpoints, states, upload, upload_percent, upload_with, use_case,
 };
 
 const SESSION_ID: &str = "01JB8QA0M1X2C3V4B5N6M7K8J9";
@@ -1948,6 +1948,7 @@ fn report(id: &str) -> UsageReport {
         streamed_ms: 61_000,
         channels: 2,
         ended_at: "2026-10-24T09:43:00Z".into(),
+        grant_id: None,
     }
 }
 
@@ -1996,6 +1997,72 @@ fn the_usage_queue_is_capped_and_ignores_repeats() {
     assert_eq!(queue.items.len(), UsageQueue::CAP);
     assert_eq!(queue.items[0].report_id, "r20", "the oldest reports go first");
     assert_eq!(queue.items.last().unwrap().report_id, format!("r{}", UsageQueue::CAP + 19));
+}
+
+#[test]
+fn a_report_names_its_grant_only_when_its_token_had_one() {
+    // API 2.0.0-bx: `grant_id` is sent when known, left out otherwise (the server then matches the report by time).
+    let sent = serde_json::to_value(report("r1")).unwrap();
+    assert!(sent.get("grant_id").is_none(), "{sent}");
+    let named = UsageReport { grant_id: Some("01JGRANT00000000000000000A".into()), ..report("r2") };
+    assert_eq!(serde_json::to_value(&named).unwrap()["grant_id"], "01JGRANT00000000000000000A");
+    // A queue written before it reads as before, and keeps the grant once there is one.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("usage.json");
+    std::fs::write(&path, serde_json::to_vec(&json!({"items": [serde_json::to_value(report("r1")).unwrap()]})).unwrap()).unwrap();
+    let mut queue = UsageQueue::load(&path);
+    assert_eq!(queue.items[0].grant_id, None);
+    queue.push(named.clone());
+    queue.save(&path).unwrap();
+    assert_eq!(UsageQueue::load(&path).items[1], named);
+}
+
+#[test]
+fn a_streaming_run_s_checkpoint_gives_way_to_its_final_report_and_one_a_crash_left_is_queued_at_the_next_start() {
+    // API 2.0.0-bx: `streaming.json` holds each streaming run's report as it would be sent now, by report_id. One
+    // account throughout here (none named: the one signed in); owner.rs tests a sign-in as someone else.
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let (points, usage) = (data.join("streaming.json"), data.join("usage.json"));
+    let (earlier, this) = ("start-before-the-crash", "start-now");
+    let so_far = |id: &str, streamed_ms: u64, grant: &str| UsageReport { streamed_ms, grant_id: Some(grant.into()), ..report(id) };
+    // A run of the start a crash ended kept two checkpoints: the second replaced the first.
+    keep_checkpoint(data, so_far("run-a", 30_000, "G1"), None, false, earlier).unwrap();
+    keep_checkpoint(data, so_far("run-a", 60_000, "G1"), None, false, earlier).unwrap();
+    // A run of this start streams on.
+    keep_checkpoint(data, so_far("run-b", 30_000, "G2"), None, false, this).unwrap();
+    let kept = StreamingCheckpoints::load(&points);
+    assert_eq!(kept.items.keys().collect::<Vec<_>>(), ["run-a", "run-b"]);
+    assert_eq!(kept.items["run-a"].report.streamed_ms, 60_000);
+
+    // The start: the crashed run's last checkpoint is its report, under its own report_id and grant; this start's stays.
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 1);
+    assert_eq!(UsageQueue::load(&usage).items, [so_far("run-a", 60_000, "G1")]);
+    assert_eq!(StreamingCheckpoints::load(&points).items.keys().collect::<Vec<_>>(), ["run-b"]);
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 0, "nothing more, and never a run still streaming");
+
+    // This start's run ends: its final report is queued and its checkpoint dropped, in one step.
+    finish_report(data, so_far("run-b", 45_000, "G2"), None, None, false).unwrap();
+    let queued: Vec<(String, u64)> = UsageQueue::load(&usage).items.into_iter().map(|r| (r.report_id, r.streamed_ms)).collect();
+    assert_eq!(queued, [("run-a".to_string(), 60_000), ("run-b".to_string(), 45_000)]);
+    assert!(StreamingCheckpoints::load(&points).items.is_empty());
+
+    // A crash between the two writes: the final report and its checkpoint, one report_id; the final one is sent, once.
+    keep_checkpoint(data, so_far("run-c", 30_000, "G3"), None, false, earlier).unwrap();
+    let mut queue = UsageQueue::load(&usage);
+    queue.push(so_far("run-c", 31_000, "G3"));
+    queue.save(&usage).unwrap();
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 1);
+    let run_c: Vec<u64> = UsageQueue::load(&usage).items.into_iter().filter(|r| r.report_id == "run-c").map(|r| r.streamed_ms).collect();
+    assert_eq!(run_c, [31_000]);
+    assert!(StreamingCheckpoints::load(&points).items.is_empty());
+
+    // A report with no checkpoint (a grant never used) writes no checkpoint file.
+    let fresh = tempfile::tempdir().unwrap();
+    let data = fresh.path();
+    finish_report(data, UsageReport { streamed_ms: 0, ..so_far("unused", 0, "G4") }, None, None, false).unwrap();
+    assert!(!data.join("streaming.json").exists() && UsageQueue::load(&data.join("usage.json")).items.len() == 1);
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 0, "no file: nothing to recover");
 }
 
 #[tokio::test]
@@ -2144,7 +2211,7 @@ async fn a_recording_made_under_one_account_is_not_sent_after_another_signs_in()
     UploadQueue { items: vec![pending(&recording, primary)] }.save(&paths::uploads(data.path())).unwrap();
 
     // Ayesha signs out, Sara signs in on the same computer: the upload worker sends what `sendable` gives it.
-    assert!(hand_over(data.path(), Some(&ayesha), &sara).unwrap());
+    assert!(hand_over(data.path(), Some(&ayesha), &sara, true).unwrap());
     let queue = UploadQueue::load(&paths::uploads(data.path()));
     assert!(queue.sendable(Some(&sara)).is_empty(), "Ayesha's recording does not go into Sara's library");
     assert_eq!(queue.ui_items(Some(&sara))[0].held_for.as_deref(), Some("ayesha@example.test"));
@@ -2156,11 +2223,99 @@ async fn a_recording_made_under_one_account_is_not_sent_after_another_signs_in()
     assert!(server.requests().is_empty(), "nothing was sent");
 
     // Ayesha signs in again: it goes up as hers.
-    assert!(hand_over(data.path(), Some(&sara), &ayesha).unwrap());
+    assert!(hand_over(data.path(), Some(&sara), &ayesha, true).unwrap());
     let queue = UploadQueue::load(&paths::uploads(data.path()));
     assert_eq!(queue.sendable(Some(&ayesha)), ["r1"]);
     assert_eq!(queue.ui_items(Some(&ayesha))[0].held_for, None);
     assert_eq!(upload(&api(&server), &queue.items[0]).await.unwrap(), SESSION_ID);
+}
+
+#[tokio::test]
+async fn a_recording_of_a_sign_in_whose_account_was_never_read_is_not_sent_after_anyone_signs_in() {
+    use desktop_lib::net::sync::paths;
+    use desktop_lib::owner::{Owner, hand_over, sign_in_ends};
+
+    let data = tempfile::tempdir().unwrap();
+    let recording = data.path().join("recordings").join("r1");
+    std::fs::create_dir_all(&recording).unwrap();
+    let primary = write_file(&recording, "recording.flac", 2_500, 7);
+    let (server, _) = Flow::new(1_000, vec![Slot::fresh("primary", 2_500)]).start();
+    let unknown = Owner::new(&server.base_url(), None);
+    let sara = Owner::new(&server.base_url(), Some("sara@example.test"));
+    // An install from before v1.5 (or a sign-in the server could not tell): only the server is known.
+    unknown.save(data.path()).unwrap();
+    UploadQueue { items: vec![pending(&recording, primary)] }.save(&paths::uploads(data.path())).unwrap();
+
+    // Sara signs in: whose the recording is can't be told, so it never goes into her library.
+    sign_in_ends(data.path(), Some(&unknown)).unwrap();
+    assert!(!hand_over(data.path(), Some(&unknown), &sara, true).unwrap());
+    let queue = UploadQueue::load(&paths::uploads(data.path()));
+    assert!(queue.sendable(Some(&sara)).is_empty());
+    assert_eq!(queue.held(Some(&sara)), 1);
+    for id in queue.sendable(Some(&sara)) {
+        let mut item = queue.items.iter().find(|i| i.id() == id).unwrap().clone();
+        let _ = upload_with(&api(&server), &ServerConfig::default(), &mut item, UploadTiming::default(), &|_: &PendingUpload| {}).await;
+    }
+    // The next sign-in's account can't be read: not taken for a server without accounts either.
+    sign_in_ends(data.path(), Some(&sara)).unwrap();
+    hand_over(data.path(), Some(&sara), &unknown, false).unwrap();
+    assert!(UploadQueue::load(&paths::uploads(data.path())).sendable(Some(&unknown)).is_empty());
+    assert!(server.requests().is_empty(), "nothing was sent");
+
+    // The server answers that it has no accounts: the recording is its one account's, and goes.
+    hand_over(data.path(), Some(&unknown), &unknown, true).unwrap();
+    let queue = UploadQueue::load(&paths::uploads(data.path()));
+    assert_eq!(queue.sendable(Some(&unknown)), ["r1"]);
+    assert_eq!(upload(&api(&server), &queue.items[0]).await.unwrap(), SESSION_ID);
+}
+
+#[test]
+fn a_stored_copy_keeps_the_owner_a_sign_in_stamped_while_it_was_on_its_way() {
+    use desktop_lib::owner::Owner;
+    let ayesha = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+    let unknown = Owner::new("https://ledger.example.test", None);
+    let item = |name: &str, owner: Option<&Owner>| PendingUpload { dir: PathBuf::from(format!("/tmp/recordings/{name}")), owner: owner.cloned(), ..PendingUpload::default() };
+    // The upload worker took its copy before Sara signed in; the hand-over stamped the stored one as Ayesha's meanwhile.
+    let mut queue = UploadQueue { items: vec![item("r1", Some(&ayesha)), item("r2", Some(&unknown))] };
+    let mut copy = item("r1", None);
+    copy.state = states::UPLOADING.into();
+    copy.progress = Some(40);
+    assert!(queue.replace(&copy));
+    assert_eq!(queue.items[0].owner.as_ref(), Some(&ayesha), "the stamp stays");
+    assert_eq!((queue.items[0].state.as_str(), queue.items[0].progress), (states::UPLOADING, Some(40)), "the rest is the copy's");
+    assert!(queue.sendable(Some(&Owner::new("https://ledger.example.test", Some("sara@example.test")))).is_empty(), "so it never goes as Sara's");
+    // An account not known stays so as well; a copy's own owner is kept where the stored one has none.
+    assert!(queue.replace(&item("r2", None)));
+    assert_eq!(queue.items[1].owner.as_ref(), Some(&unknown));
+    let mut plain = UploadQueue { items: vec![item("r3", None)] };
+    assert!(plain.replace(&item("r3", Some(&ayesha))));
+    assert_eq!(plain.items[0].owner.as_ref(), Some(&ayesha));
+    // One discarded meanwhile is not brought back.
+    assert!(!queue.replace(&item("gone", None)));
+    assert_eq!(queue.items.len(), 2);
+}
+
+#[test]
+fn an_upload_round_sends_nothing_more_once_someone_signed_in_or_out() {
+    use desktop_lib::owner::{Owner, SignedInSince};
+    let ayesha = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+    let sara = Owner::new("https://ledger.example.test", Some("sara@example.test"));
+    let unknown = Owner::new("https://ledger.example.test", None);
+    let item = |name: &str, owner: Option<&Owner>| PendingUpload { dir: PathBuf::from(format!("/tmp/recordings/{name}")), owner: owner.cloned(), ..PendingUpload::default() };
+    let queue = UploadQueue { items: vec![item("mine", None), item("hers", Some(&ayesha)), item("unknown", Some(&unknown))] };
+    let to_upload = |id: &str, asked: u64, now: u64, current: &Owner| queue.to_upload(id, asked, now, Some(current)).map(|i| i.map(|i| i.id()));
+    // A round read in sign-in 4 as Ayesha, still the one here: her own and the account's here.
+    assert_eq!(to_upload("mine", 4, 4, &ayesha), Ok(Some("mine".to_string())));
+    assert_eq!(to_upload("hers", 4, 4, &ayesha), Ok(Some("hers".to_string())));
+    // Stamped as someone else's since, of an account never read, or gone: skipped.
+    assert_eq!(to_upload("hers", 4, 4, &sara), Ok(None));
+    assert_eq!(to_upload("unknown", 4, 4, &sara), Ok(None));
+    assert_eq!(to_upload("unknown", 4, 4, &unknown), Ok(None));
+    assert_eq!(to_upload("gone", 4, 4, &ayesha), Ok(None));
+    // Someone signed in or out since (sign-in 5 here): the round ends, whatever the item.
+    for id in ["mine", "hers", "unknown", "gone"] {
+        assert_eq!(to_upload(id, 4, 5, &ayesha), Err(SignedInSince), "{id}");
+    }
 }
 
 // ---- The server holds the work (v1.6, P2.7) --------------------------------------------------------------------
