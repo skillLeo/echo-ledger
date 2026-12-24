@@ -261,7 +261,8 @@ pub(crate) async fn ensure_server_session(app: &AppHandle, info: &crate::audio::
     if let Some(id) = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(&info.client_ref) {
         return Ok(id);
     }
-    let api = state.api()?;
+    // Only with the sign-in the recording started in, read once with its client: what it opens is deleted with it.
+    let (api, now) = session_client(&state, &info.client_ref)?;
     let request = OpenSessionRequest {
         client_ref: info.client_ref.clone(),
         source_app: info.source_app.clone(),
@@ -289,9 +290,22 @@ pub(crate) async fn ensure_server_session(app: &AppHandle, info: &crate::audio::
         // The recording stopped meanwhile: the stop flow (or its outcome) owns the session now.
         Attach::Deferred => Err(AppError::msg("The recording ended before live captions could start.")),
         Attach::Orphan => {
-            delete_sessions(&state, state.recording_sign_ins.of(&info.client_ref).as_ref(), &[id])?;
+            // For the sign-in it was opened in (the recording's binding may be let go of by now).
+            delete_sessions(&state, Some(&now), &[id])?;
             Err(AppError::msg("The recording ended before live captions could start."))
         }
+    }
+}
+
+/// The client a server session of the recording `client_ref` opens with, and its sign-in, read together under the queue
+/// lock: only while the sign-in the recording started in is the one here. A recording made while another account was
+/// signed in, or started signed out, opens none ("unavailable"), so every session of a recording is its own sign-in's,
+/// which its deletions go with (`delete_sessions`).
+fn session_client(state: &crate::AppState, client_ref: &str) -> AppResult<(crate::net::api::ApiClient, crate::owner::SignIn)> {
+    let (api, now) = state.api_signed_in()?;
+    match state.recording_sign_ins.of(client_ref) {
+        Some(started) if started.number == now.number => Ok((api, now)),
+        _ => Err(AppError::msg(crate::stt::CAPTIONS_UNAVAILABLE)),
     }
 }
 
@@ -4729,7 +4743,7 @@ mod upload_round_tests {
             ("pub async fn cancel_recording(", "delete_sessions(&state, state.recording_sign_ins.of(&finished.info.client_ref).as_ref(), &sessions)?;"),
             ("fn discard_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())"),
             ("fn keep_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());"),
-            ("pub(crate) async fn ensure_server_session(", "delete_sessions(&state, state.recording_sign_ins.of(&info.client_ref).as_ref(), &[id])?;"),
+            ("pub(crate) async fn ensure_server_session(", "delete_sessions(&state, Some(&now), &[id])?;"),
             ("async fn stop_for_contact_rule(", "|| delete_for_locked(&state, started.as_ref())"),
             ("async fn stop_for_contact_rule(", "drop_for_rule(app, &dir, &client_ref, &sessions, started.as_ref());"),
             ("fn drop_for_rule(", "|| delete_for_locked(&state, started)"),
@@ -4748,6 +4762,79 @@ mod upload_round_tests {
         assert!(at(undo, "api.delete_session(&session).await") < at(undo, "discard_reached(app, session, &sign_in)?;"), "{undo}");
         assert!(!undo.contains("state.api()"), "{undo}");
         assert!(body(code, "async fn run_upload_cycle(").contains("surfaces.uploaded(&id, session_id, sign_in.clone(), Instant::now());"));
+    }
+
+    /// A state signed in as `owner` with `token` (account.json, the settings' server), and how a sign-in as someone else
+    /// takes it over (as adopt_registration, under the queue lock): the sign-in number moves on.
+    fn signed_in(dir: &std::path::Path, owner: &crate::owner::Owner, token: Option<&str>) -> crate::AppState {
+        owner.save(dir).unwrap();
+        crate::settings::Settings { server_url: Some(owner.server.clone()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
+        let state = crate::AppState::load(dir.to_path_buf(), true);
+        *state.token.lock().unwrap() = token.map(str::to_string);
+        state
+    }
+
+    fn sign_in_as(state: &crate::AppState, from: &crate::owner::Owner, to: &crate::owner::Owner, token: &str) {
+        let _guard = state.queue_lock.lock().unwrap();
+        crate::owner::hand_over(&state.data_dir, Some(from), to, true).unwrap();
+        state.end_sign_in(Some(from.clone()));
+        *state.token.lock().unwrap() = Some(token.into());
+    }
+
+    #[test]
+    fn a_recording_opens_a_server_session_only_in_the_sign_in_it_started_in() {
+        // Security review: a session opened with the account signed in now would belong to it, while the recording's
+        // deletions go with the account it started in. So a recording opens one only in its own sign-in: none after a
+        // switch before its first caption, none for one started signed out, none for one never bound.
+        use crate::owner::Owner;
+        let server = "https://ledger.example.test";
+        let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
+        let data = tempfile::tempdir().unwrap();
+        let state = signed_in(data.path(), &ayesha, Some("AYESHA-TOKEN"));
+        super::bind_recording(&state, "rec-ayesha");
+        let (_, opened) = super::session_client(&state, "rec-ayesha").expect("its own sign-in");
+        assert_eq!((opened.number, opened.owner.as_ref()), (0, Some(&ayesha)));
+        sign_in_as(&state, &ayesha, &sara, "SARA-TOKEN");
+        let refused = super::session_client(&state, "rec-ayesha").map(|_| ()).unwrap_err();
+        assert_eq!(refused.to_string(), crate::stt::CAPTIONS_UNAVAILABLE, "never under Sara's sign-in");
+        assert!(super::session_client(&state, "rec-never-bound").is_err());
+        // Started signed out: nothing to open with, and a sign-in afterwards is not the recording's.
+        let out = tempfile::tempdir().unwrap();
+        let state = signed_in(out.path(), &ayesha, None);
+        super::bind_recording(&state, "rec-signed-out");
+        assert!(matches!(super::session_client(&state, "rec-signed-out"), Err(crate::error::AppError::NotPaired)));
+        sign_in_as(&state, &ayesha, &ayesha, "AYESHA-TOKEN");
+        assert_eq!(super::session_client(&state, "rec-signed-out").map(|_| ()).unwrap_err().to_string(), crate::stt::CAPTIONS_UNAVAILABLE);
+        // The opener takes its client only from there, before anything is asked of the server.
+        let open = body(code(), "pub(crate) async fn ensure_server_session(");
+        assert!(at(open, "let (api, now) = session_client(&state, &info.client_ref)?;") < at(open, "api.open_session(&request)"), "{open}");
+        assert!(!open.contains("state.api()") && !open.contains("api_signed_in"), "{open}");
+        let client = body(code(), "fn session_client(");
+        assert!(at(client, "let (api, now) = state.api_signed_in()?;") < at(client, "Some(started) if started.number == now.number => Ok((api, now)),"), "{client}");
+    }
+
+    #[test]
+    fn a_session_opened_as_its_recording_ended_is_deleted_for_the_sign_in_that_opened_it() {
+        // Security review: captions open a session just as the recording stops (Orphan), and the stop flow has let go of
+        // the recording's sign-in meanwhile. Looked up again, it would be missing and the deletion would go with whoever
+        // is signed in now; it goes for the sign-in it was opened in.
+        use crate::owner::Owner;
+        let server = "https://ledger.example.test";
+        let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
+        let data = tempfile::tempdir().unwrap();
+        let state = signed_in(data.path(), &ayesha, Some("AYESHA-TOKEN"));
+        super::bind_recording(&state, "rec-ayesha");
+        let (_, now) = super::session_client(&state, "rec-ayesha").unwrap();
+        state.recording_sign_ins.forget("rec-ayesha");
+        sign_in_as(&state, &ayesha, &sara, "SARA-TOKEN");
+        assert!(state.recording_sign_ins.of("rec-ayesha").is_none(), "let go of: a lookup would find nothing");
+        super::delete_sessions(&state, Some(&now), &["S-ORPHAN".into()]).unwrap();
+        assert!(super::read_round(&state).discards.is_empty(), "never with Sara's token");
+        sign_in_as(&state, &sara, &ayesha, "AYESHA-TOKEN");
+        assert_eq!(super::read_round(&state).discards, ["S-ORPHAN"], "with Ayesha's");
+        let open = body(code(), "pub(crate) async fn ensure_server_session(");
+        let orphan = &open[at(open, "Attach::Orphan => {")..];
+        assert!(orphan.contains("delete_sessions(&state, Some(&now), &[id])?;") && !orphan.contains("recording_sign_ins"), "{orphan}");
     }
 
     #[test]
