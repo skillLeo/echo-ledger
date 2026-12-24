@@ -259,12 +259,13 @@ final class SttGrants
     /**
      * What the open grants on the whole server may still cost (since 2.0.0-bx): each grant with no report that has not
      * run out, at its full length on each channel and its price. The server's monthly US$ limit counts it (BudgetGuard,
-     * sessionSeconds()), so sessions that never report cannot pass the limit. Live Translate has its own budget: never.
+     * sessionSeconds()), so sessions that never report cannot pass the limit. Live Translate keys too since 2.0.0-cb,
+     * when the server's US$ limit started counting Live Translate.
      */
     public function inFlightUsd(): float
     {
         $total = 0.0;
-        SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', '!=', self::KIND_TRANSLATE)
+        SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())
             ->groupBy('provider', 'use_case', 'kind')->selectRaw('provider, use_case, kind, sum(length_seconds * channels) as seconds')->get()
             ->each(function (SttGrant $row) use (&$total): void {
                 $provider = SttProviderKey::tryFrom((string) $row->getAttribute('provider'));

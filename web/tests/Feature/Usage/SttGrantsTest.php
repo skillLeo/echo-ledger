@@ -526,7 +526,7 @@ describe('Live Translate', function () {
             ->and($key->open_until->timestamp - now()->timestamp)->toBe(500 + 500 + 300);
     });
 
-    it('counts a key no report came under at its lifetime, in Live Translate\'s own budget', function () {
+    it('counts a key no report came under at its lifetime, in Live Translate\'s own budget and the server\'s cost', function () {
         app(SettingsRepository::class)->set(SttGrants::CHARGE_SETTING, true);
         $this->freezeTime();
         expect(sgTranslate($this, 'watch', all: true)->assertOk()->json('grant_id'))->toBe(sgGrants($this)->sole()->id);
@@ -539,8 +539,10 @@ describe('Live Translate', function () {
         expect($charge->only(['use_case', 'provider', 'duration_ms', 'channels']))->toMatchArray(['use_case' => 'watch_translate', 'provider' => 'soniox', 'duration_ms' => 600_000, 'channels' => 1])
             ->and($charge->cost_usd)->toEqualWithDelta(0.03, 1e-6)
             ->and(app(LiveTranslateBudget::class)->spentUsd($this->device->workspace_id))->toEqualWithDelta(0.03, 1e-6)
-            // Live Translate has its own budget: never the transcription limit.
-            ->and(app(UsageSummary::class)->toArray()['cost_usd'])->toEqual(0.0);
+            // Since 2.0.0-cb the server's US$ limit counts it too, never a workspace's own totals or any minutes.
+            ->and(app(UsageSummary::class)->toArray()['cost_usd'])->toEqual(0.03)
+            ->and(app(UsageSummary::class)->toArray()['minutes'])->toEqual(0.0)
+            ->and(app(UsageSummary::class)->toArray($this->device->workspace_id)['cost_usd'])->toEqual(0.0);
     });
 
     it('takes a stream\'s report as the key it opened with, and the next key the phone fetched while it streamed', function () {
@@ -750,6 +752,16 @@ describe('the server\'s monthly US$ limit', function () {
         $this->travel(4)->hours();
         expect(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
         sgDictation($this->asToken($other))->assertOk();
+    });
+
+    it('counts an open Live Translate key too, since 2.0.0-cb, until it is reported', function () {
+        $this->freezeTime();
+        // Ten minutes at $0.18 an hour.
+        sgTranslate($this, all: true)->assertOk();
+        expect(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta(0.03, 1e-6);
+
+        sgReport($this, ['use_case' => 'game_translate', 'provider' => 'soniox', 'streamed_ms' => 60_000, 'ended_at' => now()->toIso8601String()])->assertCreated();
+        expect(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
     });
 });
 

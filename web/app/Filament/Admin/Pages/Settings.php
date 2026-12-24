@@ -573,7 +573,7 @@ class Settings extends Page
                             // Since launch (2.3): the AI features stop first, so the end of the month is kept for transcription.
                             TextInput::make('ai_stop_percent')->label('AI stops at (% of the US$ limit)')
                                 ->integer()->minValue(1)->maxValue(100)->default(90)->required()
-                                ->helperText('Views, screen descriptions, project AI and Live Assist pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
+                                ->helperText('Views, screen descriptions, project AI, Live Assist and Live Translate pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
                             // Since launch (2.3): an admin's stop for the paid features without a switch of their own (AiOff).
                             CheckboxList::make('ai_off')->label('Turn off now')->columnSpanFull()->columns(2)
                                 ->options(array_map(fn (array $feature): string => $feature[0], AiOff::FEATURES))
