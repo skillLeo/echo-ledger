@@ -259,7 +259,6 @@ test.describe('admin', () => {
 
     test('BW-72: on a phone, Storage alerts\' Quiet hours fields are wide enough to read', async ({ page }, testInfo) => {
         test.skip(!testInfo.project.name.startsWith('phone'), 'about a phone-sized window');
-        test.fail(true, 'BW-72 open');
         await page.goto('/admin/storage-alerts');
         await settle(page);
         // The time zone picker holds "Asia/Karachi" on one line, as on a desktop, not one letter per line.

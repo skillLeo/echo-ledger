@@ -239,6 +239,11 @@ reports.
   minutes, and the limits: minutes a month, storage (GB), devices per person, retention (days), seats, AI credits (US$
   a month), longest recording (minutes), recordings a day. An empty number means no limit. **Engines** says which
   speech engines the plan may use (the person's own Groq key and the computer's own transcription cost you nothing).
+  Live captions and dictation need one that streams: AssemblyAI, ElevenLabs, Soniox or Azure Speech. A plan without
+  any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
+  Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
+  list that the plan has; a plan with AssemblyAI also uses ElevenLabs where a language's list puts it first, so Pro
+  keeps the captions it had in every language.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
@@ -412,6 +417,11 @@ Server settings (`.env`):
   It is decided for the person who made the link: with it, their link's page becomes a message page and what is sent
   arrives as one submission. Off keeps today's files page. Turn it on only once the server parts and the apps that
   show submissions are released; "Switch back to classic" leaves it as it is.
+- **Rows with one menu** (since 2.3): **Interface flags › Desktop: rows with one menu (an arrow and a right-click), kept
+  inside the window, and selection mode** (`row_menu_v2`) is off until you turn it on. With it, the desktop's rows lose
+  their hover buttons and tick box: an arrow under the time and a right-click open one menu that always stays inside
+  the window, the row shows when it is pinned, unread, important or labelled, and Select ticks several rows. Off keeps
+  today's rows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
