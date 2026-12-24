@@ -123,7 +123,7 @@ class V2WordsTest {
         assertTrue(undo.containsAll(listOf("cc_undo", "v2_undo", "n_undo", "v2_live_pill_undo", "n_undo_discard", "v2_vn_undo")))
         for (key in undo) assertTrue("$key: ${ur.getValue(key)}", ur.getValue(key).contains("واپس کریں"))
         val revoke = ur.filterValues { it.contains("واپس لیں") }.keys
-        assertEquals(setOf("v2_share_revoke", "v2_share_revoke_title"), revoke)
+        assertEquals(setOf("v2_share_revoke", "v2_share_revoke_title", "v2_links_revoke_named"), revoke)
     }
 
     @Test
