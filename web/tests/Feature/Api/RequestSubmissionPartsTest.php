@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Jobs\FileRequestSubmissionJob;
+use App\Models\CaptureSession;
+use App\Models\Client;
+use App\Models\ClientFile;
+use App\Models\RequestSubmission;
+use App\Models\RequestUpload;
+use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestSubmissionFiling;
+use App\Services\Storage\RecordingFiles;
+use App\Services\TempFileSweeper;
+use App\Stt\Audio\AudioPrep;
+use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+uses(InteractsWithDeviceApi::class);
+
+require_once __DIR__.'/Support/request_submission_helpers.php';
+
+/*
+ * docs/API.md "Request messages" (since 2.0.0-cc): DELETE /api/request-submissions/{id}/parts/{part} takes one part out
+ * to Trash for its time (a recording as any recording; the message, a screenshot or a document out of the project's
+ * Files, kept with the submission); POST …/restore puts it back where the submission is, `410 restore_expired` after.
+ */
+
+beforeEach(function () {
+    Queue::fake();
+    config(['echoledger.max_chunk_bytes' => 256 * 1024]);
+    [$this->device, $this->token] = $this->enroll(platform: 'android');
+    app(InterfaceFlags::class)->set(InterfaceFlags::REQUEST_MESSAGES, false, 0, [], [$this->device->user_id]);
+    app()->instance(AudioPrep::class, new AudioPrep(app(SettingsRepository::class), fn (array $args): array => [0, 'time=00:00:12.00']));
+    $this->project = Client::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'name' => 'Acme']);
+    ownerLink($this, withProject: true);
+});
+
+/** The part of [$kind] in the answer's submission. */
+function partOf(array $submission, string $kind): array
+{
+    return collect($submission['parts'])->firstWhere('kind', $kind);
+}
+
+function partsUrl(RequestSubmission $submission, string $part, bool $restore = false): string
+{
+    return "/api/request-submissions/{$submission->id}/parts/{$part}".($restore ? '/restore' : '');
+}
+
+it('takes a document out of the project\'s Files to Trash, and puts it back', function () {
+    $submission = ownerSend($this);
+    $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    $filed = $upload->client_file_id;
+
+    $out = ownerApi($this)->deleteJson(partsUrl($submission, $upload->id))->assertOk()->json('data');
+    expect(partOf($out, 'file'))->toMatchArray(['file_id' => null, 'client_id' => null])
+        ->and(partOf($out, 'file')['removed_at'])->not->toBeNull()
+        ->and($out['counts']['files'])->toBe(0)
+        ->and(ClientFile::query()->withoutGlobalScopes()->find($filed))->toBeNull();
+    $held = (string) $upload->fresh()->path;
+    $plain = RecordingFiles::tempPath('test');
+    app(RecordingFiles::class)->decryptToFile($held, $plain, $upload->id);
+    expect(file_get_contents($plain))->toBe('Scope of work');
+    @unlink($plain);
+    // Taken out again: as it is.
+    ownerApi($this)->deleteJson(partsUrl($submission, $upload->id))->assertOk();
+
+    $back = ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertOk()->json('data');
+    expect(partOf($back, 'file'))->toMatchArray(['client_id' => $this->project->id, 'removed_at' => null])
+        ->and(partOf($back, 'file')['file_id'])->not->toBeNull()
+        ->and($back['counts']['files'])->toBe(1)
+        ->and($upload->fresh()->path)->toBeNull()
+        ->and(app(RecordingFiles::class)->exists($held))->toBeFalse();
+    // Put back again: as it is.
+    ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertOk();
+});
+
+it('takes the message and a voice note out and puts them back', function () {
+    $submission = ownerSend($this);
+    $voice = RequestUpload::query()->where('request_submission_id', $submission->id)->where('part', 'voice_note')->sole();
+    $session = CaptureSession::acrossPeople()->where('request_submission_id', $submission->id)->sole();
+
+    $out = ownerApi($this)->deleteJson(partsUrl($submission, 'message'))->assertOk()->json('data');
+    expect(partOf($out, 'message'))->toMatchArray(['file_id' => null, 'client_id' => null])
+        ->and(ClientFile::query()->withoutGlobalScopes()->whereKey($submission->message_file_id)->exists())->toBeFalse();
+    $out = ownerApi($this)->deleteJson(partsUrl($submission, $voice->id))->assertOk()->json('data');
+    expect($session->fresh()->trashed())->toBeTrue()->and(partOf($out, 'voice_note')['removed_at'])->not->toBeNull()
+        ->and($out['counts']['voice_notes'])->toBe(0);
+
+    $back = ownerApi($this)->postJson(partsUrl($submission, 'message', restore: true))->assertOk()->json('data');
+    expect(partOf($back, 'message'))->toMatchArray(['client_id' => $this->project->id, 'removed_at' => null]);
+    $back = ownerApi($this)->postJson(partsUrl($submission, $voice->id, restore: true))->assertOk()->json('data');
+    expect($session->fresh()->trashed())->toBeFalse()->and(partOf($back, 'voice_note')['removed_at'])->toBeNull();
+});
+
+it('cannot put a part back once Trash\'s time is over, and then erases it', function () {
+    $submission = ownerSend($this);
+    $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    ownerApi($this)->deleteJson(partsUrl($submission, $upload->id))->assertOk();
+    ownerApi($this)->deleteJson(partsUrl($submission, 'message'))->assertOk();
+    $held = (string) $upload->fresh()->path;
+
+    $this->travel(CaptureSession::binHours() + 1)->hours();
+    ownerApi($this)->postJson(partsUrl($submission, $upload->id, restore: true))->assertStatus(410)->assertJsonPath('code', 'restore_expired');
+    ownerApi($this)->postJson(partsUrl($submission, 'message', restore: true))->assertStatus(410)->assertJsonPath('code', 'restore_expired');
+
+    app(TempFileSweeper::class)->sweep();
+    expect($upload->fresh()->path)->toBeNull()->and(app(RecordingFiles::class)->exists($held))->toBeFalse()
+        ->and($submission->fresh())->message_text->toBeNull()->message_html->toBeNull();
+});
+
+it('answers 404 for a part not in the submission, and never files a part taken out before its turn', function () {
+    $submission = ownerSend($this, file: false);
+    ownerApi($this)->deleteJson(partsUrl($submission, '01ARZ3NDEKTSV4RRFFQ69G5FAV'))->assertNotFound()->assertJsonPath('code', 'not_found');
+    $other = RequestSubmission::acrossPeople()->create(['request_link_id' => $submission->request_link_id, 'workspace_id' => $submission->workspace_id,
+        'user_id' => $submission->user_id, 'message_chars' => 0]);
+    ownerApi($this)->deleteJson(partsUrl($other, 'message'))->assertNotFound();
+    $document = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    ownerApi($this)->deleteJson(partsUrl($submission, $document->id))->assertOk();
+
+    (new FileRequestSubmissionJob($submission->id))->handle(app(RequestSubmissionFiling::class));
+
+    expect(ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->pluck('name')->sort()->values()->all())
+        ->toBe(['Message from Ahmed.txt', 'shot.png'])
+        ->and($document->fresh()->path)->not->toBeNull();
+});

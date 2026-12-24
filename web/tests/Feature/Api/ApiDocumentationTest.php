@@ -97,8 +97,6 @@ const SERVED_BEFORE_DOCUMENTED = [
 // it is served.
 const NOT_SERVED_YET = [
     'POST /api/request-submissions/{}/move',
-    'DELETE /api/request-submissions/{}/parts/{}',
-    'POST /api/request-submissions/{}/parts/{}/restore',
     'GET /api/request-submissions/{}/zip',
 ];
 
