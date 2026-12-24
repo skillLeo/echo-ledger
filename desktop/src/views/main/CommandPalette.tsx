@@ -406,7 +406,10 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   const pool = settled.some((s) => s >= 0) ? settled : scores;
   const best = pool.reduce((at, s, i) => (s > pool[at] ? i : at), 0);
   const chosenAt = chosenId === null ? -1 : options.findIndex((o) => o.id === chosenId);
-  const selected = chosenAt >= 0 ? chosenAt : Math.min(best, Math.max(0, options.length - 1));
+  // Opened from the title row's Search with nothing typed, no row is highlighted until the person types or uses the
+  // arrows, so a stray Enter runs nothing (Record would otherwise be one key away). Cmd+K keeps its best-match default.
+  const idle = inRow && q === "" && chosenAt < 0;
+  const selected = chosenAt >= 0 ? chosenAt : idle ? -1 : Math.min(best, Math.max(0, options.length - 1));
   const choice = (at: number) => setChosen(options[at]?.id ?? null);
 
   // The pointer chooses a row only by moving: rows re-ranked or arriving under a still pointer (recordings coming in, a
@@ -434,7 +437,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
       choice((selected + 1) % Math.max(1, options.length));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      choice((selected - 1 + options.length) % Math.max(1, options.length));
+      choice(selected < 0 ? options.length - 1 : (selected - 1 + options.length) % Math.max(1, options.length));
     } else if (e.key === "Enter") {
       e.preventDefault();
       choose(options[selected]);
