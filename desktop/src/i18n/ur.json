@@ -4100,5 +4100,10 @@
   "Work": "کام",
   "You already have every suggested label.": "آپ کے پاس تمام تجویز کردہ لیبل پہلے سے موجود ہیں۔",
   "Your labels": "آپ کے لیبلز",
-  "Your labels' names, colours and icons, and the suggested ones.": "آپ کے لیبلز کے نام، رنگ اور آئیکن، اور تجویز کردہ لیبل۔"
+  "Your labels' names, colours and icons, and the suggested ones.": "آپ کے لیبلز کے نام، رنگ اور آئیکن، اور تجویز کردہ لیبل۔",
+  "This server didn't keep the colour or the line. Ask the person who runs it to update.": "اس سرور نے رنگ یا لائن محفوظ نہیں کی۔ اسے چلانے والے سے اپ ڈیٹ کرنے کو کہیں۔",
+  "Choose an icon from the list.": "فہرست میں سے کوئی آئیکن چنیں۔",
+  "Choose one of the colours.": "رنگوں میں سے کوئی ایک چنیں۔",
+  "Use at most 140 characters.": "زیادہ سے زیادہ 140 حروف استعمال کریں۔",
+  "That is no longer on the server.": "یہ اب سرور پر نہیں ہے۔"
 }

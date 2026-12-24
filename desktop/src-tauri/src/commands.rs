@@ -1619,6 +1619,8 @@ pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
 /// Record here (a project's page): Record now, into that project.
 #[tauri::command]
 pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStatus> {
+    // The next recording's project: an id as the server makes them, nothing else.
+    project_id(&client_id)?;
     crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await?;
     Ok(status(&app))
 }
@@ -1905,7 +1907,7 @@ pub async fn list_clients(state: State<'_, AppState>, archived: Option<bool>) ->
 /// Archives a project with every subproject in it, or brings it back (since 2.0.0-ai); an older server says it can't.
 #[tauri::command]
 pub async fn client_archive(state: State<'_, AppState>, id: String, archived: bool) -> AppResult<serde_json::Value> {
-    let answer = state.api()?.archive_client(&id, archived).await;
+    let answer = state.api()?.archive_client(project_id(&id)?, archived).await;
     when_available(answer)?.ok_or_else(|| needs_newer_server("Archiving a project"))
 }
 
@@ -2996,12 +2998,53 @@ pub fn new_client_body(name: &str, color: Option<String>, avatar: Option<String>
 /// The redesigned Projects' looks a new project may be made with (contract 2.0.0-cd).
 pub const CLIENT_LOOKS_KEYS: [&str; 3] = ["icon", "color_token", "description"];
 
-/// A new project's body with the looks it was given (only [`CLIENT_LOOKS_KEYS`]; nothing else from the page).
-pub fn with_looks(mut body: serde_json::Value, looks: Option<&serde_json::Map<String, serde_json::Value>>) -> serde_json::Value {
-    for (key, value) in looks.map(|l| allowed_patch(l, &CLIENT_LOOKS_KEYS)).unwrap_or_default() {
+/// The icons a project may have (contract 2.0.0-cd "Project looks and Overview": Tabler names).
+pub const PROJECT_ICONS: [&str; 30] = [
+    "briefcase", "building", "building-store", "user", "users", "phone", "device-mobile", "code", "heart", "home", "star", "rocket", "school",
+    "stethoscope", "scale", "shopping-cart", "truck", "plane", "camera", "microphone", "music", "palette", "book", "file-text", "chart-bar",
+    "coin", "tool", "leaf", "world", "flag",
+];
+/// The colours a project may have (contract 2.0.0-cd), the label presets of the same names.
+pub const PROJECT_COLOURS: [&str; 8] = ["teal", "blue", "indigo", "purple", "pink", "red", "amber", "green"];
+/// The longest line a project's description may be, in characters.
+pub const PROJECT_DESCRIPTION_MAX: usize = 140;
+
+/// A project's id as it goes into a path (`clients/{id}/…`): letters, digits, `-` and `_` only, as the server makes them.
+pub fn project_id(id: &str) -> AppResult<&str> {
+    if crate::my_account::safe_id(id) {
+        Ok(id)
+    } else {
+        Err(AppError::msg("That is no longer on the server."))
+    }
+}
+
+/// A project's looks as the page gives them, checked before they are sent, as a server older than 2.0.0-cd has no rules
+/// for them: `icon` one of [`PROJECT_ICONS`], `color_token` one of [`PROJECT_COLOURS`], `description` at most
+/// [`PROJECT_DESCRIPTION_MAX`] characters; each may be `null` (back to the default). Other keys pass as they are.
+pub fn checked_looks(patch: serde_json::Map<String, serde_json::Value>) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    for (key, value) in &patch {
+        let named = |list: &[&str]| value.is_null() || value.as_str().is_some_and(|v| list.contains(&v));
+        let refusal = match key.as_str() {
+            "icon" if !named(&PROJECT_ICONS) => Some("Choose an icon from the list."),
+            "color_token" if !named(&PROJECT_COLOURS) => Some("Choose one of the colours."),
+            "description" if !(value.is_null() || value.as_str().is_some_and(|v| v.chars().count() <= PROJECT_DESCRIPTION_MAX)) => {
+                Some("Use at most 140 characters.")
+            }
+            _ => None,
+        };
+        if let Some(text) = refusal {
+            return Err(AppError::msg(text));
+        }
+    }
+    Ok(patch)
+}
+
+/// A new project's body with the looks it was given (only [`CLIENT_LOOKS_KEYS`], checked; nothing else from the page).
+pub fn with_looks(mut body: serde_json::Value, looks: Option<&serde_json::Map<String, serde_json::Value>>) -> AppResult<serde_json::Value> {
+    for (key, value) in checked_looks(looks.map(|l| allowed_patch(l, &CLIENT_LOOKS_KEYS)).unwrap_or_default())? {
         body[key] = value;
     }
-    body
+    Ok(body)
 }
 
 /// A new client folder (a project; since v1.5 inside another one with `parent_id`; since 2.0.0-cd with its looks).
@@ -3014,7 +3057,7 @@ pub async fn client_create(
     parent_id: Option<String>,
     looks: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> AppResult<serde_json::Value> {
-    let body = with_looks(new_client_body(&name, color, avatar, parent_id)?, looks.as_ref());
+    let body = with_looks(new_client_body(&name, color, avatar, parent_id)?, looks.as_ref())?;
     state.api()?.create_client(&body).await
 }
 
@@ -3022,7 +3065,7 @@ pub async fn client_create(
 /// moves the project into another one (`parent_id`, `null` = the top level).
 #[tauri::command]
 pub async fn client_update(app: AppHandle, id: String, patch: serde_json::Map<String, serde_json::Value>) -> AppResult<serde_json::Value> {
-    let patch = allowed_patch(&patch, &CLIENT_PATCH_KEYS);
+    let patch = checked_looks(allowed_patch(&patch, &CLIENT_PATCH_KEYS))?;
     if patch.is_empty() {
         return Err(AppError::msg("Nothing to change."));
     }

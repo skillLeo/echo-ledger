@@ -3686,6 +3686,7 @@
     "Hourly limit": "فی گھنٹہ حد",
     "Too many open": "بہت سے کھلے",
     "Monthly limit": "ماہانہ حد",
+    "Not in the plan": "پلان میں شامل نہیں",
     "Busy (app retries)": "مصروف (ایپ دوبارہ کوشش کرتی ہے)",
     ":count paying accounts were asked to update in the last :minutes minutes (more than :over). If the apps that report every live session are not out for everyone yet, turn off \"Only apps that report every live session\".": "پچھلے :minutes منٹ میں :count ادائیگی کرنے والے اکاؤنٹس سے اپ ڈیٹ کرنے کو کہا گیا (:over سے زیادہ)۔ اگر ہر لائیو سیشن کی رپورٹ بھیجنے والی ایپس ابھی سب کے لیے دستیاب نہیں ہیں تو \"Only apps that report every live session\" بند کر دیں۔",
     "Last hour": "پچھلا ایک گھنٹہ",
