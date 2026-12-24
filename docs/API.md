@@ -2297,7 +2297,7 @@ changes its submissions; anyone else's is `404 not_found`.
   `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
   audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`.
 - Copy the message: from `message_text` (or `message_html`); there is no call for it.
-- Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}`)
+- Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
   gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
   submissions with no project.
 
