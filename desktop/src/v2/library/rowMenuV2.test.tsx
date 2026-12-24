@@ -89,10 +89,11 @@ describe("rows with one menu (row_menu_v2)", () => {
     expect(groups(menu)).toEqual([
       ["Open"],
       ["Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project"],
-      ["Select", "Rename…", "Export", "For AI, with screens"],
+      ["Select", "Rename…", "Share", "Export", "For AI, with screens"],
       ["Move to Trash"],
     ]);
     expect(within(menu).getByRole("menuitem", { name: "Move to Trash" })).toHaveClass("el-menu__option--danger");
+    // Transcribe only while Audio only (RM5); WhatsApp sits under Share.
     expect(within(menu).queryByText(/Transcribe|Keep forever|Copy for AI|WhatsApp|Open full page/)).toBeNull();
     // Shortcut hints where there are some (Windows' keys here).
     expect(within(menu).getByRole("menuitem", { name: "Move to Trash" }).querySelector("kbd")?.textContent).toBe("Delete");
@@ -120,6 +121,71 @@ describe("rows with one menu (row_menu_v2)", () => {
     fireEvent.click(move);
     expect(move).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("menu", { name: "Move to project" })).toBeTruthy();
+  });
+
+  // RM5: two items the menus had before stay in the new one.
+  const audioOnly = makeItem("aisha", { title: "Aisha Khan", started_at: new Date(2026, 10, 24, 8).toISOString(), status: "uploaded",
+    transcript: null, facets: { state: "audio_only" } } as Partial<LibraryItem>);
+  const silent = makeItem("quiet", { title: "Quiet call", started_at: new Date(2026, 10, 24, 7).toISOString(),
+    transcript: { final_status: "failed", final_transcript_id: null, live_available: false, preview: null, final_error_code: "no_audio" } } as Partial<LibraryItem>);
+  const openMenuOf = async (title: string) => {
+    respond("library_list", [...ITEMS, audioOnly, silent]);
+    respond("library_refresh", [...ITEMS, audioOnly, silent]);
+    await show();
+    fireEvent.click(within(rowOf(title)).getByRole("button", { name: `More for ${title}` }));
+    return screen.getByRole("menu", { name: "Recording actions" });
+  };
+
+  it("an Audio only row offers Transcribe after Open, and it asks first, as Transcribe does everywhere", async () => {
+    const menu = await openMenuOf("Aisha Khan");
+    expect(groups(menu)[0]).toEqual(["Open", "Transcribe"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Transcribe/ }));
+    await act(flushAsync);
+    expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Transcribe this recording?" })).toBeTruthy();
+  });
+
+  it("Share opens Copy link, Share with people… and Send to WhatsApp…; each opens its own sheet for that recording", async () => {
+    respond("shares_of", { data: [] });
+    respond("sent_of", { data: [] });
+    const menu = await openMenuOf("Usman Chaudhry");
+    const share = within(menu).getByRole("menuitem", { name: "Share" });
+    fireEvent.mouseEnter(share);
+    const sub = screen.getByRole("menu", { name: "Share" });
+    expect(within(sub).getAllByRole("menuitem").map((el) => el.querySelector(".el-menu__label")?.textContent))
+      .toEqual(["Copy link", "Share with people…", "Send to WhatsApp…"]);
+    fireEvent.click(within(sub).getByRole("menuitem", { name: "Copy link" }));
+    await act(flushAsync);
+    expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
+    const sheet = screen.getByRole("dialog", { name: "Share Usman Chaudhry" });
+    expect(within(sheet).getByRole("button", { name: "Share link" })).toHaveAttribute("aria-pressed", "true");
+    expect(callsOf("shares_of")[0]).toMatchObject({ sessionId: "usman" });
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await act(flushAsync);
+
+    fireEvent.click(within(rowOf("Usman Chaudhry")).getByRole("button", { name: "More for Usman Chaudhry" }));
+    fireEvent.mouseEnter(within(screen.getByRole("menu", { name: "Recording actions" })).getByRole("menuitem", { name: "Share" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Share" })).getByRole("menuitem", { name: "Share with people…" }));
+    await act(flushAsync);
+    expect(within(screen.getByRole("dialog", { name: "Share Usman Chaudhry" })).getByRole("button", { name: "Send to a teammate" }))
+      .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Send to WhatsApp… opens the WhatsApp sheet; a recording where nothing was heard offers only Share with people…", async () => {
+    let menu = await openMenuOf("Usman Chaudhry");
+    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "Share" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Share" })).getByRole("menuitem", { name: "Send to WhatsApp…" }));
+    await act(flushAsync);
+    expect(screen.getByRole("dialog", { name: "Send to WhatsApp" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Send to WhatsApp" }), { key: "Escape" });
+    await act(flushAsync);
+
+    fireEvent.click(within(rowOf("Quiet call")).getByRole("button", { name: "More for Quiet call" }));
+    menu = screen.getByRole("menu", { name: "Recording actions" });
+    expect(groups(menu)[0]).toEqual(["Open"]);
+    fireEvent.mouseEnter(within(menu).getByRole("menuitem", { name: "Share" }));
+    expect(within(screen.getByRole("menu", { name: "Share" })).getAllByRole("menuitem").map((el) => el.querySelector(".el-menu__label")?.textContent))
+      .toEqual(["Share with people…"]);
   });
 
   it("an important row offers Remove important", async () => {

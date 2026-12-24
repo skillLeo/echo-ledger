@@ -24,7 +24,7 @@ import { RecordingRow } from "./RecordingRow";
 import { useFitRow, useTabsFit } from "./fitRow";
 import { usePageTitle } from "../pageTitle";
 import { GROUP_NAMES, GROUP_ORDER, sections, SORT_NAMES, SORT_ORDER } from "./filters";
-import { contextItems, keyMatches, LIST_SPACE, manyTitle, RECORDING_MANY, RECORDING_ONE, ROW_MENU_MANY, ROW_MENU_ONE, TRASH, TRASH_ITEM } from "../actions/contextMenus";
+import { contextItems, keyMatches, LIST_SPACE, manyTitle, RECORDING_MANY, RECORDING_ONE, ROW_MENU_MANY, ROW_MENU_ONE, ROW_SHARE, TRASH, TRASH_ITEM } from "../actions/contextMenus";
 import { confirmAction } from "../../lib/confirm";
 import { appWords, currentPlatform, popupNative } from "../actions/popup";
 import { latinKey } from "../actions/latinKey";
@@ -61,6 +61,7 @@ import {
   sayProblem, TranscribeDialog, WhatsAppDialog, ZIP_FORMATS, AI_EXPORT_FORMATS, exportForAi, aiTranscriptOf,
 } from "./organise";
 import { moveRecordings } from "../../views/main/ProjectDialogs";
+import { ShareDialog } from "../../views/main/ShareDialog";
 import { projectLabel } from "../../lib/projects";
 import { t, tc, useLanguage } from "../../i18n";
 
@@ -479,6 +480,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   // row_menu_v2: the row menu that is open, from the row's chevron or the pointer, and the row it was opened on.
   const [rowMenuAt, setRowMenuAt] = useState<{ ids: string[]; from: RowMenuFrom; rowId: string; chevron: boolean } | null>(null);
   const [organise, setOrganise] = useState<Organise | null>(null);
+  // The row menu's Share › (RM5): Copy link opens the share link part, Share with people… the sending part.
+  const [sharing, setSharing] = useState<{ item: LibraryItem; start: "link" | "send" } | null>(null);
   const endSelection = useCallback(() => {
     setSelecting(false);
     setPicked(new Set());
@@ -1753,7 +1756,20 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     const ctx: ActionContext = { ...recordingContext(ids), platform: "windows" };
     const chosen = (items ?? []).filter((i) => ids.includes(i.id));
     const one = chosen.length === 1 ? chosen[0] : null;
-    const list = one ? ROW_MENU_ONE.filter((id) => id !== "recording.exportForAi" || !!aiTranscriptOf(one)) : ROW_MENU_MANY;
+    // RM5: Transcribe only while it is Audio only, as the classic menu's.
+    const list = one
+      ? ROW_MENU_ONE.filter((id) => (id !== "recording.transcribe" || rowState(one)?.key === "audio_only") && (id !== "recording.exportForAi" || !!aiTranscriptOf(one)))
+      : ROW_MENU_MANY;
+    // Share › (RM5, the website's): Copy link and Send to WhatsApp… need something heard; Share with people… doesn't.
+    const shareRuns: Record<string, () => void> = one ? {
+      "file.copyLink": () => setSharing({ item: one, start: "link" }),
+      "file.shareWithPeople": () => setSharing({ item: one, start: "send" }),
+      "file.sendToWhatsApp": () => setOrganise({ kind: "whatsapp", item: one }),
+    } : {};
+    const heard = !!one && rowState(one)?.key !== "no_audio";
+    const share = one
+      ? menuItems(ROW_SHARE.filter((id) => heard || id === "file.shareWithPeople"), { ...ctx, context: true }).map((item) => ({ ...item, onPick: shareRuns[item.action] }))
+      : [];
     const inList = (key: string) => chosen.length > 0 && chosen.every((i) => (i.labels ?? []).some((l) => listKey(l) === key));
     const where = one ? one.client?.id ?? "none" : null;
     // Mark as important, and Remove important (the plan's words) for any that are; both for a mix.
@@ -1772,6 +1788,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         { value: "none", label: t("No project"), checked: where === "none" },
         ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
       ], ctx).map(oneOf),
+      "file.share": share,
       "recording.exportAs": choiceItems("recording.exportAs", ZIP_FORMATS.map((f) => ({ value: f.format, label: t(f.label) })), ctx),
       "recording.exportForAi": choiceItems("recording.exportForAi", AI_EXPORT_FORMATS.map((f) => ({ value: f.format, label: f.label })), ctx),
     }, LIBRARY_KEYS));
@@ -1975,6 +1992,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       {organise?.kind === "label" && <LabelDialog ids={organise.ids} known={knownLabels(items ?? [])} onClose={closeOrganise} say={say} />}
       {organise?.kind === "transcribe" && <TranscribeDialog ids={organise.ids} of={organise.of} onClose={closeOrganise} say={say} />}
       {organise?.kind === "whatsapp" && <WhatsAppDialog item={organise.item} onClose={() => setOrganise(null)} say={say} />}
+      {sharing && (
+        <ShareDialog target={{ kind: "session", id: sharing.item.id, title: sharing.item.title ?? null, hasAudio: !sharing.item.audio_deleted_at }}
+          start={sharing.start} view={shownExportView([sharing.item])} onClose={() => setSharing(null)} notify={(text, error) => say(text, undefined, error)} />
+      )}
       {newLabel && <NewLabelFor ids={newLabel.ids} onClose={() => setNewLabel(null)} onMade={(list, ids) => void putInList(ids, list, true)} />}
       {savingView && (
         <ViewNameDialog title={t("Save as view")} save={t("Save view")} onClose={() => setSavingView(false)}

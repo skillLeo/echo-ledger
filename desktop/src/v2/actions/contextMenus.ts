@@ -41,16 +41,18 @@ export const RECORDING_ONE = [
   "-", "recording.moveToTrash",
 ] as const;
 /**
- * A row's one menu with row_menu_v2 (ROW_MENU.md 5), the same on every system: Open | Pin · Important · Unread ·
- * Labels › · Move to project › | Select · Rename… · Export › · For AI, with screens › | Move to Trash. ("Open in new
- * window" follows in its own change: the core has no recording window yet.)
+ * A row's one menu with row_menu_v2 (ROW_MENU.md 5 and RM5), the same on every system: Open · Transcribe (Audio only) |
+ * Pin · Important · Unread · Labels › · Move to project › | Select · Rename… · Share › · Export › · For AI, with
+ * screens › | Move to Trash. ("Open in new window" follows in its own change: the core has no recording window yet.)
  */
 export const ROW_MENU_ONE = [
-  "recording.open",
+  "recording.open", "recording.transcribe",
   "-", "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",
-  "-", "recording.select", "file.rename", "recording.exportAs", "recording.exportForAi",
+  "-", "recording.select", "file.rename", "file.share", "recording.exportAs", "recording.exportForAi",
   "-", "recording.moveToTrash",
 ] as const;
+/** Share › in the row menu (RM5, as the website's): Copy link, Share with people…, Send to WhatsApp…. */
+export const ROW_SHARE = ["file.copyLink", "file.shareWithPeople", "file.sendToWhatsApp"] as const;
 /** The same for several rows (titled "3 recordings"): Pin · Important · Unread · Labels › · Move › | Export › | Move to Trash. */
 export const ROW_MENU_MANY = [
   "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",

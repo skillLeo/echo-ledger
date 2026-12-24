@@ -42,6 +42,8 @@ const settle = (page) => page.evaluate(() => document.fonts.ready).then(() => pa
 async function open(platform, lang, theme) {
   const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, colorScheme: theme, reducedMotion: "reduce" });
   page.setDefaultTimeout(180_000);
+  // The menu shows this system's keys from navigator.platform, which is this Mac's unless it says otherwise.
+  await page.addInitScript((p) => Object.defineProperty(Navigator.prototype, "platform", { get: () => p, configurable: true }), platform === "macos" ? "MacIntel" : "Win32");
   const where = platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1";
   const urdu = lang === "ur" ? "&lang=ur&applang=ur" : "";
   await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}${where}${urdu}&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu,row_menu_v2`);
