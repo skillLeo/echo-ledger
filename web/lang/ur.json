@@ -506,6 +506,8 @@
     "Shares": "شیئرز",
     "Show": "دکھائیں",
     "Sign in again": "دوبارہ سائن اِن کریں",
+    "Sign in again to open the admin panel": "ایڈمن پینل کھولنے کے لیے دوبارہ سائن اِن کریں",
+    "The admin panel needs a sign-in with your two-step code from the last :hours hours.": "ایڈمن پینل کے لیے پچھلے :hours گھنٹوں میں دو مرحلوں والے سائن اِن کے کوڈ کے ساتھ سائن اِن ضروری ہے۔",
     "Sign out this device": "اس ڈیوائس کو سائن آؤٹ کریں",
     "Signed in as": "سائن اِن بطور",
     "Signed in": "سائن اِن",

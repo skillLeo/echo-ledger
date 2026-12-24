@@ -11,6 +11,7 @@ use App\Filament\Support\Shell;
 use App\Http\Controllers\AdminPaymentProofController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AuthenticateStaff;
+use App\Http\Middleware\EnsureFreshStaffSignIn;
 use App\Http\Middleware\EnsureStaffTwoFactor;
 use App\Livewire\Shell\Sidebar;
 use App\Livewire\Shell\Topbar;
@@ -122,6 +123,8 @@ class AdminPanelProvider extends PanelProvider
                 AuthenticateStaff::class,
                 // Since v1.6 (P2.5): every member of staff has two-step sign-in on.
                 EnsureStaffTwoFactor::class,
+                // and a sign-in from the last 12 hours, not a browser "Keep me signed in" brought back.
+                EnsureFreshStaffSignIn::class,
                 // A suspended account is signed out; one being deleted reaches only "Keep my account" in the app.
                 AccountGate::class,
             ], isPersistent: true);
