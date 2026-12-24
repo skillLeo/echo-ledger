@@ -36,6 +36,15 @@ describe("the release steps take only the tag's own build (CI-OWN-RUNS)", () => 
     }
   });
 
+  it("the Store package carries the three identity values Partner Center gives, each from a repository variable", () => {
+    const workflow = read(".github/workflows/desktop-windows.yml");
+    for (const name of ["MSIX_IDENTITY_NAME", "MSIX_PUBLISHER", "MSIX_PUBLISHER_DISPLAY_NAME"]) {
+      expect(workflow).toContain(`\${{ vars.${name} }}`);
+      expect(read("docs/store/microsoft-store.md")).toContain(`repository variable \`${name}\``);
+    }
+    expect(workflow).toMatch(/-Out "msix\/store\/EchoLedger-\$env:ARCH\.msix" -IdentityName \$env:STORE_IDENTITY_NAME -Publisher \$env:STORE_PUBLISHER @display/);
+  });
+
   it("the Windows installer is signed only when it is a file of the tag's GitHub Release", () => {
     const doc = read("desktop/RELEASE.md");
     const sign = doc.indexOf('tauri signer sign --app-version "$v" "$setup"');

@@ -125,8 +125,9 @@ so Store installs show no SmartScreen warning and need no certificate of ours. T
   the job. The "MSIX check" job installs it on Server 2025 and Server 2022 and proves, in the packaged app, sound
   capture, the microphone, a global shortcut, windows hidden from capture, start at login, links, file types, the tray
   icon and the updater being off (`desktop/scripts/msix-check.ps1`).
-- **Once Partner Center gives the identity.** Set the repository variables `MSIX_IDENTITY_NAME` (Package/Identity/Name)
-  and `MSIX_PUBLISHER` (Package/Identity/Publisher, the `CN=…` string) from Partner Center › Product identity. Builds
+- **Once Partner Center gives the identity.** Set the repository variables `MSIX_IDENTITY_NAME` (Package/Identity/Name),
+  `MSIX_PUBLISHER` (Package/Identity/Publisher, the `CN=…` string) and `MSIX_PUBLISHER_DISPLAY_NAME`
+  (Package/Properties/PublisherDisplayName) from Partner Center › Product identity. Builds
   then also pack `desktop/msix/store/EchoLedger-<chip>.msix`, unsigned: that is the file to upload in the submission.
   They are variables, not secrets: they appear in the Store listing anyway.
 - **What a package changes in the app** (`desktop/src-tauri/src/package.rs`):
