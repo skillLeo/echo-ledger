@@ -12,7 +12,7 @@ import { confirmAction } from "../../lib/confirm";
 import { isRtl, t, useT } from "../../i18n";
 import { formatWhen } from "../../lib/format";
 import { NO_TARGET, type Notify } from "../../lib/notice";
-import { SHARED_PLACES, sharedPlace, type SharedTab } from "../../views/main/Sidebar";
+import { SHARED_PLACES, SUBMISSIONS_PLACE, sharedPlace, type SharedTab } from "../../views/main/Sidebar";
 import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, Tabs, type Tone } from "../components";
 import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "../library/SourceAvatar";
@@ -21,6 +21,7 @@ import { useFrontRefresh } from "../library/liveLibrary";
 import { dated, quoted, senderOf, sharedTitle, SLOT, when, withNode } from "./model";
 import { RequestLinkSheet } from "./RequestLinkSheet";
 import { RequestMessageSettings } from "./RequestMessageFields";
+import { SubmissionsPanel } from "./Submissions";
 
 /** What each tab lists, read when the page opens; null while loading (a server without it gives an empty list). */
 interface SharedData {
@@ -213,7 +214,10 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, message
     "with-me": data.withMe?.length ?? null,
     "by-me": links === null || requests === null ? null : links + requests,
   };
-  const place = sharedPlace(tab);
+  const place = sharedPlace(tab) === "submissions" && !messages ? "with-me" : sharedPlace(tab);
+  // request_messages: a third place, Submissions (what came through request links with no project).
+  const places = messages ? [...SHARED_PLACES, SUBMISSIONS_PLACE] : SHARED_PLACES;
+  const [sentCount, setSentCount] = useState<number | null>(null);
   // My links or Request links asked for by name (a notice's Open, See your request links): By me, scrolled to it.
   const toSection = useCallback((el: HTMLElement | null) => el?.scrollIntoView?.({ block: "start" }), [tab]);
   const loading = (list: unknown[] | null, label: string) => list === null && !error && (
@@ -322,8 +326,13 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, message
 
       {/* The places' names (SHARED_PLACES, in English), put in the account's language here. */}
       <Tabs label={t("Shared")} value={place} onChange={onTab}
-        tabs={SHARED_PLACES.map(([value, label]) => ({ value, label: counts[value] == null ? t(label) : tc(":tab · :count", counts[value] ?? 0, { tab: t(label) }) }))}>
-        {place === "with-me" ? withMePanel : (
+        tabs={places.map(([value, label]) => {
+          const count = value === "submissions" ? sentCount : counts[value];
+          return { value, label: count == null ? t(label) : tc(":tab · :count", count ?? 0, { tab: t(label) }) };
+        })}>
+        {place === "with-me" ? withMePanel : place === "submissions" ? (
+          <SubmissionsPanel clientId="none" projects={projects ?? []} notify={notify} onOpenRecording={onOpenRecording} onCount={setSentCount} />
+        ) : (
           <div className="el-shared-by-me">
             <section className="el-group" ref={tab === "links" ? toSection : undefined} aria-labelledby="el-shared-links">
               <h2 className="el-caption el-body-strong el-group__title" id="el-shared-links">{t("My links")}</h2>

@@ -1,6 +1,6 @@
 // Sample data for the screenshot fixture: the phone's design screens use the same people and calls, so the desktop
 // and the phone pictures can be compared side by side.
-import type { ScreenMoment, ActivityGroup, ActivityItem, CallNotes, ClientFolder, ClientWorkspace, FilingRule, LibraryItem, LibraryViews, PendingItem, RequestLink, Segment, ShareLink, SharedItem, SkippedItem, TranscriptDetail } from "../../src/lib/ipc";
+import type { ScreenMoment, ActivityGroup, ActivityItem, CallNotes, ClientFolder, ClientWorkspace, FilingRule, LibraryItem, LibraryViews, PendingItem, RequestLink, RequestSubmission, Segment, ShareLink, SharedItem, SkippedItem, TranscriptDetail } from "../../src/lib/ipc";
 import { makeItem, makeScreen, makeTranscript } from "../../src/test/fixtures";
 
 const DAY = 86_400_000;
@@ -237,7 +237,7 @@ export const SKIPPED: SkippedItem[] = [
 export const LIBRARY_VIEWS: LibraryViews = {
   views: { today: 3, this_week: 6, waiting: 0, bookmarked: 1, failed: 1, pinned: 1 },
   labels: [{ label: "Invoice", count: 1 }, { label: "Kick-off", count: 1 }],
-  folders: { inbox: 3, whatsapp: 2, whatsapp_business: 1, google_meet: 1, zoom: 2, teams: 1, phone: 0, voice_notes: 2, imported: 1, shared: 2 },
+  folders: { inbox: 3, whatsapp: 2, whatsapp_business: 1, google_meet: 1, zoom: 2, teams: 1, phone: 0, voice_notes: 2, imported: 1, shared: 2, submissions: 2 },
 };
 
 /** Acme's filing rules (v1.5). */
@@ -271,6 +271,37 @@ export const REQUESTS: RequestLink[] = [
     message_max_chars: 20000, voice_note_max_minutes: 30, name_required: true, email_required: false, submissions: 3 },
   { id: "rq2", title: "Contoso documents", client_id: "c-acme", expires_at: at(-12, 23, 59), max_files: 10, max_mb: 50, received: 1, revoked_at: null, created_at: at(4, 9),
     message_max_chars: 5000, voice_note_max_minutes: 10, name_required: true, email_required: true, submissions: 1 },
+];
+
+/** What came through the request links (contract 2.0.0-cc, flag request_messages): two with no project, one in Acme. */
+const part = (id: string, kind: RequestSubmission["parts"][number]["kind"], name: string, size: number, more: Partial<RequestSubmission["parts"][number]> = {}) =>
+  ({ id, kind, name, mime: null, size_bytes: size, client_id: null, session_id: null, file_id: null, removed_at: null, ...more });
+export const SUBMISSIONS: RequestSubmission[] = [
+  { id: "sb1", request_link_id: "rq1", request_link_title: "Send me your voice notes", client_id: null,
+    sender: { name: "Bilal Qureshi", email: "bilal@qureshi-textiles.example" },
+    message_html: `<p>Hi Ayesha, here are this week's notes from the mill.</p><ul><li><strong>Cotton lawn:</strong> 40,000 metres ready by <span data-color="red">21 March</span></li><li>Dyeing moved to the <em>second</em> shift</li></ul><p>The full order sheet is <a href="https://qureshi-textiles.example/orders/march">on our site</a>.</p>`,
+    message_text: "Hi Ayesha, here are this week's notes from the mill.", message_chars: 160,
+    counts: { voice_notes: 2, recordings: 0, screenshots: 1, files: 1 },
+    parts: [
+      part("p1", "voice_note", "Voice note 1", 412_000, { session_id: "r1" }),
+      part("p2", "voice_note", "Voice note 2", 188_000, { session_id: "r2" }),
+      part("p3", "screenshot", "Cutting floor.png", 640_000),
+      part("p4", "file", "March order sheet.pdf", 1_240_000, { client_id: "c-acme" }),
+    ],
+    created_at: at(0, 9, 40) },
+  { id: "sb2", request_link_id: "rq1", request_link_title: "Send me your voice notes", client_id: null,
+    sender: { name: "Hina Siddiqui", email: null },
+    message_html: '<p>Quick update on the shipment. <span data-size="large">Customs cleared</span> this morning.</p>',
+    message_text: "Quick update on the shipment. Customs cleared this morning.", message_chars: 58,
+    counts: { voice_notes: 1, recordings: 0, screenshots: 0, files: 1 },
+    parts: [part("p5", "voice_note", "Voice note 1", 96_000, { session_id: "r3" }), part("p6", "file", "Bill of lading.pdf", 380_000, { removed_at: at(0, 8) })],
+    created_at: at(1, 16, 5) },
+  { id: "sb3", request_link_id: "rq2", request_link_title: "Contoso documents", client_id: "c-acme",
+    sender: { name: "Contoso finance", email: "finance@contoso.example" },
+    message_html: "<p>Signed contract and the first invoice attached.</p>", message_text: "Signed contract and the first invoice attached.", message_chars: 47,
+    counts: { voice_notes: 0, recordings: 0, screenshots: 0, files: 2 },
+    parts: [part("p7", "file", "Contract signed.pdf", 2_100_000), part("p8", "file", "Invoice 001.pdf", 210_000)],
+    created_at: at(2, 11, 20) },
 ];
 
 /** Settings → Account (v1.5). */

@@ -96,10 +96,94 @@ impl RequestLinkSettings {
     }
 }
 
-/// Whether an id from the window can name a request link in a URL path: the server's ids are letters and digits.
-pub fn request_link_id(id: &str) -> AppResult<&str> {
+/// Whether an id from the window can go in a URL path: the server's ids are letters, digits, `-` and `_`.
+fn server_id<'a>(id: &'a str, refusal: &str) -> AppResult<&'a str> {
     let ok = (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if ok { Ok(id) } else { Err(AppError::msg("That request link is not one of yours.")) }
+    if ok { Ok(id) } else { Err(AppError::msg(refusal)) }
+}
+
+/// A request link's id from the window, safe in a URL path.
+pub fn request_link_id(id: &str) -> AppResult<&str> {
+    server_id(id, "That request link is not one of yours.")
+}
+
+/// A submission's id (or one of its parts') from the window, safe in a URL path.
+pub fn submission_id(id: &str) -> AppResult<&str> {
+    server_id(id, "That message is not one of yours.")
+}
+
+/// The query of `GET /api/request-submissions` (2.0.0-cc): a project's submissions, `none` (the Library's Submissions,
+/// no project) or all of them; one link's; the next page. Each value is checked before it is sent.
+pub fn submissions_query(client_id: Option<&str>, request_link_id: Option<&str>, cursor: Option<&str>) -> AppResult<Vec<(&'static str, String)>> {
+    let mut query = Vec::new();
+    if let Some(client) = client_id.map(str::trim).filter(|c| !c.is_empty()) {
+        let client = if client == "none" { client } else { server_id(client, "That project is not one of yours.")? };
+        query.push(("client_id", client.to_string()));
+    }
+    if let Some(link) = request_link_id.map(str::trim).filter(|l| !l.is_empty()) {
+        query.push(("request_link_id", self::request_link_id(link)?.to_string()));
+    }
+    if let Some(cursor) = cursor.filter(|c| !c.is_empty()) {
+        if cursor.len() > 512 || cursor.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(AppError::msg("Start the list again."));
+        }
+        query.push(("cursor", cursor.to_string()));
+    }
+    Ok(query)
+}
+
+/// The body of `POST /api/request-submissions/{id}/move`: into a project (none: back to the submission, or the Inbox
+/// for a recording), the whole submission, or only the parts named (at most 100).
+pub fn submission_move_body(client_id: Option<&str>, part_ids: &[String]) -> AppResult<Value> {
+    let client = match client_id.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(client) => Some(server_id(client, "That project is not one of yours.")?),
+        None => None,
+    };
+    if part_ids.len() > 100 {
+        return Err(AppError::msg("Move at most 100 parts at once."));
+    }
+    let mut body = json!({ "client_id": client });
+    if !part_ids.is_empty() {
+        let parts = part_ids.iter().map(|p| submission_id(p).map(str::to_string)).collect::<AppResult<Vec<_>>>()?;
+        body["part_ids"] = json!(parts);
+    }
+    Ok(body)
+}
+
+/// A link in a request message the app may open outside (2.0.0-cc): http and https with a host, or mailto; never one
+/// with a user name or password before its host ("https://bank.example@evil.example"), a control character or more
+/// than 2,048 characters. The page shows the message from the server's cleaned HTML and asks the same; this is the
+/// core's own check, so nothing else the window sends is opened.
+pub fn message_link(url: &str) -> AppResult<reqwest::Url> {
+    let refuse = || AppError::msg("That link can't be opened from a message.");
+    let text = url.trim();
+    if text.is_empty() || text.len() > 2048 || text.chars().any(char::is_control) {
+        return Err(refuse());
+    }
+    let parsed = reqwest::Url::parse(text).map_err(|_| refuse())?;
+    let ok = match parsed.scheme() {
+        "http" | "https" => parsed.host_str().is_some_and(|h| !h.is_empty()) && parsed.username().is_empty() && parsed.password().is_none(),
+        "mailto" => !parsed.path().is_empty(),
+        _ => false,
+    };
+    if ok { Ok(parsed) } else { Err(refuse()) }
+}
+
+/// The name Download all offers for a submission's ZIP, as the server names it: the sender's name (or "Submission")
+/// and the day it came, `.zip`. The name is a stranger's words: no character a file system refuses, no control or
+/// direction character (so "invoice\u{202E}piz.exe" can't pass for something else), at most 100 characters.
+pub fn submission_zip_name(submission: &Value) -> String {
+    const DIRECTION: [char; 12] = ['\u{200E}', '\u{200F}', '\u{061C}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'];
+    let sender = submission.pointer("/sender/name").and_then(Value::as_str).unwrap_or_default();
+    let plain: String = sender.chars().filter(|c| !DIRECTION.contains(c)).collect();
+    let name: String = crate::files::safe_file_name(&plain, "Submission").chars().take(100).collect();
+    let name = name.trim().trim_end_matches('.').to_string();
+    let name = if name.is_empty() { "Submission".to_string() } else { name };
+    let day = submission.get("created_at").and_then(Value::as_str).and_then(|t| t.get(..10)).filter(|d| d.len() == 10 && d.chars().all(|c| c.is_ascii_digit() || c == '-'));
+    match day {
+        Some(day) => format!("{name} {day}.zip"),
+        None => format!("{name}.zip"),
+    }
 }
 
 /// An email address as typed, trimmed, when it looks like one (one `@`, a dotted domain, no spaces).
@@ -347,6 +431,55 @@ mod tests {
             let settings = RequestLinkSettings { message_max_chars: Some(chars), voice_note_max_minutes: Some(minutes), ..RequestLinkSettings::default() };
             assert_eq!(settings.change_body().unwrap(), json!({"message_max_chars": chars, "voice_note_max_minutes": minutes}));
         }
+    }
+
+    #[test]
+    fn a_submissions_list_asks_for_a_project_none_or_all_and_checks_each_value() {
+        assert_eq!(submissions_query(None, None, None).unwrap(), vec![]);
+        assert_eq!(submissions_query(Some("none"), None, None).unwrap(), vec![("client_id", "none".to_string())]);
+        assert_eq!(
+            submissions_query(Some("01JBACME"), Some("01JARQ"), Some("eyJpZCI6IjEifQ==")).unwrap(),
+            vec![("client_id", "01JBACME".to_string()), ("request_link_id", "01JARQ".to_string()), ("cursor", "eyJpZCI6IjEifQ==".to_string())]
+        );
+        assert!(submissions_query(Some("../clients"), None, None).is_err());
+        assert!(submissions_query(None, Some("rq 1"), None).is_err());
+        assert!(submissions_query(None, None, Some("a\nb")).is_err());
+        assert!(submissions_query(None, None, Some(&"c".repeat(513))).is_err());
+    }
+
+    #[test]
+    fn a_move_names_a_project_or_none_and_only_the_parts_given() {
+        assert_eq!(submission_move_body(Some("01JB"), &[]).unwrap(), json!({"client_id": "01JB"}));
+        assert_eq!(submission_move_body(None, &["01JF1".into(), "01JF2".into()]).unwrap(), json!({"client_id": null, "part_ids": ["01JF1", "01JF2"]}));
+        assert_eq!(submission_move_body(Some(" "), &[]).unwrap(), json!({"client_id": null}));
+        assert!(submission_move_body(Some("x/y"), &[]).is_err());
+        assert!(submission_move_body(None, &["../1".into()]).is_err());
+        assert!(submission_move_body(None, &vec!["p".to_string(); 101]).is_err());
+        assert_eq!(submission_id("01JG").unwrap(), "01JG");
+        assert!(submission_id("01JG/parts").is_err());
+    }
+
+    #[test]
+    fn a_message_s_link_opens_only_for_http_https_and_mailto() {
+        for ok in ["https://example.com/a?b=1", "http://example.com", "mailto:ana@example.com", " https://example.com/ "] {
+            assert!(message_link(ok).is_ok(), "{ok}");
+        }
+        for bad in ["javascript:alert(1)", "file:///etc/passwd", "echoledger://open?link=x", "data:text/html,hi", "https://bank.example@evil.example/", "https://u:p@example.com", "ftp://example.com", "https://", "mailto:", "", "https://example.com/\u{0}x"] {
+            assert!(message_link(bad).is_err(), "{bad:?}");
+        }
+        assert!(message_link(&format!("https://example.com/{}", "a".repeat(2100))).is_err());
+    }
+
+    #[test]
+    fn a_submission_s_zip_is_named_from_its_sender_safely() {
+        let named = |sender: Value| submission_zip_name(&json!({"sender": sender, "created_at": "2026-12-24T10:00:00Z"}));
+        assert_eq!(named(json!({"name": "Ahmed Khan", "email": null})), "Ahmed Khan 2026-12-24.zip");
+        assert_eq!(named(json!({"name": null, "email": "a@b.co"})), "Submission 2026-12-24.zip");
+        assert_eq!(named(json!({"name": "  ../../etc/passwd  "})), "etcpasswd 2026-12-24.zip");
+        assert_eq!(named(json!({"name": "invoice\u{202E}piz.exe"})), "invoicepiz.exe 2026-12-24.zip");
+        assert_eq!(named(json!({"name": "\u{2067}\u{200F}"})), "Submission 2026-12-24.zip");
+        assert_eq!(named(json!({"name": "a".repeat(300)})), format!("{} 2026-12-24.zip", "a".repeat(100)));
+        assert_eq!(submission_zip_name(&json!({"sender": {"name": "Sara"}, "created_at": "nonsense"})), "Sara.zip");
     }
 
     #[test]

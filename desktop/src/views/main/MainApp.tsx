@@ -1432,7 +1432,7 @@ export default function MainApp() {
                 <WorkspaceV2 key={ctx.project.id} project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens, keep_forever: ctx.project.keep_forever }} parent={ctx.parent} folders={ctx.folders}
                   menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
                   startTab={projectTab?.id === ctx.project.id ? projectTab : null}
-                  rules={ctx.rules} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
+                  rules={ctx.rules} submissions={ui.flags.request_messages} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
                   onMoveRecordings={ctx.onMoveRecordings} onProjectChanged={ctx.onProjectChanged} notify={notify}
                   onBack={() => openProject(ctx.parent?.id ?? null)} onProjects={() => openProject(null)} onOpenProject={(id) => openProject(id)}
                   onOpenRecording={(id, ms) => openRecording(id, ms ?? 0)} onLibrary={() => openFolder(null)} />
@@ -1606,6 +1606,9 @@ export default function MainApp() {
                 <LibraryNavV2 current={tab === "library" ? scopeKey(libraryScope) : tab === "shared" ? `shared:${sharedTab}` : null}
                   counts={libraryCounts} labelCounts={labelCounts} onScope={openScope}
                   shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
+                  submissions={ui.flags.request_messages && views?.folders?.submissions !== undefined
+                    ? { count: views.folders.submissions ?? null, current: tab === "shared" && sharedTab === "submissions", open: () => openShared("submissions") }
+                    : null}
                   onNewView={() => { if (tab !== "library") openScope(libraryScope); setFiltersRequest({ seq: ++navigations.current }); }}
                   say={(text, _action, error) => notify(text, !!error, NO_TARGET)} onLibraryChanged={() => void syncLibrary().catch(() => undefined)} />
               </Suspense>

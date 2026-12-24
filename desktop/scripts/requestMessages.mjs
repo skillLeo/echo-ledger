@@ -4,6 +4,9 @@
 //             Email required), See your request links still in the footer;
 //   links     Shared › By me › Request links: each link's submissions and what its page asks;
 //   settings  Message settings… on a link, at the link's own values.
+//   submissions  Shared › Submissions (the Library's Submissions row current): what came with no project, each with its
+//             message drawn from the server's cleaned HTML, its voice notes and its files (one in Trash, one moved);
+//   project   a project's Submissions tab (Acme Holdings), what came through its own request links.
 // Each picture is docs/design/screens/desktop/request-messages/<platform>-<lang>-<theme>-<shot>.png.
 //   node scripts/requestMessages.mjs
 import { createServer } from "vite";
@@ -69,6 +72,24 @@ try {
         await page.getByRole("menuitem", { name: words("Message settings…", "پیغام کی ترتیبات…") }).click();
         await page.getByRole("dialog", { name: words("Message settings", "پیغام کی ترتیبات") }).waitFor();
         await shot(page, `${name}-settings`);
+        await page.close();
+
+        page = await shared(platform, lang, theme);
+        await page.getByRole("tab", { name: /Submissions|موصول پیغامات/ }).click();
+        await page.locator(".el-submission").first().waitFor();
+        await shot(page, `${name}-submissions`);
+        await page.close();
+
+        page = await browser.newPage({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
+        page.setDefaultTimeout(120_000);
+        await page.addInitScript((p) => Object.defineProperty(Navigator.prototype, "platform", { get: () => p, configurable: true }), platform === "macos" ? "MacIntel" : "Win32");
+        await page.goto(`${base}scripts/screens/index.html?screen=projects&uiflags=${FLAGS},${LAUNCH_FLAGS},v21_urdu,request_messages${platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1"}&theme=${theme}&applang=${lang}`);
+        await page.locator('nav[data-nav="main"]').waitFor();
+        await page.waitForTimeout(1200);
+        await page.getByTestId("nav-panel").getByRole("button", { name: "Acme Holdings", exact: true }).click();
+        await page.getByRole("tab", { name: /Submissions|موصول پیغامات/ }).click();
+        await page.locator(".el-submission").first().waitFor();
+        await shot(page, `${name}-project`);
         await page.close();
       }
     }

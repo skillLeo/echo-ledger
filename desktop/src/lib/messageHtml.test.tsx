@@ -53,13 +53,20 @@ describe("messageNodes", () => {
     expect(box.querySelectorAll("td")[1].hasAttribute("rowspan")).toBe(false);
     expect(box.querySelector('p[dir="rtl"]')?.textContent).toBe("اردو");
     expect(box.querySelector("h2")?.getAttribute("dir")).toBe("auto");
+    // A list and a table take their own direction too, so their indent and bullets sit on their words' side.
+    expect(["ul", "ol", "table"].map((tag) => box.querySelector(tag)?.getAttribute("dir") ?? "none")).toEqual(["auto", "auto", "auto"]);
     expect(box.querySelector("br")).not.toBeNull();
   });
 
+  it("draws a sender's purple words in the pink label colour: the app has no purple", () => {
+    const box = show('<p><span data-color="purple">violet words</span></p>');
+    expect(box.querySelector("span")?.className).toBe("msg-colour-pink");
+  });
+
   it("drops sizes, colours and directions that are not on the list", () => {
-    const box = show('<p dir="sideways"><span data-size="huge" data-color="#ff0000" class="x" id="y">words</span></p>');
-    expect(box.innerHTML).not.toMatch(/huge|ff0000|class="x"|id="y"|sideways/);
-    expect(box.textContent).toBe("words");
+    const box = show('<p dir="sideways"><span data-size="huge" data-color="#ff0000" class="x" id="y">words</span> <span data-color="orange">old</span></p>');
+    expect(box.innerHTML).not.toMatch(/huge|ff0000|class="x"|id="y"|sideways|orange|class=/);
+    expect(box.textContent).toBe("words old");
   });
 
   it("maps b, i, del and h1 onto the kept tags, and keeps an unknown tag's words without it", () => {
@@ -114,6 +121,9 @@ describe("openableLink", () => {
     ["data:text/html,x", null],
     ["file:///etc/passwd", null],
     ["/relative", null],
+    ["https://bank.example@evil.example/", null],
+    ["https://user:pass@example.com/", null],
+    ["mailto:", null],
     ["", null],
     [null, null],
   ])("%s → %s", (href, want) => {
