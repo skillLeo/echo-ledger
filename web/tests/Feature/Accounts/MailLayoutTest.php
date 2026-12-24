@@ -23,6 +23,7 @@ use App\Mail\ServerHealthFixedMail;
 use App\Mail\ServerHealthMail;
 use App\Mail\ShareReceivedMail;
 use App\Mail\SpendAlertMail;
+use App\Mail\StaffNoticeMail;
 use App\Mail\StorageAddonMail;
 use App\Mail\StorageAlertMail;
 use App\Mail\StorageDiskAlertMail;
@@ -76,6 +77,7 @@ function mailLayoutEvery(string $language): array
         ServerHealthMail::class => new ServerHealthMail(['sodium'], null, '8.4.1', "$u/admin"),
         ShareReceivedMail::class => new ShareReceivedMail('Ayesha', 'Call with Omar', false, "$u/shared", 'For tomorrow'),
         SpendAlertMail::class => new SpendAlertMail(12.5, 4.0, "$u/admin/server-usage"),
+        StaffNoticeMail::class => new StaffNoticeMail('Card payment refunded: Nida Shah', 'Nida Shah (nida@example.test) was refunded. Their card plan ended now.', "$u/admin/customers/1", 'Open their page'),
         StorageAddonMail::class => new StorageAddonMail(StorageAddonMail::APPROVED, $language, '50 GB', 'Rs 999', 'EL-ABCDEF', 'Jan 1, 2027', null, "$u/app/settings/storage"),
         StorageAlertMail::class => new StorageAlertMail('warning', $language, 'Storage at 92%', 'You have used 92 MB of 100 MB.', 'Free up space now.', '92 MB of 100 MB used', 92.0, "$u/a", "$u/b", 'Get more storage'),
         StorageDiskAlertMail::class => new StorageDiskAlertMail(91.0, 91 * $gb, 100 * $gb, 40 * $gb, "$u/admin/storage"),

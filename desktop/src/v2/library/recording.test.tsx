@@ -235,7 +235,7 @@ describe("the recording page", () => {
     };
     expect(await pick("Copy with timestamps")).toMatch(/^\[0:00\] Me: Hello, this is Sam\.\n\[0:12\] Bilal:/);
     const ai = await pick("Copy for AI");
-    expect(ai).toMatch(/^# Bilal Usmani\n17 November 2026, 11:42 am · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: ur\n\nNote: \[\?word\]/);
+    expect(ai).toMatch(/^# Bilal Usmani\n17 November 2026, 11:42 AM · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: ur\n\nNote: \[\?word\]/);
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Copied for AI");
   });
 

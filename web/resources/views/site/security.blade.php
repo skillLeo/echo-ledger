@@ -3,7 +3,7 @@
     safety, export and delete, and how to report a security problem (also /.well-known/security.txt). Every line
     says what the Privacy Policy says, in fewer words.
 --}}
-@extends('site.layout')
+@extends('site.frame')
 
 @section('title', __('Security').' · '.\App\Support\Brand::name())
 @section('description', __('How :name protects your recordings: encryption, private by default, two-step sign-in and passkeys, export and delete.', ['name' => \App\Support\Brand::name()]))

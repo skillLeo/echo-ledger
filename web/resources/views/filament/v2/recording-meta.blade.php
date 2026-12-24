@@ -9,7 +9,7 @@
     <x-el.v2.icon :name="$row['icon']" />
     <span><bdi>{{ $row['line'] }}</bdi></span>
     {{-- Each separator stays with the item after it, so a line never ends in "·". --}}
-    <span class="v2-meta-item"><span aria-hidden="true">·</span> <span>{{ $at->translatedFormat('j M, '.(\App\Filament\Support\Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a')) }}</span></span>
+    <span class="v2-meta-item"><span aria-hidden="true">·</span> <span>{{ \App\Filament\Support\ConsoleDates::format($at, 'j M, '.\App\Filament\Support\Shell::timeFormat(), 'j M, '.\App\Filament\Support\Shell::timeFormat()) }}</span></span>
     @if ($row['length'] !== '')
         <span class="v2-meta-item"><span aria-hidden="true">·</span> <span class="v2-mono">{{ $row['length'] }}</span></span>
     @endif

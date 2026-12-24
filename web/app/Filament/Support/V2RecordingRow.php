@@ -78,7 +78,7 @@ final class V2RecordingRow
             // PIN-01: kept forever, so the selection's ⋮ offers Delete with plan (data-kept).
             'kept' => (bool) $session->keep_forever,
             'time' => self::time($at, $zone),
-            'full_time' => $at->locale(app()->getLocale())->translatedFormat('j F Y, '.Shell::timeFormat()),
+            'full_time' => ConsoleDates::format($at, 'j F Y, '.Shell::timeFormat(), 'j F Y, '.Shell::timeFormat()),
             'iso' => $session->started_at->toIso8601ZuluString(),
             'length' => CaptureSessionsTable::duration($session->duration_ms),
             'status' => $status,
@@ -194,12 +194,11 @@ final class V2RecordingRow
     public static function time(Carbon $at, string $zone): string
     {
         $now = Carbon::now($zone);
-        $local = $at->copy()->locale(app()->getLocale());
         if ($at->isSameDay($now)) {
-            return $local->translatedFormat(Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a');
+            return ConsoleDates::time($at, Shell::timeFormat());
         }
 
-        return $local->translatedFormat($at->year === $now->year ? 'j M' : 'j M Y');
+        return $at->copy()->locale(app()->getLocale())->translatedFormat($at->year === $now->year ? 'j M' : 'j M Y');
     }
 
     /**
