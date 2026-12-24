@@ -5070,14 +5070,19 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     color: var(--el-role-accent-text);
 }
 
+/* Its words keep their own direction (dir="auto"), so the box is only as wide as they are and sits at the item's start
+   edge, on the right in Urdu even for an English label name. A sub-menu's arrow takes the space after it, in the menu's
+   direction (the label's own margins would follow the words'), and keeps 16 px from the words. */
 .v2-ctx-label {
-    flex: 1;
+    flex: 0 1 auto;
     min-inline-size: 0;
     overflow-wrap: anywhere;
 }
 
 .v2-ctx-more {
-    margin-inline-start: var(--el-space-16);
+    box-sizing: content-box;
+    margin-inline-start: auto;
+    padding-inline-start: var(--el-space-16);
 }
 
 .v2-ctx-title {
