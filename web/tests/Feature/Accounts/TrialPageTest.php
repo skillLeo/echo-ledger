@@ -135,3 +135,23 @@ it('still says no trial can start when the person never had one and cannot', fun
     $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()
         ->assertSee('This account cannot start a free trial.')->assertDontSee('left in your free Pro trial');
 });
+
+it('heads the page to fit: the offer, the trial that runs, or neither, also in Urdu', function () {
+    $user = Fx::user();
+    $this->actingAs($user, 'web');
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('Start your free trial');
+
+    trialPageWorkspace($user)->forceFill(['trial_started_at' => now(), 'trial_ends_at' => now()->addDays(7)->subMinute()])->save();
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('Your free trial');
+    $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()->assertDontSee('Start your free trial');
+
+    app()->setLocale('ur');
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('آپ کی مفت آزمائش');
+    app()->setLocale('en');
+
+    $other = Fx::user();
+    app(Trials::class)->remember($other);
+    $this->actingAs($other, 'web');
+    expect(Livewire::test(StartTrial::class)->instance()->getTitle())->toBe('Free trial');
+    $this->get(StartTrial::getUrl(panel: 'app'))->assertOk()->assertDontSee('Start your free trial');
+});

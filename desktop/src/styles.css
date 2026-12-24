@@ -1985,7 +1985,9 @@ span.window-share-badge.shown, span.window-share-badge.could_not_hide { color: v
 .share-toggle svg { flex: none; }
 .share-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
 .share-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
-.share-line-reason { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The same gap as the line's own on both sides of each "·", so the dot sits between its words, never against the next
+   one (it read as "Private ·.Set for your account"). */
+.share-line-reason { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .share-line-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .share-line--private { color: var(--share-private); }
 .share-line--caution, .share-line--visible { color: var(--share-visible); }

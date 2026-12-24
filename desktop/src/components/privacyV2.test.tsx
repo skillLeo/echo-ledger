@@ -1,6 +1,9 @@
 // CA-A4 and CA-A5 with ca_privacy_v2: Settings' switches, the main window's switch and line, the pill's 2 s line, the
 // Live Assist card's Mac tip (once per session, kept by the core) and its line after a whole-screen share.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { PinnedWindow, WindowShareView } from "../lib/ipc";
 import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } from "../test/tauri";
@@ -15,6 +18,8 @@ import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2, CAPTIONS_SHARE_LINE_V2_OFF
 import { CAPTURE_HELP, CAPTURE_HELP_V2, CAPTURE_HELP_V2_OFF, captureHelp } from "../views/main/HelpDialog";
 import { PrivateCallsNotice } from "../views/main/ShareDefaultNotice";
 import { searchSettings } from "../lib/settingsIndex";
+import { isDragRegion } from "../lib/titleClick";
+import { TitleRow } from "../v2/shell/TitleRow";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eventModule);
@@ -53,6 +58,45 @@ describe("the main window's switch and line", () => {
     await act(flushAsync);
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByTestId("main-share")).toBeNull();
+  });
+});
+
+describe("the main window's switch in the title row", () => {
+  // What a press's composedPath would be: the element, its ancestors, the document and the window.
+  const pathOf = (el: Element): EventTarget[] => {
+    const out: EventTarget[] = [];
+    for (let at: Element | null = el; at; at = at.parentElement) out.push(at);
+    return [...out, document, window];
+  };
+
+  it("is outside the row's drag region: a press on it, its lock or its word is the switch's, on a Mac and on Windows", async () => {
+    respond("privacy_window_share", view());
+    respond("privacy_window_share_set", view({ shown: true, line: "visible", chosen: true }));
+    render(<TitleRow place="library" title={{ title: "All recordings", count: null }} toggle={null} back={null} forward={null}
+      onEverything={() => undefined} end={<MainShareToggle />} />);
+    await act(flushAsync);
+    const row = screen.getByTestId("title-row");
+    expect(row).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isDragRegion(pathOf(row)), "the row's empty space still moves the window").toBe(true);
+    const box = screen.getByTestId("main-share-toggle-box");
+    expect(box).toHaveAttribute("data-tauri-drag-region", "false");
+    const button = screen.getByRole("switch", { name: "Hide this window from screen shares" });
+    const icon = button.querySelector("svg")!;
+    const word = button.querySelector(".share-toggle-label")!;
+    for (const part of [button, icon, word, box]) expect(isDragRegion(pathOf(part)), part.nodeName).toBe(false);
+    fireEvent.click(word);
+    await act(flushAsync);
+    expect(callsOf("privacy_window_share_set")).toEqual([{ which: null, shown: true }]);
+    expect(button).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("its line puts the same gap on both sides of each dot (the reason never reads \"Private ·.Set for your account\")", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
+    const gap = (rule: string) => css.match(new RegExp(`\\${rule} \\{[^}]*gap: (\\d+px)`))?.[1];
+    expect(gap(".share-line-reason")).toBe(gap(".share-line"));
+    render(<ShareLine view={view({ which: "main", reason: "account", reasonWords: "Set for your account" })} hideChange />);
+    expect(screen.getByTestId("share-line")).toHaveTextContent("Private · Set for your account");
+    expect(screen.getByTestId("share-line").textContent).not.toMatch(/·\s*\./);
   });
 });
 
