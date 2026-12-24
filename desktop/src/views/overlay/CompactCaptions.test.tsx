@@ -64,6 +64,33 @@ describe("the captions small by default (ui_compact_floating, RD-1)", () => {
     expect(container.querySelector(".el-fcap__time")).toBeNull();
   });
 
+  it.each([
+    ["its start a row above the top edge: hidden, never its wrapped tail alone", 76, true],
+    ["its box a little above the edge (an Urdu line's, its letters whole): shown", 92, false],
+  ] as const)("at M the oldest line, %s; the newest always shows", async (_, line3Top, hidden) => {
+    // jsdom lays nothing out: the stack's top is at 100 and each line starts where its text says.
+    const tops: Record<string, number> = { "Line 3": line3Top, "Line 4": 100, "Line 5": 124, "Line 6": 148 };
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const words = this.querySelector?.(".el-fcap__words")?.textContent ?? "";
+      const top = this.classList.contains("el-fcap__stack") ? 100 : tops[words] ?? 100;
+      return { top, bottom: top + 24, left: 0, right: 300, width: 300, height: 24, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      const { container } = await show("M");
+      for (let i = 1; i <= 6; i++) await pushChannelMessage(final(i % 2 ? 2 : 1, `Line ${i}`, i * 10_000));
+      const cut = () => [...container.querySelectorAll(".el-fcap__line")].map((l) => l.hasAttribute("data-cut"));
+      expect(cut()).toEqual([hidden, false, false, false]);
+
+      // A newest line taller than the window still shows.
+      tops["Line 7"] = 20;
+      for (const words of ["Line 4", "Line 5", "Line 6"]) tops[words] = 0;
+      await pushChannelMessage(final(1, "Line 7", 70_000));
+      expect(cut()).toEqual([true, true, true, false]);
+    } finally {
+      rects.mockRestore();
+    }
+  });
+
   it("L shows every line with its time from the recording's start", async () => {
     const { container } = await show("L");
     await pushChannelMessage(final(2, "Can you send it by Monday?", 82_000));
