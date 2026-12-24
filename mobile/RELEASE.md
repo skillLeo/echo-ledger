@@ -38,7 +38,20 @@ debug-signed APK to the release app, so a debug-signed test APK could run its co
 
 - **Website build:** `assembleFullRelease` with no keystore configured gives
   `app/build/outputs/apk/full/release/app-full-release-unsigned.apk`. The person who holds the release key aligns and
-  signs it with that key alone (APK Signature Scheme v3), then runs the check below.
+  signs it with that key alone (APK Signature Scheme v3), then runs the check below. On release day that file comes
+  from CI, so the APK that passed CI's checks is the one released: "Android release build" keeps it as the artifact
+  `EchoLedger-android-full-release-unsigned` (14 days). Only this repository's own green run of the tag counts:
+  ```bash
+  export GH_REPO=skillLeo/echo-ledger TAG="v$v"
+  commit=$(git rev-parse "$TAG^{commit}")
+  run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/android-release.yml/runs" -f head_sha="$commit" -f status=success \
+    --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .head_branch == env.TAG and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+  gh run download "${run:?no green run of the tag yet}" -n EchoLedger-android-full-release-unsigned -D ../release/android
+  cd ../release/android
+  zipalign -P 16 -f 4 app-full-release-unsigned.apk app-full-release-aligned.apk
+  apksigner sign --ks <release keystore> --ks-key-alias <alias> --out app-full-release.apk app-full-release-aligned.apk
+  ```
+  (`zipalign` and `apksigner` are in the Android SDK's build-tools 37; `-P 16` keeps native libraries on 16 KB pages.)
 - **Google Play build:** `bundlePlayRelease` gives `app/build/outputs/bundle/playRelease/app-play-release.aab`, signed
   with the upload key. Play App Signing signs what people install with our release key, which is handed to Play once
   with Play's PEPK tool (an encrypted export), so the Play and website builds carry the same certificate.

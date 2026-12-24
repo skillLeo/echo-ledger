@@ -18,8 +18,8 @@ describe("the release steps take only the tag's own build (CI-OWN-RUNS)", () => 
     }
   });
 
-  it("every download of a run in desktop/RELEASE.md comes after a lookup of this repository's run at the tag's commit", () => {
-    const doc = read("desktop/RELEASE.md");
+  it.each(["desktop/RELEASE.md", "mobile/RELEASE.md"])("every download of a run in %s comes after a lookup of this repository's run of the tag at its commit", (path) => {
+    const doc = read(path);
     const downloads = [...doc.matchAll(/gh run download/g)].map((m) => m.index ?? 0);
     expect(downloads.length).toBeGreaterThan(0);
     for (const at of downloads) {
