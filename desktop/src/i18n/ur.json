@@ -1065,6 +1065,8 @@
   "Close window": "ونڈو بند کریں",
   "This recording isn't on this computer any more": "یہ ریکارڈنگ اب اس کمپیوٹر پر نہیں ہے",
   "It was deleted, or it belongs to another account.": "یہ حذف ہو گئی، یا کسی اور اکاؤنٹ کی ہے۔",
+  "EchoLedger's windows are hidden. This recording's window comes back when you show them.": "EchoLedger کی ونڈوز چھپی ہوئی ہیں۔ جب آپ انہیں دوبارہ دکھائیں گے تو اس ریکارڈنگ کی ونڈو بھی واپس آ جائے گی۔",
+  "This recording's window stays off the screen while you share your whole screen. It comes back when the share ends.": "جب تک آپ پوری اسکرین شیئر کر رہے ہیں، اس ریکارڈنگ کی ونڈو اسکرین سے ہٹی رہتی ہے۔ شیئر ختم ہونے پر یہ واپس آ جائے گی۔",
   "At most :count recordings open in windows of their own. Close one first.": "ایک وقت میں زیادہ سے زیادہ :count ریکارڈنگز اپنی الگ ونڈو میں کھل سکتی ہیں۔ پہلے ایک بند کریں۔",
   "Export…": "ایکسپورٹ کریں…",
   "Print transcript…": "ٹرانسکرپٹ پرنٹ کریں…",
