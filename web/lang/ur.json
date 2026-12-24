@@ -3178,6 +3178,8 @@
     "The guide is in English for now.": "گائیڈ ابھی صرف انگریزی میں ہے۔",
     "Practice: :time left": "مشق: :time باقی",
     ":left of :total left": ":total میں سے :left باقی",
+    ":left of :limit min left": ":limit میں سے :left منٹ باقی",
+    "Transcription, :value, resets :date": "ٹرانسکرپشن، :value، :date کو دوبارہ شروع ہوگا",
     "Used up until :date. Captions keep working.": ":date تک ختم۔ کیپشنز چلتے رہیں گے۔",
     "Live Assist in calls, :value": "کالز میں لائیو اسسٹ، :value",
     "Live Assist, :value": "لائیو اسسٹ، :value",
