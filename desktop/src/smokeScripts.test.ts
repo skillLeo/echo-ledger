@@ -88,34 +88,44 @@ describe.runIf(process.platform === "darwin")("smoke-mac.sh", () => {
   }, 60_000);
 });
 
-/** The release job's script, run with a stand-in for `gh` that logs its arguments. */
-function runReleaseStep(tag: string, releaseExists: boolean): string[] {
-  const workflow = readFileSync(resolve(__dirname, "../../.github/workflows/desktop-mac.yml"), "utf8");
+const MAC_DMGS: [string, string][] = [["EchoLedger-mac-apple-silicon/EchoLedger_1.5.0_aarch64.dmg", "dmg"], ["EchoLedger-mac-intel/EchoLedger_1.5.0_x64.dmg", "dmg"]];
+/** What the Windows build's artifact holds when its release job downloads it by name (straight into `downloaded`). */
+const WINDOWS_FILES: [string, string][] = [["EchoLedger_1.5.0_x64-setup.exe", "installer"], ["EchoLedger_1.5.0_x64-setup.exe.sig", "sig"]];
+
+/**
+ * A release job's script, run with a stand-in for `gh` that logs its arguments. `exists`: the tag has a release;
+ * `lostRace`: none yet, and the create fails because the other workflow made it a moment before.
+ */
+function runReleaseStep(tag: string, exists: boolean, file = "desktop-mac.yml", files = MAC_DMGS, lostRace = false) {
+  const workflow = readFileSync(resolve(__dirname, `../../.github/workflows/${file}`), "utf8");
   const step = workflow.slice(workflow.indexOf("- name: Attach to the release of this tag"));
   const body = step.slice(step.indexOf("run: |") + "run: |".length).split("\n").map((line) => line.replace(/^ {10}/, "")).join("\n");
   const root = mkdtempSync(join(tmpdir(), "release-step-"));
   dirs.push(root);
-  for (const [folder, dmg] of [["EchoLedger-mac-apple-silicon", "EchoLedger_1.5.0_aarch64.dmg"], ["EchoLedger-mac-intel", "EchoLedger_1.5.0_x64.dmg"]]) {
-    mkdirSync(join(root, "downloaded", folder), { recursive: true });
-    writeFileSync(join(root, "downloaded", folder, dmg), "dmg");
+  for (const [path, text] of files) {
+    mkdirSync(join(root, "downloaded", path, ".."), { recursive: true });
+    writeFileSync(join(root, "downloaded", path), text);
   }
   mkdirSync(join(root, "bin"));
   const log = join(root, "gh.log");
+  const made = join(root, "made");
+  if (exists) writeFileSync(made, "");
   const gh = join(root, "bin", "gh");
-  writeFileSync(gh, `#!/bin/sh\necho "$*" >> "${log}"\n[ "$1 $2" = "release view" ] && exit ${releaseExists ? 0 : 1}\nexit 0\n`);
+  const create = lostRace ? `touch "${made}"; exit 1` : "exit 0";
+  writeFileSync(gh, `#!/bin/sh\necho "$*" >> "${log}"\n[ "$1 $2" = "release view" ] && { [ -f "${made}" ]; exit $?; }\n[ "$1 $2" = "release create" ] && { ${create}; }\nexit 0\n`);
   chmodSync(gh, 0o755);
   const result = spawnSync("sh", ["-e", "-c", body], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}`, TAG: tag, GITHUB_STEP_SUMMARY: join(root, "summary") },
   });
-  expect(result.status, result.stderr).toBe(0);
-  return readFileSync(log, "utf8").trim().split("\n");
+  const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+  return { status: result.status, stderr: result.stderr, calls };
 }
 
 describe.runIf(process.platform !== "win32")("the release job", () => {
   it("makes the release when the tag has none and attaches both DMGs, a beta as a pre-release", () => {
-    const calls = runReleaseStep("v1.5.0-beta.1", false);
+    const { calls } = runReleaseStep("v1.5.0-beta.1", false);
     expect(calls[0]).toBe("release view v1.5.0-beta.1");
     expect(calls[1]).toMatch(/^release create v1\.5\.0-beta\.1 --verify-tag .*--prerelease$/);
     expect(calls[2]).toMatch(/^release upload v1\.5\.0-beta\.1 --clobber /);
@@ -124,26 +134,58 @@ describe.runIf(process.platform !== "win32")("the release job", () => {
   });
 
   it("a final version is not a pre-release", () => {
-    expect(runReleaseStep("v1.5.0", false)[1]).not.toContain("--prerelease");
+    expect(runReleaseStep("v1.5.0", false).calls[1]).not.toContain("--prerelease");
   });
 
   it("adds to a release the tag already has", () => {
-    const calls = runReleaseStep("v1.5.0", true);
+    const { calls } = runReleaseStep("v1.5.0", true);
     expect(calls.some((call) => call.startsWith("release create"))).toBe(false);
     expect(calls.some((call) => call.startsWith("release upload v1.5.0 --clobber"))).toBe(true);
   });
+
+  it("Windows attaches its installer only (never the updater's .sig), making the release when the tag has none", () => {
+    const { status, stderr, calls } = runReleaseStep("v1.5.0-beta.1", false, "desktop-windows.yml", WINDOWS_FILES);
+    expect(status, stderr).toBe(0);
+    expect(calls[0]).toBe("release view v1.5.0-beta.1");
+    expect(calls[1]).toMatch(/^release create v1\.5\.0-beta\.1 --verify-tag .*--prerelease$/);
+    expect(calls[2]).toMatch(/^release upload v1\.5\.0-beta\.1 --clobber \S*EchoLedger_1\.5\.0_x64-setup\.exe$/);
+    expect(calls).toHaveLength(3);
+    const added = runReleaseStep("v1.5.0", true, "desktop-windows.yml", WINDOWS_FILES).calls;
+    expect(added.some((call) => call.startsWith("release create"))).toBe(false);
+    expect(added.some((call) => call.startsWith("release upload v1.5.0 --clobber"))).toBe(true);
+  });
+
+  it("whichever workflow makes the release first, the other one's create finds it made and still attaches its files", () => {
+    for (const [file, files] of [["desktop-mac.yml", MAC_DMGS], ["desktop-windows.yml", WINDOWS_FILES]] as const) {
+      const { status, stderr, calls } = runReleaseStep("v1.5.0", false, file, files, true);
+      expect(status, `${file}: ${stderr}`).toBe(0);
+      expect(calls.slice(0, 3).map((call) => call.split(" ").slice(0, 2).join(" ")), file).toEqual(["release view", "release create", "release view"]);
+      expect(calls[3], file).toMatch(/^release upload v1\.5\.0 --clobber /);
+    }
+  });
+
+  it("a Windows artifact with no installer fails the job rather than attaching nothing", () => {
+    const { status, calls } = runReleaseStep("v1.5.0", true, "desktop-windows.yml", [["EchoLedger_1.5.0_x64-setup.exe.sig", "sig"]]);
+    expect(status).not.toBe(0);
+    expect(calls.some((call) => call.startsWith("release upload"))).toBe(false);
+  });
 });
 
-/** A Mac job's matrix legs for a run: its `include` expression evaluated as GitHub would (its `&&`, `||` and `==` on
- * strings behave as JavaScript's), with `fromJSON`, `format` and `startsWith`. */
-function macMatrix(mac: string, job: "build" | "smoke", github: { event_name: string; ref: string }): Record<string, string>[] {
+/** A Mac or Windows job's matrix legs for a run: its `include` expression evaluated as GitHub would (its `&&`, `||` and
+ * `==` on strings behave as JavaScript's), with `fromJSON`, `format` and `startsWith`, and a run by hand's `inputs`. */
+function macMatrix(
+  mac: string,
+  job: "build" | "smoke",
+  github: { event_name: string; ref: string },
+  inputs: { intel?: boolean } = {},
+): Record<string, string>[] {
   const jobText = mac.slice(mac.indexOf(`\n  ${job}:\n`));
   const block = jobText.slice(jobText.indexOf("include: >-\n") + "include: >-\n".length);
   const folded = block.slice(0, block.indexOf("}}") + 2).split("\n").map((line) => line.trim()).join(" ");
   const expression = folded.slice(folded.indexOf("${{") + 3, folded.lastIndexOf("}}"));
   const format = (text: string, ...args: string[]) => text.replace(/\{(\d)\}/g, (_, at: string) => args[Number(at)]);
   const startsWith = (text: string, start: string) => text.startsWith(start);
-  return new Function("github", "fromJSON", "format", "startsWith", `return ${expression};`)(github, JSON.parse, format, startsWith);
+  return new Function("github", "inputs", "fromJSON", "format", "startsWith", `return ${expression};`)(github, inputs, JSON.parse, format, startsWith);
 }
 
 describe("the workflows run the smoke test", () => {
@@ -164,16 +206,19 @@ describe("the workflows run the smoke test", () => {
     expect(mac.match(/contents: write/g)).toHaveLength(1);
   });
 
-  it("a branch push builds and smoke-tests Apple Silicon only; main, v1.1, v* tags and runs by hand Intel too", () => {
-    // The merge gate waits for Apple Silicon; Intel on every branch push doubled the queue for the macOS runners.
+  it("combined builds and pull requests build and smoke-test Apple Silicon only; main, v1.1, v* tags and a run with intel Intel too", () => {
+    // The merge gate waits for Apple Silicon; Intel on every combined build would double the queue for the macOS runners.
     const mac = workflow("desktop-mac.yml");
-    const chips = (event_name: string, ref: string) =>
-      (["build", "smoke"] as const).map((job) => macMatrix(mac, job, { event_name, ref }).map((leg) => leg.artifact));
+    const chips = (event_name: string, ref: string, inputs: { intel?: boolean } = {}) =>
+      (["build", "smoke"] as const).map((job) => macMatrix(mac, job, { event_name, ref }, inputs).map((leg) => leg.artifact));
     const both = ["EchoLedger-mac-apple-silicon", "EchoLedger-mac-intel"];
     expect(chips("push", "refs/heads/fix-native/some-fix")).toEqual([["EchoLedger-mac-apple-silicon"], ["EchoLedger-mac-apple-silicon"]]);
     expect(chips("push", "refs/heads/v1.10")).toEqual([["EchoLedger-mac-apple-silicon"], ["EchoLedger-mac-apple-silicon"]]);
     for (const ref of ["refs/heads/v1.1", "refs/heads/main", "refs/tags/v2.3.0"]) expect(chips("push", ref), ref).toEqual([both, both]);
-    expect(chips("workflow_dispatch", "refs/heads/fix-native/some-fix")).toEqual([both, both]);
+    const silicon = ["EchoLedger-mac-apple-silicon"];
+    expect(chips("workflow_dispatch", "refs/heads/ci/train-7")).toEqual([silicon, silicon]);
+    expect(chips("workflow_dispatch", "refs/heads/ci/train-7", { intel: true })).toEqual([both, both]);
+    expect(chips("pull_request", "refs/pull/12/merge")).toEqual([silicon, silicon]);
     // Each smoke leg tests an app its build leg made, on the same chip.
     const build = macMatrix(mac, "build", { event_name: "push", ref: "refs/heads/v1.1" });
     expect(build.map((leg) => [leg.target, leg.label])).toEqual([["aarch64-apple-darwin", "Apple Silicon"], ["x86_64-apple-darwin", "Intel"]]);
@@ -192,8 +237,26 @@ describe("the workflows run the smoke test", () => {
 
   it("on every Windows runner there is", () => {
     const windows = workflow("desktop-windows.yml");
-    for (const runner of ["windows-2022", "windows-2025", "windows-11-arm"]) expect(windows).toContain(`runner: ${runner}`);
+    const branch = macMatrix(windows, "smoke", { event_name: "push", ref: "refs/heads/fix-native/some-fix" });
+    expect(branch.map((leg) => leg.runner)).toEqual(["windows-2022", "windows-2025", "windows-11-arm"]);
+    expect(branch.every((leg) => leg.artifact === "EchoLedger-windows-x64")).toBe(true);
     expect(windows).toContain("smoke-windows.ps1");
+    // The shipped package: the installer is installed silently, the installed app is tested (never the bare exe the
+    // build makes), and it is uninstalled again.
+    const smoke = windows.slice(windows.indexOf("\n  smoke:"), windows.indexOf("\n  release:"));
+    expect(smoke).toContain("name: ${{ matrix.artifact }}\n          path: installer\n");
+    expect(windows).not.toContain("EchoLedger-windows-x64-app");
+    expect(windows).not.toMatch(/Resolve-Path app\//);
+    const install = smoke.split("\n      - ").find((step) => step.startsWith("name: Install it as a person would")) ?? "";
+    for (const line of ["-ArgumentList '/S'", "WaitForExit(300000)", "uninstall.exe", "The silent install started the app.", '"INSTALLED_EXE=$($exe.FullName)" >> $env:GITHUB_ENV']) {
+      expect(install, line).toContain(line);
+    }
+    for (const step of smoke.split("\n      - ").filter((s) => /smoke-windows\.ps1|share-check-windows\.ps1/.test(s))) {
+      expect(step, step.split("\n")[0]).toContain("-Exe $env:INSTALLED_EXE");
+    }
+    const names = smoke.split("\n      - ").map((step) => step.split("\n")[0]);
+    const order = ["name: Install it as a person would", "name: Run the smoke test", "name: Uninstall it, and the app is gone"].map((n) => names.indexOf(n));
+    expect(order.every((at, i) => at > -1 && (i === 0 || at > order[i - 1])), names.join(" | ")).toBe(true);
     // Only the Arm runner's Share Check may fail without failing the run (its image's own window covers the test
     // window): the step, never the job, so the smoke test and its second run fail the run on Arm too, and the Server
     // 2022 and 2025 smoke tests and Share Checks must pass.
@@ -202,9 +265,51 @@ describe("the workflows run the smoke test", () => {
     expect(shareCheck).toContain("continue-on-error: ${{ matrix.allow_failure }}");
     expect(windows.match(/continue-on-error/g)).toHaveLength(1);
     expect(steps.filter((step) => step.includes("smoke-windows.ps1"))).toHaveLength(2);
-    expect(windows.match(/allow_failure: true/g)).toHaveLength(1);
-    expect(windows).toMatch(/runner: windows-11-arm\n\s+label: [^\n]+\n\s+allow_failure: true/);
-    expect(windows.match(/allow_failure: false/g)).toHaveLength(2);
+    for (const ref of ["refs/heads/fix-native/some-fix", "refs/heads/v1.1"]) {
+      for (const leg of macMatrix(windows, "smoke", { event_name: "push", ref })) {
+        expect(leg.allow_failure, `${ref}: ${leg.label}`).toBe(leg.runner === "windows-11-arm");
+      }
+    }
+  });
+
+  it("a branch push builds Windows x64 only; main, v1.1, v* tags and runs by hand build native Arm64 too, tested on Arm", () => {
+    const windows = workflow("desktop-windows.yml");
+    const legs = (event_name: string, ref: string) =>
+      (["build", "smoke"] as const).map((job) => macMatrix(windows, job, { event_name, ref }).map((leg) => leg.artifact));
+    const x64 = "EchoLedger-windows-x64";
+    const arm64 = "EchoLedger-windows-arm64";
+    expect(legs("push", "refs/heads/fix-native/some-fix")).toEqual([[x64], [x64, x64, x64]]);
+    expect(legs("push", "refs/heads/v1.10")).toEqual([[x64], [x64, x64, x64]]);
+    for (const ref of ["refs/heads/v1.1", "refs/heads/main"]) expect(legs("push", ref), ref).toEqual([[x64, arm64], [x64, x64, x64, arm64]]);
+    expect(legs("workflow_dispatch", "refs/heads/fix-native/some-fix")).toEqual([[x64, arm64], [x64, x64, x64, arm64]]);
+    // Never on a tag, pushed or run by hand: the release needs every build and smoke leg, and Arm64 is not released,
+    // so a failing Arm64 leg can never hold up the x64 installer.
+    for (const event of ["push", "workflow_dispatch"]) expect(legs(event, "refs/tags/v2.3.0"), event).toEqual([[x64], [x64, x64, x64]]);
+    expect(windows.slice(windows.indexOf("\n  release:"))).toContain("needs: [build, smoke]");
+    // Each leg is built natively on its own chip (its toolchain, its cache), and the app's PE header is checked.
+    const build = macMatrix(windows, "build", { event_name: "push", ref: "refs/heads/v1.1" });
+    expect(build.map((leg) => [leg.target, leg.runner, leg.arch])).toEqual([
+      ["x86_64-pc-windows-msvc", "windows-latest", "x64"],
+      ["aarch64-pc-windows-msvc", "windows-11-arm", "arm64"],
+    ]);
+    const arm = macMatrix(windows, "smoke", { event_name: "push", ref: "refs/heads/v1.1" }).find((leg) => leg.artifact === arm64)!;
+    expect(arm.runner).toBe("windows-11-arm");
+    expect(windows).toContain("toolchain: stable-${{ matrix.target }}\n");
+    expect(windows).toContain("key: ${{ matrix.target }}\n");
+    const chip = windows.split("\n      - ").find((step) => step.startsWith("name: Check the app is built for this chip")) ?? "";
+    for (const line of ["src-tauri/target/release/echoledger-desktop.exe", "x64 = 0x8664; arm64 = 0xAA64", "throw"]) expect(chip, line).toContain(line);
+    const runner = windows.split("\n      - ").find((step) => step.startsWith("name: What this runner is")) ?? "";
+    expect(runner).toContain('throw "Rust here is not built for $env:TARGET."');
+    expect(runner).toContain("$llvm >> $env:GITHUB_PATH");
+    // Each leg tests in UTC, whatever the image's own zone (the Arm image's is behind it).
+    expect(runner).toContain('tzutil /s "UTC"\n          if ($LASTEXITCODE -ne 0) { exit 1 }');
+    expect(windows.indexOf("name: What this runner is")).toBeLessThan(windows.indexOf("name: Front end tests and types"));
+    // Kept as an artifact, not released yet: the server has no windows-aarch64 package (desktop/RELEASE.md).
+    const release = windows.slice(windows.indexOf("\n  release:"));
+    expect(release).not.toContain("arm64");
+    const notes = readFileSync(resolve(__dirname, "../RELEASE.md"), "utf8");
+    expect(notes).toContain("## Windows on Arm");
+    expect(notes).toContain("A tag never\nbuilds it");
   });
 
   it("the Windows script also works outside a runner, and the workflow proves it", () => {
@@ -247,11 +352,21 @@ describe("the workflows run the smoke test", () => {
     const windows = workflow("desktop-windows.yml");
     expect(windows).toContain("CARGO_PROFILE_RELEASE_DEBUG: line-tables-only");
     expect(windows).toContain('CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C link-arg=/PDBALTPATH:%_PDB%"');
-    const pdb = windows.split("\n      - ").find((step) => step.includes("name: EchoLedger-windows-x64-pdb")) ?? "";
+    expect(windows).toContain('CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C link-arg=/PDBALTPATH:%_PDB%"');
+    const pdb = windows.split("\n      - ").find((step) => step.includes("name: ${{ matrix.artifact }}-pdb")) ?? "";
     expect(pdb).toContain("retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 7 }}");
     expect(windows).toContain("name: Check the installer carries no PDB");
     expect(windows).toMatch(/permissions:\n  contents: read\n/);
-    expect(windows).not.toMatch(/contents: write|gh release|action-gh-release|tagName|releaseId/);
+    // Only the release job may write, on a v* tag, and it attaches the installer alone.
+    const release = windows.slice(windows.indexOf("\n  release:"));
+    expect(windows.slice(0, windows.indexOf("\n  release:"))).not.toMatch(/contents: write|gh release|action-gh-release|tagName|releaseId/);
+    expect(windows.match(/contents: write/g)).toHaveLength(1);
+    expect(release).toContain("if: startsWith(github.ref, 'refs/tags/v')");
+    expect(release).toContain("needs: [build, smoke]");
+    expect(release).toContain("contents: write");
+    expect(release).toContain("name: EchoLedger-windows-x64\n");
+    expect(release).not.toMatch(/pdb|EchoLedger-windows-x64-|\.sig/);
+    expect(release).not.toContain("actions/checkout");
   });
 
   it("the manual Windows check waits for the windowed app before it reads the exit code", () => {

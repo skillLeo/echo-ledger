@@ -21,6 +21,18 @@ return [
     */
     'recordings_key' => env('ECHOLEDGER_RECORDINGS_KEY'),
 
+    /*
+    | Older names of this server that keep working beside APP_URL (comma-separated, e.g. https://old.example.com): no
+    | redirect, an app signed in there stays there, links made there follow that name. Emails and share links use APP_URL.
+    | App\Support\ServerNames.
+    */
+    'other_urls' => array_values(array_filter(array_map('trim', explode(',', (string) env('ECHOLEDGER_OTHER_URLS', ''))))),
+
+    // The host passkeys belong to (their relying party id). Empty = the host of APP_URL. Every passkey made so far
+    // works only under the id it was made for, so this stays on the older name when APP_URL changes; pages on the
+    // other names use it through /.well-known/webauthn (App\Services\Passkeys).
+    'passkey_rp_id' => env('ECHOLEDGER_PASSKEY_RP_ID'),
+
     // Defaults; the admin overrides these on the Settings page (settings table).
     'retention_days' => (int) env('ECHOLEDGER_RETENTION_DAYS', 30),
 
@@ -64,7 +76,11 @@ return [
 
     'pairing_code_minutes' => 10,
 
-    'playback_url_minutes' => 30,
+    // Audio and screen links for the phone (since 2.0.0-br, 10 instead of 30): it asks for a fresh one on every 403.
+    'playback_url_minutes' => 10,
+    // A desktop app's links stay 30 until a desktop release asks for a fresh one on every 403 (today once per open
+    // recording); then this comes down to 10 (App\Support\MediaLinks).
+    'desktop_media_link_minutes' => 30,
 
     // Console and admin actions (Livewire's update route) a minute: per signed-in person, and per network for guests.
     'livewire_updates_per_minute' => 600,

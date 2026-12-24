@@ -149,6 +149,7 @@
     <string name="v2_rec_fail_missing">The audio did not fully reach the server, or it is no longer stored.</string>
     <string name="v2_rec_fail_needs_key">The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Retry.</string>
     <string name="v2_rec_fail_own_key">Groq did not accept your key. Check it in Transcription key, then try again.</string>
+    <string name="v2_rec_fail_turned_off">Transcription is turned off for now. Your audio is safe: try again later.</string>
     <string name="v2_rec_fail_other">The transcript could not be made. Tap Retry.</string>
     <string name="v2_rec_retry">Retry</string>
     <string name="v2_rec_retrying">Retrying…</string>

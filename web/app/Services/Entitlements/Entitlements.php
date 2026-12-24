@@ -6,6 +6,7 @@ namespace App\Services\Entitlements;
 
 use App\Enums\SttProviderKey;
 use App\Exceptions\ApiError;
+use App\Filament\Pages\StartTrial;
 use App\Models\Plan;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\UpgradeRequest;
@@ -61,6 +62,26 @@ final class Entitlements
     /** @var array<int, Workspace|null> */
     private array $workspaces = [];
 
+    /** @var array<int, array{features: array<string, bool>, limits: array<string, int|float|null>}> overrides() by user */
+    private array $overrides = [];
+
+    /** Whether this reader serves one request (forRequest()): only then are the overrides kept between calls. */
+    private bool $forRequest = false;
+
+    /** @var list<Plan>|null offered(), kept while this reader serves one request */
+    private ?array $offered = null;
+
+    /**
+     * Marks this reader as the one a request shares (AppServiceProvider): it keeps each person's overrides it read
+     * until forget(), which every change of them calls. Anywhere else each call reads them afresh.
+     */
+    public function forRequest(): self
+    {
+        $this->forRequest = true;
+
+        return $this;
+    }
+
     /**
      * The workspace's plan as it applies now: past its end date, the default plan, or since 2.0.0-ap the lower plan
      * approved to start then (until the hourly run switches it). Since PR-H06 the free trial's plan while the trial
@@ -109,11 +130,16 @@ final class Entitlements
         $this->plans = [];
         $this->paid = [];
         $this->workspaces = [];
+        $this->overrides = [];
+        $this->offered = null;
     }
 
     /** @return array{features: array<string, bool>, limits: array<string, int|float|null>} the person's own overrides */
     public function overrides(?int $userId): array
     {
+        if ($userId !== null && isset($this->overrides[$userId])) {
+            return $this->overrides[$userId];
+        }
         $raw = $userId === null ? null : User::query()->whereKey($userId)->value('entitlement_overrides');
         $raw = is_string($raw) ? json_decode($raw, true) : $raw;
         $features = is_array($raw['features'] ?? null) ? array_filter($raw['features'], fn ($v, $k): bool => is_bool($v) && isset(Features::ALL[$k]), ARRAY_FILTER_USE_BOTH) : [];
@@ -124,7 +150,9 @@ final class Entitlements
             }
         }
 
-        return ['features' => $features, 'limits' => $limits];
+        $read = ['features' => $features, 'limits' => $limits];
+
+        return $userId === null || ! $this->forRequest ? $read : $this->overrides[$userId] = $read;
     }
 
     public function allows(int $workspaceId, ?int $userId, string $feature): bool
@@ -212,7 +240,12 @@ final class Entitlements
      */
     public function offered(): array
     {
-        return Plan::query()->where('on_offer', true)->whereNull('archived_at')->orderBy('sort_order')->orderBy('price_usd')->orderBy('id')->get()->all();
+        if ($this->forRequest && $this->offered !== null) {
+            return $this->offered;
+        }
+        $offered = Plan::query()->where('on_offer', true)->whereNull('archived_at')->orderBy('sort_order')->orderBy('price_usd')->orderBy('id')->get()->all();
+
+        return $this->forRequest ? $this->offered = $offered : $offered;
     }
 
     /** The cheapest plan on offer that grants [$feature]. */
@@ -308,6 +341,9 @@ final class Entitlements
                     ? ['ends_at' => $trialEnd->toAtomString(), 'days_left' => Trials::daysLeft($trialEnd), 'after' => $this->paidPlan($workspaceId)->key] : null,
                 // Since 2.0.0-ap: the plan approved to start when this one ends, or null.
                 'next' => self::nextPayload($workspaceId),
+                // Since 2.0.0-bt: where an account whose sign-up went without the trial starts it (StartTrial), else null.
+                'trial_offer' => app(Trials::class)->offerFor($user) !== null
+                    ? ['url' => StartTrial::getUrl(panel: 'app'), 'days' => Trials::days(), 'plan' => Trials::plan()?->key] : null,
             ],
             'features' => $features,
             'limits' => [

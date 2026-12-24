@@ -15,7 +15,7 @@
         
         
         <title>
-            Recently deleted
+            Trash
              - 
             EchoLedger
         </title>
@@ -3503,8 +3503,9 @@
     const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
     const RAIL = '.v2-rail';
     const RAIL_ITEMS = 'a[href], button:not([disabled])';
-    // Where a table box finds its heading: [around it, the heading in there].
-    const TABLE_HEADINGS = [['.fi-ta', '.fi-ta-header-heading'], ['.fi-section', '.fi-section-header-heading']];
+    // Where a table box finds its heading: [around it, the heading in there]; last, the page's (a list page such as the
+    // admin panel's Promo codes, whose table has no heading of its own).
+    const TABLE_HEADINGS = [['.fi-ta', '.fi-ta-header-heading'], ['.fi-section', '.fi-section-header-heading'], ['.fi-page', '.fi-header-heading']];
 
     /** Each day heading of a grouped list becomes one of its items. Answers how many changed. */
     function markGroupHeaders(doc) {
@@ -3518,7 +3519,7 @@
         return changed;
     }
 
-    /** The words of a table box's heading: its table's, else its section's; '' when it has none. */
+    /** The words of a table box's heading: its table's, else its section's, else its page's; '' when it has none. */
     function headingOf(box) {
         if (typeof box.closest !== 'function') return '';
         for (const [around, heading] of TABLE_HEADINGS) {
@@ -3847,7 +3848,7 @@
                             <!--[if BLOCK]><![endif]-->    <a href="https://echoledger.test/app/live" class="v2-rail-item"         title="Assistant (Ctrl 3)" data-module="live" data-rail="live" data-rail-shortcut="3" tabindex="-1"
         x-on:click="railClick($event, 'live')" x-effect="expanded($el, 'live')">
         <span class="v2-rail-icon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 11a9 9 0 1 1 18 0M21 16v2a4 4 0 0 1-4 4h-5"/><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5zM21 11v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z" fill="none"/></svg>
 </span>
         <span class="v2-rail-label">Assistant</span>
         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->    </a>
@@ -4913,12 +4914,12 @@ Request link</span>
     <!--[if BLOCK]><![endif]-->        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <!--[if BLOCK]><![endif]-->            <a href="https://echoledger.test/app/sessions" class="v2-crumbs-link">Library</a>
         <!--[if ENDBLOCK]><![endif]-->            <!--[if BLOCK]><![endif]-->            <svg class="v2-icon v2-icon-flip v2-crumbs-sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg>
-        <!--[if ENDBLOCK]><![endif]-->        <!--[if BLOCK]><![endif]-->            <span class="v2-crumbs-here" aria-current="page">Recently deleted</span>
+        <!--[if ENDBLOCK]><![endif]-->        <!--[if BLOCK]><![endif]-->            <span class="v2-crumbs-here" aria-current="page">Trash</span>
         <!--[if ENDBLOCK]><![endif]-->    <!--[if ENDBLOCK]><![endif]--></nav>
 
 
         <!--[if BLOCK]><![endif]-->            <h1 class="fi-header-heading">
-                Recently deleted
+                Trash
             </h1>
         <!--[if ENDBLOCK]><![endif]-->
         
@@ -5580,7 +5581,7 @@ Request link</span>
                 </a>
                                                 <a href="https://echoledger.test/app/live" class="v2-bn-item"  data-bottom="live">
                     <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 11a9 9 0 1 1 18 0M21 16v2a4 4 0 0 1-4 4h-5"/><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5zM21 11v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z" fill="none"/></svg>
                     <span>Assistant</span>
                 </a>
                                                 <a href="https://echoledger.test/app/ask" class="v2-bn-item"  data-bottom="ask">

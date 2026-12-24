@@ -11,6 +11,8 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
+use App\Support\ServerNames;
+use chillerlan\QRCode\QRCode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\NewAccessToken;
@@ -84,12 +86,23 @@ final class PairingService
         return strtr($code, ['I' => '1', 'L' => '1', 'O' => '0']);
     }
 
+    /**
+     * A pairing window's code, its QR and the server line under it, with one name in both (the console's, as the QR
+     * has it): someone who types the server gets the one someone who scans does.
+     *
+     * @return array{code: string, qr: string, url: string}
+     */
+    public function window(string $displayCode): array
+    {
+        return ['code' => $displayCode, 'qr' => (new QRCode)->render($this->qrPayload($displayCode)), 'url' => ServerNames::current()];
+    }
+
     /** QR payload (docs/API.md): {"v":1,"url":...,"code":...,"pins":[...]} */
     public function qrPayload(string $displayCode): string
     {
         return (string) json_encode([
             'v' => 1,
-            'url' => rtrim((string) config('app.url'), '/'),
+            'url' => ServerNames::current(),
             'code' => self::normalize($displayCode),
             'pins' => $this->settings->pins(),
         ], JSON_UNESCAPED_SLASHES);

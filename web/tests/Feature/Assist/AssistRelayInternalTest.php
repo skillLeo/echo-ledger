@@ -76,6 +76,21 @@ describe('signatures', function () {
         $this->getJson('/api/internal/assist/providers')->assertUnauthorized();
     });
 
+    it('refuses a query string, which the signature does not cover and the answers would read', function () {
+        $this->freezeTime();
+        $session = relaySession();
+        $body = (string) json_encode(['session_id' => (string) $session->id, 'summary' => 'Signed words']);
+        $headers = $this->transformHeadersToServerVars(relayHeaders('POST', '/api/internal/assist/summary', $body));
+
+        $this->call('POST', '/api/internal/assist/summary?session_id=other', [], [], [], $headers, $body)->assertUnauthorized();
+        $this->call('GET', '/api/internal/assist/providers?model=other', [], [], [], $this->transformHeadersToServerVars(relayHeaders('GET', '/api/internal/assist/providers')))
+            ->assertUnauthorized();
+        // Signed with the query in the path: still refused, the relay never sends one.
+        $this->call('GET', '/api/internal/assist/providers?a=1', [], [], [], $this->transformHeadersToServerVars(relayHeaders('GET', '/api/internal/assist/providers?a=1')))
+            ->assertUnauthorized();
+        relayCall($this, 'GET', '/api/internal/assist/providers')->assertOk();
+    });
+
     it('accepts the previous secret for 15 minutes after a rotation, and the relay token is signed with the new one', function () {
         $this->freezeTime();
         $new = app(RelaySecret::class)->rotate();

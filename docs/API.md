@@ -3,7 +3,14 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-bq (2026-12-23; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-bz (2026-12-24; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-bz (proposed 2026-12-24, accepted when merged; built on 2.0.0-by): the 15-minute grants of 2.0.0-by apply only while the server turns them on (Admin › Settings › Monthly limit › End each live session after 15 minutes; off until the apps that move to the next grant without a pause are out). Off, a `POST /api/stt/token` grant's `max_session_seconds` is again what is left plus 5 minutes, at most 10 800, and an ElevenLabs grant's token carries no `max_session_duration_seconds` (the app ends the stream at `max_session_seconds`, as before 2.0.0-by); a Soniox grant's key still carries its grant's length and opens one stream. Everything else of 2.0.0-by stays either way: the 15 seconds to open a token, the one retry for a token that ran out, `grant_id`, `reports_all`, the charge of an unreported grant and Live Assist's `stt` `null`. On, every grant is as 2.0.0-by says. Apps read `max_session_seconds` as before; nothing for them to change.
+2.0.0-by (proposed 2026-12-23, accepted when merged; built on 2.0.0-bx): shorter grants. Every `POST /api/stt/token` grant's `max_session_seconds` is at most 900 (15 minutes; what is left plus 5 minutes when that is less), where before it was up to 10 800, with or without `reports_all`; the app moves to a new token at that length without losing words (its next token is checked like any start). An app built before this reconnects there as after any dropped stream (its captions pause a moment every 15 minutes). The provider now ends a stream at its grant's length itself on every engine: a Soniox grant's key carries `max_session_duration_seconds` and opens one stream (`single_use`), an ElevenLabs grant's token carries `max_session_duration_seconds` (AssemblyAI already did), and a `live-translate/token` key's streams end at what Live Translate's budget leaves (at most Soniox's 300 minutes; the key still opens more than one). A `stt/token` grant's `redeem_by` (and `expires_at`) is now 15 seconds after the answer, not 60: an AssemblyAI token opens any number of sessions until then. The app opens its socket at once and, when the token ran out first (a slow network), asks for a new one once before saying anything. Live Assist sessions no longer carry a Soniox key: `stt` in `POST /api/assist/sessions` and its token refresh is always `null` (no app read it; docs/API_ASSIST.md 1.10.11). Additions only, besides the shorter grants, the shorter time to open and the key no longer given.
+2.0.0-bx (proposed 2026-12-23, accepted when merged; built on 2.0.0-bw): live sessions are counted one by one. `POST /api/stt/token` and `POST /api/live-translate/token` take an optional `reports_all: true` (the app reports every grant it is given: a 0 ms report for one it never used, and a run a crash cut short once it starts again) and answer a `grant_id` (the grant kept for it; `stt/token` only for an engine the server pays for). `POST /api/usage` takes an optional `grant_id`: the report counts against that grant of the device (a 0 ms report naming it settles a grant never used); without it, it is matched by time as before. A report no longer closes the device's other grants. A device's first two grants of one kind with no report count as one live session, and each one more as another (before: all of them as one), so a device's open grants count too; one person may start at most 20 grants in any hour across devices on a free plan and 60 on a paid one (Admin › Settings › Storage › Monthly limit, 10 to 500 each), past which both token routes answer `429 live_sessions_open` with `Retry-After` until the oldest of them is an hour old (at most 3 600); the owner gets an alert when someone reaches 80% of it. A grant with no report 30 minutes after it ran out is counted only when its app sent `reports_all`, at most 10 minutes on each channel (its length if shorter), and that charge is now on by default; older apps' grants close at nothing. Until it is reported or runs out, each open grant counts in the server's monthly US$ limit at its full cost (Live Translate keys excepted), which lowers later grants' `max_session_seconds` and can answer `403 budget_exceeded`; it charges no one. Additions only, besides the stricter counting.
+2.0.0-bu (proposed 2026-12-23, accepted when merged; built on 2.0.0-bt): a workspace's owner can turn AI apps off. With Workspace › AI apps off, everyone in that workspace but its owner gets the reason instead of Allow on `GET /oauth/authorize` (`403`), a consent form sent anyway gets `403` and no code, and every `/mcp` tool answers the tool error "Your workspace owner turned off AI apps.", also for apps connected before. The workspace is the person's current one, as for what the tools read; in any other workspace the tools leave out what was sent to the person from it. On for every workspace until its owner turns it off. Device apps: nothing changes.
+2.0.0-bt (proposed 2026-12-23, accepted when merged; built on 2.0.0-bs): the free trial for app sign-ups. While the anti-bot check is on, the apps' email-code sign-ups start without the trial (as before); `GET /api/me/entitlements` gains `plan.trial_offer`: `{"url": "https://<server>/app/trial", "days": 7, "plan": "pro"}` while the person may still start it there, else `null`. The apps show a button that opens `url` in the browser; the person signs in to the console if needed, passes the check and presses Start my free trial. See "Free trial and student offer".
+2.0.0-bs (proposed 2026-12-23, accepted when merged; built on 2.0.0-br): connector tokens are for `/mcp` only (RFC 8707). `GET /oauth/authorize` and `POST /oauth/token` (both grants) take an optional `resource`: the MCP address (`https://<server>/mcp`) or the site, compared without case in scheme and host and without a slash at the end; any other value answers `400` `invalid_target`, before the person is asked and without using the code or refresh token. Leaving it out still gives a token for `/mcp`. Access tokens name `https://<server>/mcp` in `aud` after the app's id, and `/mcp` answers `401` to a token without it, so a token from before this change is refreshed once. Device apps: nothing changes.
+2.0.0-br (proposed 2026-12-23, accepted when merged; built on 2.0.0-bq): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30 when a phone asks; a link past its time answers `403`, and the phone asks for a fresh one then (since its fresh-link fix, again after 30 seconds). A desktop app's links stay 30 minutes until a desktop release asks for a fresh one on every `403` (today it asks once each time a recording is opened); the server's setting then comes down to 10. The connector's `get_recording` picture links are 10 minutes too. No new fields or codes.
 2.0.0-bq (proposed 2026-12-23, accepted when merged; built on 2.0.0-bp): Export my data from the apps asks who it is. `POST /api/account/export` takes the proof that `DELETE /api/account` and the account's security changes take (`password`, `otp` or `email_code`, as in "Account and security from the apps"; with two-step on, `otp`): while the new flag `export_proof` is on for the person, an export without one answers `422 proof_required` with `accepts`, and a wrong one `422 wrong_password`, `invalid_otp` or `invalid_code`; wrong proofs count as failed sign-ins (`429 too_many_attempts` after 5 in 15 minutes). While it is off (the default, until the apps that send the proof are out) an export without a proof starts as before, but a proof that is sent is checked either way, so a wrong one never starts an export. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `export_proof` (off, or everyone; the admin's lists; no `opt_in`); the apps need not read it. **Clients:** ask "Confirm it's you" before starting an export and send the proof with it; on `422 proof_required`, or `invalid_otp` with `accepts`, ask for what `accepts` names. Additions only while the flag is off.
 2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): who can open a project. New `GET /api/clients/{id}/members` (`library:read`, one of the person's own projects, else `404 client_not_found`) → `200 {"people": [...], "links": [...]}`: everyone besides the person who can open it, one row a person (by email, else name), each `{"name", "email", "avatar_url", "avatar_version", "avatar_color", "ways": [{"via": "sent" | "link", "project": null | {"id", "name"}}]}` (`project` `null`: this project; else the project it sits in whose send or link holds it, since a send holds its subfolders and a project's link opens them too); a link's people have only `email`. `links`: the open share links that open it, newest first, each a ShareLink with `project` the same way, the links of the projects it sits in included. The console's Members tab counts the same. Additions only. **Clients** (Mac, Windows and Android): read Members from it, so a subfolder never shows fewer people than can open it; on a server before this one the route answers `404 not_found` (a project that is gone is `client_not_found`): read `GET /api/shares?client_id=` and `GET /api/sent` as before.
 2.0.0-bo (proposed 2026-12-23, accepted when merged; built on 2.0.0-bn): an app's upload is looked at as the website's is. `POST /api/recordings/{id}/chunks` answers `422 not_audio` when chunk 0 is not a sound or video file the server can read; the upload is discarded (`failed`, `received_chunks` `[]`). `complete` answers the same when the file put together is not one. The apps show the message and Retry, as for any other refused upload.
@@ -199,7 +206,7 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `view_not_found` | Since 2.0.0-p: no saved view of the person's has this id (another person's view answers the same) | Read `GET /api/views` again |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
 | 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt"]` or `fallback: "soniox"`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
-| 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report on other devices or kinds (6 by default, once per device and kind; Admin › Settings › Storage › Monthly limit › Live sessions open per person). `Retry-After` (15 to 600) is the seconds until the first of them runs out, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
+| 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report (6 by default; since 2.0.0-bx a device's first two grants of one kind count as one, each one more as another; Admin › Settings › Storage › Monthly limit › Live sessions open per person), or since 2.0.0-bx has started the most grants in the last hour (20 on a free plan, 60 on a paid one). `Retry-After` (15 to 600; up to 3 600 for the hourly limit) is the seconds until the first of them runs out or the oldest is an hour old, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 1.8.1-b the `message` is "Live captions are not set up on the server yet. Ask your admin." (or "Dictation …" for dictation); it never names an engine | Show the message; retry later |
 
@@ -670,7 +677,10 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   Gmail address without dots) or its Google account had a trial before, on any account, deleted ones too. While the
   server's anti-bot check (Turnstile) is on, only sign-ups that passed it (a code sent with a passing `turnstile`
   answer) or came through Google get it; the apps send no answer, so their email-code sign-ups start on the
-  server's sign-up plan with `plan.trial` `null`. At most 3 trials start a day from one network (Admin → Sign-up;
+  server's sign-up plan with `plan.trial` `null`. Since 2.0.0-bt such an account starts it on the console's trial page
+  (`/app/trial`, which runs the check): `plan.trial_offer` gives `url`, `days` and `plan` while the account was made
+  in the last 7 days (the trial's length), its own workspace never had a trial and pays for nothing, and its address
+  and Google account never had one; else `null`. At most 3 trials start a day from one network (Admin → Sign-up;
   an IPv4 address, or an IPv6 address's /64); later sign-ups from it that day start without one. Clients need no change. The
   workspace keeps its own plan; the trial's plan applies over a plan that costs nothing until `ends_at`, and then
   stops at once. The hourly run closes it and posts `plan_trial`. A plan bought during the trial wins over it. A
@@ -679,7 +689,7 @@ someone joins with it. `403 seat_limit_reached` when a seat is needed and none i
   {"plan": {"key": "pro", "name": "Pro", "badge": "PRO", "color": "#3e63dd", "expires_at": null,
             "trial_minutes_left": 0,
             "trial": {"ends_at": "2026-12-25T10:00:00+00:00", "days_left": 7, "after": "free"},
-            "next": null},
+            "next": null, "trial_offer": null},
    "…": "…",
    "student_offer": {"status": "none", "active": false, "percent": 30, "plan": "pro", "email": null, "until": null},
    "plans": ["…"]}
@@ -1108,7 +1118,8 @@ Soniox key), `502 provider_error` (Soniox refused: the message says whether the 
 the problem). Since 2.0.0-bf the key lasts 10 minutes or, when Live Translate's budget (twice it, once someone chose to
 continue) has less than that left, what is left plus 5 minutes (`expires_at` says when); the key is kept as a live
 session (`POST /api/stt/token`'s `429 live_sessions_open` applies, counted with the person's captions and dictation), and
-one with no report is counted at its own lifetime in Live Translate's budget ("Streaming grants" below).
+one with no report is counted at its own lifetime in Live Translate's budget ("Streaming grants" below). Since 2.0.0-by
+Soniox itself ends each stream the key opens at what that budget leaves, plus 5 minutes (at most its 300 minutes).
 
 ### `POST /api/stt/token` — `stt:token`, throttled (30/min/device)
 ```json
@@ -1160,13 +1171,20 @@ one with no report is counted at its own lifetime in Live Translate's budget ("S
 - **Since 2.0.0-bf (launch):** an engine the server pays for (AssemblyAI, ElevenLabs, Soniox) gets no grant while the
   person holds the most live sessions with no usage report that have not run out (6 by default, Admin › Settings › Storage ›
   Monthly limit › Live sessions open per person, 1 to 50; each lasts the token's time to open, its longest session and
-  5 minutes; counted once per device and kind, so a device's retries are one, and one more of a device and kind that has
-  one open is always granted): `429 live_sessions_open` with `Retry-After` (15 to 600 seconds, until the first runs out) and
-  `retry_after_ms`. An AssemblyAI grant's `max_session_seconds` is what is left of the person's monthly minutes (a
+  5 minutes; since 2.0.0-bx a device's first two grants of one kind count as one session, a start and a retry, and each
+  one more as another): `429 live_sessions_open` with `Retry-After` (15 to 600 seconds, until the first runs out) and
+  `retry_after_ms`. Since 2.0.0-bx also once the person started 20 grants in the last hour across devices (60 on a paid
+  plan; Monthly limit › Live sessions started per hour, 10 to 500): the same answer, `Retry-After` until the oldest of
+  them is an hour old (at most 3 600). The body takes `reports_all: true` from an app that reports every grant (a 0 ms
+  report for one it never used, a run a crash cut short once it starts again), and the answer has `grant_id`, the grant
+  kept for it, which its usage report names. An AssemblyAI grant's `max_session_seconds` is what is left of the person's monthly minutes (a
   practice: of Practice's budget) and of the server's monthly limit (minutes and US$), on each channel, plus 5 minutes,
-  at most 10 800; AssemblyAI ends the session there, and the token asked for next is checked like any start. A Soniox
-  or ElevenLabs grant names the same `max_session_seconds`; those engines cannot end a stream themselves, so the app
-  is to end it there (before 2.0.0-bf: `null`). Each such
+  at most 900 while the server's short grants are on (2.0.0-by; since 2.0.0-bz a server setting, off until the
+  release, and off at most 10 800 as before 2.0.0-by; the app moves to a new token there without losing words); AssemblyAI
+  ends the session there, and the token asked for next is checked like any start. A Soniox
+  or ElevenLabs grant names the same `max_session_seconds`, and the app is to end the stream there (before 2.0.0-bf:
+  `null`); since 2.0.0-by the engine ends it there too (its key or token carries the length; ElevenLabs's token only while
+  short grants are on, since 2.0.0-bz). Each such
   grant is kept; `POST /api/usage` says what happened to it (below, "Streaming grants").
 - **Since launch:** an AssemblyAI stream that receives nothing for 30 seconds, neither audio nor a `KeepAlive`, is closed
   by AssemblyAI (`inactivity_timeout=30` in `ws_url`; 3006 with "inactivity"; before: 120). The app sends a `KeepAlive`
@@ -1175,20 +1193,21 @@ one with no report is counted at its own lifetime in Live Translate's budget ("S
   monthly limit → live sessions open (since 2.0.0-bf) → provider.
 ```json
 // 200 — AssemblyAI (protocol assemblyai_v3)
-{"provider": "assemblyai", "mode": "cloud", "expires_at": "2026-10-24T09:01:00+00:00",
+{"provider": "assemblyai", "mode": "cloud", "expires_at": "2026-10-24T09:00:15+00:00",
  "keyterms": ["Acme Holdings", "Farah Khan"],
  "grants": [
    {"channel": "me", "transport": "websocket", "protocol": "assemblyai_v3",
     "ws_url": "wss://streaming.assemblyai.com/v3/ws?speech_model=universal-3-6-pro&encoding=pcm_s16le&sample_rate=16000&inactivity_timeout=30&token=…",
-    "redeem_by": "2026-10-24T09:01:00+00:00", "max_session_seconds": 10800,
+    "redeem_by": "2026-10-24T09:00:15+00:00", "max_session_seconds": 900,
     "audio": {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1, "frame_ms": 50},
     "init_messages": [{"type": "UpdateConfiguration", "keyterms_prompt": ["Acme Holdings", "Farah Khan"]}]},
    {"channel": "client", "…": "same shape"}
  ]}
 ```
 - `soniox` **(since 2.0.0-ba)** → `protocol: "soniox_rt"`, `ws_url: "wss://stt-rt.soniox.com/transcribe-websocket"`,
-  one temporary key per grant (60 seconds to open the stream, as AssemblyAI's token; an open stream is not cut when
-  it expires; Soniox scopes the key to its real-time stream, nothing narrower), so
+  one temporary key per grant (15 seconds to open the stream since 2.0.0-by, before 60, as AssemblyAI's token; an open stream is not cut when
+  it expires; Soniox scopes the key to its real-time stream and, since 2.0.0-by, to one stream of at most
+  `max_session_seconds`), so
   `redeem_by` = `expires_at`; `max_session_seconds` as above (the app is to end the stream there); `frame_ms: 50`;
   `init_messages` holds one object, the
   stream's configuration, which the app sends as the **first** text frame right after the socket opens (Soniox sends
@@ -1261,27 +1280,32 @@ device answers `403 not_allowed`.
   message when it arrived, otherwise the measured socket-open time. ElevenLabs: the measured socket-open time
   (silence frames are billed too). When the channels differ, send the longest.
 - `channels`: number of provider sockets in the period, 1–2.
+- `grant_id` optional (since 2.0.0-bx): the `grant_id` of the token the period streamed under. The report counts
+  against that grant; `streamed_ms: 0` naming it says the token was never used (a start stopped before its socket
+  opened, a reconnect). An id that is not one of this device's grants is ignored (matched by time).
 - `ended_at` optional: when the period ended (ISO-8601); defaults to the time the report arrives; values more than
   35 days in the past or 5 minutes in the future are clamped. It decides the month the usage counts in.
 - Reports are accepted even when the monthly limit is reached. `billed_ms = streamed_ms × channels`;
   `cost_usd = billed_ms / 3 600 000 × price(provider, use_case)` from the price table at the time of the report.
 
 **Streaming grants (since 2.0.0-bf).** The server keeps each grant of an engine it pays for (`stt/token` for captions,
-dictation and a practice's speech; `live-translate/token`'s key) for 40 days. A report is matched to the device's grant
-of its kind (captions, dictation, practice or Live Translate) and engine given last before its streaming began (2
-minutes' slack for the device's clock), else the oldest still open, and closes the device's older grants of that kind
-with no report at nothing (a start stopped before its socket opened, a reconnect: an app streams one session of a kind
-at a time). A Live Translate report also closes one key the phone fetched while that stream ran. A grant still with no
-report 30 minutes after it ran out (its time to open, its longest session and 5 minutes; a Live Translate key: its
-lifetime, the 5 hours a stream may run and 5 minutes) is counted once at its full length: a usage row of the grant's
-person, device and use case with `report_id` `grant/{id}`, `source: "server"`, `model: "unreported session"` and
-`streamed_ms` its longest session (`max_session_seconds`, or for an engine that names none what was left of the
-person's minutes and the server's limit plus 5 minutes, at most 3 hours; a Live Translate key: its own lifetime), on
-its channels, in the month it was given; a practice's at dictation's price with `billed_ms: 0` in Practice's budget. A report that comes after that
-counts only the time past what was counted. This charge runs only with Admin › Settings › Storage › Monthly limit › Count a
-live session that never sends its usage at its full length on (off by default); off, such grants close at nothing (turning
-it on later counts none of them). A report
-under no grant counts as before.
+dictation and a practice's speech; `live-translate/token`'s key) for 40 days. Since 2.0.0-bx a report with `grant_id`
+(the token's, a ULID) counts against that grant of the device; otherwise it is matched to the device's grant of its kind
+(captions, dictation, practice or Live Translate) and engine given last before its streaming began (2 minutes' slack for
+the device's clock), else the oldest still open. A report closes only its own grant (before 2.0.0-bx it also closed the
+device's older grants of that kind): an app settles each grant it never used (a start stopped before its socket opened,
+a reconnect) with a 0 ms report naming it. A Live Translate report also closes one key the phone fetched while that
+stream ran. A grant still with no report 30 minutes after it ran out (its time to open, its longest session and 5
+minutes; a Live Translate key: its lifetime, the 5 hours a stream may run and 5 minutes), from an app that sent
+`reports_all`, is counted once: a usage row of the grant's person, device and use case with `report_id` `grant/{id}`,
+`source: "server"`, `model: "unreported session"` and `streamed_ms` 10 minutes (600 000; its own length when shorter;
+before 2.0.0-bx its full length, up to 3 hours), on its channels, in the month it was given; a practice's at dictation's
+price with `billed_ms: 0` in Practice's budget. A report that comes after that counts only the time past what was
+counted. Grants from apps that do not send `reports_all` close at nothing. This charge runs while Admin › Settings ›
+Storage › Monthly limit › Count a live session that never sends its usage is on (on by default since 2.0.0-bx); off,
+such grants close at nothing (turning it on later counts none of them). Until it is reported or runs out, each open grant
+(Live Translate keys excepted) counts in the server's monthly US$ limit at its full cost, so later grants are shorter and
+the limit can be reached (`403 budget_exceeded`); nobody is charged for that. A report under no grant counts as before.
 
 ### `POST /api/v1/stt/refusals` — `stt:token`, throttled (12/min/device) (24/min/person) (since 2.0.0-ad)
 Refused live sessions (ADM-01): an app tells the server that AssemblyAI refused one of its live sessions, so the admin
@@ -1302,8 +1326,9 @@ knows before people complain. The path carries `v1/` (the only one that does); t
   their devices); `403 not_allowed` for a role that cannot record (a viewer), as on `stt/token`. Send one report per
   refused session, not per retry; drop it on `403`, `404` (a server before 2.0.0-ad), `422` and `429`.
 - A report counts only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and
-  a minute: as long as a recording may still get a token, longer than the 3 hours one token's live session lasts (redeemed
-  within a minute), so a refusal at the end of the longest session still counts. A Live Translate token or another
+  a minute: as long as a recording may still get a token, longer than the longest live session one token opens (3 hours
+  at AssemblyAI, 15 minutes while the server's short grants are on, since 2.0.0-by; redeemed within 15 seconds), so a refusal at the end of the longest session
+  still counts. A Live Translate token or another
   engine's does not count. Any other report gets the same `204` and is dropped.
 - One report can raise the alert and its email: the server cannot see no credit itself (AssemblyAI gives it a token and
   says "Insufficient funds" only to the app, closing the live session with 1008), and in a real outage there may be one
@@ -2155,7 +2180,7 @@ unless a share link of the recording allows downloads.
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
-  order from 1 ("Screen 7"). `image_url` and `thumb_url` are signed links valid for 30 minutes (thumbnails are 480 px
+  order from 1 ("Screen 7"). `image_url` and `thumb_url` are signed links valid for 10 minutes for a phone (30 for a desktop app, and for all before 2.0.0-br; thumbnails are 480 px
   wide), on the web route `/screen-media/{screen}/image|thumb` (like `/s/` links, not under `/api/`): fetch them with no
   token; they start no session and set no cookie. The picture keeps the type it was sent in (WebP, PNG or JPEG).
 - `GET /api/sessions/{id}/screens` — `library:read` → `200 {"data": [<screen>]}` in time order;
@@ -2241,7 +2266,7 @@ Library item fields plus `"recordings": [{"id","role","mime","size_bytes","durat
 v1.1, `null` unless `failed`; since v1.5 also `backup_engine`, `backup_reason`, `retry_at` and `retry_reason`, as in
 `GET /api/transcripts/{id}`), `"markers"` and `"pauses"` (since v1.1, shapes as above), `"speaker_names"`
 (since v1.1, see "Editing transcripts") and `"playback_url"`
-(temporary signed URL, 30 min).
+(temporary signed URL, 10 min for a phone since 2.0.0-br, 30 for a desktop app and before; past it `403`: fetch the session again for a fresh one).
 
 ### `GET /api/transcripts/{id}` — `library:read`
 `200 {"id","session_id","kind","provider","status","language","model","text","segments":[Segment],"error","error_code","created_at","completed_at","edited_at"}`
@@ -3038,7 +3063,8 @@ Limits: 3 requests an hour; 5 code attempts an hour, after which the change is c
 #### 8. Passkeys on the phone
 1. `POST /api/account/passkeys/options {…proof}` → `200 {"ceremony": "…", "options": {…WebAuthn PublicKeyCredentialCreationOptions JSON…}}`.
    - The proof is asked here, and only this ceremony (of this person, used once) can add the passkey.
-   - The rp id is the console host, the same passkeys as the website.
+   - The rp id is the website's (the console host, or the older name the server keeps passkeys on), the same passkeys as
+     the website. Use `options.rp.id` as given.
    - The options are valid for 5 minutes.
    - Errors: `409 too_many_passkeys` (10), `409 passkeys_unavailable` when `passkeys_available` is false, and the proof
      errors listed above.
@@ -3716,7 +3742,8 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 - **Endpoint:** `https://<server>/mcp` (MCP over Streamable HTTP, the official `laravel/mcp` package).
 - **Sign-in:** OAuth 2.1 through Laravel Passport: discovery at `/.well-known/oauth-protected-resource` and
   `/.well-known/oauth-authorization-server`, dynamic client registration, the authorization-code flow with PKCE
-  (S256 only), scope `mcp:use`. The person signs in on the console (with two-factor sign-in when it is on) and
+  (S256 only), scope `mcp:use`, tokens for `/mcp` only (RFC 8707: a `resource` naming another address answers
+  `invalid_target`; access tokens name `/mcp` in `aud`, which `/mcp` checks). The person signs in on the console (with two-factor sign-in when it is on) and
   approves "Allow Claude to read your EchoLedger recordings?". Access tokens last 1 hour, refresh tokens 30 days.
   The page asks every time, and `prompt=none` answers `consent_required`. Registration takes only the apps' own return
   addresses, compared whole (`MCP_REDIRECT_DOMAINS` replaces the list), at 10 a minute, 30 an hour and 100 a day per
@@ -3727,6 +3754,10 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 - **What it sees:** exactly what the person can open in the apps: their own recordings and projects and what was
   shared with them: their own in their current workspace, and what a teammate sent them from any workspace, as in the apps. The plan's `connector` feature must be on; otherwise every tool
   answers "The connector is not in your plan."
+- **Workspace switch (since 2.0.0-bu):** a workspace's owner can turn AI apps off for everyone else in it (console
+  Workspace › AI apps): the consent page gives the reason instead of Allow, and every tool answers "Your workspace
+  owner turned off AI apps.", also for apps connected before; working in another workspace, the tools leave out what
+  was sent to the person from that one.
 - **Limits and records:** 60 tool calls a minute per person; every call goes into the audit log (tool, arguments
   without content, result size).
 
@@ -3734,7 +3765,7 @@ the way the person can in the apps. It only reads: it never records, edits, shar
 |---|---|---|
 | `list_projects` | `parent_id` (optional) | Projects with id, name, path, recording count and last recording date. |
 | `search` | `query` (2–200 characters), `project_id` (optional), `limit` (1–25, default 10) | Matches in titles, transcript text and screen text: recording id, title, date, project, the matching line and its time. |
-| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (30 minutes). |
+| `get_recording` | `id`, `view` (`original`, `roman`, `english`, `urdu`; default: the console's default view when it is made), `include_screens` (default true) | Title, date, length, people, project, then the transcript as `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss: description]` lines at the screens' moments, and each screen's text and a signed image link (10 minutes). |
 | `get_project_brief` | `project_id` | The project's brief, notes and instructions, contacts, file names, memory and the latest call notes (memory and call notes only when AI notes are in the plan). |
 | `list_recent` | `n` (1–50, default 10), `project_id` (optional) | The latest recordings: id, title, date, length, project and app. |
 

@@ -33,7 +33,7 @@ final class InvitationMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "{$this->inviter} invited you to {$this->workspace} on ".Brand::name();
+        return __(':inviter invited you to :workspace on :app', ['inviter' => $this->inviter, 'workspace' => $this->workspace, 'app' => Brand::name()]);
     }
 
     protected function template(): string

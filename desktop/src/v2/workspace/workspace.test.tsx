@@ -56,6 +56,8 @@ beforeEach(() => {
   respond("client_screens", null);
   respond("client_rules", { data: [{ id: 7, kind: "title", value: "Qureshi" }] });
   respond("search_library", { data: [], next_page: null });
+  // A server before 2.0.0-bp, unless a test answers: Members then reads the links and the sends itself.
+  respond("project_members", null);
 });
 
 const props = () => ({ onBack: vi.fn(), onOpenRecording: vi.fn(), onLibrary: vi.fn(), onOpenProject: vi.fn(), onMoveRecordings: vi.fn(), onProjectChanged: vi.fn() });
@@ -641,6 +643,46 @@ describe("a project's page in UX-09", () => {
     await openTab("Members");
     expect(memberRows()).toEqual([["Ayesha Siddiqui (you)", "Created by you"]]);
     expect(screen.getByText(/a project is private until you share it/)).toBeInTheDocument();
+  });
+
+  const folder = { id: "c1", name: "Qureshi Textiles" };
+  const person = (name: string | null, email: string, ways: { via: "sent" | "link"; project: typeof folder | null }[]) =>
+    ({ name, email, avatar_url: null, avatar_version: null, avatar_color: 2, ways });
+
+  it("Members of a folder from the server (2.0.0-bp): the sends and the open links of the project it sits in let people in too", async () => {
+    respond("project_members", {
+      people: [
+        person("Ana Siddiqui", "ana@qureshitextiles.pk", [{ via: "sent", project: folder }]),
+        person(null, "sara@acme.pk", [{ via: "sent", project: null }, { via: "link", project: folder }]),
+      ],
+      links: [
+        { ...link({ id: "l1", client_id: "c1a", audience: "password", has_password: true, view_count: 0 }), project: null },
+        { ...link({ id: "l2", audience: "public", view_count: 2 }), project: folder },
+        { ...link({ id: "l3", audience: "people", people: ["sara@acme.pk"], view_count: 1 }), project: folder },
+      ],
+    });
+    await show({ project: { id: "c1a", name: "March order", ai_notes: true }, parent: folder });
+    await openTab("Members");
+    // One read: the server counts the folders, as the web's Members tab does.
+    expect(callsOf("project_members")).toEqual([{ clientId: "c1a" }]);
+    expect([callsOf("shares_of"), callsOf("sent_of")]).toEqual([[], []]);
+    expect(memberRows()).toEqual([
+      ["Ayesha Siddiqui (you)", "Created by you"],
+      ["Ana Siddiqui", "ana@qureshitextiles.pk · Sent with Qureshi Textiles · can open it until you stop sharing"],
+      ["sara@acme.pk", "Sent to them · can open it until you stop sharing; Through a share link of Qureshi Textiles"],
+      ["Anyone with the link and the password", "Through a share link"],
+    ]);
+    const links = within(screen.getByRole("list", { name: "Share links" })).getAllByRole("listitem").map((r) => r.querySelector(".el-row__meta")?.textContent);
+    expect(links).toEqual(["Not viewed yet", "A link of Qureshi Textiles · 2 views", "A link of Qureshi Textiles · 1 view"]);
+    expect(screen.getByText(/^Only you and these can open March order/)).toBeInTheDocument();
+  });
+
+  it("Members from the server: a folder's link for anyone is said as that folder's", async () => {
+    respond("project_members", { people: [], links: [{ ...link({ id: "l2", audience: "public" }), project: folder }] });
+    await show({ project: { id: "c1a", name: "March order", ai_notes: true }, parent: folder });
+    await openTab("Members");
+    expect(memberRows()).toEqual([["Ayesha Siddiqui (you)", "Created by you"], ["Anyone with the link", "Through a share link of Qureshi Textiles"]]);
+    expect(screen.queryByText(/private/)).toBeNull();
   });
 
   it("Files has the screens kept in its meetings, and Memory & instructions the call notes", async () => {

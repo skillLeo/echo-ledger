@@ -32,6 +32,7 @@ use App\Models\User;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\LibraryFacets;
 use App\Services\LibraryOrganiser;
+use App\Services\RetentionPolicy;
 use App\Services\SessionMarkers;
 use App\Services\SettingsRepository;
 use App\Services\Titles\TitleSql;
@@ -101,8 +102,8 @@ final class CaptureSessionsTable
             // The new Library's rows also show the unread dot: whether this person opened each one (U9).
             // Since v2.1 also whether an upload of each failed: the row's state is its one Status (LibraryFilters::state).
             ->modifyQueryUsing(fn (Builder $query): Builder => ConsoleV2::library()
-                ? LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
-                    'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())]))
+                ? RetentionPolicy::withTranscribing(LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
+                    'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())])))
                 : $query->with('labels'))
             // The phone's list: one row per recording (tile, title, time, a second line, a status only when needed).
             // Since v1.6 (P4.4) the Library's List/Table switch shows a table instead, its columns chosen in Columns.
@@ -214,7 +215,8 @@ final class CaptureSessionsTable
                     ->alpineClickHandler("\$dispatch('el-upload-pick')"),
                 Action::make('pairDevice')->label(__('Sign in a device'))->icon(Heroicon::OutlinedQrCode)->color('gray')
                     ->visible(fn (HasTable $livewire, Table $table): bool => self::emptyState($livewire, $table)['kind'] === 'empty')
-                    ->url(fn (): string => DeviceResource::getUrl('index')),
+                    // Members and viewers can't open the Devices list: their own Devices page in Settings signs one in.
+                    ->url(fn (): string => DeviceResource::canAccess() ? DeviceResource::getUrl('index') : EditProfile::settingsUrl('devices', 'devices.pair')),
             ]);
     }
 
@@ -325,7 +327,7 @@ final class CaptureSessionsTable
                 ->alpineClickHandler("\$dispatch('el-upload-pick')"),
             DeleteAction::make('deleteFailed')->label(fn (): string => $t('Delete'))->button()->size(Size::Small)->color('gray')
                 ->visible(fn (HasTable $livewire): bool => $failedView($livewire))
-                ->modalDescription(fn (): string => $t('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()])),
+                ->modalDescription(fn (): string => $t('Deletes the recording and transcript on every device. You can restore it from Trash for :time.', ['time' => CaptureSession::binWords()])),
         ];
     }
 
@@ -809,7 +811,7 @@ final class CaptureSessionsTable
                     $ids[] = (string) $record->getKey();
                 }
                 $count = count($ids);
-                $notice = Notification::make()->title($count === 1 ? __('1 recording moved to Recently deleted') : __(':count recordings moved to Recently deleted', ['count' => $count]));
+                $notice = Notification::make()->title($count === 1 ? __('1 recording moved to Trash') : __(':count recordings moved to Trash', ['count' => $count]));
                 if ($busy->isNotEmpty()) {
                     $notice->body($busy->count() === 1 ? __('1 recording is still recording or uploading and was left alone.')
                         : __(':count recordings are still recording or uploading and were left alone.', ['count' => $busy->count()]));
@@ -949,7 +951,7 @@ final class CaptureSessionsTable
     /** A row's Delete, with its question: classic's More, and the new Library's left swipe on a phone. */
     public static function rowDeleteAction(): DeleteAction
     {
-        return DeleteAction::make()->label(__('Delete'))->modalDescription(__('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()]));
+        return DeleteAction::make()->label(__('Delete'))->modalDescription(__('Deletes the recording and transcript on every device. You can restore it from Trash for :time.', ['time' => CaptureSession::binWords()]));
     }
 
     /**

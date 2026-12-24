@@ -618,8 +618,13 @@ mod tests {
             assert_eq!(version, "1.6.0");
             assert!(package.as_str().ends_with(file), "{package}");
         }
-        assert!(["windows-x86_64", "darwin-aarch64", "darwin-x86_64"].contains(&this_target()) || cfg!(not(any(windows, target_os = "macos"))));
-        assert!(manifest()["platforms"].get(this_target()).is_some() || cfg!(not(any(windows, target_os = "macos"))), "this build's own key is in the manifest");
+        // The native Arm64 Windows app is built and tested in CI only, never released: the server lists no
+        // windows-aarch64 package yet (desktop/RELEASE.md "Windows on Arm"). Every released build finds its own key.
+        let released = cfg!(any(windows, target_os = "macos")) && !cfg!(all(windows, target_arch = "aarch64"));
+        assert!(["windows-x86_64", "darwin-aarch64", "darwin-x86_64"].contains(&this_target()) || !released);
+        assert!(manifest()["platforms"].get(this_target()).is_some() || !released, "this build's own key is in the manifest");
+        assert_eq!(cfg!(all(windows, target_arch = "aarch64")), this_target() == "windows-aarch64");
+        assert!(manifest()["platforms"].get("windows-aarch64").is_none(), "Arm64 is listed now: release it (desktop/RELEASE.md)");
     }
 
     #[test]

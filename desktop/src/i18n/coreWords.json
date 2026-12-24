@@ -118,6 +118,7 @@
   "Start Live Assist",
   "EchoLedger is still running",
   "It stays in the notification area so calls are still recorded. To quit, right-click its icon and choose Quit.",
+  "It keeps running in the background so calls are still recorded. To open it, start EchoLedger again. To quit, press Ctrl+K in EchoLedger and choose Quit EchoLedger.",
   "Keep EchoLedger's icon in view",
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.",
   "A recording is running. Stop it before starting a voice note.",
@@ -217,5 +218,6 @@
   "Practice starts when nothing is recording. Stop the recording first.",
   "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings.",
   "Some files couldn't be put back: :files. Their copies are in :folder.",
-  "Some new files couldn't be removed: :files. Remove these if you don't want them."
+  "Some new files couldn't be removed: :files. Remove these if you don't want them.",
+  "EchoLedger is saving your recording."
 ]

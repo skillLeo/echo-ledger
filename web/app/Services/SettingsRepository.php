@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Models\Device;
 use App\Models\Setting;
 use App\Models\User;
 use App\Rules\CertificatePin;
@@ -59,6 +60,9 @@ final class SettingsRepository
         // Since 1.9.0-q: how Live Assist's live messages travel (App\Services\Assist\AssistTransport): automatic,
         // shared (HTTP mode on this server) or relay (always the relay).
         'assist.connection' => 'relay',   // the owner: the live relay runs only on the VPS (shared hosting: emergency only)
+        // Since launch: when the relay asks the answer's backup model too, in ms (App\Services\Assist\HedgeTiming). Null:
+        // worked out each hour from the answers' first words; 0: never.
+        'assist.hedge_after_ms' => null,
         // Since 1.9.0-g: the relay host's public-key pins (primary and backup), sent while live_assist is on.
         'relay.pins' => [],
         // A fingerprint of the relay secret once the relay signed with it (App\Services\Assist\RelaySecret::signing).
@@ -154,10 +158,14 @@ final class SettingsRepository
         // the US$ limit, so the rest of the month is kept for transcription (BudgetGuard::aiStopped). 1-100.
         'budget.ai_stop_percent' => 90,
         // Since launch (2.3), live sessions (App\Services\Usage\SttGrants): how many one person may have started whose
-        // usage report has not come (1-50), and whether one whose report never comes is counted at its full length (off
-        // until the apps report a session that never connected, SttGrants::chargesUnreported).
+        // usage report has not come (1-50), and whether one whose report never comes is counted (since 2.0.0-bx: on, at
+        // most 10 minutes, only from apps that report every session, SttGrants::chargesUnreported); since 2.0.0-bx how
+        // many one person may start in any hour, on a free plan and a paid one (10-500).
         'streaming.open_grants' => 6,
-        'streaming.charge_unreported' => false,
+        'streaming.charge_unreported' => true,
+        'streaming.short_grants' => false,
+        'streaming.grants_per_hour_free' => 20,
+        'streaming.grants_per_hour_paid' => 60,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).
         'budget.prices' => [
             'assemblyai' => ['live_captions' => 0.45, 'dictation' => 0.45, 'final_transcript' => 0.26, 'voice_note' => 0.26],
@@ -273,6 +281,21 @@ final class SettingsRepository
         $user = auth('web')->user();
 
         return $this->timezoneFor($user instanceof User ? $user : null);
+    }
+
+    /**
+     * The zone of the person this request is for, signed in to the console, an app (its device's person) or an AI app
+     * (the route's guard), else the site's: the zone exports and PDFs print their times in, named.
+     */
+    public function requestTimezone(): string
+    {
+        $asker = auth()->user();
+
+        return $this->timezoneFor(match (true) {
+            $asker instanceof User => $asker,
+            $asker instanceof Device => $asker->user,
+            default => null,
+        });
     }
 
     /** Whether [$zone] is an IANA zone name PHP knows (DateTimeZone::listIdentifiers()), the only names a person may keep. */

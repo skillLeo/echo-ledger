@@ -3,20 +3,20 @@
      contrast; plain PHP writes it, so Livewire adds no block markers and classic keeps its markup byte for byte. --}}
 @php
     $head = 'padding:.5rem .75rem;text-align:right';
-    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);';
+    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
     $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;';
 @endphp
 <x-filament::section :heading="__('By person')" :description="$description ?? __('Dollars from the price table. Never what anyone recorded.')">
     @if ($people === [])
-        <p style="opacity:.6">{{ __('Nobody has used anything in this period.') }}</p>
+        <p style="color:var(--text-muted)">{{ __('Nobody has used anything in this period.') }}</p>
     @else
         <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ __('By person') }}">
-            <table style="width:100%;font-size:.85rem;border-collapse:collapse">
-                <thead><tr style="text-align:left;opacity:.7"<?php if ($v2 ?? false): ?> class="v2-plain-thead"<?php endif; ?>><th style="padding:.5rem .75rem">{{ __('Person') }}</th><th style="{{ $head }}">{{ __('Minutes') }}</th><th style="{{ $head }}">{{ __('Tokens read') }}</th><th style="{{ $head }}">{{ __('Tokens written') }}</th><th style="{{ $head }}">{{ __('Cost') }}</th><th style="{{ $head }}">{{ __('% of plan minutes') }}</th></tr></thead>
+            <table style="width:100%;font-size:.875rem;border-collapse:collapse">
+                <thead><tr style="text-align:left;color:var(--text-muted)"<?php if ($v2 ?? false): ?> class="v2-plain-thead"<?php endif; ?>><th style="padding:.5rem .75rem">{{ __('Person') }}</th><th style="{{ $head }}">{{ __('Minutes') }}</th><th style="{{ $head }}">{{ __('Tokens read') }}</th><th style="{{ $head }}">{{ __('Tokens written') }}</th><th style="{{ $head }}">{{ __('Cost') }}</th><th style="{{ $head }}">{{ __('% of plan minutes') }}</th></tr></thead>
                 <tbody>
                     @foreach ($people as $person)
                         <tr>
-                            <td style="{{ $cell }}">{{ $person['name'] }}<div style="font-size:.75rem;opacity:.6">{{ $person['email'] }}</div></td>
+                            <td style="{{ $cell }}">{{ $person['name'] }}<div style="font-size:.75rem;color:var(--text-muted)">{{ $person['email'] }}</div></td>
                             <td style="{{ $num }}">{{ number_format($person['minutes'], 1) }}</td>
                             <td style="{{ $num }}">{{ number_format($person['input_tokens']) }}</td>
                             <td style="{{ $num }}">{{ number_format($person['output_tokens']) }}</td>

@@ -11,10 +11,11 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Services\AuditLog;
-use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Support\EmailAddress;
+use App\Support\MailDates;
+use App\Support\ServerNames;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -66,8 +67,9 @@ final class Invitations
                 'invited_by' => $inviter->id, 'expires_at' => now()->addDays($days),
             ]);
             $url = $existing instanceof User ? $this->acceptUrl($invitation, $token) : $this->signUpUrl($token);
-            $expires = $invitation->expires_at->setTimezone(app(SettingsRepository::class)->displayTimezone())->format('M j, Y');
-            Mail::to($email)->queue(new InvitationMail($workspace->name, $inviter->name, $url, signUp: ! $existing instanceof User, expires: $expires, join: $existing instanceof User));
+            // In the invited person's zone and language when they have an account, else the inviter's.
+            $expires = MailDates::date($invitation->expires_at, $existing instanceof User ? $existing : $inviter);
+            Mail::to($email)->locale(($existing instanceof User ? $existing : $inviter)->preferredLocale())->queue(new InvitationMail($workspace->name, $inviter->name, $url, signUp: ! $existing instanceof User, expires: $expires, join: $existing instanceof User));
             $this->audit->record('member_invited', $inviter->id, $workspace, "Invited {$email} to {$workspace->name} as ".Str::lower($role->label()));
 
             return $url;
@@ -83,13 +85,13 @@ final class Invitations
     /** The signed page that asks an account to join; the signature ends with the invitation. */
     private function acceptUrl(WorkspaceInvitation $invitation, string $token): string
     {
-        return URL::temporarySignedRoute('invitations.show', $invitation->expires_at, ['token' => $token]);
+        return ServerNames::onMain(fn (): string => URL::temporarySignedRoute('invitations.show', $invitation->expires_at, ['token' => $token]));
     }
 
     /** Tells an existing account it was added to a workspace (no link to accept: it is a member already). */
     public function tellAdded(Workspace $workspace, User $inviter, User $member): void
     {
-        Mail::to($member->email)->queue(new InvitationMail($workspace->name, $inviter->name, Filament::getPanel('app')->getUrl() ?? url('/app'), signUp: false));
+        Mail::to($member->email)->locale($member->preferredLocale())->queue(new InvitationMail($workspace->name, $inviter->name, Filament::getPanel('app')->getUrl() ?? url('/app'), signUp: false));
     }
 
     public function find(?string $token): ?WorkspaceInvitation

@@ -12,6 +12,7 @@ use App\Filament\Pages\Upload;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\CaptureSessions\Widgets\FailedUploadsWidget;
+use App\Filament\Resources\CaptureSessions\Widgets\FirstDayWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\PlanLimitWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\TrialLineWidget;
 use App\Filament\Resources\CaptureSessions\Widgets\WaitingDecisionsWidget;
@@ -886,7 +887,7 @@ class ListCaptureSessions extends ListRecords
         $ids = $token !== '' ? Cache::pull(CaptureSessionsTable::undoKey($token)) : null;
         // A token already used, or older than its half hour: nothing waits for it any more.
         if (! is_array($ids)) {
-            Notification::make()->title(__('Undo has expired'))->body(__('Open Recently deleted to bring recordings back.'))->warning()->send();
+            Notification::make()->title(__('Undo has expired'))->body(__('Open Trash to bring recordings back.'))->warning()->send();
 
             return;
         }
@@ -961,8 +962,8 @@ class ListCaptureSessions extends ListRecords
     {
         // Since v2.0 (ui_v2.library) Waiting and Failed uploads are saved views with their counts; Home lists what needs you.
         if (ConsoleV2::library()) {
-            // The free trial's days left come first, as the apps' Library has them.
-            return [TrialLineWidget::class, PlanLimitWidget::class];
+            // The free trial's days left come first, then Get started on a first day, as the apps' Library has them.
+            return [TrialLineWidget::class, FirstDayWidget::class, PlanLimitWidget::class];
         }
 
         return [WaitingDecisionsWidget::class, FailedUploadsWidget::class, PlanLimitWidget::class];

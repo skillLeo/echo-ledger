@@ -89,6 +89,11 @@ async fn shortcut_action(app: AppHandle, action: Action, pressed: bool) {
             Ok(())
         }
         (Action::HelpNow, true) => crate::assist::live::send(&app, "help_now"),
+        (Action::SmallWindow | Action::MediumWindow | Action::LargeWindow, true) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::overlay::floating::size_key(&app, action));
+            Ok(())
+        }
         (Action::LookAtScreen, true) => {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || crate::assist::screen_help::hotkey_pressed(&app));
@@ -2014,7 +2019,7 @@ pub fn refresh_after_call(app: &AppHandle) {
 
 /// Undo on the Saved toast: as if the recording had been discarded. Still on this computer (queued or uploading), its
 /// files are deleted and nothing more is sent; already uploaded, it is deleted on the server like any delete, so it
-/// stays in Recently deleted for the server's Trash hours. An upload that ends after this is deleted by the worker.
+/// stays in Trash for the server's Trash hours. An upload that ends after this is deleted by the worker.
 pub async fn undo_saved(app: &AppHandle, id: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let uploaded = {
@@ -3102,10 +3107,11 @@ async fn run_upload_cycle(app: &AppHandle) {
     if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
         return;
     }
+    let read_for = state.read_for();
     let Ok(api) = state.api() else { return };
     let config = match api.config().await {
         Ok(config) => {
-            state.apply_config(config.clone());
+            state.apply_config(config.clone(), &read_for);
             config
         }
         Err(AppError::NotPaired) => {
@@ -3494,11 +3500,12 @@ async fn refresh_config(app: &AppHandle) -> bool {
     if !state.is_paired() {
         return false;
     }
+    let read_for = state.read_for();
     let Ok(api) = state.api() else { return false };
     let was_held = state.uploads_held();
     match api.config().await {
         Ok(config) => {
-            state.apply_config(config);
+            state.apply_config(config, &read_for);
             // Back from maintenance: what waited goes now rather than at the next 30-second turn.
             if was_held && !state.uploads_held() {
                 state.upload_notify.notify_one();
@@ -3569,9 +3576,17 @@ async fn poll_activity(app: &AppHandle) -> AppResult<()> {
     if let Some(id) = shown.iter().rev().find_map(|i| i.session_id.clone()) {
         *state.notified.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, Instant::now()));
     }
-    let category = crate::activity::category_of(&shown);
-    for (title, body) in crate::activity::notification_text(&shown, state.lock.is_locked()) {
-        crate::notifications::show(app, &settings, category, &title, &body);
+    // Shown only to the account they were read for: nothing once it signed out or another signed in meanwhile.
+    if crate::notifications::signed_in(&state) != asked_for {
+        return Ok(());
+    }
+    // Account and security items go on their own (they never wait for a call), the rest together.
+    let locked = state.lock.is_locked();
+    for group in crate::activity::account_apart(shown) {
+        let category = crate::activity::category_of(&group);
+        for (title, body) in crate::activity::notification_text(&group, locked) {
+            crate::notifications::show(app, &settings, category, &title, &body);
+        }
     }
     Ok(())
 }

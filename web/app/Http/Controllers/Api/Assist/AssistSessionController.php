@@ -93,8 +93,8 @@ final class AssistSessionController extends Controller
         $transport = $this->transport->choose($known);
         // The prep's names and terms, read once for the session's own captions and the recording's beside it.
         $scan = $prep instanceof AssistPrep ? $this->keyTerms->scan($prep) : null;
-        $stt = $this->withKeyTerms($this->stt->block($prep instanceof AssistPrep && $prep->language_help !== 'off'), $prep, $scan);
-        if ($stt === null && $recording === null) {
+        // Since 1.10.11 no key is made for the session's own captions (`stt` is null); only the provider must be set up.
+        if (! $this->stt->configured() && $recording === null) {
             throw new ApiError(503, 'provider_not_configured', 'Live captions are not set up on the server yet.');
         }
 
@@ -128,7 +128,7 @@ final class AssistSessionController extends Controller
         return response()->json([
             'session' => ['id' => $session->id, 'auto_saved' => $session->auto_saved, 'mode' => $session->mode, 'practice' => $session->practice],
             ...$this->transportBlocks($session),
-            'stt' => $stt,
+            'stt' => null,
             // Since V23-32: the prep's names and terms for the recording's captions beside it.
             'captions' => $this->keyTerms->captions($session, $scan),
             'plan' => $this->planBlock($session),
@@ -136,22 +136,9 @@ final class AssistSessionController extends Controller
     }
 
     /**
-     * Since V23-32: the session's own captions hear its prep's names and terms (with its project's and the server's own,
-     * PrepKeyTerms::merged), in the block's `keyterms`; the app passes them to the provider.
-     *
-     * @param  array<string, mixed>|null  $stt
-     * @param  array{names: list<string>, terms: list<string>}|null  $scan
-     * @return array<string, mixed>|null
-     */
-    private function withKeyTerms(?array $stt, ?AssistPrep $prep, ?array $scan): ?array
-    {
-        return $stt === null ? null : [...$stt, 'keyterms' => $this->keyTerms->merged($prep, null, $scan)];
-    }
-
-    /**
      * POST /api/assist/sessions/{id}/token — `stt:token`: new relay and captions blocks; the budget as it is now, and
-     * (since 1.9.0-r) the card's `plan` block again, so the minutes left it shows follow the month's use. Captions being
-     * down never fails a refresh (1.9.0-j): `stt` is null, the session goes on, and the app asks again in 30 s.
+     * (since 1.9.0-r) the card's `plan` block again, so the minutes left it shows follow the month's use. `stt` is null
+     * (since 1.10.11 no captions key is made for the session).
      */
     public function token(Request $request, string $id): JsonResponse
     {
@@ -161,10 +148,9 @@ final class AssistSessionController extends Controller
         }
         $prep = $session->prep instanceof AssistPrep ? $session->prep : null;
         $scan = $prep !== null ? $this->keyTerms->scan($prep) : null;
-        $stt = $this->withKeyTerms($this->stt->block($prep !== null && $prep->language_help !== 'off', $session->id), $prep, $scan);
         $session->forceFill(['last_token_at' => now()])->save();
 
-        return response()->json([...$this->transportBlocks($session), 'stt' => $stt, 'captions' => $this->keyTerms->captions($session, $scan), 'plan' => $this->planBlock($session)])
+        return response()->json([...$this->transportBlocks($session), 'stt' => null, 'captions' => $this->keyTerms->captions($session, $scan), 'plan' => $this->planBlock($session)])
             ->header('Cache-Control', 'no-store');
     }
 

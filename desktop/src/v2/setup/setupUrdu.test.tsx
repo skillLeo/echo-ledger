@@ -90,7 +90,7 @@ describe("Setup & health in Urdu", () => {
 
   it("says the Mac check page's results, buttons and stop line in Urdu too", async () => {
     await setLanguage("ur", { root: false });
-    render(<MacCheckPageV2 status={makeStatus()} />);
+    render(<MacCheckPageV2 status={makeStatus({ platform: "macos" })} />);
     for (let i = 0; i < 4; i++) await act(flushAsync);
     const page = stripIsolates(document.body.textContent ?? "");
     for (const words of MAC_URDU) expect(page).toContain(words);
@@ -107,7 +107,7 @@ describe("Setup & health in Urdu", () => {
     expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toBe("ایک ٹیسٹ پہلے سے چل رہا ہے۔");
     cleanup();
 
-    render(<MacCheckPageV2 status={makeStatus()} />);
+    render(<MacCheckPageV2 status={makeStatus({ platform: "macos" })} />);
     for (let i = 0; i < 4; i++) await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Mac چیک دوبارہ چلائیں" }));
     for (let i = 0; i < 2; i++) await act(flushAsync);
@@ -118,7 +118,7 @@ describe("Setup & health in Urdu", () => {
       fix: { label: "Quit & reopen", settings: "screen", reopen: true } } as const;
     respond("mac_check_last", { ...MAC, items: [reopen] });
     fail("quit_and_reopen", "Stop the recording first: EchoLedger quits and reopens to finish.");
-    render(<MacCheckPageV2 status={makeStatus()} />);
+    render(<MacCheckPageV2 status={makeStatus({ platform: "macos" })} />);
     for (let i = 0; i < 4; i++) await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "بند کر کے دوبارہ کھولیں" }));
     for (let i = 0; i < 2; i++) await act(flushAsync);

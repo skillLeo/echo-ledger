@@ -1,4 +1,4 @@
-// Settings → Help & diagnostics → Run Mac check (since v1.5, Phase 1B; shown on a Mac only). The core runs the checks one at
+// Settings → Help & diagnostics → Run Mac check (since v1.5, Phase 1B), and the Windows check on Windows. The core runs the checks one at
 // a time (`mac_check.rs`) and says each step; every result is ✓ or ✗ with a plain sentence and, where System Settings has
 // a pane for it, a button there. Nothing leaves the computer unless Copy report or Send to my admin is pressed.
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +9,11 @@ import { CloseIcon } from "../../components/Icons";
 import { t } from "../../i18n";
 
 const STATE_WORD: Record<CheckItem["state"], string> = { ok: "OK", limited: "Limited", off: "Off", failed: "Failed" };
+
+/** This computer's device check in Settings: the Windows check on Windows, the Mac check elsewhere. */
+export function deviceCheckSection(platform: string): "help.mac_check" | "help.windows_check" {
+  return platform === "windows" ? "help.windows_check" : "help.mac_check";
+}
 
 /** The reason Send is greyed out, or none. */
 export function sendBlocked(status: Pick<AppStatus, "paired">): string | null {
@@ -104,17 +109,22 @@ export function MacCheckCard({ status }: { status: AppStatus }) {
   if (!running && (status.recording || status.dictationActive)) {
     return (
       <div className="set-group set-block mac-check" data-testid="mac-check">
-        <p className="small" data-testid="mac-check-recording">Finish the current recording to run the Mac check.</p>
+        <p className="small" data-testid="mac-check-recording">Finish the current recording to run the {status.platform === "windows" ? "Windows" : "Mac"} check.</p>
       </div>
     );
   }
 
   const blocked = sendBlocked(status);
   const items = report?.items ?? progress?.done ?? [];
+  const name = status.platform === "windows" ? "Windows" : "Mac";
   return (
     <div className="set-group set-block mac-check" data-testid="mac-check">
-      <p className="small muted">The Mac check looks at macOS, the permissions, the microphone, the other side of a call, your meeting apps, the captions and screen moments, one at a time. It takes about 15 seconds: say something when it asks, and it plays one soft tone.</p>
-      <div className="card-actions"><button type="button" className="btn primary" disabled={running} onClick={() => void run()}>{running ? "Checking…" : report ? "Run Mac check again" : "Run Mac check"}</button></div>
+      <p className="small muted">
+        {status.platform === "windows"
+          ? "The Windows check looks at Windows, the microphone, this computer's sound, your meeting apps, the captions and screen moments, one at a time. It takes about 15 seconds: say something when it asks, and it plays one soft tone."
+          : "The Mac check looks at macOS, the permissions, the microphone, the other side of a call, your meeting apps, the captions and screen moments, one at a time. It takes about 15 seconds: say something when it asks, and it plays one soft tone."}
+      </p>
+      <div className="card-actions"><button type="button" className="btn primary" disabled={running} onClick={() => void run()}>{running ? "Checking…" : report ? `Run ${name} check again` : `Run ${name} check`}</button></div>
       {running && progress && <p className="small" role="status" data-testid="mac-check-progress">{progress.index + 1} of {progress.total}: {progress.line}</p>}
       {report?.stopped && <p className="small warning-text" role="status">{report.stopped}</p>}
       {items.length > 0 && <ul className="check-list">{items.map((item) => <CheckRow item={item} key={item.key} />)}</ul>}

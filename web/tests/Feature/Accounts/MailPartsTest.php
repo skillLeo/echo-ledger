@@ -20,7 +20,9 @@ use App\Mail\TestMail;
 use App\Mail\TranscriptReadyMail;
 use App\Mail\UnusualUsageMail;
 use App\Mail\UpgradeDecidedMail;
+use App\Mail\UpgradeRequestAlertMail;
 use App\Mail\VerifyEmailMail;
+use App\Services\Entitlements\UpgradeRequests;
 use Illuminate\Mail\Mailable;
 
 /*
@@ -63,6 +65,7 @@ function everyMail(): array
         'plan change cancelled' => new PlanChangeCancelledMail('Pro', 'Business', 'Your plan was extended instead.', true, "$u/app"),
         'plan change moved' => new PlanChangeMovedMail('Pro', 'Business', 'Feb 1, 2027', 'Mar 1, 2027', "$u/app"),
         'plan change refund' => new PlanChangeRefundMail('Nida', 'nida@example.test', 'Pro', 'EL-76CQYG', 'Rs 2,999', "$u/admin/customers/1"),
+        'upgrade request alert' => new UpgradeRequestAlertMail(UpgradeRequests::ALERT_REQUESTED, 'New upgrade request: Pro', 'Nida', 'nida@example.test', 'Pro', 'Rs 2,999', 'EL-76CQYG', null, null, null, null, "$u/admin/upgrade-requests"),
         'unusual usage' => new UnusualUsageMail('Nida', 'nida@example.test', 7.5, 6, "$u/admin/plans"),
     ];
 }
