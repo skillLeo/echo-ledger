@@ -66,4 +66,7 @@
     <string name="v2_priv_not_checked_line">Not yet confirmed on this phone: Android 15 and later should keep these out of screen shares.</string>
     <string name="v2_priv_learn_more">Learn more</string>
     <string name="v2_priv_learn_more_sub">How screen-share privacy works</string>
+    <!-- Send error reports (on by default): crashes and errors, scrubbed, so they can be fixed. -->
+    <string name="v2_priv_errors">Send error reports</string>
+    <string name="v2_priv_errors_line">When the app crashes or something fails, send what went wrong and where in our code, so we can fix it. Never your recordings, transcripts, name, email or numbers.</string>
 </resources>

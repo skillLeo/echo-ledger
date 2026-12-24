@@ -112,7 +112,7 @@ it('answers the sign-in form\'s own request in the kept language: a suspended ac
         app()->setLocale('en');
         $update = $this->withCookie(VisitorLanguage::COOKIE, $language)->withHeaders(['X-Livewire' => 'true', 'Accept-Language' => 'en'])
             ->postJson(app('livewire')->getUpdateUri(), ['_token' => session()->token(), 'components' => [[
-                'snapshot' => $snapshot, 'updates' => ['data.email' => 'farah@example.test'], 'calls' => [['path' => '', 'method' => 'authenticate', 'params' => []]],
+                'snapshot' => $snapshot, 'updates' => ['data.email' => 'farah@example.test', 'data.password' => 'password'], 'calls' => [['path' => '', 'method' => 'authenticate', 'params' => []]],
             ]]]);
 
         $component = $update->assertOk()->json('components.0');

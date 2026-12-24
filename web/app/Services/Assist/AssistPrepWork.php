@@ -24,6 +24,7 @@ use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAlerts;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\PictureMetadata;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -622,6 +623,10 @@ final class AssistPrepWork
         $mb = DocumentText::isImage($type) ? $limits['photo_mb'] : $limits['file_mb'];
         if ($size > $mb * 1024 * 1024) {
             throw new ApiError(422, 'file_too_large', 'This file is too large.', ['limit' => DocumentText::isImage($type) ? 'photo_mb' : 'file_mb', 'value' => $mb]);
+        }
+        if (DocumentText::isImage($type)) {
+            // Kept as sent without what it says beyond its pixels (where it was taken); every check below reads it so.
+            $size = PictureMetadata::stripFile((string) $upload->getRealPath());
         }
         $bytes = (string) file_get_contents((string) $upload->getRealPath());
         $type = DocumentText::sniff($bytes, $type) ?? throw new ApiError(422, 'file_type_not_supported', 'This file is not what its name says.');
