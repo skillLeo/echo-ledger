@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Jobs\RefreshClientBriefJob;
 use App\Models\Client;
 use App\Models\ClientBrief;
@@ -9,11 +10,13 @@ use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
 use App\Models\UsageLedgerEntry;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Usage\AiOff;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -145,6 +148,30 @@ it('never starts a brief for a token that may only read', function () {
     [, $writer] = $this->enroll(User::query()->findOrFail($this->device->user_id), ['sessions:write']);
     $this->asToken($writer)->getJson("/api/clients/{$this->client->id}/overview")->assertForbidden();
     Queue::assertNothingPushed();
+});
+
+it('starts no brief for a viewer who still owns the project, as brief/refresh refuses them', function () {
+    $team = Workspace::query()->findOrFail(User::query()->findOrFail($this->device->user_id)->current_workspace_id);
+    $person = User::factory()->create();
+    app(Workspaces::class)->addMember($team, $person, WorkspaceRole::Member);
+    $person->forceFill(['current_workspace_id' => $team->id])->save();
+    [$device, $token] = $this->enroll($person);
+    $device->forceFill(['workspace_id' => $team->id])->save();
+    $project = Client::factory()->create(['workspace_id' => $team->id, 'user_id' => $person->id, 'name' => 'Old project']);
+    overviewFile($project, 'a.pdf', '2026-12-20 10:00:00');
+    app(Workspaces::class)->setRole($team, $person, WorkspaceRole::Viewer);
+    $this->asToken($token);
+
+    $this->postJson("/api/clients/{$project->id}/brief/refresh")->assertForbidden()->assertJsonPath('code', 'not_allowed');
+    $this->getJson("/api/clients/{$project->id}/overview")->assertOk()->assertJsonPath('data.summary.status', 'none')
+        ->assertJsonPath('data.stats.files', 1);
+    Queue::assertNotPushed(RefreshClientBriefJob::class);
+    expect(ClientBrief::query()->count())->toBe(0)->and(UsageLedgerEntry::query()->count())->toBe(0);
+
+    // Made a member again, the same Overview starts it.
+    app(Workspaces::class)->setRole($team, $person, WorkspaceRole::Member);
+    $this->getJson("/api/clients/{$project->id}/overview")->assertOk()->assertJsonPath('data.summary.status', 'working');
+    Queue::assertPushed(RefreshClientBriefJob::class, 1);
 });
 
 it('shows no summary and starts nothing while the project\'s AI is off', function (Closure $off) {
