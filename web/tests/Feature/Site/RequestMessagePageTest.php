@@ -136,6 +136,18 @@ it('offers only the formatting the server keeps', function () {
         ->toContain("export const COLORS = ['gray', 'red', 'amber', 'green', 'blue', 'purple'];");
 });
 
+it('reads right to left in Urdu, with every word of the page in Urdu', function () {
+    $html = requestMessagePage('ur');
+    $words = requestMessageData($html, 'words');
+
+    expect($html)->toContain('<html lang="ur" dir="rtl">')
+        ->toContain('آپ کا پیغام')->toContain('ریکارڈ کرنے کے لیے مائیکروفون پر ٹیپ کریں')->toContain('دیکھیں اور بھیجیں')
+        ->toContain("ہر ایک \u{2068}200 MB\u{2069} تک۔")
+        ->not->toContain('Review and send')->not->toContain('Tap the microphone to record')
+        ->and($words['steps']['sentAll'])->toBe(':owner کو آپ کا پیغام اور :count فائلیں مل گئیں۔')
+        ->and($words['voice']['blocked']['iphone'])->toStartWith('اس صفحے کے لیے مائیکروفون بند ہے۔');
+});
+
 it('keeps the other shared pages in English, left to right', function () {
     App::setLocale('en');
     $html = view('share.gone')->render();
