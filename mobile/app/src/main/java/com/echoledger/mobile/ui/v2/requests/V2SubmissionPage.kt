@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.SubmissionDto
@@ -226,7 +227,8 @@ fun V2SubmissionPage(vm: MainViewModel, submissionId: String, onBack: () -> Unit
                 deleting = false
                 scope.launch {
                     if (vm.deleteSubmission(submissionId)) {
-                        toasts.show(deleted)
+                        // The page goes at once; its toast lives on in the shell's host, on the view model's scope.
+                        vm.viewModelScope.launch { toasts.show(deleted) }
                         onBack()
                     }
                 }

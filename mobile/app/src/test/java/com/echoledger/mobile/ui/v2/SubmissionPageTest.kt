@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2
 
 import android.content.ClipboardManager
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
@@ -15,6 +16,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.requests.V2SubmissionPage
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
@@ -69,8 +71,12 @@ class SubmissionPageTest : ScreenTest() {
         )
         show {
             EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
-                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
-                    V2SubmissionPage(vm, "sub1", onBack = { backs++ }, onOpenRecording = { opened += it })
+                val toasts = rememberEchoToastState()
+                CompositionLocalProvider(LocalEchoToasts provides toasts) {
+                    Box {
+                        V2SubmissionPage(vm, "sub1", onBack = { backs++ }, onOpenRecording = { opened += it })
+                        EchoToastHost(toasts)
+                    }
                 }
             }
         }
@@ -146,8 +152,10 @@ class SubmissionPageTest : ScreenTest() {
         press("Delete submission")
         pumpUntil("the question") { has("Delete this submission?") }
         tap("Delete")
+        // Back at once, without waiting for the toast to go.
         pumpUntil("deleted") { backs == 1 }
         assertEquals(1, server.requestsTo("DELETE", "/api/request-submissions/sub1").size)
+        pumpUntil("said") { has("Submission deleted") }
     }
 
     @Test
