@@ -87,9 +87,9 @@ describe("the last app not recorded, as the core kept it (D-014)", () => {
   const at = new Date(2026, 10, 17, 14, 5).toISOString();
 
   it("says when it was last seen, by Settings' clock", () => {
-    expect(seenWhen(at, now)).toBe("at 2:05 pm");
-    expect(seenWhen(new Date(2026, 10, 16, 9, 30).toISOString(), now)).toBe("yesterday at 9:30 am");
-    expect(seenWhen(new Date(2026, 10, 9, 18, 0).toISOString(), now)).toBe("on 9 Nov at 6:00 pm");
+    expect(seenWhen(at, now)).toBe("at 2:05 PM");
+    expect(seenWhen(new Date(2026, 10, 16, 9, 30).toISOString(), now)).toBe("yesterday at 9:30 AM");
+    expect(seenWhen(new Date(2026, 10, 9, 18, 0).toISOString(), now)).toBe("on 9 Nov at 6:00 PM");
     expect(seenWhen("not a time", now)).toBe("");
   });
 
@@ -101,8 +101,8 @@ describe("the last app not recorded, as the core kept it (D-014)", () => {
 
   it("says which app, when and why, in one line", () => {
     const slack = makeMicUser({ name: "slack.exe", app: null, site: null, decision: "ignored", reason: "unknown_app" });
-    expect(lastNotRecordedLine({ user: slack, at }, now)).toBe("Last not recorded: Slack at 2:05 pm, because it isn't a call app EchoLedger knows.");
-    expect(lastNotRecordedLine({ user: makeMicUser({ decision: "off" }), at }, now)).toBe("Last not recorded: Google Meet at 2:05 pm, because auto-record is off.");
-    expect(lastNotRecordedLine({ user: makeMicUser({ decision: "ignored", reason: null }), at }, now)).toBe("Last not recorded: Google Meet at 2:05 pm.");
+    expect(lastNotRecordedLine({ user: slack, at }, now)).toBe("Last not recorded: Slack at 2:05 PM, because it isn't a call app EchoLedger knows.");
+    expect(lastNotRecordedLine({ user: makeMicUser({ decision: "off" }), at }, now)).toBe("Last not recorded: Google Meet at 2:05 PM, because auto-record is off.");
+    expect(lastNotRecordedLine({ user: makeMicUser({ decision: "ignored", reason: null }), at }, now)).toBe("Last not recorded: Google Meet at 2:05 PM.");
   });
 });

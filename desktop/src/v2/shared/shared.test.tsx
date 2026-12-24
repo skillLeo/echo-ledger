@@ -480,7 +480,7 @@ describe("a shared recording, open read-only", () => {
   it("head: the wrong-script note, and the retry line while it waits to be transcribed", async () => {
     respond("transcript_detail", makeTranscript({ status: "pending", segments: [], retry_at: new Date(2026, 9, 28, 16, 30).toISOString() }));
     await openReader({ transcript: { final_status: "pending", final_transcript_id: "tr-s-a", live_available: false, preview: null, script_warning: "latin" } as never });
-    expect(screen.getByText("Waiting to transcribe — retrying at 4:30 pm")).toBeInTheDocument();
+    expect(screen.getByText("Waiting to transcribe — retrying at 4:30 PM")).toBeInTheDocument();
     expect(screen.getByText(/^Wrong script detected: Urdu written in English letters/)).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Transcribing" })).getByRole("heading", { name: "Transcribing" })).toBeInTheDocument();
   });
