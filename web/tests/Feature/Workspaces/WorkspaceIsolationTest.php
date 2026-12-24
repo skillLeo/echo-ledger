@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Pages\Upgrade\CardPaymentDone;
 use App\Filament\Support\CommandPalette;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
@@ -189,7 +190,9 @@ it('never shows workspace B in any console resource, page, widget or global sear
             continue; // one upgrade request's pages: UpgradeFlowPagesTest checks they open the person's own only
         }
         $response = $this->get($page::getUrl());
-        if (! in_array($response->status(), [200, 403], true) || ($leaks = isoLeaks((string) $response->getContent(), $b)) !== []) {
+        // The card payment's thank-you page is not there at all while card payments are off for the person.
+        $expected = $page === CardPaymentDone::class && ! app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, auth()->user()) ? [404] : [200, 403];
+        if (! in_array($response->status(), $expected, true) || ($leaks = isoLeaks((string) $response->getContent(), $b)) !== []) {
             $failures[] = "{$page}: {$response->status()} ".implode(', ', $leaks ?? []);
         }
     }
