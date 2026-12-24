@@ -3,6 +3,7 @@
 // ("صبح 7:10", as a Mac's WebKit already wrote it), kept whole; the 24-hour clock as before ("07:10"). The length has
 // its units' words ("2 منٹ 38 سیکنڈ"), as one right-to-left run. English is unchanged, and the lines that stay English
 // in every language (Copy for AI's header, the classic pages' times and Quiet hours) keep their English in Urdu too.
+// The server's maintenance banner, shown in the new look as well, says its time in Urdu.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
@@ -109,6 +110,12 @@ describe("a row's time", () => {
     }
   });
 
+  it("the server's maintenance banner, in the new look too, says when it is back in Urdu", async () => {
+    await urdu();
+    expect(backAbout(at(23, 50), NOW)).toBe(`تقریباً ${iso(clockTime(on(23, 50)))} تک واپس آ جائے گا۔`);
+    expect(clockTime(on(23, 50))).not.toMatch(/PM/);
+  });
+
   it("Urdu with the 24-hour clock: 07:10 and 21:05, as before", async () => {
     await urdu();
     setClock24(true);
@@ -122,7 +129,6 @@ describe("a row's time", () => {
     expect(formatTime(on(15, 42), "en")).toBe("3:42 PM");
     expect(aiHeader(makeItem("x", { title: "Call", started_at: at(15, 42), duration_ms: 60_000 }), [])).toMatch(/, 3:42 PM( · |$)/m);
     expect(timeRange("22:00", "07:00")).toBe("10 PM–7 AM");
-    expect(backAbout(at(23, 50), NOW)).toMatch(/^Back about 11:50\sPM\.$/);
     expect(clockTime(on(23, 50), "en")).toMatch(/^11:50\sPM$/);
     setClock24(true);
     expect([formatTime(on(15, 42), "en"), timeRange("22:00", "07:00")]).toEqual(["15:42", "22:00–07:00"]);
