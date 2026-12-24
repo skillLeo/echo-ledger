@@ -87,7 +87,7 @@ enum class PhoneAction(
     MoveToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash_ask, asksFirst = true, desktopIcon = "TrashIcon"),
     SwipeToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash, desktopIcon = "TrashIcon"),
 
-    // A recording's other places: Recently deleted's sheet, a failed upload's ⋮ (it can't be brought back either), a
+    // A recording's other places: Trash's sheet, a failed upload's ⋮ (it can't be brought back either), a
     // transcript line's sheet and its selected words, the script menu, and a move sheet's new project.
     Restore("trash.restore", R.string.v2_restore, desktopIcon = "RefreshIcon"),
     DeleteNow("recording.deleteNow", R.string.v2_act_delete_now, phoneIcon = { EchoIcons.Delete }),

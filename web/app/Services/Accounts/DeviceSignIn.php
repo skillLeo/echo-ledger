@@ -15,6 +15,7 @@ use App\Services\PairingService;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use App\Support\DeviceNames;
+use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -42,6 +43,9 @@ final class DeviceSignIn
      */
     private const DUMMY_HASH_KEY = 'auth:dummy-password-hash';
 
+    /** The address whose try this call counted before checking it (SignInGuard::claim) and has not settled yet. */
+    private ?string $claimed = null;
+
     public function __construct(
         private readonly PairingService $pairing,
         private readonly SignInGuard $guard,
@@ -53,6 +57,7 @@ final class DeviceSignIn
         private readonly SignUp $signUp,
         private readonly AccountDeletion $deletion,
         private readonly SettingsRepository $settings,
+        private readonly TwoStepGuesses $guesses,
     ) {}
 
     /**
@@ -65,9 +70,18 @@ final class DeviceSignIn
      */
     public function withPassword(array $data, ?string $ip, ?string $country): array
     {
+        return $this->settlingClaim(fn (): array => $this->passwordSignIn($data, $ip, $country));
+    }
+
+    /**
+     * @param  array{email: string, password: string, otp?: string|null, keep?: bool|null, name: string, platform: string, app_version?: string|null, os_version?: string|null}  $data
+     * @return array{0: Device, 1: NewAccessToken}
+     */
+    private function passwordSignIn(array $data, ?string $ip, ?string $country): array
+    {
         $keep = (bool) ($data['keep'] ?? false);
         $email = EmailCodes::normalize($data['email']);
-        $this->guard->assertNotLocked($email);
+        $this->claim($email);
         // A place among the network's wrong passwords, shared with the console (SignInNetwork), while the password is
         // checked; it stays only when the password was wrong.
         $place = SignInNetwork::takeWrongPassword($ip);
@@ -90,16 +104,20 @@ final class DeviceSignIn
             if ($otp === '') {
                 throw new ApiError(401, 'otp_required', 'Enter the code from your authenticator app.');
             }
+            // After a day's share of wrong codes the password no longer leads to the code (TwoStepGuesses); the email
+            // code way still does. Nothing is checked, so the try gives its place back (settlingClaim).
+            $paused = $this->guesses->pausedFor($user);
+            if ($paused > 0) {
+                throw new ApiError(429, 'too_many_attempts', TwoStepGuesses::PAUSED, [], ['Retry-After' => (string) $paused]);
+            }
             $this->assertNotScheduled($user, $keep, fn (): bool => $this->codes->peek($user, $otp), $email);
             if (! $this->codes->verify($user, $otp)) {
-                $this->failed($email, $user);
-
-                throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
+                $this->wrongCode($email, $user);
             }
         }
         $this->assertNotScheduled($user, $keep);
         $workspaceId = $this->assertCanSignIn($user, $keep);
-        $this->guard->clear($email);
+        $this->clearClaim($email);
 
         return $this->create($user, $workspaceId, $data, $ip, $country, 'password', $keep);
     }
@@ -117,6 +135,15 @@ final class DeviceSignIn
      */
     public function withEmailCode(array $data, ?string $ip, ?string $country): array
     {
+        return $this->settlingClaim(fn (): array => $this->emailCodeSignIn($data, $ip, $country));
+    }
+
+    /**
+     * @param  array{email: string, code: string, otp?: string|null, keep?: bool|null, name: string, platform: string, app_version?: string|null, os_version?: string|null, install_id?: string|null}  $data
+     * @return array{0: Device, 1: NewAccessToken}|array{sign_up_token: string}
+     */
+    private function emailCodeSignIn(array $data, ?string $ip, ?string $country): array
+    {
         $keep = (bool) ($data['keep'] ?? false);
         $email = EmailCodes::normalize($data['email']);
         $row = $this->emailCodes->check($email, $data['code']);
@@ -128,16 +155,14 @@ final class DeviceSignIn
         }
         $this->assertNotBlocked($user, emailProven: true);
         if ($user->hasTwoFactor()) {
-            $this->guard->assertNotLocked($email);
+            $this->claim($email);
             $otp = trim((string) ($data['otp'] ?? ''));
             if ($otp === '') {
                 throw new ApiError(401, 'otp_required', 'Enter the code from your authenticator app.');
             }
             $this->assertNotScheduled($user, $keep, fn (): bool => $this->codes->peek($user, $otp), $email);
             if (! $this->codes->verify($user, $otp)) {
-                $this->failed($email, $user);
-
-                throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
+                $this->wrongCode($email, $user);
             }
         }
         $this->assertNotScheduled($user, $keep);
@@ -146,7 +171,7 @@ final class DeviceSignIn
             $user->markEmailAsVerified();
         }
         $workspaceId = $this->assertCanSignIn($user, $keep);
-        $this->guard->clear($email);
+        $this->clearClaim($email);
 
         return $this->create($user, $workspaceId, $data, $ip, $country, 'code', $keep);
     }
@@ -248,9 +273,7 @@ final class DeviceSignIn
             return;
         }
         if ($proof !== null && ! $proof()) {
-            $this->failed((string) $email, $user);
-
-            throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
+            $this->wrongCode((string) $email, $user);
         }
         $date = $user->deletes_at?->copy()->setTimezone($this->settings->timezoneFor($user))->format('M j, Y');
 
@@ -348,7 +371,7 @@ final class DeviceSignIn
             return $this->pairing->createDevice($workspaceId, $user->id, $attributes, $ip, $country, $via);
         });
         if ($kept) {
-            Mail::to($user->email)->queue(new DeletionCancelledMail);
+            Mail::to($user->email)->locale($user->preferredLocale())->queue(new DeletionCancelledMail);
         }
         $this->alerts->deviceSignedIn($device);
         // Signed in again after "Put my address back": its lock ends at its 24 hours (EmailChange).
@@ -357,9 +380,55 @@ final class DeviceSignIn
         return [$device, $token];
     }
 
+    /**
+     * Runs a sign-in whose password or two-step code is counted before it is checked (claim()): a wrong one keeps its
+     * place (failed()), a right one clears the count, and one that ends any other way (the code asked for, the account
+     * blocked, being deleted) gives its place back, as it checked nothing wrong.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $signIn
+     * @return T
+     */
+    private function settlingClaim(Closure $signIn): mixed
+    {
+        try {
+            return $signIn();
+        } finally {
+            if ($this->claimed !== null) {
+                $this->guard->release($this->claimed);
+                $this->claimed = null;
+            }
+        }
+    }
+
+    /** Counts this try for [$email] before it is checked, so tries sent at once cannot all pass (`429` past the fifth). */
+    private function claim(string $email): void
+    {
+        $this->guard->claim($email);
+        $this->claimed = $email;
+    }
+
+    private function clearClaim(string $email): void
+    {
+        $this->claimed = null;
+        $this->guard->clear($email);
+    }
+
+    /** A wrong authenticator code: a failed sign-in, and one of the day's wrong codes for the account. */
+    private function wrongCode(string $email, User $user): never
+    {
+        $this->failed($email, $user);
+        $this->guesses->wrong($user);
+
+        throw new ApiError(422, 'invalid_otp', 'That code is wrong or was used already.');
+    }
+
     private function failed(string $email, ?User $user): void
     {
-        $this->guard->fail($email, $user?->id);
+        // Counted already (claim()): only the audit when it makes the fifth.
+        $this->claimed = null;
+        $this->guard->claimedFailed($email, $user?->id);
         $this->audit->record('login_failed', $user?->id, null, 'App sign-in failed for '.Str::limit($email, 120, ''));
     }
 }

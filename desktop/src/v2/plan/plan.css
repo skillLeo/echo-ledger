@@ -13,7 +13,7 @@
 
 .el-plan-pick {
   border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
   background: var(--el-role-bg-surface);
 }
 .el-plan-pick:hover { border-color: var(--el-role-border-strong); }
@@ -27,7 +27,7 @@
   padding: var(--el-space-12) var(--el-space-16);
 }
 .el-plan-pick .el-check-row__text { gap: var(--el-space-2); min-inline-size: 0; }
-.el-plan-pick:has(.el-check:focus-visible) { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); }
+.el-plan-pick:has(.el-check:focus-visible) { outline: var(--el-border-strong) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 
 .el-change-plan__changes { display: flex; flex-direction: column; gap: var(--el-space-8); }
 /* A second heading in a section (Call Assistant on Pro after the plan in use's rows) keeps the space of a new part. */
@@ -35,7 +35,7 @@
 .el-change-plan__rows {
   margin: 0; padding: 0; list-style: none;
   border: var(--el-border-hairline) solid var(--el-role-border-default);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
   background: var(--el-role-bg-surface);
 }
 .el-change-row {
@@ -56,7 +56,7 @@
 
 .el-change-plan__confirm {
   padding: var(--el-space-12) var(--el-space-16);
-  border-radius: var(--el-component-card-radius);
+  border-radius: var(--el-desktop-card-radius);
   background: var(--el-role-warning-soft);
 }
 .el-change-plan__confirm > .el-check-row { display: flex; }

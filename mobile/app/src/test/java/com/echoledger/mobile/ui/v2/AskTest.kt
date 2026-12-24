@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -18,6 +19,7 @@ import com.echoledger.mobile.data.AskAnswerDto
 import com.echoledger.mobile.data.CitationDto
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.ui.v2.ask.AskState
+import com.echoledger.mobile.ui.v2.ask.EVERYWHERE
 import com.echoledger.mobile.ui.v2.ask.V2AskContent
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -98,6 +100,38 @@ class AskTest {
         }
         compose.onNodeWithText("Bilal Traders follow-up").performScrollTo().performClick()
         assertEquals(listOf("01JB" to 128_000L), opened)
+    }
+
+    @Test
+    fun aFileSourceSaysItsPageAndOpensTheProjectAskedAbout() {
+        val file = CitationDto("file", fileId = "01JF", title = "Rate card 2026.pdf", page = 3, quote = "Rs 4,200 a carton")
+        val withFile = answer.copy(citations = answer.citations + file)
+        val files = mutableListOf<String>()
+        var scope by mutableStateOf("01JC1")
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                V2AskContent(
+                    projects,
+                    scope,
+                    {},
+                    "q",
+                    {},
+                    AskState.Answer(withFile),
+                    {},
+                    { _, _ -> },
+                    everywhere = true,
+                    onOpenFile = { files += it }
+                )
+            }
+        }
+        compose.onNodeWithText("Page 3").performScrollTo().assertExists()
+        compose.onNodeWithText("Rate card 2026.pdf").performScrollTo().performClick()
+        assertEquals(listOf("01JC1"), files)
+        // Asked across all recordings, no one project is known: the file says its page and opens nothing.
+        scope = EVERYWHERE
+        compose.waitForIdle()
+        compose.onNodeWithText("Rate card 2026.pdf").performScrollTo().assertHasNoClickAction()
+        compose.onNodeWithText("Page 3").assertExists()
     }
 
     @Test

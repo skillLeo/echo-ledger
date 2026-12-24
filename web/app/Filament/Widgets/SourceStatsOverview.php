@@ -46,9 +46,10 @@ class SourceStatsOverview extends StatsOverviewWidget
         $stats = [];
         foreach (SourceDevice::cases() as $device) {
             // Since v2.0 in the console's language (English is unchanged).
-            $stats[] = Stat::make(__($device->getLabel()), (int) ($counts[$device->value] ?? 0))
+            $count = (int) ($counts[$device->value] ?? 0);
+            $stats[] = Stat::make(__($device->getLabel()), $count)
                 ->icon($device->getIcon())
-                ->description(__('recordings'))
+                ->description(trans_choice('recording|recordings', $count))
                 ->color($device->getColor());
         }
 
@@ -74,7 +75,8 @@ class SourceStatsOverview extends StatsOverviewWidget
     {
         return Stat::make(__('This month'), __(':n min', ['n' => number_format($used, 0)]))
             ->description($limit === null ? __('No monthly limit') : __('of :limits', ['limits' => __(':n min', ['n' => number_format((float) $limit, 0)])]))
-            ->icon(Heroicon::OutlinedBanknotes)
+            // Minutes of a month, not money: a calendar (Transcribed has the clock).
+            ->icon(Heroicon::OutlinedCalendarDays)
             ->color($reached ? 'danger' : 'gray');
     }
 }

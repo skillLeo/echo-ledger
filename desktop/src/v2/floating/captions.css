@@ -1,0 +1,170 @@
+/* The captions window small by default (flag ui_compact_floating, RD-1), and the frame both in-call windows share: the
+   window is the tab strip (26 + 6) above the body plus room for the body's shadow, 24 px left and right and 40 below
+   (overlay/floating.rs sizes it so). The tab sits right-aligned to the body, on the screen's sides in either language. */
+
+.el-fcap-root,
+.el-fcard-root {
+  position: relative;
+  height: 100%;
+}
+/* Auto-hide (the captions' quiet time): gone until the next words, its clicks going through. */
+.el-fcap-root--idle .el-fwin {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--el-motion-slow) var(--el-motion-ease-out);
+}
+.el-fwin {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.el-fwin__tab {
+  position: absolute;
+  top: 0;
+  right: var(--el-space-24);
+  display: flex;
+  justify-content: flex-end;
+}
+.el-fwin__body {
+  position: absolute;
+  top: calc(var(--el-desktop-floating-tab-height) + var(--el-desktop-floating-tab-gap));
+  left: var(--el-space-24);
+  right: var(--el-space-24);
+  bottom: var(--el-space-40);
+}
+.el-fwin__body > .el-fbody {
+  width: 100%;
+  height: 100%;
+}
+
+/* Lines: S two (small), M three (medium), centred in the body with the newest at the bottom; what doesn't fit is
+   clipped at a whole row above. L and a dragged size: every line of the call with its time, scrolling. Urdu: Nastaliq
+   at its own size and line, never cut at the bottom (the core makes S and M taller for it). */
+.el-fcap {
+  --el-fcap-size: var(--el-desktop-floating-captions-small-size);
+  --el-fcap-line: var(--el-desktop-floating-captions-small-line);
+  --el-fcap-rows: 2;
+}
+.el-fcap[data-size="M"] { --el-fcap-rows: 3; }
+.el-fcap[data-size="M"],
+.el-fcap[data-size="L"],
+.el-fcap[data-size="custom"] {
+  --el-fcap-size: var(--el-desktop-floating-captions-medium-size);
+  --el-fcap-line: var(--el-desktop-floating-captions-medium-line);
+}
+.el-fcap[data-urdu="true"] {
+  --el-fcap-size: var(--el-desktop-floating-captions-urdu-size);
+  --el-fcap-line: var(--el-desktop-floating-captions-urdu-line);
+}
+
+/* The share warning sits above the lines and keeps its place: the lines give up a row for it at S and M. */
+.el-fcap__inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.el-fcap__warn {
+  flex: none;
+  padding: var(--el-space-8) var(--el-space-16) 0;
+  font-size: var(--el-text-caption-size);
+}
+/* English keeps its rows under it; Nastaliq's taller rows give one up. */
+.el-fcap[data-urdu="true"][data-size="S"] .el-fcap__inner[data-warn="true"] { --el-fcap-rows: 1; }
+.el-fcap[data-urdu="true"][data-size="M"] .el-fcap__inner[data-warn="true"] { --el-fcap-rows: 2; }
+.el-fcap__lines {
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
+  padding-inline: var(--el-space-16);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+.el-fcap__stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(var(--el-fcap-rows) * var(--el-fcap-line));
+  overflow: hidden;
+}
+.el-fcap[data-size="L"] .el-fcap__lines,
+.el-fcap[data-size="custom"] .el-fcap__lines {
+  display: block;
+  padding-block: var(--el-space-12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.el-fcap[data-size="L"] .el-fcap__stack,
+.el-fcap[data-size="custom"] .el-fcap__stack {
+  display: block;
+  max-height: none;
+  overflow: visible;
+}
+.el-fcap__line {
+  margin: 0;
+  flex: none;
+  font-size: var(--el-fcap-size);
+  line-height: var(--el-fcap-line);
+  color: var(--el-role-text-primary);
+  overflow-wrap: anywhere;
+}
+.el-fcap__line:lang(ur),
+.el-fcap__line[lang="ur"] {
+  font-family: var(--el-desktop-floating-captions-urdu-font);
+  font-size: var(--el-desktop-floating-captions-urdu-size);
+  line-height: var(--el-desktop-floating-captions-urdu-line);
+}
+.el-fcap__who {
+  margin-inline-end: var(--el-space-8);
+  font-weight: 700;
+  color: var(--el-role-speaker-me);
+}
+.el-fcap__line[data-channel="them"] .el-fcap__who { color: var(--el-role-speaker-them); }
+/* Nastaliq's letters reach past their word: more room between the time, the name and the words. */
+.el-fcap__line[lang="ur"] .el-fcap__who { margin-inline-end: var(--el-space-16); }
+/* The time is left to right on its own, so its room is on the line's side: left of it in a right-to-left line. */
+.el-fcap__line[lang="ur"] .el-fcap__time { margin-right: 0; margin-left: var(--el-space-20); }
+.el-fcap__line--partial .el-fcap__words { color: var(--el-role-text-secondary); }
+.el-fcap__line--waiting { color: var(--el-role-text-secondary); }
+.el-fcap__time {
+  display: inline-block;
+  min-width: var(--el-space-40);
+  margin-inline-end: var(--el-space-8);
+  font-size: var(--el-text-caption-size);
+  font-variant-numeric: tabular-nums;
+  color: var(--el-role-text-secondary);
+}
+.el-fcap__note {
+  margin: 0;
+  flex: none;
+  font-size: var(--el-text-caption-size);
+  line-height: var(--el-text-caption-line);
+  color: var(--el-role-text-secondary);
+}
+.el-fcap__share { margin: 0; }
+.el-fcap__note--warn { color: var(--el-role-danger-default); }
+.el-fcap__retry {
+  margin-inline-start: var(--el-space-8);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--el-role-accent-default);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.el-fcap__jump {
+  position: absolute;
+  right: var(--el-space-8);
+  bottom: var(--el-space-8);
+  height: var(--el-desktop-floating-size-button-hit);
+  padding-inline: var(--el-space-12);
+  border: var(--el-border-hairline) solid var(--el-role-hud-border);
+  border-radius: var(--el-radius-full);
+  background: var(--el-role-hud-surface);
+  color: var(--el-role-hud-text);
+  font-size: var(--el-text-caption-size);
+  font-weight: 600;
+  cursor: pointer;
+}

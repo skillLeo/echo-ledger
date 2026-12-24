@@ -106,7 +106,7 @@ fun EchoButton(
                 role = Role.Button
                 if (loading) stateDescription = loadingLabel
             },
-        shape = RoundedCornerShape(EchoTokens.Component.buttonRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.controlRadius),
         color = colors.container,
         contentColor = colors.content,
         border = colors.border?.let { BorderStroke(EchoTokens.Border.hairline, it) }
@@ -176,7 +176,7 @@ fun EchoActionItem(icon: ImageVector, label: String, onClick: () -> Unit, modifi
     Surface(
         onClick = onClick,
         modifier = modifier.defaultMinSize(minWidth = EchoTokens.Space.s64, minHeight = EchoTokens.Space.s64),
-        shape = RoundedCornerShape(EchoTokens.Component.buttonRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.controlRadius),
         color = EchoV2.colors.clear,
         contentColor = color
     ) {
@@ -214,7 +214,7 @@ fun EchoSplitButton(
     val strings = EchoV2.strings
     Box(modifier) {
         Surface(
-            shape = RoundedCornerShape(EchoTokens.Component.buttonRadius),
+            shape = RoundedCornerShape(EchoTokens.Phone.controlRadius),
             color = colors.container,
             contentColor = colors.content,
             border = colors.border?.let { BorderStroke(EchoTokens.Border.hairline, it) }

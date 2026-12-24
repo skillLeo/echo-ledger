@@ -149,6 +149,10 @@ fun V2RecordingScreen(
     ImproveAnnouncer(improveLine(page), page.improver)
     var viewing by remember(item.id) { mutableStateOf<Int?>(null) }
     val segments = page.transcript?.segments.orEmpty()
+    val library by vm.library.collectAsState()
+    val toasts = LocalEchoToasts.current
+    val scope = rememberCoroutineScope()
+    val deletedWords = stringResource(R.string.v2_screens_deleted)
     // A picture whose signed link ran out while the page was open is loaded again from its new link.
     CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) { page.freshScreenLink(link) } }) {
         viewing?.let { start ->
@@ -164,7 +168,21 @@ fun V2RecordingScreen(
                 },
                 onClose = { viewing = null },
                 modifier = modifier,
-                transcriptReady = page.transcript != null
+                transcriptReady = page.transcript != null,
+                // Only the recording's owner deletes its screens, as the server allows.
+                onDelete = if (library.any { it.id == item.id }) {
+                    { screen ->
+                        scope.launch {
+                            if (vm.deleteScreen(item.id, screen.id)) {
+                                viewing = null
+                                page.screens = vm.screens(item.id).sortedBy { it.atMs }
+                                toasts.show(deletedWords.format(screen.index))
+                            }
+                        }
+                    }
+                } else {
+                    null
+                }
             )
             return@CompositionLocalProvider
         }

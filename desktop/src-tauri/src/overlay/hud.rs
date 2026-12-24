@@ -5,7 +5,8 @@
 //! clipped to the shape's rounded rectangle); the page lays its own dark tint over it. The window itself stays
 //! transparent: it is bigger than the pill while a menu or a notice shows, and only the named shapes get the material.
 //! With Reduce transparency on (on Windows: Transparency effects off), on Windows 10 or elsewhere, or for any window but
-//! the pill's, the answer is "solid" and the page draws its own dark surface.
+//! the pill's (and the captions' and the card's small by default, RD-1), the answer is "solid" and the page draws its
+//! own dark surface.
 //! The views keep their distance from the edge the pill sits against (the window's top, or its bottom when the pill
 //! opens upwards) while the window grows for a menu and shrinks back; they go when the pill hides ([`clear`]) and with
 //! the window when it closes. Turning Reduce transparency (Transparency effects) on or off tells the page ([`CHANGED`]),
@@ -91,10 +92,15 @@ pub const SOLID: &str = "solid";
 /// shapes again.
 pub const CHANGED: &str = "pill:material";
 
+/// The windows that get the material: the pill's, and the captions and the card small by default (RD-1, `floating`).
+pub fn takes_material(label: &str) -> bool {
+    label == super::PILL || super::floating::on(label)
+}
+
 /// Puts the material under `shapes` (none removes it) and says what the page should draw. Only the pill's window gets
-/// it; any other window is told `solid`.
+/// it, and the captions' and the card's small by default ([`takes_material`]); any other window is told `solid`.
 pub async fn apply(window: &tauri::WebviewWindow, shapes: Vec<Shape>, viewport: (f64, f64)) -> &'static str {
-    if window.label() != super::PILL {
+    if !takes_material(window.label()) {
         return SOLID;
     }
     #[cfg(target_os = "macos")]
@@ -149,6 +155,26 @@ pub fn clear(app: &tauri::AppHandle) {
     let _ = app;
 }
 
+/// The same for the captions or the card small by default (`label`) as they hide: their views go at once, and their page
+/// is told to send its shapes again, so a window shown again meanwhile gets them back.
+pub fn clear_window(app: &tauri::AppHandle, label: &str) {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        use tauri::Emitter;
+        let (on_main, label) = (app.clone(), label.to_owned());
+        let _ = app.run_on_main_thread(move || {
+            #[cfg(target_os = "macos")]
+            mac::forget(&label);
+            // As the pill's: the window's composition target stays for the next time it shows; only the shapes go.
+            #[cfg(windows)]
+            win::clear(&label);
+            let _ = on_main.emit_to(label.as_str(), CHANGED, ());
+        });
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (app, label);
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use std::cell::{Cell, RefCell};
@@ -169,7 +195,7 @@ mod mac {
     use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
     use super::{CHANGED, HUD, SOLID, Shape, Stretch, stretching, to_points};
-    use crate::overlay::{PILL, latched_anchor};
+    use crate::overlay::{ASSIST, OVERLAY, PILL, latched_anchor};
 
     thread_local! {
         /// Per window label: the effect views made for it, reused shape by shape. Main thread only.
@@ -249,14 +275,19 @@ mod mac {
         if reduce || placed.is_empty() { SOLID } else { HUD }
     }
 
-    /// Tells the pill's page when Reduce transparency is turned on or off (main thread; once a run).
+    /// Tells the pill's page when Reduce transparency is turned on or off, and the captions' and the card's when they
+    /// take the material (main thread; once a run).
     fn watch_transparency(app: &AppHandle) {
         if WATCHING.replace(true) {
             return;
         }
         let app = app.clone();
         let block = RcBlock::new(move |_: NonNull<NSNotification>| {
-            let _ = app.emit_to(PILL, CHANGED, ());
+            for label in [PILL, OVERLAY, ASSIST] {
+                if super::takes_material(label) {
+                    let _ = app.emit_to(label, CHANGED, ());
+                }
+            }
         });
         let centre = NSWorkspace::sharedWorkspace().notificationCenter();
         // SAFETY: AppKit's own notification name; no object filter; the main queue; the block lives as long as the
@@ -323,7 +354,7 @@ mod win {
     use windows::core::{BOOL, Interface, Result as WinResult};
 
     use super::{CHANGED, HUD, SOLID, Shape, from_kept_edge, to_points};
-    use crate::overlay::{PILL, latched_anchor};
+    use crate::overlay::{ASSIST, OVERLAY, PILL, latched_anchor};
 
     /// One window's backdrop: its composition target (behind the page), a root that fills the window, and per shape a
     /// sprite with the host backdrop brush and the rounded rectangle that clips it.
@@ -483,7 +514,8 @@ mod win {
         }
     }
 
-    /// Tells the pill's page when Transparency effects is turned on or off (main thread; once a run).
+    /// Tells the pill's page when Transparency effects is turned on or off, and the captions' and the card's when they
+    /// take the material (main thread; once a run).
     fn watch_transparency(app: &AppHandle) {
         WATCHING.with(|slot| {
             let mut slot = slot.borrow_mut();
@@ -493,7 +525,11 @@ mod win {
             let Ok(settings) = UISettings::new() else { return };
             let app = app.clone();
             let changed = TypedEventHandler::new(move |_, _| {
-                let _ = app.emit_to(PILL, CHANGED, ());
+                for label in [PILL, OVERLAY, ASSIST] {
+                    if super::takes_material(label) {
+                        let _ = app.emit_to(label, CHANGED, ());
+                    }
+                }
                 Ok(())
             });
             if settings.AdvancedEffectsEnabledChanged(&changed).is_ok() {

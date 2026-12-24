@@ -295,6 +295,15 @@ fn stalled(dir: &Path, what: &str) -> ! {
     finish(dir, EXIT_STALLED);
 }
 
+/// Ends a mode that started as the smoke test (the package check): its temporary folder goes and the process ends with
+/// `code`.
+pub fn end(code: i32) -> ! {
+    match DIR.get() {
+        Some(dir) => finish(dir, code),
+        None => std::process::exit(code),
+    }
+}
+
 /// Stops the test: the temporary folder goes and the process ends with `code`.
 fn finish(dir: &Path, code: i32) -> ! {
     let _ = std::fs::remove_dir_all(dir);

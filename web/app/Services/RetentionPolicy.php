@@ -24,7 +24,6 @@ use App\Services\Sharing\Teammates;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\SharedFiles;
-use App\Services\Storage\StorageAlerts;
 use App\Services\Storage\StorageMeter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -259,7 +258,7 @@ final class RetentionPolicy
                 // The Activity item is also the push: each device turns it into a notification. The email goes with the
                 // day's first, queued here, so a queue that refuses it rolls the stamps back too.
                 if (app(ActivityFeed::class)->retentionWarning($user, $counts['all'], $counts['audio']) && $user->email !== '') {
-                    Mail::to($user->email)->queue(RetentionWarningMail::make(StorageAlerts::language($user), $counts['all'], $counts['audio'], self::movesOn(now(), $latest)));
+                    Mail::to($user->email)->queue(RetentionWarningMail::make($user, $counts['all'], $counts['audio'], self::movesOn(now(), $latest)));
                 }
 
                 return array_sum($counts);
@@ -582,12 +581,37 @@ final class RetentionPolicy
         return $at;
     }
 
-    /** Whether a transcript of [$session] is still being made: the loaded ones when they are, else one query. */
+    /**
+     * Reads, with the rows, whether a transcript of each is still being made (expiresAt), so a list of recordings
+     * costs one query more instead of one a row.
+     *
+     * @param  Builder<CaptureSession>  $query
+     * @return Builder<CaptureSession>
+     */
+    public static function withTranscribing(Builder $query): Builder
+    {
+        return $query->addSelect([self::BUSY => DB::table('transcripts')->selectRaw('1')
+            ->whereColumn('transcripts.capture_session_id', $query->getModel()->qualifyColumn('id'))->whereIn('status', self::busyValues())->limit(1)]);
+    }
+
+    /** The column withTranscribing() reads into. */
+    private const BUSY = 'transcript_busy';
+
+    /** @return list<string> */
+    private static function busyValues(): array
+    {
+        return array_map(fn (TranscriptStatus $s): string => $s->value, self::TRANSCRIBING);
+    }
+
+    /** Whether a transcript of [$session] is still being made: the loaded ones or the list's answer, else one query. */
     private function transcribing(CaptureSession $session): bool
     {
-        $busy = array_map(fn (TranscriptStatus $s): string => $s->value, self::TRANSCRIBING);
+        $busy = self::busyValues();
         if ($session->relationLoaded('transcripts')) {
             return $session->transcripts->contains(fn ($t): bool => in_array($t->status->value, $busy, true));
+        }
+        if (array_key_exists(self::BUSY, $session->getAttributes())) {
+            return $session->getAttributes()[self::BUSY] !== null;
         }
 
         return DB::table('transcripts')->where('capture_session_id', $session->id)->whereIn('status', $busy)->exists();

@@ -54,8 +54,9 @@ export interface ResultLine {
 
 /** The one plain line under a check's result (pure). On a Mac a pass says only what this check saw, since each meeting
  * app captures its own way; a fail names the meeting apps here not confirmed hidden by the test with the phone. `where`
- * is the page ("test yours below") or onboarding. */
-export function resultLine(result: CheckOutcome, reason: string | null, system: string, at: string, platform: string, now: Date = new Date(), apps: MeetingAppRow[] = [], where: "page" | "onboarding" = "page"): ResultLine {
+ * is the page ("test yours below") or onboarding. `coveredBy` names the app in front of the test window (reason
+ * "covered"; a Mac knows it). */
+export function resultLine(result: CheckOutcome, reason: string | null, system: string, at: string, platform: string, now: Date = new Date(), apps: MeetingAppRow[] = [], where: "page" | "onboarding" = "page", coveredBy: string | null = null): ResultLine {
   // Each line one sentence or two whole ones: what was seen, then when it was checked (its own sentence).
   const checked = t("Checked on :system, :when.", { system, when: checkedWhen(at, now) });
   if (result === "pass" && reason === "old_windows") {
@@ -83,7 +84,10 @@ export function resultLine(result: CheckOutcome, reason: string | null, system: 
     return { text: t("EchoLedger needs the Screen Recording permission to see what others see. Allow it in System Settings, then check again."), tone: "warning", fix: "open_settings" };
   }
   if (reason === "covered") {
-    return { text: t("Another window covered the test window, so nothing was checked. Move it away and try again."), tone: "warning", fix: "try_again" };
+    const app = coveredBy?.trim();
+    const text = app ? t(":app is in front of the test window, so nothing was checked. Move it away and try again.", { app })
+      : t("Another window covered the test window, so nothing was checked. Move it away and try again.");
+    return { text, tone: "warning", fix: "try_again" };
   }
   if (reason === "capture_failed") {
     return { text: t("The screen capture didn't work, so nothing was checked. Try again."), tone: "warning", fix: "try_again" };
@@ -99,7 +103,7 @@ export function lastCheckLine(last: LastCheck | null, system: string, platform: 
 
 /** The view as kept: a run is shown until the page closes, then its picture is dropped with it. */
 export function summary(view: ShareCheckView, platform: string, now: Date = new Date(), apps: MeetingAppRow[] = [], where: "page" | "onboarding" = "page"): ResultLine {
-  return resultLine(view.result, view.reason, view.system, view.at, platform, now, apps, where);
+  return resultLine(view.result, view.reason, view.system, view.at, platform, now, apps, where, view.coveredBy ?? null);
 }
 
 /** The demo's whole minutes left (at least 1), or null when it isn't on. */

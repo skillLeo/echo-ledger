@@ -1,8 +1,8 @@
 <x-mail::message>
 @if ($approved && ($startsOn ?? null))
-# You move to {{ $plan }} on {{ $startsOn }}
+# {{ __('You move to :plan on :from', ['plan' => $plan, 'from' => $startsOn]) }}
 
-Your current plan stays as it is until then. {{ $plan }} starts on {{ $startsOn }}{{ $until ? ' and lasts until '.$until : '' }}. Nothing is deleted: if your recordings take more space than {{ $plan }} has, new recordings wait on your device until you free up space or get more storage.
+{{ __('Your current plan stays as it is until then.') }} {{ $until ? __(':plan starts on :from and lasts until :until.', ['plan' => $plan, 'from' => $startsOn, 'until' => $until]) : __(':plan starts on :from.', ['plan' => $plan, 'from' => $startsOn]) }} {{ __('Nothing is deleted: if your recordings take more space than :plan has, new recordings wait on your device until you free up space or get more storage.', ['plan' => $plan]) }}
 
 @if ($reply)
 <x-mail::panel>
@@ -10,9 +10,9 @@ Your current plan stays as it is until then. {{ $plan }} starts on {{ $startsOn 
 </x-mail::panel>
 @endif
 @elseif ($approved)
-# You are on {{ $plan }} now
+# {{ __('You are on :plan now', ['plan' => $plan]) }}
 
-Thank you! Everything in {{ $plan }} is on in your apps and the console{{ $until ? ' until '.$until : '' }}. Open the app again if it still shows a lock.
+{{ $until ? __('Thank you! Everything in :plan is on in your apps and the console until :until. Open the app again if it still shows a lock.', ['plan' => $plan, 'until' => $until]) : __('Thank you! Everything in :plan is on in your apps and the console. Open the app again if it still shows a lock.', ['plan' => $plan]) }}
 
 @if ($reply)
 <x-mail::panel>
@@ -20,9 +20,9 @@ Thank you! Everything in {{ $plan }} is on in your apps and the console{{ $until
 </x-mail::panel>
 @endif
 @else
-# About your request for {{ $plan }}
+# {{ __('About your request for :plan', ['plan' => $plan]) }}
 
-We could not switch {{ $plan }} on this time.
+{{ __('We could not switch :plan on this time.', ['plan' => $plan]) }}
 
 @if ($reply)
 <x-mail::panel>
@@ -30,10 +30,10 @@ We could not switch {{ $plan }} on this time.
 </x-mail::panel>
 @endif
 
-Reply to this email if you have a question.
+{{ __('Reply to this email if you have a question.') }}
 @endif
 
 <x-mail::button :url="$url">
-Open @brand
+{{ __('Open :app', ['app' => \App\Support\Brand::name()]) }}
 </x-mail::button>
 </x-mail::message>

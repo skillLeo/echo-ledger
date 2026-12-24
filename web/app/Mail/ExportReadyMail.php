@@ -13,7 +13,7 @@ final class ExportReadyMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return 'Your '.Brand::name().' export is ready';
+        return __('Your :app export is ready', ['app' => Brand::name()]);
     }
 
     protected function template(): string

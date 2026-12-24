@@ -991,8 +991,8 @@ pub fn icon_shown(setting: bool, recording: bool) -> bool {
 }
 
 /// "Show EchoLedger in the menu bar" and "Show timer in the menu bar" changed (on Windows: in the notification area, on
-/// its icon): the icon shown or not, the time taken off at once when it is off. The Dock's number follows too
-/// (`dock::follow`).
+/// its icon): the icon shown or not, the time taken off at once when it is off. The Dock's number (the taskbar icon's on
+/// Windows) follows too (`dock::follow`).
 pub fn follow_settings(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     let settings = state.settings();
@@ -1009,7 +1009,7 @@ pub fn follow_settings(app: &AppHandle) {
             }
         }
     });
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     crate::dock::follow(app);
 }
 

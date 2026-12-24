@@ -1,7 +1,8 @@
 // UX-07: a menu's stepping row, "Zoom  [−] 100% [+]" as in Chrome's menu: its buttons step the value and the menu stays
 // open; from the keyboard on the row, − and + (and ← →, mirrored right to left) step it; Enter does nothing.
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 import { Menu } from "./Menu";
 
 function Zoom({ down = vi.fn(), up = vi.fn(), value = "100%", atEnd = false }) {
@@ -19,6 +20,19 @@ const row = () => within(menu()).getByRole("menuitem", { name: /^Zoom, / });
 const buttons = () => [...row().querySelectorAll<HTMLButtonElement>(".el-menu__step")];
 
 describe("a menu's stepping row (UX-07)", () => {
+  afterEach(() => {
+    cleanup();
+    document.documentElement.dir = "";
+    resetLanguageForTests();
+  });
+
+  it("says how to change it in the window's language (an Urdu menu said it in English)", async () => {
+    await setLanguage("ur", { root: false });
+    render(<Zoom value="110%" />);
+    open();
+    expect(row()).toHaveAccessibleDescription("بدلنے کے لیے + یا − دبائیں");
+  });
+
   it("[−] value [+] at the row's end; the buttons step it and the menu stays open", () => {
     const down = vi.fn();
     const up = vi.fn();

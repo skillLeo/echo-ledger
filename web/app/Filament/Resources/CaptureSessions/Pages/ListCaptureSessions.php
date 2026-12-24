@@ -887,7 +887,7 @@ class ListCaptureSessions extends ListRecords
         $ids = $token !== '' ? Cache::pull(CaptureSessionsTable::undoKey($token)) : null;
         // A token already used, or older than its half hour: nothing waits for it any more.
         if (! is_array($ids)) {
-            Notification::make()->title(__('Undo has expired'))->body(__('Open Recently deleted to bring recordings back.'))->warning()->send();
+            Notification::make()->title(__('Undo has expired'))->body(__('Open Trash to bring recordings back.'))->warning()->send();
 
             return;
         }

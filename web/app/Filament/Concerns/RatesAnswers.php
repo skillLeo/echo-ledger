@@ -8,6 +8,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\AiFeedback;
 use App\Models\User;
 use App\Services\Feedback\AiFeedbacks;
+use App\Support\Limits;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Textarea;
@@ -137,10 +138,9 @@ trait RatesAnswers
             return null;
         }
         $key = md5($limiter.$limit->key);
-        if (RateLimiter::tooManyAttempts($key, $limit->maxAttempts)) {
+        if (! Limits::take($key, $limit->maxAttempts, $limit->decaySeconds)) {
             return max(1, RateLimiter::availableIn($key));
         }
-        RateLimiter::hit($key, $limit->decaySeconds);
 
         return null;
     }

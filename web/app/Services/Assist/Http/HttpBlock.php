@@ -6,6 +6,7 @@ namespace App\Services\Assist\Http;
 
 use App\Models\AssistSession;
 use App\Services\Assist\AssistPlans;
+use App\Support\ServerNames;
 
 /**
  * The `http` block of a session in HTTP mode (docs/API_ASSIST.md 1.9.0-q): where the app posts its live messages, and
@@ -78,9 +79,9 @@ final class HttpBlock
         return array_values(array_filter(self::REWRITES, fn (string $rewrite): bool => $deeper || $rewrite !== 'deeper'));
     }
 
-    /** `https://<server>/api/assist/sessions/{id}/live`, from the server's own address, never the request's. */
+    /** `https://<server>/api/assist/sessions/{id}/live`, on the server's name the app used, never a made-up Host. */
     public static function liveUrl(AssistSession $session): string
     {
-        return rtrim((string) config('app.url'), '/').'/api/assist/sessions/'.$session->id.'/live';
+        return ServerNames::current().'/api/assist/sessions/'.$session->id.'/live';
     }
 }

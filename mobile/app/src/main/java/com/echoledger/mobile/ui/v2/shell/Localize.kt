@@ -120,6 +120,8 @@ object VmMessages {
         "The links could not be loaded." to R.string.v2_vm_ws_the_links_could_not_be_loaded,
         "The notes could not be started." to R.string.v2_vm_ws_the_notes_could_not_be_started,
         "The project could not be deleted." to R.string.v2_vm_ws_the_project_could_not_be_deleted,
+        "The screen could not be deleted." to R.string.v2_vm_ws_the_screen_could_not_be_deleted,
+        "The audio could not be saved." to R.string.v2_vm_the_audio_could_not_be_saved,
         "The project could not be moved." to R.string.v2_vm_ws_the_project_could_not_be_moved,
         "The project could not be pinned." to R.string.v2_vm_ws_the_project_could_not_be_pinned,
         "The project could not be renamed." to R.string.v2_vm_ws_the_project_could_not_be_renamed,

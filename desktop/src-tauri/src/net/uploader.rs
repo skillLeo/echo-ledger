@@ -3,8 +3,10 @@
 //! only once the server reports every artifact `ready` (A6.DR8). Streaming usage reports (`usage.json`) and
 //! server sessions to delete (`discards.json`) are queued next to it.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
@@ -1040,6 +1042,161 @@ impl UsageQueue {
             self.items.drain(..excess);
         }
     }
+}
+
+/// A streaming run's usage on its way (API 2.0.0-bx): checkpoints while it streams, then its one report. Each carries
+/// the sign-in its token was asked for in and its account, so it is never sent under another one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UsageStep {
+    /// The report as it would be sent now (the `report_id` its final report will have, `streamed_ms` so far), kept in
+    /// `streaming.json`: a run a crash ends costs what it streamed up to there ([`recover_checkpoints`]).
+    Checkpoint(UsageReport, crate::owner::SignIn),
+    /// The run's report, queued with its checkpoint dropped in the same step ([`finish_report`]).
+    Final(UsageReport, crate::owner::SignIn),
+}
+
+/// About this often while a stream is open, its run's checkpoint is kept (API 2.0.0-bx).
+pub const CHECKPOINT_EVERY: Duration = Duration::from_secs(30);
+
+/// Where a streaming run's usage goes ([`UsageStep`]) and how often it is checkpointed while it streams
+/// (`crate::actions::usage_sink` in the app; a list in tests). Whose each step is comes with it: the account read with
+/// the API client its token was asked with.
+#[derive(Clone)]
+pub struct UsageSink {
+    pub every: Duration,
+    send: Arc<dyn Fn(UsageStep) + Send + Sync>,
+}
+
+impl UsageSink {
+    pub fn new(every: Duration, send: impl Fn(UsageStep) + Send + Sync + 'static) -> Self {
+        Self { every, send: Arc::new(send) }
+    }
+
+    pub fn send(&self, step: UsageStep) {
+        (self.send)(step)
+    }
+}
+
+/// One run's checkpoint: its report as it would be sent now, the start of the app whose run kept it, and the account its
+/// token was granted to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Checkpoint {
+    /// [`StreamingCheckpoints::this_start`] of the app that kept it: only another start's are left over from a crash; a
+    /// run of this one is still streaming, and its own final report replaces its checkpoint.
+    pub start: String,
+    pub report: UsageReport,
+    /// None: the account signed in here (the end of the sign-in stamps it with the account it was, `owner::sign_in_ends`).
+    /// Never an account whose email is not known ([`pinned`]) unless `unknown`: that says only the server, and would let
+    /// the report go under any account of it.
+    #[serde(default)]
+    pub owner: Option<crate::owner::Owner>,
+    /// Its run went on after its sign-in ended while its account was not known: its report waits (`owner::hold_unknown`),
+    /// never sent under the account signed in since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unknown: bool,
+}
+
+/// The account a report is pinned to (pure): `owner` when its email is known; none for one that names only the server
+/// (an account not read yet), so a sign-in as someone else stamps it with the account it was made under instead.
+pub fn pinned(owner: Option<&crate::owner::Owner>) -> Option<crate::owner::Owner> {
+    owner.filter(|o| o.email.is_some()).cloned()
+}
+
+/// The checkpoints of streaming runs still open (`streaming.json`, API 2.0.0-bx), by `report_id`: each is replaced by
+/// the next, and dropped when its final report is queued. One left by an earlier start of the app is that run's report
+/// up to its last checkpoint, queued at the next start.
+#[derive(Default, Serialize, Deserialize)]
+pub struct StreamingCheckpoints {
+    #[serde(default)]
+    pub items: BTreeMap<String, Checkpoint>,
+}
+
+impl StreamingCheckpoints {
+    pub fn load(path: &Path) -> Self {
+        load_json(path)
+    }
+
+    pub fn save(&self, path: &Path) -> AppResult<()> {
+        save_json(path, self)
+    }
+
+    /// This start of the app: a new id each time it starts, kept with every checkpoint its runs keep.
+    pub fn this_start() -> &'static str {
+        static START: OnceLock<String> = OnceLock::new();
+        START.get_or_init(|| uuid::Uuid::new_v4().to_string())
+    }
+}
+
+/// Keeps `report` as its run's checkpoint in `streaming.json`, replacing the one before, with the account its token was
+/// granted to when that is known ([`pinned`]); the end of its sign-in stamps one without it. One still not known after
+/// its sign-in ended (`switched`) is marked so ([`Checkpoint::unknown`]). The caller holds the queue lock.
+pub fn keep_checkpoint(data_dir: &Path, report: UsageReport, asked: Option<&crate::owner::Owner>, switched: bool, start: &str) -> AppResult<()> {
+    let path = super::sync::paths::streaming(data_dir);
+    let mut kept = StreamingCheckpoints::load(&path);
+    // A checkpoint stamped at a sign-in since keeps that account: the run is the same one.
+    let before = kept.items.get(&report.report_id);
+    let owner = pinned(asked).or_else(|| before.and_then(|c| c.owner.clone()));
+    let unknown = owner.as_ref().is_none_or(|o| o.email.is_none()) && (switched || before.is_some_and(|c| c.unknown));
+    let owner = owner.or_else(|| if unknown { asked.cloned() } else { None });
+    kept.items.insert(report.report_id.clone(), Checkpoint { start: start.to_string(), report, owner, unknown });
+    kept.save(&path)
+}
+
+/// Queues one report of `owner`'s while `current` is signed in: in `usage.json` when that account may send it, else held
+/// for its own account (`owner::hold_usage`), never sent under another one. An account not known (none, or only its
+/// server) is the one signed in now's while nobody signed in or out since (`switched` false); after a switch it waits
+/// (`owner::hold_unknown`).
+fn queue_owned(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner::Owner>, current: Option<&crate::owner::Owner>, switched: bool) -> AppResult<()> {
+    let known = owner.filter(|o| o.email.is_some());
+    if known.is_none() && switched && let Some(server) = owner.or(current) {
+        return crate::owner::hold_unknown(data_dir, server, report);
+    }
+    match owner.filter(|o| !crate::owner::may_upload(Some(o), current)) {
+        Some(other) => crate::owner::hold_usage(data_dir, other, report),
+        None => {
+            let path = super::sync::paths::usage(data_dir);
+            let mut queue = UsageQueue::load(&path);
+            queue.push(report);
+            queue.save(&path)
+        }
+    }
+}
+
+/// Queues a run's report and drops its checkpoint, in that order (the caller holds the queue lock): a crash between the
+/// two leaves both under one `report_id`, which the queue and the server take once. The report is `owner`'s, the account
+/// its token was granted to; when that names only its server (its email not read yet), the account its checkpoint was
+/// stamped with at a sign-in meanwhile. With another account signed in now (`current`) it waits for its own, and one
+/// still not known after a switch (`switched`: its sign-in has ended, or its checkpoint says so) waits as well.
+pub fn finish_report(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner::Owner>, current: Option<&crate::owner::Owner>, switched: bool) -> AppResult<()> {
+    let path = super::sync::paths::streaming(data_dir);
+    let mut kept = StreamingCheckpoints::load(&path);
+    let checkpoint = kept.items.remove(&report.report_id);
+    let switched = switched || checkpoint.as_ref().is_some_and(|c| c.unknown);
+    let owner = pinned(owner).or_else(|| checkpoint.as_ref().and_then(|c| c.owner.clone())).or_else(|| owner.cloned());
+    queue_owned(data_dir, report, owner.as_ref(), current, switched)?;
+    if checkpoint.is_some() {
+        kept.save(&path)?;
+    }
+    Ok(())
+}
+
+/// At start (the caller holds the queue lock): every checkpoint another start of the app left, whose run a crash or a
+/// forced quit ended, is queued as that run's report up to its last checkpoint, under its own `report_id`, for its own
+/// account (held when another one is signed in now, `current`; one stamped while its account was not known waits as
+/// well). This start's are left alone. Returns how many.
+pub fn recover_checkpoints(data_dir: &Path, start: &str, current: Option<&crate::owner::Owner>) -> AppResult<usize> {
+    let path = super::sync::paths::streaming(data_dir);
+    let mut kept = StreamingCheckpoints::load(&path);
+    let (left, own): (BTreeMap<_, _>, BTreeMap<_, _>) = std::mem::take(&mut kept.items).into_iter().partition(|(_, c)| c.start != start);
+    kept.items = own;
+    if left.is_empty() {
+        return Ok(0);
+    }
+    for checkpoint in left.values() {
+        queue_owned(data_dir, checkpoint.report.clone(), checkpoint.owner.as_ref(), current, checkpoint.unknown)?;
+    }
+    kept.save(&path)?;
+    Ok(left.len())
 }
 
 /// Server sessions to delete (`discards.json`): discarded recordings whose session was already opened.
