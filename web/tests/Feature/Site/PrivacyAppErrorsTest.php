@@ -16,6 +16,8 @@ it('says the apps can send error reports and where to switch them off', function
         ->toContain('Error reports from the apps.')
         ->toContain('apps can send error reports to Sentry')
         ->toContain('for crashes and errors only')
+        // All a report holds: the desktop's and the phone's also carry these.
+        ->toContain('the kind of error, where in the app it happened, the app\'s version, the operating system and the device model')
         ->toContain('never include transcripts, audio, names, email addresses or internet addresses')
         ->toContain('Settings › Privacy › Send error reports')
         ->toContain('while it is off the app sends none');

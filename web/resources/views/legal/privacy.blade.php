@@ -88,7 +88,7 @@
                 </tbody>
             </table>
         </div>
-        <p id="app-error-reports"><strong>Error reports from the apps.</strong> The @brand apps can send error reports to Sentry too, for crashes and errors only: the kind of error and where in the app it happened. They are cleaned first, so they never include transcripts, audio, names, email addresses or internet addresses. You can switch them off at any time in the app's Settings › Privacy › Send error reports; the switch is for that device, and while it is off the app sends none.</p>
+        <p id="app-error-reports"><strong>Error reports from the apps.</strong> The @brand apps can send error reports to Sentry too, for crashes and errors only: the kind of error, where in the app it happened, the app's version, the operating system and the device model. They are cleaned first, so they never include transcripts, audio, names, email addresses or internet addresses. You can switch them off at any time in the app's Settings › Privacy › Send error reports; the switch is for that device, and while it is off the app sends none.</p>
         <p>Engines we run ourselves (whisper.cpp, Parakeet) run on our own servers and send audio nowhere else. Engines not listed here are not used.</p>
         <p>Other services see less: Google, when you sign in with Google, learns that you signed in; our email provider carries the emails we send you (confirmations, sign-in alerts, invitations and the like).</p>
 
