@@ -1,0 +1,70 @@
+# The desktop auto-update from start to end with no real key, on a clean GitHub macOS runner (Apple silicon), never on
+# a computer someone uses: desktop/scripts/update-dryrun.sh. Throwaway updater keys and a throwaway CA are made in the
+# job; this job's copy of the app also trusts that CA (a change made here and never committed, so it can reach a feed on
+# https://localhost); version N and N+1 are built with the throwaway public key, N+1 is packed and signed as
+# scripts/release-mac.sh does on release day, and a desktop.json shaped like the server's is served on localhost. N
+# must find N+1, verify it, keep it, install it at its next start and run as N+1; a package signed with another key,
+# and N+1's package offered under another version, must be refused with nothing kept.
+#
+# Runs only by hand (gh workflow run desktop-update-dryrun.yml --ref <branch>), one run per fix, and never with a
+# secret: it uses none. Only logs are kept (artifact update-dryrun-logs, 14 days): no key, CA, signed package or app.
+name: Desktop (update dry run)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-update-dryrun-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dryrun:
+    name: Update dry run, Apple silicon
+    runs-on: macos-15
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The job token stays out of .git/config: nothing here pushes, and the build runs npm and build scripts.
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri -> target
+          key: update-dryrun
+
+      - run: npm ci
+
+      - name: What this runner is
+        run: |
+          sw_vers
+          echo "$(uname -m), $(sysctl -n machdep.cpu.brand_string)"
+
+      - name: The update dry run
+        run: sh scripts/update-dryrun.sh
+
+      # Logs only: the script deletes the keys, the CA, the feed and the apps when it ends, whatever the result.
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: update-dryrun-logs
+          path: ${{ runner.temp }}/update-dryrun/logs/
+          retention-days: 14
+          if-no-files-found: ignore
