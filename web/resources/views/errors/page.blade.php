@@ -30,7 +30,8 @@
     $href = ['home' => $home, 'retry' => $retry, 'reopen' => $retry];
     // Each page: its title, what to do next, its main button and maybe a second one.
     [$title, $text, $main, $second] = match ($code) {
-        403 => [__('You can\'t open this page'), __('It belongs to another account or workspace. Sign in with the account it was shared with, or ask its owner to share it again.'), 'home', null],
+        // Another account's recording, or a page a member's role leaves out (Projects, Devices, Upgrade): one sentence for both.
+        403 => [__('You can\'t open this page'), __('It belongs to another account or workspace, or your role here doesn\'t include it. Sign in with the account it was shared with, or ask the workspace\'s owner.'), 'home', null],
         419 => [__('This page was open for too long'), __('For your safety it has expired, and what you did last was not saved. Open the page again and try once more.'), 'reopen', null],
         429 => [__('Too many tries in a short time'), __('Wait a minute, then try again.'), 'retry', null],
         500 => [__('Something went wrong on our side'), __('It wasn\'t something you did. Try again in a moment; if it keeps happening, write to us.'), 'retry', 'home'],
