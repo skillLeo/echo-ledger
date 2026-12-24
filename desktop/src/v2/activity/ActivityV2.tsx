@@ -22,7 +22,8 @@ import { lineDir, t, tc, useLanguage } from "../../i18n";
 import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
 import { ActorAvatar } from "./ActorAvatar";
 import { shownPerson } from "../../lib/activityPerson";
-import { ContextMenu, menuPointFor, type MenuItem } from "../components/Menu";
+import { ContextMenu, menuPointFor, RowMenu, type MenuItem } from "../components/Menu";
+import type { RowMenuFrom } from "../components/rowMenuPlace";
 import { contextItems } from "../actions/contextMenus";
 import { currentPlatform, popupNative } from "../actions/popup";
 import type { ActionContext } from "../actions/registry";
@@ -62,7 +63,7 @@ const iconOf = (i: Pick<ActivityItem, "kind" | "resolved">): IconType =>
     : i.kind === SERVER_PROBLEM ? Icons.ServerIcon
       : isProblem(i.kind) ? Icons.ErrorIcon : i.kind === "transcript_ready" ? Icons.CheckIcon : i.kind === "device_paired" ? Icons.LaptopIcon : Icons.BellIcon;
 
-export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecording, onReview, onFailed, onItems, say }: {
+export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecording, onReview, onFailed, onItems, say, rowMenu: rowMenuOn = false }: {
   status: AppStatus;
   /** The rail's number (UX-08: the server's, the same on the phone and the web console); counted here without it. */
   needsYou?: number;
@@ -77,6 +78,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   onItems?: (items: ActivityItem[]) => void;
   /** The window's message (Restore says what happened). */
   say?: (text: string, error?: boolean) => void;
+  /** ROW_MENU.md (flag row_menu_v2): one chevron under the time and one menu of the app's own, kept inside the window. */
+  rowMenu?: boolean;
 }) {
   const [items, setItems] = useState<ActivityItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -231,6 +234,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   // unread; Retry an upload that stopped, where failed uploads are retried). Notification settings… and Remove wait for
   // their way in.
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; label: string; items: MenuItem[] } | null>(null);
+  // row_menu_v2: the row menu that is open, and the row it is on.
+  const [rowMenuAt, setRowMenuAt] = useState<{ id: string; from: RowMenuFrom; label: string; items: MenuItem[]; chevron: boolean } | null>(null);
   const itemOf = (c: ActionContext) => (items ?? []).find((i) => i.id === c.targets?.[0]);
   useActions("activity", {
     "place.open": (c) => { const i = itemOf(c); if (i) void choose(i); },
@@ -244,9 +249,21 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
   const itemMenu = (i: ActivityItem): MenuItem[] =>
     contextItems(ACTIVITY_ITEM, { platform: currentPlatform(), targets: [i.id], kind: "activity", lang })
       .filter((m) => (m.action !== "place.open" || !!i.session_id) && (m.action !== "activity.markRead" || !i.read) && (m.action !== "activity.retry" || retries(i)));
+  /** row_menu_v2: the same items in the words used everywhere (no Mac Title Case: the menu is the app's own). */
+  const rowItems = (i: ActivityItem): MenuItem[] =>
+    contextItems(ACTIVITY_ITEM, { platform: "windows", targets: [i.id], kind: "activity", lang })
+      .filter((m) => (m.action !== "place.open" || !!i.session_id) && (m.action !== "activity.markRead" || !i.read) && (m.action !== "activity.retry" || retries(i)))
+      .map((m) => ({ ...m, shortcut: undefined }));
+  const openRowMenu = (i: ActivityItem, chevron: HTMLElement) => {
+    if (rowMenuAt?.chevron && rowMenuAt.id === i.id) return setRowMenuAt(null);
+    const items = rowItems(i);
+    if (items.length) setRowMenuAt({ id: i.id, from: { anchor: chevron.getBoundingClientRect() }, label: i.title || t("Activity"), items, chevron: true });
+  };
   const openMenu = (i: ActivityItem, at: { x: number; y: number }) => {
     const shown = itemMenu(i);
     if (!shown.length) return;
+    // row_menu_v2: the app's own menu on every system, at the pointer, kept inside the window (ROW_MENU.md).
+    if (rowMenuOn) return setRowMenuAt({ id: i.id, from: { point: at }, label: i.title || t("Activity"), items: rowItems(i), chevron: false });
     if (currentPlatform() !== "macos") return setMenu({ at, label: i.title || t("Activity"), items: shown });
     void popupNative(shown, at).then((ok) => { if (!ok) setMenu({ at, label: i.title || t("Activity"), items: shown }); });
   };
@@ -264,7 +281,12 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
         endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id || opensStorage(i) ? () => void choose(i) : undefined}
         control={!i.session_id && !i.read
           ? <Button size="sm" variant="quiet" aria-label={t("Mark read: :title", { title: i.title ?? t("Activity") })} onClick={() => markRead(i)}>{t("Mark read")}</Button> : undefined}
-        onContextMenu={(e) => openMenu(i, "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget))} />
+        rowMenu={rowMenuOn && rowItems(i).length ? { label: t("More for :title", { title: i.title || t("Activity") }), open: !!rowMenuAt?.chevron && rowMenuAt.id === i.id, onOpen: (el) => openRowMenu(i, el) } : undefined}
+        onContextMenu={(e) => {
+          const chevron = rowMenuOn && !("clientX" in e && (e.clientX || e.clientY)) ? e.currentTarget.closest("li")?.querySelector<HTMLElement>(".el-rec__chevron") : null;
+          if (chevron) return openRowMenu(i, chevron);
+          openMenu(i, "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget));
+        }} />
     );
   };
 
@@ -382,6 +404,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       ))}
       <BackToTop first=".el-row__hit" />
       {menu && <ContextMenu label={menu.label} items={menu.items} at={menu.at} onClose={() => setMenu(null)} />}
+      {rowMenuAt && <RowMenu label={rowMenuAt.label} items={rowMenuAt.items} from={rowMenuAt.from} onClose={() => setRowMenuAt(null)} />}
     </div>
   );
 }

@@ -148,6 +148,11 @@ export type ListRowProps = {
   label?: string;
   /** A press that may start a drag (recordings dragged onto a project in the sidebar). */
   onPointerDown?: (e: PointerEvent<HTMLButtonElement>) => void;
+  /**
+   * row_menu_v2 (ROW_MENU.md): one chevron under the time, shown on hover and keyboard focus in room kept for it, that
+   * opens the row's menu (its name, whether that menu is open).
+   */
+  rowMenu?: { label: string; open: boolean; onOpen: (chevron: HTMLElement) => void };
 };
 
 /**
@@ -156,12 +161,12 @@ export type ListRowProps = {
  */
 export function ListRow({
   title, meta, lang, icon, iconStyle = "avatar", leading, endTop, endBottom, value, control, chevron, onClick, selected, compact, badge, onPointerDown, rowId, label, mark, anchor, disabled, expanded,
-  onContextMenu, checked, actions, strong, actionsShown = "hover", metaLines = 1, titleLines = 1, pick, variant = "default", indicators,
+  onContextMenu, checked, actions, strong, actionsShown = "hover", metaLines = 1, titleLines = 1, pick, variant = "default", indicators, rowMenu,
 }: ListRowProps) {
   const library = variant === "library";
   const id = useId();
   const interactive = Boolean(onClick) && !control;
-  const cls = ["el-row", library && "el-row--library", interactive && "el-row--interactive", disabled && "el-row--disabled", (selected || checked || pick?.checked) && "el-row--selected", pick && "el-row--pick", pick?.shown && "el-row--picking", compact && "el-row--compact", actions && "el-row--actions", actions && actionsShown === "always" && "el-row--actions-always", metaLines === 2 && "el-row--meta-2", titleLines === 2 && "el-row--title-2"]
+  const cls = ["el-row", library && "el-row--library", interactive && "el-row--interactive", disabled && "el-row--disabled", (selected || checked || pick?.checked) && "el-row--selected", pick && "el-row--pick", pick?.shown && "el-row--picking", compact && "el-row--compact", actions && "el-row--actions", actions && actionsShown === "always" && "el-row--actions-always", metaLines === 2 && "el-row--meta-2", titleLines === 2 && "el-row--title-2", rowMenu && "el-row--menu-v2"]
     .filter(Boolean).join(" ");
   // A library row's source mark ("WhatsApp, on a computer") is read with it, after its snippet.
   const describedBy = [mark && `${id}-mark`, meta && `${id}-meta`, library && isValidElement(leading) && `${id}-source`, anyIndicator(indicators) && `${id}-slot`, (endTop || endBottom) && `${id}-end`, value && `${id}-value`, badge && `${id}-badge`]
@@ -202,7 +207,7 @@ export function ListRow({
         )}
       </span>
       {indicators && <Indicators of={indicators} id={`${id}-slot`} />}
-      {(endTop || endBottom) && (
+      {(endTop || endBottom || rowMenu) && (
         <span className="el-row__end el-caption" id={`${id}-end`}>
           {/* A time ("9:00 AM") or a length keeps its own order inside a right-to-left row. In Urdu each line by its own
               words, not by a Latin name or a date isolated in it (lineDir); in English dir="auto" as always. The library
@@ -211,6 +216,12 @@ export function ListRow({
           {endTop && <span className="el-row__end-top" dir={library ? undefined : lineDir(endTop)}>{library ? <span dir={endDir(endTop)}>{endTop}</span> : endTop}</span>}
           {library && endTop && endBottom && " "}
           {endBottom && <span className="el-row__end-bottom" dir={library ? undefined : lineDir(endBottom)}>{library ? <span dir={endDir(endBottom)}>{endBottom}</span> : endBottom}</span>}
+          {rowMenu && (
+            <button type="button" className="el-rec__chevron" aria-label={rowMenu.label} title={rowMenu.label} aria-haspopup="menu" aria-expanded={rowMenu.open}
+              onClick={(e) => { e.stopPropagation(); rowMenu.onOpen(e.currentTarget); }}>
+              <Icon icon={ChevronDownIcon} />
+            </button>
+          )}
         </span>
       )}
       {value && <span className="el-row__value" id={`${id}-value`}><span className="el-row__value-text" dir={lineDir(value)}>{value}</span></span>}

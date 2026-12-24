@@ -3038,7 +3038,10 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
   border: 0; padding: 0; border-radius: var(--el-radius-full); background: transparent; color: var(--el-role-text-secondary); cursor: pointer;
   opacity: 0; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out), background-color var(--el-motion-fast) var(--el-motion-ease-out);
 }
-.el-rec--menu-v2:hover .el-rec__chevron, .el-rec--menu-v2:focus-within .el-rec__chevron, .el-rec__chevron[aria-expanded="true"] { opacity: 1; }
+.el-rec--menu-v2:hover .el-rec__chevron, .el-rec--menu-v2:focus-within .el-rec__chevron, .el-rec__chevron[aria-expanded="true"],
+.el-row--menu-v2:hover .el-rec__chevron, .el-row--menu-v2:focus-within .el-rec__chevron { opacity: 1; }
+/* A list row's (Activity's): under its time, at the end. */
+.el-row--menu-v2 .el-row__end { display: flex; flex-direction: column; align-items: flex-end; }
 .el-rec__chevron:hover, .el-rec__chevron[aria-expanded="true"] { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
 .el-rec__chevron:focus-visible { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .el-rec__chevron { transition: none; } }
