@@ -422,6 +422,12 @@ Server settings (`.env`):
   their hover buttons and tick box: an arrow under the time and a right-click open one menu that always stays inside
   the window, the row shows when it is pinned, unread, important or labelled, and Select ticks several rows. Off keeps
   today's rows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as it is.
+- **Customize the sidebar**: **Interface flags › Apps and console: hide, show and reorder the sidebar's items and
+  choose the phone's bottom-bar tabs, kept for the person** (`sidebar_custom`) is off until you turn it on. With it,
+  people can hide, show and reorder the sidebar of the Mac and Windows apps and the web console, show it as icons only,
+  and pick the phone's bottom-bar tabs; Reset to default puts it back. It is kept for the person on the server, so it
+  is the same on every device. Off, the sidebar is as before and nothing a person chose is lost: it comes back when the
+  flag is on again. Try it on your lists first; "Switch back to classic" leaves it as it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
@@ -429,7 +435,8 @@ Server settings (`.env`):
     Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
     language); and `call_rules` (After each call, and the rules per contact and app);
   - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
-    `ca_privacy_v2`, and `v21_win_titlebar` (the desktop's own title row on Windows);
+    `ca_privacy_v2`, `v21_win_titlebar` (the desktop's own title row on Windows), and `sidebar_custom` (customize the
+    sidebar);
   - `aud_win10_follow` stays on, as it starts.
 
 ### Student offer (since 2.2)
@@ -749,7 +756,8 @@ starts, never to one already running.
 - **Live sessions given and refused** (same section, since 2.0.0-ca; read-only): how many times the apps asked for live
   captions, dictation, a practice's speech or Live Translate in the last hour and the last 24 hours. It shows how many
   were given and how many refused, by reason: **Update needed** (the switch above), **Hourly limit**, **Too many open**,
-  **Monthly limit**, **Busy (app retries)** and **Other**. It also counts the accounts and the paying accounts refused,
+  **Monthly limit**, **Not in the plan** (a plan without live captions or dictation on the server's engines, such as
+  Free), **Busy (app retries)** and **Other**. It also counts the accounts and the paying accounts refused,
   and shows the last 24 hours by app and version. Counts only, no names; each answer is kept 7 days. A red banner says
   when more than 5 paying accounts were asked to update within 30 minutes: then turn **Only apps that report every live
   session** off until the update reaches them (docs/runbooks/RELEASE_DAY_COSTS.md, section 3).

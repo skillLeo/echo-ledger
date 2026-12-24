@@ -1612,6 +1612,7 @@ export default function MainApp() {
             libraryAttention={(libraryCounts?.needs ?? 0) > 0}
             nav={{
               panelFlyout: ui.flags.v21_panel_flyout,
+              sidebarCustom: ui.flags.sidebar_custom,
               noProjects: projects !== null ? projects.length === 0 : hadNoProjects,
               projectsLoading: projects === null && !projectsError,
               projectsError: projects === null ? projectsError : null,

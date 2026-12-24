@@ -3,6 +3,7 @@
 // from 760 px of the settings area (a list on the left, the page on the right, the Overview when nothing is chosen),
 // a list and then the page below that. The search box finds every single setting (lib/settingsIndex.ts), opens its
 // page and briefly highlights it.
+import { sidebarNow } from "../../v2/shell/sidebarStore";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CallRulesPageV2 } from "../../v2/settings/pages/CallsV2";
 import { api, listenTo, type Account, type AppStatus, type Entitlements, type InputDevice, type Settings, type SettingsPatch, type StorageInfo } from "../../lib/ipc";
@@ -66,6 +67,9 @@ export interface SettingsContext {
   compactFloating?: boolean;
 }
 
+/** The person's own sidebar is on and read (sidebar_custom, 2.0.0-cg). */
+const sidebarActive = () => sidebarNow().on && !!sidebarNow().layout;
+
 /** Whether an entry is offered here and now (Settings' search, the list and the window's search use the same). */
 export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry) => boolean {
   const e = ctx.entitlements;
@@ -84,7 +88,11 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.screenHelp && !ctx.screenHelp) return false;
     if (r?.phoneView && !ctx.phoneView) return false;
     if (r?.compactFloating && !ctx.compactFloating) return false;
+    if (r?.sidebar && !sidebarActive()) return false;
     switch (entry.id) {
+      // The person's own sidebar has Show names under icons in its place (2.0.0-cg).
+      case "appearance.compact_rail":
+        return !sidebarActive();
       // Settings › Call Assistant: with screen help or Show on my phone.
       case "assistant":
         return !!ctx.screenHelp || !!ctx.phoneView;
