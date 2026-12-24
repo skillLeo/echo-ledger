@@ -10,10 +10,10 @@ import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
-import com.echoledger.mobile.net.UsageWorker
 import com.echoledger.mobile.recording.Pcm
 import java.time.Instant
 import java.util.UUID
@@ -111,7 +111,12 @@ class PracticeMic(
 
         /** The microphone opened, or null when it can't be. */
         fun microphone(): Microphone?
-        fun report(usage: UsageReport)
+
+        /**
+         * Where its usage goes (API 2.0.0-bx): each stream's report is checkpointed while it runs and queued at its end
+         * ([LiveUsage.start]); a token no stream opened is reported at 0 ms ([LiveUsage.report]).
+         */
+        val usage: LiveUsage
 
         /** Runs [work] away from the caller's thread (stopping waits for the reader). */
         fun background(work: () -> Unit) {
@@ -148,8 +153,8 @@ class PracticeMic(
     @Volatile var language: String? = null
         private set
 
-    /** A stream in use, and its engine (its time is reported as that engine's). */
-    private class Open(val stream: Stream, val provider: String?)
+    /** A stream in use, its engine (its time is reported as that engine's) and its usage under its token's grant. */
+    private class Open(val stream: Stream, val provider: String?, val usage: LiveUsage.Run)
 
     private val streamer = AtomicReference<Open?>(null)
     private val order = Mutex()
@@ -215,11 +220,13 @@ class PracticeMic(
         val token = token(language) ?: return null
         if (stopped) {
             // Stopped while the token came: no stream is made for it, and its grant closes at nothing.
-            parts.report(usage(UUID.randomUUID().toString(), token.provider, sessionId, 0L, Instant.now().toString()))
+            reportUnopened(token)
             return null
         }
         val grant = token.grants.firstOrNull { it.protocol in SttCapacity.STREAMS }
         if (token.mode != "cloud" || grant == null) {
+            // None of its streams can be used here: one that names a grant is settled at 0 ms (API 2.0.0-bx).
+            if (token.grantId != null) reportUnopened(token)
             trouble(Trouble.NotSetUp)
             return null
         }
@@ -227,7 +234,11 @@ class PracticeMic(
         val mine = generation.incrementAndGet()
         capacity.opened(mine, 1)
         val stream = parts.stream(grant, { event -> if (generation.get() == mine) heard(event, mine) }, { end -> ended(end, mine) })
-        streamer.getAndSet(Open(stream, token.provider))?.let { earlier ->
+        // Its report, under its token's grant, is checkpointed from before its socket opens (API 2.0.0-bx).
+        val usage = parts.usage.start { id ->
+            usage(id, token.provider, sessionId, stream.streamedMs(), Instant.now().toString(), token.grantId, token.account)
+        }
+        streamer.getAndSet(Open(stream, token.provider, usage))?.let { earlier ->
             stream.carry(earlier.stream.handOver())
             close(earlier)
         }
@@ -333,12 +344,16 @@ class PracticeMic(
     }
 
     private fun close(open: Open) {
-        val stream = open.stream
-        stream.stop()
+        open.stream.stop()
         // One whose socket never opened reports 0 ms, so the server closes its token's grant at nothing (API 2.0.0-bf). A
         // server without practice usage yet answers 422: the report is dropped then, never retried in a loop.
-        parts.report(usage(UUID.randomUUID().toString(), open.provider, sessionId, stream.streamedMs(), Instant.now().toString()))
+        open.usage.end()
     }
+
+    /** A token no stream was made for: 0 ms under its grant. */
+    private fun reportUnopened(token: SttTokenResponse) = parts.usage.report(
+        usage(UUID.randomUUID().toString(), token.provider, sessionId, 0L, Instant.now().toString(), token.grantId, token.account)
+    )
 
     /** Closes the microphone and the stream (waiting for the reader away from the caller), and reports its time. */
     fun stop() {
@@ -357,7 +372,7 @@ class PracticeMic(
 
     /**
      * The phone's own parts: its speech token (`practice` with the session since API 2.0.0-ax: the Practice budget's,
-     * never the transcription minutes), [SttStreamer], [AudioRecord] and the usage worker.
+     * never the transcription minutes), [SttStreamer], [AudioRecord] and the app's live usage (its usage worker).
      */
     private class AndroidParts(private val context: Context, private val api: ApiClient, private val sessionId: String) : Parts {
         override suspend fun token(language: String?, fallback: Boolean): SttTokenResponse =
@@ -403,7 +418,7 @@ class PracticeMic(
             }
         }
 
-        override fun report(usage: UsageReport) = UsageWorker.report(context, usage)
+        override val usage: LiveUsage = LiveUsage.of(context)
     }
 
     companion object {
@@ -430,15 +445,28 @@ class PracticeMic(
             else -> Trouble.Unavailable
         }
 
-        /** The usage of a practice's speech: `practice`, with its session, never dictation's. */
-        fun usage(reportId: String, provider: String?, sessionId: String, streamedMs: Long, endedAt: String) = UsageReport(
+        /**
+         * The usage of a practice's speech: `practice`, with its session, never dictation's; under [grantId] (API 2.0.0-bx),
+         * kept for the pairing [account] that got its token.
+         */
+        fun usage(
+            reportId: String,
+            provider: String?,
+            sessionId: String,
+            streamedMs: Long,
+            endedAt: String,
+            grantId: String? = null,
+            account: com.echoledger.mobile.data.UsageAccount? = null
+        ) = UsageReport(
             reportId = reportId,
             useCase = "practice",
             provider = provider ?: "assemblyai",
             sessionId = sessionId,
             streamedMs = streamedMs.coerceIn(0, 86_400_000),
             channels = 1,
-            endedAt = endedAt
+            endedAt = endedAt,
+            grantId = grantId,
+            account = account
         )
     }
 }
