@@ -549,6 +549,12 @@ checked) and an optional note, where `{reference}` becomes the request's code. T
 each request; apps older than v1.7 get the same as text. While all of them are empty, the older **Payment
 instructions** text is shown instead, as before.
 
+**JazzCash (since 2.0.0-bw).** In the same form, under **JazzCash (optional)**: the account's name (exactly as JazzCash
+shows it) and its number (03 and 9 more digits; spaces, dashes or +92 in front are fine). Once the number is set, the
+Pay screens in the apps and the console show **Pay by JazzCash** under **Pay by bank transfer**, each with Copy; with
+no bank account set, JazzCash alone. Leave both empty and customers see only the bank. The receipt, the transaction ID
+and your approval work the same for both. The activity log keeps only the number's last 4 digits.
+
 ### Card payments (Freemius)
 
 People can pay for a plan by card through **Freemius**, which sells as the merchant of record: Freemius charges the

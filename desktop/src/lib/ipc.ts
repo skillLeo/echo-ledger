@@ -286,12 +286,17 @@ export interface PaymentState {
   max_bytes: number | null;
   accepts: string[];
 }
+/**
+ * One account to pay into. Since 2.0.0-bw `method` is "bank" (as before) or "jazzcash" (a JazzCash mobile account:
+ * `title` its name, `account_number` 03 and 9 digits, no branch or IBAN); an older server sends none: a bank.
+ */
 export interface PaymentAccount {
   bank: string | null;
   branch: string | null;
   title: string | null;
   account_number: string | null;
   iban: string | null;
+  method?: "bank" | "jazzcash" | string | null;
 }
 /** One receipt on a request; its picture is read through the core (`receiptFile`). */
 export interface Proof {

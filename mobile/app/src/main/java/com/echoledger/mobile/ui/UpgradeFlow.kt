@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.echoledger.mobile.core.PayTo
 import com.echoledger.mobile.core.PlanFormat
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.core.Receipts
@@ -468,6 +469,25 @@ private fun PromoField(vm: MainViewModel, plan: String?, onApplied: (PromoCheckD
     }
 }
 
+/** Classic's names for a payment detail and an account's section (it has no Urdu). */
+private fun classicLabel(label: PayTo.Label): String = when (label) {
+    PayTo.Label.AccountTitle -> "Account title"
+    PayTo.Label.Iban -> "IBAN"
+    PayTo.Label.AccountNumber -> "Account number"
+    PayTo.Label.Bank -> "Bank"
+    PayTo.Label.AccountName -> "Account name"
+    PayTo.Label.JazzCashNumber -> "JazzCash number"
+}
+
+private fun classicHeading(heading: PayTo.Heading): String = when (heading) {
+    PayTo.Heading.PayTo -> "Pay to"
+    PayTo.Heading.BankTransfer -> "Pay by bank transfer"
+    PayTo.Heading.JazzCash -> "Pay by JazzCash"
+}
+
+/** The details written in a monospaced face: the numbers. */
+private val classicMono = setOf(PayTo.Label.Iban, PayTo.Label.AccountNumber, PayTo.Label.JazzCashNumber)
+
 @Composable
 private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () -> Unit, onLater: () -> Unit) {
     val context = LocalContext.current
@@ -475,7 +495,7 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
     val c = LocalEchoColors.current
     val payment = request.payment
     val amount = request.amountDuePkr
-    val account = payment?.accounts?.firstOrNull()
+    val accounts = PayTo.accounts(payment?.accounts.orEmpty())
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = Space.s2)) {
             SettingsSection(null, footer = "Send exactly this amount. A different amount can slow down your upgrade.") {
@@ -485,7 +505,7 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
                     request.amountDue?.let { CopyRow("Amount", it, it.filter(Char::isDigit)) }
                 }
             }
-            if (payment?.accounts.isNullOrEmpty()) {
+            if (accounts.isEmpty()) {
                 // An older or not yet set up server: its own written instructions.
                 val text = payment?.note ?: request.paymentInstructions
                 if (!text.isNullOrBlank()) {
@@ -496,20 +516,12 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
                     }
                 }
             } else {
-                payment?.accounts?.forEach { a ->
-                    SettingsSection("Pay to") {
-                        a.title?.let { CopyRow("Account title", it) }
-                        a.iban?.let {
-                            RowDivider(inset = false)
-                            CopyRow("IBAN", PlanFormat.groupIban(it), it.replace(" ", ""), mono = true)
-                        }
-                        a.accountNumber?.let {
-                            RowDivider(inset = false)
-                            CopyRow("Account number", it, it.filter(Char::isDigit), mono = true)
-                        }
-                        a.bank?.let {
-                            RowDivider(inset = false)
-                            CopyRow("Bank", listOfNotNull(it, a.branch).joinToString(", "), it)
+                // Since 2.0.0-bw a JazzCash account may follow the bank: its name and number, under its own heading.
+                accounts.forEach { a ->
+                    SettingsSection(classicHeading(a.heading)) {
+                        a.rows.forEachIndexed { i, row ->
+                            if (i > 0) RowDivider(inset = false)
+                            CopyRow(classicLabel(row.label), row.shown, row.copied, mono = row.label in classicMono)
                         }
                     }
                 }
@@ -517,34 +529,47 @@ private fun PayStep(request: UpgradeRequestDto, planName: String, onReceipt: () 
             request.referenceCode?.let { ref ->
                 SettingsSection(
                     "Reference",
-                    footer = "If your bank app has a note or remarks box, write this. If you forget, that's fine. Your receipt is enough."
+                    footer = "If your payment app has a note or remarks box, write this. " +
+                        "If you forget, that's fine. Your receipt is enough."
                 ) { CopyRow("Reference", ref, mono = true) }
             }
             Column(
                 Modifier.padding(horizontal = Space.screen + Space.s1).padding(bottom = Space.s4),
                 verticalArrangement = Arrangement.spacedBy(Space.s3)
             ) {
-                Text("Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.", style = type.body, color = c.text)
-                account?.title?.let {
+                Text(
+                    if (PayTo.onlyJazzCash(accounts)) {
+                        "Send to this JazzCash number from JazzCash or any app that sends to JazzCash."
+                    } else {
+                        "Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay."
+                    },
+                    style = type.body,
+                    color = c.text
+                )
+                PayTo.bankTitle(accounts)?.let {
                     Text(
                         "Your bank app shows the account title before you confirm. It should say $it. If it doesn't, stop and contact us.",
                         style = type.body,
                         color = c.text
                     )
                 }
-                if (!payment?.accounts.isNullOrEmpty()) {
+                PayTo.jazzCashName(accounts)?.let {
+                    Text(
+                        "Your app shows the account name before you confirm. It should say $it. If it doesn't, stop and contact us.",
+                        style = type.body,
+                        color = c.text
+                    )
+                }
+                if (accounts.isNotEmpty()) {
                     payment?.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = type.body, color = c.textMuted) }
                 }
                 EchoButton("Share details", {
                     val text = buildString {
                         appendLine("Pay for EchoLedger $planName")
                         (amount?.let { PlanFormat.rupees(it) } ?: request.amountDue)?.let { appendLine("Amount: $it") }
-                        account?.title?.let { appendLine("Account title: $it") }
-                        account?.iban?.let { appendLine("IBAN: ${it.replace(" ", "")}") }
-                        account?.accountNumber?.let { appendLine("Account number: $it") }
-                        account?.bank?.let { appendLine("Bank: $it") }
+                        PayTo.shareLines(accounts, ::classicLabel, ::classicHeading).forEach { appendLine(it) }
                         request.referenceCode?.let { appendLine("Reference: $it") }
-                        if (account == null) (payment?.note ?: request.paymentInstructions)?.let { appendLine(it) }
+                        if (accounts.isEmpty()) (payment?.note ?: request.paymentInstructions)?.let { appendLine(it) }
                     }.trim()
                     runCatching {
                         context.startActivity(
