@@ -477,7 +477,7 @@ fun V2LibraryScreen(
                 labelRow = null
             },
             labelsV2 = labelsOn,
-            onCreateLabel = listActions::createLabel
+            onCreateLabel = { name, colour, icon -> listActions.createLabel(name, colour, icon) }
         )
     }
     asking?.let { ask ->
