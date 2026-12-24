@@ -24,7 +24,7 @@ commands.allow = [
   "assist_state", "auth_code_send", "auth_code_verify", "auth_options", "auth_page_open", "auth_sign_up", "auth_start",
   "auto_record_set", "badge_get", "bin_erase", "bin_list", "call_choice", "call_offers_reset", "call_rule_delete",
   "call_rule_save", "call_rule_update", "call_rules_get", "call_rules_settings_set", "call_undo_hover",
-  "cancel_recording", "capture_retry_system", "client_ask", "client_brief_refresh", "client_brief_save",
+  "cancel_recording", "capture_retry_system", "client_archive", "client_ask", "client_brief_refresh", "client_brief_save",
   "client_bundle", "client_create", "client_delete", "client_file_delete", "client_file_upload", "client_files_pick",
   "client_instructions_add", "client_memory_add", "client_memory_delete", "client_memory_update", "client_rule_add",
   "client_rule_delete", "client_rules", "client_screens", "client_update", "client_workspace", "copy_last_minutes",

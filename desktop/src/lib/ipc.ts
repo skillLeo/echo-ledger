@@ -2846,7 +2846,10 @@ export const api = {
   session: (id: string) => invoke<Record<string, unknown>>("session_detail", { id }),
   transcript: (id: string) => invoke<TranscriptDetail>("transcript_detail", { id }),
   deleteSession: (id: string) => invoke<void>("delete_session", { id }),
-  clients: () => invoke<{ data: ClientFolder[] }>("list_clients"),
+  /** `archived` (projects_v2): the archived projects too, each with its `archived_at` (since 2.0.0-ai). */
+  clients: (archived = false) => (archived ? invoke<{ data: ClientFolder[] }>("list_clients", { archived: true }) : invoke<{ data: ClientFolder[] }>("list_clients")),
+  /** Archive a project with its subprojects, or bring it back (since 2.0.0-ai). */
+  archiveClient: (id: string, archived: boolean) => invoke<{ data: ClientFolder }>("client_archive", { id, archived }),
   organiseSession: (id: string, patch: SessionOrganisePatch) => invoke<{ data: LibraryItem }>("session_organise", { id, patch }),
   bulkSessions: (ids: string[], action: BulkAction, clientId: string | null = null, label: string | null = null) =>
     invoke<number>("sessions_bulk", { ids, action, clientId, label }),
@@ -2862,8 +2865,11 @@ export const api = {
   /** What Transcribe selected would use and the minutes left this month (null = no limit), before it starts. */
   sessionsTranscribeEstimate: (ids: string[]) => invoke<TranscribeEstimate>("sessions_transcribe_estimate", { ids }),
   /** A new project; `parentId` makes it a subfolder (since v1.5). */
-  createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null) =>
-    invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
+  /** `looks`: the redesigned Projects' icon, colour and line (contract 2.0.0-cd), sent only when given. */
+  createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null, looks?: Partial<Pick<ClientFolder, "icon" | "color_token" | "description">>) =>
+    looks
+      ? invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId, looks })
+      : invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
   /** `parent_id` moves a project into another one, null to the top level (since v1.5). */
   updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever" | "icon" | "color_token" | "description">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
   // Projects, smart folders, filing rules, sharing and links (since v1.5).

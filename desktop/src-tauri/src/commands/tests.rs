@@ -415,6 +415,15 @@ fn a_projects_keep_forever_switch_goes_through_the_patch() {
 }
 
 #[test]
+fn a_new_project_takes_its_looks_and_nothing_else_from_the_page() {
+    let looks = json!({"color_token": "green", "description": "Palm oil imports", "icon": null, "user_id": 7, "parent_id": "elsewhere"}).as_object().unwrap().clone();
+    let body = with_looks(new_client_body("Lagos Traders", None, None, None).unwrap(), Some(&looks));
+    assert_eq!(body, json!({"name": "Lagos Traders", "color": null, "avatar": null, "color_token": "green", "description": "Palm oil imports", "icon": null}));
+    // Without looks (every caller before projects_v2): the body as it was.
+    assert_eq!(with_looks(new_client_body("Acme", None, None, None).unwrap(), None), json!({"name": "Acme", "color": null, "avatar": null}));
+}
+
+#[test]
 fn a_projects_looks_and_description_go_through_the_patch() {
     // Contract 2.0.0-cd: the redesigned Projects' Settings sets them; the counts the server works out never go back.
     let patch = json!({"icon": "briefcase", "color_token": "teal", "description": "Spare parts shop", "file_count": 2, "last_activity_at": "2026-12-24T10:00:00Z", "color_token_chosen": true})

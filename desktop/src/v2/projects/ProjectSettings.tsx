@@ -56,10 +56,13 @@ export type ProjectSettingsProps = {
   onProjectChanged?: (change: Partial<ClientFolder> & { id: string }) => void;
   /** Delete project… (the Projects page's dialog). */
   onDelete?: (() => void) | null;
+  /** Archive, or Unarchive when `archived` (projects_v2, since 2.0.0-ai). */
+  onArchive?: (() => void) | null;
+  archived?: boolean;
   say: (text: string) => void;
 };
 
-export function ProjectSettings({ project, keepForever, rules, onProjectChanged, onDelete, say }: ProjectSettingsProps) {
+export function ProjectSettings({ project, keepForever, rules, onProjectChanged, onDelete, onArchive, archived = false, say }: ProjectSettingsProps) {
   useLanguage();
   const saved = { name: project.name, description: project.description ?? "", colour: colorOf(project) };
   const [name, setName] = useState(saved.name);
@@ -117,6 +120,15 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
       </section>
       {keepForever}
       {rules}
+      {onArchive && (
+        <section className="el-group" aria-labelledby="el-pv2-settings-archive">
+          <h2 className="el-caption el-body-strong el-group__title" id="el-pv2-settings-archive">{archived ? t("Unarchive") : t("Archive")}</h2>
+          <Card className="el-form">
+            <p className="el-secondary">{archived ? t("It goes back to Projects with its folders.") : t("It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.")}</p>
+            <span><Button onClick={onArchive}>{archived ? t("Unarchive") : t("Archive")}</Button></span>
+          </Card>
+        </section>
+      )}
       {onDelete && (
         <section className="el-group" aria-labelledby="el-pv2-settings-delete">
           <h2 className="el-caption el-body-strong el-group__title" id="el-pv2-settings-delete">{t("Delete")}</h2>

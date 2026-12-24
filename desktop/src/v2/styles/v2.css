@@ -3811,3 +3811,4 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 }
 .el-pv2-colours__item[aria-checked="true"] { border-color: var(--el-role-accent-default); }
 .el-pv2-colours__item:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-width); }
+.el-pv2-new { gap: var(--el-space-16); }

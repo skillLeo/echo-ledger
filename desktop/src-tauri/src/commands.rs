@@ -1895,9 +1895,18 @@ pub async fn delete_session(app: AppHandle, id: String) -> AppResult<()> {
     Ok(())
 }
 
+/// The projects; `archived` (the redesigned Projects, projects_v2): the archived ones too, for their own section.
 #[tauri::command]
-pub async fn list_clients(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
-    state.api()?.clients().await
+pub async fn list_clients(state: State<'_, AppState>, archived: Option<bool>) -> AppResult<serde_json::Value> {
+    let api = state.api()?;
+    if archived.unwrap_or(false) { api.clients_with_archived().await } else { api.clients().await }
+}
+
+/// Archives a project with every subproject in it, or brings it back (since 2.0.0-ai); an older server says it can't.
+#[tauri::command]
+pub async fn client_archive(state: State<'_, AppState>, id: String, archived: bool) -> AppResult<serde_json::Value> {
+    let answer = state.api()?.archive_client(&id, archived).await;
+    when_available(answer)?.ok_or_else(|| needs_newer_server("Archiving a project"))
 }
 
 /// The upload queue, oldest first.
@@ -2984,10 +2993,28 @@ pub fn new_client_body(name: &str, color: Option<String>, avatar: Option<String>
     Ok(body)
 }
 
-/// A new client folder (a project; since v1.5 inside another one with `parent_id`).
+/// The redesigned Projects' looks a new project may be made with (contract 2.0.0-cd).
+pub const CLIENT_LOOKS_KEYS: [&str; 3] = ["icon", "color_token", "description"];
+
+/// A new project's body with the looks it was given (only [`CLIENT_LOOKS_KEYS`]; nothing else from the page).
+pub fn with_looks(mut body: serde_json::Value, looks: Option<&serde_json::Map<String, serde_json::Value>>) -> serde_json::Value {
+    for (key, value) in looks.map(|l| allowed_patch(l, &CLIENT_LOOKS_KEYS)).unwrap_or_default() {
+        body[key] = value;
+    }
+    body
+}
+
+/// A new client folder (a project; since v1.5 inside another one with `parent_id`; since 2.0.0-cd with its looks).
 #[tauri::command]
-pub async fn client_create(state: State<'_, AppState>, name: String, color: Option<String>, avatar: Option<String>, parent_id: Option<String>) -> AppResult<serde_json::Value> {
-    let body = new_client_body(&name, color, avatar, parent_id)?;
+pub async fn client_create(
+    state: State<'_, AppState>,
+    name: String,
+    color: Option<String>,
+    avatar: Option<String>,
+    parent_id: Option<String>,
+    looks: Option<serde_json::Map<String, serde_json::Value>>,
+) -> AppResult<serde_json::Value> {
+    let body = with_looks(new_client_body(&name, color, avatar, parent_id)?, looks.as_ref());
     state.api()?.create_client(&body).await
 }
 

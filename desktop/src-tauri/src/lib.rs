@@ -999,6 +999,7 @@ pub fn run() {
             commands::toggle_mic_note,
             commands::record_now,
             commands::record_into,
+            commands::client_archive,
             commands::notification_test,
             commands::notification_send,
             commands::notify_when_ready,

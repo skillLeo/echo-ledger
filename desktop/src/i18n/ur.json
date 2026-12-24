@@ -4037,5 +4037,12 @@
   "Calls that match a rule go into this project by themselves.": "جو کالز کسی قاعدے سے ملیں وہ خود اس پروجیکٹ میں چلی جاتی ہیں۔",
   "What is this project?": "یہ پروجیکٹ کیا ہے؟",
   "One line, if you like.": "چاہیں تو ایک سطر۔",
-  "Give the project a name.": "پروجیکٹ کو نام دیں۔"
+  "Give the project a name.": "پروجیکٹ کو نام دیں۔",
+  "Create project": "پروجیکٹ بنائیں",
+  "Auto-file calls from": "ان کی کالز خود یہاں آئیں",
+  "A contact's number or email: their calls go into this project by themselves.": "کسی رابطے کا نمبر یا ای میل: ان کی کالز خود اس پروجیکٹ میں چلی جائیں گی۔",
+  ":name archived": ":name آرکائیو ہو گیا",
+  ":name is back in Projects": ":name دوبارہ پروجیکٹس میں ہے",
+  "It goes back to Projects with its folders.": "یہ اپنے فولڈرز کے ساتھ پروجیکٹس میں واپس چلا جائے گا۔",
+  "It leaves Projects with its folders, and nothing in it changes. Its recordings stay in the Library.": "یہ اپنے فولڈرز کے ساتھ پروجیکٹس سے ہٹ جائے گا، اور اس میں کچھ نہیں بدلے گا۔ اس کی ریکارڈنگز لائبریری میں رہیں گی۔"
 }

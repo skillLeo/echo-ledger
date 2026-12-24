@@ -3,7 +3,7 @@
 // first steps), Settings last (name, line and colour saved; Keep forever and filing rules moved there; Delete), and
 // the page without the flag unchanged.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup as cleanupPage, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ClientFolder, ClientWorkspace, MemoryLine } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem } from "../../test/fixtures";
@@ -175,6 +175,21 @@ describe("a project's page with projects_v2", () => {
     expect(p.onProjectChanged).toHaveBeenCalledWith(expect.objectContaining({ id: "c1", color_token: "green", description: "Lawn exports" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete project…" }));
     expect(p.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("Archive is in the menu and in Settings; an archived project says Unarchive", async () => {
+    const onArchive = vi.fn();
+    await show({ onArchive });
+    fireEvent.click(screen.getByRole("button", { name: "Project menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    expect(onArchive).toHaveBeenCalledTimes(1);
+    await openTab("Settings");
+    fireEvent.click(within(screen.getByRole("region", { name: "Archive" })).getByRole("button", { name: "Archive" }));
+    expect(onArchive).toHaveBeenCalledTimes(2);
+    cleanupPage();
+    await show({ onArchive, archived: true });
+    await openTab("Settings");
+    expect(within(screen.getByRole("region", { name: "Unarchive" })).getByRole("button", { name: "Unarchive" })).toBeInTheDocument();
   });
 
   it("indigo and purple, drawn as blue and pink, show those swatches as chosen", () => {

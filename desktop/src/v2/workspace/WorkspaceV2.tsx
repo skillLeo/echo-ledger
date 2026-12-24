@@ -133,6 +133,9 @@ export type WorkspaceV2Props = {
   onRecordHere?: (() => void) | null;
   /** Delete project… (Settings, with v2). */
   onDelete?: (() => void) | null;
+  /** Archive, or Unarchive for an archived project (the menu and Settings, with v2). */
+  onArchive?: (() => void) | null;
+  archived?: boolean;
   /** Every project (its folders' recordings, the drag targets). */
   projects?: readonly ClientFolder[];
   /** The project it sits in; Back goes there (null: the Projects page). */
@@ -169,7 +172,7 @@ export type WorkspaceV2Props = {
 
 export function WorkspaceV2({
   project, projects = [], parent = null, folders = [], menu = [], onShare, onSend, onRequest, startTab = null, rules = false, aiNotesInPlan = true, onMoveRecordings, onProjectChanged,
-  notify = () => undefined, onBack, onProjects, onOpenProject, onOpenRecording, onLibrary, v2 = false, onRename, onRecordHere, onDelete,
+  notify = () => undefined, onBack, onProjects, onOpenProject, onOpenRecording, onLibrary, v2 = false, onRename, onRecordHere, onDelete, onArchive, archived = false,
 }: WorkspaceV2Props) {
   useLanguage();
   const [tab, setTab] = useState<Tab>(startTab?.tab ?? (v2 ? "overview" : "recordings"));
@@ -294,7 +297,7 @@ export function WorkspaceV2({
           {!v2 && <Button title={t("The brief, memory and recent call notes as one text, ready to paste into a chat")} onClick={() => void copyForAi()}>{t("Copy for AI")}</Button>}
           {v2 ? (
             <Menu label={t("Project menu")} button={{ variant: "quiet", icon: Icons.MoreIcon }}
-              items={[{ label: t("Copy for AI"), onPick: () => void copyForAi() }, ...menu]} />
+              items={[{ label: t("Copy for AI"), onPick: () => void copyForAi() }, ...(onArchive ? [{ label: archived ? t("Unarchive") : t("Archive"), onPick: onArchive }] : []), ...menu]} />
           ) : menu.length > 0 && <Menu label={t("Project menu")} items={menu} button={{ variant: "quiet", icon: Icons.MoreIcon }} />}
         </div>
       </header>
@@ -313,7 +316,7 @@ export function WorkspaceV2({
             rules={v2 ? undefined : rulesPart} />
         )}
         {tab === "settings" && v2 && (
-          <ProjectSettings project={project} keepForever={keepForever} rules={rulesPart} onProjectChanged={onProjectChanged} onDelete={onDelete} say={say} />
+          <ProjectSettings project={project} keepForever={keepForever} rules={rulesPart} onProjectChanged={onProjectChanged} onDelete={onDelete} onArchive={onArchive} archived={archived} say={say} />
         )}
         {tab === "files" && (
           <>
