@@ -51,6 +51,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $started_at since 2.0.0-ap: when it was switched on
  * @property string|null $card_plan_id card payments: the Freemius plan the person started paying for by card
  * @property Carbon|null $card_started_at card payments: when they last went to Freemius's checkout for it
+ * @property bool $card_sandbox card payments: a checkout for it was opened in test mode (its payments count only then)
  * @property-read StorageAddon|null $storageAddon
  * @property-read User $user
  * @property-read Workspace $workspace
@@ -222,6 +223,6 @@ class UpgradeRequest extends Model
     {
         return ['approved_until' => 'datetime', 'decided_at' => 'datetime', 'percent' => 'integer', 'amount_due_pkr' => 'integer',
             'paid_at' => 'datetime', 'proof_requested_at' => 'datetime', 'cancelled_at' => 'datetime', 'addon_bytes' => 'integer',
-            'starts_at' => 'datetime', 'started_at' => 'datetime', 'card_started_at' => 'datetime'];
+            'starts_at' => 'datetime', 'started_at' => 'datetime', 'card_started_at' => 'datetime', 'card_sandbox' => 'boolean'];
     }
 }

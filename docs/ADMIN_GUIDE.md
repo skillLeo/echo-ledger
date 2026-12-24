@@ -551,18 +551,22 @@ card, handles the tax and sends the receipt, and pays the money out to the compa
 interface flag, off for everyone; while it is off nothing changes anywhere, and the apps never read it.
 
 **Setting it up (super admin, once):**
-1. In the Freemius Developer Dashboard, make the product and one plan for each paid plan here, priced by the month in
-   US dollars. The card price lives only in Freemius; the rupee price on **Plans** stays the bank transfer price.
+1. In the Freemius Developer Dashboard, make the product and one plan for each paid plan sold by card, priced in US
+   dollars: **Pro** at US$ 12 a month (US$ 108 a year; EchoLedger's checkout sells the month). **Business** has no card
+   price at launch: give it no Freemius plan ID, so it stays bank transfer and JazzCash. The card price lives only in
+   Freemius; the rupee price on **Plans** stays the bank transfer price.
 2. **Admin panel → API Credentials → Freemius (card payments, optional):** **Product ID**, **Public key** and
    **Secret key**, from the product's settings in the Freemius dashboard. They are stored encrypted and never shown
    again; card payments count as set up only with all three.
 3. **Admin panel → Plans → Card payments** (staff who may change server settings): the **Freemius plan ID** of each
    paid plan (digits, as Freemius shows it; two plans cannot share one), and **Test mode (Freemius sandbox)** while you
-   try it with Freemius's test cards. A plan with no ID is paid by bank transfer only.
+   try it with Freemius's test cards. A plan with no ID is paid by bank transfer only. A checkout opened in test mode
+   stays a test one: its payments give a plan only while test mode is on, so a test card used after you turn it off
+   gives nothing (you are told, in case it was a real payment). Turn it off before customers pay.
 4. In the Freemius dashboard's webhooks, add the address shown on **API Credentials → Webhook URLs** under "Freemius
    webhook (card payments)" (it ends in `/api/webhooks/freemius`) and send these events: `license.created`,
    `license.updated`, `license.extended`, `license.shortened`, `license.plan.changed`, `license.cancelled`,
-   `license.expired`, `license.deleted`, `payment.refund` and `payment.dispute.created`.
+   `license.expired`, `license.deleted`, `payment.created`, `payment.refund` and `payment.dispute.created`.
 5. In the Freemius checkout's settings, set the address people go back to after paying to the one shown under it,
    "Freemius return address after checkout" (it ends in `/app/settings/plan/card-payment`).
 6. **Admin panel → Interface flags → card_payments:** opt in yourself or a few people first; **Everyone** when a test
@@ -576,27 +580,41 @@ the payment is confirmed (usually within seconds). That page never switches a pl
 webhook does.
 
 **What a card payment does.** The first payment approves the request exactly as **Approve** does for a bank transfer,
-until the end date Freemius gives the license: the person gets the same email and notice, and the activity log says
-"approved … by Card payment (Freemius)". Then the plan follows the license: a renewal moves the end date (no email from
-us; Freemius sends the receipt), a plan change at Freemius moves the plan, a cancelled renewal keeps the plan until its
-end, and an expired or deleted license ends it the way an expiring bank plan ends. If another card license of the same
-workspace still runs, the workspace goes on that one's plan until its end instead.
+until the end date Freemius gives the license and one day more, so a renewal whose news comes a little late never
+drops anyone: the person gets the same email and notice, and the activity log says "approved … by Card payment
+(Freemius)". It always gives the plan the request asked for: if the Freemius plan IDs were changed after the checkout,
+you are told instead. Then the plan follows the license: a renewal moves the end date (no email from us; Freemius sends
+the receipt), even one that comes after the plan ended (a charge Freemius tried again); a plan change at Freemius moves
+the plan, a cancelled renewal keeps the plan until its end, and an expired or deleted license ends it at once, the way
+an expiring bank plan ends. If another card license of the same workspace still runs, the workspace goes on that one's
+plan until its end instead.
+
+**Refunds and disputes.** Refunds are made by staff in the Freemius dashboard (the policy: 14 days on the first
+payment), never by this server. A **full refund** of the last payment, or a **dispute** with the bank, ends the card plan
+at once, as a deleted license does; a plan paid since by bank transfer or JazzCash stays. A **partial refund** keeps the
+plan running. You are told each time.
 
 **When you are told** (a notice in the bell and an email to each member of staff who answers upgrade requests). In
-each case nothing changes until you change it by hand:
+each case below nothing changes until you change it by hand:
 - a card payment for an email with no account here, for a Freemius plan with no plan ID here, or by someone with no
   request that went to card checkout for that plan;
 - a card payment that was not applied because the plan was changed since the license last set it (by staff, a bank
   transfer or another license), its request was already decided another way, or a plan change waits to start;
-- a **refund** or a **dispute**: the plan stays as it is. Change it on their page if it should end now; Freemius pays
-  the money back, nothing is refunded here.
+- a card payment for another plan than the request asked for (the Freemius plan IDs changed since the checkout);
+- a card payment from a checkout opened in test mode, after test mode was turned off: check in Freemius whether it was
+  a real payment;
+- a refund whose amount could not be matched to the license's last payment: end the plan on their page if it was a
+  full refund (full refunds and disputes are told too, but those end the card plan by themselves);
+- a card payment event that could not be applied after five tries: check the person's plan against Freemius.
 
 **Safety.** Every event must carry Freemius's signature, made with the secret key over the exact body; one without it
 or with a wrong one is refused and kept nowhere, and one for another product too. Each event is applied once, however
 often it is sent, and only in the order Freemius sent them: an older event never undoes a newer one, and an ended
-license comes back only with a newer event that grants it again. An event older than **Settings → Delete recordings &
-transcripts after** (the days webhook events are kept) is refused, so an old event sent again cannot change anything.
-The keys are never written to the log.
+license comes back only with a newer event that grants it for longer than it ran (a renewal). An event without its
+time, or older than **Settings → Delete recordings & transcripts after** (the days webhook events are kept), is
+refused, so an old event sent again cannot change anything. The keys, and what an event holds, are never written to
+the log. Never roll back the card licenses migration once card payments are live: it drops each license's link to
+its account, and every renewal after that would come to you.
 
 ## 5. Usage and costs
 

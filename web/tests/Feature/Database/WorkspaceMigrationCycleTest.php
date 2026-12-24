@@ -2313,11 +2313,13 @@ it('adds the card checkout of a plan request, empty for every request, and takes
 
     cycleArtisan('migrate');
     expect($schema->hasColumn('upgrade_requests', 'card_plan_id'))->toBeTrue()->and($schema->hasColumn('upgrade_requests', 'card_started_at'))->toBeTrue()
-        ->and($db->table('upgrade_requests')->where('id', $id)->value('card_plan_id'))->toBeNull();
+        ->and($db->table('upgrade_requests')->where('id', $id)->value('card_plan_id'))->toBeNull()
+        ->and((bool) $db->table('upgrade_requests')->where('id', $id)->value('card_sandbox'))->toBeFalse();
 
     $db->table('upgrade_requests')->where('id', $id)->update(['card_plan_id' => '31001', 'card_started_at' => $now]);
     cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CARD_CHECKOUT]);
     expect($schema->hasColumn('upgrade_requests', 'card_plan_id'))->toBeFalse()->and($schema->hasColumn('upgrade_requests', 'card_started_at'))->toBeFalse()
+        ->and($schema->hasColumn('upgrade_requests', 'card_sandbox'))->toBeFalse()
         ->and($db->table('upgrade_requests')->where('id', $id)->value('plan'))->toBe('pro');
 });
 
@@ -2342,7 +2344,11 @@ it('adds the card licenses, which go with their account, and takes them away aga
     $db->table('freemius_licenses')->insert(['fs_license_id' => '5001', ...$license]);
     expect(fn () => $db->table('freemius_licenses')->insert(['fs_license_id' => '5001', ...$license]))->toThrow(QueryException::class);
     expect((bool) $db->table('freemius_licenses')->value('is_cancelled'))->toBeFalse()
-        ->and($db->table('freemius_licenses')->value('ended_at'))->toBeNull()->and($db->table('freemius_licenses')->value('applied_plan_key'))->toBeNull();
+        ->and($db->table('freemius_licenses')->value('ended_at'))->toBeNull()->and($db->table('freemius_licenses')->value('applied_plan_key'))->toBeNull()
+        ->and((bool) $db->table('freemius_licenses')->value('sandbox'))->toBeFalse()->and($db->table('freemius_licenses')->value('last_payment_id'))->toBeNull();
+    // A license Freemius told of before it was matched (its end, or its last payment): no account, workspace or plan yet.
+    $db->table('freemius_licenses')->insert(['fs_license_id' => '5002', 'ended_at' => $now, 'created_at' => $now, 'updated_at' => $now]);
+    expect($db->table('freemius_licenses')->where('fs_license_id', '5002')->value('user_id'))->toBeNull();
 
     cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_CARD_LICENSES]);
     expect($schema->hasTable('freemius_licenses'))->toBeFalse()->and($db->table('upgrade_requests')->where('id', $request)->value('plan'))->toBe('pro');

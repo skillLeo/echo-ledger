@@ -47,7 +47,8 @@ final class CardCheckout
     public function start(User $user, UpgradeRequest $request): string
     {
         $fsPlanId = (string) $this->freemius->planIdFor($request->plan);
-        $request->forceFill(['card_plan_id' => $fsPlanId, 'card_started_at' => now()])->save();
+        // A checkout once opened in test mode stays marked: its test payments never count once test mode is off.
+        $request->forceFill(['card_plan_id' => $fsPlanId, 'card_started_at' => now(), 'card_sandbox' => (bool) $request->card_sandbox || $this->freemius->sandbox()])->save();
 
         // Plans are paid by the month (the request's page says ":plan, 1 month").
         return $this->freemius->checkoutUrl($fsPlanId, (string) $user->email, Freemius::CYCLE_MONTHLY);

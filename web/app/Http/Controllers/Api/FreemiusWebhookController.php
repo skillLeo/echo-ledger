@@ -19,6 +19,7 @@ use Throwable;
  * - Freemius not set up (API Credentials): 503.
  * - No `x-signature`, or not the secret key's HMAC-SHA256 of the raw body: 401, nothing stored or applied.
  * - Signed, but for another product (`plugin_id`, when present): 403.
+ * - Without a readable `created` time: 200, nothing stored or applied (it could not be put in order with the others).
  * - Older than the window webhook_events are kept for (the retention days; 7 without one): 200, nothing applied, one
  *   line in the log without the event, since a replay that old could no longer be recognised.
  * - Stored once in webhook_events under its `id` (or the raw body's SHA-256 without one): a key already stored is a
@@ -61,8 +62,13 @@ final class FreemiusWebhookController extends Controller
             return response()->json(['message' => 'Not this product.', 'code' => 'wrong_product'], 403);
         }
         $created = CardPaymentEvents::createdAt($event);
+        if ($created === null) {
+            logger()->info('Ignored a Freemius event without its time', ['type' => is_string($event['type'] ?? null) ? mb_substr($event['type'], 0, 64) : null]);
+
+            return response()->json(['received' => true, 'ignored' => 'no time']);
+        }
         $window = WebhookEvent::keepDays() > 0 ? WebhookEvent::keepDays() : self::FALLBACK_WINDOW_DAYS;
-        if ($created !== null && $created->lessThan(now()->subDays($window))) {
+        if ($created->lessThan(now()->subDays($window))) {
             logger()->info('Ignored a Freemius event older than the replay window', ['type' => is_string($event['type'] ?? null) ? mb_substr($event['type'], 0, 64) : null, 'window_days' => $window]);
 
             return response()->json(['received' => true, 'ignored' => 'too old']);
@@ -73,7 +79,8 @@ final class FreemiusWebhookController extends Controller
         try {
             $stored = WebhookEvent::query()->createOrFirst(['provider' => self::PROVIDER, 'idempotency_key' => $key], ['payload' => $event, 'status' => 'received']);
         } catch (Throwable $e) {
-            report($e);
+            // The kind of failure only: a database error's message can hold what the event held.
+            logger()->error('Could not store a Freemius event', ['error' => class_basename($e)]);
 
             return response()->json(['message' => 'Temporary failure.', 'code' => 'service_unavailable'], 503);
         }
@@ -83,7 +90,7 @@ final class FreemiusWebhookController extends Controller
         try {
             Bus::dispatchNow(new ProcessFreemiusWebhookJob($stored->id));
         } catch (Throwable $e) {
-            report($e);
+            logger()->warning('Card payment event failed; queued to try again', ['webhook_event' => $stored->id, 'error' => class_basename($e)]);
             ProcessFreemiusWebhookJob::dispatch($stored->id);
         }
 

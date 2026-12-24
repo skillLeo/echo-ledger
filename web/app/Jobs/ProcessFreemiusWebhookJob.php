@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Filament\Admin\Pages\UpgradeRequestsPage;
 use App\Models\WebhookEvent;
 use App\Services\CardPayments\CardPaymentEvents;
+use App\Services\Entitlements\UpgradeRequests;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
@@ -42,10 +44,21 @@ final class ProcessFreemiusWebhookJob implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        // The reason only: the event (a customer's email among it) stays encrypted in its row, and out of the log.
+        // The kind of failure only: the event (a customer's email among it) stays encrypted in its row, and out of the
+        // log; a database error's message could hold it.
         WebhookEvent::query()->whereKey($this->webhookEventId)->update([
             'status' => 'failed',
-            'error' => mb_substr($exception !== null ? class_basename($exception).': '.$exception->getMessage() : 'Card payment event failed.', 0, 2000),
+            'error' => $exception !== null ? class_basename($exception) : 'Card payment event failed.',
         ]);
+        logger()->error('Card payment event failed for good', ['webhook_event' => $this->webhookEventId, 'error' => $exception !== null ? class_basename($exception) : null]);
+        // A payment nobody applied: the staff who answer upgrade requests hear of it (bell and email).
+        try {
+            app(UpgradeRequests::class)->alertStaffAbout('Card payment event failed',
+                "A Freemius event (webhook event {$this->webhookEventId}) could not be applied after {$this->tries} tries, so nothing it says was changed here. "
+                .'Check the customer\'s plan against Freemius, and the server log for that webhook event.',
+                null, UpgradeRequestsPage::getUrl(panel: 'admin'), 'Open upgrade requests');
+        } catch (Throwable $e) {
+            logger()->error('Could not tell staff of a failed card payment event', ['webhook_event' => $this->webhookEventId, 'error' => class_basename($e)]);
+        }
     }
 }
