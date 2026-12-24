@@ -3705,5 +3705,21 @@
     "Sort projects: :sort": "پروجیکٹس کی ترتیب: :sort",
     "Sort projects": "پروجیکٹس کی ترتیب",
     "No project matches": "کوئی پروجیکٹ نہیں ملا",
-    "Matches": "نتائج"
+    "Matches": "نتائج",
+    "Keep each client's calls, voice notes and files in one place.": "ہر کلائنٹ کی کالز، وائس نوٹس اور فائلیں ایک جگہ رکھیں۔",
+    "Your projects": "آپ کے پروجیکٹس",
+    "Search projects": "پروجیکٹس میں تلاش کریں",
+    "Sort: :sort": "ترتیب: :sort",
+    "Last activity": "آخری سرگرمی",
+    "Date created": "بنانے کی تاریخ",
+    "Grid": "گرڈ",
+    ", pinned": "، پن شدہ",
+    "Archived projects show here.": "آرکائیو شدہ پروجیکٹس یہاں نظر آتے ہیں۔",
+    "Nothing sent to you yet": "ابھی آپ کو کچھ نہیں بھیجا گیا",
+    "When a teammate sends you a recording or a project, it shows here.": "جب کوئی ساتھی آپ کو ریکارڈنگ یا پروجیکٹ بھیجے گا، وہ یہاں نظر آئے گا۔",
+    ":count file|:count files": ":count فائل|:count فائلیں",
+    "In :name": ":name میں",
+    "From :name": "منجانب :name",
+    "Request files": "فائلیں منگوائیں",
+    "A link anyone can use to send you voice notes and files": "ایسا لنک جس سے کوئی بھی آپ کو وائس نوٹس اور فائلیں بھیج سکے"
 }
