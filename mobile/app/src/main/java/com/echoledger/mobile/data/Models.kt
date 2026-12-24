@@ -1262,8 +1262,26 @@ data class ClientDto(
     /** Since 2.0.0-ai (UX-09): when it was archived (ISO-8601), or null while it is not (and on an older server). */
     @SerialName("archived_at") val archivedAt: String? = null,
     /** Since 2.0.0-am (STO-A): its recordings are never deleted by retention. */
-    @SerialName("keep_forever") val keepForever: Boolean = false
+    @SerialName("keep_forever") val keepForever: Boolean = false,
+    /** Since 2.0.0-cd (projects_v2): one of the 30 project icon names, or null for its initials. */
+    val icon: String? = null,
+    /** Since 2.0.0-cd: one of the 8 colour names, the name's default when none was chosen; null from an older server. */
+    @SerialName("color_token") val colorToken: String? = null,
+    /** Since 2.0.0-cd: the person picked [colorToken] (it no longer follows the name). */
+    @SerialName("color_token_chosen") val colorTokenChosen: Boolean = false,
+    /** Since 2.0.0-cd: one line, at most 140 characters, or null. */
+    val description: String? = null,
+    /** Since 2.0.0-cd: its documents, images and pasted instructions. */
+    @SerialName("file_count") val fileCount: Int = 0,
+    /** Since 2.0.0-cd: the newest recording, file or submission in it (ISO-8601), or null; Last activity sorts by it. */
+    @SerialName("last_activity_at") val lastActivityAt: String? = null
 )
+
+/**
+ * A project's look as the picker sets it (2.0.0-cd): [icon] null is its initials, [colorToken] null goes back to the
+ * name's default, [description] empty or null is none. All three are sent, so what the sheet shows is what is kept.
+ */
+data class ProjectLookEdit(val icon: String?, val colorToken: String?, val description: String?)
 
 /** A filing rule of a project (since v1.5): "title" contains, "app" (a source_app), or a "contact". */
 @Serializable

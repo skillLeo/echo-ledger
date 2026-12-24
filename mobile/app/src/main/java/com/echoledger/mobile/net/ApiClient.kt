@@ -1182,6 +1182,17 @@ class ApiClient(
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
     }
 
+    /** `PATCH /api/clients/{id}` (since 2.0.0-cd): a project's icon, colour and one-line description. */
+    suspend fun setProjectLook(id: String, edit: com.echoledger.mobile.data.ProjectLookEdit): ClientDto {
+        val body = buildJsonObject {
+            put("icon", edit.icon?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+            put("color_token", edit.colorToken?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+            val description = edit.description?.trim()?.takeIf { it.isNotEmpty() }
+            put("description", description?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+        }.toString().toRequestBody(jsonType)
+        return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
     /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
     suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
         val body = buildJsonObject {
