@@ -239,6 +239,11 @@ reports.
   minutes, and the limits: minutes a month, storage (GB), devices per person, retention (days), seats, AI credits (US$
   a month), longest recording (minutes), recordings a day. An empty number means no limit. **Engines** says which
   speech engines the plan may use (the person's own Groq key and the computer's own transcription cost you nothing).
+  Live captions and dictation need one that streams: AssemblyAI, ElevenLabs, Soniox or Azure Speech. A plan without
+  any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
+  Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
+  list that the plan has; a plan with AssemblyAI also uses ElevenLabs where a language's list puts it first, so Pro
+  keeps the captions it had in every language.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
@@ -631,7 +636,9 @@ its account, and every renewal after that would come to you.
   customers** by cost (each opens their page); per provider (Groq, AssemblyAI, ElevenLabs, Soniox, Anthropic with its
   uses, Gemini), per workspace and per person; the last six months; **Period** (this month, last month, the last 7 or
   30 days, this year, or your own dates) and a workspace filter; **Download CSV**. The dollars come from **Prices** on
-  the same page (edit one when a provider changes theirs).
+  the same page (edit one when a provider changes theirs). Azure MAI counts at US$ 0.54 an hour (Microsoft's price
+  for MAI-Transcribe-2, a promotion until 31 Dec 2026; a saved 0.10 moved to it with the update): check Azure's price
+  in January and change it here if it went up.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.

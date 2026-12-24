@@ -1047,6 +1047,16 @@ readiness**, which is Critical: a call that will not be recorded is always said.
 in Android's settings, it says so here with **Turn on in Android**. **Recording** cannot be switched off: Android shows it
 while a recording runs.
 
+**In the web console**, **Settings → Notifications** can show the same notifications as your browser's own while the
+console is open in a tab. Turn on **Show notifications** and allow them when the browser asks. **Play sounds**, **Quiet
+hours** (from and to, on your computer's clock) and **Notify me about** work as in the apps, with one switch for each
+kind: **Transcription**, **Enhancement**, **Uploads**, **Sharing**, **Account & security**, **Usage & limits**, **Plan &
+payments** and **Other**. **Send a test notification** shows one. Your choices are kept with your account, but each
+browser asks for its own permission. Nothing shows while no console tab is open: for that, use the apps, or the emails
+under **Email me about**. Like any notification on your computer, they can show the titles of your recordings, device
+names and who shared with you, also on a locked screen or while you share your screen: turn them off, or use **Quiet
+hours**, before you present.
+
 **The bell in the console (since v1.6)** counts only what needs you: a transcription or upload that failed, the monthly
 limit reached, an answer to your upgrade request, and calls waiting for **Keep** or **Discard**. Finished transcripts,
 new devices and shares are listed but not counted. Above nine it says **9+**.
@@ -1187,7 +1197,8 @@ If you paid for it, write to us and we refund it.
   after adding it, use **Re-transcribe** on that recording.
 - The computer app has no transcription engine of its own: its transcripts come from your plan's minutes, or from your
   Groq key on a plan without included transcription. Live captions during a call use EchoLedger's speech service and
-  follow your plan.
+  follow your plan: Free has no live captions or dictation (the apps offer the upgrade), except captions during your
+  Call Assistant session, within its minutes.
 
 ## 15b. Screen moments: what was on the screen (since v1.5)
 

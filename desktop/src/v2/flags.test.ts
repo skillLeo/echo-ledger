@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useLayoutEffect, useState } from "react";
-import { ALL_OFF, CA_FLAG_NAMES, DESIGN_KEY, DESKTOP_V2_FLAGS, READ_RETRY_MS, UI_FLAG_NAMES, anyV2, applyDesign, chooseDesign, designOffer, parseUiState, readDesign, readUiState, setClassic, useUiFlags } from "./flags";
+import { ALL_OFF, CA_FLAG_NAMES, DESIGN_KEY, DESKTOP_V2_FLAGS, FLAGS_WAIT_MS, READ_RETRY_MS, UI_FLAG_NAMES, anyV2, applyDesign, chooseDesign, designOffer, parseUiState, readDesign, readUiState, setClassic, useUiFlags } from "./flags";
 import { LAUNCH_CA_FLAGS, caFlagsOnForTests, caFlagsSwitchMode, keepCaFlagsForTests } from "./caFlagsSwitch";
 import { keepsFlagsAsSet } from "../test/caFlags";
 import { CA_FLAGS, FLAGS, LAUNCH_FLAGS } from "./gallery/cases.mjs";
@@ -556,5 +556,99 @@ describe("useUiFlags hears the core's first answer (ui:flags)", () => {
     unmount();
     await act(flushAsync);
     expect(listenerCount("ui:flags")).toBe(0);
+  });
+
+  describe("the core says when it has heard from the server (ui_heard): the window waits for it at start", () => {
+    /** A newer core before its first config read has ended: everything off, not heard yet (ui_flags.rs `cached`). */
+    const NOT_YET = { ...BEFORE_CONFIG, ui_heard: false };
+    const HEARD_V2 = { ...V2, ui_heard: true };
+    afterEach(() => vi.useRealTimers());
+
+    it("waits, drawing nothing, until the core's ui:flags, then shows the person's design: never everything off first", async () => {
+      respond("ui_flags", NOT_YET);
+      const { result } = renderHook(() => useUiFlags(true, "library", false));
+      expect(result.current[3]).toBe(true);
+      await act(flushAsync);
+      expect(callsOf("ui_flags")).toHaveLength(1);
+      expect(result.current[3]).toBe(true);
+      expect(result.current[2]).toBeNull();
+      respond("ui_flags", HEARD_V2);
+      await emitEvent("ui:flags", HEARD_V2);
+      expect(result.current[3]).toBe(false);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+      expect(result.current[2]).toBe("library");
+    });
+
+    it("waits FLAGS_WAIT_MS at most: then draws what it has, and the core's late ui:flags applies at once", async () => {
+      vi.useFakeTimers();
+      respond("ui_flags", NOT_YET);
+      const { result } = renderHook(() => useUiFlags(true, "library", false));
+      await act(flushAsync);
+      await act(async () => void vi.advanceTimersByTime(FLAGS_WAIT_MS - 1));
+      expect(result.current[3]).toBe(true);
+      await act(async () => void vi.advanceTimersByTime(1));
+      expect(result.current[3]).toBe(false);
+      expect(result.current[2]).toBe("library");
+      expect(result.current[0]).toEqual(ALL_OFF);
+      expect(FLAGS_WAIT_MS).toBeLessThanOrEqual(5000);
+      respond("ui_flags", HEARD_V2);
+      await emitEvent("ui:flags", HEARD_V2);
+      await act(flushAsync);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+      expect(result.current[2]).toBe("library");
+    });
+
+    it("a page change while it waits asks again and still waits, within the same FLAGS_WAIT_MS", async () => {
+      vi.useFakeTimers();
+      respond("ui_flags", NOT_YET);
+      const { result, rerender } = renderHook(({ screen }) => useUiFlags(true, screen, false), { initialProps: { screen: "library" } });
+      await act(flushAsync);
+      await act(async () => void vi.advanceTimersByTime(FLAGS_WAIT_MS / 2));
+      rerender({ screen: "record" });
+      await act(flushAsync);
+      expect(callsOf("ui_flags")).toHaveLength(2);
+      expect(result.current[3]).toBe(true);
+      await act(async () => void vi.advanceTimersByTime(FLAGS_WAIT_MS / 2));
+      expect(result.current[3]).toBe(false);
+      expect(result.current[2]).toBe("record");
+    });
+
+    it("the core's read ended (ui_heard true), even with everything off: drawn at once, and a later change waits for the next screen", async () => {
+      respond("ui_flags", { ...BEFORE_CONFIG, ui_heard: true });
+      const { result } = renderHook(() => useUiFlags(true, "library", false));
+      await act(flushAsync);
+      expect(result.current[3]).toBe(false);
+      expect(result.current[2]).toBe("library");
+      expect(result.current[0]).toEqual(ALL_OFF);
+      // Everything off is not the server's answer to show for good (a read that failed): ui:flags applies at once, as before.
+      await emitEvent("ui:flags", HEARD_V2);
+      expect(result.current[0].flags["ui_v2.shell"]).toBe(true);
+    });
+
+    it("an older core (no ui_heard) keeps it waiting only for its first read; a failed read not even for its tries again", async () => {
+      vi.useFakeTimers();
+      respond("ui_flags", BEFORE_CONFIG);
+      const older = renderHook(() => useUiFlags(true, "library", false));
+      expect(older.result.current[3]).toBe(true);
+      await act(flushAsync);
+      expect(older.result.current[3]).toBe(false);
+      older.unmount();
+      fail("ui_flags", "the core is busy");
+      const failing = renderHook(() => useUiFlags(true, "library", false));
+      await act(flushAsync);
+      expect(failing.result.current[3]).toBe(false);
+      expect(failing.result.current[2]).toBeNull();
+    });
+
+    it("never waits signed out, while recording, or in the pill and the after-call card (atOnce: false)", async () => {
+      respond("ui_flags", NOT_YET);
+      expect(renderHook(() => useUiFlags(false, "library", false)).result.current[3]).toBe(false);
+      expect(renderHook(() => useUiFlags(true, "library", true)).result.current[3]).toBe(false);
+      const pill = renderHook(() => useUiFlags(true, "run-1", false, { atOnce: false }));
+      expect(pill.result.current[3]).toBe(false);
+      await act(flushAsync);
+      expect(pill.result.current[3]).toBe(false);
+      expect(pill.result.current[2]).toBe("run-1");
+    });
   });
 });
