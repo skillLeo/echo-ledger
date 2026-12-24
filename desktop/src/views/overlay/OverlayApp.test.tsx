@@ -120,6 +120,12 @@ describe("caption overlay", () => {
     const line = screen.getByText("Good morning.", { exact: false });
     expect(line.querySelector(".who")).toHaveClass("spk-2");
     expect(line.querySelector(".who")).toHaveTextContent("Client");
+    // The room after the name is on its end side, so an Urdu window keeps it between the name and the words.
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "styles.css"), "utf8");
+    expect(css).toContain(".caption-line .who { font-size: var(--text-xs); font-weight: 600; margin-inline-end: var(--space-2); }");
     await pushChannelMessage(final(1, "Me", "Hi there."));
     expect(screen.getByText("Hi there.", { exact: false }).querySelector(".who")).toHaveClass("spk-1");
   });
