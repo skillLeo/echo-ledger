@@ -50,6 +50,16 @@ it('gives each error its own sentence and main button', function (int $code, str
     '503' => [503, 'We&#039;ll be back in a few minutes', '>Try again</a>'],
 ]);
 
+it('says on 403 that the page is another account\'s or outside the person\'s role, in English and Urdu, not only "share it again"', function () {
+    $sentence = 'It belongs to another account or workspace, or your role here doesn\'t include it. Sign in with the account it was shared with, or ask the workspace\'s owner.';
+    $en = $this->get('/__error-page/403')->assertForbidden()->getContent();
+    expect($en)->toContain(e($sentence))->not->toContain('share it again');
+
+    $ur = $this->get('/__error-page/403', ['Accept-Language' => 'ur'])->assertForbidden()->getContent();
+    expect($ur)->toContain('<html lang="ur" dir="rtl">')->toContain(e(__($sentence, [], 'ur')))
+        ->and(__($sentence, [], 'ur'))->not->toBe($sentence)->toContain('رول');
+});
+
 it('tries the same address again after a crash, and never shows what went wrong inside', function () {
     $body = $this->get('/__error-page/crash?x=1')->assertStatus(500)->getContent();
 

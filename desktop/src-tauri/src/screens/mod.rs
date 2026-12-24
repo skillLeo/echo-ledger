@@ -30,6 +30,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::audio::{RecordingInfo, RecordingMode};
 use crate::net::api::ApiClient;
 use crate::net::models::ServerConfig;
+use crate::owner::Owner;
 use crate::settings::ScreensDuring;
 use platform::ScreenSystem;
 use privacy::{Facts, HoldReason};
@@ -657,13 +658,14 @@ pub fn due(app: &AppHandle) -> bool {
     !ScreenStore::in_dir(&state.data_dir).due(Utc::now(), state.owner().as_ref()).is_empty()
 }
 
-/// Sends the screens that are due (the upload worker, after the recordings). A server without screen moments or a
-/// plan without them ends the capture and deletes the stored screens of the account signed in: they could never be
-/// sent (another account's wait for it). Returns how many were sent.
-pub async fn send(app: &AppHandle, api: &ApiClient) -> usize {
+/// Sends the screens that are due (the upload worker, after the recordings) for `current`, the account of the sign-in
+/// `api` is (read with it, never later: a sign-in since does not send its screens with this token). A server without
+/// screen moments or a plan without them ends the capture and deletes the stored screens of that account: they could
+/// never be sent (another account's wait for it). Returns how many were sent.
+pub async fn send(app: &AppHandle, api: &ApiClient, current: Option<&Owner>) -> usize {
     let state = app.state::<crate::AppState>();
     let store = ScreenStore::in_dir(&state.data_dir);
-    let current = state.owner();
+    let current = current.cloned();
     if store.due(Utc::now(), current.as_ref()).is_empty() {
         return 0;
     }

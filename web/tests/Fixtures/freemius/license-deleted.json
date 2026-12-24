@@ -1,0 +1,36 @@
+{
+    "id": "90006",
+    "created": "2027-01-16 09:00:00",
+    "updated": null,
+    "type": "license.deleted",
+    "state": "pending",
+    "developer_id": "1201",
+    "plugin_id": "24680",
+    "user_id": "880",
+    "install_id": null,
+    "data": {
+        "license_id": "5001"
+    },
+    "event_trigger": "system",
+    "process_time": null,
+    "objects": {
+        "user": {
+            "id": "880",
+            "created": "2027-01-15 09:58:12",
+            "updated": null,
+            "email": "nida.shah@example.test",
+            "first": "Nida",
+            "last": "Shāh",
+            "picture": "https://secure.gravatar.com/avatar/00000000000000000000000000000000?s=80&d=mp",
+            "ip": "203.0.113.24",
+            "is_verified": true,
+            "auth": "password",
+            "is_marketing_allowed": false,
+            "is_beta": false,
+            "gross": 12.0,
+            "email_status": "delivered",
+            "last_login_at": null,
+            "note": null
+        }
+    }
+}

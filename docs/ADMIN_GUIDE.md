@@ -573,7 +573,7 @@ interface flag, off for everyone; while it is off nothing changes anywhere, and 
 5. In the Freemius checkout's settings, set the address people go back to after paying to the one shown under it,
    "Freemius return address after checkout" (it ends in `/app/settings/plan/card-payment`).
 6. **Admin panel → Interface flags → card_payments:** opt in yourself or a few people first; **Everyone** when a test
-   purchase has gone through from start to end.
+   purchase has gone through from start to end (the steps and checks: docs/runbooks/CARD_SANDBOX_TEST.md).
 
 **What people see.** On **Pay for Pro** (the step after asking), **Pay by card** comes above the bank details: only
 for a plan with a Freemius plan ID, and not for a lower plan nor a price with a promo code or the student offer (those

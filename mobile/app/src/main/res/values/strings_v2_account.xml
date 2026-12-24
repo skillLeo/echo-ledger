@@ -188,4 +188,13 @@
         <item quantity="one">You did this many times in the last hour. Try again in %1$d minute.</item>
         <item quantity="other">You did this many times in the last hour. Try again in %1$d minutes.</item>
     </plurals>
+    <!-- Profile, besides the name and email, as on the computer. -->
+    <string name="v2_acct_not_verified">Not verified</string>
+    <string name="v2_acct_workspace">Workspace</string>
+    <string name="v2_acct_since">Member since</string>
+    <string name="v2_acct_workspace_role">%1$s, %2$s</string>
+    <string name="v2_acct_role_owner">Owner</string>
+    <string name="v2_acct_role_admin">Admin</string>
+    <string name="v2_acct_role_member">Member</string>
+    <string name="v2_acct_role_viewer">Viewer</string>
 </resources>

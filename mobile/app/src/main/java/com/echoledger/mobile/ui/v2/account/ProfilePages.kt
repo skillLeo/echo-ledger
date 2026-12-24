@@ -39,6 +39,7 @@ import com.echoledger.mobile.account.AvatarCache
 import com.echoledger.mobile.account.AvatarEncoder
 import com.echoledger.mobile.account.EmailChange
 import com.echoledger.mobile.account.FieldCode
+import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AccountDto
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
@@ -47,10 +48,13 @@ import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
+import com.echoledger.mobile.ui.v2.components.EchoStatus
+import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.settings.focusedIf
 import com.echoledger.mobile.ui.v2.settings.highlightedIf
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +97,9 @@ fun ProfilePage(
     /** A search opened "profile.name" or "profile.photo": that part is lit. */
     highlight: String? = null,
     /** Back from Email came here: its row is focused again. */
-    emailFocused: Boolean = false
+    emailFocused: Boolean = false,
+    /** The plan, for a team workspace's name, role and seats when the account doesn't say. */
+    plan: PlanState? = null
 ) {
     val context = LocalContext.current
     val res = context.resources
@@ -242,8 +248,22 @@ fun ProfilePage(
                 Modifier.focusedIf(emailFocused),
                 value = account.pendingEmail?.let { stringResource(R.string.v2_acct_email_waiting_value) },
                 subtitle = stringResource(R.string.v2_acct_email_change),
+                trailing = if (account.emailVerified) {
+                    null
+                } else {
+                    { EchoStatus(stringResource(R.string.v2_acct_not_verified), EchoStatusKind.Warning) }
+                },
                 onClick = onEmail
             )
+        }
+        // The team workspace and the day the account began, as on the computer: facts, not settings, so no taps.
+        val workspace = ProfileFacts.workspaceLine(res, account, plan)
+        val since = ProfileFacts.since(account, screenLocale())
+        if (workspace != null || since != null) {
+            EchoGroupCard {
+                workspace?.let { EchoSettingRow(stringResource(R.string.v2_acct_workspace), value = it) }
+                since?.let { EchoSettingRow(stringResource(R.string.v2_acct_since), value = it) }
+            }
         }
     }
 }
