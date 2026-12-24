@@ -337,7 +337,7 @@ The console in the browser has the computer app's frame.
   **Sign out**.
 - **Shared › By me › Sent to people** lists every recording and project you sent to someone in this workspace, newest
   first: to whom, your note, when, and whether they saved a copy. A title opens the recording or project while it is
-  still there and yours to open (not one in **Recently deleted**). **Stop sharing** is in the row's **⋮** menu, in red.
+  still there and yours to open (not one in **Trash**). **Stop sharing** is in the row's **⋮** menu, in red.
   For members and viewers, **By me** is **Sent to people** alone. In **Shared › With me**, **Save to my library** is on
   the row and **Remove** in its **⋮** menu.
 - **Pages** show where they are above the title (for example **Shared › With me**) and one line about what they hold.
@@ -742,7 +742,7 @@ forever or stops keeping). An empty view says why it is empty and offers **Show 
 Library says **Failed uploads (2) · See why**, in amber beside any calls waiting for you. In that view each recording
 says what went wrong and what happens next, in plain words: an upload from a phone or computer is sent again by that
 device the next time EchoLedger is open there and online; **Retry** carries on an upload from this browser (choose the same file again) or transcribes a recording again
-(after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in Recently deleted, where it waits 7 days before it is erased.
+(after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in **Trash**, where it waits 7 days before it is erased.
 
 **Recordings made before you signed in (computer).** Recordings made on a computer while it was not yet signed in to
 an account wait there. The Library's **Needs you** shows one row for them, such as "3 recordings made on this computer
