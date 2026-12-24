@@ -3867,5 +3867,7 @@
   ":app is in front of the test window, so nothing was checked. Move it away and try again.": ":app ٹیسٹ ونڈو کے سامنے ہے، اس لیے کچھ نہیں جانچا گیا۔ اسے ہٹائیں اور دوبارہ کوشش کریں۔",
   "Press + or − to change": "بدلنے کے لیے + یا − دبائیں",
   "Send error reports": "خرابی کی رپورٹیں بھیجیں",
-  "When something in EchoLedger fails, it sends the kind of error and where in the app it happened. Never your recordings, transcripts, names or files.": "جب EchoLedger میں کچھ ناکام ہو تو یہ خرابی کی قسم اور ایپ میں اس کی جگہ بھیجتا ہے۔ آپ کی ریکارڈنگز، ٹرانسکرپٹ، نام یا فائلیں کبھی نہیں۔"
+  "When something in EchoLedger fails, it sends the kind of error and where in the app it happened. Never your recordings, transcripts, names or files.": "جب EchoLedger میں کچھ ناکام ہو تو یہ خرابی کی قسم اور ایپ میں اس کی جگہ بھیجتا ہے۔ آپ کی ریکارڈنگز، ٹرانسکرپٹ، نام یا فائلیں کبھی نہیں۔",
+  "Mic changed to :device. Still recording.": "مائیک اب :device ہے۔ ریکارڈنگ جاری ہے۔",
+  "Mic changed. Still recording.": "مائیک بدل گیا۔ ریکارڈنگ جاری ہے۔"
 }
