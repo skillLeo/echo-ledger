@@ -1730,7 +1730,7 @@ private fun LibraryRow(
             pinned = rowMenu && row.item.pinned && !underPinned,
             important = rowMenu && row.item.important,
             labels = if (rowMenu) {
-                row.item.labels.map { it to com.echoledger.mobile.ui.v2.components.labelDotColour(LibraryModel.labelColour(row.item, it)) }
+                row.item.labels.map { it to com.echoledger.mobile.ui.v2.components.rowMarkColour(LibraryModel.labelColour(row.item, it)) }
             } else {
                 emptyList()
             },
