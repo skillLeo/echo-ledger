@@ -300,60 +300,141 @@ pub fn recovered_owner(kept: Option<&RecordingOwner>, sign_in_now: Option<&str>,
     }
 }
 
-/// `signing_in.json`: a sign-in is being taken over. Written (and synced) before its token is kept and taken away once
-/// its queue is handed over, so a crash between the two is seen at the next start ([`finish_cut_short`]).
-#[derive(Serialize, Deserialize)]
+/// `signing_in.json`: sign-ins being taken over, one entry each, written (and synced) before its token is kept and taken
+/// away once its queue is handed over, so a crash between the two is seen at the next start ([`cut_short`]). Each names
+/// the server (and pins) its token is for: a token a crash left in the keychain may be for another server than the
+/// settings name. An entry is never replaced by a later sign-in, and goes only with its own sign-in ([`sign_in_done`]).
+#[derive(Default, Serialize, Deserialize)]
 struct SigningIn {
-    id: String,
+    #[serde(default)]
+    attempts: Vec<Attempt>,
 }
 
-/// A sign-in begins: its mark is kept before its token is. Its id, to take the mark away again ([`sign_in_done`]).
-pub fn begin_sign_in(data_dir: &Path) -> AppResult<String> {
+#[derive(Clone, Serialize, Deserialize)]
+struct Attempt {
+    id: String,
+    /// The server its token is for, without a trailing slash; empty for a mark that could not be read (any server).
+    server: String,
+    #[serde(default)]
+    pins: Vec<String>,
+}
+
+/// The mark as it is: none, or `Err` when it is there but can't be read.
+fn read_mark(data_dir: &Path) -> Result<Option<SigningIn>, ()> {
+    match std::fs::read(paths::signing_in(data_dir)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|_| ()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
+/// Keeps the mark (synced, so it is there before a token is), or takes it away once no sign-in is left in it.
+fn write_mark(data_dir: &Path, mark: &SigningIn) -> AppResult<()> {
     use std::io::Write;
-    let id = uuid::Uuid::new_v4().to_string();
     let path = paths::signing_in(data_dir);
+    if mark.attempts.is_empty() {
+        return clear_mark(data_dir);
+    }
     let tmp = path.with_extension("json.tmp");
     let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(&serde_json::to_vec(&SigningIn { id: id.clone() })?)?;
+    file.write_all(&serde_json::to_vec(mark)?)?;
     file.sync_all()?;
     std::fs::rename(tmp, path)?;
-    Ok(id)
-}
-
-/// Sign-in `id` is handed over (or was undone): its mark goes; one another sign-in made meanwhile stays.
-pub fn sign_in_done(data_dir: &Path, id: &str) -> AppResult<()> {
-    let path = paths::signing_in(data_dir);
-    let ours = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<SigningIn>(&b).ok()).is_some_and(|m| m.id == id);
-    if ours {
-        std::fs::remove_file(path)?;
-    }
     Ok(())
 }
 
-/// Whether a sign-in's mark is still there: a crash cut it short ([`begin_sign_in`]).
+fn clear_mark(data_dir: &Path) -> AppResult<()> {
+    match std::fs::remove_file(paths::signing_in(data_dir)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// A sign-in to `server` (its `pins`) begins: its entry is added to the mark before its token is kept. A mark an earlier
+/// sign-in left stays as it is (one that can't be read stays as a sign-in to a server not known). Its id, to take its
+/// entry away again ([`sign_in_done`]).
+pub fn begin_sign_in(data_dir: &Path, server: &str, pins: &[String]) -> AppResult<String> {
+    let unreadable = || Some(SigningIn { attempts: vec![Attempt { id: String::new(), server: String::new(), pins: Vec::new() }] });
+    let mut mark = read_mark(data_dir).unwrap_or_else(|()| unreadable()).unwrap_or_default();
+    let id = uuid::Uuid::new_v4().to_string();
+    mark.attempts.push(Attempt { id: id.clone(), server: Owner::new(server, None).server, pins: pins.to_vec() });
+    write_mark(data_dir, &mark)?;
+    Ok(id)
+}
+
+/// Sign-in `id` is over. `handed`: its token and queue are in place, which replaced every token kept before it, so the
+/// entries before its own go too; else (undone, the keychain given back the token before) only its own goes. Entries of
+/// other sign-ins stay, and so does a mark that can't be read.
+pub fn sign_in_done(data_dir: &Path, id: &str, handed: bool) -> AppResult<()> {
+    let Ok(Some(mut mark)) = read_mark(data_dir) else { return Ok(()) };
+    let Some(at) = mark.attempts.iter().position(|a| a.id == id) else { return Ok(()) };
+    if handed {
+        mark.attempts.drain(..=at);
+    } else {
+        mark.attempts.remove(at);
+    }
+    write_mark(data_dir, &mark)
+}
+
+/// Whether a mark is there: a sign-in was cut short, or is being taken over now.
 pub fn sign_in_cut_short(data_dir: &Path) -> bool {
     paths::signing_in(data_dir).exists()
 }
 
-/// At the start, a sign-in a crash cut short (its mark still there): the token kept may be the new sign-in's while
-/// account.json and the queue are still the account's before. Until the server says whose that token is, it counts as
-/// an account of its server not known: the sign-in before ends as the account it was and its work waits for it (never
-/// sent with that token), and the upload worker reads the account with the token ([`learn`]) before anything of an
-/// earlier account goes. `server`: the server the settings name. `renew`: gives the sign-in a fresh id
-/// (`Settings::sign_in_id`), so a recording of the one before put back after this is told apart ([`recovered_owner`]).
-/// Done whole or not at all; the mark goes last. True when there was one.
-pub fn finish_cut_short(data_dir: &Path, server: Option<&str>, renew: impl FnOnce() -> AppResult<()>) -> AppResult<bool> {
-    if !sign_in_cut_short(data_dir) {
-        return Ok(false);
+/// What the start does about a sign-in a crash cut short ([`cut_short`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CutShort {
+    /// No mark: nothing to do.
+    #[default]
+    Nothing,
+    /// Every token it may have kept is for the server the settings name: finished as an account of that server not
+    /// known yet, the settings taking the last sign-in's `pins` ([`finish_cut_short`]).
+    Finish { pins: Vec<String> },
+    /// A token it kept may be for another server than the settings name, or the mark can't be read: that token is
+    /// forgotten before it is used and the person signs in again. The queue stays the account's before (account.json),
+    /// for that sign-in's hand-over.
+    Forget,
+}
+
+/// What a mark still there at the start asks for (pure but for reading it), `server` the server the settings name.
+pub fn cut_short(data_dir: &Path, server: Option<&str>) -> CutShort {
+    match read_mark(data_dir) {
+        Ok(None) => CutShort::Nothing,
+        Ok(Some(mark)) => {
+            let here = server.filter(|s| !s.trim().is_empty()).map(|s| Owner::new(s, None).server);
+            let same = |a: &Attempt| here.as_deref().is_some_and(|h| !a.server.is_empty() && h.eq_ignore_ascii_case(&a.server));
+            match mark.attempts.last() {
+                Some(last) if mark.attempts.iter().all(same) => CutShort::Finish { pins: last.pins.clone() },
+                _ => CutShort::Forget,
+            }
+        }
+        Err(()) => CutShort::Forget,
     }
+}
+
+/// A sign-in a crash cut short whose token is for the server the settings name ([`CutShort::Finish`]): the token kept
+/// may be the new sign-in's while account.json and the queue are still the account's before. Until the server says
+/// whose that token is, it counts as an account of its server not known: the sign-in before ends as the account it was
+/// and its work waits for it (never sent with that token), and the upload worker reads the account with the token
+/// ([`learn`]) before anything of an earlier account goes. `renew` keeps the settings that sign-in had (its pins, a
+/// fresh id: a recording of the one before put back after this is told apart, [`recovered_owner`]). Done whole or not
+/// at all, the mark going last; done all the same when the mark went meanwhile (it is known to be cut short).
+pub fn finish_cut_short(data_dir: &Path, server: Option<&str>, renew: impl FnOnce() -> AppResult<()>) -> AppResult<()> {
     let outgoing = current(data_dir, server);
     let incoming = server.filter(|s| !s.trim().is_empty()).map(|s| Owner::new(s, None)).or_else(|| outgoing.as_ref().map(Owner::server_only));
-    if let Some(incoming) = incoming {
-        all_or_nothing(data_dir, || sign_in_ends(data_dir, outgoing.as_ref()).and_then(|()| hand_over(data_dir, outgoing.as_ref(), &incoming, false)))?;
-    }
-    renew()?;
-    std::fs::remove_file(paths::signing_in(data_dir))?;
-    Ok(true)
+    all_or_nothing(data_dir, || {
+        if let Some(incoming) = &incoming {
+            sign_in_ends(data_dir, outgoing.as_ref())?;
+            hand_over(data_dir, outgoing.as_ref(), incoming, false)?;
+        }
+        renew()?;
+        clear_mark(data_dir)
+    })
+}
+
+/// The token of a sign-in a crash cut short was forgotten ([`CutShort::Forget`]): its mark goes.
+pub fn forgotten(data_dir: &Path) -> AppResult<()> {
+    clear_mark(data_dir)
 }
 
 /// Whether a sign-in as `incoming` takes back what waits for an account of its server not known: only once the server
@@ -1857,17 +1938,16 @@ mod tests {
         queue_one_of_each(dir);
         queue_live(dir, &["u-a"], &["d-a"], &["e-a"]);
         // The sign-in begins (its mark), its token is kept, and the app stops here.
-        begin_sign_in(dir).unwrap();
-        assert!(sign_in_cut_short(dir));
+        begin_sign_in(dir, SERVER, &strings(&["sha256/SARA"])).unwrap();
+        let found = cut_short(dir, Some(SERVER));
+        assert_eq!(found, CutShort::Finish { pins: strings(&["sha256/SARA"]) }, "the token is for the server the settings name");
         let mut renewed = 0;
-        assert!(
-            finish_cut_short(dir, Some(SERVER), || {
-                renewed += 1;
-                Ok(())
-            })
-            .unwrap()
-        );
-        assert_eq!(renewed, 1, "a fresh sign-in id, so Ayesha's recordings put back later are told apart");
+        finish_cut_short(dir, Some(SERVER), || {
+            renewed += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(renewed, 1, "its pins and a fresh sign-in id, so Ayesha's recordings put back later are told apart");
         assert!(!sign_in_cut_short(dir), "the mark goes once it is done");
         assert_eq!(owners(dir), std::array::from_fn(|_| Some(a.clone())));
         assert_eq!(live(dir), Default::default());
@@ -1882,24 +1962,72 @@ mod tests {
         all_or_nothing(dir, || sign_in_ends(dir, Some(&b)).and_then(|()| hand_over(dir, Some(&b), &a, true))).unwrap();
         assert_eq!(live(dir), (strings(&["u-a"]), strings(&["d-a"]), strings(&["e-a"])));
         assert!(owners(dir).iter().all(|o| may_upload(o.as_ref(), Some(&a))));
-        // A finish that fails at a write leaves everything as it was, the mark too (tried again by the upload worker).
-        begin_sign_in(dir).unwrap();
+        // A finish that fails at a write leaves everything as it was, the mark too (finished later); one whose mark went
+        // meanwhile is finished all the same.
+        begin_sign_in(dir, SERVER, &[]).unwrap();
         let blocked = paths::held(dir).with_extension("json.tmp");
         std::fs::create_dir(&blocked).unwrap();
         let before = files(dir);
         assert!(finish_cut_short(dir, Some(SERVER), || panic!("not before the hand-over")).is_err());
         assert_eq!(files(dir), before, "nothing half done");
         std::fs::remove_dir(&blocked).unwrap();
-        // A mark another sign-in made meanwhile stays; one's own goes; with none there is nothing to finish.
         std::fs::remove_file(paths::signing_in(dir)).unwrap();
-        let first = begin_sign_in(dir).unwrap();
-        let second = begin_sign_in(dir).unwrap();
-        sign_in_done(dir, &first).unwrap();
-        assert!(sign_in_cut_short(dir));
-        sign_in_done(dir, &second).unwrap();
+        finish_cut_short(dir, Some(SERVER), || Ok(())).unwrap();
+        assert_eq!(set_aside_for(dir, &a, false), (strings(&["u-a"]), strings(&["d-a"]), strings(&["e-a"])), "set aside without its mark");
+    }
+
+    #[test]
+    fn a_second_sign_in_keeps_the_mark_of_one_not_finished_and_a_failed_one_takes_away_only_its_own() {
+        // Security review: a sign-in whose mark is still there (cut short, or one whose token the keychain kept after it
+        // failed) is never replaced or cleared by a later sign-in that fails: the token it may have left still counts.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let other = "https://other.example.test";
+        let _first = begin_sign_in(dir, other, &strings(&["sha256/OTHER"])).unwrap();
+        // A second sign-in, to the server the settings name, fails and gives the keychain its token before back.
+        let second = begin_sign_in(dir, SERVER, &[]).unwrap();
+        sign_in_done(dir, &second, false).unwrap();
+        assert!(sign_in_cut_short(dir), "the first one's mark stays");
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget, "its token may still be the other server's");
+        sign_in_done(dir, "not-one-of-them", true).unwrap();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget);
+        // A third one goes through: its token replaced every one kept before it, so their marks go with its own.
+        let third = begin_sign_in(dir, SERVER, &[]).unwrap();
+        sign_in_done(dir, &third, true).unwrap();
         assert!(!sign_in_cut_short(dir));
-        let before = files(dir);
-        assert!(!finish_cut_short(dir, Some(SERVER), || panic!("nothing to renew")).unwrap());
-        assert_eq!(files(dir), before);
+        // One that began after it (two at once) keeps its own.
+        let fourth = begin_sign_in(dir, SERVER, &[]).unwrap();
+        let fifth = begin_sign_in(dir, SERVER, &[]).unwrap();
+        sign_in_done(dir, &fourth, true).unwrap();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Finish { pins: Vec::new() });
+        sign_in_done(dir, &fifth, true).unwrap();
+        assert!(!sign_in_cut_short(dir));
+        // A mark that can't be read stays as a sign-in to a server not known, a later sign-in added to it.
+        std::fs::write(paths::signing_in(dir), b"{not json").unwrap();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget);
+        let sixth = begin_sign_in(dir, SERVER, &[]).unwrap();
+        sign_in_done(dir, &sixth, false).unwrap();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget, "still any server");
+        let seventh = begin_sign_in(dir, SERVER, &[]).unwrap();
+        sign_in_done(dir, &seventh, true).unwrap();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Nothing);
+    }
+
+    #[test]
+    fn a_token_a_crash_left_for_another_server_than_the_settings_name_is_forgotten_never_sent_there() {
+        // Security review: the keychain has the new sign-in's token, but the settings still name the server before (the
+        // app stopped before they were kept). That token is never used against that server: it is forgotten, and the
+        // person signs in again. So is one whose mark can't be read.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Nothing);
+        begin_sign_in(dir, "https://other.example.test/", &strings(&["sha256/OTHER"])).unwrap();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget);
+        assert_eq!(cut_short(dir, None), CutShort::Forget, "no server named");
+        assert_eq!(cut_short(dir, Some("https://OTHER.example.test")), CutShort::Finish { pins: strings(&["sha256/OTHER"]) }, "the same server");
+        std::fs::write(paths::signing_in(dir), b"").unwrap();
+        assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget, "a mark that can't be read");
+        forgotten(dir).unwrap();
+        assert!(!sign_in_cut_short(dir));
     }
 }

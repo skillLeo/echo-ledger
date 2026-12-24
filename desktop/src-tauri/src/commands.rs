@@ -307,11 +307,21 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // in memory, set under the lock below. A keychain that refuses leaves everything as it was; so does a queue that
     // can't be handed over, the keychain given back the token before (`restore_token`).
     let previous = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    // Its mark first, kept before the token is: a crash before the queue is handed over is finished at the next start as a
-    // sign-in whose account is not read yet (`owner::finish_cut_short`), so the queue before never goes with this token.
-    let signing_in = crate::owner::begin_sign_in(&state.data_dir)?;
+    // A sign-in a crash cut short that is not finished yet is finished first (its queue set aside for its account), under
+    // the queue lock: a new sign-in never takes over its mark or its token before that.
+    {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        if !state.finish_cut_short_locked() {
+            return Err(AppError::msg(LAST_SIGN_IN_UNFINISHED));
+        }
+    }
+    // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
+    // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
+    // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
+    // left stays.
+    let signing_in = crate::owner::begin_sign_in(&state.data_dir, api.base_url(), &final_pins)?;
     if let Err(e) = state.token_store.save(&registered.token) {
-        forget_sign_in_mark(&state.data_dir, &signing_in);
+        forget_sign_in_mark(&state.data_dir, &signing_in, false);
         return Err(AppError::Keychain(e));
     }
     let handed: AppResult<()> = {
@@ -360,14 +370,15 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         }
     };
     if let Err(e) = handed {
-        // The keychain has the token before again: nothing is left to finish.
+        // The keychain has the token before again: nothing of this sign-in is left to finish (an earlier one's mark stays).
         if restore_token(state.token_store.as_ref(), previous) {
-            forget_sign_in_mark(&state.data_dir, &signing_in);
+            forget_sign_in_mark(&state.data_dir, &signing_in, false);
         }
         return Err(e);
     }
-    // account.json names this sign-in now: its mark goes.
-    forget_sign_in_mark(&state.data_dir, &signing_in);
+    // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
+    forget_sign_in_mark(&state.data_dir, &signing_in, true);
+    state.cut_short_replaced();
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
@@ -382,10 +393,13 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     Ok(status(app))
 }
 
-/// The mark of a sign-in being taken over goes (`owner::sign_in_done`). One that stays is finished as a sign-in cut short
-/// at the next start, which keeps the queue for its account all the same.
-fn forget_sign_in_mark(data_dir: &std::path::Path, id: &str) {
-    if let Err(e) = crate::owner::sign_in_done(data_dir, id) {
+/// Why a sign-in waits: a sign-in a crash cut short could not be finished yet (its queue could not be set aside).
+const LAST_SIGN_IN_UNFINISHED: &str = "The last sign-in on this computer could not be finished yet. Restart EchoLedger, then sign in again.";
+
+/// The mark of a sign-in being taken over goes (`owner::sign_in_done`; `handed`: with the marks of sign-ins before it). One
+/// that stays is dealt with as a sign-in cut short at the next start, which keeps the queue for its account all the same.
+fn forget_sign_in_mark(data_dir: &std::path::Path, id: &str, handed: bool) {
+    if let Err(e) = crate::owner::sign_in_done(data_dir, id, handed) {
         eprintln!("[echoledger] the mark of a sign-in stays until the next start: {e}");
     }
 }

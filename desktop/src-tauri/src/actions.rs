@@ -4632,32 +4632,69 @@ mod upload_round_tests {
     }
 
     #[test]
-    fn a_sign_in_cut_short_that_the_start_could_not_finish_holds_every_round_until_it_is_finished() {
-        use std::sync::atomic::Ordering;
+    fn a_sign_in_cut_short_that_the_start_could_not_finish_holds_every_round_and_every_sign_in_until_it_is_finished() {
         let data = tempfile::tempdir().unwrap();
         let dir = data.path().to_path_buf();
-        let a = crate::owner::Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+        let server = "https://ledger.example.test";
+        let a = crate::owner::Owner::new(server, Some("ayesha@example.test"));
         a.save(&dir).unwrap();
+        crate::settings::Settings { server_url: Some(server.into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
         let mut usage = crate::net::uploader::UsageQueue::default();
         usage.push(crate::net::models::UsageReport { report_id: "u-a".into(), ..Default::default() });
         usage.save(&crate::net::sync::paths::usage(&dir)).unwrap();
-        crate::owner::begin_sign_in(&dir).unwrap();
+        crate::owner::begin_sign_in(&dir, server, &["sha256/NEW".to_string()]).unwrap();
         // held.json can't be written (its next copy is in the way): the start can't finish it.
         let blocked = crate::net::sync::paths::held(&dir).with_extension("json.tmp");
         std::fs::create_dir(&blocked).unwrap();
         let state = crate::AppState::load(dir.clone(), true);
-        assert!(state.sign_in_cut_short.load(Ordering::SeqCst));
+        let unfinished = || *state.cut_short.lock().unwrap() != crate::owner::CutShort::Nothing;
+        assert!(unfinished());
         let round = super::read_round(&state);
         assert!(matches!(&round.signed, Err(e) if e.to_string() == super::CUT_SHORT), "nothing goes");
         assert_eq!(crate::owner::Owner::load(&dir), Some(a.clone()), "nothing half done");
+        // A sign-in now would have to finish it first, under the queue lock, and can't: it is refused, the mark kept.
+        assert!(!state.finish_cut_short_locked());
         assert!(crate::owner::sign_in_cut_short(&dir));
+        // Its mark going meanwhile is no sign that it is done.
+        let mark = std::fs::read(crate::net::sync::paths::signing_in(&dir)).unwrap();
+        std::fs::remove_file(crate::net::sync::paths::signing_in(&dir)).unwrap();
+        assert!(!state.finish_cut_short_locked() && unfinished());
+        std::fs::write(crate::net::sync::paths::signing_in(&dir), mark).unwrap();
         // Once it can be written, the next round finishes it first.
         std::fs::remove_dir(&blocked).unwrap();
         let round = super::read_round(&state);
-        assert!(!state.sign_in_cut_short.load(Ordering::SeqCst) && !crate::owner::sign_in_cut_short(&dir));
+        assert!(!unfinished() && !crate::owner::sign_in_cut_short(&dir));
         assert!(!matches!(&round.signed, Err(e) if e.to_string() == super::CUT_SHORT));
         assert!(round.usage.is_empty(), "Ayesha's usage waits for her");
-        assert!(state.settings().sign_in_id.is_some(), "a fresh sign-in id");
+        let settings = state.settings();
+        assert!(settings.sign_in_id.is_some() && settings.pins == ["sha256/NEW"], "the sign-in's pins and a fresh id");
+    }
+
+    #[test]
+    fn a_token_a_crash_left_for_another_server_is_forgotten_as_the_keychain_is_read() {
+        // Security review: the keychain has a token for another server than the settings name (the app stopped before
+        // they were kept): it never reaches memory, the keychain forgets it, and the queue stays the account's before.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path().to_path_buf();
+        let server = "https://ledger.example.test";
+        let a = crate::owner::Owner::new(server, Some("ayesha@example.test"));
+        a.save(&dir).unwrap();
+        crate::settings::Settings { server_url: Some(server.into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
+        let mut usage = crate::net::uploader::UsageQueue::default();
+        usage.push(crate::net::models::UsageReport { report_id: "u-a".into(), ..Default::default() });
+        usage.save(&crate::net::sync::paths::usage(&dir)).unwrap();
+        crate::owner::begin_sign_in(&dir, "https://other.example.test", &["sha256/OTHER".to_string()]).unwrap();
+        let state = crate::AppState::load(dir.clone(), true);
+        assert_eq!(*state.cut_short.lock().unwrap(), crate::owner::CutShort::Forget);
+        state.token_store.save("OTHER-SERVER-TOKEN").unwrap();
+        state.load_token();
+        assert_eq!(*state.token.lock().unwrap(), None, "never used");
+        assert_eq!(state.token_store.load().unwrap(), None, "forgotten");
+        assert!(!crate::owner::sign_in_cut_short(&dir));
+        assert_eq!(*state.cut_short.lock().unwrap(), crate::owner::CutShort::Nothing);
+        assert_eq!(crate::owner::Owner::load(&dir), Some(a), "the queue stays Ayesha's for the next sign-in's hand-over");
+        assert_eq!(crate::net::uploader::UsageQueue::load(&crate::net::sync::paths::usage(&dir)).items.len(), 1);
+        assert_eq!(state.settings().server_url.as_deref(), Some(server));
     }
 
     #[test]

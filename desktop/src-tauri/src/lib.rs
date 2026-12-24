@@ -76,7 +76,7 @@ pub mod wintitle;
 pub mod server_notice;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -193,9 +193,10 @@ pub struct AppState {
     pub prefs_drain: crate::call_prefs::Drain,
     /// The server said who this computer is signed in as (or that it has no accounts) this run.
     pub owner_checked: AtomicBool,
-    /// A sign-in a crash cut short could not be finished at the start (`owner::finish_cut_short`): the upload worker
-    /// finishes it first and sends nothing until it is done.
-    pub sign_in_cut_short: AtomicBool,
+    /// What is left of a sign-in a crash cut short (`owner::cut_short`): one the start could not finish is finished by
+    /// the upload worker first (nothing is sent until then) or by the next sign-in before it begins; a token to forget is
+    /// forgotten as the keychain is read (`load_token`).
+    pub cut_short: Mutex<owner::CutShort>,
     /// The sign-in's number this run, moved on by every sign-in and sign-out under the queue lock (what was asked for
     /// in one sign-in is told from what a later one asks, [`owner::SignIn`]), and the account each that ended was.
     sign_ins: owner::SignIns,
@@ -236,7 +237,7 @@ impl AppState {
         let mut settings = Settings::load(&data_dir.join("settings.json"));
         // A sign-in a crash cut short between keeping its token and handing its queue over: finished before anything
         // records, queues or sends, as a sign-in whose account is not read yet.
-        let cut_short = !Self::finish_cut_short(&data_dir, &mut settings);
+        let cut_short = Self::finish_cut_short(&data_dir, &mut settings);
         // One keychain item for the token and the screens key on a Mac, so an update asks for the password once.
         let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) =
             if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };
@@ -307,7 +308,7 @@ impl AppState {
             rule_offer: Mutex::new(crate::call_prefs::OfferSlot::default()),
             prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
-            sign_in_cut_short: AtomicBool::new(cut_short),
+            cut_short: Mutex::new(cut_short),
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
@@ -330,6 +331,15 @@ impl AppState {
     /// Reads the account's token from the keychain (it may wait on the keychain's prompt): right after the state is
     /// managed, in the setup.
     pub fn load_token(&self) {
+        // A sign-in a crash cut short whose token may be for another server than the settings name, or whose mark can't
+        // be read: that token is forgotten, never used, and the person signs in again (`owner::CutShort::Forget`).
+        if *self.lock_cut_short() == owner::CutShort::Forget {
+            match self.token_store.forget().map_err(AppError::Keychain).and_then(|()| owner::forgotten(&self.data_dir)) {
+                Ok(()) => *self.lock_cut_short() = owner::CutShort::Nothing,
+                Err(e) => eprintln!("[echoledger] the token of a sign-in cut short is not used, and forgotten at the next start: {e}"),
+            }
+            return;
+        }
         let token = self.token_store.load().unwrap_or_else(|e| {
             eprintln!("[echoledger] keychain unavailable: {e}");
             None
@@ -341,32 +351,47 @@ impl AppState {
         self.lock_settings().clone()
     }
 
-    /// A sign-in a crash cut short, finished at the start (`owner::finish_cut_short`), its fresh id kept with the
-    /// settings. True when nothing is left to finish.
-    fn finish_cut_short(data_dir: &Path, settings: &mut Settings) -> bool {
+    fn lock_cut_short(&self) -> MutexGuard<'_, owner::CutShort> {
+        self.cut_short.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// A sign-in a crash cut short, as the start finds it (`owner::cut_short`): one whose token is for the server the
+    /// settings name is finished now, the settings taking its pins and a fresh id. What is left: one that could not be
+    /// finished, or a token to forget.
+    fn finish_cut_short(data_dir: &Path, settings: &mut Settings) -> owner::CutShort {
+        let found = owner::cut_short(data_dir, settings.server_url.as_deref());
+        let owner::CutShort::Finish { pins } = &found else { return found };
         let server = settings.server_url.clone();
         let path = data_dir.join("settings.json");
         let finished = owner::finish_cut_short(data_dir, server.as_deref(), || {
+            settings.pins = pins.clone();
             settings.sign_in_id = Some(uuid::Uuid::new_v4().to_string());
             Ok(settings.save(&path)?)
         });
-        if let Err(e) = &finished {
-            eprintln!("[echoledger] a sign-in cut short is finished later, nothing is sent until then: {e}");
+        match finished {
+            Ok(()) => owner::CutShort::Nothing,
+            Err(e) => {
+                eprintln!("[echoledger] a sign-in cut short is finished later, nothing is sent until then: {e}");
+                found
+            }
         }
-        finished.is_ok()
     }
 
     /// A sign-in a crash cut short that the start could not finish, finished now (the caller holds the queue lock). True
-    /// when nothing is left to finish.
+    /// when nothing is left to finish (a token to forget was never read: nothing of it goes).
     pub fn finish_cut_short_locked(&self) -> bool {
-        if !self.sign_in_cut_short.load(Ordering::SeqCst) {
-            return true;
-        }
+        let owner::CutShort::Finish { pins } = self.lock_cut_short().clone() else { return true };
         let server = self.lock_settings().server_url.clone();
-        let renew = || self.update_settings(|s| s.sign_in_id = Some(uuid::Uuid::new_v4().to_string())).map(|_| ());
+        let renew = || {
+            self.update_settings(|s| {
+                s.pins = pins;
+                s.sign_in_id = Some(uuid::Uuid::new_v4().to_string());
+            })
+            .map(|_| ())
+        };
         match owner::finish_cut_short(&self.data_dir, server.as_deref(), renew) {
-            Ok(_) => {
-                self.sign_in_cut_short.store(false, Ordering::SeqCst);
+            Ok(()) => {
+                *self.lock_cut_short() = owner::CutShort::Nothing;
                 true
             }
             Err(e) => {
@@ -374,6 +399,11 @@ impl AppState {
                 false
             }
         }
+    }
+
+    /// A sign-in was handed over: its token replaced whatever a sign-in cut short left in the keychain.
+    pub fn cut_short_replaced(&self) {
+        *self.lock_cut_short() = owner::CutShort::Nothing;
     }
 
     /// A look at a few settings without copying them all (the screen-share safety net reads two of them several times

@@ -664,7 +664,9 @@ fn a_new_sign_in_holds_the_queue_lock_from_retiring_the_last_id_until_its_own_is
     let code = include_str!("../commands.rs");
     let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
     let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
-    let lock = adopt.find("let _guard = state.queue_lock.lock()").expect("the lock");
+    // The lock of the hand-over (a sign-in cut short is finished under an earlier one, before the keychain).
+    let handed = adopt.find("let handed: AppResult<()> = {").expect("the hand-over");
+    let lock = handed + adopt[handed..].find("let _guard = state.queue_lock.lock()").expect("the lock");
     let block_end = lock + adopt[lock..].find("\n    };\n").expect("its block");
     let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}"));
     let (save, retire, token, noted) = (at("state.token_store.save(&registered.token)"), at("crate::call_prefs::retire_waiting(&state);"), at("*state.token.lock().unwrap() = Some(registered.token);"), at("state.note_sign_in(api.base_url()"));
@@ -689,7 +691,9 @@ fn a_sign_in_or_sign_out_ends_the_sign_in_before_under_the_queue_lock_and_always
     };
     let adopt = body("async fn adopt_registration(");
     let at = |text: &str, needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle}: {text}"));
-    let lock = at(&adopt, "let _guard = state.queue_lock.lock()");
+    // The lock the hand-over runs under (a sign-in cut short is finished under an earlier one).
+    let handed_block = at(&adopt, "let handed: AppResult<()> = {");
+    let lock = handed_block + at(&adopt[handed_block..], "let _guard = state.queue_lock.lock()");
     let (outgoing, stamped, noted, handed, ended, checked, token) = (
         at(&adopt, "let outgoing = state.owner();"),
         at(&adopt, "crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref())"),
@@ -873,7 +877,8 @@ fn a_sign_in_ends_the_one_before_and_hands_over_its_queue_all_or_nothing() {
     // Every recording the sign-in that ends started (the one running bound to it first, unless it was already: the
     // first stays) gets its account written beside its audio in that same step; whose it is is told as its decision is
     // stored (`owner::recording_owner`), never kept aside here.
-    let lock = at("let _guard = state.queue_lock.lock()");
+    let handed_block = at("let handed: AppResult<()> = {");
+    let lock = handed_block + adopt[handed_block..].find("let _guard = state.queue_lock.lock()").unwrap();
     let ending = at("let ending = state.signed_in_locked();");
     let bound = at("state.recording_sign_ins.bind(&recording.client_ref, ending.clone());");
     let listed = at("let started_here = state.recording_sign_ins.started_in(ending.number);");
@@ -890,23 +895,33 @@ fn a_sign_in_ends_the_one_before_and_hands_over_its_queue_all_or_nothing() {
 #[test]
 fn a_sign_in_keeps_its_mark_from_before_its_token_until_its_queue_is_handed_over() {
     // Security review: a crash after the keychain has the new token but before the queue is handed over must not send
-    // the queue before with that token. The mark is kept first; it goes once account.json names this sign-in, or when
-    // a sign-in that failed has given the keychain its token before back. The start finishes one still there.
+    // the queue before with that token, nor that token to the server before. A sign-in cut short and not finished yet is
+    // finished first, under the queue lock, or the new one is refused. The mark (naming the server) is kept before the
+    // token; it goes once account.json names this sign-in (with the marks before it), or when a sign-in that failed has
+    // given the keychain its token before back (its own only). The start finishes one still there, or forgets its token.
     let code = include_str!("../commands.rs");
     let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
     let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
     let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}: {adopt}"));
-    let mark = at("let signing_in = crate::owner::begin_sign_in(&state.data_dir)?;");
+    let lock = at("let _guard = state.queue_lock.lock()");
+    let finished = at("if !state.finish_cut_short_locked() {\n            return Err(AppError::msg(LAST_SIGN_IN_UNFINISHED));\n        }");
+    let mark = at("let signing_in = crate::owner::begin_sign_in(&state.data_dir, api.base_url(), &final_pins)?;");
+    assert!(lock < finished && finished < mark && adopt[finished..mark].contains("\n    }\n"), "under the lock, before the mark: {adopt}");
     let saved = at("if let Err(e) = state.token_store.save(&registered.token) {");
     let refused = at("return Err(AppError::Keychain(e));");
-    assert!(mark < saved && saved < refused && adopt[saved..refused].contains("forget_sign_in_mark(&state.data_dir, &signing_in);"), "{adopt}");
+    assert!(mark < saved && saved < refused && adopt[saved..refused].contains("forget_sign_in_mark(&state.data_dir, &signing_in, false);"), "{adopt}");
     let failed = at("if let Err(e) = handed {");
-    let restored = at("if restore_token(state.token_store.as_ref(), previous) {\n            forget_sign_in_mark(&state.data_dir, &signing_in);\n        }");
-    let done = failed + adopt[failed..].find("    forget_sign_in_mark(&state.data_dir, &signing_in);\n    // Live Translate").unwrap_or_else(|| panic!("{adopt}"));
+    let restored = at("if restore_token(state.token_store.as_ref(), previous) {\n            forget_sign_in_mark(&state.data_dir, &signing_in, false);\n        }");
+    let done = at("    forget_sign_in_mark(&state.data_dir, &signing_in, true);\n    state.cut_short_replaced();\n");
     assert!(failed < restored && restored < done && at("*state.token.lock().unwrap() = Some(registered.token);") < failed, "{adopt}");
     assert_eq!(adopt.matches("forget_sign_in_mark(").count(), 3, "{adopt}");
+    assert_eq!(adopt.matches(", true);").count(), 1, "only a sign-in handed over takes the marks before it: {adopt}");
     let lib = include_str!("../lib.rs");
     let load = &lib[lib.find("    fn load(data_dir: PathBuf, smoke: bool) -> Self {").unwrap()..];
-    let finished = load.find("let cut_short = !Self::finish_cut_short(&data_dir, &mut settings);").expect("the start finishes it");
-    assert!(finished < load.find("        Self {\n            data_dir,").unwrap(), "before anything starts");
+    let found = load.find("let cut_short = Self::finish_cut_short(&data_dir, &mut settings);").expect("the start deals with it");
+    assert!(found < load.find("        Self {\n            data_dir,").unwrap(), "before anything starts");
+    let read = &lib[lib.find("    pub fn load_token(&self) {").unwrap()..];
+    let read = &read[..read.find("\n    }\n").unwrap()];
+    let forget = read.find("if *self.lock_cut_short() == owner::CutShort::Forget {").expect("a token to forget");
+    assert!(forget < read.find("self.token_store.load()").unwrap() && read[forget..read.find("self.token_store.load()").unwrap()].contains("return;"), "never read: {read}");
 }
