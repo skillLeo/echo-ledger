@@ -116,6 +116,8 @@ class EditLineTest : ScreenTest() {
         page(edited("Hi, thanks for calling about Laravel.", offer))
         editClientLine("Hi, thanks for calling about Laravel.")
         awaitText("Hi, thanks for calling about Laravel.")
+        awaitText("Line saved")
+        compose.mainClock.advanceTimeBy(6_000) // its time runs out, so the next toast can show
         awaitText("Always write la ravel as Laravel for Acme Holdings?")
         val words = compose.onAllNodesWithText("so transcripts get them right", substring = true).fetchSemanticsNodes()
         assertTrue("the rule's offer takes the custom words' place", words.isEmpty())
@@ -133,6 +135,7 @@ class EditLineTest : ScreenTest() {
         page(edited("Hi, thanks for calling Farooq."))
         editClientLine("Hi, thanks for calling Farooq.")
         awaitText("Line saved")
+        compose.mainClock.advanceTimeBy(6_000) // its time runs out, so the next toast can show
         awaitText("Add to Acme Holdings's words so transcripts get them right next time:")
         press("Farooq")
         pumpUntil("term") { server.requestsTo("POST", "/api/vocabulary/keyterms").isNotEmpty() }
