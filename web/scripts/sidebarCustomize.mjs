@@ -72,9 +72,18 @@ const railBox = async (page) => {
     const box = await rail(page).boundingBox();
     const width = Math.ceil(box.width + 360);
     const x = page.lang === 'ur' ? Math.max(0, Math.floor(box.x + box.width) - width) : 0;
-    return { x, y: 0, width, height: 900 };
+    return { x, y: 0, width, height: page.viewportSize().height };
 };
 const order = (page) => page.$$eval('[data-sidebar-item]:not([hidden])', (els) => els.map((el) => el.dataset.sidebarItem));
+/** Rail places that overlap one another, or run into the rail's foot. */
+const crowded = (page) => page.$$eval('nav.v2-rail [data-sidebar-item]:not([hidden]), nav.v2-rail [data-rail-more], nav.v2-rail .v2-rail-foot', (els) => {
+    const boxes = els.filter((el) => el.offsetParent !== null).map((el) => [el.dataset.sidebarItem ?? el.className, el.getBoundingClientRect()]);
+    const bad = [];
+    for (let i = 1; i < boxes.length; i++) {
+        if (boxes[i][1].top < boxes[i - 1][1].bottom - 0.5) bad.push(`${boxes[i - 1][0]} / ${boxes[i][0]}`);
+    }
+    return bad;
+});
 
 async function startCustomize(page) {
     const box = await rail(page).boundingBox();
@@ -199,6 +208,36 @@ try {
             await reset(page);
             await library(page);
             check((await order(page)).join() === first.join(), `${tag}: Reset did not put the order back`);
+            await context.close();
+        }
+    }
+
+    // 8. The browser zoomed to 80% and 110% in a 1280 x 900 window: the rail, the rail while customizing, and Settings.
+    if (want('zoom')) {
+        const person = people[0];
+        for (const zoom of [80, 110]) {
+            const tag = `zoom${zoom}-${person.lang}-light`;
+            const scale = zoom / 100;
+            const context = await browser.newContext({ viewport: { width: Math.round(1280 / scale), height: Math.round(900 / scale) }, colorScheme: 'light', deviceScaleFactor: scale });
+            await context.addInitScript(() => { try { localStorage.setItem('theme', 'light'); } catch {} });
+            const page = await signIn(context, person);
+            page.lang = person.lang;
+            await reset(page);
+            await library(page);
+            check((await crowded(page)).length === 0, `${tag}: rail places overlap (${(await crowded(page)).join(', ')})`);
+            await shot(page, `rail-${tag}`, await railBox(page));
+            await (await startCustomize(page)).click();
+            await page.locator('nav.v2-rail.is-customizing').waitFor({ timeout: 5_000 });
+            await settle(page, 400);
+            check((await crowded(page)).length === 0, `${tag}: rail places overlap while customizing (${(await crowded(page)).join(', ')})`);
+            await shot(page, `custom-${tag}`, await railBox(page));
+            await page.keyboard.press('Escape');
+            await page.goto(`${base}/app/settings/appearance`, { waitUntil: 'domcontentloaded' });
+            await page.locator('[data-sidebar-list]').waitFor({ timeout: 30_000 });
+            await page.locator('[data-sidebar-list]').evaluate((el) => el.closest('section, .el-section, [data-setting]')?.scrollIntoView({ block: 'start' }));
+            await settle(page, 600);
+            check(await page.locator('[data-sidebar-list]').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${tag}: Settings' sidebar list runs wider than its box`);
+            await shot(page, `settings-${tag}`);
             await context.close();
         }
     }

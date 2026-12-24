@@ -475,7 +475,7 @@ class Sidebar extends FilamentSidebar
             return;
         }
         Notification::make()->title(__('Sidebar saved'))->duration(6000)->success()
-            ->actions([Action::make('undo')->label(__('Undo'))->button()->dispatch('el-sidebar-undo', ['order' => $before['order'], 'hidden' => $before['hidden']])->close()])
+            ->actions([Action::make('undo')->label(__('Undo'))->link()->dispatch('el-sidebar-undo', ['order' => $before['order'], 'hidden' => $before['hidden']])->close()])
             ->send();
     }
 

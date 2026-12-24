@@ -23,7 +23,8 @@
 <span class="v2-sb-drop" x-show="line !== null" x-cloak x-bind:style="line === null ? '' : 'inset-block-start: ' + line + 'px'" aria-hidden="true" data-sidebar-drop></span>
 <template x-teleport="body">
     <div class="v2-sb-menu" role="menu" aria-label="{{ __('Sidebar') }}" x-show="menu !== null" x-cloak x-bind:style="menuAt()"
-        x-on:keydown.escape.prevent.stop="closeMenu()" x-on:click.outside="menu = null" data-sidebar-menu>
+        x-on:keydown.escape.prevent.stop="closeMenu()" x-on:keydown="if (menu) menu.pointer = false" x-on:click.outside="menu = null"
+        x-bind:data-pointer="menu?.pointer ? '' : null" data-sidebar-menu>
         <button type="button" role="menuitem" class="v2-sb-menu-item" x-on:click="start()" data-sidebar-start>
             <x-el.v2.icon name="settings" /><span>{{ __('Customize sidebar…') }}</span>
         </button>

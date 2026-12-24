@@ -3718,6 +3718,11 @@ button.v2-row-tile:focus-visible,
     color: var(--el-role-text-secondary);
 }
 
+/* Right to left the chevron sits over the start of the name, and Urdu's letters are tall: room under the button. */
+[dir='rtl'] .v2-rail-rec {
+    gap: var(--el-space-8);
+}
+
 .v2-rail-rec-dot {
     display: inline-flex;
     align-items: center;
@@ -3945,6 +3950,11 @@ button.v2-row-tile:focus-visible,
     background-color: color-mix(in srgb, var(--el-role-accent-default) 6%, var(--el-role-bg-subtle));
 }
 
+/* More's dots are wide: its count sits beside them, on either side, not on them. */
+.v2-rail-item[data-rail-more] .v2-rail-badge {
+    inset-inline-start: calc(50% + var(--el-space-12));
+}
+
 .v2-rail.is-customizing [data-sidebar-more],
 .v2-rail.is-customizing [data-sidebar-item] .v2-rail-badge,
 .v2-rail.is-customizing [data-sidebar-item] .v2-rail-new {
@@ -4026,6 +4036,18 @@ button.v2-row-tile:focus-visible,
     cursor: pointer;
 }
 
+/* A 28 px target round the 20 px circle you see. */
+.v2-rail.is-customizing .v2-sb-eye::after {
+    position: absolute;
+    inset: calc(var(--el-space-4) * -1);
+    content: '';
+}
+
+/* Record's lock says it stays first; its options wait until Done. */
+.v2-rail.is-customizing .v2-rail-record > .fi-dropdown {
+    visibility: hidden;
+}
+
 .v2-rail.is-customizing .v2-sb-eye:hover {
     border-color: var(--el-role-accent-default);
     color: var(--el-role-text-primary);
@@ -4095,6 +4117,16 @@ button.v2-row-tile:focus-visible,
 .v2-sb-menu-item:hover,
 .v2-sb-menu-item:focus-visible {
     background-color: var(--el-role-state-hover);
+}
+
+.v2-sb-menu-item:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: calc(var(--el-focus-width) * -1);
+}
+
+/* Opened with the pointer: the item is lit, without a ring, until a key is pressed. */
+.v2-sb-menu[data-pointer] .v2-sb-menu-item:focus-visible {
+    outline: none;
 }
 
 .v2-sb-menu-item .v2-icon {
@@ -4384,6 +4416,8 @@ button.v2-row-tile:focus-visible,
     position: relative;
     display: flex;
     align-items: center;
+    /* The list starts below it, never touching it (it read as scrolled away). */
+    margin-block-end: var(--el-space-8);
 }
 
 .v2-panel-search > .v2-icon {

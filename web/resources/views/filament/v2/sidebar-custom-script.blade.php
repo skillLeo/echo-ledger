@@ -31,11 +31,12 @@
                 root.addEventListener('contextmenu', (e) => {
                     if (this.on || e.defaultPrevented) return;
                     e.preventDefault();
-                    this.menu = { x: e.clientX, y: e.clientY };
+                    // A right-click (button 2), or the keyboard's menu key: the ring then shows on the item.
+                    this.menu = { x: e.clientX, y: e.clientY, pointer: e.button === 2 };
                     this.$nextTick(() => {
                         // Kept inside the window: moved up above the window's foot.
                         const box = document.querySelector('[data-sidebar-menu]')?.getBoundingClientRect();
-                        if (box && box.bottom > window.innerHeight - 8) this.menu = { x: this.menu.x, y: Math.max(8, window.innerHeight - 8 - box.height) };
+                        if (box && box.bottom > window.innerHeight - 8) this.menu = { ...this.menu, y: Math.max(8, window.innerHeight - 8 - box.height) };
                         document.querySelector('[data-sidebar-start]')?.focus();
                     });
                 });
