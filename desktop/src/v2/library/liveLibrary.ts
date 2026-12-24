@@ -53,10 +53,9 @@ export function useLiveLibrary(onChanged?: () => void): LiveLibrary {
   const [error, setError] = useState<string | null>(null);
   const [synced, setSynced] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
-  // One read at a time: changes heard meanwhile ask for one more read after it, not one each.
-  const reading = useRef<Promise<void> | null>(null);
+  const reading = useRef(false);
   const again = useRef(false);
-  const read = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
       setItems(await api.library());
       setError(null);
@@ -64,30 +63,30 @@ export function useLiveLibrary(onChanged?: () => void): LiveLibrary {
       setError(errorMessage(e));
     }
   }, []);
-  const load = useCallback(async () => {
+  // A burst of changes (20 files imported at once): one read at a time, and one more after it for whatever came
+  // meanwhile, never one each. The first read and Retry are plain reads.
+  const reload = useCallback(() => {
     if (reading.current) {
       again.current = true;
-      return reading.current;
+      return;
     }
-    const run = (async () => {
+    reading.current = true;
+    void (async () => {
       do {
         again.current = false;
-        await read();
+        await load();
       } while (again.current);
+      reading.current = false;
     })();
-    reading.current = run;
-    try {
-      await run;
-    } finally {
-      reading.current = null;
-    }
-  }, [read]);
+  }, [load]);
   const quietSync = useCallback(() => {
     syncLibrary().then((list) => { setItems(list); setSynced(true); }).catch(() => undefined);
   }, []);
-  // An open page's check: the server's news, if any (library:updated then tells the other pages).
+  // An open page's check: the server's news, if any. The list is read again only when the core says it brought some
+  // (library:updated, as every page hears it); a check with none leaves the list as it is, marks made here meanwhile
+  // included.
   const check = useCallback(() => {
-    syncLibrary({ quiet: true }).then((list) => { setItems(list); setSynced(true); }).catch(() => undefined);
+    syncLibrary({ quiet: true }).then(() => setSynced(true)).catch(() => undefined);
   }, []);
   const sync = useCallback(() => {
     syncLibrary().then((list) => { setItems(list); setSynced(true); setSyncError(null); }).catch((e) => setSyncError(errorMessage(e)));
@@ -98,13 +97,13 @@ export function useLiveLibrary(onChanged?: () => void): LiveLibrary {
   useEffect(() => {
     void load().then(sync);
     const un = listen("library:updated", () => {
-      void load();
+      reload();
       changed.current?.();
     });
     return () => {
       void un.then((f) => f());
     };
-  }, [load, sync]);
+  }, [load, reload, sync]);
 
   // While something is on its way the list syncs every 5 s (classic's), until nothing is.
   const busy = (items ?? []).some(isOnItsWay);

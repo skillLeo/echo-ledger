@@ -146,10 +146,13 @@ describe("a project's open page, live", () => {
     respond("library_list", [makeItem("p", { title: "Call from the phone", ...inOmar }), ...THREE]);
     await act(async () => void vi.advanceTimersByTime(LIVE_FALLBACK_MS));
     await act(flushAsync);
-    await act(flushAsync);
     expect(callsOf("library_refresh").length).toBe(start + 1);
-    // Quiet: the window hears library:updated only when something changed (the core's library_refresh).
+    // Quiet: the window hears library:updated only when something changed (the core's library_refresh), and reads the
+    // list then; a check that brought nothing leaves the list as it is.
     expect(callsOf("library_refresh").at(-1)).toEqual({ quiet: true });
+    expect(titles()).not.toContain("Call from the phone");
+    await act(() => emitEvent("library:updated", 1));
+    await act(flushAsync);
     expect(titles()).toContain("Call from the phone");
     front.mockReturnValue(false);
     await act(async () => void vi.advanceTimersByTime(LIVE_FALLBACK_MS * 3));
