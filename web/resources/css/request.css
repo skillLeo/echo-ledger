@@ -158,3 +158,52 @@
 .rq-file-text:lang(ur) { line-height: 2; }
 .rq-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .rq-file-size { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* About you. */
+.rq-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 560px) { .rq-fields { grid-template-columns: 1fr; } }
+.rq-field { display: grid; gap: 6px; font-size: 14px; font-weight: 500; }
+.rq-field input { font: inherit; font-weight: 400; font-size: 15px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); min-width: 0; }
+.rq-field input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.rq-field input[aria-invalid="true"] { border-color: var(--danger); }
+
+/* Buttons and steps. */
+.rq-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.rq-actions[hidden] { display: none; }
+.rq button.rq-primary { min-height: 44px; padding: 10px 20px; border-radius: 12px; font-size: 15px; }
+.rq button.rq-secondary { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 14px; border-radius: 10px; background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; font-size: 14px; }
+.rq button.rq-secondary:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.rq button.rq-secondary svg { width: 18px; height: 18px; color: var(--muted); }
+.rq button.rq-primary:hover { filter: brightness(1.06); }
+@media (max-width: 560px) { .rq-actions > button { flex: 1; } }
+.rq-step-title { font-size: 18px; margin: 18px 0 4px; outline: none; }
+.rq-step-sub { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+
+.rq-review { margin: 14px 0 0; display: grid; gap: 0; }
+.rq-review > div { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.rq-review > div:first-child { border-top: 0; }
+@media (max-width: 560px) { .rq-review > div { grid-template-columns: 1fr; gap: 4px; } }
+.rq-review dt { font-size: 13px; font-weight: 600; color: var(--muted); }
+.rq-review dd { margin: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.rq-review dd.rq-none { color: var(--muted); }
+.rq-review-message { flex: 1 1 100%; max-height: 260px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.rq-review-line { flex: 1 1 100%; font-size: 14px; overflow-wrap: anywhere; }
+.rq-review-shot { width: 88px; height: 66px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.rq-total { margin: 4px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.rq-turnstile:not(:empty) { margin-top: 14px; }
+
+.rq-progress { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rq-progress li { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.rq-progress-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.rq-progress-state { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rq-progress li.done .rq-progress-state { color: var(--success); font-weight: 600; }
+.rq-progress .rq-bar { grid-column: 1 / -1; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.rq-progress .rq-bar > span { display: block; height: 100%; width: 0; background: var(--accent); }
+.rq-progress li.done .rq-bar > span { width: 100%; background: var(--success); }
+@media (prefers-reduced-motion: no-preference) { .rq-progress .rq-bar > span { transition: width .2s; } }
+
+.rq-done { display: grid; justify-items: center; text-align: center; gap: 4px; padding: 20px 0 8px; }
+.rq-done-mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.rq-done-mark svg { width: 28px; height: 28px; stroke-width: 2.5; }
+.rq-done .rq-step-title { font-size: 22px; margin: 10px 0 0; }
+.rq-sent-line { margin: 0 0 18px; color: var(--muted); max-width: 46ch; }

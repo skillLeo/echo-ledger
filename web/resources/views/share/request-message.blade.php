@@ -32,6 +32,45 @@
             'remove' => __('Remove :name'),
             'removed' => __(':name removed.'),
         ],
+        'steps' => [
+            'nothing' => __('Add a message, a voice note or a file first.'),
+            'stillRecording' => __('Finish your voice note first: tap the tick to keep it.'),
+            'nameRequired' => __('Add your name.'),
+            'emailRequired' => __('Add your email address.'),
+            'emailInvalid' => __('Check your email address.'),
+            'message' => __('Message'),
+            'noMessage' => __('No message'),
+            'voiceNotes' => __('Voice notes'),
+            'screenshots' => __('Screenshots'),
+            'files' => __('Files'),
+            'from' => __('Sent by'),
+            'noName' => __('No name given'),
+            'total' => __(':count files, :size in all'),
+            'totalOne' => __('1 file, :size in all'),
+            'waiting' => __('Waiting'),
+            'sendingTitle' => __('Sending…'),
+            'stoppedTitle' => __('Sending stopped'),
+            'stopped' => __('Stopped'),
+            'sending' => __('Sending… :percent'),
+            'sent' => __('Sent'),
+            'sentAll' => __(':owner has your message and :count files.'),
+            'sentAllOne' => __(':owner has your message and 1 file.'),
+            'sentMessage' => __(':owner has your message.'),
+            'sentFiles' => __(':owner has your :count files.'),
+            'sentFilesOne' => __(':owner has your file.'),
+            'offline' => __('The connection was lost. What was sent is kept: check your connection and choose Try again.'),
+            'serverTrouble' => __('The server could not finish this now. What was sent is kept: choose Try again in a while.'),
+            'storageFull' => __('This link cannot take more files right now.'),
+            'rateLimited' => __('Too many messages from here for now. Try again in a while.'),
+            'tooLong' => __('The message is longer than :limit characters. Shorten it and send again.'),
+            'voiceTooLong' => __('A voice note is longer than :minutes minutes.'),
+            'humanCheck' => __('The check that you are a person did not pass. Try again.'),
+            'humanWait' => __('One moment: the check that you are a person is not finished yet.'),
+            'voiceUnreadable' => __('A voice note could not be read. Delete it and record it again.'),
+            'reopen' => __('Open the page again to send.'),
+            'gone' => __('This link is no longer available.'),
+            'failed' => __('This could not be sent. Try again.'),
+        ],
         'voice' => [
             'record' => __('Record a voice note'),
             'keep' => __('Stop and keep this voice note'),
@@ -198,10 +237,61 @@
                 <p class="rq-said rq-files-said" aria-live="polite"></p>
             </section>
 
+            <section class="rq-part" aria-labelledby="rq-you-title">
+                <h2 class="rq-part-title" id="rq-you-title">{{ __('About you') }}</h2>
+                <div class="rq-fields">
+                    <label class="rq-field">
+                        <span>{{ __('Your name') }} @unless ($config['nameRequired'] ?? false)<span class="rq-optional">{{ __('optional') }}</span>@endunless</span>
+                        <input type="text" name="sender_name" autocomplete="name" maxlength="120" dir="auto" @if ($config['nameRequired'] ?? false) required @endif>
+                    </label>
+                    <label class="rq-field">
+                        <span>{{ __('Your email, for a reply') }} @unless ($config['emailRequired'] ?? false)<span class="rq-optional">{{ __('optional') }}</span>@endunless</span>
+                        <input type="email" name="sender_email" autocomplete="email" maxlength="255" dir="ltr" @if ($config['emailRequired'] ?? false) required @endif>
+                    </label>
+                </div>
+                <p class="rq-alert rq-you-alert" role="alert" hidden></p>
+            </section>
+
+            <p class="rq-alert rq-compose-alert" role="alert" hidden></p>
+            <div class="rq-actions">
+                <button type="button" class="rq-primary" data-act="review">{{ __('Review and send') }}</button>
+            </div>
         </div>
 
+        <div data-step="review" hidden>
+            <h2 class="rq-step-title" tabindex="-1">{{ __('Check before sending') }}</h2>
+            <dl class="rq-review"></dl>
+            <div class="rq-turnstile"></div>
+            <p class="rq-alert rq-review-alert" role="alert" hidden></p>
+            <div class="rq-actions">
+                <button type="button" class="rq-secondary" data-act="edit">{{ __('Edit') }}</button>
+                <button type="button" class="rq-primary" data-act="send">{{ __('Send') }}</button>
+            </div>
+        </div>
+
+        <div data-step="sending" hidden>
+            <h2 class="rq-step-title" tabindex="-1">{{ __('Sending…') }}</h2>
+            <p class="rq-step-sub">{{ __('Keep this page open until it says Sent.') }}</p>
+            <ul class="rq-progress"></ul>
+            <template id="rq-progress-row"><li><span class="rq-progress-name" dir="auto"></span><span class="rq-progress-state"></span><span class="rq-bar"><span></span></span></li></template>
+            <p class="rq-alert rq-sending-alert" role="alert" hidden></p>
+            <div class="rq-actions rq-sending-actions" hidden>
+                <button type="button" class="rq-secondary" data-act="edit">{{ __('Edit') }}</button>
+                <button type="button" class="rq-primary" data-act="retry">{{ __('Try again') }}</button>
+            </div>
+        </div>
+
+        <div data-step="sent" hidden>
+            <div class="rq-done">
+                <span class="rq-done-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+                <h2 class="rq-step-title" tabindex="-1">{{ __('Sent.') }}</h2>
+                <p class="rq-sent-line" dir="auto"></p>
+                <button type="button" class="rq-secondary" data-act="more">{{ __('Send more') }}</button>
+            </div>
+        </div>
         <noscript><p class="error">{{ __('Sending a message needs JavaScript.') }}</p></noscript>
     </div>
+    @include('partials.sha256')
     <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
         {!! file_get_contents(resource_path('js/size-core.cjs')) !!}
     </script>

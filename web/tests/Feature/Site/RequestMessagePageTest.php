@@ -87,6 +87,13 @@ it('takes screenshots and files, saying which ones', function () {
         ->not->toContain('Sound, video, PDF, Word, text and pictures.');
 });
 
+it('asks for the sender, then walks through review, sending and sent', function () {
+    expect(requestMessagePage())
+        ->toContain('Your name')->toContain('Your email, for a reply')->toContain('Review and send')
+        ->toContain('Check before sending')->toContain('Keep this page open until it says Sent.')->toContain('Sent.')->toContain('Send more')
+        ->toContain('data-step="compose"')->toContain('data-step="review" hidden')->toContain('data-step="sending" hidden')->toContain('data-step="sent" hidden');
+});
+
 it('gives its scripts every word they show, and the link\'s limits', function () {
     $html = requestMessagePage();
     $words = requestMessageData($html, 'words');
@@ -134,6 +141,13 @@ it('keeps the other shared pages in English, left to right', function () {
     $html = view('share.gone')->render();
 
     expect($html)->toContain('<html lang="en" dir="ltr">');
+});
+
+it('says which fields the link needs, and leaves the rest optional', function () {
+    $html = requestMessagePage('en', ['nameRequired' => true]);
+
+    expect($html)->toMatch('/name="sender_name"[^>]*\srequired/')
+        ->not->toMatch('/name="sender_email"[^>]*\srequired/');
 });
 
 it('has nothing the nonce-only script policy would block', function () {
