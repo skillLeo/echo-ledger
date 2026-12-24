@@ -1633,13 +1633,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         workspaceCall("The submission could not be deleted.") { it.deleteSubmission(id) } != null
 
     /** The submission as one ZIP in the cache (the message and the originals), to share; null when it failed (said). */
-    suspend fun submissionZip(id: String): File? = workspaceCall("The ZIP could not be made.") { api ->
-        val (bytes, name) = api.submissionZip(id)
+    suspend fun submissionZip(id: String): File? =
+        workspaceCall("The ZIP could not be made.") { api -> api.submissionZip(id).let { (bytes, name) -> exported(bytes, name) } }
+
+    /** [bytes] as the only file in the private cache's exports folder, under [name] with no folder in it. */
+    private fun exported(bytes: ByteArray, name: String): File {
         val dir = File(getApplication<Application>().cacheDir, "exports").apply {
             deleteRecursively()
             mkdirs()
         }
-        File(dir, name.replace('/', '_').ifBlank { "Submission.zip" }).apply { writeBytes(bytes) }
+        val safe = name.replace('/', '_').replace('\\', '_').takeUnless { it.isBlank() || it.all { c -> c == '.' } }
+        return File(dir, safe ?: "Submission.zip").apply { writeBytes(bytes) }
     }
 
     suspend fun revokeRequestLink(id: String): Boolean =

@@ -23,4 +23,11 @@
     <string name="v2_sub_kind_screenshot">اسکرین شاٹ</string>
     <string name="v2_sub_kind_file">فائل</string>
     <string name="v2_sub_kind_message">پیغام</string>
+    <string name="v2_vm_sub_list_failed">موصول پیغامات لوڈ نہیں ہو سکے۔</string>
+    <string name="v2_vm_sub_failed">موصول پیغام لوڈ نہیں ہو سکا۔</string>
+    <string name="v2_vm_sub_not_moved">موصول پیغام منتقل نہیں ہو سکا۔</string>
+    <string name="v2_vm_sub_part_not_trashed">اسے ردی میں نہیں ڈالا جا سکا۔</string>
+    <string name="v2_vm_sub_part_not_restored">اسے واپس نہیں لایا جا سکا۔</string>
+    <string name="v2_vm_sub_not_deleted">موصول پیغام حذف نہیں ہو سکا۔</string>
+    <string name="v2_vm_sub_zip_failed">ZIP نہیں بن سکا۔</string>
 </resources>
