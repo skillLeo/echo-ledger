@@ -513,43 +513,43 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       {shares && model.shareWindows ? (
         // V23-11, with ca_privacy_v2: the four windows' own switches, as the tray's and the menu bar's.
         <>
-          <button type="button" role="menuitem" aria-label="Show in screen shares: back to More" className="el-pill-menu__item el-pill-menu__heading" onClick={() => setShares(false)}>
-            <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>Show in screen shares
+          <button type="button" role="menuitem" aria-label={t(":menu: back to More", { menu: t("Show in screen shares") })} className="el-pill-menu__item el-pill-menu__heading" onClick={() => setShares(false)}>
+            <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>{t("Show in screen shares")}
           </button>
           {model.shareWindows.windows.map((w) => (
             <button key={w.which} type="button" role="menuitemcheckbox" aria-checked={w.shown} aria-disabled={!w.open || undefined} className="el-pill-menu__item"
               onClick={w.open ? pick(() => actions.onShareWindow?.(w.which, !w.shown)) : undefined} data-testid={`pill-share-${w.which}`}>
-              <span className="el-pill-menu__mark" aria-hidden="true">{w.shown ? <Icons.CheckIcon /> : null}</span>{assistantName(SHARE_WINDOW_WORDS[w.which], !!model.shareWindows?.names)}
+              <span className="el-pill-menu__mark" aria-hidden="true">{w.shown ? <Icons.CheckIcon /> : null}</span>{t(assistantName(SHARE_WINDOW_WORDS[w.which], !!model.shareWindows?.names))}
             </button>
           ))}
           <span className="el-pill-menu__note" role="none">{model.shareWindows.line}</span>
           <span className="el-pill-menu__sep" role="separator" />
           <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => void api.privacyOpenCheck().catch(() => undefined))}>
-            <span className="el-pill-menu__mark" aria-hidden="true" />Check what a share shows…
+            <span className="el-pill-menu__mark" aria-hidden="true" />{t("Check what a share shows…")}
           </button>
         </>
       ) : shares ? (
         // Its own choices in place of the menu's (no taller than it), and the way back.
         <>
           {/* The sub-menu's heading, and the way back to More's list. */}
-          <button type="button" role="menuitem" aria-label="Hide from screen shares: back to More" className="el-pill-menu__item el-pill-menu__heading" onClick={() => setShares(false)}>
-            <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>Hide from screen shares
+          <button type="button" role="menuitem" aria-label={t(":menu: back to More", { menu: t("Hide from screen shares") })} className="el-pill-menu__item el-pill-menu__heading" onClick={() => setShares(false)}>
+            <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>{t("Hide from screen shares")}
           </button>
           {/* What it hides: the pill itself always shows in a share (it is the recording's own controls). */}
-          <span className="el-pill-menu__note" id="el-pill-share-note" role="none">The main window. These controls always show.</span>
+          <span className="el-pill-menu__note" id="el-pill-share-note" role="none">{t("The main window. These controls always show.")}</span>
           {HIDE_TIMES.map((time) => (
             <button key={time.kind} type="button" role="menuitemradio" aria-checked={hiding === time.kind} className="el-pill-menu__item" onClick={hideFor({ kind: time.kind })}>
-              <span className="el-pill-menu__mark" aria-hidden="true">{hiding === time.kind ? <Icons.CheckIcon /> : null}</span>{time.label}
+              <span className="el-pill-menu__mark" aria-hidden="true">{hiding === time.kind ? <Icons.CheckIcon /> : null}</span>{t(time.label)}
             </button>
           ))}
           {hiding && (
             <button type="button" role="menuitem" className="el-pill-menu__item" onClick={hideFor(null)}>
-              <span className="el-pill-menu__mark" aria-hidden="true" />Stop hiding
+              <span className="el-pill-menu__mark" aria-hidden="true" />{t("Stop hiding")}
             </button>
           )}
           <span className="el-pill-menu__sep" role="separator" />
           <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => void api.privacyOpenCheck().catch(() => undefined))}>
-            <span className="el-pill-menu__mark" aria-hidden="true" />Check what a share shows…
+            <span className="el-pill-menu__mark" aria-hidden="true" />{t("Check what a share shows…")}
           </button>
         </>
       ) : (
@@ -558,14 +558,14 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <button key={m.choice} type="button" role="menuitemradio" aria-checked={chosen === m.choice} className="el-pill-menu__item" onClick={() => choose(m.choice)}>
               {/* ◉ / ○: which one will happen, never by colour alone. */}
               <span className="el-pill-menu__mark" aria-hidden="true"><span className={`el-pill-menu__radio${chosen === m.choice ? " el-pill-menu__radio--on" : ""}`} /></span>
-              {m.choice === "transcribe" && !call ? "Transcribe" : m.label}
+              {m.choice === "transcribe" && !call ? t("Transcribe") : m.label}
             </button>
           ))}
           <span className="el-pill-menu__sep" role="separator" />
           {call && (
             <>
               <button type="button" role="menuitemcheckbox" aria-checked={model.captions} className="el-pill-menu__item" onClick={pick(actions.onCaptions)}>
-                <span className="el-pill-menu__mark" aria-hidden="true">{model.captions ? <Icons.CheckIcon /> : null}</span>Show captions
+                <span className="el-pill-menu__mark" aria-hidden="true">{model.captions ? <Icons.CheckIcon /> : null}</span>{t("Show captions")}
               </button>
               {/* Each floating window opens from the pill (PILL-06): the running session's card, once hidden. */}
               {model.assistHelp && actions.onAssistNow && (
@@ -579,17 +579,17 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
                 </button>
               )}
               <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(actions.onCapture)}>
-                <span className="el-pill-menu__mark" aria-hidden="true" />Capture screen now{keys.capture ? <> <kbd className="el-pill-menu__key">{keys.capture}</kbd></> : null}
+                <span className="el-pill-menu__mark" aria-hidden="true" />{t("Capture screen now")}{keys.capture ? <> <kbd className="el-pill-menu__key">{keys.capture}</kbd></> : null}
               </button>
               {/* For this meeting's app, remembered for its next calls (MOM-01b); a tick its only mark. */}
               {model.screens && (
                 <button type="button" role="menuitemcheckbox" aria-checked={auto} className="el-pill-menu__item" onClick={pick(() => actions.onAutoSlides?.(!auto))}>
-                  <span className="el-pill-menu__mark" aria-hidden="true">{auto ? <Icons.CheckIcon /> : null}</span>Capture slides automatically
+                  <span className="el-pill-menu__mark" aria-hidden="true">{auto ? <Icons.CheckIcon /> : null}</span>{t("Capture slides automatically")}
                 </button>
               )}
               <span className="el-pill-menu__sep" role="separator" />
               <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={shares} className="el-pill-menu__item" onClick={() => setShares(true)}>
-                <span className="el-pill-menu__mark" aria-hidden="true" />{model.shareWindows ? "Show in screen shares" : "Hide from screen shares"}<span className="el-pill-menu__more" aria-hidden="true"> ›</span>
+                <span className="el-pill-menu__mark" aria-hidden="true" />{model.shareWindows ? t("Show in screen shares") : t("Hide from screen shares")}<span className="el-pill-menu__more" aria-hidden="true"> ›</span>
               </button>
               <span className="el-pill-menu__sep" role="separator" />
             </>
@@ -628,7 +628,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             // so the button stays where it is. Each is said whole with its icon; the whole sentence in the tooltip.
             <>
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
-              {model.paused && <span className="el-pill__paused">Paused</span>}
+              {model.paused && <span className="el-pill__paused">{t("Paused")}</span>}
               <span className="el-pill__time">{model.elapsed}</span>
               <span className="el-pill__slot">
                 {!open && slotWords.map((words, i) => <span key={i} className="el-pill__sizer el-pill__status" aria-hidden="true">{said(words)}</span>)}
@@ -649,7 +649,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           ) : (
             <>
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
-              {model.paused && <span className="el-pill__paused">Paused</span>}
+              {model.paused && <span className="el-pill__paused">{t("Paused")}</span>}
               {/* Beside Retry, the failed control's line has the time's room, so it is read whole. */}
               {!(model.problem?.retry && !model.saving) && <span className="el-pill__time">{model.elapsed}</span>}
               <span className={`el-pill__name${problemText && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto" lang={!model.saving && problemText && urduText(problemText) ? "ur" : undefined} title={problemWhole && !model.saving ? problemWhole : undefined}>{model.saving ? "Saving…" : problemText ?? model.name}</span>
@@ -681,13 +681,13 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         )}
         {open && !model.saving && (
           <div className="el-pill__controls" id="el-pill-controls">
-            <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? "Resume recording" : "Pause recording"}
-              {...tipFor(model.paused ? "Resume recording" : "Pause recording")} onClick={actions.onPause} />
-            <Button size="sm" variant="quiet" icon={StopIcon} aria-label="Stop and save" {...tipFor(withKey("Stop and save", keys.stop))} onClick={actions.onStop} />
+            <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? t("Resume recording") : t("Pause recording")}
+              {...tipFor(model.paused ? t("Resume recording") : t("Pause recording"))} onClick={actions.onPause} />
+            <Button size="sm" variant="quiet" icon={StopIcon} aria-label={t("Stop and save")} {...tipFor(withKey(t("Stop and save"), keys.stop))} onClick={actions.onStop} />
             {call && (
               <>
-                <Button size="sm" variant="quiet" icon={Icons.CaptionsIcon} aria-label={model.captions ? "Turn captions off" : "Turn captions on"} aria-pressed={model.captions}
-                  {...tipFor(withKey(model.captions ? "Turn captions off" : "Turn captions on", keys.captions))} onClick={actions.onCaptions} />
+                <Button size="sm" variant="quiet" icon={Icons.CaptionsIcon} aria-label={model.captions ? t("Turn captions off") : t("Turn captions on")} aria-pressed={model.captions}
+                  {...tipFor(withKey(model.captions ? t("Turn captions off") : t("Turn captions on"), keys.captions))} onClick={actions.onCaptions} />
                 {/* Screens on or off for this recording (SCR-01): a monitor, slashed and muted while off; on, an accent dot. */}
                 {screens && (
                   <Button size="sm" variant="quiet" icon={screens.on ? Icons.ScreenIcon : Icons.ScreenOffIcon} data-testid="pill-screens-v2"
@@ -695,13 +695,13 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
                 )}
                 {/* Without the macOS permission the camera, with a warning mark, asks for it instead (MOM-01a). */}
                 {model.screens?.reason === "permission" ? (
-                  <Button size="sm" variant="quiet" icon={Icons.CameraWarningIcon} aria-label="Allow screen capture" {...tipFor("Allow screen capture")} onClick={actions.onAllowScreens} />
+                  <Button size="sm" variant="quiet" icon={Icons.CameraWarningIcon} aria-label={t("Allow screen capture")} {...tipFor(t("Allow screen capture"))} onClick={actions.onAllowScreens} />
                 ) : (
-                  <Button size="sm" variant="quiet" icon={Icons.CameraIcon} aria-label="Capture screen now" {...tipFor(withKey("Capture screen now", keys.capture))} onClick={actions.onCapture} />
+                  <Button size="sm" variant="quiet" icon={Icons.CameraIcon} aria-label={t("Capture screen now")} {...tipFor(withKey(t("Capture screen now"), keys.capture))} onClick={actions.onCapture} />
                 )}
               </>
             )}
-            <Button size="sm" variant="quiet" icon={MoreIcon} aria-label="More" {...tipFor("More")} aria-haspopup="menu" aria-expanded={more} aria-controls="el-pill-more" onClick={toggleMore} />
+            <Button size="sm" variant="quiet" icon={MoreIcon} aria-label={t("More")} {...tipFor(t("More"))} aria-haspopup="menu" aria-expanded={more} aria-controls="el-pill-more" onClick={toggleMore} />
           </div>
         )}
         {/* The controls' tooltips while they show; the Live Assist button's while the pill is closed. */}
@@ -739,11 +739,11 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </div>
       )}
       {more && !model.saving ? (
-        <div className="el-pill-menu" id="el-pill-more" lang="en" role="menu" aria-label={shares ? (model.shareWindows ? "Show in screen shares" : "Hide from screen shares") : "More"}
+        <div className="el-pill-menu" id="el-pill-more" role="menu" aria-label={shares ? (model.shareWindows ? t("Show in screen shares") : t("Hide from screen shares")) : t("More")}
           aria-describedby={shares ? "el-pill-share-note" : undefined} data-hit data-material data-testid="pill-menu">{menuBody}</div>
       ) : closingMenu ? (
         // On its way out: drawn for the collapse animation only, never clickable.
-        <div className="el-pill-menu el-pill-menu--closing" lang="en" aria-hidden="true" inert>{menuBody}</div>
+        <div className="el-pill-menu el-pill-menu--closing" aria-hidden="true" inert>{menuBody}</div>
       ) : model.banner ? (
         <div className="el-pill-banner" lang="en" data-hit data-material role="status" data-testid="start-banner">
           <span dir="auto">{CALL_WORDS.start_banner}</span>
