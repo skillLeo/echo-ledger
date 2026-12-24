@@ -105,6 +105,13 @@ final class InterfaceFlags
     public const UI_COMPACT_FLOATING = 'ui_compact_floating';
 
     /**
+     * Since 2.0.0-cc: request links take a message with voice notes, screenshots and files, sent as one submission.
+     * Off (the admin's lists) or everyone, like V21, and off until the admin turns it on; decided for the link's maker,
+     * and the design choice does not change it.
+     */
+    public const REQUEST_MESSAGES = 'request_messages';
+
+    /**
      * Card payments (Freemius, the merchant of record): the console's "Pay by card" on an upgrade request's Pay step and
      * the checkout behind it. Off (the admin's lists) or everyone, like V21, and off until the admin turns it on; the
      * design choice does not change it. Only the server reads it: it is not in `ui_flags` (SERVER_ONLY), so the apps'
@@ -172,6 +179,8 @@ final class InterfaceFlags
         'ui_compact_floating' => 'Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L',
         // Since 2.0.0-bq.
         'export_proof' => 'Apps: Export my data asks for the password or a code first (on after the app release that sends it)',
+        // Since 2.0.0-cc (in Urdu too, lang/ur.json).
+        'request_messages' => 'Request links: the sender writes a message, records voice notes and adds screenshots and files, sent together',
         // Card payments (in Urdu too, lang/ur.json).
         'card_payments' => 'Console: Pay by card on an upgrade request, through Freemius (the server only; the apps never read it)',
     ];
@@ -183,7 +192,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF];
+            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES];
     }
 
     /** @return list<string> every flag: the apps' ones (names()), then the ones only the server reads (SERVER_ONLY) */

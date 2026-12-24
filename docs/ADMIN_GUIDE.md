@@ -407,6 +407,11 @@ Server settings (`.env`):
   With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
   keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
   it is.
+- **Messages on request links** (since 2.0.0-cc): **Interface flags › Request links: the sender writes a message,
+  records voice notes and adds screenshots and files, sent together** (`request_messages`) is off until you turn it on.
+  It is decided for the person who made the link: with it, their link's page becomes a message page and what is sent
+  arrives as one submission. Off keeps today's files page. Turn it on only once the server parts and the apps that
+  show submissions are released; "Switch back to classic" leaves it as it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
