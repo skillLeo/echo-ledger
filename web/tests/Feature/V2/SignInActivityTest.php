@@ -122,8 +122,8 @@ it('says it in Urdu: the event\'s name, the day in Urdu order and the console', 
     $html = signInActivity($this, 'ur');
 
     expect(signInRows($html))->toBe([
-        ['created-at' => signInDay('22 دسمبر 2026', '10:12 صبح'), 'event' => 'ڈیوائس کوڈ سے سائن اِن ہوئی Galaxy S25 Ultra', 'actor' => 'EchoLedger', 'ip' => '127.0.0.1'],
-        ['created-at' => signInDay('22 دسمبر 2026', '10:02 صبح'), 'event' => 'سائن اِن', 'actor' => 'کنسول', 'ip' => '127.0.0.1'],
+        ['created-at' => signInDay('22 دسمبر 2026', 'صبح 10:12'), 'event' => 'ڈیوائس کوڈ سے سائن اِن ہوئی Galaxy S25 Ultra', 'actor' => 'EchoLedger', 'ip' => '127.0.0.1'],
+        ['created-at' => signInDay('22 دسمبر 2026', 'صبح 10:02'), 'event' => 'سائن اِن', 'actor' => 'کنسول', 'ip' => '127.0.0.1'],
     ])
         ->and($html)->not->toContain('Signed in')->not->toContain('Device signed in with a code');
 });
