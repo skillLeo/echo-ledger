@@ -74,6 +74,7 @@
     <string name="v2_set_item_about_version">Version and updates</string>
     <string name="v2_set_item_about_transfer">Export and import settings</string>
     <string name="v2_set_item_about_phone">This phone</string>
+    <string name="v2_set_item_about_legal">Privacy policy and terms</string>
     <string name="v2_set_item_setup_helper">Capture helper</string>
     <string name="v2_set_item_setup_checks">Health checks</string>
     <string name="v2_set_value_on">On</string>
