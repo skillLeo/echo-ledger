@@ -4770,7 +4770,7 @@ mod upload_round_tests {
         let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
         ayesha.save(&dir).unwrap();
         crate::settings::Settings { server_url: Some(server.into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
-        let state = crate::AppState::load(dir.clone(), true);
+        let state = crate::AppState::load(dir.clone(), None);
         *state.token.lock().unwrap() = Some("AYESHA-TOKEN".into());
         for recording in ["rec-rule", "rec-short"] {
             std::fs::create_dir_all(paths::recordings(&dir).join(recording)).unwrap();
@@ -4845,7 +4845,7 @@ mod upload_round_tests {
     fn signed_in(dir: &std::path::Path, owner: &crate::owner::Owner, token: Option<&str>) -> crate::AppState {
         owner.save(dir).unwrap();
         crate::settings::Settings { server_url: Some(owner.server.clone()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
-        let state = crate::AppState::load(dir.to_path_buf(), true);
+        let state = crate::AppState::load(dir.to_path_buf(), None);
         *state.token.lock().unwrap() = token.map(str::to_string);
         state
     }
