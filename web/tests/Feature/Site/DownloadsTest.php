@@ -131,6 +131,17 @@ it('lists the newest signed desktop builds in the updater manifest and leaves un
     expect($manifest['version'])->toBe('1.5.1')->and(array_keys($manifest['platforms']))->toBe(['windows-x86_64']);
 });
 
+it('lists the desktop builds on the name the updater asked on, an older name too', function () {
+    config(['echoledger.other_urls' => ['https://second.test']]);
+    publishRelease(releaseFile('exe', 'win 1.5.0'), ['--platform' => 'windows', '--app-version' => '1.5.0', '--signature' => releaseFile('sig', 'sig-win-150')]);
+
+    foreach (['https://second.test', 'https://echoledger.test'] as $name) {
+        $url = $this->getJson("{$name}/downloads/desktop.json")->assertOk()->json('platforms.windows-x86_64.url');
+        expect($url)->toBe("{$name}/downloads/files/EchoLedger-1.5.0-setup.exe");
+        $this->get($url)->assertOk();
+    }
+});
+
 it('serves a build as a resumable attachment, and nothing else', function () {
     publishRelease(releaseFile('apk', 'abcdefghij'), ['--platform' => 'android', '--app-version' => '1.5.0', '--code' => 16]);
 
