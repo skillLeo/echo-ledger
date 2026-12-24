@@ -74,10 +74,11 @@ final class LiveTranslateTokenController extends Controller
         // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
         AiOff::refuse(AiOff::LIVE_TRANSLATE);
         // Since 2.0.0-cb: the server's AI stop (AiPause), as the other AI features, now that the server's US$ limit counts
-        // Live Translate, and the limit itself with what is on its way (as live captions stop). Its own code and status,
-        // so the phones out there stop and say the budget is used up; `reason` tells the two apart. "Continue this month
-        // anyway" is for the workspace's budget only.
-        if (AiPause::on() || app(BudgetGuard::class)->limitReached()) {
+        // Live Translate; the limit itself with what is on its way (as live captions stop); and nothing left before AI
+        // stops at once what is on its way is counted. Its own code and status, so the phones out there stop and say the
+        // budget is used up; `reason` tells the two apart. "Continue this month anyway" is for the workspace's budget only.
+        $serverLeft = $sttGrants->translateLeftUsd();
+        if (AiPause::on() || app(BudgetGuard::class)->limitReached() || ($serverLeft !== null && $serverLeft <= 0)) {
             throw new ApiError(403, 'budget_exceeded', __(AiPause::LIVE_TRANSLATE), ['reason' => AiPause::REASON]);
         }
         $spending = $budget->state($device->workspace_id);
@@ -98,7 +99,7 @@ final class LiveTranslateTokenController extends Controller
         // What the month's budget leaves (twice it once someone chose to continue), plus 5 minutes.
         $useCase = $data['mode'] === 'game' ? SttUseCase::GameTranslate : SttUseCase::WatchTranslate;
         $limit = $spending['limit_usd'];
-        $lengths = $sttGrants->translateSeconds((float) $spending['used_usd'], $limit === null ? null : ($spending['reached'] ? $limit * self::OVER_BUDGET_CAP : $limit), $useCase);
+        $lengths = $sttGrants->translateSeconds((float) $spending['used_usd'], $limit === null ? null : ($spending['reached'] ? $limit * self::OVER_BUDGET_CAP : $limit), $useCase, $serverLeft);
         try {
             $answer = Http::withToken($key)->acceptJson()->connectTimeout(10)->timeout(15)
                 // Since 2.0.0-by Soniox ends each stream the key opens at what the budget leaves (the key opens more than

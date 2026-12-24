@@ -104,7 +104,7 @@ it('counts Live Translate in the server\'s US$ limit, never in minutes or a work
         ->assertStatus(422)->assertJsonValidationErrors(['provider']);
 });
 
-it('gives a key and its streams no more than the server\'s limit leaves before AI stops at, open keys counted (2.0.0-cb)', function () {
+it('gives a key and its streams no more than the server\'s limit leaves before AI stops at, and none once nothing is left (2.0.0-cb)', function () {
     app(CredentialVault::class)->put('soniox', 'api_key', 'snx-account-key-1234567890');
     Http::fake(['api.soniox.com/v1/auth/temporary-api-key' => Http::response(['api_key' => 'temp:abc123', 'expires_at' => '2026-10-31T10:10:00Z'])]);
     // 90 % of 20 cents is 18 cents: an hour at $0.18, and five minutes more.
@@ -112,9 +112,10 @@ it('gives a key and its streams no more than the server\'s limit leaves before A
     $this->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'])->assertOk();
     Http::assertSent(fn (Request $r) => $r['expires_in_seconds'] === 600 && $r['max_session_duration_seconds'] === 3900);
 
-    // That key may stream 75 minutes, more than what was left: the next one gets only the five minutes.
-    $this->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'])->assertOk();
-    Http::assertSent(fn (Request $r) => $r['expires_in_seconds'] === 300 && $r['max_session_duration_seconds'] === 300);
+    // That key may stream 75 minutes, more than what was left: nothing is left for another.
+    $this->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'])
+        ->assertStatus(403)->assertJsonPath('code', 'budget_exceeded')->assertJsonPath('reason', AiPause::REASON);
+    Http::assertSentCount(1);
 });
 
 it('pauses Live Translate at AI stops at, which continuing anyway does not pass, while transcription goes on (2.0.0-cb)', function () {

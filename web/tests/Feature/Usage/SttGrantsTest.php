@@ -768,38 +768,28 @@ describe('the server\'s monthly US$ limit', function () {
         expect(sgGrants($this)->where('kind', 'translate')->count())->toBe(0);
     });
 
-    it('counts open Live Translate keys against AI stops at, since 2.0.0-cb, at the longest their streams may run, never in transcription\'s', function () {
+    it('counts each open Live Translate key in full, since 2.0.0-cb, at the longest its streams may run, until a report settles it', function () {
         $this->freezeTime();
         $hours = fn (int $seconds): float => $seconds / 3600 * 0.18;
         // A stream may start at the key's last second (600) and run what the budget leaves (300 minutes): 5 h 10 min.
         sgTranslate($this, all: true)->assertOk();
         expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600), 1e-6)
-            ->and(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
-        // The next key, fetched while the stream runs (late in the first key's window), hands over: 510 seconds longer.
+            ->and(app(SttGrants::class)->inFlightUsd())->toEqualWithDelta($hours(18600), 1e-6);
+        // A key fetched ahead counts as much: when it is used is the app's to say, in its report.
         $this->travel(510)->seconds();
         sgTranslate($this, all: true)->assertOk();
-        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(19110), 1e-6);
-        // One more at once from the same phone could open a second stream: in full.
-        sgTranslate($this, all: true)->assertOk();
-        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(19110 + 18600), 1e-6);
-        // Two other phones' keys are their own, also once both phones are removed (as one phone's, the second would
-        // hand over: 400 seconds after the first, late in its window).
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600 * 2), 1e-6);
+        // A removed phone's key still counts.
         [$phone, $other] = $this->enroll(platform: 'android');
         sgTranslate($this->asToken($other), 'watch', all: true)->assertOk();
-        $this->travel(400)->seconds();
-        [$third, $thirdToken] = $this->enroll(platform: 'android');
-        sgTranslate($this->asToken($thirdToken), 'watch', all: true)->assertOk();
         $phone->delete();
-        $third->delete();
-        expect(SttGrant::query()->whereNull('device_id')->count())->toBe(2)
-            ->and(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(19110 + 18600 * 3), 1e-6);
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600 * 3), 1e-6);
 
-        // A stream's report settles the keys it came under.
+        // The stream's report settles the two keys it came under.
         $this->asToken($this->token);
         $this->travel(5)->minutes();
         sgReport($this, ['use_case' => 'game_translate', 'provider' => 'soniox', 'streamed_ms' => 10 * 60_000, 'ended_at' => now()->toIso8601String()])->assertCreated();
-        expect(app(SttGrants::class)->translateInFlightUsd())->toBeLessThan($hours(19110 + 18600 * 3) - 0.01)
-            ->and(app(SttGrants::class)->inFlightUsd())->toEqual(0.0);
+        expect(app(SttGrants::class)->translateInFlightUsd())->toEqualWithDelta($hours(18600), 1e-6);
     });
 });
 
