@@ -19,9 +19,10 @@ const out = join(desktop, "..", "docs", "design", "screens", "desktop");
 /** The resize handles, tinted so a picture shows where each edge and corner is taken from. */
 const SHOW_EDGES = ".resize-handle { background: rgba(255, 138, 0, 0.6) !important; }";
 // The recording controls as they ship (the new pill and after-call card; the captions are the same in both looks), and in
-// Urdu with its words; the classic-only notes (Bluetooth, a changed device, the floating windows' badge) keep the old look.
+// Urdu with its words; the floating windows' badge, the classic pill's alone, keeps the old look.
 const SHIPPING = `&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`;
-const SHIPPING_URDU = `&uiflags=${V2_FLAGS},${LAUNCH_FLAGS},v21_urdu&lang=ur`;
+// Urdu kept as the main window's language too (applang), as the pill and the captions follow it in the app.
+const SHIPPING_URDU = `&uiflags=${V2_FLAGS},${LAUNCH_FLAGS},v21_urdu&lang=ur&applang=ur`;
 /** The controls canvas whole (its three windows are 958 px tall with their gaps), the captions' window not cut. */
 const WHOLE_CONTROLS = { width: 1440, height: 960 };
 /** The whole controls screen has drawn in the shipping look: the pill, the call's card and the captions' lines. */
@@ -311,14 +312,22 @@ const SCREENS = [
     await page.waitForSelector("[data-testid=recording-pill-v2]");
     await page.waitForSelector("[data-testid=call-done]");
   }, { width: 860, height: 560 }],
-  ["controls-bluetooth", "controls-bluetooth", async (page) => {
-    await page.waitForSelector("[data-testid=bluetooth-notice]");
-    await page.waitForSelector(".call-card");
-  }],
+  // The new pill's passing line under it for its 6 s: a Bluetooth microphone, a changed one (English and Urdu), on the
+  // whole canvas and the pill's window alone.
+  ...[["", SHIPPING], ["-urdu", SHIPPING_URDU]].flatMap(([lang, flags]) => [["bluetooth", "controls-bluetooth"], ["device", "controls-device"]].flatMap(([what, screen]) => {
+    const ready = async (page) => {
+      await page.waitForSelector("[data-testid=recording-pill-v2]");
+      await page.waitForSelector("[data-testid=after-call-card]");
+      await page.waitForSelector("[data-testid=pill-news]");
+    };
+    return [
+      [`controls-${what}${lang}`, `${screen}${flags}`, ready, WHOLE_CONTROLS],
+      [`pill-passing-${what}${lang}`, `${screen}${flags}`, async (page) => { await ready(page); return { clip: ".screens-window" }; }],
+    ];
+  })),
   // Phase 1B: what runs on a Mac and on an old Windows, and what a recording says about what it holds.
   ["controls-permission", `controls-permission${SHIPPING}`, async (page) => { await page.waitForSelector("[data-testid=recording-pill-v2]"); await page.waitForSelector("[data-testid=missing-permission]"); }, WHOLE_CONTROLS],
   ["controls-nothing", `controls-nothing${SHIPPING}`, async (page) => { await page.waitForSelector("[data-testid=recording-pill-v2]"); await page.waitForSelector("[data-testid=missing-permission]"); }, WHOLE_CONTROLS],
-  ["controls-device", "controls-device", async (page) => page.waitForSelector("[data-testid=device-notice]")],
   ["controls-dictation-refused", "controls-dictation-refused", async (page) => page.getByText("Microphone is off", { exact: true }).waitFor()],
   // PILL-06: a running dictation's box with the × that cancels it (Esc over the box does the same), in English and Urdu.
   ["controls-dictation-running", "controls-dictation-running", async (page) => page.getByRole("button", { name: "Cancel dictation" }).waitFor()],

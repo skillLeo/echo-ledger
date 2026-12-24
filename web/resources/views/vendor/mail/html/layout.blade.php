@@ -50,7 +50,7 @@ background-color: #18181B !important;
 border-color: #2C2C31 !important;
 }
 
-.header a, h1, h2, h3, strong {
+.header a, h1, h2, h3, strong, .code {
 color: #EDEDED !important;
 }
 
@@ -103,7 +103,7 @@ background-color: #111113 !important;
 background-color: #18181B !important;
 }
 
-[data-ogsc] h1, [data-ogsc] h2, [data-ogsc] h3, [data-ogsc] strong, [data-ogsc] .header a {
+[data-ogsc] h1, [data-ogsc] h2, [data-ogsc] h3, [data-ogsc] strong, [data-ogsc] .header a, [data-ogsc] .code {
 color: #EDEDED !important;
 }
 

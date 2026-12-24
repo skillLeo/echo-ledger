@@ -709,7 +709,12 @@ starts, never to one already running.
   minutes** on (same section, since 2.0.0-bz; off by default): the engine ends it there. With it on, the apps move to the
   next session without losing words; apps built before that release reconnect, so their captions pause a few seconds
   every 15 minutes. Turn it on on release day, once the Mac, Windows and phone apps that switch without a pause are out,
-  together with refusing speech tokens to apps that don't send `reports_all`.
+  together with **Only apps that report every live session** (below). The steps are in docs/runbooks/RELEASE_DAY_COSTS.md.
+- **Only apps that report every live session** (same section, since 2.0.0-ca; off by default): on, live captions,
+  dictation, a practice's speech and Live Translate start only in apps that send the usage of every session. An older
+  app is told "Update EchoLedger to keep using live captions" (or dictation, Live Translate); recording and uploading go
+  on as before. This closes the way an old app could stream without ever being counted. Turn it on with **End each live
+  session after 15 minutes**, once the new apps are out; turn it off again if many people are still on an older app.
 - **Count a live session that never sends its usage** (same section, on by default since 2.0.0-bx): a live session whose
   app never reported how long it streamed counts, 30 minutes after it ran out, as 10 minutes on each channel (less if it
   could last less; Usage shows it as "unreported session"). Only apps that report every session count this way: they

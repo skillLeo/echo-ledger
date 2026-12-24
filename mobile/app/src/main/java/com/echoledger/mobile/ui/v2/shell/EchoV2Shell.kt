@@ -784,6 +784,7 @@ private fun ShellBody(
                                     searchAsked,
                                     firstDay,
                                     settings.plan.trialDaysLeft,
+                                    settings.plan.trialOffer,
                                     askOn
                                 ) {
                                     LibraryExtras(
@@ -832,6 +833,8 @@ private fun ShellBody(
                                                 ).takeIf { firstDay.eligible == true },
                                                 trialDays = settings.plan.trialDaysLeft,
                                                 onPlans = { route = V2Route.SettingsPage("plan") },
+                                                trialOffer = settings.plan.trialOffer,
+                                                onStartTrial = { openTrial(context, settings.serverUrl) },
                                                 privateCallsNotice = settings.privateCallsNotice && settings.accountPrivateCalls != null
                                             )
                                         },
@@ -994,6 +997,20 @@ private fun SetupPage(vm: MainViewModel, flags: UiFlags, classic: ClassicScreens
         classic.setup { if (flags.isOn(UiFlags.SETUP_HEALTH)) classicSetup = false else onBack() }
     } else {
         V2SetupHealthScreen(vm, highlight, onClassicSetup = { classicSetup = true }, onBack = onBack)
+    }
+}
+
+/**
+ * The website's trial page on this phone's server, in the browser (2.0.0-bt): the person signs in there if needed and
+ * passes its check; the plan is read again when the app comes back to the front.
+ */
+internal fun openTrial(context: android.content.Context, serverUrl: String?) {
+    val page = com.echoledger.mobile.core.PlanState.trialPage(serverUrl) ?: return
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(page))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 }
 
