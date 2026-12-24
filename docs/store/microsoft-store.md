@@ -55,7 +55,8 @@ tab.
 4. **What the package is.**
    - The app's version from `desktop/src-tauri/tauri.conf.json` with `.0` added. Each new submission needs a higher
      version.
-   - x64 only for the first submission; Windows on Arm runs it under emulation.
+   - x64 only for the first submission. Windows 11 on Arm runs it under emulation; Windows 10 on Arm can't run x64
+     apps, so those PCs can't install it until there is an Arm64 package.
    - Windows 10 version 1809 or later.
    - The app's own updater stays off in the package, because the Store updates it.
 

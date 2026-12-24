@@ -27,7 +27,7 @@ it('writes Urdu month names with the digits 0-9', function () {
         ->and(ConsoleDates::month('2026-10', 'ur'))->toBe('اکتوبر 2026')
         ->and(ConsoleDates::shortMonth('2026-02', 'ur'))->toBe('فروری 2026')
         ->and(ConsoleDates::time($at, 'H:i', 'ur'))->toBe('21:30')
-        ->and(ConsoleDates::dateTime($at, 'g:i A', 'ur'))->toStartWith('20 اکتوبر 2026 · 9:30 ')
+        ->and(ConsoleDates::dateTime($at, 'g:i A', 'ur'))->toBe('20 اکتوبر 2026 · رات 9:30')
         ->and(ConsoleDates::dateTime($at, 'g:i A', 'ur'))->not->toMatch('/[A-Za-z٠-٩۰-۹]/u');
 });
 

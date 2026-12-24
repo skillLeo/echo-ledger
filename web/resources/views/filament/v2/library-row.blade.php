@@ -41,7 +41,7 @@
                     <span class="v2-status is-neutral" data-converting><span class="v2-spinner" aria-hidden="true"></span>{{ $row['converting']['label'] }}</span>
                 @endif
             @endif
-            <span class="v2-row-meta"><bdi>{{ $row['line'] }}</bdi></span>
+            <span class="v2-row-meta" dir="auto">{{ $row['line'] }}</span>
             @foreach ($row['labels'] as $label)
                 {{-- The dot as it was (named for screen readers); the button around it shows only that label's recordings. --}}
                 <button type="button" class="v2-label-quick" aria-label="{{ __('Show only the :label label', ['label' => $label['name']]) }}" title="{{ __('Show only the :label label', ['label' => $label['name']]) }}"

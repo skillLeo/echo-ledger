@@ -82,7 +82,7 @@ describe("the Gate 3 screens", () => {
     expect(screen.getByRole("heading", { name: "Library", level: 1 })).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Recordings" });
     const row = within(list).getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" });
-    expect(row).toHaveAccessibleDescription(/Payment terms for the March shipment.*11:42 am.*18:24/);
+    expect(row).toHaveAccessibleDescription(/Payment terms for the March shipment.*11:42 AM.*18:24/);
     fireEvent.click(screen.getByRole("button", { name: "Untranscribed 3" }));
     expect(within(list).getAllByRole("button")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "Today 4" }));
