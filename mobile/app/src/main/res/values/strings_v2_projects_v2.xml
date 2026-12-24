@@ -10,7 +10,6 @@
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
-<<<<<<< HEAD
     <string name="v2_pj_last">Last activity %1$s</string>
     <string name="v2_pj_archived_empty_title">No archived projects</string>
     <string name="v2_pj_archived_empty_body">Projects you archive move here, with everything in them.</string>
@@ -27,14 +26,4 @@
     <string name="v2_pj_description">What is this project? (optional)</string>
     <string name="v2_pj_c_indigo">Indigo</string>
     <string name="v2_pj_c_purple">Purple</string>
-=======
-    <string name="v2_pj_last">Last activity %1$s</string>
-    <string name="v2_pj_archived_empty_title">No archived projects</string>
-    <string name="v2_pj_archived_empty_body">Projects you archive move here, with everything in them.</string>
-    <string name="v2_pj_first_title">What is a project?</string>
-    <string name="v2_pj_first_1">One place for each client or job</string>
-    <string name="v2_pj_first_2">Calls, voice notes and files go in by themselves with filing rules</string>
-    <string name="v2_pj_first_3">Ask about everything in it at once</string>
-    <string name="v2_pj_first_make">Create your first project</string>
->>>>>>> ui-apps/phone-projects-cards
 </resources>
