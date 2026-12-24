@@ -2845,7 +2845,8 @@ export const api = {
   copyLastMinutes: (minutes = 2) => invoke<string>("copy_last_minutes", { minutes }),
   library: () => invoke<LibraryItem[]>("library_list"),
   /** A recording in a window of its own (the row menu's Open in new window); an open one comes to the front. Up to 8 at
-   * once: one more is refused with `recording_windows_full`. */
+   * once: one more is refused with `recording_windows_full`. One kept off the screen (EchoLedger's windows hidden, or a
+   * whole-screen share) stays off: `recording_window_away`, its `why` "hidden" or "share". */
   openRecordingWindow: (id: string) => invoke<void>("recording_window_open", { id }),
   /** `quiet`: an open page's check (every 10 s while the window is in front): library:updated only when something changed. */
   refreshLibrary: (quiet = false) => invoke<LibraryItem[]>("library_refresh", { quiet }),
