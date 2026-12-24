@@ -75,8 +75,36 @@ pub fn feature_text(feature: Option<&str>) -> String {
     feature_text_with(feature, None)
 }
 
-/// The same with the answer's `lowest_plan` (since v1.6): which plan has it and where to ask for it.
+/// The same with the answer's `lowest_plan` (since v1.6): which plan has it and where to ask for it, in the window's
+/// language now.
 pub fn feature_text_with(feature: Option<&str>, lowest_plan: Option<&str>) -> String {
+    feature_text_with_in(&crate::words::now(), feature, lowest_plan)
+}
+
+/// Live captions in the plan that has them, as said when a caption token is refused for the plan. These four are said
+/// through `words`, in the window's language.
+pub const CAPTIONS_IN_PLAN: &str = "Live captions are in the :plan plan. Open Settings → Account → Plan & usage to ask for it.";
+/// Dictation in the plan that has it.
+pub const DICTATION_IN_PLAN: &str = "Dictation is in the :plan plan. Open Settings → Account → Plan & usage to ask for it.";
+/// No plan on offer has live captions (or its name could not be read): the workspace owner decides.
+pub const CAPTIONS_NOT_IN_PLAN: &str = "Live captions are not in your workspace's plan. The workspace owner can change the plan in the console.";
+/// The same for dictation.
+pub const DICTATION_NOT_IN_PLAN: &str = "Dictation is not in your workspace's plan. The workspace owner can change the plan in the console.";
+
+/// [`feature_text_with`] in `words` (pure): live captions and dictation in its language, the others in English.
+pub fn feature_text_with_in(words: &crate::words::Words, feature: Option<&str>, lowest_plan: Option<&str>) -> String {
+    let plan = lowest_plan.map(str::trim).filter(|p| !p.is_empty() && p.len() <= 32);
+    let said = match feature {
+        Some("live_captions") => Some((CAPTIONS_IN_PLAN, CAPTIONS_NOT_IN_PLAN)),
+        Some("dictation") => Some((DICTATION_IN_PLAN, DICTATION_NOT_IN_PLAN)),
+        _ => None,
+    };
+    if let Some((in_plan, not_in_plan)) = said {
+        return match plan {
+            Some(plan) => crate::words::tr_with_in(words, in_plan, &[("plan", &plan_name(plan))]),
+            None => crate::words::tr_in(words, not_in_plan),
+        };
+    }
     let what = match feature {
         Some("live_translate") => "Live Translate is",
         Some("screen_moments") => "Screen moments are",
@@ -87,11 +115,9 @@ pub fn feature_text_with(feature: Option<&str>, lowest_plan: Option<&str>) -> St
         Some("platform_transcription") => "Transcription on EchoLedger is",
         Some("team") => "A team workspace is",
         Some("premium_engines") => "The premium engines are",
-        Some("live_captions") => "Live captions are",
-        Some("dictation") => "Dictation is",
         _ => "This is",
     };
-    match lowest_plan.map(str::trim).filter(|p| !p.is_empty() && p.len() <= 32) {
+    match plan {
         Some(plan) => format!("{what} in the {} plan. Open Settings → Account → Plan & usage to ask for it.", plan_name(plan)),
         None => format!("{what} not in your workspace's plan. The workspace owner can change the plan in the console."),
     }
@@ -233,6 +259,32 @@ mod tests {
         assert_eq!(feature_text_with(Some("views"), Some("pro")), "Roman Urdu and the other transcript views are in the Pro plan. Open Settings → Account → Plan & usage to ask for it.");
         assert!(feature_text_with(Some("live_translate"), Some("BUSINESS")).contains("in the Business plan"));
         assert!(feature_text_with(Some("views"), Some("  ")).contains("not in your workspace's plan"));
+    }
+
+    #[test]
+    fn a_caption_or_dictation_refusal_is_said_in_the_window_s_language() {
+        let english = crate::words::Words::default();
+        assert_eq!(feature_text_with_in(&english, Some("live_captions"), Some("pro")), "Live captions are in the Pro plan. Open Settings → Account → Plan & usage to ask for it.");
+        assert_eq!(feature_text_with_in(&english, Some("dictation"), Some("business")), "Dictation is in the Business plan. Open Settings → Account → Plan & usage to ask for it.");
+        assert_eq!(feature_text_with_in(&english, Some("live_captions"), None), CAPTIONS_NOT_IN_PLAN);
+        assert_eq!(feature_text_with_in(&english, Some("dictation"), Some(" ")), DICTATION_NOT_IN_PLAN);
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        let lines = [CAPTIONS_IN_PLAN, DICTATION_IN_PLAN, CAPTIONS_NOT_IN_PLAN, DICTATION_NOT_IN_PLAN];
+        for line in lines {
+            assert!(crate::words::known().iter().any(|k| k == line), "in src/i18n/coreWords.json: {line}");
+            assert!(catalogue.get(line).is_some_and(|ur| ur.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c))), "Urdu for {line}");
+        }
+        let ur = crate::words::accept("ur", lines.iter().map(|l| (l.to_string(), catalogue[*l].clone())).collect());
+        assert_eq!(ur.lines.len(), 4, "every line taken");
+        let said = feature_text_with_in(&ur, Some("live_captions"), Some("pro"));
+        assert_eq!(said, catalogue[CAPTIONS_IN_PLAN].replace(":plan", "\u{2068}Pro\u{2069}"), "the plan's name kept as it is, isolated");
+        assert!(!said.replace("Pro", "").chars().any(|c| c.is_ascii_alphabetic()), "no other Latin word: {said}");
+        let said = feature_text_with_in(&ur, Some("dictation"), Some("pro"));
+        assert_eq!(said, catalogue[DICTATION_IN_PLAN].replace(":plan", "\u{2068}Pro\u{2069}"));
+        assert_eq!(feature_text_with_in(&ur, Some("live_captions"), None), catalogue[CAPTIONS_NOT_IN_PLAN]);
+        assert_eq!(feature_text_with_in(&ur, Some("dictation"), None), catalogue[DICTATION_NOT_IN_PLAN]);
+        // The other features stay as they were.
+        assert_eq!(feature_text_with_in(&ur, Some("live_translate"), None), feature_text(Some("live_translate")));
     }
 
     fn plans() -> Vec<crate::net::models::OfferedPlan> {
