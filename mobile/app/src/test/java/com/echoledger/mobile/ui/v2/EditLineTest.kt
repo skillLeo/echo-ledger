@@ -117,8 +117,8 @@ class EditLineTest : ScreenTest() {
         editClientLine("Hi, thanks for calling about Laravel.")
         awaitText("Hi, thanks for calling about Laravel.")
         awaitText("Always write la ravel as Laravel for Acme Holdings?")
-        val vocabulary = compose.onAllNodesWithText("vocabulary", substring = true).fetchSemanticsNodes()
-        assertTrue("the rule's offer takes the vocabulary's place", vocabulary.isEmpty())
+        val words = compose.onAllNodesWithText("so transcripts get them right", substring = true).fetchSemanticsNodes()
+        assertTrue("the rule's offer takes the custom words' place", words.isEmpty())
         press("Yes")
         pumpUntil("rule") { server.requestsTo("POST", "/api/vocabulary/replacements").isNotEmpty() }
         assertEquals(
@@ -133,12 +133,12 @@ class EditLineTest : ScreenTest() {
         page(edited("Hi, thanks for calling Farooq."))
         editClientLine("Hi, thanks for calling Farooq.")
         awaitText("Line saved")
-        awaitText("Add to Acme Holdings's vocabulary so the engine gets it right next time:")
+        awaitText("Add to Acme Holdings's words so transcripts get them right next time:")
         press("Farooq")
         pumpUntil("term") { server.requestsTo("POST", "/api/vocabulary/keyterms").isNotEmpty() }
         val sent = server.requestsTo("POST", "/api/vocabulary/keyterms").single().bodyText()
         assertEquals("""{"term":"Farooq","client_id":"$project"}""", sent)
-        awaitText("Added “Farooq” to the vocabulary")
+        awaitText("Added “Farooq” to your custom words")
     }
 
     @Test
