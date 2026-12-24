@@ -15,7 +15,7 @@ today's screens.
 
 ## Rules against the template look (lint what can be linted; review the rest)
 1. No gradients on UI surfaces or text (the website hero: at most one subtle tonal gradient, approved by Hassam).
-2. No purple, indigo or violet as the brand or accent colour.
+2. No purple, indigo or violet as the brand or accent colour. Purple, indigo and violet appear only as colours people choose for their own data (labels, projects), never as UI accents.
 3. No emoji in labels, buttons, headings or badges.
 4. No cards with a coloured left border.
 5. At most 3 corner radii in use (4, 8 and 12; "full" is the pill shape of chips, avatars and the recording pill and
@@ -72,13 +72,14 @@ surface stays neutral, so the app looks the same on every phone and the record b
 System fonts in the native apps (SF Pro, Segoe UI Variable, Roboto). The web uses one deliberate face, not the Inter
 default; chosen at Gate 3.
 
-### Label colours (contract 2.0.0-i)
-Eight per-person label colours, the same on every platform: grey, red, orange, amber, green, teal, blue, pink. There is no purple, as rule 2 requires.
+### Label colours (contract 2.0.0-i; 12 presets and grey since 2.0.0-ce, flag labels_v2)
+Per-person label colours, the same on every platform: grey, red, orange, amber, green, teal, blue, pink, and since 2.0.0-ce yellow, lime, cyan, indigo and purple too (12 presets and grey), plus any custom `#rrggbb`. Indigo and purple are data colours a person picks, as rule 2 allows; a project's colour token names the preset of the same name. tokens/ has every preset's shades (`role.label.<name>.*`); the list of stored values (tokens/global/label.json) gains the five new ones as each platform's labels work lands.
 - **Stored value.** The server stores each colour as one theme-independent `#rrggbb`, the colour's key (tokens/global/label.json; `--el-label-<name>` in CSS; `EchoTokens.labelColours` on Android).
 - **Matching.** Compare a stored colour with the eight keys case-insensitively. The server accepts A–F and a–f; the tokens are uppercase.
 - **Drawing.** Apps draw a label with `role.label.<name>.fill` / `.text` / `.dot` for the current theme. Text reaches 4.5:1 on its fill and on every background. The dot reaches 3:1 on canvas, surface and subtle, but not on its own fill: inside the label's own chip, the dot takes the `.text` colour. tokens/test checks both.
-- **Other colours.** A stored colour that is not one of the eight (set by an older app or the API) shows only as a dot in that colour, on the neutral chip with primary text. It is never used as text or fill. The dot gets a hairline `border.strong` ring so any colour stays visible. Project colours are separate and may still be purple (the server's default is #8B5CF6); a label carrying one shows as such a dot.
-- **Picker.** The picker offers the eight colours only, as dots in a row with the name as the accessible label. Grey is the default.
+- **Custom colours (labels_v2).** An app works out a custom colour's fill, text and dot shades for the same contrast in each theme, as tokens/ does for the presets.
+- **Other colours.** Without labels_v2, a stored colour that is not one of the eight (set by an older app or the API) shows only as a dot in that colour, on the neutral chip with primary text. It is never used as text or fill. The dot gets a hairline `border.strong` ring so any colour stays visible. Project colours are separate and may still be purple (the server's default is #8B5CF6); a label carrying one shows as such a dot.
+- **Picker.** The picker offers the eight colours only (with labels_v2: the 12 presets, grey and Custom), as dots in a row with the name as the accessible label. Grey is the default.
 
 ### Spacing, radius, elevation, motion, density
 - Spacing on a 4 px base: 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64. Page padding 24 (desktop) / 16 (mobile). Rows 56
