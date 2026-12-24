@@ -101,6 +101,17 @@ pub struct ServerConfig {
     /// `crate::app_feedback::contact`; none from an older server, and a malformed one never breaks the config.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub support: Option<crate::app_feedback::SupportConfig>,
+    /// The person's sidebar (contract 2.0.0-cg), only while their `sidebar_custom` flag is on; none otherwise (and from
+    /// an older server). Its `version` says when `GET /api/settings/sidebar` is to be read again (`crate::sidebar`).
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<SidebarConfig>,
+}
+
+/// `sidebar` in `GET /api/config` (contract 2.0.0-cg): `{"version": 4}`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidebarConfig {
+    #[serde(default, deserialize_with = "lenient")]
+    pub version: Option<u64>,
 }
 
 /// `call_rules` in `GET /api/config` (contract 2.0.0-w; `preferences` since 2.0.0-x), each field read on its own.

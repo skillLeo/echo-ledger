@@ -2498,6 +2498,8 @@ export interface EventPayloads {
   /** The core resizes the captions or the card from this edge (a press it saw itself), or let go (null). */
   "overlay:resize": ResizeEdge | null;
   "settings:changed": Settings;
+  /** The person's sidebar (2.0.0-cg, crate::sidebar): another device changed it (its new version), or the flag went off (null). */
+  "sidebar:changed": { version: number } | null;
   "recording:state": RecordingState;
   /** A voice note for Get ready's box (V23-22): the microphone's level (0–1) and its seconds so far. */
   "voice_note:level": { level: number; seconds: number };

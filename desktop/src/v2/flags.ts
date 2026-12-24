@@ -52,6 +52,8 @@ export const UI_FLAG_NAMES = [
   // RD-1: the captions and the Call Assistant card small by default, in sizes S, M and L. The core sizes and places them
   // (overlay/floating.rs); the pages draw the frame (v2/floating).
   "ui_compact_floating",
+  // Contract 2.0.0-cg: the person's own sidebar, hidden, shown and reordered (lib/sidebar.ts, shell/sidebarStore.ts).
+  "sidebar_custom",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

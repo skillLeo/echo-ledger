@@ -8,7 +8,7 @@
 // window's language (D-253).
 import { useRef, useState } from "react";
 import { Icon } from "../components/Button";
-import { ChevronDownIcon } from "../components/icons";
+import { ChevronDownIcon, LockIcon } from "../components/icons";
 import { ContextMenu, menuPointBeside, rtl, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { api } from "../../lib/ipc";
@@ -32,7 +32,7 @@ const besideRecord = (button: HTMLElement) => {
 /** What the button shows: nothing recording, a recording running, or one paused. */
 export type RecordState = "idle" | "recording" | "paused";
 
-export function RecordButton({ state, time: given, menu, ctx, onEmpty }: {
+export function RecordButton({ state, time: given, menu, ctx, onEmpty, locked }: {
   state: RecordState;
   /** The recording's time ("1:40"), under the button while one runs. */
   time?: string;
@@ -41,6 +41,8 @@ export function RecordButton({ state, time: given, menu, ctx, onEmpty }: {
   ctx: ActionContext;
   /** With nothing in the menu (a viewer's computer records nothing), a press does this instead (opens Home). */
   onEmpty?: () => void;
+  /** The sidebar's Customize mode (2.0.0-cg): Record can't be moved or hidden, said in these words, a lock drawn. */
+  locked?: string;
 }) {
   // The window's one recording clock (lib/recordedClock): the same second as the status line and Home.
   const time = useRecordedTime(given);
@@ -74,7 +76,7 @@ export function RecordButton({ state, time: given, menu, ctx, onEmpty }: {
   };
   return (
     <div className={`el-rail__record el-rail__record--${state}${state === "idle" ? "" : " el-rail__record--on"}`}>
-      <button type="button" ref={button} className="el-record__button" aria-label={name} aria-haspopup="menu" aria-expanded={!!at}
+      <button type="button" ref={button} className="el-record__button" aria-label={locked ? `${name}${t("shell_context.separator")}${locked}` : name} aria-haspopup="menu" aria-expanded={!!at}
         {...tip}
         onPointerDown={() => {
           wasOpen.current = !!at;
@@ -91,6 +93,7 @@ export function RecordButton({ state, time: given, menu, ctx, onEmpty }: {
         onContextMenu={context}>
         <span className={state === "idle" ? "el-record__dot" : "el-record__stop"} aria-hidden="true" />
         <span className="el-record__more" data-testid="record-more" aria-hidden="true"><Icon icon={ChevronDownIcon} /></span>
+        {locked && <span className="el-rail__lock" aria-hidden="true"><Icon icon={LockIcon} /></span>}
       </button>
       <span className="el-rail__label" aria-hidden="true">{state !== "idle" && time ? time : t("Record")}</span>
       {storage && (
