@@ -377,7 +377,8 @@ export function sentenceDate(iso: string | null | undefined): string {
 }
 
 /**
- * A time of day by Settings › Appearance › Times: "3:42 pm" (12-hour) or "15:42" (24-hour). In Urdu the time every
+ * A time of day by Settings › Appearance › Times: "3:42 PM" (12-hour, as every date line and the phone say it) or
+ * "15:42" (24-hour). In Urdu the time every
  * date line says (whenParts' time: "صبح 10:05", kept whole, or "15:42"). `lang` "en" for a line that stays English
  * in every language (Copy for AI's header, the classic pages).
  */
@@ -386,7 +387,7 @@ export function formatTime(date: Date, lang: Lang = language()): string {
   if (clock24) return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const h = date.getHours();
   const m = date.getMinutes();
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
 /** A range of times: "10 pm–7 am" (":00" dropped) or "22:00–07:00". English: its one caller, classic Security's "Quiet …", is. */
