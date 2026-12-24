@@ -1164,7 +1164,21 @@ data class TranscriptDto(
     /** Since v1.5: while an Urdu or Auto transcript waits for its preferred engine (`rate_limited` or `unavailable`). */
     @SerialName("retry_at") val retryAt: String? = null,
     @SerialName("retry_reason") val retryReason: String? = null,
-    @SerialName("provider_label") val providerLabel: String? = null
+    @SerialName("provider_label") val providerLabel: String? = null,
+    /**
+     * Only in the answer to a line's edit (`PATCH /api/transcripts/{id}`, since v1.4), for a recording in a project: the
+     * words the edit changed that could become "Always write X as Y" for the project; empty otherwise.
+     */
+    val learn: List<LearnOfferDto> = emptyList()
+)
+
+/** "Always write [from] as [to] for [clientName]?" after an edit (since v1.4). */
+@Serializable
+data class LearnOfferDto(
+    val from: String,
+    val to: String,
+    @SerialName("client_id") val clientId: String? = null,
+    @SerialName("client_name") val clientName: String? = null
 )
 
 @Serializable

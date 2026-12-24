@@ -1,0 +1,152 @@
+package com.echoledger.mobile.ui.v2
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.data.NamedRef
+import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.testsupport.FakeServer
+import com.echoledger.mobile.testsupport.QuietMagnifier
+import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.bodyText
+import com.echoledger.mobile.testsupport.pairLocally
+import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoToastHost
+import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
+import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.theme.EchoLanguage
+import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+/**
+ * Edit line on the recording page, as the computer's Edit text (bugs/PARITY.md section 3): the line's words saved to the
+ * server, then "Always write X as Y" for the project when the server offers it, else the new words for the vocabulary.
+ */
+@Config(shadows = [QuietMagnifier::class])
+class EditLineTest : ScreenTest() {
+    private val project = "01JCLIENT0000000000000000A"
+    private val edit = "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}"
+
+    private fun item() = LibraryItem(
+        id = ServerFixtures.SESSION_ID,
+        sourceDevice = "phone",
+        sourceApp = "whatsapp",
+        title = "Bilal Traders",
+        client = NamedRef(project, "Acme Holdings"),
+        startedAt = "2026-10-20T10:00:00+00:00",
+        durationMs = 60_000,
+        status = "completed",
+        transcript = TranscriptSummary(finalStatus = "completed", finalTranscriptId = ServerFixtures.TRANSCRIPT_ID, finalLanguage = "en"),
+        updatedAt = "2026-10-20T10:05:00+00:00"
+    )
+
+    private fun edited(words: String, learn: String = "[]"): String {
+        val segments = """[
+            {"channel":1,"speaker":"Me","start_ms":250,"end_ms":2600,"text":"Hello there.","words":[]},
+            {"channel":2,"speaker":"Client","start_ms":12400,"end_ms":15000,"text":"$words","words":[]}
+        ]"""
+        return ServerFixtures.transcript(segments = segments).trimEnd().removeSuffix("}") + ""","learn":$learn}"""
+    }
+
+    private fun page(answer: String, own: Boolean = true) {
+        runBlocking { app.pairLocally(server) }
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        val detail = ServerFixtures.sessionDetail(playbackUrl = null)
+        server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}", FakeServer.json(200, detail))
+        val mine = if (own) listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID)) else emptyList()
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(mine)))
+        server.on("GET", "/api/clients", FakeServer.json(200, ServerFixtures.clients()))
+        server.on("PATCH", "/api/transcripts/.+", FakeServer.json(200, answer))
+        server.on("POST", "/api/vocabulary/replacements", FakeServer.json(201, """{"replacements":[]}"""))
+        server.on("POST", "/api/vocabulary/keyterms", FakeServer.json(201, """{"keyterms":["Farooq"]}"""))
+        runBlocking { app.graph.library.refresh() }
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                val toasts = rememberEchoToastState()
+                CompositionLocalProvider(LocalEchoToasts provides toasts) {
+                    androidx.compose.foundation.layout.Box {
+                        V2RecordingScreen(vm, item(), onBack = {})
+                        EchoToastHost(toasts)
+                    }
+                }
+            }
+        }
+        awaitText("Hi, thanks for calling.")
+    }
+
+    private fun awaitText(words: String) = pumpUntil("\"$words\"", 20_000) {
+        compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun press(words: String) {
+        val node = compose.onAllNodes((hasText(words) or hasContentDescription(words)) and hasClickAction()).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        compose.waitForIdle()
+    }
+
+    /** The client's line's ⋮, then Edit line, its new words and Save. */
+    private fun editClientLine(words: String) {
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[1].performClick()
+        compose.waitForIdle()
+        press("Edit line")
+        compose.onNode(hasSetTextAction()).performTextReplacement(words)
+        press("Save")
+        pumpUntil("saved") { server.requestsTo("PATCH", edit).isNotEmpty() }
+        assertEquals("""{"edits":[{"index":1,"text":"$words"}]}""", server.requestsTo("PATCH", edit).single().bodyText())
+    }
+
+    @Test
+    fun aSavedEditOffersTheProjectsRuleAndYesSavesIt() {
+        val offer = """[{"from":"la ravel","to":"Laravel","client_id":"$project","client_name":"Acme Holdings"}]"""
+        page(edited("Hi, thanks for calling about Laravel.", offer))
+        editClientLine("Hi, thanks for calling about Laravel.")
+        awaitText("Hi, thanks for calling about Laravel.")
+        awaitText("Always write la ravel as Laravel for Acme Holdings?")
+        val vocabulary = compose.onAllNodesWithText("vocabulary", substring = true).fetchSemanticsNodes()
+        assertTrue("the rule's offer takes the vocabulary's place", vocabulary.isEmpty())
+        press("Yes")
+        pumpUntil("rule") { server.requestsTo("POST", "/api/vocabulary/replacements").isNotEmpty() }
+        assertEquals(
+            """{"from":"la ravel","to":"Laravel","match_case":false,"whole_word":true,"client_id":"$project"}""",
+            server.requestsTo("POST", "/api/vocabulary/replacements").single().bodyText()
+        )
+        awaitText("Acme Holdings's transcripts will write “Laravel” from now on")
+    }
+
+    @Test
+    fun withoutARuleTheNewWordsCanGoIntoTheProjectsVocabulary() {
+        page(edited("Hi, thanks for calling Farooq."))
+        editClientLine("Hi, thanks for calling Farooq.")
+        awaitText("Line saved")
+        awaitText("Add to Acme Holdings's vocabulary so the engine gets it right next time:")
+        press("Farooq")
+        pumpUntil("term") { server.requestsTo("POST", "/api/vocabulary/keyterms").isNotEmpty() }
+        val sent = server.requestsTo("POST", "/api/vocabulary/keyterms").single().bodyText()
+        assertEquals("""{"term":"Farooq","client_id":"$project"}""", sent)
+        awaitText("Added “Farooq” to the vocabulary")
+    }
+
+    @Test
+    fun aRecordingThatIsNotThePersonsOwnHasNoEditLine() {
+        page(edited("unused"), own = false)
+        compose.onAllNodes(hasContentDescription("Line actions") and hasClickAction())[1].performClick()
+        compose.waitForIdle()
+        awaitText("Copy line")
+        assertTrue(compose.onAllNodesWithText("Edit line").fetchSemanticsNodes().isEmpty())
+    }
+}

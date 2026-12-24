@@ -460,6 +460,11 @@ private fun V2RecordingPage(
     }
     val found = if (finding) findHits.getOrNull(findAt.coerceIn(0, (findHits.size - 1).coerceAtLeast(0))) else null
     var lineActions by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // A finished transcript in the person's own Library can be edited line by line.
+    val editable = library.any { it.id == item.id } && t?.kind == "final" && t.status == "completed"
+    var editing by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    var learn by remember(item.id) { mutableStateOf(emptyList<com.echoledger.mobile.data.LearnOfferDto>()) }
+    var vocabulary by remember(item.id) { mutableStateOf(emptyList<String>()) }
     // UX-23: the speaker named from a line's menu (its key: "Me", "Client", "Speaker 2").
     var naming by remember(item.id) { mutableStateOf<LineUi?>(null) }
     // UX-23: the Ask tab's question, started from words selected in the transcript.
@@ -471,7 +476,51 @@ private fun V2RecordingPage(
         }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null }, onCopyTurn = {
             copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
             say(res.getString(R.string.v2_rec_copied))
-        }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null)
+        }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null, onEdit = if (editable) {
+            { editing = line }
+        } else {
+            null
+        })
+    }
+    // Edit line (the computer's Edit text), then "Always write X as Y" for the project, else new words for the vocabulary.
+    editing?.let { line ->
+        val before = line.segment.text
+        EditLineSheet(before, onSave = { words ->
+            editing = null
+            val id = t?.id
+            if (id != null) {
+                scope.launch {
+                    val edited = vm.editLine(id, line.index, words) ?: return@launch
+                    page.transcript = edited
+                    learn = edited.learn
+                    val offered = com.echoledger.mobile.core.VocabularyTerms.newTerms(before, words)
+                    vocabulary = if (edited.learn.isEmpty()) offered else emptyList()
+                    say(res.getString(R.string.v2_line_saved))
+                }
+            }
+        }, onDismiss = { editing = null })
+    }
+    learn.firstOrNull()?.let { offer ->
+        LearnOfferSheet(offer) { yes ->
+            learn = learn.drop(1)
+            if (yes) {
+                scope.launch {
+                    if (vm.addReplacement(offer.from, offer.to, offer.clientId)) {
+                        say(res.getString(R.string.v2_line_learned, offer.clientName.orEmpty(), offer.to))
+                    }
+                }
+            }
+        }
+    }
+    if (learn.isEmpty() && vocabulary.isNotEmpty()) {
+        VocabularySheet(vocabulary, item.client?.name, onAdd = { term ->
+            scope.launch {
+                if (vm.addToVocabulary(term, item.client?.id)) {
+                    vocabulary = vocabulary - term
+                    say(res.getString(R.string.v2_vocab_added, term))
+                }
+            }
+        }, onDismiss = { vocabulary = emptyList() })
     }
     naming?.let { line ->
         SpeakerNameSheet(line.speaker, onSave = { name ->

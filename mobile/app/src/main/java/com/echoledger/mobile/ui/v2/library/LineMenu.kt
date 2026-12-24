@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,11 +12,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
+import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
+import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoTextField
+import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** A transcript line's menu (UX-23): the speaker's turn it is in, for Copy paragraph. */
@@ -52,5 +59,64 @@ fun SpeakerNameSheet(current: String, onSave: (String) -> Unit, onDismiss: () ->
         }
     }
 }
+
+/** Edit line: the line's own words (never a Show as view's), saved when they changed. */
+@Composable
+fun EditLineSheet(text: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var words by remember { mutableStateOf(text) }
+    val changed = words.trim().isNotEmpty() && words.trim() != text.trim()
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_line_edit)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+        ) {
+            EchoTextField(words, { words = it.take(LINE_MAX) }, stringResource(R.string.v2_line_edit), singleLine = false)
+            EchoButton(stringResource(R.string.v2_rec_save), { onSave(words.trim()) }, Modifier.fillMaxWidth(), enabled = changed)
+        }
+    }
+}
+
+/** After an edit in a project's recording: "Always write la ravel as Laravel for Acme?", one offer at a time. */
+@Composable
+fun LearnOfferSheet(offer: LearnOfferDto, onAnswer: (Boolean) -> Unit) {
+    EchoBottomSheet(onDismiss = { onAnswer(false) }, title = stringResource(R.string.v2_line_learn_title)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+        ) {
+            val ask = stringResource(R.string.v2_line_learn_ask, offer.from, offer.to, offer.clientName.orEmpty())
+            Text(ask, style = EchoV2.type.body, color = EchoV2.colors.textPrimary)
+            EchoButton(stringResource(R.string.v2_line_learn_yes), { onAnswer(true) }, Modifier.fillMaxWidth())
+            EchoButton(stringResource(R.string.v2_line_learn_no), { onAnswer(false) }, Modifier.fillMaxWidth(), kind = EchoButtonKind.Quiet)
+        }
+    }
+}
+
+/** After an edit: the new words worth adding to the vocabulary (the project's, else the account's), each one tap. */
+@Composable
+fun VocabularySheet(terms: List<String>, project: String?, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_vocab_title)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+        ) {
+            val line = project?.let { stringResource(R.string.v2_vocab_line_project, it) } ?: stringResource(R.string.v2_vocab_line)
+            Text(line, style = EchoV2.type.body, color = EchoV2.colors.textPrimary)
+            terms.forEach { term ->
+                val add = stringResource(R.string.v2_vocab_add, term)
+                EchoButton(
+                    term,
+                    { onAdd(term) },
+                    Modifier.fillMaxWidth().semantics { contentDescription = add },
+                    kind = EchoButtonKind.Secondary,
+                    icon = EchoIcons.Add
+                )
+            }
+            EchoButton(stringResource(R.string.v2_vocab_not_now), onDismiss, Modifier.fillMaxWidth(), kind = EchoButtonKind.Quiet)
+        }
+    }
+}
+
+private const val LINE_MAX = 5_000
 
 private const val SPEAKER_NAME_MAX = 60
