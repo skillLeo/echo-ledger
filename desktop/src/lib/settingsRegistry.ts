@@ -409,6 +409,9 @@ export const SETTINGS: readonly SettingEntry[] = [
     keywords: ["close", "quit", "exit", "background", "tray", "notification area"], ru: ["band karo"], ur: ["بند کریں"] },
   { id: "app.dock_badge", title: "Show count on the app icon", page: null, root: "App", kind: "switch", requires: { os: "macos" }, resettable: true,
     keywords: ["dock", "badge", "count", "number", "app icon"], ru: ["dock ginti"], ur: ["ڈاک", "گنتی"] },
+  // PARITY 37: the same setting on Windows, for the taskbar icon's count (the recording dot takes its place while recording).
+  { id: "app.taskbar_badge", title: "Show count on the taskbar icon", page: null, root: "App", kind: "switch", requires: { os: "windows" }, resettable: true,
+    keywords: ["taskbar", "badge", "count", "number", "app icon", "overlay"], ru: ["taskbar ginti"], ur: ["ٹاسک بار", "گنتی"] },
 
   // ---- Account ------------------------------------------------------------------------------------------------------
   { id: "profile", title: "Profile", page: null, root: "Account", kind: "page", requires: { account: true }, keywords: ["name", "email", "account", "me"], ru: ["naam", "mera account"], ur: ["پروفائل", "نام"] },
