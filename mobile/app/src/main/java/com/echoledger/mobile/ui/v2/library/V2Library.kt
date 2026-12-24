@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1355,7 +1356,8 @@ fun V2LibraryContent(
                             }
                             if (searching && tools.matches.isNotEmpty()) {
                                 item(key = "h-transcripts") { SearchHeader(stringResource(R.string.v2_lib_transcripts)) }
-                                items(tools.matches, key = { "t-" + it.row.id + "-" + it.segment + "-" + it.atMs }) { m ->
+                                // Keyed by place: a live and a final transcript can each find the same line at the same moment.
+                                itemsIndexed(tools.matches, key = { i, m -> "t-$i-" + m.row.id }) { _, m ->
                                     Column {
                                         if (m.first) {
                                             EchoListRow(

@@ -398,14 +398,18 @@ class V2LibraryActionsTest : ScreenTest() {
                    "hits":[{"transcript_id":"t","segment_index":3,"start_ms":65000,"speaker":"Client","snippet":"the invoice for June",
                    "highlights":[[4,7]]},
                    {"transcript_id":"t","segment_index":9,"start_ms":190000,"speaker":"Me","snippet":"send the invoice today",
+                   "highlights":[[9,7]]},
+                   {"transcript_id":"live","segment_index":9,"start_ms":190000,"speaker":"Me","snippet":"send the invoice today?",
                    "highlights":[[9,7]]}],"hit_count":12}],"next_page":null}"""
             )
         )
         compose.onNodeWithContentDescription("Search recordings").performClick()
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("invoice")
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Me: send the invoice today").fetchSemanticsNodes().isNotEmpty() }
-        // Both lines, under one row for the recording, which says how many matched in all.
+        // Every line, under one row for the recording, which says how many matched in all; a live and a final
+        // transcript's line at the same moment both show.
         compose.onNodeWithText("Client: the invoice for June").assertExists()
+        compose.onNodeWithText("Me: send the invoice today?").assertExists()
         compose.onNodeWithText("12 matches").assertExists()
         // The found word is marked in each line.
         val line = compose.onNodeWithText("Me: send the invoice today").fetchSemanticsNode()
