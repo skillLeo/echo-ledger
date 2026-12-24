@@ -416,6 +416,22 @@ impl ScreenStore {
         Ok(())
     }
 
+    /// `server` said it has no accounts: screens stamped with that server alone (made in a sign-in whose account was
+    /// never read, `owner::sign_in_ends`) are the account's here now, and wait no longer.
+    pub fn release_unknown(&self, server: &str) -> AppResult<()> {
+        let unknown_of = |o: &Owner| o.email.is_none() && o.server.eq_ignore_ascii_case(server);
+        for recording in self.recordings() {
+            if self.load(&recording).is_some_and(|m| m.owner.as_ref().is_some_and(unknown_of)) {
+                self.update(&recording, |m| {
+                    if m.owner.as_ref().is_some_and(unknown_of) {
+                        m.owner = None;
+                    }
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     /// `owner` is back: the days its screens waited do not count against them ([`GIVE_UP_AFTER`]).
     pub fn welcome_back(&self, owner: &Owner, now: DateTime<Utc>) -> AppResult<()> {
         for recording in self.recordings() {

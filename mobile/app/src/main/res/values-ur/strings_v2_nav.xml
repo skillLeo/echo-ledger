@@ -68,6 +68,7 @@
     <string name="v2_act_needs">توجہ درکار</string>
     <string name="v2_act_today">آج</string>
     <string name="v2_act_earlier">پہلے</string>
+    <string name="v2_act_in_progress">جاری ہے</string>
     <string name="v2_act_empty_title">سب کچھ دیکھ لیا گیا</string>
     <string name="v2_act_empty_body">مکمل ٹرانسکرپٹس، مسائل اور وہ کالز جو ٹرانسکرپٹ بنانے یا حذف کرنے کے انتظار میں ہیں یہاں نظر آتی ہیں۔</string>
     <string name="v2_act_error">سرگرمی لوڈ نہیں ہو سکی۔ کنکشن چیک کریں۔</string>

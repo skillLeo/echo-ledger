@@ -58,8 +58,9 @@ it('shares one network\'s wrong passwords between the apps and the console', fun
 
     $last = 'person'.(SignInNetwork::WRONG_PASSWORDS + 1).'@example.test';
     signInNetworkApp($this, $last, 'correct-password-123')->assertStatus(429)->assertJsonPath('code', 'too_many_attempts')->assertHeader('Retry-After');
+    // The network's first wrong password was 2 minutes 2 seconds ago (signInNetworkWrongPasswords): 13 of its 15 minutes left.
     Livewire::test(Login::class)->fillForm(['email' => $last, 'password' => 'correct-password-123'])->call('authenticate')
-        ->assertNotified('Too many login attempts');
+        ->assertNotified('Too many failed sign-ins. Try again in 13 minutes.');
 
     $this->travel(16)->minutes();
     signInNetworkApp($this, $last, 'correct-password-123')->assertCreated();
@@ -101,7 +102,7 @@ it('shares one network\'s hour of address lookups between the apps and the conso
     $this->postJson('/api/auth/start', ['email' => 'person1@example.test'])->assertOk();
     $this->postJson('/api/auth/start', ['email' => 'person1@example.test'])->assertStatus(429)->assertJsonPath('code', 'rate_limited');
     Livewire::test(Login::class)->fillForm(['email' => 'person1@example.test'])->call('authenticate')
-        ->assertSet('step', Login::STEP_EMAIL)->assertNotified('Too many login attempts');
+        ->assertSet('step', Login::STEP_EMAIL)->assertNotified('Too many tries. Try again in 60 minutes.');
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])->postJson('/api/auth/start', ['email' => 'person1@example.test'])->assertOk();
 });
 

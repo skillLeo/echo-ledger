@@ -34,7 +34,8 @@ const nav = (name: string) => within(sidebar()).getByRole("button", { name });
 async function renderPaired(status: Partial<AppStatus> = {}) {
   mockBackend(status);
   const view = render(<MainApp />);
-  await screen.findByRole("heading", { name: "Library" });
+  // The Library is loaded when first shown (src/v2): under load the first one took longer than the suite's 3 s wait.
+  await screen.findByRole("heading", { name: "Library" }, { timeout: 15_000 });
   await flushAsync();
   return view;
 }
@@ -651,8 +652,9 @@ describe("MainApp top bar (v1.6, P4.3)", () => {
     await renderPaired();
     fireEvent.click(screen.getByRole("button", { name: /^Account menu:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
-    expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
-  });
+    // The sign-in page is compiled when first shown: under load that took longer than the suite's 3 s wait.
+    expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" }, { timeout: 15_000 })).toBeInTheDocument();
+  }, 60_000);
 });
 
 describe("MainApp events, toasts and polling", () => {

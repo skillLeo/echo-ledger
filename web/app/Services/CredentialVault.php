@@ -32,6 +32,9 @@ final class CredentialVault
         // server shares with the relay (App\Services\Assist\RelaySecret; its previous value is kept apart).
         'moonshot' => ['api_key' => 'API key'],
         'assist_relay' => ['secret' => 'Relay secret'],
+        // Card payments (App\Services\CardPayments\Freemius): the product's ID and its two keys; the secret key signs the
+        // webhooks and the success redirect.
+        'freemius' => ['product_id' => 'Product ID', 'public_key' => 'Public key', 'secret_key' => 'Secret key'],
     ];
 
     /** Secrets that EchoLedger can generate for the admin. */

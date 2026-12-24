@@ -202,9 +202,9 @@ export function ListRow({
       {indicators && <Indicators of={indicators} id={`${id}-slot`} />}
       {(endTop || endBottom) && (
         <span className="el-row__end el-caption" id={`${id}-end`}>
-          {/* A time ("9:00 am") or a length keeps its own order inside a right-to-left row. In Urdu each line by its own
+          {/* A time ("9:00 AM") or a length keeps its own order inside a right-to-left row. In Urdu each line by its own
               words, not by a Latin name or a date isolated in it (lineDir); in English dir="auto" as always. The library
-              row puts each in an isolate inside its cell ("15 Nov", "5:09 am", "1:19" left to right; an Urdu day word
+              row puts each in an isolate inside its cell ("15 Nov", "5:09 AM", "1:19" left to right; an Urdu day word
               right to left), so the cell keeps the row's direction for its spacing (D12). */}
           {endTop && <span className="el-row__end-top" dir={library ? undefined : lineDir(endTop)}>{library ? <span dir={endDir(endTop)}>{endTop}</span> : endTop}</span>}
           {library && endTop && endBottom && " "}

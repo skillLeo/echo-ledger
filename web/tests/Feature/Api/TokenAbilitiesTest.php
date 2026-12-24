@@ -311,6 +311,8 @@ describe('route coverage', function () {
             // Since V23-15: seconds lost to our own failures, from the relay (its own secret, like usage).
             'POST /api/internal/assist/uncharged',
             'POST /api/internal/assist/usage',
+            // Card payments: Freemius's webhook, signed by Freemius (x-signature, an HMAC of the raw body) and refused unsigned.
+            'POST /api/webhooks/freemius',
             'POST /api/webhooks/stt/{provider}',
         ]);
     });

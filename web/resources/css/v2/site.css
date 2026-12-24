@@ -860,9 +860,11 @@ a {
     border-top: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 
+/* The text takes the row; with too little room for it beside the button (a phone), the button goes under it, so the
+   version line and a long button (Get it from Microsoft Store) never squeeze each other into a narrow column. */
 .s-build-main {
     display: flex;
-    flex: 1;
+    flex: 1 1 calc(var(--el-space-64) * 3.5);
     min-width: 0;
     flex-direction: column;
     gap: var(--el-space-4);
