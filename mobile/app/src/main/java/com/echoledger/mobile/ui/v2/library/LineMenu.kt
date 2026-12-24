@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +16,9 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
+import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTextField
+import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** A transcript line's menu (UX-23): the speaker's turn it is in, for Copy paragraph. */
@@ -49,6 +52,35 @@ fun SpeakerNameSheet(current: String, onSave: (String) -> Unit, onDismiss: () ->
         ) {
             EchoTextField(name, { name = it.take(SPEAKER_NAME_MAX) }, stringResource(R.string.v2_line_speaker_name))
             EchoButton(stringResource(R.string.v2_rec_save), { onSave(name.trim()) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank())
+        }
+    }
+}
+
+/**
+ * Speakers (the computer's dialog): every speaker of the recording named at once, a blank field for the label itself,
+ * and, for a recording in a project, its names kept for the project's next recordings.
+ */
+@Composable
+fun SpeakersSheet(
+    labels: List<String>,
+    names: Map<String, String>,
+    inProject: Boolean,
+    onSave: (names: Map<String, String>, rememberForProject: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var draft by remember(labels) { mutableStateOf(labels.associateWith { names[it].orEmpty() }) }
+    var keep by remember { mutableStateOf(false) }
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_speakers)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+        ) {
+            Text(stringResource(R.string.v2_rec_speakers_help), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
+            labels.forEach { label ->
+                EchoTextField(draft[label].orEmpty(), { draft = draft + (label to it.take(SPEAKER_NAME_MAX)) }, label, placeholder = label)
+            }
+            if (inProject) EchoSwitch(keep, { keep = it }, stringResource(R.string.v2_rec_speakers_remember))
+            EchoButton(stringResource(R.string.v2_rec_save), { onSave(draft, keep) }, Modifier.fillMaxWidth())
         }
     }
 }

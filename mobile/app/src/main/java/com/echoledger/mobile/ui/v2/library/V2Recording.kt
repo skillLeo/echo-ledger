@@ -473,6 +473,19 @@ private fun V2RecordingPage(
             say(res.getString(R.string.v2_rec_copied))
         }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null)
     }
+    // Speakers (the computer's dialog): every speaker named at once, and kept for the project's next recordings if asked.
+    var namingAll by remember(item.id) { mutableStateOf(false) }
+    val speakerLabels = remember(segments) { segments.map { it.speaker }.filter { it.isNotBlank() }.distinct().take(SPEAKERS_MAX) }
+    if (namingAll) {
+        SpeakersSheet(speakerLabels, page.speakerNames, inProject = item.client != null, onSave = { names, keep ->
+            namingAll = false
+            scope.launch {
+                val now = vm.renameSpeakers(item.id, names, keep)
+                if (now != null) page.speakerNames = now
+                say(res.getString(if (now != null) R.string.v2_rec_speakers_saved else R.string.v2_rec_speakers_failed))
+            }
+        }, onDismiss = { namingAll = false })
+    }
     naming?.let { line ->
         SpeakerNameSheet(line.speaker, onSave = { name ->
             naming = null
@@ -512,6 +525,7 @@ private fun V2RecordingPage(
         onShareWords = if (page.canCopy) ({ words -> shareText(context, words) }) else null,
         onAskAbout = { words -> askAbout = res.getString(R.string.v2_ask_about_words, words.take(ASK_WORDS_MAX)) + " " },
         onFind = if (page.canCopy) ({ finding = true }) else null,
+        onSpeakers = if (library.any { it.id == item.id } && speakerLabels.isNotEmpty()) ({ namingAll = true }) else null,
         finding = finding && page.canCopy,
         findQuery = findQuery,
         findAt = findAt,
@@ -799,6 +813,8 @@ data class TranscriptTools(
     /** Selected words' Ask about this: the Ask tab, its question started with them. */
     val onAskAbout: ((String) -> Unit)? = null,
     val onFind: (() -> Unit)? = null,
+    /** Speakers: every speaker of the recording named at once (in the person's own Library only). */
+    val onSpeakers: (() -> Unit)? = null,
     val finding: Boolean = false,
     val findQuery: String = "",
     val findAt: Int = 0,
@@ -1036,6 +1052,10 @@ fun V2RecordingContent(
                                     tools.available.isNotEmpty() -> ScriptMenu(tools.available, tools.showAs, tools.views, tools.onView)
                                 }
                                 tools.final?.let { TranscriptKind(it) }
+                                tools.onSpeakers?.let {
+                                    val words = stringResource(R.string.v2_rec_speakers)
+                                    EchoButton(words, it, kind = EchoButtonKind.Quiet, icon = EchoIcons.Person)
+                                }
                                 tools.onSkip?.let { onSkip -> LanguageSkip(transcript.segments, tools.skipped, onSkip) }
                                 tools.top?.invoke()
                             }
@@ -1145,6 +1165,9 @@ private const val TAB_ASK = 2
 
 /** At most this much of the selected words starts Ask's question (its box takes 500 characters). */
 private const val ASK_WORDS_MAX = 300
+
+/** The most speakers one Speakers sheet names: the server takes 1 to 20 names at once. */
+private const val SPEAKERS_MAX = 20
 
 /** The system's share sheet for [words] (selected words in the transcript). */
 private fun shareText(context: android.content.Context, words: String) {
