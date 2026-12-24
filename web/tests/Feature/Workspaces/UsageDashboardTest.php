@@ -113,12 +113,12 @@ it('shows the month, the plan meter and the chart to a member, and the server ca
     Livewire::test(Usage::class)
         ->assertSee('Billable minutes')->assertSee('85')
         ->assertSee('Server cap: minutes (all workspaces)')
-        ->assertSee('88.0 of 100 min')
+        ->assertSee('88 of 100 min')
         ->assertSee('aria-valuenow="88"', false)
         ->set('filters.month', '2026-09')->assertSee('No usage in September 2026');
 
     $this->actingAs($member, 'web');
-    Livewire::test(Usage::class)->assertSee('Plan &quot;Personal&quot;: minutes', false)->assertSee('3.0 of 30,000 min')->assertDontSee('Server cap');
+    Livewire::test(Usage::class)->assertSee('Personal plan minutes')->assertSee('3.0 of 30,000 min')->assertDontSee('Server cap');
     $this->get(Usage::getUrl())->assertOk();
 });
 
@@ -138,7 +138,7 @@ it('never puts the usage chart on the dashboard', function () {
     expect(Filament::getPanel('app')->getWidgets())->not->toContain(DailyUsageChart::class);
 });
 
-it('shows Game and Watch translate per mode, and keeps them out of the transcription limit', function () {
+it('shows Game and Watch translate per mode, in the server cap\'s cost but never its minutes or a workspace\'s totals', function () {
     $owner = Fx::user();
     $phone = Fx::device($owner, ['name' => 'Pixel']);
     usageReportRow($owner, ['device_id' => $phone->id, 'source' => 'device', 'use_case' => 'game_translate', 'provider' => 'soniox', 'report_id' => 'lt-'.Str::random(10), 'billed_ms' => 3_600_000, 'cost_usd' => 0.18]);
@@ -151,6 +151,29 @@ it('shows Game and Watch translate per mode, and keeps them out of the transcrip
         ['mode' => 'Game translate', 'minutes' => 60.0, 'cost_usd' => 0.18],
         ['mode' => 'Watch translate', 'minutes' => 30.0, 'cost_usd' => 0.09],
     ])
-        ->and(app(UsageSummary::class)->toArray($owner->current_workspace_id)['limit_reached'])->toBeFalse()
+        // Since 2.0.0-cb: its 27 cents pass the server's 10-cent cap, though the workspace's own figures leave it out.
+        ->and(app(UsageSummary::class)->toArray($owner->current_workspace_id))->toMatchArray(['minutes' => 0.0, 'cost_usd' => 0.0, 'limit_reached' => true])
         ->and(app(LiveTranslateBudget::class)->spentUsd($owner->current_workspace_id))->toEqualWithDelta(0.27, 1e-9);
+
+    // Its 90 minutes are not transcription minutes: an hour's cap is not reached.
+    app(SettingsRepository::class)->set('budget.monthly_usd', null);
+    app(SettingsRepository::class)->set('budget.monthly_minutes', 60);
+    expect(app(UsageSummary::class)->toArray()['limit_reached'])->toBeFalse();
+});
+
+it('writes the month over its limit in whole minutes as the tiles do, names the plan plainly and keeps a number on one line', function () {
+    $owner = Fx::user();
+    usageReportRow($owner, ['billed_ms' => 150 * 60000]);
+    Plan::personal()->update(['monthly_minutes' => 120]);
+    Filament::setCurrentPanel('app');
+    $this->actingAs($owner, 'web');
+
+    $html = Livewire::test(Usage::class)->html();
+    expect($html)->toContain('Personal plan minutes')->toContain('150 of 120 min')->toContain('Streaming 0 · final 150')
+        ->not->toContain('150.0')->not->toContain('0.0 min')->not->toContain('Plan &quot;')
+        ->toContain('text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;')
+        // By person and Last six months the same way (staff's Server usage keeps its decimals: admin-server-usage golden).
+        ->toContain('>150</td>')->toContain('>125%</td>')->toContain('Oct 2026: 150 minutes')->toContain('>150 min</td>');
+    expect(json_decode((string) file_get_contents(lang_path('ur.json')), true))->toHaveKey(':plan plan minutes')
+        ->not->toHaveKey('Plan ":plan": minutes');
 });

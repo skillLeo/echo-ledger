@@ -1320,7 +1320,9 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
     };
     let lock = std::sync::Mutex::new(());
     let dir = recording("rec-ahmed");
-    call_rules::drop_recording(data.path(), &dir, &["s-1".to_string(), "s-late".to_string()], &lock).unwrap();
+    // The account signed in here is the recording's (a switch during it: tests/uploader_flow.rs).
+    let here = || desktop_lib::owner::DeleteFor::Here;
+    call_rules::drop_recording(data.path(), &dir, &["s-1".to_string(), "s-late".to_string()], &lock, here).unwrap();
     assert!(!dir.exists());
     assert!(std::fs::read_dir(paths::recordings(data.path())).unwrap().next().is_none(), "no marker is left either");
     assert_eq!(DiscardQueue::load(&paths::discards(data.path())).items, ["s-1", "s-late"]);
@@ -1334,7 +1336,7 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
     // Safe across a crash: the first step (marked, queued) comes before the recording stops, so a crash after it
     // deletes the folder at the next start instead of offering it back.
     let crashed = recording("rec-crashed");
-    call_rules::mark_dropped(data.path(), &crashed, &["s-2".to_string()], &lock).unwrap();
+    call_rules::mark_dropped(data.path(), &crashed, &["s-2".to_string()], &lock, here).unwrap();
     assert!(crashed.exists());
     let start = desktop_lib::recovery::recover(data.path(), Utc::now() + chrono::Duration::minutes(5), &std::sync::Mutex::new(()));
     assert_eq!(start.removed, ["rec-crashed"]);

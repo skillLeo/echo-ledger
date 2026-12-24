@@ -15,6 +15,7 @@ use App\Filament\Auth\EditProfile;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\Devices\DeviceResource;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\FailedUpload;
 use App\Filament\Support\LibraryView;
@@ -281,7 +282,7 @@ final class CaptureSessionsTable
             TextColumn::make('started_at')->label(__('Date'))->toggleable()
                 // Since v2.0 in the console's language (English reads exactly as before).
                 ->formatStateUsing(fn (CaptureSession $r): string => ConsoleV2::library()
-                    ? $r->started_at->copy()->setTimezone($zone())->locale(app()->getLocale())->translatedFormat('j M Y · '.Shell::timeFormat())
+                    ? ConsoleDates::format($r->started_at->copy()->setTimezone($zone()), 'j M Y · '.Shell::timeFormat(), 'j M Y · '.Shell::timeFormat())
                     : $r->started_at->copy()->setTimezone($zone())->format('M j, Y · '.Shell::timeFormat())),
             // A status only when it needs the person, as in the list: never "Completed". An empty cell is no link (a
             // link needs words, and Tab must not stop on nothing); a status that shows opens the recording as the row.

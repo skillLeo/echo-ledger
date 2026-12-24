@@ -87,6 +87,8 @@ function tierClaims(object $test, Device $device, string $mode = 'fast'): array
 }
 
 describe('the relay token', function () {
+    beforeEach(fn () => screenHelpOn());
+
     it('names the tiers and features each plan gives, with its Go deeper units and grace', function (string $plan, array $tiers, array $features, float $units) {
         $claims = tierClaims($this, assistPerson($plan));
 

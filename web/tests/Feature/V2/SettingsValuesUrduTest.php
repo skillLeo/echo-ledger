@@ -46,7 +46,7 @@ it('says a time on Privacy & data in Urdu too, never an English am or pm', funct
     SettingsContext::forget();
     $urdu = str_replace(["\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"], '', (string) $this->actingAs($this->owner->fresh(), 'web')->get('/app/settings/privacy')->assertOk()->getContent());
 
-    expect($urdu)->toContain('14 نومبر')->toMatch('/\d{1,2}:05 (صبح|شام)/u')->not->toMatch('/\d:\d\d\s?(am|pm)/i');
+    expect($urdu)->toContain('14 نومبر')->toMatch('/(صبح|دوپہر|سہ پہر|شام|رات) \d{1,2}:05/u')->not->toMatch('/\d:\d\d\s?(am|pm)/i');
     Carbon::setTestNow();
 });
 

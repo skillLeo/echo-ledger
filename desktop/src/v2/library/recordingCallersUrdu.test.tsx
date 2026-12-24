@@ -1,8 +1,9 @@
 // Desktop Urdu, D4: the lib words the recording page shows have classic callers too. With Urdu on, the windows still in
 // English (the classic Library's waiting list and uploads, the import sheet, the recording's steps and converting bar,
 // the Export menu, Activity's In progress, the transcription language list, the pill's chip, the Calls settings' app
-// names) and the new design's lines that are still English (the shell's status, v2 Activity's waiting and skipped
-// lines) ask for them in English: exactly the English they had, with no Urdu piece and no isolate.
+// names) and the new design's lines that are still English (the shell's status) ask for them in English: exactly the
+// English they had, with no Urdu piece and no isolate. v2 Activity's waiting and skipped lines are in the window's
+// language, as the rest of that page is.
 // English is their own tests', unchanged.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -25,7 +26,7 @@ import { NEEDS_TRANSCRIPTION_KEY_TEXT, needsTranscriptionKeyText } from "./organ
 import { NOTIFY_ASKED, notifyAsked } from "./recordingExtras";
 import { SECOND_HEARD, UNSURE_LINE, UNSURE_WORD } from "./RecordingPage";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
-import { resetLanguageForTests, setLanguage } from "../../i18n";
+import { FSI, PDI, resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -109,7 +110,7 @@ describe("classic windows in an Urdu window keep their English", () => {
     expect(document.body.textContent).not.toMatch(URDU_OR_ISOLATE);
   });
 
-  it("v2 Activity (not in the account's language yet): the waiting summary and the skipped calls' lines in English", async () => {
+  it("v2 Activity: the waiting summary and the skipped calls' lines in the window's language", async () => {
     respond("pending_list", [makePendingItem("p1"), makePendingItem("p2", { startedAt: "2026-10-23T09:00:00Z" })]);
     respond("skipped_list", [makeSkippedItem("s1"), makeSkippedItem("s2", { callerName: "Omar Khan" })]);
     respond("upload_list", []);
@@ -118,11 +119,15 @@ describe("classic windows in an Urdu window keep their English", () => {
     respond("activity_list", { data: [], unread_count: 0 });
     render(<div className="el-root"><ActivityV2 status={makeStatus({ pendingDecisions: 2 })} onOpenRecording={vi.fn()} onReview={vi.fn()} onFailed={vi.fn()} onItems={vi.fn()} say={vi.fn()} /></div>);
     await act(flushAsync);
-    expect(screen.getByText(/^2 calls waiting · oldest Oct 23 · /)).toBeInTheDocument();
-    expect(screen.getByText("Skipped 2 short calls")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
-    // The caller, the length and the reason in English; the date is lib/format's, in the window's language (its own run).
-    expect(screen.getByText(/^Call with Omar Khan · /).textContent).toMatch(/ · 0:06 · Too short$/);
+    const waiting = screen.getByText("ٹرانسکرائب کریں یا حذف کریں؟").closest("li") as HTMLElement;
+    expect(waiting.textContent).toMatch(URDU_OR_ISOLATE);
+    expect(waiting.textContent).not.toMatch(/calls waiting|oldest|Review/);
+    expect(screen.getByText(`${FSI}2${PDI} مختصر کالز چھوڑ دی گئیں`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "دکھائیں" }));
+    // The caller, the length and the reason in Urdu, each value in its own isolate.
+    const call = screen.getByText((_, el) => el?.tagName !== "LI" && /Omar Khan/.test(el?.textContent ?? "") && !el?.querySelector("*"));
+    expect(call.textContent).toMatch(/کے ساتھ کال/);
+    expect(call.textContent).not.toMatch(/Call with|Too short/);
   });
 
   it("the Calls settings' app names (classic) in English; the new design's in the window's language", () => {
@@ -140,6 +145,11 @@ describe("classic windows in an Urdu window keep their English", () => {
     expect(rows.map((r) => [r.title, r.line])).toEqual([["Phone call", "Uploading… 42%"], ["Board", "Transcribing… part 2 of 3 · about 40 s left"]]);
     expect(LANGUAGES.map(([, label]) => label)).toEqual(expect.arrayContaining(["Auto (English / Urdu / Arabic)", "English only", "French"]));
     for (const text of [...rows.flat().map(String), ...LANGUAGES.map(([, label]) => label)]) expect(text).not.toMatch(URDU_OR_ISOLATE);
+    // The new design's Activity asks for them in the window's language; an untitled recording is named in it too.
+    const urdu = inProgressRows([makeUploadItem("u", { state: "uploading", progress: 42, sourceApp: "phone_call" })],
+      [makeItem("b", { title: "", status: "processing", transcript: { final_status: "processing", final_transcript_id: null, live_available: false, preview: null, final_progress: { done: 1, total: 3, eta_seconds: 40 } } })], "ur");
+    for (const r of urdu) expect([r.title, r.line].join(" ")).not.toMatch(/Phone call|Uploading|Transcribing|Recording/);
+    expect(urdu[1].title).toBe("ریکارڈنگ");
   });
 
   it("the English constants classic shows (and the tests read) stay English; the functions speak the window's language", () => {

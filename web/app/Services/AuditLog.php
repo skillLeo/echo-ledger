@@ -61,6 +61,7 @@ final class AuditLog
         'credentials_changed' => 'Provider credentials changed',
         // Since v1.5: accounts, sign-in from the apps, teams and the settings.
         'account_created' => 'Account made',
+        'welcome_sent' => 'Welcome email sent',
         'google_login' => 'Signed in with Google',
         'google_linked' => 'Google account linked',
         'google_unlinked' => 'Google account unlinked',

@@ -642,6 +642,7 @@ export interface Settings {
   assistThinking: AssistThinking | null; // the card's thinking level last chosen during a call; the next call starts with it
   assistScreenHelp: boolean; // the prep's Screen help switch: on as each call's Call Assistant starts (off by default)
   assistPhoneActions: boolean; // V23-33: Let my phone press Help me now, while Show on my phone is on (on by default)
+  errorReports: boolean; // Settings › Privacy › Send error reports (error_reports.rs); on by default, this computer only
   screenHelpTarget: "auto" | "meeting" | "mine" | "ask"; // what screen help looks at first; this computer only (V23-17)
   assistStyleReset: boolean; // the card's saved choices went back to Natural once, with card v2 (CA-A2)
   assistHeadphonesTip: boolean; // the card suggested headphones once, when the microphone heard the other side (V23-27)
@@ -878,6 +879,7 @@ export interface SettingsPatch {
   screensDuring?: ScreensDuring;
   screenHelpTarget?: Settings["screenHelpTarget"];
   assistPhoneActions?: boolean;
+  errorReports?: boolean;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */
@@ -2004,12 +2006,26 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** Made here before anyone's account was known on this server: the claim row can add it to the account signed in. */
+  claimable?: boolean;
   /** When the storage was first full for it (STO-C): it waits on this computer since then. */
   storageFullAt?: string | null;
   /** The plan's days the server said when it refused it (the 507's `full_device_days`): how long it waits here. */
   storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
+}
+
+/** The claim row in Waiting for another account: the account its recordings can be added to, whether Keep waiting hid
+ * it for this sign-in, the sign-in it is drawn in and the recordings it lists (Add sends both back). None unless a known
+ * account of this server is signed in and something waits that it can take. */
+export interface ClaimState {
+  addTo: string;
+  hidden: boolean;
+  /** The sign-in the row is drawn in, as the core names it: Add is refused once another is here. */
+  account: string;
+  /** The uploads the row lists: Add takes these and nothing else. */
+  ids: string[];
 }
 
 /** What one import did: files queued, already in the queue, of a type that cannot be imported, or unreadable. */
@@ -3028,6 +3044,13 @@ export const api = {
   uploadList: () => invoke<UploadItem[]>("upload_list"),
   uploadRetry: (id: string) => invoke<void>("upload_retry", { id }),
   uploadDiscard: (id: string) => invoke<void>("upload_discard", { id }),
+  /** The claim row's state (null: no row). */
+  uploadClaimState: () => invoke<ClaimState | null>("upload_claim_state"),
+  /** Add to <account>: the recordings the row listed become the account's and upload with it, only in the sign-in the
+   * row was drawn in (`account`, `ids`: as uploadClaimState gave them). How many it added. */
+  uploadClaim: (account: string, ids: string[]) => invoke<number>("upload_claim", { account, ids }),
+  /** Keep waiting: the claim row is hidden until the next sign-in. */
+  uploadClaimKeepWaiting: () => invoke<void>("upload_claim_keep_waiting"),
   askAnswer: (id: string, answer: AskAnswer) => invoke<void>("ask_answer", { id, answer }),
   /** The pointer over the "Record?" chip or its menu (`over`), or gone from it: the chip stays while it is there. */
   askHold: (id: string, over: boolean) => invoke<void>("ask_hold", { id, over }),
@@ -3201,6 +3224,8 @@ export const api = {
   macCheckRun: () => invoke<CheckReport>("mac_check_run"),
   macCheckLast: () => invoke<CheckReport | null>("mac_check_last"),
   macCheckCopy: () => invoke<void>("mac_check_copy"),
+  /** A window's uncaught error, without its text (lib/errorReports.ts); the core sends it only while reports are on. */
+  errorReport: (kind: "error" | "rejection" | "render", name: string, stack: string) => invoke<void>("error_report", { kind, name, stack }),
   macCheckSend: () => invoke<string>("mac_check_send"),
   searchLibrary: (query: SearchQuery) => invoke<SearchResult>("search_library", { query }),
   /** The edited transcript; for a client's recording `learn` lists words to offer "Always write X as Y" for (v1.4). */

@@ -11,8 +11,9 @@ use App\Services\SettingsRepository;
 use App\Services\Usage\UsagePeriod;
 
 /**
- * Live Translate's own monthly budget (plan B1), kept apart from the transcription limit so a game night never stops
- * call transcripts: what this month's Game and Watch translate cost so far, against `live_translate.monthly_usd`.
+ * Live Translate's own monthly budget in each workspace (plan B1): what this month's Game and Watch translate cost so
+ * far, against `live_translate.monthly_usd`. Since 2.0.0-cb the server's US$ limit counts this cost too, and Live
+ * Translate stops at AI stops at (AiPause), so a game night never takes what is kept for call transcripts.
  */
 final class LiveTranslateBudget
 {
