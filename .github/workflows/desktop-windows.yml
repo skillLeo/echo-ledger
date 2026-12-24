@@ -258,6 +258,10 @@ jobs:
           # The server the sign-in uses (v1.6), built into the page by vite.config.ts; a repository variable, never in
           # the sources. Unset: the app asks for the server address.
           ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+          # Error reports (error_reports.rs): the desktop's Sentry project, a repository variable (not a secret) built
+          # into the app; unset, the app sends none. A v* tag's build reports as production, any other as staging.
+          SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}
+          SENTRY_ENVIRONMENT_DESKTOP: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging' }}
           # A PDB beside the exe, so a stall report's thread stacks can be read with function names and lines: line
           # tables only (the code is optimised the same), and not stripped, which on Windows would leave no PDB. The PDB
           # stays out of the installer (checked below) and is kept as an artifact of its own.

@@ -21,6 +21,7 @@ pub mod device_report;
 pub mod diagnostics;
 pub mod dictation;
 pub mod error;
+pub mod error_reports;
 pub mod files;
 pub mod help;
 pub mod identity;
@@ -246,6 +247,7 @@ impl AppState {
         // A sign-in a crash cut short between keeping its token and handing its queue over: finished before anything
         // records, queues or sends, as a sign-in whose account is not read yet.
         let cut_short = Self::finish_cut_short(&data_dir, &mut settings);
+        error_reports::set_allowed(settings.error_reports);
         // One keychain item for the token and the screens key on a Mac, so an update asks for the password once.
         let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) =
             if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };
@@ -438,6 +440,8 @@ impl AppState {
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> AppResult<Settings> {
         let mut guard = self.lock_settings();
         f(&mut guard);
+        // Send error reports follows every change, from Settings or an imported file.
+        error_reports::set_allowed(guard.error_reports);
         guard.save(&self.data_dir.join("settings.json"))?;
         Ok(guard.clone())
     }
@@ -698,6 +702,9 @@ pub fn run() {
 
     // The smoke test runs beside a running EchoLedger instead of handing itself over to it.
     let smoke_dir = smoke::requested(std::env::args(), std::env::var(smoke::ENV).ok()).then(smoke::begin);
+    // Error reports (error_reports.rs): a panic from here on is reported while Send error reports is on, in a build with
+    // a DSN, never in the smoke test. Kept for as long as the app runs.
+    let _reports = error_reports::init(smoke_dir.is_some());
     // Started at login (the autostart value, or a package's StartupTask): no window, and on a Mac the focus stays with the
     // app in front.
     let autostart = package::started_at_login(&std::env::args().collect::<Vec<_>>());
@@ -1107,6 +1114,7 @@ pub fn run() {
             commands::ready_last,
             commands::ready_fix,
             commands::mac_check_run,
+            commands::error_report,
             commands::mac_check_last,
             commands::mac_check_copy,
             commands::mac_check_send,
@@ -1327,6 +1335,7 @@ pub fn run() {
         // Quitting: recovery codes copied a moment ago leave the clipboard with the app.
         if let RunEvent::Exit = &event {
             secret_copy::clear_now_on_main_thread(handle);
+            error_reports::flush();
         }
         if let RunEvent::ExitRequested { code, api, .. } = &event {
             // The last window closed (no code): EchoLedger keeps running. A Quit (app.exit) or the updater's restart exits.
