@@ -200,7 +200,7 @@ pub fn stop_captions(app: &AppHandle) {
     state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     state.stream.release(app, Feature::Captions);
     set_overlay_visible(app, OVERLAY, false);
-    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Status { live: false, recording: state.capture.is_recording(), provider: None, message: None, retry: false });
+    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Status { live: false, recording: state.capture.is_recording(), provider: None, message: None, retry: false, plan: None });
     emit_status(app);
 }
 
@@ -253,6 +253,18 @@ async fn start_captions_or_on_resume(app: &AppHandle) -> AppResult<CaptionsStart
 /// The caption window's Retry.
 pub fn retry_captions(app: &AppHandle) {
     app.state::<crate::AppState>().stream.retry(app);
+}
+
+/// The main window's upgrade event: its sheet opens at `{"plan": key}` (src/views/main/MainApp.tsx).
+pub const PLAN_UPGRADE_EVENT: &str = "plan:upgrade";
+
+/// See plans (API 2.0.0-ch): the main window comes to the front with its upgrade sheet open at `plan` (the refusal's
+/// `lowest_plan`; none: the plans above the person's). Only when the person asked: the caption window's See plans, or
+/// a dictation they started that the plan refused.
+pub fn see_plans(app: &AppHandle, plan: Option<String>) {
+    let plan = plan.filter(|p| crate::plan::is_plan_key(p));
+    crate::lifecycle::show_main(app);
+    crate::lifecycle::emit(app, crate::lifecycle::MAIN, PLAN_UPGRADE_EVENT, serde_json::json!({ "plan": plan }));
 }
 
 /// The open server session of the running recording, opened on first use (live captions on a v1.1 server).
