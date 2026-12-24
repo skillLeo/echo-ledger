@@ -288,6 +288,11 @@ final class LabelLists
         }
         $changed = 0;
         DB::transaction(function () use ($workspaceId, $userId, $list, $until, &$changed): void {
+            // Locked first: when two devices delete it at once, the second finds it gone (and keeps no empty Undo over
+            // the first one's).
+            if (! LabelList::query()->whereKey($list->id)->lockForUpdate()->exists()) {
+                throw new ApiError(404, 'list_not_found', 'List not found.');
+            }
             $carriers = $this->carriers($workspaceId, $userId, $list->label_key);
             DB::table('session_labels')->whereIn('id', array_map(fn (object $l): int => (int) $l->id, $carriers))->delete();
             $sessions = array_values(array_unique(array_map(fn (object $l): string => (string) $l->capture_session_id, $carriers)));
@@ -460,7 +465,7 @@ final class LabelLists
      * 422 and nothing moves.
      *
      * @param  list<mixed>  $keys
-     * @return list<array{key: string, name: string, color: string|null, position: int, count: int}>
+     * @return list<array{key: string, name: string, color: string|null, icon: string|null, position: int, count: int}>
      */
     public function order(int $workspaceId, int $userId, array $keys): array
     {

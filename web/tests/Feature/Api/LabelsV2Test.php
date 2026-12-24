@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Exceptions\ApiError;
 use App\Filament\Support\Shell;
 use App\Models\AuditEvent;
 use App\Models\CaptureSession;
@@ -467,6 +468,26 @@ describe('Undo after a delete', function () {
 
         $this->api($this->token)->postJson('/api/lists/clients/restore')->assertOk()->assertJson(['changed' => 1, 'data' => ['count' => 1]]);
         expect(lv2LabelsOf($a->id))->toBe(['Clients'])->and(lv2LabelsOf($full->id))->toBe($twenty);
+    });
+
+    it('keeps the first delete\'s Undo when two devices delete the same list at once', function () {
+        $session = lv2Labelled($this->me, ['Clients']);
+        lv2ListsOf($this, $this->token);
+        $lists = app(LabelLists::class);
+        $first = null;
+        LabelList::retrieved(function () use (&$first, $lists): void {
+            if ($first === null) {
+                $first = false;
+                // The other device's delete goes through just after this one read the list.
+                $first = $lists->delete($this->workspace->id, $this->me->id, 'clients');
+            }
+        });
+
+        expect(fn () => $lists->delete($this->workspace->id, $this->me->id, 'clients'))->toThrow(ApiError::class, 'List not found.');
+        expect($first)->toMatchArray(['key' => 'clients', 'changed' => 1])
+            ->and(LabelListUndo::query()->sole()->labels)->toBe(['Clients' => [$session->id]]);
+        $this->api($this->token)->postJson('/api/lists/clients/restore')->assertOk()->assertJsonPath('changed', 1);
+        expect(lv2LabelsOf($session->id))->toBe(['Clients']);
     });
 
     it('keeps the 100: a delete, a new list and an Undo never make a 101st', function () {
