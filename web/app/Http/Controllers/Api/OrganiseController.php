@@ -11,6 +11,8 @@ use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Models\RequestSubmission;
+use App\Services\InterfaceFlags;
 use App\Services\LibraryOrganiser;
 use App\Services\Projects\ProjectTree;
 use App\Services\Sharing\Teammates;
@@ -142,9 +144,21 @@ final class OrganiseController extends Controller
         return response()->json([
             'views' => $this->organiser->counts($workspaceId, $data['tz'] ?? null),
             'labels' => $this->organiser->labels($workspaceId),
-            // Since v1.5: the smart folders, counted like GET /api/library?folder=… lists them (`shared`: sent to this person).
-            'folders' => [...$this->organiser->folderCounts($workspaceId), 'shared' => app(Teammates::class)->sharedCount($this->device($request)->user)],
+            // Since v1.5: the smart folders, counted like GET /api/library?folder=… lists them (`shared`: sent to this person;
+            // since 2.0.0-cc `submissions`: the person's request messages with no project, while the flag is on for them).
+            'folders' => [...$this->organiser->folderCounts($workspaceId), 'shared' => app(Teammates::class)->sharedCount($this->device($request)->user),
+                'submissions' => $this->submissionsWithoutProject($this->device($request))],
         ]);
+    }
+
+    /** How many of [$device]'s person's submissions are in no project (the Library's Submissions); 0 while the flag is off. */
+    private function submissionsWithoutProject(Device $device): int
+    {
+        if (! app(InterfaceFlags::class)->active(InterfaceFlags::REQUEST_MESSAGES, $device->user, $device->workspace_id)) {
+            return 0;
+        }
+
+        return RequestSubmission::acrossPeople()->where('workspace_id', $device->workspace_id)->where('user_id', $device->user_id)->whereNull('client_id')->count();
     }
 
     /** POST /api/clients: a new project, at the top or inside another one (since v1.5). */
