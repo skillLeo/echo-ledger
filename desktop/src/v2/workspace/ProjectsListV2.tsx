@@ -38,9 +38,14 @@ export type ProjectsListV2Props = {
   overview?: boolean;
 };
 
-/** With no project yet (UX-09): what a project is for, and the two ways to start; in the window's language, or `lang`. */
+/** With no project yet (UX-09): its title, in the window's language, or `lang`. */
 export function noProjects(lang?: Lang): string {
-  return wordsIn(lang).t("Keep each client's calls, files and notes together");
+  return wordsIn(lang).t("No projects yet");
+}
+/** What a project is, in three short lines, under that title. */
+export function firstProjectPoints(lang?: Lang): string[] {
+  const { t } = wordsIn(lang);
+  return [t("Keep a client's calls, voice notes and files in one place."), t("Calls can go in by themselves, with a filing rule."), t("Ask questions about everything in it.")];
 }
 /** Its English (the empty state's name). */
 export const NO_PROJECTS = noProjects("en");
@@ -120,12 +125,9 @@ export function ProjectsListV2({ projects, error, onRetry, items, expanded, onTo
       {projects === null && !error ? (
         <Loading label={t("Loading projects")}>{[0, 1, 2].map((n) => <SkeletonRow key={n} />)}</Loading>
       ) : none ? (
-        // UX-09: one empty state, its two ways to start (there is no panel to point to).
-        <EmptyState icon={Icons.FolderIcon} title={noProjects()}
-          action={<>
-            <Button variant="primary" icon={Icons.PlusIcon} onClick={onNew}>{t("New project")}</Button>
-            {onRequest && <Button icon={Icons.RequestFilesIcon} title={t("A link anyone can use to send you voice notes and files")} onClick={onRequest}>{t("Request files from a client")}</Button>}
-          </>} />
+        // UX-09: one empty state: what a project is, and one way to start (owner, 24 Dec). Never a dialog by itself.
+        <EmptyState icon={Icons.FolderIcon} title={noProjects()} points={firstProjectPoints()}
+          action={<Button variant="primary" icon={Icons.PlusIcon} onClick={onNew}>{t("Create your first project")}</Button>} />
       ) : projects && projects.length > 0 && overview ? (
         <ul className="el-project-cards" aria-label={t("Projects")}>
           {cards.map(({ project, children }) => (

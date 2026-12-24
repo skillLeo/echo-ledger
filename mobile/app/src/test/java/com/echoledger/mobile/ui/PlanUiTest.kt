@@ -112,6 +112,32 @@ class PlanUiTest : ScreenTest() {
     }
 
     @Test
+    fun `classic's Pay screen shows JazzCash next to the bank, each under how it is paid (2_0_0-bw)`() {
+        openFlow()
+        server.on(
+            "POST",
+            "/api/upgrade-requests",
+            FakeServer.json(
+                201,
+                requested.replace(
+                    """"iban":"PK00XXXX0000000123456789"}]""",
+                    """"iban":"PK00XXXX0000000123456789"},{"method":"jazzcash","bank":"JazzCash","branch":null,""" +
+                        """"title":"AYESHA KHAN","account_number":"03001234567","iban":null}]"""
+                )
+            )
+        )
+        compose.onNodeWithText("Request Pro").performClick()
+        waitFor { compose.onAllNodesWithText("Pay by JazzCash").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Pay by bank transfer").assertExists()
+        compose.onNodeWithText("0300 1234567").assertExists()
+        compose.onNodeWithText("Account name").assertExists()
+        compose.onNodeWithText("Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.").assertExists()
+        val nameCheck = "Your app shows the account name before you confirm. It should say AYESHA KHAN. If it doesn't, stop and contact us."
+        compose.onNodeWithText(nameCheck).assertExists()
+        assertTrue(compose.onAllNodesWithText("Pay to").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun `a code for another plan moves the choice to that plan (v1_7)`() {
         openFlow()
         server.on("POST", "/api/promo-codes/check") { req ->

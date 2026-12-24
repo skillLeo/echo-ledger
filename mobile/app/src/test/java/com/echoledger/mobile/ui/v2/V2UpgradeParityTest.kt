@@ -29,6 +29,7 @@ import com.echoledger.mobile.ui.FlowStep
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.plan.V2UpgradeFlow
+import com.echoledger.mobile.ui.v2.plan.payShareText
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -37,6 +38,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,7 +76,17 @@ class V2UpgradeParityTest : ScreenTest() {
         )
     )
 
-    private fun request(stage: String, proofs: List<ProofDto> = emptyList(), paidAt: String? = null) = UpgradeRequestDto(
+    /** The bank account as a server from before 2.0.0-bw sends it (no `method`). */
+    private val bank =
+        PaymentAccountDto("Example Bank", "Main Branch (0001)", "EXAMPLE PRIVATE LIMITED", "0123456789", "PK00XXXX0000000123456789")
+    private val jazzCash = PaymentAccountDto("JazzCash", null, "EXAMPLE PRIVATE LIMITED", "03001234567", null, PaymentAccountDto.JAZZCASH)
+
+    private fun request(
+        stage: String,
+        proofs: List<ProofDto> = emptyList(),
+        paidAt: String? = null,
+        accounts: List<PaymentAccountDto> = listOf(bank)
+    ) = UpgradeRequestDto(
         id = "01JREQ",
         plan = "pro",
         status = if (stage == "approved") "approved" else "pending",
@@ -84,9 +96,7 @@ class V2UpgradeParityTest : ScreenTest() {
         createdAt = "2026-11-09T10:10:00Z",
         payment = PaymentDto(
             stage = stage,
-            accounts = listOf(
-                PaymentAccountDto("Example Bank", "Main Branch (0001)", "EXAMPLE PRIVATE LIMITED", "0123456789", "PK00XXXX0000000123456789")
-            ),
+            accounts = accounts,
             reviewHours = "We check receipts every day.",
             paidAt = paidAt,
             reference = paidAt?.let { "FT26313ABC7781" },
@@ -241,6 +251,91 @@ class V2UpgradeParityTest : ScreenTest() {
         assertEquals("EL-7K2Q9M", clipboard())
         press("Add payment receipt")
         await("A screenshot or PDF of your receipt.")
+    }
+
+    @Test
+    fun aJazzCashAccountAloneIsItsNameAndNumberWithItsOwnLines() {
+        open(request("awaiting_payment", accounts = listOf(jazzCash.copy(title = "AYESHA KHAN"))), FlowStep.Pay)
+        await("0300 1234567")
+        assertTrue(seen("Pay to") && seen("Account name") && seen("JazzCash number"))
+        listOf("Pay by JazzCash", "IBAN", "Account title", "Account number", "Pay from any bank app", "Your bank app").forEach {
+            assertFalse(it, seen(it))
+        }
+        assertTrue(seen("Send to this JazzCash number from JazzCash or any app that sends to JazzCash."))
+        val nameCheck = "Your app shows the account name before you confirm. It should say AYESHA KHAN. If it doesn't, stop and contact us."
+        assertTrue(seen(nameCheck))
+        press("Copy JazzCash number")
+        assertEquals("03001234567", clipboard())
+        press("Copy Account name")
+        assertEquals("AYESHA KHAN", clipboard())
+    }
+
+    @Test
+    fun aBankAndJazzCashEachSayHowTheyArePaid() {
+        open(request("awaiting_payment", accounts = listOf(bank.copy(method = PaymentAccountDto.BANK), jazzCash)), FlowStep.Pay)
+        await("Pay by bank transfer")
+        assertTrue(seen("Pay by JazzCash") && !seen("Pay to"))
+        assertTrue(seen("PK00 XXXX 0000 0001 2345 6789") && seen("0300 1234567"))
+        assertTrue(seen("Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay."))
+        assertTrue(seen("Your bank app shows the account title before you confirm. It should say EXAMPLE PRIVATE LIMITED."))
+        // The same name on both is checked once.
+        assertFalse(seen("Your app shows the account name"))
+        press("Copy JazzCash number")
+        assertEquals("03001234567", clipboard())
+        press("Copy IBAN")
+        assertEquals("PK00XXXX0000000123456789", clipboard())
+    }
+
+    @Test
+    fun shareDetailsListsEveryAccountWithItsOwnLabels() {
+        val both = request("awaiting_payment", accounts = listOf(bank, jazzCash))
+        assertEquals(
+            """
+            Pay for EchoLedger Pro
+            Amount: Rs 2,999
+            Pay by bank transfer
+            Account title: EXAMPLE PRIVATE LIMITED
+            IBAN: PK00XXXX0000000123456789
+            Account number: 0123456789
+            Bank: Example Bank
+            Pay by JazzCash
+            Account name: EXAMPLE PRIVATE LIMITED
+            JazzCash number: 03001234567
+            Reference: EL-7K2Q9M
+            """.trimIndent(),
+            payShareText(app.resources, both, "Pro")
+        )
+        // The bank alone, as an older server sends it: as before.
+        assertEquals(
+            """
+            Pay for EchoLedger Pro
+            Amount: Rs 2,999
+            Account title: EXAMPLE PRIVATE LIMITED
+            IBAN: PK00XXXX0000000123456789
+            Account number: 0123456789
+            Bank: Example Bank
+            Reference: EL-7K2Q9M
+            """.trimIndent(),
+            payShareText(app.resources, request("awaiting_payment"), "Pro")
+        )
+        assertEquals(
+            """
+            Pay for EchoLedger Pro
+            Amount: Rs 2,999
+            Account name: EXAMPLE PRIVATE LIMITED
+            JazzCash number: 03001234567
+            Reference: EL-7K2Q9M
+            """.trimIndent(),
+            payShareText(app.resources, request("awaiting_payment", accounts = listOf(jazzCash)), "Pro")
+        )
+    }
+
+    @Test
+    fun inUrduBothAccountsSayHowTheyArePaid() {
+        open(request("awaiting_payment", accounts = listOf(bank, jazzCash)), FlowStep.Pay, EchoLanguage.Urdu)
+        await("بینک ٹرانسفر سے ادائیگی")
+        assertTrue(seen("JazzCash سے ادائیگی"))
+        assertTrue(seen("اکاؤنٹ کا نام") && seen("JazzCash نمبر"))
     }
 
     @Test

@@ -644,6 +644,7 @@ export default function MainApp() {
 
   const clearFocus = useCallback(() => setFocus(null), []);
   const clearRequestFocus = useCallback(() => setRequestFocus(null), []);
+  const clearProjectRequest = useCallback(() => setProjectRequest(null), []);
 
   const refreshStatus = useCallback(() => {
     const asked = statusHanded.current;
@@ -1411,7 +1412,7 @@ export default function MainApp() {
       {tab === "projects" && (
         <ProjectsView notify={notify} projects={projects} error={projectsError} onReload={loadProjects} onChanged={changeProjects}
           projectId={projectId} onOpenProject={openProject} onOpenRecording={openRecording} expanded={expanded} onToggle={toggleExpanded}
-          requestFocus={requestFocus} onRequestFocusHandled={clearRequestFocus} aiNotesInPlan={status.plan?.aiNotes !== false} request={projectRequest}
+          requestFocus={requestFocus} onRequestFocusHandled={clearRequestFocus} aiNotesInPlan={status.plan?.aiNotes !== false} request={projectRequest} onRequestHandled={clearProjectRequest}
           onRequestLink={ui.flags["ui_v2.shell"] ? (id) => setRequestSheet({ projectId: id }) : undefined}
           renderList={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>

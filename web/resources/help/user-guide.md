@@ -337,7 +337,7 @@ The console in the browser has the computer app's frame.
   **Sign out**.
 - **Shared › By me › Sent to people** lists every recording and project you sent to someone in this workspace, newest
   first: to whom, your note, when, and whether they saved a copy. A title opens the recording or project while it is
-  still there and yours to open (not one in **Recently deleted**). **Stop sharing** is in the row's **⋮** menu, in red.
+  still there and yours to open (not one in **Trash**). **Stop sharing** is in the row's **⋮** menu, in red.
   For members and viewers, **By me** is **Sent to people** alone. In **Shared › With me**, **Save to my library** is on
   the row and **Remove** in its **⋮** menu.
 - **Pages** show where they are above the title (for example **Shared › With me**) and one line about what they hold.
@@ -351,11 +351,12 @@ The console in the browser has the computer app's frame.
   (sidebar style, density, 12- or 24-hour times, List or Table, the language your uploads start in, the keys; each
   choice says **Saved · just now**), **Plan & usage**, **Transcription key** (Free plan) and **Privacy & data**
   (export your data, delete your account, Support access).
-- **Settings → Calls & meetings** holds your account's call choices, the same on every device: **After each call**
-  (**Ask me**, **Transcribe every call**, **Save audio only** or **Don't record**), **When to ask**, **Don't keep short
-  calls**, and **Call rules** for an app or a contact. A contact's **Don't record** asks first: from then on the
-  recording stops and is deleted as soon as that person is known. **Show these offers again** brings back every
-  "Always …?" you turned down. Auto-record and each computer's own apps stay in the apps.
+- **Settings → Calls & meetings** holds your account's call choices, the same on your computers and the website:
+  **After each call** (**Ask me**, **Transcribe every call**, **Save audio only** or **Don't record**), **When to
+  ask**, **Don't keep short calls**, and **Call rules** for an app or a contact. A contact's **Don't record** asks
+  first: from then on the recording stops and is deleted as soon as that person is known. **Show these offers again**
+  brings back every "Always …?" you turned down. Auto-record and each computer's own apps stay in the apps. The phone
+  keeps its own **After each call** and short-call settings.
 - **Signing in (since v1.6.2):** type your email and press **Continue**, or use **Continue with Google** or
   **Passkey** under "or". A passkey saved in your browser is offered in the email box itself (Safari, Chrome, Edge),
   with no button to press. Creating an account may show Cloudflare's quick check under the
@@ -741,7 +742,7 @@ forever or stops keeping). An empty view says why it is empty and offers **Show 
 Library says **Failed uploads (2) · See why**, in amber beside any calls waiting for you. In that view each recording
 says what went wrong and what happens next, in plain words: an upload from a phone or computer is sent again by that
 device the next time EchoLedger is open there and online; **Retry** carries on an upload from this browser (choose the same file again) or transcribes a recording again
-(after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in Recently deleted, where it waits 7 days before it is erased.
+(after a busy engine, the monthly limit, or adding your own Groq key); **Delete** puts it in **Trash**, where it waits 7 days before it is erased.
 
 **Recordings made before you signed in (computer).** Recordings made on a computer while it was not yet signed in to
 an account wait there. The Library's **Needs you** shows one row for them, such as "3 recordings made on this computer
@@ -1097,8 +1098,8 @@ Audio goes to the Trash. Transcripts, notes and screens stay. **Empty Trash** ca
 computer it opens the website. It says **Upgrade** when your plan takes no add-ons.
 
 1. Choose a size under **Storage add-ons**, then **Pay for** 1 month (or 1 year, when offered).
-2. Press **Request 5 GB storage** (the size you chose). Pay by bank transfer with the request's reference code, then
-   add the receipt, as for a plan (section 15a).
+2. Press **Request 5 GB storage** (the size you chose). Pay by bank transfer (or JazzCash, when the Pay screen shows
+   it) with the request's reference code, then add the receipt, as for a plan (section 15a).
 3. Once approved, the storage is yours at once, until the end of the month or year.
 
 3 days before an add-on ends, and on its last day, you get an email and a notification with **Renew**. Renewing is a new
@@ -1197,7 +1198,8 @@ If you paid for it, write to us and we refund it.
   after adding it, use **Re-transcribe** on that recording.
 - The computer app has no transcription engine of its own: its transcripts come from your plan's minutes, or from your
   Groq key on a plan without included transcription. Live captions during a call use EchoLedger's speech service and
-  follow your plan.
+  follow your plan: Free has no live captions or dictation (the apps offer the upgrade), except captions during your
+  Call Assistant session, within its minutes.
 
 ## 15b. Screen moments: what was on the screen (since v1.5)
 

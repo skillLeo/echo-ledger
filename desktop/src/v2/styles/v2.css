@@ -675,6 +675,9 @@
 .el-empty__icon { color: var(--el-role-text-secondary); margin-block-end: var(--el-space-8); }
 .el-empty__body { max-inline-size: calc(var(--el-space-64) * 6); color: var(--el-role-text-secondary); text-wrap: pretty; }
 .el-empty__action { margin-block-start: var(--el-space-8); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--el-space-8); }
+.el-empty__points { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--el-space-8); text-align: start; color: var(--el-role-text-secondary); max-inline-size: calc(var(--el-space-64) * 6); }
+.el-empty__points li { display: flex; align-items: flex-start; gap: var(--el-space-8); }
+.el-empty__points .el-icon { color: var(--el-role-accent-default); margin-block-start: var(--el-space-2); flex: none; }
 
 /* ---- Tabs and Segmented ------------------------------------------------------------------------------------- */
 /* Tabs wrap rather than scroll: at large text in a narrow window every tab stays in sight. */

@@ -239,6 +239,11 @@ reports.
   minutes, and the limits: minutes a month, storage (GB), devices per person, retention (days), seats, AI credits (US$
   a month), longest recording (minutes), recordings a day. An empty number means no limit. **Engines** says which
   speech engines the plan may use (the person's own Groq key and the computer's own transcription cost you nothing).
+  Live captions and dictation need one that streams: AssemblyAI, ElevenLabs, Soniox or Azure Speech. A plan without
+  any (Free: Groq, the person's own key and the computer) has neither, except captions during the person's own Live
+  Assist session, within its minutes; the apps offer the upgrade. Captions take the first engine on the language's
+  list that the plan has; a plan with AssemblyAI also uses ElevenLabs where a language's list puts it first, so Pro
+  keeps the captions it had in every language.
 - **Features** (since v1.6): every paid feature is a switch: transcription on EchoLedger, Roman Urdu/English/Urdu
   views, double-check, screen moments, Ask an AI assistant (the Claude and ChatGPT connector), team workspace, premium
   engines (ElevenLabs and Gemini), Live Translate, AI notes. People see each feature under the same plain name, never
@@ -543,6 +548,12 @@ the bank, branch, account title (exactly as the bank shows it), account number, 
 checked) and an optional note, where `{reference}` becomes the request's code. The apps and the console show them with
 each request; apps older than v1.7 get the same as text. While all of them are empty, the older **Payment
 instructions** text is shown instead, as before.
+
+**JazzCash (since 2.0.0-bw).** In the same form, under **JazzCash (optional)**: the account's name (exactly as JazzCash
+shows it) and its number (03 and 9 more digits; spaces, dashes or +92 in front are fine). Once the number is set, the
+Pay screens in the apps and the console show **Pay by JazzCash** under **Pay by bank transfer**, each with Copy; with
+no bank account set, JazzCash alone. Leave both empty and customers see only the bank. The receipt, the transaction ID
+and your approval work the same for both. The activity log keeps only the number's last 4 digits.
 
 ### Card payments (Freemius)
 
