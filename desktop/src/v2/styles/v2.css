@@ -236,6 +236,18 @@
 .el-menu__section:first-child .el-menu__group { padding-block-start: var(--el-space-4); }
 .el-menu__label { flex: 1; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
 .el-menu__icon-space { inline-size: var(--el-space-16); flex: none; }
+/* labels_v2: a label's icon or dot in its colour where an item's icon goes; a list's search field on top (MenuSearch),
+   and the line shown when it keeps nothing. */
+.el-menu__mark { display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-16); flex: none; }
+.el-menu__search { list-style: none; padding: var(--el-space-4) var(--el-space-4) var(--el-space-8); }
+.el-menu__search-field {
+  inline-size: 100%; min-block-size: calc(var(--el-space-24) + var(--el-space-4)); padding-inline: var(--el-space-8);
+  background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font: inherit;
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sm);
+}
+.el-menu__search-field::placeholder { color: var(--el-role-text-secondary); }
+.el-menu__search-field:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; border-color: var(--el-role-accent-default); }
+.el-menu__empty { list-style: none; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); }
 .el-menu__shortcut { font-family: inherit; color: var(--el-role-text-secondary); padding-inline-start: var(--el-space-16); }
 /* A stepping row (UX-07, "Zoom  [−] 100% [+]"): two small buttons and the value between them, at the row's end. */
 .el-menu__stepper { display: inline-flex; align-items: center; gap: var(--el-space-4); margin-inline-start: var(--el-space-16); }
@@ -2409,6 +2421,10 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 /* A colour outside the eight can be anything (an older app, the API): a hairline ring keeps its dot visible. */
 .el-label--other.el-label-dot, .el-label--other .el-label-dot { background: var(--label-dot); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-label-chip__name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* labels_v2: a label's icon in its colour's dot shade (3:1 on the backgrounds, as the dot); outside the eight, the text's. */
+.el-label-icon { display: inline-flex; flex: none; color: var(--label-dot); }
+.el-label-icon.el-label--other { color: var(--el-role-text-secondary); }
+.el-label-icon .el-icon svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
 .el-label-chip > .el-chip__remove { color: inherit; }
 .el-label-chip > .el-chip__remove:hover { background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
 /* ---- Lists (D14): the list chip row, the colour picker, the new-list dialog --------------------------------- */
@@ -3011,6 +3027,19 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
   position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
   inline-size: var(--el-space-24); block-size: var(--el-space-24); margin: calc(var(--el-space-8) * -1) calc(var(--el-space-4) * -1);
   border: 0; padding: 0; background: transparent; cursor: pointer;
+}
+/* labels_v2: a label as a chip on the row, its icon (or dot) and its name in the caption size, up to three; the list's
+   own width decides: narrower than a laptop's half window, the dots alone (the name stays the button's name and tip). */
+.el-lib-list { container: lib-list / inline-size; }
+.el-rec__label--chip {
+  inline-size: auto; max-inline-size: calc(var(--el-space-64) * 2); gap: var(--el-space-4); margin-inline: 0; padding-inline: var(--el-space-4);
+  border-radius: var(--el-radius-sm); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size);
+}
+.el-rec__label--chip:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.el-rec__label-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container lib-list (max-width: 720px) {
+  .el-rec__label--chip { inline-size: var(--el-space-24); padding-inline: 0; margin-inline: calc(var(--el-space-4) * -1); justify-content: center; }
+  .el-rec__label-name { display: none; }
 }
 /* The hover actions take when and how long's place; the row keeps its height. */
 .el-rec__actions { position: absolute; inset-block: 0; inset-inline-end: var(--el-space-12); display: none; align-items: center; gap: var(--el-space-2); }

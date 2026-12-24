@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { Icon } from "./Button";
 import { CloseIcon } from "./icons";
+import { labelIcon } from "../labels/labelIcons";
 
 // A stored key is "#" and six hex digits; the digits are kept apart here so this file still names no colour a style
 // could copy (the tokens-only rule reads every v2 source). They are data the server stores, not values to draw with.
@@ -54,6 +55,19 @@ export function LabelDot({ name, colour, decorative = false, className: extra }:
   const cls = ["el-label-dot", className, extra].filter(Boolean).join(" ");
   if (decorative) return <span className={cls} style={style} aria-hidden="true" />;
   return <span className={cls} style={style} role="img" aria-label={name} title={name} />;
+}
+
+/**
+ * A label's mark (labels_v2): its icon in its colour, or its dot when it has none or this app doesn't know it. Named by
+ * the label for assistive tools unless `decorative` (its name is written beside it). A colour outside the eight draws
+ * the icon in the text colour: only a dot may take any colour.
+ */
+export function LabelMark({ name, colour, icon, decorative = false }: { name: string; colour: string | null | undefined; icon?: string | null; decorative?: boolean }) {
+  const glyph = labelIcon(icon);
+  if (!glyph) return <LabelDot name={name} colour={colour} decorative={decorative} />;
+  const { className } = look(colour);
+  const named = decorative ? { "aria-hidden": true as const } : { role: "img", "aria-label": name, title: name };
+  return <span className={`el-label-icon ${className}`} {...named}><Icon icon={glyph} /></span>;
 }
 
 /**
