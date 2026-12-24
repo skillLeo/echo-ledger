@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use chrono::{DateTime, Duration, Utc};
 
@@ -125,8 +126,8 @@ fn leaving_marker(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Looks at every recording folder no queue knows. Call it before any recording starts (the one being recorded has
-/// no queue entry yet either).
-pub fn recover(data_dir: &Path, now: DateTime<Utc>) -> Recovery {
+/// no queue entry yet either). `lock`: the queue lock, held while each one is put back with its account ([`owner_of`]).
+pub fn recover(data_dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>) -> Recovery {
     let mut result = Recovery::default();
     // The folders as they are now: one that appears while this runs is a new recording, not a leftover.
     let Ok(entries) = std::fs::read_dir(paths::recordings(data_dir)) else { return result };
@@ -157,7 +158,7 @@ pub fn recover(data_dir: &Path, now: DateTime<Utc>) -> Recovery {
             }
             continue;
         }
-        match recover_folder(&dir, &files, now, true) {
+        match recover_folder(data_dir, &dir, &files, now, true, lock) {
             Folder::Left => {}
             Folder::Removed => result.removed.push(name),
             Folder::Recovered { cut_short } => {
@@ -174,13 +175,13 @@ pub fn recover(data_dir: &Path, now: DateTime<Utc>) -> Recovery {
 /// A recording whose writer stopped while it ran (the pill's watchdog): its folder is kept now, as the next start would
 /// keep it, without waiting the minute a live recording could still write in. True when it waits for Keep or Discard
 /// now; false when it was kept already, held (almost) nothing (it is removed, as at start) or could not be read.
-pub fn recover_now(data_dir: &Path, dir: &Path, now: DateTime<Utc>) -> bool {
+pub fn recover_now(data_dir: &Path, dir: &Path, now: DateTime<Utc>, lock: &Mutex<()>) -> bool {
     let files = DecisionFiles::in_dir(data_dir);
     // Kept already, or on its way out (a call rule's Don't record): left as it is.
     if files.load().items.iter().any(|d| d.dir() == dir) || leaving_marker(dir).is_some_and(|marker| marker.is_file()) {
         return false;
     }
-    matches!(recover_folder(dir, &files, now, false), Folder::Recovered { .. })
+    matches!(recover_folder(data_dir, dir, &files, now, false, lock), Folder::Recovered { .. })
 }
 
 /// What became of one recording folder.
@@ -194,8 +195,9 @@ enum Folder {
 }
 
 /// Encodes one folder again and puts it with the recordings waiting for Keep or Discard, with [`RECOVERED_NOTE`] in its
-/// notes. `live_check`: a folder written in the last minute may still be recording, and is left.
-fn recover_folder(dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_check: bool) -> Folder {
+/// notes, for its own account ([`owner_of`]). `live_check`: a folder written in the last minute may still be recording,
+/// and is left.
+fn recover_folder(data_dir: &Path, dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_check: bool, lock: &Mutex<()>) -> Folder {
     let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let (mic, system) = (dir.join("mic.wav"), dir.join("system.wav"));
     if !mic.is_file() || !system.is_file() {
@@ -229,12 +231,28 @@ fn recover_folder(dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_ch
     let ended_at = touched;
     let started_at = ended_at - Duration::milliseconds(duration_ms as i64);
     let decision = PendingDecision::recovered(dir.to_path_buf(), primary, mic, system, duration_ms, started_at, ended_at, now);
-    let decision = if in_person { decision.in_the_room() } else { decision };
-    if files.add(decision).is_err() {
-        return Folder::Left;
+    let mut decision = if in_person { decision.in_the_room() } else { decision };
+    {
+        // Whose it is, told in the same step as it is stored, under the lock a sign-in changes the account and its id under.
+        let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        decision.owner = owner_of(data_dir, dir, started_at);
+        if files.add(decision).is_err() {
+            return Folder::Left;
+        }
     }
     note_recovered(dir);
     Folder::Recovered { cut_short: !finished }
+}
+
+/// Whose a recording put back from `dir` is (`owner::recovered_owner`): from its `owner.json` and the sign-in here now;
+/// without one, an account not known of the server here when account.json changed after it started (`started_at`), a
+/// sign-in having come since. The caller holds the queue lock.
+fn owner_of(data_dir: &Path, dir: &Path, started_at: DateTime<Utc>) -> Option<crate::owner::Owner> {
+    let settings = crate::settings::Settings::load(&data_dir.join("settings.json"));
+    let changed = std::fs::metadata(paths::account(data_dir)).and_then(|m| m.modified()).map(DateTime::<Utc>::from);
+    let signed_in_since = changed.is_ok_and(|at| at > started_at);
+    let current = crate::owner::current(data_dir, settings.server_url.as_deref());
+    crate::owner::recovered_owner(crate::owner::RecordingOwner::load(dir).as_ref(), settings.sign_in_id.as_deref(), signed_in_since, current.as_ref())
 }
 
 /// Adds [`RECOVERED_NOTE`] to the folder's capture notes (`capture-notes.txt`, beside its audio), once.
@@ -288,10 +306,10 @@ mod tests {
         let other = paths::recordings(data.path()).join("not-a-call");
         std::fs::create_dir_all(&other).unwrap();
 
-        assert_eq!(recover(data.path(), Utc::now()), Recovery::default(), "a folder written a moment ago may be live");
+        assert_eq!(recover(data.path(), Utc::now(), &Mutex::new(())), Recovery::default(), "a folder written a moment ago may be live");
 
         let later = Utc::now() + Duration::minutes(2);
-        let done = recover(data.path(), later);
+        let done = recover(data.path(), later, &Mutex::new(()));
 
         assert_eq!(done.recovered, vec!["cut-short".to_string()]);
         assert_eq!(done.cut_short, vec!["cut-short".to_string()]);
@@ -304,7 +322,50 @@ mod tests {
         assert_eq!(waiting[0].title.as_deref(), Some(crate::pending::RECOVERED_TITLE));
         assert_eq!(waiting[0].duration_ms, 3000);
 
-        assert_eq!(recover(data.path(), later), Recovery::default(), "a second start finds nothing new");
+        assert_eq!(recover(data.path(), later, &Mutex::new(())), Recovery::default(), "a second start finds nothing new");
+    }
+
+    #[test]
+    fn a_recording_a_crash_cut_short_comes_back_for_the_account_it_was_made_under() {
+        // Security review: whose a recording is is written beside its audio (owner.json); one put back after a restart is
+        // that account's, never the account signed in now. One from before the file waits as an account not known when
+        // someone signed in after it started (account.json written since).
+        use crate::owner::{Owner, RecordingOwner, may_upload};
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let server = "https://ledger.example.test";
+        let a = Owner::new(server, Some("ayesha@example.test"));
+        let b = Owner::new(server, Some("sara@example.test"));
+        // Sara is signed in now (sign-in "S-2"); account.json was written an hour ago.
+        b.save(dir).unwrap();
+        let an_hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(paths::account(dir)).unwrap().set_modified(an_hour_ago).unwrap();
+        crate::settings::Settings { server_url: Some(server.into()), sign_in_id: Some("S-2".into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
+        let ayesha_s = recording(dir, "ayesha-s", 3.0);
+        RecordingOwner { owner: Some(a.clone()), sign_in: Some("S-1".into()) }.save(&ayesha_s).unwrap();
+        let sara_s = recording(dir, "sara-s", 3.0);
+        RecordingOwner { owner: Some(b.clone()), sign_in: Some("S-2".into()) }.save(&sara_s).unwrap();
+        recording(dir, "older", 3.0);
+        let owner_of = |name: &str| DecisionFiles::in_dir(dir).load().items.into_iter().find(|d| d.dir().ends_with(name)).unwrap().to_upload().owner;
+
+        assert_eq!(recover(dir, Utc::now() + Duration::minutes(2), &Mutex::new(())).recovered.len(), 3);
+        assert_eq!(owner_of("ayesha-s"), Some(a.clone()), "another sign-in's: it waits for Ayesha");
+        assert!(!may_upload(owner_of("ayesha-s").as_ref(), Some(&b)));
+        assert_eq!(owner_of("sara-s"), None, "this sign-in's: the account here's");
+        assert_eq!(owner_of("older"), None, "no file, and nobody signed in since it started");
+
+        // From before the file, with a sign-in since it started: whose it is can't be told, so it waits.
+        recording(dir, "switched", 3.0);
+        b.save(dir).unwrap();
+        assert_eq!(recover(dir, Utc::now() + Duration::minutes(2), &Mutex::new(())).recovered, vec!["switched".to_string()]);
+        let held = owner_of("switched").unwrap();
+        assert!(!held.is_known() && !may_upload(Some(&held), Some(&b)));
+        // The app keeps the file as each recording starts and in each hand-over, and puts recordings back under the
+        // queue lock.
+        let actions = include_str!("actions.rs").split("\n#[cfg(test)]\nmod ").next().unwrap();
+        assert_eq!(actions.matches("bind_recording(&state, &info.client_ref);").count(), 2, "both starts");
+        assert!(include_str!("lib.rs").contains("recovery::recover(&state.data_dir, chrono::Utc::now(), &state.queue_lock)"));
+        assert!(actions.contains("crate::recovery::recover_now(&state.data_dir, &dir, Utc::now(), &state.queue_lock)"));
     }
 
     #[test]
@@ -315,7 +376,7 @@ mod tests {
         std::fs::write(dir.join("recording.ogg"), b"OggS half written").unwrap();
         std::fs::write(opus_marker(&dir, "recording"), b"").unwrap();
 
-        let done = recover(data.path(), Utc::now() + Duration::minutes(2));
+        let done = recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
 
         assert_eq!(done.recovered, vec!["crashed".to_string()]);
         assert_eq!(done.cut_short, vec!["crashed".to_string()], "the broken Ogg was not a finished file");
@@ -332,7 +393,7 @@ mod tests {
         let room = recording(data.path(), "in-the-room", 3.0);
         mark_in_person(&room);
         let call = recording(data.path(), "a-call", 3.0);
-        recover(data.path(), Utc::now() + Duration::minutes(2));
+        recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
         let waiting = DecisionFiles::in_dir(data.path()).load().items;
         let kept = waiting.iter().find(|d| d.dir() == room).expect("waits for Keep or Discard");
         assert_eq!((kept.mode, kept.source_app.as_str()), (RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE), "Record now's recording in the room");
@@ -348,7 +409,7 @@ mod tests {
         // Its writer stopped while it ran: kept at once, the same way.
         let stopped = recording(data.path(), "stopped-in-the-room", 2.0);
         mark_in_person(&stopped);
-        assert!(recover_now(data.path(), &stopped, Utc::now()));
+        assert!(recover_now(data.path(), &stopped, Utc::now(), &Mutex::new(())));
         let waiting = DecisionFiles::in_dir(data.path()).load().items;
         let kept = waiting.iter().find(|d| d.dir() == stopped).unwrap();
         assert_eq!(kept.to_upload().recording_mode.as_deref(), Some("in_person"));
@@ -358,7 +419,7 @@ mod tests {
     fn a_recording_cut_off_by_a_problem_is_kept_with_a_note_saying_so() {
         let data = tempfile::tempdir().unwrap();
         let dir = recording(data.path(), "cut-short", 3.0);
-        recover(data.path(), Utc::now() + Duration::minutes(2));
+        recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
         let waiting = DecisionFiles::in_dir(data.path()).load().items;
         // On its waiting row in the page's own words (English or Urdu), never as a line of English text.
         let row = serde_json::to_value(waiting[0].item()).unwrap();
@@ -373,17 +434,17 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let dir = recording(data.path(), "stopped", 3.0);
         std::fs::write(dir.join("capture-notes.txt"), "the system audio tap delivered no audio in 3 s\n").unwrap();
-        assert!(recover_now(data.path(), &dir, Utc::now()), "kept now, without waiting a minute or for the next start");
+        assert!(recover_now(data.path(), &dir, Utc::now(), &Mutex::new(())), "kept now, without waiting a minute or for the next start");
         let waiting = DecisionFiles::in_dir(data.path()).load().items;
         assert_eq!(waiting.len(), 1);
         assert_eq!(waiting[0].duration_ms, 3000);
         assert!(waiting[0].is_recovered());
         let notes = std::fs::read_to_string(dir.join("capture-notes.txt")).unwrap();
         assert_eq!(notes.lines().collect::<Vec<_>>(), ["the system audio tap delivered no audio in 3 s", crate::overlay::pill_life::RECOVERED_NOTE], "added to what was there");
-        assert!(!recover_now(data.path(), &dir, Utc::now()), "once");
-        assert_eq!(recover(data.path(), Utc::now() + Duration::minutes(2)), Recovery::default(), "the next start finds nothing new");
+        assert!(!recover_now(data.path(), &dir, Utc::now(), &Mutex::new(())), "once");
+        assert_eq!(recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(())), Recovery::default(), "the next start finds nothing new");
         let empty = recording(data.path(), "empty", 0.2);
-        assert!(!recover_now(data.path(), &empty, Utc::now()) && !empty.exists(), "near nothing is removed, as at start");
+        assert!(!recover_now(data.path(), &empty, Utc::now(), &Mutex::new(())) && !empty.exists(), "near nothing is removed, as at start");
     }
 
     #[test]
@@ -395,7 +456,7 @@ mod tests {
         let call = crate::skipped::SkippedCall { decision, reason: crate::skipped::SkipReason::NoSpeech, skipped_at: now };
         crate::skipped::SkippedFiles::in_dir(data.path()).add(call).unwrap();
 
-        assert_eq!(recover(data.path(), now + Duration::minutes(2)), Recovery::default());
+        assert_eq!(recover(data.path(), now + Duration::minutes(2), &Mutex::new(())), Recovery::default());
         assert!(dir.join("mic.wav").is_file(), "its files wait for Restore");
         assert!(DecisionFiles::in_dir(data.path()).load().items.is_empty(), "it is not offered for Keep or Discard");
     }
@@ -409,7 +470,7 @@ mod tests {
         let note = recording(data.path(), "finished-note", 3.0);
         std::fs::write(note.join("voice-note.flac"), b"fLaC").unwrap();
 
-        let mut done = recover(data.path(), Utc::now() + Duration::minutes(2));
+        let mut done = recover(data.path(), Utc::now() + Duration::minutes(2), &Mutex::new(()));
         done.recovered.sort();
         assert_eq!(done.recovered, ["cut-short", "finished-call", "finished-note"], "all of them wait in the Library");
         assert_eq!(done.cut_short, ["cut-short"], "one that already held its upload file is never kept by itself");
@@ -425,7 +486,7 @@ mod tests {
         let stray = paths::recordings(data.path()).join(format!("gone{LEAVING}"));
         std::fs::write(&stray, b"").unwrap();
 
-        let done = recover(data.path(), Utc::now());
+        let done = recover(data.path(), Utc::now(), &Mutex::new(()));
         assert_eq!(done.removed, vec!["undone".to_string()]);
         assert!(done.recovered.is_empty());
         assert!(!dir.exists());
@@ -460,7 +521,7 @@ mod tests {
         assert!(dir.join("mic.wav").is_file(), "it could not be deleted now");
         drop(held);
 
-        let done = recover(data.path(), now + Duration::minutes(2));
+        let done = recover(data.path(), now + Duration::minutes(2), &Mutex::new(()));
         assert_eq!(done.removed, vec!["discarded".to_string()]);
         assert!(done.recovered.is_empty(), "never offered again, nor uploaded under Keep automatically");
         assert!(!dir.exists());

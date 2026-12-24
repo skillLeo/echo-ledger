@@ -59,6 +59,7 @@ import com.echoledger.mobile.ui.v2.home.HomeFacts
 import com.echoledger.mobile.ui.v2.home.HomeModel
 import com.echoledger.mobile.ui.v2.home.LibraryTop
 import com.echoledger.mobile.ui.v2.home.LibraryTopActions
+import com.echoledger.mobile.ui.v2.home.NeedsBanner
 import com.echoledger.mobile.ui.v2.home.V2LibraryTop
 import com.echoledger.mobile.ui.v2.home.setupShowsCapture
 import com.echoledger.mobile.ui.v2.library.LibraryExtras
@@ -495,6 +496,8 @@ private fun ShellBody(
     val askOn = flags.isOn(UiFlags.ASK)
     // A storage notification's Free up space (STO-C), over whatever is open.
     var freeUpAsked by remember { mutableIntStateOf(0) }
+    // Needs action lines hidden with ×, each at its count: back when the count changes (kept while the app runs).
+    var needsHidden by rememberSaveable { mutableStateOf(emptyMap<NeedsBanner.Kind, Int>()) }
     LaunchedEffect(openShortcut.serial) {
         when (openShortcut.target.takeIf { openShortcut.serial > 0 }) {
             com.echoledger.mobile.MainActivity.OPEN_STORAGE -> route = V2Route.SettingsPage("storage")
@@ -770,12 +773,14 @@ private fun ShellBody(
                                     badge,
                                     settings.setupCardHidden,
                                     failedIds,
+                                    needsHidden,
                                     reselected,
                                     settings.serverNotices,
                                     settings.closedAnnouncements,
                                     searchAsked,
                                     firstDay,
                                     settings.plan.trialDaysLeft,
+                                    settings.plan.trialOffer,
                                     askOn
                                 ) {
                                     LibraryExtras(
@@ -789,7 +794,8 @@ private fun ShellBody(
                                                     readiness.chip,
                                                     home.needsAction,
                                                     setupShowsCapture(home.checklist, settings.setupCardHidden),
-                                                    readiness.problems.firstOrNull { it.blocking }?.key
+                                                    readiness.problems.firstOrNull { it.blocking }?.key,
+                                                    hidden = needsHidden
                                                 ),
                                                 LibraryTopActions(
                                                     onSetup = { route = V2Route.Setup },
@@ -806,7 +812,8 @@ private fun ShellBody(
                                                     onPrivacy = {
                                                         route = V2Route.SettingsPage(com.echoledger.mobile.ui.v2.components.SHARE_SETTING)
                                                     },
-                                                    onClosePrivateCalls = { vm.updateSettings { it.copy(privateCallsNotice = false) } }
+                                                    onClosePrivateCalls = { vm.updateSettings { it.copy(privateCallsNotice = false) } },
+                                                    onHideNeeds = { b -> needsHidden = needsHidden + (b.kind to b.count) }
                                                 ),
                                                 server = com.echoledger.mobile.core.ServerBanners.of(
                                                     settings.serverNotices,
@@ -822,6 +829,8 @@ private fun ShellBody(
                                                 ).takeIf { firstDay.eligible == true },
                                                 trialDays = settings.plan.trialDaysLeft,
                                                 onPlans = { route = V2Route.SettingsPage("plan") },
+                                                trialOffer = settings.plan.trialOffer,
+                                                onStartTrial = { openTrial(context, settings.serverUrl) },
                                                 privateCallsNotice = settings.privateCallsNotice && settings.accountPrivateCalls != null
                                             )
                                         },
@@ -984,6 +993,20 @@ private fun SetupPage(vm: MainViewModel, flags: UiFlags, classic: ClassicScreens
         classic.setup { if (flags.isOn(UiFlags.SETUP_HEALTH)) classicSetup = false else onBack() }
     } else {
         V2SetupHealthScreen(vm, highlight, onClassicSetup = { classicSetup = true }, onBack = onBack)
+    }
+}
+
+/**
+ * The website's trial page on this phone's server, in the browser (2.0.0-bt): the person signs in there if needed and
+ * passes its check; the plan is read again when the app comes back to the front.
+ */
+internal fun openTrial(context: android.content.Context, serverUrl: String?) {
+    val page = com.echoledger.mobile.core.PlanState.trialPage(serverUrl) ?: return
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(page))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 }
 

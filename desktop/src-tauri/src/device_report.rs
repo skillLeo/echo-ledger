@@ -43,7 +43,7 @@ pub fn remember(data_dir: &Path, sent_at: &str, owner: Option<Owner>) -> AppResu
 /// The last report sent from here for `current`; none for another account, or when the file is missing or unreadable.
 pub fn last(data_dir: &Path, current: Option<&Owner>) -> LastDeviceReport {
     let stored = std::fs::read(path(data_dir)).ok().and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok());
-    LastDeviceReport { sent_at: stored.filter(|s| owner::may_upload(s.owner.as_ref(), current)).map(|s| s.sent_at) }
+    LastDeviceReport { sent_at: stored.filter(|s| owner::goes_with(s.owner.as_ref(), current)).map(|s| s.sent_at) }
 }
 
 #[cfg(test)]

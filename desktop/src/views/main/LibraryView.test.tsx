@@ -2124,7 +2124,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     await renderLibrary([urduCall({ final_status: "pending", final_transcript_id: "tr-w", live_transcript_id: "tr-live", live_available: true }), ...ITEMS]);
     await selectItem("Urdu call", "Assalam o alaikum");
     const line = await within(detail()).findByTestId("retry-line");
-    expect(line).toHaveTextContent("Waiting to transcribe — retrying at 2:05 pm");
+    expect(line).toHaveTextContent("Waiting to transcribe — retrying at 2:05 PM");
     expect(line).toHaveAttribute("title", "The transcription service has reached its limit for now. The transcript waits for it instead of using a less accurate one.");
     expect(line.textContent + (line.getAttribute("title") ?? "")).not.toMatch(/Groq|Gemini|AssemblyAI|ElevenLabs/);
     expect(within(detail()).queryByTestId("backup-engine")).not.toBeInTheDocument();
@@ -2136,7 +2136,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     const call = urduCall({ final_status: "pending", final_transcript_id: "tr-w", live_transcript_id: "tr-live", live_available: true });
     await renderLibrary([call, ...ITEMS]);
     await selectItem("Urdu call", "Assalam o alaikum");
-    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 pm");
+    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 PM");
 
     // The try runs: no retry time while it does.
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], status: "processing", retry_at: null, retry_reason: null };
@@ -2148,7 +2148,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], status: "pending", retry_at: new Date(2026, 9, 24, 14, 13).toISOString(), retry_reason: "unavailable" };
     respond("library_list", [{ ...call, updated_at: "2026-10-24T13:07:00Z" }, ...ITEMS]);
     await emitEvent("library:updated", 1);
-    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:13 pm");
+    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:13 PM");
     expect(within(detail()).getByText("Assalam o alaikum")).toBeInTheDocument();
   });
 
@@ -2157,13 +2157,13 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     const call = urduCall({ final_status: "pending", final_transcript_id: "tr-w" });
     await renderLibrary([call, ...ITEMS]);
     await selectItem("Urdu call");
-    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 pm");
+    expect(await within(detail()).findByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 2:05 PM");
     expect(callsOf("transcript_detail").filter((c) => c.id === "tr-w")).toHaveLength(1);
 
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], retry_at: new Date(2026, 9, 24, 14, 13).toISOString() };
     respond("library_list", [{ ...call, updated_at: "2026-10-24T11:07:00Z" }, ...ITEMS]);
     await emitEvent("library:updated", 1);
-    expect(await within(detail()).findByText("Waiting to transcribe — retrying at 2:13 pm")).toBeInTheDocument();
+    expect(await within(detail()).findByText("Waiting to transcribe — retrying at 2:13 PM")).toBeInTheDocument();
     expect(callsOf("transcript_detail").filter((c) => c.id === "tr-w")).toHaveLength(2);
   });
 
@@ -2179,7 +2179,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     TRANSCRIPTS["tr-w"] = { ...TRANSCRIPTS["tr-w"], retry_at: new Date(2026, 9, 24, 12, 4).toISOString() };
     await act(async () => (minute as () => void)());
     await flushAsync();
-    expect(within(detail()).getByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 12:04 pm");
+    expect(within(detail()).getByTestId("retry-line")).toHaveTextContent("Waiting to transcribe — retrying at 12:04 PM");
     expect(callsOf("transcript_detail").filter((c) => c.id === "tr-w")).toHaveLength(2);
   });
 

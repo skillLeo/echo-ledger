@@ -10,5 +10,6 @@ comes back for a missing item. The rules behind the answers, with their sources,
 | [review-account.md](review-account.md) | The reviewers' sign-in: how it is made, its sample content, the instructions to paste |
 | [ASSETS.md](ASSETS.md) | Icons, feature graphic and screenshots for every store |
 | [ai-answer-reports.md](ai-answer-reports.md) | How people report an AI answer (Play's AI-generated content policy) |
+| [release-notes-next.md](release-notes-next.md) | The next release's notes: the store texts within their limits, the full list for GitHub and the website, and the release-day steps |
 
 Apple follows after the D-U-N-S number.

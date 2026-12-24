@@ -235,6 +235,14 @@ it('lets a row\'s title take its own direction, so an English title in Urdu ends
     expect($html)->toContain('<span class="v2-row-title" dir="auto">Payment terms for the March shipment</span>');
 });
 
+it('lets a row\'s line take its own direction too, so on a phone in Urdu "WhatsApp · Galaxy S25" keeps the app\'s name and loses its end', function () {
+    $html = Livewire::test(ListCaptureSessions::class)->html();
+    expect($html)->toContain('<span class="v2-row-meta" dir="auto">WhatsApp · Galaxy S25</span>')
+        ->not->toContain('<span class="v2-row-meta"><bdi>');
+    $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/console.css'))));
+    expect($css)->toContain("html[dir='rtl'] .v2-row-title, html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] { text-align: right; }");
+});
+
 it('keeps the bell\'s count inside the bell with space before the avatar, puts the toolbar in two rows under 720, and keeps each meta separator with its item', function () {
     $css = (string) preg_replace('/\s+/', ' ', (string) preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents(resource_path('css/v2/console.css'))));
     expect($css)

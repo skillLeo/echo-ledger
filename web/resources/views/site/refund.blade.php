@@ -1,5 +1,5 @@
 {{-- The refund policy (since v2.1): 14 days on the first payment, how to ask, how long it takes. --}}
-@extends('site.layout')
+@extends('site.frame')
 
 @section('title', __('Refund policy').' · '.\App\Support\Brand::name())
 @section('description', __('If a paid plan is not right for you, ask within :days days of your first payment and we refund it in full.', ['days' => \App\Support\Company::refundDays()]))
