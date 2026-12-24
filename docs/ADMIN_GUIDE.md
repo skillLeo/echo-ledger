@@ -412,6 +412,11 @@ Server settings (`.env`):
   With it, the desktop opens its captions window and Call Assistant card small, and people can pick S, M or L. Off
   keeps today's windows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as
   it is.
+- **Rows with one menu** (since 2.3): **Interface flags › Desktop: rows with one menu (an arrow and a right-click), kept
+  inside the window, and selection mode** (`row_menu_v2`) is off until you turn it on. With it, the desktop's rows lose
+  their hover buttons and tick box: an arrow under the time and a right-click open one menu that always stays inside
+  the window, the row shows when it is pinned, unread, important or labelled, and Select ticks several rows. Off keeps
+  today's rows. Try it on your lists first, then set it to **Everyone**; "Switch back to classic" leaves it as it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
@@ -1092,7 +1097,10 @@ gets only the kind of error.
 ## 7f. After a release: the downloads check (since 2.3)
 
 Each build goes on the server with `php artisan echoledger:publish-release` (desktop/RELEASE.md has the steps for each
-platform). Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
+platform). It stores only what installed apps will take: an APK signed with the release key (set
+`ECHOLEDGER_ANDROID_FINGERPRINTS` to the release key's SHA-256 first; App Links and phone passkeys need it too), with
+the version code and name the APK itself carries, and a desktop updater signature made with the apps' key for that
+file and version. Anything else is refused with the reason, and nothing is stored. Until it has, the Downloads page offers no build, and the desktop apps read the missing update manifest as
 "up to date". After publishing, run on the server in the app folder:
 
 ```bash

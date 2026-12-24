@@ -1923,6 +1923,16 @@ fn an_upload_row_names_its_recording_on_the_server_once_there_is_one() {
 }
 
 #[test]
+fn an_upload_row_names_the_project_it_goes_into() {
+    // An open project page lists its uploads as the Library does (Uploading 40%), so the row says its project.
+    let mut item = pending(Path::new("data/recordings/9a1d"), PathBuf::from("data/recordings/9a1d/recording.flac"));
+    item.client_id = None;
+    assert!(serde_json::to_value(UploadItem::from(&item)).unwrap().get("clientId").is_none(), "no project: left out");
+    item.client_id = Some("c-omar".into());
+    assert_eq!(serde_json::to_value(UploadItem::from(&item)).unwrap()["clientId"], "c-omar");
+}
+
+#[test]
 fn upload_items_for_the_ui_use_camel_case_and_a_stable_id() {
     let mut item = pending(Path::new("data/recordings/9a1d"), PathBuf::from("data/recordings/9a1d/recording.flac"));
     item.title = Some("Standup".into());

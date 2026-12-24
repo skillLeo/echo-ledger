@@ -936,6 +936,9 @@ pub struct ListDto {
     pub position: u32,
     /// The person's recordings in it, not in Trash.
     pub count: u64,
+    /// Its icon (contract 2.0.0-ce): a name from the shared icon list, or none for its dot (and from an older server).
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// `GET /api/lists`, `PUT /api/lists/order`.
