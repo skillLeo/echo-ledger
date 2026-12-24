@@ -93,8 +93,12 @@ pub const KNOWN: [(&str, Kind); 11] = [
     (crate::overlay::MIC_PROMPT, Kind::Floating),
 ];
 
-/// The kind a window is built with: its entry in [`KNOWN`], else a floating window.
+/// The kind a window is built with: its entry in [`KNOWN`], a recording's own window the main window's, else a floating
+/// window.
 pub fn kind_for(label: &str) -> Kind {
+    if crate::recording_window::is_label(label) {
+        return Kind::Main;
+    }
     KNOWN.iter().find(|(l, _)| *l == label).map_or(Kind::Floating, |(_, k)| *k)
 }
 
@@ -412,6 +416,13 @@ pub fn away(kind: Kind, reasons: &BTreeSet<HideReason>, choice: &Choice, main_as
     }
 }
 
+/// Whether the person opened this window during the share (pure): `main_asked` is about the main window alone. A
+/// recording's own window (recording_window.rs) is the main window's kind, but opening the main window during a
+/// whole-screen share never brings recordings' windows back into it.
+pub fn asked_for(label: &str, main_asked: bool) -> bool {
+    main_asked && label == crate::lifecycle::MAIN
+}
+
 /// The privacy commands that change what is hidden, or hand out a picture of the screen or the log, answer the main
 /// window only: a floating window's page has no business with them.
 pub fn from_main_window(label: &str) -> crate::error::AppResult<()> {
@@ -538,7 +549,7 @@ impl Privacy {
     /// See [`keeps_off`]: whether a reason keeps `label`'s kind off the screen now, and if so it is put away.
     pub fn keeps_off(&self, label: &str, choice: &Choice) -> bool {
         let Some(kind) = self.kind_of(label) else { return false };
-        let off = away(kind, &self.reasons(), choice, self.main_asked());
+        let off = away(kind, &self.reasons(), choice, asked_for(label, self.main_asked()));
         if off {
             lock(&self.put_away).insert(label.to_string());
         }
@@ -851,7 +862,7 @@ fn built<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     if let (Some(state), Some(kind), Some(protect)) = (app.try_state::<crate::AppState>(), privacy.kind_of(&label), wanted_for(app, &label)) {
         let settings = state.settings();
         enforce(app, window, protect, &settings, &Pass::default());
-        if away(kind, &privacy.reasons(), &choice_now(app), privacy.main_asked()) {
+        if away(kind, &privacy.reasons(), &choice_now(app), asked_for(&label, privacy.main_asked())) {
             lock(&privacy.put_away).insert(label);
             put_away(window, true);
         } else if reveals_itself(kind) {
@@ -1655,7 +1666,7 @@ pub async fn window_share_now<R: Runtime>(app: &AppHandle<R>, which: share::Pinn
     // Off the screen for a whole-screen share (or the person's Hide EchoLedger windows): in no share now.
     let stepped_away = app.try_state::<Privacy>().is_some_and(|p| {
         let reasons = p.reasons();
-        !reasons.is_empty() && away(kind_for(label), &reasons, &choice, p.main_asked())
+        !reasons.is_empty() && away(kind_for(label), &reasons, &choice, asked_for(label, p.main_asked()))
     });
     // The switch and the line from the same value: a window the person shows says Visible, even while screen moments'
     // shield keeps it out of a whole-screen capture for a moment.
@@ -1764,7 +1775,7 @@ pub fn reconcile<R: Runtime>(app: &AppHandle<R>) {
         let (reasons, choice, main_asked) = (privacy.reasons(), choice_now(&handle), privacy.main_asked());
         for (label, kind) in privacy.registered() {
             let Some(window) = handle.get_webview_window(&label) else { continue };
-            let (off, taken) = (away(kind, &reasons, &choice, main_asked), lock(&privacy.put_away).contains(&label));
+            let (off, taken) = (away(kind, &reasons, &choice, asked_for(&label, main_asked)), lock(&privacy.put_away).contains(&label));
             if off && !taken && window.is_visible().unwrap_or(false) {
                 put_away(&window, true);
                 lock(&privacy.put_away).insert(label);

@@ -184,6 +184,11 @@ mod tests {
         let unpair = &commands[commands.find("pub async fn unpair(").unwrap()..];
         let unpair = &unpair[..unpair.find("forget_whatsapp_shares").unwrap()];
         assert!(unpair.contains("crate::recording_window::close_all(&app)"), "first, before anything can stop the sign-out: {unpair}");
+        // Another account signing in on top (no sign-out between): the last one's windows close once the new token is in.
+        let adopt = &commands[commands.find("async fn adopt_registration(").unwrap()..];
+        let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
+        let closed = adopt.find("crate::recording_window::close_all(app)").expect("adopt_registration closes them");
+        assert!(closed > adopt.find("state.token_store.save(").unwrap() && closed < adopt.find("refresh_library_inner(app)").unwrap(), "{adopt}");
         let open = &source_of_open();
         assert!(open.contains("ensure_unlocked"), "never opened while locked");
     }
@@ -202,6 +207,28 @@ mod tests {
         assert!(!in_front(), "the main window in front");
         focused("main", false);
         assert!(!in_front());
+    }
+
+    #[test]
+    fn opening_the_main_window_during_a_share_leaves_recordings_windows_put_away() {
+        use crate::privacy::{asked_for, away, kind_for, Choice, HideReason, Kind};
+        use std::collections::BTreeSet;
+        let choice = Choice { hiding: crate::settings::ShareHiding::All, demo: false, in_call: true, private: true, main_hidden: true, show_pill: true, show_card: false, show_captions: false };
+        let share = BTreeSet::from([HideReason::Share]);
+        assert_eq!(kind_for("recording-abc"), Kind::Main, "the main window's kind");
+        // The person opened the main window during the share: it comes back, the recordings' windows stay away.
+        assert!(!away(Kind::Main, &share, &choice, asked_for("main", true)));
+        assert!(away(Kind::Main, &share, &choice, asked_for("recording-abc", true)));
+        assert!(away(Kind::Main, &share, &choice, asked_for("recording-abc", false)));
+        // Shown in shares by the person's choice: no share puts either away.
+        assert!(!away(Kind::Main, &share, &Choice { main_hidden: false, ..choice }, asked_for("recording-abc", false)));
+        // Every place that decides "away" for a window by its label asks for that label.
+        let privacy = include_str!("privacy/mod.rs");
+        for (start, end) in [("pub fn keeps_off(", "\n    }\n"), ("fn built<", "\n}\n"), ("pub fn reconcile<", "\n}\n"), ("pub async fn window_share_now<", "\n}\n")] {
+            let body = &privacy[privacy.find(start).unwrap_or_else(|| panic!("{start}"))..];
+            let body = &body[..body.find(end).unwrap()];
+            assert!(body.contains("asked_for("), "{start} asks for the window's own label");
+        }
     }
 
     #[test]
