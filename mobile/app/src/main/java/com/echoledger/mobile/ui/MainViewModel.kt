@@ -1620,8 +1620,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun updateRequestLink(
         id: String,
         settings: com.echoledger.mobile.data.RequestSettings
-    ): com.echoledger.mobile.data.RequestLinkDto? =
-        workspaceCall("The settings could not be saved.") { it.updateRequestLink(id, settings) }
+    ): com.echoledger.mobile.data.RequestLinkDto? = workspaceCall("The settings could not be saved.") { it.updateRequestLink(id, settings) }
 
     // ---- Request submissions (2.0.0-cc, flag request_messages) ----
 
