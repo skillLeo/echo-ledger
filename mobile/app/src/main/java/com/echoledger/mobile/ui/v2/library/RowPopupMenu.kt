@@ -106,9 +106,16 @@ internal fun RowPopupMenu(
         ) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = EchoTokens.Space.s4)) {
                 when (sub) {
-                    null -> RowMenuItems(item, { then(onOpen) }, { a -> then { onAction(a) } }, { sub = it }, { then(onSelect) }, {
-                        then { onSheet(RowPage.Rename) }
-                    }, { then(onTrash) })
+                    null -> RowMenuItems(
+                        item,
+                        canTranscribe = LibraryModel.audioOnly(item),
+                        onOpen = { then(onOpen) },
+                        onAction = { a -> then { onAction(a) } },
+                        onSub = { sub = it },
+                        onSelect = { then(onSelect) },
+                        onSheet = { page -> then { onSheet(page) } },
+                        onTrash = { then(onTrash) }
+                    )
 
                     RowSub.Labels -> {
                         SubHeader(R.string.v2_rec_labels) { sub = null }
@@ -154,25 +161,35 @@ internal fun RowPopupMenu(
 }
 
 /**
- * The menu's lines (plans/ROW_MENU.md §5), without the pop-up (tests and pictures): Open · Pin or Unpin · Mark as
- * important or its off side · Mark as unread or read · Labels › · Move to project › | Select · Rename… · Export › ·
- * For AI, with screens › | Move to Trash, in red (at once, with Undo).
+ * The menu's lines (plans/ROW_MENU.md §5 and RM5), without the pop-up (tests and pictures): Open · Transcribe… (audio
+ * only) | Pin or Unpin · Mark as important or Remove important · Mark as unread or read · Labels › · Move to project › |
+ * Select · Rename… · Share › · Export › · For AI, with screens › | Move to Trash, in red (at once, with Undo).
  */
 @Composable
 internal fun RowMenuItems(
     item: LibraryItem,
+    canTranscribe: Boolean,
     onOpen: () -> Unit,
     onAction: (SelectionAction) -> Unit,
     onSub: (RowSub) -> Unit,
     onSelect: () -> Unit,
-    onRename: () -> Unit,
+    /** Rename… and Share ›: the ⋮'s own sheets, at that step. */
+    onSheet: (RowPage) -> Unit,
     onTrash: () -> Unit
 ) {
     MenuRow(PhoneAction.Open, onOpen)
+    if (canTranscribe) MenuRow(PhoneAction.Transcribe, { onAction(SelectionAction.Transcribe) })
     EchoDivider()
     val (pin, important, reading) = rowTalkBack(item)
     MenuRow(pin.action, { onAction(SelectionAction.Pin(!item.pinned)) }, stateOn = pin.stateOn)
-    MenuRow(important.action, { onAction(SelectionAction.Important(!item.important)) }, stateOn = important.stateOn)
+    if (important.stateOn) {
+        // The plan's words for the off side here, as the computer's and the website's row menus say it.
+        MenuRow(important.action.icon(stateOn = true), stringResource(R.string.v2_row_remove_important), {
+            onAction(SelectionAction.Important(false))
+        })
+    } else {
+        MenuRow(important.action, { onAction(SelectionAction.Important(true)) })
+    }
     MenuRow(
         reading.action,
         { onAction(if (reading.stateOn) SelectionAction.MarkRead else SelectionAction.MarkUnread) },
@@ -182,7 +199,8 @@ internal fun RowMenuItems(
     MenuRow(PhoneAction.MoveToProject, { onSub(RowSub.Move) }, trailing = EchoIcons.Next)
     EchoDivider()
     MenuRow(PhoneAction.Select, onSelect)
-    MenuRow(PhoneAction.Rename, onRename)
+    MenuRow(PhoneAction.Rename, { onSheet(RowPage.Rename) })
+    MenuRow(PhoneAction.Share, { onSheet(RowPage.Share) }, trailing = EchoIcons.Next)
     MenuRow(PhoneAction.Export, { onSub(RowSub.Export) }, trailing = EchoIcons.Next)
     MenuRow(PhoneAction.ExportForAi, { onSub(RowSub.ForAi) }, trailing = EchoIcons.Next)
     EchoDivider()
