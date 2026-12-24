@@ -209,6 +209,15 @@ export interface EntitlementPlan {
   trial?: { days_left: number; after?: string | null } | null;
   /** Since 2.0.0-ap: the plan approved to start when this one ends (a lower plan waiting), else none. */
   next?: NextPlan | null;
+  /** Since 2.0.0-bt: the free trial an app sign-up may still start on the console's trial page (`/app/trial`, which runs
+   *  the anti-bot check the apps can't), else null or absent. */
+  trial_offer?: TrialOffer | null;
+}
+/** `plan.trial_offer` (2.0.0-bt): where to start the free trial, its length and the plan it gives. */
+export interface TrialOffer {
+  url: string;
+  days: number;
+  plan: string;
 }
 /** A plan change waiting to start (`plan.next`, the preview's `waiting`; since 2.0.0-ap). */
 export interface NextPlan {
@@ -2510,7 +2519,7 @@ export type AppEvent = keyof EventPayloads;
 
 /** The server's public pages the app opens in the browser (since v1.5). */
 /** The server's pages the apps open in the browser (v1.6: the console's admin panel, workspace and profile pages). */
-export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys";
+export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys" | "app/trial";
 /** The person's storage level (contract 2.0.0-al): the server decides it, from its own percents. */
 export type StorageLevel = "ok" | "notice" | "warning" | "urgent" | "full";
 /** `GET /api/v1/storage` (contract 2.0.0-al, STO-C), as the core keeps it. Sizes in bytes; `total_bytes` null is Unlimited. */
