@@ -337,8 +337,15 @@ impl From<&str> for NetworkFailure {
 }
 
 impl From<reqwest::Error> for AppError {
-    fn from(e: reqwest::Error) -> Self {
-        // reqwest errors may embed the URL; ours never carry tokens in URLs.
+    fn from(mut e: reqwest::Error) -> Self {
+        // reqwest's text carries the URL, and some of ours are signed (a recording's playback, an avatar, the account
+        // export: ?expires=…&signature=…): the log keeps where it went, never its query, fragment or sign-in.
+        if let Some(url) = e.url_mut() {
+            url.set_query(None);
+            url.set_fragment(None);
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+        }
         let failure = NetworkFailure { kind: connection_of(&e), detail: network_detail(&e) };
         eprintln!("[echoledger] network ({:?}): {}", failure.kind, failure.detail);
         Self::Network(failure)
@@ -651,6 +658,19 @@ mod connection_tests {
         });
         let e = failure(&format!("http://127.0.0.1:{port}/api/config"), reqwest::Client::builder()).await;
         assert_eq!(connection_of(&e), Connection::Lost, "{e:?}");
+    }
+
+    #[tokio::test]
+    async fn the_log_never_keeps_a_signed_link_s_query_or_a_sign_in() {
+        let url = format!("http://someone:hunter2@127.0.0.1:{}/api/recordings/rec-1/audio?expires=1&signature=SECRET#private", closed_port());
+        let e: AppError = failure(&url, reqwest::Client::builder()).await.into();
+        let AppError::Network(failure) = &e else { panic!("{e:?}") };
+        assert!(failure.detail.contains("127.0.0.1") && failure.detail.contains("/api/recordings/rec-1/audio"), "where it went: {}", failure.detail);
+        for secret in ["SECRET", "signature", "expires", "private", "someone", "hunter2"] {
+            assert!(!failure.detail.contains(secret), "{secret} in: {}", failure.detail);
+            assert!(!e.to_string().contains(secret), "{secret} in: {e}");
+            assert!(!format!("{e:?}").contains(secret), "{secret} in: {e:?}");
+        }
     }
 
     #[tokio::test]
