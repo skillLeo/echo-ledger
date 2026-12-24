@@ -511,7 +511,9 @@ fun V2ActivityContent(
                             }
                         }
                         if (groupOpen) {
-                            items(shownInGroup, key = { "g-" + it.id }) { row -> ActivityRow(row, today, locale, longPress(row)) { open(row) } }
+                            items(shownInGroup, key = { "g-" + it.id }) { row ->
+                                ActivityRow(row, today, locale, longPress(row)) { open(row) }
+                            }
                         }
                     }
                     if (localOutside > 0) {
