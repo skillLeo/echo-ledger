@@ -17,6 +17,7 @@ import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRo
 import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "../library/SourceAvatar";
 import { SharedReader } from "./SharedReader";
+import { useFrontRefresh } from "../library/liveLibrary";
 import { dated, quoted, senderOf, sharedTitle, SLOT, when, withNode } from "./model";
 import { RequestLinkSheet } from "./RequestLinkSheet";
 
@@ -89,6 +90,14 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
     api.requestLinks().then((r) => setData((d) => ({ ...d, requests: r?.data ?? [] })), (e) => setError(errorMessage(e)));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, []);
+  // Open, with the window in front: what was shared or sent since, without opening it again (at once when the window
+  // comes back, then every 10 s). A check that fails keeps what is shown.
+  useFrontRefresh(() => {
+    api.sharedWithMe().then((r) => setData((d) => ({ ...d, withMe: r?.data ?? d.withMe })), () => undefined);
+    api.sharesOf(null, null).then((r) => setData((d) => ({ ...d, links: r?.data ?? d.links })), () => undefined);
+    api.requestLinks().then((r) => setData((d) => ({ ...d, requests: r?.data ?? d.requests })), () => undefined);
+    api.library().then((l) => setLibrary(Array.isArray(l) ? l : []), () => undefined);
+  }, undefined, false);
 
   // A link to one of them, handled once: a recording opens read-only, a project is shown selected in the list. A later
   // change of the list (a row removed, Save) never opens it again; the window is told, so a later visit doesn't either.

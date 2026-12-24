@@ -897,6 +897,20 @@ if (params.get("uploads") === "held") {
     { id: "u-full2", sourceApp: "whatsapp", title: null, startedAt: new Date(Date.now() - 3_600_000).toISOString(), durationMs: 540_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: new Date(Date.now() - 3_600_000).toISOString() },
   ] satisfies UploadItem[];
 }
+// The claim step: `&uploads=claim`, three recordings made on this computer before this sign-in (no account on this server
+// was known then), on the Library's row in Waiting for another account with Add to the account signed in, Keep waiting
+// and Delete; Add, Keep waiting and Delete are answered as the core does.
+if (params.get("uploads") === "claim") {
+  const at = (days: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(hour, 15, 0, 0); return d.toISOString(); };
+  const made = (id: string, sourceApp: string, startedAt: string, durationMs: number): UploadItem => (
+    { id, sourceApp, title: null, startedAt, durationMs, state: "queued", lastError: null, attempts: 0, imported: false, progress: null, heldFor: "server.example.test", claimable: true });
+  let claimed = false;
+  commands.upload_list = () => (claimed ? [] : [made("u-before1", "whatsapp", at(3, 10), 420_000), made("u-before2", "zoom", at(1, 16), 1_860_000), made("u-before3", "phone_call", at(0, 9), 240_000)]);
+  commands.upload_claim_state = () => (claimed ? null : { addTo: ACCOUNT.email, hidden: false, account: `fixture-sign-in ${ACCOUNT.email}`, ids: ["u-before1", "u-before2", "u-before3"] });
+  commands.upload_claim = () => { claimed = true; return 3; };
+  commands.upload_claim_keep_waiting = () => null;
+  commands.upload_discard = () => null;
+}
 if (params.get("audiotrash") === "1") {
   const binned = (list: unknown) => (list as { id: string }[]).map((i) => (i.id === opened ? { ...i, audio_deleted_at: new Date(Date.now() - 86_400_000).toISOString() } : i));
   const listBefore = commands.library_list;
@@ -1065,6 +1079,33 @@ if (params.get("assistant") === "1") {
     const st = statusBefore(args) as { recording: { startedAt: string } | null };
     return st.recording ? { ...st, elapsedMs: 135_000, paused: false, recording: { ...st.recording, startedAt: iso(-135_000) } } : st;
   };
+}
+
+// "&coldstart=<ms>": the main window at a cold start (the core's ui_heard). The core answers everything off and
+// `ui_heard: false` until its first config read ends, that many ms after the window first asks, then announces the
+// address's uiflags with `ui:flags` (heard). Those flags are then the server's, not the development override: the address
+// loses them before the app reads it. `window.flagsAsked` says the window has asked.
+const coldStart = params.get("coldstart");
+if (coldStart !== null) {
+  const on = (params.get("uiflags") ?? "").split(",").filter(Boolean);
+  let heard = false;
+  let asked = false;
+  const answer = () => ({ ui_flags: heard ? Object.fromEntries(on.map((n) => [n, true])) : {}, ui_classic: false, ui_design: null, ui_heard: heard });
+  commands.ui_flags = () => {
+    if (!asked) {
+      asked = true;
+      (window as unknown as { flagsAsked: boolean }).flagsAsked = true;
+      window.setTimeout(async () => {
+        heard = true;
+        const { emit } = await import("@tauri-apps/api/event");
+        await emit("ui:flags", answer());
+      }, Number(coldStart));
+    }
+    return answer();
+  };
+  const address = new URL(location.href);
+  address.searchParams.delete("uiflags");
+  history.replaceState(null, "", address);
 }
 
 mockWindows("main");

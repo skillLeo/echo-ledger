@@ -164,7 +164,7 @@
             
                         <div class="fi-input-wrp-content-ctn">
                 
-        <input autocomplete="one-time-code" autofocus="autofocus" id="form.code" inputmode="numeric" maxlength="9" placeholder="6 digits" required="required" type="text" wire:model="data.code" class="fi-input" />
+        <input autocomplete="one-time-code" id="form.code" inputmode="numeric" maxlength="9" placeholder="6 digits" required="required" type="text" wire:model="data.code" x-init="$nextTick(() => $el.focus())" class="fi-input" />
 
         
                     </div>

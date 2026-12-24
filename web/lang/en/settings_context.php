@@ -18,4 +18,7 @@ return [
     'plan_yours' => '(yours)',
     // "Reset Appearance to defaults?": the button.
     'reset_page' => 'Reset',
+    // Notifications: the two ends of Quiet hours.
+    'quiet_from' => 'From',
+    'quiet_to' => 'To',
 ];

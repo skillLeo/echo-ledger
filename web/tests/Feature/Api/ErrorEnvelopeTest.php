@@ -15,6 +15,7 @@ use App\Services\CredentialVault;
 use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AskOnce;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
@@ -49,6 +50,15 @@ const ENVELOPE_MISSING_ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
  */
 const ENVELOPE_PENDING_CODES = [
     'budget_exceeded',
+    // 2.0.0-cc, request messages: the contract came with the message cleaner, ahead of the routes that answer these.
+    'part_removed',
+    'message_too_long',
+    'empty_submission',
+    'uploads_not_ready',
+    'voice_note_too_long',
+    'send_token_invalid',
+    'already_sent',
+    'voice_unreadable',
 ];
 
 /** @return array<string, array{0: int, 1: string}> the docs table as code => [status, code] */
@@ -360,6 +370,11 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
+        case 'turned_off':
+            $test->configureAssemblyAi();
+            app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
+
+            return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         default:
             throw new LogicException("No scenario for {$code}.");
     }
@@ -406,7 +421,7 @@ it('keeps streaming_busy\'s two starts in one clock minute, however long the fir
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(67);
+        ->and(count(documentedErrorCodes()))->toBe(76);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

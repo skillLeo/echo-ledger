@@ -16,6 +16,7 @@ use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
 use App\Support\DeviceNames;
 use Closure;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -168,7 +169,9 @@ final class DeviceSignIn
         $this->assertNotScheduled($user, $keep);
         $this->emailCodes->useUp($row);
         if (! $user->hasVerifiedEmail()) {
+            // The code proves the address, as the confirmation link does (and the welcome follows it).
             $user->markEmailAsVerified();
+            event(new Verified($user));
         }
         $workspaceId = $this->assertCanSignIn($user, $keep);
         $this->clearClaim($email);

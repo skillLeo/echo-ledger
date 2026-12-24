@@ -1279,6 +1279,8 @@ pub struct SettingsPatch {
     screen_help_target: Option<String>,
     /// Let my phone press Help me now (V23-33): a running session's phone hears the change at once.
     assist_phone_actions: Option<bool>,
+    /// Send error reports (error_reports.rs): followed at once.
+    error_reports: Option<bool>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1342,6 +1344,7 @@ impl SettingsPatch {
         if let Some(v) = self.screens_during { s.screens_during = v; }
         if let Some(v) = &self.screen_help_target && crate::settings::SCREEN_HELP_TARGETS.contains(&v.as_str()) { s.screen_help_target = v.clone(); }
         if let Some(v) = self.assist_phone_actions { s.assist_phone_actions = v; }
+        if let Some(v) = self.error_reports { s.error_reports = v; }
     }
 
     /// Why the patch is refused, before anything changes (pure): for now screen help's "Looks at".
@@ -1770,6 +1773,14 @@ pub async fn library_list(state: State<'_, AppState>) -> AppResult<Vec<crate::ne
 }
 
 pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
+    refresh_library(app, true).await
+}
+
+/// Syncs the Library with the server and tells the window (library:updated) with how many recordings changed.
+/// `say_unchanged`: tell it even when none did, as every sync always has; an open page's quiet check (every 10 s while
+/// the window is in front, and when it comes back) tells it only a change, so the pages that read the server again on
+/// the event (the projects, the lists, the account) don't each time.
+async fn refresh_library(app: &AppHandle, say_unchanged: bool) -> AppResult<usize> {
     let state = app.state::<AppState>();
     let api = state.api()?;
     let mut cache = state.library.lock().await;
@@ -1785,14 +1796,17 @@ pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
     cache.save(&paths::library(&state.data_dir))?;
     // FIX-12 S4: the Jump List's recent recordings follow (Windows; only when they changed).
     crate::taskbar::recent_maybe_changed(app, &cache.items);
-    let _ = app.emit("library:updated", changed);
+    if say_unchanged || changed > 0 {
+        let _ = app.emit("library:updated", changed);
+    }
     Ok(changed)
 }
 
+/// `quiet`: an open page's check, which tells the window only a change (refresh_library).
 #[tauri::command]
-pub async fn library_refresh(app: AppHandle) -> AppResult<Vec<crate::net::models::LibraryItem>> {
+pub async fn library_refresh(app: AppHandle, quiet: Option<bool>) -> AppResult<Vec<crate::net::models::LibraryItem>> {
     ensure_unlocked(&app.state::<AppState>())?;
-    refresh_library_inner(&app).await?;
+    refresh_library(&app, !quiet.unwrap_or(false)).await?;
     Ok(app.state::<AppState>().library.lock().await.items.clone())
 }
 
@@ -1896,6 +1910,30 @@ pub fn upload_retry(app: AppHandle, id: String) -> AppResult<()> {
 #[tauri::command]
 pub async fn upload_discard(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::discard_upload(&app, &id)
+}
+
+/// The Library's row for the recordings made here before this sign-in whose account was never read (the claim step):
+/// the account they can be added to, whether Keep waiting hid it, the sign-in it is drawn in and the recordings it
+/// lists; none without a known account of this server signed in here, or with nothing for it to take.
+#[tauri::command]
+pub fn upload_claim_state(app: AppHandle) -> Option<crate::actions::ClaimState> {
+    crate::actions::claim_state(&app.state::<AppState>())
+}
+
+/// Add to <account> on the claim row: the recordings it listed (`ids`), with their screens and their sessions' usage
+/// and ends, become the account's, only while the sign-in it was drawn in (`account`, as upload_claim_state gave it)
+/// is the one here. How many it added.
+#[tauri::command]
+pub fn upload_claim(app: AppHandle, account: String, ids: Vec<String>) -> AppResult<usize> {
+    let added = crate::actions::claim(&app.state::<AppState>(), &account, &ids)?;
+    crate::actions::claimed(&app);
+    Ok(added)
+}
+
+/// Keep waiting on the claim row: hidden for the rest of this sign-in.
+#[tauri::command]
+pub fn upload_claim_keep_waiting(app: AppHandle) -> AppResult<()> {
+    crate::actions::claim_keep_waiting(&app.state::<AppState>())
 }
 
 #[tauri::command]
@@ -2397,9 +2435,10 @@ pub async fn whatsapp_share_voice(app: AppHandle, id: String, text: String, shar
 /// `installId` (v1.6) is this install's own: another computer that imported it would sign in as this one. `signInId`
 /// (2.0.0-p) is this sign-in's: imported, the window would read what it kept for another sign-in as this one's.
 /// Screen help's switch and window (`call_prefs::DEVICE_ONLY`) stay on this computer: never in a file either.
-pub const NOT_PORTABLE: [&str; 11] = [
+/// `errorReports` is the person's choice on this computer (error_reports.rs): a file from another never turns it back on.
+pub const NOT_PORTABLE: [&str; 12] = [
     "serverUrl", "pins", "deviceId", "deviceName", "installId", "signInId", "clientId", "onboardingDone", "consentAcknowledged", "assistScreenHelp",
-    "screenHelpTarget",
+    "screenHelpTarget", "errorReports",
 ];
 /// The `format` marker of an exported settings file.
 pub const SETTINGS_FORMAT: &str = "echoledger-settings";
@@ -4846,6 +4885,14 @@ pub fn diagnostic_report_copy(app: AppHandle) -> AppResult<()> {
     use tauri_plugin_clipboard_manager::ClipboardExt;
     let text = crate::diagnostics::report_text(&crate::diagnostics::gather(&app));
     app.clipboard().write_text(text).map_err(|e| AppError::msg(e.to_string()))
+}
+
+/// A window's uncaught error (src/lib/errorReports.ts): its kind, its error's name and its stack's lines, sent as an error
+/// report while Send error reports is on, in a build with a DSN (error_reports.rs). The window is the one Tauri says sent
+/// it; nothing of the error's text is read. Nothing is answered.
+#[tauri::command]
+pub fn error_report(window: WebviewWindow, kind: String, name: String, stack: String) {
+    crate::error_reports::report_window_error(&crate::error_reports::WindowError { kind, name, stack, window: window.label().to_owned() });
 }
 
 /// The last Mac check of this run, to show it again when the page opens.

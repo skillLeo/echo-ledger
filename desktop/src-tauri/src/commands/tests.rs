@@ -435,7 +435,7 @@ fn permissions_status_answers_on_one_thread_and_never_waits_on_itself() {
     // The real path, as the command runs it: one thread reads the system, the memory, and builds the answer. A guard on
     // the permission memory left alive while it was locked again froze the app (every permission read after it waited).
     let dir = tempfile::tempdir().unwrap();
-    let state = std::sync::Arc::new(crate::AppState::load(dir.path().to_path_buf(), true));
+    let state = std::sync::Arc::new(crate::AppState::load(dir.path().to_path_buf(), None));
     // Something remembered, so every field reads the memory.
     state.permission_memory.lock().unwrap().notice = vec![crate::permissions::Kind::Screen];
     for round in 0..2 {
@@ -633,7 +633,7 @@ fn a_view_change_that_can_wait_stays_an_error() {
 #[test]
 fn each_sign_in_has_its_own_id_and_signing_out_forgets_it() {
     let dir = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(dir.path().to_path_buf(), true);
+    let state = crate::AppState::load(dir.path().to_path_buf(), None);
     // Signed out: no id.
     assert_eq!(state.sign_in_id(), None);
     // Signed in: an id, the same for as long as the sign-in lasts.
@@ -842,6 +842,18 @@ fn screen_help_s_settings_never_leave_in_an_export_or_come_in_from_one() {
 }
 
 #[test]
+fn send_error_reports_never_leaves_in_an_export_or_comes_in_from_one() {
+    let s = Settings { error_reports: false, ..Settings::default() };
+    assert!(!portable_settings(&s)["settings"].as_object().unwrap().contains_key("errorReports"), "exported");
+    let text = json!({"format": SETTINGS_FORMAT, "version": 1, "settings": {"errorReports": true, "captionLines": 3}}).to_string();
+    let (patch, _) = read_portable(&text).unwrap();
+    let mut here = Settings { error_reports: false, ..Settings::default() };
+    patch.apply(&mut here);
+    assert!(!here.error_reports, "a file from another computer never turns error reports back on");
+    assert_eq!(here.caption_lines, 3);
+}
+
+#[test]
 fn check_my_setup_stops_when_the_main_window_is_minimised_or_hidden_and_takes_the_core_s_run_numbers() {
     let source = include_str!("../commands.rs");
     let check = body_of(source, "pub async fn assist_setup_check(");
@@ -933,7 +945,7 @@ fn a_sign_in_keeps_its_mark_from_before_its_token_until_its_queue_is_handed_over
     assert!(checked < forget && forget < roll.find("return;").unwrap() && roll.find("return;").unwrap() < restore, "{roll}");
     assert_eq!(adopt.matches(", true);").count(), 1, "only a sign-in handed over takes the marks before it: {adopt}");
     let lib = include_str!("../lib.rs");
-    let load = &lib[lib.find("    fn load(data_dir: PathBuf, smoke: bool) -> Self {").unwrap()..];
+    let load = &lib[lib.find("    fn load(data_dir: PathBuf, keychain: Option<&str>) -> Self {").unwrap()..];
     let found = load.find("let cut_short = Self::finish_cut_short(&data_dir, &mut settings);").expect("the start deals with it");
     assert!(found < load.find("        Self {\n            data_dir,").unwrap(), "before anything starts");
     let read = &lib[lib.find("    pub fn load_token(&self) {").unwrap()..];
@@ -962,7 +974,7 @@ fn a_rollback_whose_settings_could_not_be_written_back_never_gives_the_keychain_
     // written back. The token before must never go to the new server at the next start: the keychain forgets it and the
     // mark stays; only with settings.json back does it get the token before, and the mark goes only with both.
     let data = tempfile::tempdir().unwrap();
-    let mut state = crate::AppState::load(data.path().to_path_buf(), true);
+    let mut state = crate::AppState::load(data.path().to_path_buf(), None);
     let (before, id) = sign_in_on_top_of(&state);
     roll_back_keychain(&state, before, false, &id);
     assert_eq!(state.token_store.load().unwrap(), None, "forgotten, never the token before");
@@ -998,7 +1010,7 @@ fn a_sign_out_while_a_sign_in_fails_is_never_undone_by_its_rollback() {
     // rollback must not put that token back in the keychain: this computer stays signed out. A sign-out waits for a
     // sign-in (`sign_in_lock`), and the rollback looks again at the token and the sign-in before it writes.
     let data = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(data.path().to_path_buf(), true);
+    let state = crate::AppState::load(data.path().to_path_buf(), None);
     let (before, id) = sign_in_on_top_of(&state);
     // The sign-out's own steps, as `unpair` takes them.
     state.token_store.forget().unwrap();
@@ -1037,7 +1049,7 @@ fn a_sign_out_while_a_sign_in_fails_is_never_undone_by_its_rollback() {
 #[test]
 fn settings_that_can_not_be_written_back_after_a_failed_sign_in_say_so() {
     let data = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(data.path().to_path_buf(), true);
+    let state = crate::AppState::load(data.path().to_path_buf(), None);
     let before = state.settings();
     state.note_sign_in("https://new.example.test", &[], "D-NEW", "Mac").unwrap();
     // settings.json can't be written (its next copy is in the way).
@@ -1048,4 +1060,20 @@ fn settings_that_can_not_be_written_back_after_a_failed_sign_in_say_so() {
     assert_eq!(kept.server_url.as_deref(), Some("https://new.example.test"), "still the new server on disk");
     std::fs::remove_dir(data.path().join("settings.json.tmp")).unwrap();
     assert!(state.restore_sign_in(&before).is_ok());
+}
+
+#[test]
+fn a_quiet_library_check_tells_the_window_only_a_change() {
+    // An open page checks the server every 10 s while the window is in front (and when it comes back): with nothing
+    // new, the window hears nothing, so the pages that read the server again on library:updated don't each 10 s.
+    // Every other sync (startup, an upload that ended, Sync now, an action) tells it as before, changed or not.
+    let code = include_str!("../commands.rs");
+    let inner = body_of(code, "pub async fn refresh_library_inner(");
+    assert!(inner.contains("refresh_library(app, true).await"), "{inner}");
+    let sync = body_of(code, "async fn refresh_library(app: &AppHandle, say_unchanged: bool)");
+    assert!(sync.contains("if say_unchanged || changed > 0 {\n        let _ = app.emit(\"library:updated\", changed);"), "{sync}");
+    assert_eq!(sync.matches("app.emit(\"library:updated\"").count(), 1, "one place tells the window");
+    let command = body_of(code, "pub async fn library_refresh(app: AppHandle, quiet: Option<bool>)");
+    assert!(command.contains("refresh_library(&app, !quiet.unwrap_or(false)).await?;"), "{command}");
+    assert_eq!(code.matches("app.emit(\"library:updated\"").count(), 1, "no sync tells it elsewhere");
 }

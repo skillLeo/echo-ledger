@@ -25,5 +25,6 @@
                 <p class="el-empty-text">{{ __('Finished transcripts, failed uploads and new devices show up here.') }}</p>
             </div>
         @endif
+        @include('filament.v2.live-watch')
     </div>
 </x-filament-panels::page>

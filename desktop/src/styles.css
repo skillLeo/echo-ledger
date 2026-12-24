@@ -26,23 +26,27 @@
   --text-muted: #b0b4ba;
   /* Tertiary is one step lighter than the plan's #80848E so it keeps 4.5:1 on surface-muted and the playing row too. */
   --text-faint: #8b8f99;
-  --accent: #3e63dd;
-  --accent-text: #9eb1ff;
-  --accent-strong: #3e63dd;
-  --accent-pressed: #5472e4;
-  --accent-soft: #182449;
-  --on-accent: #ffffff;
+  /* The accent is the brand's teal, as the new design's roles (tokens.css) and the console: one set in all apps. The
+     mark itself stays indigo (BrandMark). */
+  --accent: #3fb8af;
+  --accent-text: #3fb8af;
+  --accent-strong: #3fb8af;
+  --accent-pressed: #cce5e3;
+  --accent-soft: #0b1f1e;
+  --on-accent: #0b1f1e;
+  /* White on a strong colour that is not the accent: the danger red (record, errors, counts) and the switch knob. */
+  --on-strong: #ffffff;
   --danger: #ff9592;
   --danger-strong: #ce2c31;
   --danger-soft: #3b1219;
   --success: #3dd68c;
   --warning: #ffca16;
   --warning-fill: #ffc53d;
-  --focus: #9eb1ff;
-  /* The ring of a setting that search landed on (v1.7): brand text in dark, brand in light. */
-  --accent-ring: #9eb1ff;
-  /* Me in the captions and transcripts: the strong text colour, never indigo; the other side keeps teal. */
-  --me: var(--text);
+  --focus: #3fb8af;
+  /* The ring of a setting that search landed on (v1.7): the accent. */
+  --accent-ring: #3fb8af;
+  /* Me in the captions and transcripts: the new design's speaker blue; the other side keeps teal (--client). */
+  --me: #9cc0ff;
   --client: #0bd8b6;
   --layer: rgba(255, 255, 255, 0.03);
   /* App tiles: an app's colour at 12 % behind its icon (DESIGN_SYSTEM.md "Icons"). */
@@ -135,20 +139,21 @@
   --text-muted: #60646c;
   /* One step darker than #6F727B so tertiary text keeps 4.5:1 on surface-muted as well. */
   --text-faint: #686b73;
-  --accent: #3e63dd;
-  --accent-text: #3a5bc7;
-  --accent-strong: #3e63dd;
-  --accent-pressed: #3358d4;
-  --accent-soft: #edf2fe;
+  --accent: #0f6e6a;
+  --accent-text: #0f6e6a;
+  --accent-strong: #0f6e6a;
+  --accent-pressed: #0b5754;
+  --accent-soft: #e6f2f1;
+  --on-accent: #ffffff;
   --danger: #ce2c31;
   --danger-strong: #ce2c31;
   --danger-soft: #feebec;
   /* Green and amber text one step darker than Radix 11, for 4.5:1 on surface-muted. */
   --success: #1e7b53;
   --warning: #9a5a00;
-  --focus: #3a5bc7;
-  --accent-ring: #3e63dd;
-  --me: var(--text);
+  --focus: #0f6e6a;
+  --accent-ring: #0f6e6a;
+  --me: #2b63c6;
   --client: #00715d;
   --layer: rgba(255, 255, 255, 0.6);
   --tile-video: #12a594;
@@ -313,7 +318,7 @@ html[data-material] .topbar { background: transparent; }
 .topbar-icon { position: relative; flex: none; background: transparent; color: var(--text-muted); }
 .topbar-icon:hover, .topbar-icon[aria-expanded="true"] { background: var(--surface-3); color: var(--text); }
 .create-btn { border: 1px solid var(--border-strong); }
-.bell-count { position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-full); background: var(--danger-strong); color: var(--on-accent); font-size: 10px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.bell-count { position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-full); background: var(--danger-strong); color: var(--on-strong); font-size: 10px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
 .avatar-btn { flex: none; width: 34px; height: 34px; margin-left: var(--space-1); border: 0; border-radius: 50%; padding: 0; background: var(--accent-strong); color: var(--on-accent); cursor: pointer; display: grid; place-items: center; font-size: var(--text-xs); font-weight: 700; }
 .avatar-btn:focus-visible, .workspace-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .shell-pop { min-width: 240px; top: 44px; }
@@ -356,7 +361,7 @@ html[data-material] .content { background: var(--layer); border-left: 1px solid 
 .btn.outline { background: transparent; border-color: var(--border-strong); }
 .btn.outline:hover { background: var(--surface-3); }
 .btn.danger { color: var(--danger); }
-.btn.danger.solid { background: var(--danger-strong); color: var(--on-accent); }
+.btn.danger.solid { background: var(--danger-strong); color: var(--on-strong); }
 .btn.ghost { background: transparent; color: var(--text-muted); }
 .btn.ghost:hover { background: var(--surface-3); color: var(--text); }
 .btn.ghost.danger { color: var(--danger); }
@@ -491,6 +496,9 @@ select.chip option { color: var(--text); background: var(--surface); }
 .empty-state .empty-title { color: var(--text); font-size: var(--text-lg); font-weight: 600; }
 .empty-state p { margin: 0; max-width: 360px; font-size: var(--text-sm); }
 .empty-state .btn { margin-top: var(--space-2); }
+.empty-state .empty-points { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); text-align: start; max-width: 360px; font-size: var(--text-sm); }
+.empty-state .empty-points li { display: flex; align-items: flex-start; gap: var(--space-2); }
+.empty-state .empty-points svg { flex: none; margin-top: 2px; color: var(--accent); }
 
 /* Speaker blocks: an avatar with the speaker's initial, the name and the time, then the words; following lines of the
    same speaker join the block. */
@@ -512,8 +520,8 @@ select.chip option { color: var(--text); background: var(--surface); }
 .spk-1 { color: var(--me); } .spk-2 { color: var(--client); }
 
 .record-hero { display: flex; align-items: center; gap: var(--space-5); }
-.record-btn { width: 72px; height: 72px; border-radius: 50%; border: 0; cursor: pointer; background: var(--danger-strong); box-shadow: 0 0 0 6px var(--danger-soft); color: var(--on-accent); font-weight: 700; font-size: var(--text-sm); letter-spacing: 0.04em; display: grid; place-items: center; align-content: center; gap: 2px; transition: background-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-press) var(--ease-standard); }
-.record-btn.idle { background: var(--accent-strong); box-shadow: 0 0 0 6px var(--accent-soft); }
+.record-btn { width: 72px; height: 72px; border-radius: 50%; border: 0; cursor: pointer; background: var(--danger-strong); box-shadow: 0 0 0 6px var(--danger-soft); color: var(--on-strong); font-weight: 700; font-size: var(--text-sm); letter-spacing: 0.04em; display: grid; place-items: center; align-content: center; gap: 2px; transition: background-color var(--motion-base) var(--ease-standard), box-shadow var(--motion-base) var(--ease-standard), transform var(--motion-press) var(--ease-standard); }
+.record-btn.idle { background: var(--accent-strong); box-shadow: 0 0 0 6px var(--accent-soft); color: var(--on-accent); }
 .record-glyph { display: grid; place-items: center; animation: glyph-in var(--motion-base) var(--ease-standard) both; }
 @keyframes glyph-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
 /* The ring that breathes around the record control while it records (the phone's 1 → 1.18, about 1.1 s each way). */
@@ -532,7 +540,7 @@ select.chip option { color: var(--text); background: var(--surface); }
 .switch { width: 44px; height: 24px; border-radius: var(--radius-full); background: transparent; border: 1.5px solid; border-color: var(--text-faint); position: relative; cursor: pointer; flex: none; transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out); }
 .switch::after { content: ""; position: absolute; top: 3.5px; left: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out); }
 .switch.on { background: var(--accent); border-color: var(--accent); }
-.switch.on::after { transform: translateX(18px); background: var(--on-accent); }
+.switch.on::after { transform: translateX(18px); background: var(--on-strong); }
 .switch:disabled { opacity: 0.5; cursor: default; }
 .kbd { font-family: var(--font-sans); font-size: 11px; font-weight: 600; color: var(--text-muted); background: var(--surface); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: var(--radius-tag); padding: 1px 6px; white-space: nowrap; }
 .segment.seekable { cursor: pointer; }
@@ -544,7 +552,7 @@ select.chip option { color: var(--text); background: var(--surface); }
    so the toast itself is free to follow a swipe. */
 .toast-region { position: fixed; left: 0; right: 0; bottom: var(--space-5); z-index: 30; display: flex; justify-content: center; pointer-events: none; padding: 0 var(--space-5); }
 .toast { pointer-events: auto; background: var(--text); color: var(--bg); padding: 8px var(--space-2) 10px var(--space-4); border-radius: var(--radius-field); box-shadow: var(--shadow-2); max-width: min(560px, 100%); font-weight: 500; animation: rise var(--motion-base) var(--ease-out) both; overflow: hidden; }
-.toast.error { background: var(--danger-strong); color: var(--on-accent); }
+.toast.error { background: var(--danger-strong); color: var(--on-strong); }
 @keyframes rise { from { translate: 0 8px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
 
 /* Start-up and pairing screens: the <main> landmark of an unpaired window. */
@@ -1452,12 +1460,15 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .sign-in-primary { margin-top: var(--space-3); }
 .sign-in-secondary { margin-top: var(--space-2); }
 .sign-in-email { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-3); }
-.sign-in-email .btn { margin-left: auto; }
+.sign-in-email .btn { margin-inline-start: auto; }
 .sign-in-code { font-size: var(--text-lg); letter-spacing: 0.3em; font-variant-numeric: tabular-nums; text-align: center; }
 .sign-in-resend { margin-top: var(--space-2); }
 .sign-in-accept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: var(--space-2) 0; }
+/* Urdu's Nastaliq needs room to breathe: the sign-in and code cards' title and lines don't touch the wordmark or each other. */
+:lang(ur) :is(.sign-in, .pairing) .page-title { line-height: 2; margin-block-start: var(--space-1); }
+:lang(ur) :is(.sign-in, .pairing) :is(.page-sub, .small, .field) { line-height: 2; }
 .sign-in-accept .btn { height: auto; padding: 0 2px; }
-.sign-in-accept input { width: 16px; height: 16px; margin: 0 var(--space-1) 0 0; accent-color: var(--accent); }
+.sign-in-accept input { width: 16px; height: 16px; margin: 0; margin-inline-end: var(--space-1); accent-color: var(--accent); }
 .sign-in-advanced { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
 .sign-in-advanced > .btn { padding-inline: 0; }
 .sign-in-advanced-body { display: grid; gap: var(--space-2); margin-top: var(--space-2); }

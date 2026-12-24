@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorMessage, listenTo, type PendingItem, type TranscriptionLanguage, type UploadItem } from "../../lib/ipc";
+import { api, errorMessage, listenTo, type ClaimState, type PendingItem, type TranscriptionLanguage, type UploadItem } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, languageLabel, learnPrompt, menuLabel, type LanguageChoice } from "../../lib/languages";
 import { formatDuration, formatWhen } from "../../lib/format";
 import { fillWidth } from "../../lib/motion";
 import {
   bulkNotice,
+  claimDeleteQuestion,
+  claimableUploads,
+  claimedNotice,
   deleteWaitingQuestion,
   deletedNotice,
   discardAllQuestion,
@@ -104,10 +107,13 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     api.uploadList().then((items) => setUploads(asList(items))).catch(() => undefined).finally(() => answer("uploads"));
   }, [answer]);
 
+  // Bumped by a new sign-in and by a refused Add: the claim row is asked about again.
+  const [claimAsk, setClaimAsk] = useState(0);
   useEffect(() => {
     reloadPending();
     reloadUploads();
     const subs = [
+      listenTo("signin:done", () => setClaimAsk((n) => n + 1)),
       listenTo("pending:changed", (items) => {
         setPending(asList(items));
         answer("pending");
@@ -296,6 +302,84 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     if (await perform(item.id, () => api.uploadDiscard(item.id), t("Import cancelled"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
 
+  // The claim row (the claim step): what was recorded here before anyone's account on this server was known, offered
+  // to the account signed in. Asked for whenever what may be on it or the sign-in changes; none without a known account.
+  // It lists what the core counted (its ids), and Add sends those back with the sign-in the row was drawn in.
+  const claimItems = useMemo(() => claimableUploads(uploads), [uploads]);
+  const claimKey = claimItems.map((i) => i.id).join("\n");
+  const [claimState, setClaimState] = useState<ClaimState | null>(null);
+  useEffect(() => {
+    if (!claimKey) {
+      setClaimState(null);
+      return;
+    }
+    let live = true;
+    api.uploadClaimState().then(
+      (s) => {
+        if (live) setClaimState(s ?? null);
+      },
+      () => {
+        if (live) setClaimState(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [claimKey, claimAsk]);
+  const listedItems = claimState ? claimItems.filter((i) => claimState.ids.includes(i.id)) : [];
+  const claim = claimState && listedItems.length > 0 ? { ...claimState, items: listedItems } : null;
+
+  /** Add to <account>: they become the account's and upload with it; the core sends the lists again. */
+  const claimAdd = async () => {
+    if (!claim) return;
+    setBulkBusy(true);
+    const ids = claim.items.map((i) => i.id);
+    try {
+      const added = await api.uploadClaim(claim.account, ids);
+      if (added > 0) notify(claimedNotice(added, claim.addTo, lang), false, NO_TARGET);
+      // The core sends the queue again; until then the ones the row listed leave it.
+      setUploads((list) => list.map((i) => (ids.includes(i.id) ? { ...i, claimable: false, heldFor: null } : i)));
+    } catch (e) {
+      // The core's refusal (the row was drawn in another sign-in, or no known account of this server is signed in now)
+      // is one of the catalogue's sentences. The row is asked about again, as the core has it now.
+      notify(t(errorMessage(e)), true);
+      reloadUploads();
+      setClaimAsk((n) => n + 1);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  /** Keep waiting: the row goes for the rest of this sign-in; they wait as before. */
+  const claimKeepWaiting = async () => {
+    try {
+      await api.uploadClaimKeepWaiting();
+      setClaimState((s) => s && { ...s, hidden: true });
+    } catch (e) {
+      notify(errorMessage(e), true);
+    }
+  };
+
+  /** Delete: their files here, after one question; deletions already waiting for an account keep waiting. */
+  const claimDelete = async () => {
+    if (!claim) return;
+    const items = claim.items;
+    if (!(await confirmAction(claimDeleteQuestion(items.length, lang)))) return;
+    setBulkBusy(true);
+    let done = 0;
+    try {
+      for (const item of items) {
+        if (await perform(item.id, () => api.uploadDiscard(item.id))) {
+          setUploads((list) => list.filter((i) => i.id !== item.id));
+          done++;
+        }
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+    if (done > 0) notify(bulkNotice("Deleted", done, lang), false, NO_TARGET);
+  };
+
   const failed = failedUploads(uploads);
   const verifying = verifyingUploads(uploads);
   const importing = importingUploads(uploads);
@@ -306,6 +390,8 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     loaded: answered.pending && answered.uploads,
     pending, uploads, failed, verifying, importing, held, storageFull, clients, busy, bulkBusy, learn, pendingLoads, reloadPending,
     keep, keepAudio, discard, keepAll, keepAudioAll, discardAll, rename, loadClients, assign, setLanguage, answerLearn, retry, discardUpload, discardHeld, deleteHeld, cancelImport,
+    /** The claim row: the account they can be added to, whether Keep waiting hid it, and what it lists; null: no row. */
+    claim, claimAdd, claimKeepWaiting, claimDelete,
   };
 }
 

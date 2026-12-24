@@ -531,7 +531,8 @@ final class UpgradeFlow
         }
         $liveLeft = min($liveTotal, $left(false));
         $meter = self::meter($liveTotal - $liveLeft, $liveTotal);
-        $value = __(':left of :total left', ['left' => $time($liveLeft), 'total' => $time($liveTotal)]);
+        // The same words as the Transcription row above (BW-68): "12 of 15 min left" · "15 میں سے 12 منٹ باقی".
+        $value = __(':left of :limit min left', ['left' => number_format($liveLeft), 'limit' => number_format($liveTotal)]);
         $day = ConsoleDates::format(self::resetsAt(null), 'j M', 'j F');
         $line = $liveLeft <= 0 ? __('Used up until :date. Captions keep working.', ['date' => $day]) : __('Resets :date', ['date' => $day]);
         $near = $meter['percent'] !== null && $meter['percent'] >= 80;

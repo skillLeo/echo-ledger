@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\FollowsLiveList;
 use App\Filament\Concerns\FullConsoleOnly;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\LiveList;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
 use App\Filament\Support\Shell;
+use App\Models\CaptureSession;
 use App\Models\User;
 use App\Services\ActionBadge;
 use App\Services\ActivityActors;
@@ -35,7 +38,7 @@ use Illuminate\Support\Collection;
  */
 class Activity extends Page
 {
-    use FullConsoleOnly;
+    use FollowsLiveList, FullConsoleOnly;
 
     /** How many notifications the page lists; older ones stay in the bell until they are pruned. */
     public const LIMIT = 60;
@@ -285,6 +288,21 @@ class Activity extends Page
             'retention_warning' => 'heroicon-o-clock',
             default => 'heroicon-o-bell',
         };
+    }
+
+    /**
+     * Activity as it stands (LiveList): the person's notices (new, read) and their recordings here (the calls waiting
+     * for Keep or Discard, a failed upload), so what happens elsewhere shows without a reload.
+     */
+    protected function liveStampNow(): string
+    {
+        $user = $this->user();
+        if (! $user instanceof User) {
+            return '';
+        }
+
+        return LiveList::stamp(LiveList::rows($user->notifications()->getQuery()),
+            LiveList::recordings(CaptureSession::query()->where('workspace_id', (int) CurrentWorkspace::id())->ofPerson()));
     }
 
     private function user(): ?User

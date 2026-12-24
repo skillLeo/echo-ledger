@@ -39,6 +39,7 @@ use App\Mail\UpgradeDecidedMail;
 use App\Mail\UpgradeReceiptRequestedMail;
 use App\Mail\UpgradeRequestAlertMail;
 use App\Mail\VerifyEmailMail;
+use App\Mail\WelcomeMail;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Support\Company;
 use Illuminate\Mail\Mailable;
@@ -93,6 +94,7 @@ function mailLayoutEvery(string $language): array
         UpgradeReceiptRequestedMail::class => new UpgradeReceiptRequestedMail('Pro', 'EL-ABCDEF', 'The receipt is cut off.', "$u/app"),
         UpgradeRequestAlertMail::class => new UpgradeRequestAlertMail(UpgradeRequests::ALERT_REQUESTED, 'New upgrade request: Pro', 'Nida', 'nida@example.test', 'Pro', 'Rs 2,999', 'EL-76CQYG', null, null, null, null, "$u/admin/upgrade-requests"),
         VerifyEmailMail::class => new VerifyEmailMail("$u/verify"),
+        WelcomeMail::class => new WelcomeMail('Pro', 1500, '50 GB', 7, 'Dec 31, 2026', "$u/downloads", "$u/app/help", "$u/contact"),
     ];
 }
 

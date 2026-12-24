@@ -115,6 +115,30 @@ describe("the core's own words in the window's language (D-252)", () => {
   });
 });
 
+describe("the core's fixed sentences the window shows as they come, in its language", () => {
+  /** The fixed sentences of a core file: its string constants and the sentences it sets as an update's message. */
+  const sentences = (file: string, pattern: RegExp) => {
+    const source = readFileSync(join(__dirname, `../../src-tauri/src/${file}`), "utf8").split("#[cfg(test)]")[0];
+    return [...source.matchAll(pattern)].map((m) => m[1]);
+  };
+
+  it("Home's permission banners: each sentence about a permission that is off has its Urdu", () => {
+    const lines = sentences("permissions.rs", /const (?:NO_|NOTHING_|SYSTEM_)[A-Z_]+: &str = "([^"]+)";/g);
+    expect(lines.length).toBeGreaterThanOrEqual(9);
+    expect(lines.filter((line) => !UR[line])).toEqual([]);
+  });
+
+  it("About's update line: each of the updater's own sentences has its Urdu", () => {
+    const lines = [
+      ...sentences("updates.rs", /const (?:NEEDS_HTTPS|NOT_SIGNED_IN|INSTALLING): &str = "([^"]+)";/g),
+      ...sentences("updates.rs", /(?:UpdatePhase::\w+, |Some\()"([^"{}]+)"\.into\(\)/g),
+    ];
+    expect(lines).toContain("You have the latest version.");
+    expect(lines.length).toBeGreaterThanOrEqual(12);
+    expect(lines.filter((line) => !UR[line])).toEqual([]);
+  });
+});
+
 describe("a core line with a list (D-295)", () => {
   const SENTENCE = { line: "Not recorded by themselves: :apps.", values: { apps: ["Zoom", "Google Meet"] } };
 

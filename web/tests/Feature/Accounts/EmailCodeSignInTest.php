@@ -319,6 +319,26 @@ describe('POST /api/auth/code/verify', function () {
             ->and(User::query()->where('email', 'new.person@example.test')->exists())->toBeFalse()
             ->and(EmailCode::query()->where('email', 'new.person@example.test')->value('sign_up_token_hash'))->toBe(hash('sha256', $token));
     });
+
+    it('counts a code only for what it was sent for: a sign-up code once the address has an account asks for a new one', function () {
+        $this->postJson('/api/auth/code', ['email' => 'new.person@example.test'])->assertStatus(202);
+        $code = emailedCode('new.person@example.test');
+        Fx::user(['email' => 'new.person@example.test']);
+
+        $this->postJson('/api/auth/code/verify', verifyBody('new.person@example.test', $code))->assertStatus(422)->assertJsonPath('code', 'code_expired');
+        $this->travel(61)->seconds();
+        $this->postJson('/api/auth/code', ['email' => 'new.person@example.test'])->assertStatus(202);
+        $this->postJson('/api/auth/code/verify', verifyBody('new.person@example.test', emailedCode('new.person@example.test')))->assertCreated()->assertJsonStructure(['device', 'token']);
+    });
+
+    it('counts a code only for what it was sent for: a sign-in code once the account is gone makes no sign-up', function () {
+        $this->postJson('/api/auth/code', ['email' => 'farah@example.test'])->assertStatus(202);
+        $code = emailedCode('farah@example.test');
+        $this->person->forceDelete();
+
+        $this->postJson('/api/auth/code/verify', verifyBody('farah@example.test', $code))->assertStatus(422)->assertJsonPath('code', 'code_expired')
+            ->assertJsonMissingPath('sign_up_token');
+    });
 });
 
 describe('POST /api/auth/sign-up', function () {

@@ -91,8 +91,8 @@ describe("All projects in English, as it always was", () => {
     expect(screen.getAllByText(", folder in Acme, level 2", { selector: ".el-visually-hidden" })).toHaveLength(2);
     rerender(<ProjectsListV2 projects={[]} error={null} onRetry={() => undefined} items={[]} expanded={new Set()} onToggle={() => undefined}
       onOpen={() => undefined} onNew={() => undefined} onRequest={() => undefined} overview />);
-    expect(screen.getByRole("region", { name: NO_PROJECTS })).toHaveTextContent("New projectRequest files from a client");
-    expect([NO_PROJECTS, noProjects()]).toEqual(["Keep each client's calls, files and notes together", "Keep each client's calls, files and notes together"]);
+    expect(screen.getByRole("region", { name: NO_PROJECTS })).toHaveTextContent(/Ask questions about everything in it\.Create your first project$/);
+    expect([NO_PROJECTS, noProjects()]).toEqual(["No projects yet", "No projects yet"]);
     render(<NameDialogV2 title="New project" submitLabel="Add project" onSubmit={async () => true} onClose={() => undefined} />);
     const dialog = screen.getByRole("dialog", { name: "New project" });
     expect(within(dialog).getByLabelText("Name")).toBeInTheDocument();
@@ -153,8 +153,13 @@ describe("All projects in Urdu", () => {
     expect(screen.getByRole("button", { name: `${iso("Acme")} کے فولڈرز دکھائیں` })).toBeInTheDocument();
     rerender(<ProjectsListV2 projects={[]} error={null} onRetry={() => undefined} items={[]} expanded={new Set()} onToggle={() => undefined}
       onOpen={() => undefined} onNew={() => undefined} onRequest={() => undefined} overview />);
-    const empty = screen.getByRole("region", { name: "ہر کلائنٹ کی کالز، فائلیں اور نوٹس ایک ساتھ رکھیں" });
-    expect(within(empty).getAllByRole("button").map((b) => b.textContent)).toEqual(["نیا پروجیکٹ", "کسی کلائنٹ سے فائلیں منگوائیں"]);
+    const empty = screen.getByRole("region", { name: "ابھی کوئی پروجیکٹ نہیں" });
+    expect(within(empty).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "کسی کلائنٹ کی کالز، وائس نوٹس اور فائلیں ایک جگہ رکھیں۔",
+      "رکھنے کے قاعدے سے کالز خود ہی اس میں چلی جاتی ہیں۔",
+      "اس میں موجود ہر چیز کے بارے میں سوال پوچھیں۔",
+    ]);
+    expect(within(empty).getAllByRole("button").map((b) => b.textContent)).toEqual(["اپنا پہلا پروجیکٹ بنائیں"]);
     expect(noProjects("en")).toBe(NO_PROJECTS);
     render(<NameDialogV2 title="نیا پروجیکٹ" submitLabel="شامل کریں" onSubmit={async () => true} onClose={() => undefined} />);
     const dialog = screen.getByRole("dialog", { name: "نیا پروجیکٹ" });
@@ -177,10 +182,11 @@ describe("All projects in Urdu", () => {
   it("the message regions: پیغامات and مسائل, and back", async () => {
     render(<AppToastV2 message={{ id: 1, text: "Saved", error: false }} onClose={() => undefined} duration={() => 0} />);
     await urdu();
-    expect(screen.getByRole("status", { name: "پیغامات" })).toHaveTextContent("Saved");
+    // The words too, when the catalogue has them (a core sentence comes in English).
+    expect(screen.getByRole("status", { name: "پیغامات" })).toHaveTextContent("محفوظ کیا");
     expect(screen.getByRole("alert", { name: "مسائل" })).toBeInTheDocument();
     await act(() => setLanguage("en", { root: false }));
-    expect(screen.getByRole("status", { name: "Messages" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Messages" })).toHaveTextContent("Saved");
     expect(screen.getByRole("alert", { name: "Problems" })).toBeInTheDocument();
   });
 });

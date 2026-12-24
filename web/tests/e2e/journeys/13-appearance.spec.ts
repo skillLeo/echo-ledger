@@ -114,7 +114,9 @@ for (const theme of ['light', 'dark'] as const) {
  */
 function dimWords(root: Element): string[] {
     const parse = (colour: string): number[] => {
-        const [r, g, b, a] = colour.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+        const values = colour.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+        // A color-mix() comes back as "color(srgb 0.74 0.74 0.74)", its channels from 0 to 1, not 0 to 255.
+        const [r, g, b, a] = colour.startsWith('color(') ? [...values.slice(0, 3).map((value) => value * 255), values[3]] : values;
         return [r, g, b, a ?? 1];
     };
     const over = (top: number[], bottom: number[]) => [0, 1, 2].map((i) => top[i] * top[3] + bottom[i] * (1 - top[3])).concat(1);
@@ -148,7 +150,6 @@ function dimWords(root: Element): string[] {
 }
 
 test('BW-21: the Dark sidebar\'s words are readable in the light theme', async ({ page }, testInfo) => {
-    test.fail(true, 'BW-21 open');
     await pick(page, 'theme', 'light');
     await pick(page, 'sidebar', 'dark');
     await page.goto('/app/sessions');

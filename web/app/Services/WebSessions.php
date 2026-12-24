@@ -42,6 +42,27 @@ final class WebSessions
             ])->values()->all();
     }
 
+    /**
+     * The id a browser goes by in a page or an app: a keyed hash of its session, never the session id itself, which is
+     * what the browser's cookie holds.
+     */
+    public static function publicId(int $userId, string $session): string
+    {
+        return substr(hash_hmac('sha256', 'browser|'.$userId.'|'.$session, (string) config('app.key')), 0, 32);
+    }
+
+    /** The session of the owner's browser that goes by [publicId]; null when none does. */
+    public function sessionOf(int $userId, string $publicId): ?string
+    {
+        foreach ($this->list($userId, null) as $browser) {
+            if (hash_equals(self::publicId($userId, $browser['id']), $publicId)) {
+                return $browser['id'];
+            }
+        }
+
+        return null;
+    }
+
     /** Signs one browser out; the current one is left alone. Returns whether a browser was signed out. */
     public function revoke(int $userId, string $id, ?string $currentId): bool
     {
