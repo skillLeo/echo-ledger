@@ -17,6 +17,7 @@ use App\Jobs\MakeAutoTitleJob;
 use App\Jobs\MakeCallNotesJob;
 use App\Jobs\MakeSuggestedFixesJob;
 use App\Jobs\MakeTranscriptViewsJob;
+use App\Jobs\ProcessFreemiusWebhookJob;
 use App\Jobs\ProcessSttWebhookJob;
 use App\Jobs\ReadAssistPrepItemJob;
 use App\Jobs\RefreshClientBriefJob;
@@ -82,6 +83,7 @@ final class DeployPreflight
         MakeAutoTitleJob::class => null,
         MakeCallNotesJob::class => null,
         MakeSuggestedFixesJob::class => null,
+        ProcessFreemiusWebhookJob::class => null,
         ProcessSttWebhookJob::class => null,
         RefreshClientBriefJob::class => null,
         ScoreAccuracyJob::class => null,
