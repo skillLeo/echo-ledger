@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
+use App\Services\Accounts\TwoStepGuesses;
 use App\Support\Brand;
 use App\Support\WebAddresses;
 
@@ -35,6 +36,9 @@ final class SecurityChangeMail extends AccountMail
 
     public const APP_CONNECTED = 'app_connected';
 
+    /** Not a change: someone got the first step of signing in right, then typed wrong authenticator codes (TwoStepGuesses). */
+    public const TWO_STEP_GUESSED = 'two_step_guessed';
+
     // The English lines; subjectLine() and data() pass them through the translator (lang/ur.json).
     private const SUBJECTS = [
         self::TWO_FACTOR_ON => 'Two-step sign-in is on for your :app account',
@@ -47,6 +51,7 @@ final class SecurityChangeMail extends AccountMail
         self::PASSWORD_RESET => 'The password of your :app account was reset',
         self::GOOGLE_LINKED => 'A Google account was linked to your :app account',
         self::APP_CONNECTED => 'An app was connected to your :app account',
+        self::TWO_STEP_GUESSED => 'Wrong two-step codes were typed for your :app account',
     ];
 
     private const HEADINGS = [
@@ -60,6 +65,7 @@ final class SecurityChangeMail extends AccountMail
         self::PASSWORD_RESET => 'Your password was reset',
         self::GOOGLE_LINKED => 'Google was linked',
         self::APP_CONNECTED => 'An app can read your recordings',
+        self::TWO_STEP_GUESSED => 'Wrong two-step codes',
     ];
 
     public function __construct(
@@ -104,6 +110,8 @@ final class SecurityChangeMail extends AccountMail
             'googleUnlinked' => $this->googleUnlinked,
             'removedText' => array_map(fn (string $name): string => '“'.self::plain($name).'”', $this->removedPasskeys),
             'securityUrl' => $this->securityUrl,
+            'guesses' => TwoStepGuesses::EMAIL_AT,
+            'dailyMax' => TwoStepGuesses::DAILY_MAX,
         ];
     }
 

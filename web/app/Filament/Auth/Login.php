@@ -17,6 +17,7 @@ use App\Services\Accounts\SignInNetwork;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\Accounts\TwoFactorCodes;
+use App\Services\Accounts\TwoStepGuesses;
 use App\Support\RecordingConsent;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Actions\Action;
@@ -143,6 +144,14 @@ class Login extends BaseLogin
         // in 15 minutes close the address for the rest of them, however slowly they come, and tries sent at once cannot
         // all pass the check. A right one starts the count again; a try that checked nothing gives its place back.
         $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        // After a day's share of wrong codes the password no longer leads to the code (TwoStepGuesses): back to the start,
+        // where an email code still signs in. Nothing is checked, so nothing is counted.
+        if ($challenged && $account instanceof User && app(TwoStepGuesses::class)->pausedFor($account) > 0) {
+            $this->startOver();
+            Notification::make()->title(__(TwoStepGuesses::PAUSED))->danger()->send();
+
+            return null;
+        }
         try {
             $guard->claim($key);
         } catch (ApiError) {
@@ -158,6 +167,9 @@ class Login extends BaseLogin
             if ($guard->holds($key)) {
                 if ($challenged) {
                     $guard->claimedFailed($key, $account?->id);
+                    if ($account instanceof User) {
+                        app(TwoStepGuesses::class)->wrong($account);
+                    }
                 } else {
                     $guard->release($key);
                 }
@@ -296,6 +308,7 @@ class Login extends BaseLogin
         }
         if (! app(TwoFactorCodes::class)->verify($user, trim((string) ($this->data['otp'] ?? '')))) {
             $guard->claimedFailed($this->confirmedEmail, $user->id);
+            app(TwoStepGuesses::class)->wrong($user);
 
             throw ValidationException::withMessages(['data.otp' => __('That code is wrong or was used already.')]);
         }
