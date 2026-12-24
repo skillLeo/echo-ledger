@@ -696,7 +696,7 @@
     "Month": "مہینہ",
     "Limits this month": "اس مہینے کی حدیں",
     "Limits always show the current month.": "حدیں ہمیشہ موجودہ مہینے کی دکھائی جاتی ہیں۔",
-    "Plan \":plan\": minutes": "پلان \":plan\": منٹ",
+    ":plan plan minutes": ":plan پلان کے منٹ",
     "Server cap: minutes (all workspaces)": "سرور کی حد: منٹ (تمام ورک سپیس)",
     "Server cap: cost (all workspaces)": "سرور کی حد: لاگت (تمام ورک سپیس)",
     ":used · no limit": ":used · کوئی حد نہیں",
