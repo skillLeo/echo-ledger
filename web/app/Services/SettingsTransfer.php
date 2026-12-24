@@ -96,6 +96,7 @@ final class SettingsTransfer
         'streaming.open_grants',
         'streaming.charge_unreported',
         'streaming.short_grants',
+        'streaming.require_reports_all',
         'streaming.grants_per_hour_free',
         'streaming.grants_per_hour_paid',
         'budget.prices',

@@ -193,7 +193,7 @@ export function retryReason(reason: string | null | undefined, lang?: Lang): str
 }
 
 /**
- * "Waiting to transcribe — retrying at 2:05 pm" while an Urdu or Auto transcript waits for its preferred engine (v1.5
+ * "Waiting to transcribe — retrying at 2:05 PM" while an Urdu or Auto transcript waits for its preferred engine (v1.5
  * `retry_at`); another day says which; never which provider (D-126). Null when it does not wait, also on an older
  * server (no `retry_at`).
  */
@@ -207,11 +207,11 @@ export function retryLine(transcript: { provider?: string | null; retry_at?: str
   tomorrow.setDate(now.getDate() + 1);
   const today = at.toDateString() === now.toDateString();
   const next = at.toDateString() === tomorrow.toDateString();
-  // In Urdu the day and the time are lib/format's whenParts (each isolated by t()); in English "2:05 pm" and "Nov 26",
-  // as they always were (newer ICU puts a narrow no-break space before the day period).
+  // In Urdu the day and the time are lib/format's whenParts (each isolated by t()); in English "2:05 PM" and "Nov 26",
+  // as every time in the app (newer ICU puts a narrow no-break space before the day period).
   const urdu = lang !== "en" && language() === "ur";
   const parts = urdu ? whenParts(transcript.retry_at, now) : null;
-  const time = parts ? parts.time : at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, " ").toLowerCase();
+  const time = parts ? parts.time : at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, " ");
   if (today) return t("Waiting to transcribe — retrying at :time", { time });
   if (next) return t("Waiting to transcribe — retrying tomorrow at :time", { time });
   const day = parts ? parts.day : at.toLocaleDateString("en-US", { month: "short", day: "numeric" });

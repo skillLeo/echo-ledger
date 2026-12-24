@@ -997,6 +997,12 @@ thead .fi-ta-selection-cell {
     font-weight: 600;
 }
 
+/* Right to left: an English title (dir="auto") still keeps the list's right edge, and its "…" falls at the end of its
+   own words, not over its first ones. */
+html[dir='rtl'] .el-row-title[dir='auto'] {
+    text-align: right;
+}
+
 .el-row-title.el-unread::before {
     content: '';
     display: inline-block;

@@ -1600,6 +1600,8 @@ class RecordingServiceTest : AppTest() {
         beforeToken: () -> Unit = {},
         body: (RecordingService, mockwebserver3.MockWebServer, () -> List<String?>) -> Unit
     ) {
+        // Each token names its own grant (API 2.0.0-bx): the n-th token's ends in n.
+        val granted = java.util.concurrent.atomic.AtomicInteger()
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         toneMicrophone()
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
@@ -1620,12 +1622,18 @@ class RecordingServiceTest : AppTest() {
         server.on("POST", "/api/stt/token") { request ->
             val asked = request.body?.utf8().orEmpty()
             beforeToken()
+            val grant = "01kxsamplegrant000000000%02d".format(granted.incrementAndGet())
             com.echoledger.mobile.testsupport.FakeServer.json(
                 200,
                 if (asked.contains("\"fallback\":\"soniox\"")) {
-                    com.echoledger.mobile.testsupport.ServerFixtures.sonioxGrants(wsUrl = ws + "soniox")
+                    com.echoledger.mobile.testsupport.ServerFixtures.sonioxGrants(wsUrl = ws + "soniox", grantId = grant)
                 } else {
-                    com.echoledger.mobile.testsupport.ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "assemblyai")
+                    com.echoledger.mobile.testsupport.ServerFixtures.assemblyAiGrants(
+                        listOf("me"),
+                        emptyList(),
+                        wsUrl = ws + "assemblyai",
+                        grantId = grant
+                    )
                 }
             )
         }
@@ -1738,9 +1746,17 @@ class RecordingServiceTest : AppTest() {
                 .filter { it.contains("\"use_case\":\"live_captions\"") }
                 .map { it.substringAfter("\"streamed_ms\":").takeWhile(Char::isDigit).toLong() }
 
+    /** The recording's captions usage reports (queued or sent) as their grants (API 2.0.0-bx). */
+    private fun captionGrants(): List<String?> =
+        com.echoledger.mobile.net.UsageQueue.of(app).all().filter { it.useCase == "live_captions" }.map { it.grantId } +
+            server.requestsTo("POST", "/api/usage").map { it.body?.utf8().orEmpty() }
+                .filter { it.contains("\"use_case\":\"live_captions\"") }
+                .map { body -> body.substringAfter("\"grant_id\":\"", "").substringBefore('"').ifEmpty { null } }
+
     /**
      * Caption streams the provider never took (no socket opened): each token's streams report 0 ms, the replaced ones
-     * at their restart and the last at the stop, so the server closes every grant at nothing (API 2.0.0-bf).
+     * at their restart and the last at the stop, so the server closes every grant at nothing (API 2.0.0-bf), each
+     * report under its own token's grant (API 2.0.0-bx).
      */
     @Test
     fun `caption streams whose sockets never opened report 0 ms, one report a token`() {
@@ -1753,6 +1769,12 @@ class RecordingServiceTest : AppTest() {
             pumpUntil("every token's report") { captionReports().size >= tokenAsks().size }
             assertEquals(tokenAsks().size, captionReports().size)
             assertTrue("never opened: 0 ms, ${captionReports()}", captionReports().all { it == 0L })
+            assertTrue(tokenAsks().all { it.contains("\"reports_all\":true") })
+            assertEquals(
+                (1..tokenAsks().size).map { "01kxsamplegrant000000000%02d".format(it) },
+                captionGrants().map { it.orEmpty() }.sorted()
+            )
+            assertTrue("no checkpoint left", com.echoledger.mobile.net.StreamingCheckpoints.of(app).all().isEmpty())
         }
     }
 
@@ -1767,6 +1789,7 @@ class RecordingServiceTest : AppTest() {
             pumpUntil("the token's report") { captionReports().isNotEmpty() }
             assertEquals(listOf(0L), captionReports())
             assertEquals("no stream was made", 0, provider.requestCount)
+            assertEquals("the 0 ms report settles its token's grant", listOf("01kxsamplegrant00000000001"), captionGrants())
         }
     }
 

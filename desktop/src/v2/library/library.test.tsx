@@ -62,7 +62,7 @@ describe("the Library's rules", () => {
   });
 
   it("a row: who, the first words or the state in the glossary's words, when, and how long (UX-06)", () => {
-    expect(rowModel(ITEMS[0], NOW)).toMatchObject({ title: "Bilal Usmani · Qureshi Textiles", meta: "Payment terms for the March shipment", state: null, when: "11:42 am", duration: "18m 24s", app: "whatsapp", kind: "call" });
+    expect(rowModel(ITEMS[0], NOW)).toMatchObject({ title: "Bilal Usmani · Qureshi Textiles", meta: "Payment terms for the March shipment", state: null, when: "11:42 AM", duration: "18m 24s", app: "whatsapp", kind: "call" });
     expect(rowModel(ITEMS[0], NOW).screens).toBe(3);
     // docs/PLAN_V2_1_POLISH.md section 1: Audio only, Transcribing…, Failed · Retry (the only red), Waiting to upload.
     expect(rowModel(ITEMS[1], NOW)).toMatchObject({ title: "Voice note", meta: "Audio only", state: { key: "audio_only", tone: "quiet" }, screens: 0, kind: "voice_note" });
@@ -94,7 +94,7 @@ describe("the Library's rules", () => {
 
   it("when: the time today, Yesterday, then the date (its year when another); only the time inside a date group", () => {
     expect(rowModel(ITEMS[3], NOW).when).toBe("Yesterday");
-    expect(rowModel(ITEMS[3], NOW, undefined, true).when).toBe("4:30 pm");
+    expect(rowModel(ITEMS[3], NOW, undefined, true).when).toBe("4:30 PM");
     expect(rowWhen(at(12, 9), NOW)).toBe("12 Nov");
     expect(rowWhen(new Date(2025, 10, 12, 9).toISOString(), NOW)).toBe("12 Nov 2025");
     expect(TIME_ONLY_GROUPS).toEqual(new Set(["date:Today", "date:Yesterday", "date:This week"]));
@@ -154,7 +154,7 @@ describe("LibraryV2", () => {
     const list = screen.getByRole("list", { name: "Recordings" });
     const row = within(list).getByRole("button", { name: "Bilal Usmani · Qureshi Textiles" });
     // LIST-07: the mark counts screen moments, and says so.
-    expect(row).toHaveAccessibleDescription(/^3 screen moments Payment terms for the March shipment.*11:42 am.*18m 24s/);
+    expect(row).toHaveAccessibleDescription(/^3 screen moments Payment terms for the March shipment.*11:42 AM.*18m 24s/);
     // The screens mark only on a recording with screens.
     expect(within(list).getByRole("button", { name: "Voice note" })).not.toHaveAccessibleDescription(/screen/);
     expect(within(list).getByText("Today")).toBeInTheDocument();

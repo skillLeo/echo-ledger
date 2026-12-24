@@ -302,7 +302,8 @@ describe("the workflows run the smoke test", () => {
     ]);
     const arm = macMatrix(windows, "smoke", { event_name: "push", ref: "refs/heads/v1.1" }).find((leg) => leg.artifact === arm64)!;
     expect(arm.runner).toBe("windows-11-arm");
-    expect(windows).toContain("toolchain: stable-${{ matrix.target }}\n");
+    // The pinned version (CI-RUST, ciWorkflows.test.ts), the chip's own build of it.
+    expect(windows).toMatch(/toolchain: \d+\.\d+\.\d+-\$\{\{ matrix\.target \}\}\n/);
     expect(windows).toContain("key: ${{ matrix.target }}\n");
     const chip = windows.split("\n      - ").find((step) => step.startsWith("name: Check the app is built for this chip")) ?? "";
     for (const line of ["src-tauri/target/release/echoledger-desktop.exe", "x64 = 0x8664; arm64 = 0xAA64", "throw"]) expect(chip, line).toContain(line);

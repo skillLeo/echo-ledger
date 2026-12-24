@@ -97,6 +97,17 @@ final class InterfaceFlags
      */
     public const UI_COMPACT_FLOATING = 'ui_compact_floating';
 
+    /**
+     * Card payments (Freemius, the merchant of record): the console's "Pay by card" on an upgrade request's Pay step and
+     * the checkout behind it. Off (the admin's lists) or everyone, like V21, and off until the admin turns it on; the
+     * design choice does not change it. Only the server reads it: it is not in `ui_flags` (SERVER_ONLY), so the apps'
+     * payload stays as it is.
+     */
+    public const CARD_PAYMENTS = 'card_payments';
+
+    /** The flags only the server reads: the admin page lists them, `ui_flags` (for()) leaves them out. */
+    public const SERVER_ONLY = [self::CARD_PAYMENTS];
+
     /** The nine console flags: "the new design" a person can try, and what `ui_design.current` reads. */
     public const CONSOLE = [
         'ui_v2.shell', 'ui_v2.home', 'ui_v2.library', 'ui_v2.recording_controls', 'ui_v2.after_call', 'ui_v2.live',
@@ -152,16 +163,24 @@ final class InterfaceFlags
         'aud_win10_follow' => 'Desktop on Windows 10: Their voice recorded from the speaker or headphones the call app plays on (on by default)',
         // Since 2.0.0-bm (in Urdu too, lang/ur.json).
         'ui_compact_floating' => 'Desktop: the windows shown in calls (captions and the Call Assistant card) small by default, in sizes S, M and L',
+        // Card payments (in Urdu too, lang/ur.json).
+        'card_payments' => 'Console: Pay by card on an upgrade request, through Freemius (the server only; the apps never read it)',
     ];
 
     /** @var array<string, InterfaceFlag>|null */
     private ?array $rules = null;
 
-    /** @return list<string> every flag, in the contract's order */
+    /** @return list<string> every flag the apps read (`ui_flags`), in the contract's order */
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
             self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING];
+    }
+
+    /** @return list<string> every flag: the apps' ones (names()), then the ones only the server reads (SERVER_ONLY) */
+    public static function all(): array
+    {
+        return [...self::names(), ...self::SERVER_ONLY];
     }
 
     /** What [$flag] is while it has no row (since 2.0.0-be): everyone for ON_BY_DEFAULT, else off. */
@@ -179,7 +198,7 @@ final class InterfaceFlags
     /** Defines every flag with Pennant; called once at boot. */
     public static function define(): void
     {
-        foreach (self::names() as $name) {
+        foreach (self::all() as $name) {
             Feature::define($name, fn (FlagScope $scope): bool => app(self::class)->decide($name, $scope));
         }
     }
@@ -202,7 +221,7 @@ final class InterfaceFlags
 
     public function active(string $flag, User $user, ?int $workspaceId = null): bool
     {
-        return in_array($flag, self::names(), true) && Feature::for(self::scope($user, $workspaceId))->active($flag);
+        return in_array($flag, self::all(), true) && Feature::for(self::scope($user, $workspaceId))->active($flag);
     }
 
     /** Whether any ui_v2.* flag is on for [$user], classic aside: the "Switch back to classic" shows only then. */
@@ -276,7 +295,7 @@ final class InterfaceFlags
      */
     public function set(string $flag, bool $everyone, int $percent, array $workspaceIds, array $userIds, ?string $availability = null): void
     {
-        if (! in_array($flag, self::names(), true)) {
+        if (! in_array($flag, self::all(), true)) {
             return;
         }
         if ($availability === null || ! in_array($availability, self::AVAILABILITIES, true)) {
@@ -355,7 +374,7 @@ final class InterfaceFlags
     {
         if ($this->rules === null) {
             $this->rules = Schema::hasTable('interface_flags')
-                ? InterfaceFlag::query()->whereIn('flag', self::names())->get()->keyBy('flag')->all()
+                ? InterfaceFlag::query()->whereIn('flag', self::all())->get()->keyBy('flag')->all()
                 : [];
         }
 

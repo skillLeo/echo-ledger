@@ -174,7 +174,7 @@ dataset('search states', [
     ]],
     'with results' => ['/app/search?q=proforma', null, [
         // The date in Urdu reads day, month, year (ConsoleDates); the app in the console's language.
-        '17 نومبر 2026 · 9:00 صبح · WhatsApp', 'Nov 17, 2026 · 9:00 AM · WhatsApp',
+        '17 نومبر 2026 · صبح 9:00 · WhatsApp', 'Nov 17, 2026 · 9:00 AM · WhatsApp',
         'aria-label="Payment terms for the March shipment کو 0:00 سے چلائیں"', 'aria-label="Play Payment terms for the March shipment from 0:00"',
     ]],
     'without results' => ['/app/search?q=zebra+crossing', null, [
@@ -256,7 +256,7 @@ dataset('recently deleted states', [
         'Deleted recordings stay here for 7 days, then their audio and transcripts are erased for good.',
         '>عنوان<', '>Title<', '>ریکارڈ ہوئی<', '>Recorded<', '>حذف ہوئی<', '>Deleted<', '>مٹ جائے گی<', '>Erased<',
         // The day before the month in Urdu; "1 week from now" and its like in the console's language (Carbon's own words).
-        '>14 نومبر 2026 · 1:00 صبح<', '>Nov 14, 2026 · 1:00 AM<',
+        '>14 نومبر 2026 · رات 1:00<', '>Nov 14, 2026 · 1:00 AM<',
         '>1 ہفتے بعد<', '>1 week from now<',
         '>واپس لائیں<', '>Restore<', '>ابھی حذف کریں<', '>Delete now<',
     ]],

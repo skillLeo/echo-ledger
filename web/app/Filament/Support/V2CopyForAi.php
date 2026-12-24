@@ -83,7 +83,7 @@ final class V2CopyForAi
         return implode("\n", array_filter([
             '# '.(trim($session->displayTitle()) !== '' ? trim($session->displayTitle()) : 'Recording'),
             implode(' · ', array_filter([
-                $at->format('j F Y').', '.$at->format(Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a'),
+                $at->format('j F Y').', '.$at->format(Shell::timeFormat()),
                 (string) $session->source_app->getLabel(),
                 self::length($session->duration_ms),
             ], fn (?string $part): bool => $part !== null && $part !== '')),
