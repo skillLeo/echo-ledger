@@ -13,6 +13,11 @@
 //! never uploads under a later sign-in ([`may_upload`]) and waits until that server says it has no accounts
 //! ([`bring_back`]) or the person adds it to an account. Each change of account is done whole or not at all
 //! ([`all_or_nothing`]).
+//!
+//! A recording is bound to the sign-in it starts in ([`RecordingSignIns`]); whose it is is told from that as its
+//! decision is stored, under the queue lock ([`recording_owner`]), and written beside its audio for a restart after a
+//! crash ([`RecordingOwner`]). A sign-in a crash cut short between keeping its token and handing its queue over is
+//! finished at the next start ([`finish_cut_short`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -179,19 +184,176 @@ pub fn leaves_waiting(outgoing: Option<&Owner>, incoming: &Owner, read: bool) ->
     outgoing.is_some_and(|o| !o.may_upload_as(incoming) || (!o.is_known() && !releases(incoming, read)))
 }
 
-/// The account the recording still running (`recording`, its client reference) was made under, as a sign-in as
-/// `incoming` replaces `outgoing` (`slot`, `AppState::recording_owner`): the first account given for it stays, whoever
-/// signs in later (the account it was made under signing back in too), so it never takes the stamp of an account that
-/// only came between; else `outgoing`, when the sign-in leaves its work waiting ([`leaves_waiting`]).
-pub fn keep_recording_owner(slot: &mut Option<(String, Owner)>, recording: &str, outgoing: Option<&Owner>, incoming: &Owner, read: bool) {
-    if slot.as_ref().is_some_and(|(r, _)| r == recording) {
-        return;
+/// The account work started in a sign-in is once that sign-in has ended as `ended_as` (pure): its own account when known
+/// as it started, else the account the sign-in ended as when known by then; else its server alone, an account not known
+/// (it waits, never sent under a later sign-in: [`may_upload`]). As [`whose`] tells it for a live session's usage.
+pub fn owner_at_end(started: Option<&Owner>, ended_as: Option<&Owner>) -> Option<Owner> {
+    let known = |o: Option<&Owner>| o.filter(|o| o.is_known()).cloned();
+    known(started).or_else(|| known(ended_as)).or_else(|| started.or(ended_as).map(Owner::server_only))
+}
+
+/// Whose a recording is as its decision is stored while `now` is the sign-in here (pure; the caller holds the queue lock
+/// a sign-in or sign-out moves the sign-in on under, and stores it in the same step): none, the account here, while the
+/// sign-in it started in (`started`, [`RecordingSignIns`]) is still the one here, so a later hand-over stamps it with the
+/// rest of that sign-in's queue; else the account that sign-in was ([`owner_at_end`], `ended_as` what it ended as). One
+/// with no sign-in bound (none started this run) is the account here's.
+pub fn recording_owner(started: Option<&SignIn>, now: &SignIn, ended_as: Option<&Owner>) -> Option<Owner> {
+    let started = started.filter(|s| s.number != now.number)?;
+    owner_at_end(started.owner.as_ref(), ended_as)
+}
+
+/// The sign-in each recording of this run started in (its client reference), bound as it starts and kept until its
+/// decision is stored, so a sign-in as someone else while it ran or stopped never makes it the next account's
+/// ([`recording_owner`]). The first binding stays; the newest 16 are kept.
+#[derive(Default)]
+pub struct RecordingSignIns(std::sync::Mutex<Vec<(String, SignIn)>>);
+
+impl RecordingSignIns {
+    fn list(&self) -> std::sync::MutexGuard<'_, Vec<(String, SignIn)>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
-    if leaves_waiting(outgoing, incoming, read)
-        && let Some(outgoing) = outgoing
-    {
-        *slot = Some((recording.to_string(), outgoing.clone()));
+
+    /// Binds `recording` to `sign_in`, unless it is bound already (a hand-over that came first). True when bound now.
+    pub fn bind(&self, recording: &str, sign_in: SignIn) -> bool {
+        let mut list = self.list();
+        if list.iter().any(|(r, _)| r == recording) {
+            return false;
+        }
+        list.push((recording.to_string(), sign_in));
+        let over = list.len().saturating_sub(16);
+        list.drain(..over);
+        true
     }
+
+    /// The sign-in `recording` started in.
+    pub fn of(&self, recording: &str) -> Option<SignIn> {
+        self.list().iter().find(|(r, _)| r == recording).map(|(_, s)| s.clone())
+    }
+
+    /// The recordings started in sign-in `number` whose decision is not stored yet.
+    pub fn started_in(&self, number: u64) -> Vec<(String, SignIn)> {
+        self.list().iter().filter(|(_, s)| s.number == number).cloned().collect()
+    }
+
+    /// Its decision is stored (or it went).
+    pub fn forget(&self, recording: &str) {
+        self.list().retain(|(r, _)| r != recording);
+    }
+}
+
+/// `owner.json` in a recording's folder, beside its audio: the account it was made under as far as known, and the
+/// sign-in it started in (`Settings::sign_in_id`; none while signed out). Written as it starts, and again by the
+/// hand-over of a sign-in that replaces the one it started in ([`note_recording_owners`]), so a recording a crash cut
+/// short is put back for its own account ([`recovered_owner`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordingOwner {
+    #[serde(default)]
+    pub owner: Option<Owner>,
+    #[serde(default)]
+    pub sign_in: Option<String>,
+}
+
+/// The name of [`RecordingOwner`]'s file in a recording's folder.
+pub const RECORDING_OWNER_FILE: &str = "owner.json";
+
+impl RecordingOwner {
+    pub fn load(dir: &Path) -> Option<Self> {
+        let bytes = std::fs::read(dir.join(RECORDING_OWNER_FILE)).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub fn save(&self, dir: &Path) -> AppResult<()> {
+        let path = dir.join(RECORDING_OWNER_FILE);
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(tmp, path)?;
+        Ok(())
+    }
+}
+
+/// A sign-in that ends as `ended_as` (its id `sign_in`) writes whose each recording it started is (`started`, client
+/// references and the sign-in each started in) into that recording's folder under `recordings`: the account it was
+/// made under by then ([`owner_at_end`]). A folder that went is left. Part of the hand-over (the caller holds the queue
+/// lock), so a sign-in that goes through has every such recording's account kept beside its audio.
+pub fn note_recording_owners(recordings: &Path, started: &[(String, SignIn)], ended_as: Option<&Owner>, sign_in: Option<&str>) -> AppResult<()> {
+    for (recording, began) in started {
+        let dir = recordings.join(recording);
+        if !dir.is_dir() {
+            continue;
+        }
+        RecordingOwner { owner: owner_at_end(began.owner.as_ref(), ended_as), sign_in: sign_in.map(str::to_string) }.save(&dir)?;
+    }
+    Ok(())
+}
+
+/// Whose a recording put back from its folder after a crash is (pure; the caller holds the queue lock), from its
+/// `owner.json` (`kept`) and the id of the sign-in here now (`sign_in_now`): none, the account here, when it started in
+/// this sign-in; else the account it was made under, its server alone when that account was never known (it waits). A
+/// folder without the file (written before it was kept, or not writable) counts as an account not known of the server
+/// here (`current`) when someone signed in after it started (`signed_in_since`); else it is the account here's.
+pub fn recovered_owner(kept: Option<&RecordingOwner>, sign_in_now: Option<&str>, signed_in_since: bool, current: Option<&Owner>) -> Option<Owner> {
+    match kept {
+        Some(kept) if kept.sign_in.is_some() && kept.sign_in.as_deref() == sign_in_now => None,
+        Some(kept) => kept.owner.as_ref().and_then(|o| owner_at_end(Some(o), None)),
+        None if signed_in_since => current.map(Owner::server_only),
+        None => None,
+    }
+}
+
+/// `signing_in.json`: a sign-in is being taken over. Written (and synced) before its token is kept and taken away once
+/// its queue is handed over, so a crash between the two is seen at the next start ([`finish_cut_short`]).
+#[derive(Serialize, Deserialize)]
+struct SigningIn {
+    id: String,
+}
+
+/// A sign-in begins: its mark is kept before its token is. Its id, to take the mark away again ([`sign_in_done`]).
+pub fn begin_sign_in(data_dir: &Path) -> AppResult<String> {
+    use std::io::Write;
+    let id = uuid::Uuid::new_v4().to_string();
+    let path = paths::signing_in(data_dir);
+    let tmp = path.with_extension("json.tmp");
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(&serde_json::to_vec(&SigningIn { id: id.clone() })?)?;
+    file.sync_all()?;
+    std::fs::rename(tmp, path)?;
+    Ok(id)
+}
+
+/// Sign-in `id` is handed over (or was undone): its mark goes; one another sign-in made meanwhile stays.
+pub fn sign_in_done(data_dir: &Path, id: &str) -> AppResult<()> {
+    let path = paths::signing_in(data_dir);
+    let ours = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<SigningIn>(&b).ok()).is_some_and(|m| m.id == id);
+    if ours {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// Whether a sign-in's mark is still there: a crash cut it short ([`begin_sign_in`]).
+pub fn sign_in_cut_short(data_dir: &Path) -> bool {
+    paths::signing_in(data_dir).exists()
+}
+
+/// At the start, a sign-in a crash cut short (its mark still there): the token kept may be the new sign-in's while
+/// account.json and the queue are still the account's before. Until the server says whose that token is, it counts as
+/// an account of its server not known: the sign-in before ends as the account it was and its work waits for it (never
+/// sent with that token), and the upload worker reads the account with the token ([`learn`]) before anything of an
+/// earlier account goes. `server`: the server the settings name. `renew`: gives the sign-in a fresh id
+/// (`Settings::sign_in_id`), so a recording of the one before put back after this is told apart ([`recovered_owner`]).
+/// Done whole or not at all; the mark goes last. True when there was one.
+pub fn finish_cut_short(data_dir: &Path, server: Option<&str>, renew: impl FnOnce() -> AppResult<()>) -> AppResult<bool> {
+    if !sign_in_cut_short(data_dir) {
+        return Ok(false);
+    }
+    let outgoing = current(data_dir, server);
+    let incoming = server.filter(|s| !s.trim().is_empty()).map(|s| Owner::new(s, None)).or_else(|| outgoing.as_ref().map(Owner::server_only));
+    if let Some(incoming) = incoming {
+        all_or_nothing(data_dir, || sign_in_ends(data_dir, outgoing.as_ref()).and_then(|()| hand_over(data_dir, outgoing.as_ref(), &incoming, false)))?;
+    }
+    renew()?;
+    std::fs::remove_file(paths::signing_in(data_dir))?;
+    Ok(true)
 }
 
 /// Whether a sign-in as `incoming` takes back what waits for an account of its server not known: only once the server
@@ -1045,7 +1207,8 @@ mod tests {
         let actions = include_str!("actions.rs");
         let round = &actions[actions.find("fn read_round(").unwrap()..];
         let round = &round[..round.find("\n}\n").unwrap()];
-        assert!(round.find("let _guard = state.queue_lock.lock()") < round.find("let signed = state.api_signed_in_locked();"), "{round}");
+        let (locked, signed) = (round.find("let _guard = state.queue_lock.lock()").unwrap(), round.find("state.api_signed_in_locked()").unwrap());
+        assert!(locked < signed, "{round}");
         let cycle = &actions[actions.find("async fn run_upload_cycle(").unwrap()..];
         let cycle = &cycle[cycle.find("let Ok((api, sign_in)) = signed else { return };").expect("read together")..];
         assert!(cycle.contains("if crate::owner::learn(&state, &api, sign_in.number).await.is_err() {\n            return;\n        }"), "{cycle}");
@@ -1596,32 +1759,147 @@ mod tests {
     }
 
     #[test]
-    fn the_recording_still_running_keeps_the_first_account_it_was_given() {
-        // Security review: Ayesha records, Sara signs in, Ayesha signs back in, Sara again: the recording stays Ayesha's,
-        // never stamped as Sara's, who only came between.
+    fn a_recording_stays_the_account_s_whose_sign_in_it_started_in_whoever_signs_in_before_it_is_stored() {
+        // Security review: Ayesha records; Sara signs in, then Ayesha, then Sara, all before the recording's decision is
+        // stored. Whose it is is told from the sign-in it started in as it is stored: Ayesha's, never Sara's.
         let a = Owner::new(SERVER, Some("ayesha@example.test"));
         let b = Owner::new(SERVER, Some("sara@example.test"));
         let unknown = Owner::new(SERVER, None);
-        let mut slot = None;
-        keep_recording_owner(&mut slot, "rec-1", Some(&a), &b, true);
-        assert_eq!(slot, Some(("rec-1".to_string(), a.clone())));
-        keep_recording_owner(&mut slot, "rec-1", Some(&b), &a, true);
-        keep_recording_owner(&mut slot, "rec-1", Some(&a), &b, true);
-        assert_eq!(slot, Some(("rec-1".to_string(), a.clone())), "the first account stays");
-        // The same account signing in again leaves nothing to keep; one an earlier recording left is replaced.
-        let mut slot = None;
-        keep_recording_owner(&mut slot, "rec-2", Some(&a), &a, true);
-        assert_eq!(slot, None);
-        let mut slot = Some(("rec-old".to_string(), b.clone()));
-        keep_recording_owner(&mut slot, "rec-2", Some(&a), &b, true);
-        assert_eq!(slot, Some(("rec-2".to_string(), a.clone())));
-        // A sign-in whose account was never read: the recording is an account not known of its server, unless the server
-        // says it has no accounts.
-        let mut slot = None;
-        keep_recording_owner(&mut slot, "rec-3", Some(&unknown), &b, true);
-        assert_eq!(slot, Some(("rec-3".to_string(), unknown.clone())));
-        let mut slot = None;
-        keep_recording_owner(&mut slot, "rec-4", Some(&unknown), &unknown, true);
-        assert_eq!(slot, None);
+        let sign_ins = SignIns::default();
+        let at = |owner: &Owner| SignIn { number: sign_ins.number(), signed_in: true, owner: Some(owner.clone()) };
+        let bound = RecordingSignIns::default();
+        let started = at(&a);
+        assert!(bound.bind("rec-1", started.clone()));
+        assert_eq!(recording_owner(bound.of("rec-1").as_ref(), &at(&a), None), None, "stored in its own sign-in: the account here's");
+        // Each hand-over binds the recording running to the sign-in ending, which never replaces the first.
+        let mut here = a.clone();
+        for next in [&b, &a, &b] {
+            assert!(!bound.bind("rec-1", at(&here)), "the first sign-in stays");
+            sign_ins.end(Some(here.clone()));
+            here = next.clone();
+        }
+        assert_eq!(bound.of("rec-1"), Some(started.clone()));
+        assert_eq!(recording_owner(bound.of("rec-1").as_ref(), &at(&b), sign_ins.ended_as(started.number).as_ref()), Some(a.clone()));
+        // A sign-in whose account was never read: an account of its server not known, which waits; the account read in
+        // that sign-in before it ended counts.
+        let never_read = SignIn { number: 7, signed_in: true, owner: Some(unknown.clone()) };
+        let later = SignIn { number: 8, signed_in: true, owner: Some(b.clone()) };
+        let held = recording_owner(Some(&never_read), &later, Some(&unknown)).unwrap();
+        assert!(!held.is_known() && held.server == SERVER);
+        assert!(!may_upload(Some(&held), Some(&b)) && !may_upload(Some(&held), Some(&unknown)), "never sent under a later sign-in");
+        assert_eq!(recording_owner(Some(&never_read), &later, Some(&a)), Some(a.clone()), "its account read before it ended");
+        // Started while signed out: the account account.json still named. Before any sign-in at all: nobody's.
+        assert_eq!(recording_owner(Some(&SignIn { number: 3, signed_in: false, owner: Some(a.clone()) }), &later, None), Some(a.clone()));
+        assert_eq!(recording_owner(Some(&SignIn::default()), &later, None), None);
+        assert_eq!(recording_owner(None, &later, None), None, "none bound: not started this run");
+        // The rule `whose` tells a live session's usage by, with an account not known as its server alone.
+        for (asked, ended_as) in [(Some(&a), None), (Some(&unknown), Some(&b)), (Some(&unknown), Some(&unknown)), (None, Some(&a))] {
+            let (owner, ended) = whose(&SignIn { number: 1, signed_in: true, owner: asked.cloned() }, &later, ended_as);
+            assert!(ended);
+            assert_eq!(owner_at_end(asked, ended_as), owner.map(|o| if o.is_known() { o } else { o.server_only() }));
+        }
+        // Kept until its decision is stored; the newest 16.
+        assert_eq!(bound.started_in(started.number).len(), 1);
+        assert!(bound.started_in(started.number + 1).is_empty());
+        bound.forget("rec-1");
+        assert_eq!(bound.of("rec-1"), None);
+        (0..20).for_each(|i| assert!(bound.bind(&format!("r{i}"), started.clone())));
+        assert_eq!(bound.started_in(started.number).len(), 16);
+        assert!(bound.of("r3").is_none() && bound.of("r19").is_some());
+    }
+
+    #[test]
+    fn a_recording_s_account_is_written_beside_its_audio_and_a_restart_puts_it_back_for_that_account() {
+        // Security review: after a restart the sign-in counter starts again, so whose a recording cut short is comes from
+        // its owner.json: the account here's only when it started in this very sign-in.
+        let data = tempfile::tempdir().unwrap();
+        let recordings = data.path().join("recordings");
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        let unknown = Owner::new(SERVER, None);
+        let dir = recordings.join("rec-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        RecordingOwner { owner: Some(a.clone()), sign_in: Some("S-1".into()) }.save(&dir).unwrap();
+        let kept = RecordingOwner::load(&dir);
+        assert_eq!(recovered_owner(kept.as_ref(), Some("S-1"), true, Some(&b)), None, "the same sign-in: the account here's");
+        assert_eq!(recovered_owner(kept.as_ref(), Some("S-2"), true, Some(&b)), Some(a.clone()), "after another sign-in: Ayesha's");
+        assert_eq!(recovered_owner(kept.as_ref(), None, true, Some(&b)), Some(a.clone()), "signed out since");
+        // Started while signed out (no id): never taken for the account of a later time signed out.
+        assert_eq!(recovered_owner(Some(&RecordingOwner { owner: Some(a.clone()), sign_in: None }), None, true, Some(&b)), Some(a.clone()));
+        // The hand-over writes what the sign-in it started in ended as: an account not known as its server alone, the
+        // account when it was read by then; a folder that went is left.
+        std::fs::create_dir_all(recordings.join("rec-2")).unwrap();
+        let never_read = SignIn { number: 4, signed_in: true, owner: Some(unknown.clone()) };
+        note_recording_owners(&recordings, &[("rec-2".into(), never_read.clone()), ("gone".into(), never_read.clone())], Some(&unknown), Some("S-3")).unwrap();
+        assert!(!recordings.join("gone").exists());
+        let held = recovered_owner(RecordingOwner::load(&recordings.join("rec-2")).as_ref(), Some("S-4"), false, Some(&b)).unwrap();
+        assert!(!held.is_known() && !may_upload(Some(&held), Some(&b)), "waits: whose it is can't be told");
+        note_recording_owners(&recordings, &[("rec-2".into(), never_read)], Some(&a), Some("S-3")).unwrap();
+        assert_eq!(RecordingOwner::load(&recordings.join("rec-2")), Some(RecordingOwner { owner: Some(a.clone()), sign_in: Some("S-3".into()) }));
+        // No owner.json (kept before it was written): an account not known of the server here once someone signed in
+        // after it started; else the account here's.
+        let none = recovered_owner(None, Some("S-9"), true, Some(&b)).unwrap();
+        assert!(!none.is_known() && none.server == SERVER && !may_upload(Some(&none), Some(&b)));
+        assert_eq!(recovered_owner(None, Some("S-9"), false, Some(&b)), None);
+    }
+
+    #[test]
+    fn a_sign_in_a_crash_cut_short_before_its_queue_was_handed_over_never_sends_that_queue_with_the_new_token() {
+        // Security review: the new token is kept, then the app stops before the queue is handed over: account.json still
+        // names Ayesha, the keychain has Sara's token. At the next start the mark is still there: Ayesha's sign-in ends as
+        // hers and her work waits for her; the token counts as an account of its server not known until the server says
+        // whose it is, and Ayesha's work never goes with it.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        let a = Owner::new(SERVER, Some("ayesha@example.test"));
+        let b = Owner::new(SERVER, Some("sara@example.test"));
+        a.save(dir).unwrap();
+        queue_one_of_each(dir);
+        queue_live(dir, &["u-a"], &["d-a"], &["e-a"]);
+        // The sign-in begins (its mark), its token is kept, and the app stops here.
+        begin_sign_in(dir).unwrap();
+        assert!(sign_in_cut_short(dir));
+        let mut renewed = 0;
+        assert!(
+            finish_cut_short(dir, Some(SERVER), || {
+                renewed += 1;
+                Ok(())
+            })
+            .unwrap()
+        );
+        assert_eq!(renewed, 1, "a fresh sign-in id, so Ayesha's recordings put back later are told apart");
+        assert!(!sign_in_cut_short(dir), "the mark goes once it is done");
+        assert_eq!(owners(dir), std::array::from_fn(|_| Some(a.clone())));
+        assert_eq!(live(dir), Default::default());
+        assert_eq!(set_aside_for(dir, &a, false), (strings(&["u-a"]), strings(&["d-a"]), strings(&["e-a"])));
+        let token_s = current(dir, Some(SERVER));
+        assert_eq!(token_s, Some(Owner::new(SERVER, None)), "an account of the server not known yet");
+        assert!(owners(dir).iter().all(|o| !may_upload(o.as_ref(), token_s.as_ref())));
+        // The server says the token is Sara's (`learn`): Ayesha's work still waits, and comes back when she signs in.
+        hand_over(dir, token_s.as_ref(), &b, true).unwrap();
+        assert!(owners(dir).iter().all(|o| !may_upload(o.as_ref(), Some(&b))));
+        assert_eq!(live(dir), Default::default());
+        all_or_nothing(dir, || sign_in_ends(dir, Some(&b)).and_then(|()| hand_over(dir, Some(&b), &a, true))).unwrap();
+        assert_eq!(live(dir), (strings(&["u-a"]), strings(&["d-a"]), strings(&["e-a"])));
+        assert!(owners(dir).iter().all(|o| may_upload(o.as_ref(), Some(&a))));
+        // A finish that fails at a write leaves everything as it was, the mark too (tried again by the upload worker).
+        begin_sign_in(dir).unwrap();
+        let blocked = paths::held(dir).with_extension("json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        let before = files(dir);
+        assert!(finish_cut_short(dir, Some(SERVER), || panic!("not before the hand-over")).is_err());
+        assert_eq!(files(dir), before, "nothing half done");
+        std::fs::remove_dir(&blocked).unwrap();
+        // A mark another sign-in made meanwhile stays; one's own goes; with none there is nothing to finish.
+        std::fs::remove_file(paths::signing_in(dir)).unwrap();
+        let first = begin_sign_in(dir).unwrap();
+        let second = begin_sign_in(dir).unwrap();
+        sign_in_done(dir, &first).unwrap();
+        assert!(sign_in_cut_short(dir));
+        sign_in_done(dir, &second).unwrap();
+        assert!(!sign_in_cut_short(dir));
+        let before = files(dir);
+        assert!(!finish_cut_short(dir, Some(SERVER), || panic!("nothing to renew")).unwrap());
+        assert_eq!(files(dir), before);
     }
 }

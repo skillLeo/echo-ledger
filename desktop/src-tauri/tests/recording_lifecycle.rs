@@ -748,7 +748,7 @@ fn a_discarded_folder_is_marked_before_its_entry_leaves_pending_json() {
     let mut store = files.load();
     store.items.clear();
     store.save(&files.pending).unwrap();
-    let recovery = desktop_lib::recovery::recover(root.path(), Utc::now());
+    let recovery = desktop_lib::recovery::recover(root.path(), Utc::now(), &std::sync::Mutex::new(()));
     assert!(recovery.recovered.is_empty(), "never offered back");
     assert!(!folder.exists());
 }
@@ -1336,7 +1336,7 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
     let crashed = recording("rec-crashed");
     call_rules::mark_dropped(data.path(), &crashed, &["s-2".to_string()], &lock).unwrap();
     assert!(crashed.exists());
-    let start = desktop_lib::recovery::recover(data.path(), Utc::now() + chrono::Duration::minutes(5));
+    let start = desktop_lib::recovery::recover(data.path(), Utc::now() + chrono::Duration::minutes(5), &std::sync::Mutex::new(()));
     assert_eq!(start.removed, ["rec-crashed"]);
     assert!(start.recovered.is_empty() && !crashed.exists());
     assert!(DiscardQueue::load(&paths::discards(data.path())).items.contains(&"s-2".to_string()));

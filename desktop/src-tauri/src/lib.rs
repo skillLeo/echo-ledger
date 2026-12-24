@@ -75,8 +75,8 @@ pub mod win_check;
 pub mod wintitle;
 pub mod server_notice;
 
-use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -180,9 +180,9 @@ pub struct AppState {
     pub browser_sign_in: Mutex<Option<account::BrowserSignIn>>,
     /// A new email's sign-up between its code and its name (v1.6), in memory only.
     pub pending_sign_up: Mutex<Option<account::PendingSignUp>>,
-    /// The account the running recording was made under, when another account signed in while it ran (its client
-    /// reference and the account).
-    pub recording_owner: Mutex<Option<(String, owner::Owner)>>,
+    /// The sign-in each recording of this run started in, kept until its decision is stored: whose it is is told from
+    /// it as the decision is stored (`owner::recording_owner`).
+    pub recording_sign_ins: owner::RecordingSignIns,
     /// The recording started from the "Record?" chip (its client_ref): the person's own act, so no call rule, Don't
     /// record or short call deletes it (decisions 28 and 29); it still stops by itself.
     pub chip_recording: Mutex<Option<String>>,
@@ -193,6 +193,9 @@ pub struct AppState {
     pub prefs_drain: crate::call_prefs::Drain,
     /// The server said who this computer is signed in as (or that it has no accounts) this run.
     pub owner_checked: AtomicBool,
+    /// A sign-in a crash cut short could not be finished at the start (`owner::finish_cut_short`): the upload worker
+    /// finishes it first and sends nothing until it is done.
+    pub sign_in_cut_short: AtomicBool,
     /// The sign-in's number this run, moved on by every sign-in and sign-out under the queue lock (what was asked for
     /// in one sign-in is told from what a later one asks, [`owner::SignIn`]), and the account each that ended was.
     sign_ins: owner::SignIns,
@@ -230,7 +233,10 @@ pub struct AppState {
 impl AppState {
     /// `smoke`: the smoke test's state, with nothing that reads the keychain.
     fn load(data_dir: PathBuf, smoke: bool) -> Self {
-        let settings = Settings::load(&data_dir.join("settings.json"));
+        let mut settings = Settings::load(&data_dir.join("settings.json"));
+        // A sign-in a crash cut short between keeping its token and handing its queue over: finished before anything
+        // records, queues or sends, as a sign-in whose account is not read yet.
+        let cut_short = !Self::finish_cut_short(&data_dir, &mut settings);
         // One keychain item for the token and the screens key on a Mac, so an update asks for the password once.
         let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) =
             if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };
@@ -296,11 +302,12 @@ impl AppState {
             screens: screens::Screens::new(Box::new(screens::platform::Native), screen_keys),
             browser_sign_in: Mutex::new(None),
             pending_sign_up: Mutex::new(None),
-            recording_owner: Mutex::new(None),
+            recording_sign_ins: owner::RecordingSignIns::default(),
             chip_recording: Mutex::new(None),
             rule_offer: Mutex::new(crate::call_prefs::OfferSlot::default()),
             prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
+            sign_in_cut_short: AtomicBool::new(cut_short),
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
@@ -332,6 +339,41 @@ impl AppState {
 
     pub fn settings(&self) -> Settings {
         self.lock_settings().clone()
+    }
+
+    /// A sign-in a crash cut short, finished at the start (`owner::finish_cut_short`), its fresh id kept with the
+    /// settings. True when nothing is left to finish.
+    fn finish_cut_short(data_dir: &Path, settings: &mut Settings) -> bool {
+        let server = settings.server_url.clone();
+        let path = data_dir.join("settings.json");
+        let finished = owner::finish_cut_short(data_dir, server.as_deref(), || {
+            settings.sign_in_id = Some(uuid::Uuid::new_v4().to_string());
+            Ok(settings.save(&path)?)
+        });
+        if let Err(e) = &finished {
+            eprintln!("[echoledger] a sign-in cut short is finished later, nothing is sent until then: {e}");
+        }
+        finished.is_ok()
+    }
+
+    /// A sign-in a crash cut short that the start could not finish, finished now (the caller holds the queue lock). True
+    /// when nothing is left to finish.
+    pub fn finish_cut_short_locked(&self) -> bool {
+        if !self.sign_in_cut_short.load(Ordering::SeqCst) {
+            return true;
+        }
+        let server = self.lock_settings().server_url.clone();
+        let renew = || self.update_settings(|s| s.sign_in_id = Some(uuid::Uuid::new_v4().to_string())).map(|_| ());
+        match owner::finish_cut_short(&self.data_dir, server.as_deref(), renew) {
+            Ok(_) => {
+                self.sign_in_cut_short.store(false, Ordering::SeqCst);
+                true
+            }
+            Err(e) => {
+                eprintln!("[echoledger] a sign-in cut short is still not finished: {e}");
+                false
+            }
+        }
     }
 
     /// A look at a few settings without copying them all (the screen-share safety net reads two of them several times
@@ -716,8 +758,8 @@ pub fn run() {
             // follow "After a call"; encoding takes a moment, so it runs beside the start-up.
             let recovering = handle.clone();
             std::thread::spawn(move || {
-                let data_dir = recovering.state::<AppState>().data_dir.clone();
-                let recovery = recovery::recover(&data_dir, chrono::Utc::now());
+                let state = recovering.state::<AppState>();
+                let recovery = recovery::recover(&state.data_dir, chrono::Utc::now(), &state.queue_lock);
                 if !recovery.recovered.is_empty() {
                     actions::after_recovery(&recovering, &recovery.cut_short);
                 }
