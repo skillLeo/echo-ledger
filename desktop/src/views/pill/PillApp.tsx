@@ -188,7 +188,8 @@ export default function PillApp() {
       setShareHide(shareHideOf(settings?.mainShareHide));
       void platform.then((on) => {
         if (!alive) return;
-        const label = (key?: string) => (key ? prettyShortcut(key, on, "en") : undefined);
+        // The menu form, as every other menu and tooltip writes keys ("Ctrl+Alt+Shift+M", not Settings' "Ctrl + Alt + …").
+        const label = (key?: string) => (key ? prettyShortcut(key, on, "en").replace(/ \+ /g, "+") : undefined);
         setKeys({ stop: label(bound.toggle_saving), capture: label(bound.capture_screen), captions: label(bound.toggle_captions) });
       });
     };

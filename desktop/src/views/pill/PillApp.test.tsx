@@ -1346,6 +1346,22 @@ describe("one layout for every recording (the new look)", () => {
     expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌃⌥⌘M)");
   });
 
+  it("writes Windows keys in the menu form, as every other menu does, not Settings' spaced form", async () => {
+    document.documentElement.dataset.platform = "windows";
+    respondAll({ window_appearance: { material: "none", accent: null, platform: "windows" } });
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp", elapsedMs: 100_000 }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (Ctrl+Alt+Shift+R)");
+    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (Ctrl+Shift+Space)");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
+    expect(screen.getByRole("menuitem", { name: /Capture screen now/ })).toHaveTextContent("Ctrl+Alt+Shift+M");
+    expect(document.body.textContent).not.toContain("Ctrl + ");
+  });
+
   it("Hide from screen shares runs on the pill's own command, and a failure is said on the pill", async () => {
     respondAll({ pill_hide_from_shares: undefined });
     await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
