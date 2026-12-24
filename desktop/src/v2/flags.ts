@@ -54,6 +54,12 @@ export const UI_FLAG_NAMES = [
   // RD-1: the captions and the Call Assistant card small by default, in sizes S, M and L. The core sizes and places them
   // (overlay/floating.rs); the pages draw the frame (v2/floating).
   "ui_compact_floating",
+  // ROW_MENU.md: rows like a chat app's: no hover buttons or box, one chevron under the time, one menu of ours for the
+  // chevron, a right-click and Shift+F10 (kept inside the window), the row's state drawn on it, selection mode.
+  "row_menu_v2",
+  // Labels v2 (contract 2.0.0-ce): a label's icon, the row menu's searchable Labels list with Create label, L on a row,
+  // labels on many in selection mode, and a row's labels as chips (icon and name), dots when the list is narrow.
+  "labels_v2",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;
