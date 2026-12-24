@@ -80,6 +80,13 @@ it('shows the voice recorder and a place for the kept notes', function () {
     expect(requestMessagePage('en', ['voiceNotes' => false]))->toMatch('/rq-voice-part"[^>]*\shidden/');
 });
 
+it('takes screenshots and files, saying which ones', function () {
+    expect(requestMessagePage())->toContain('Screenshots and files')->toContain('Choose files')->toContain('Take screenshot')
+        ->toContain('Sound, video, PDF, Word, text and pictures.');
+    expect(requestMessagePage('en', ['documents' => []]))->toContain('Sound and video files.')
+        ->not->toContain('Sound, video, PDF, Word, text and pictures.');
+});
+
 it('gives its scripts every word they show, and the link\'s limits', function () {
     $html = requestMessagePage();
     $words = requestMessageData($html, 'words');

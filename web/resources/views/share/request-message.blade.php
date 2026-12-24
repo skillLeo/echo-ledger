@@ -8,6 +8,8 @@
      the sender's name and email, then Review and send. The scripts are resources/js/request/*.js; without them the page
      says sending needs JavaScript. Words the scripts show come from here, so they follow the visitor's language. --}}
 @php
+    // What the link takes now (the server lists documents while it takes them: with a project, or with this flag on).
+    $takesDocuments = ($config['documents'] ?? []) !== [];
     $voiceMinutes = intdiv((int) ($config['voiceMaxSeconds'] ?? 1800), 60);
     $words = [
         'message' => [
@@ -17,6 +19,18 @@
             'nearLimit' => __(':left characters left.'),
             'nearLimitOne' => __('1 character left.'),
             'atLimit' => __('The message is at its limit of :limit characters.'),
+        ],
+        'files' => [
+            'notTaken' => $takesDocuments ? __('This type of file is not taken here.') : __('Only sound and video files are taken here.'),
+            'empty' => __('This file is empty.'),
+            'tooLarge' => __('Larger than :size.'),
+            'documentTooLarge' => __('Documents and pictures can be at most :size.'),
+            'tooMany' => __('This link takes up to :count files, voice notes included.'),
+            'screenshotName' => __('Screenshot :n'),
+            'screenshotFailed' => __('The screenshot could not be taken. Try again, or paste one with Ctrl+V.'),
+            'added' => __(':name added.'),
+            'remove' => __('Remove :name'),
+            'removed' => __(':name removed.'),
         ],
         'voice' => [
             'record' => __('Record a voice note'),
@@ -163,9 +177,33 @@
                 </template>
             </section>
 
+            <section class="rq-part" aria-labelledby="rq-files-title">
+                <h2 class="rq-part-title" id="rq-files-title">{{ __('Screenshots and files') }} <span class="rq-optional">{{ __('optional') }}</span></h2>
+                <label class="rq-dropzone">
+                    <input type="file" class="rq-pick-files" multiple hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+                    <span class="rq-drop-lead">{{ __('Choose files') }}</span>
+                    <span class="rq-drop-sub">{{ __('or drop them here. Paste a screenshot with Ctrl+V.') }}</span>
+                </label>
+                <div class="rq-file-actions">
+                    <button type="button" class="rq-secondary" data-files="screenshot" hidden>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                        {{ __('Take screenshot') }}
+                    </button>
+                    <span class="rq-types">{{ $takesDocuments ? __('Sound, video, PDF, Word, text and pictures.') : __('Sound and video files.') }}</span>
+                </div>
+                <p class="rq-alert rq-files-alert" role="alert" hidden></p>
+                <ul class="rq-files" aria-label="{{ __('Screenshots and files') }}"></ul>
+                <template id="rq-x"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></template>
+                <p class="rq-said rq-files-said" aria-live="polite"></p>
+            </section>
+
         </div>
 
         <noscript><p class="error">{{ __('Sending a message needs JavaScript.') }}</p></noscript>
     </div>
+    <script nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}">
+        {!! file_get_contents(resource_path('js/size-core.cjs')) !!}
+    </script>
     @vite(['resources/css/request.css', 'resources/js/request/page.js'])
 @endsection
