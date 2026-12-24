@@ -246,6 +246,14 @@ impl StreamPlan {
         self.phase
     }
 
+    /// Since when the run being opened has been opening (its token asked for since then); none while no run opens.
+    pub fn opening_since(&self) -> Option<Instant> {
+        match self.phase {
+            Phase::Opening { since } => Some(since),
+            _ => None,
+        }
+    }
+
     /// Sessions this plan has opened (every [`Step::Open`]).
     pub fn opened_total(&self) -> u32 {
         self.opened_total

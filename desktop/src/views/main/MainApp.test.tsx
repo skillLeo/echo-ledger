@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import MainApp from "./MainApp";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, sampleEntitlements, makeNavigate, makePendingItem, makeRecording, makeSettings, makeStatus } from "../../test/fixtures";
-import { OPEN_SECTION_EVENT, resetEntitlementsForTests } from "../../lib/entitlements";
+import { OPEN_SECTION_EVENT, closeUpgradeSheet, resetEntitlementsForTests, useUpgradeSheet } from "../../lib/entitlements";
 import type { AppStatus } from "../../lib/ipc";
 import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
 import { answerConfirm } from "../../test/confirm";
@@ -1284,6 +1284,27 @@ describe("MainApp and what the plan allows (v1.6)", () => {
       window.dispatchEvent(new Event("focus"));
     });
     await waitFor(() => expect(callsOf("entitlements_get")).toHaveLength(2));
+  });
+
+  it("opens the upgrade sheet at the plan the core names (See plans beside captions, or a dictation the plan refused)", async () => {
+    resetEntitlementsForTests();
+    respond("entitlements_get", makeEntitlements());
+    await renderPaired();
+    let sheet: ReturnType<typeof useUpgradeSheet> = null;
+    function Probe() {
+      sheet = useUpgradeSheet();
+      return null;
+    }
+    render(<Probe />);
+    // An earlier test's sheet may still be open: closed first, so the event's own sheet is what opens.
+    act(() => closeUpgradeSheet());
+    expect(sheet).toBeNull();
+    await emitEvent("plan:upgrade", { plan: "pro" });
+    await waitFor(() => expect(sheet).toMatchObject({ feature: null, plan: "pro", step: null }));
+    act(() => closeUpgradeSheet());
+    await emitEvent("plan:upgrade", { plan: null });
+    await waitFor(() => expect(sheet).toMatchObject({ feature: null, plan: null }));
+    act(() => closeUpgradeSheet());
   });
 
   it("keeps working with an older server that has no entitlements", async () => {

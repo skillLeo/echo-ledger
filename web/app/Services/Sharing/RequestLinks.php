@@ -16,6 +16,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Recording;
 use App\Models\RequestLink;
+use App\Models\RequestSend;
 use App\Models\RequestUpload;
 use App\Models\User;
 use App\Models\Workspace;
@@ -166,11 +167,12 @@ final class RequestLinks
      *
      * @param  array{name: string, size: int, sha256: string, type?: string|null}  $file
      */
-    public function start(RequestLink $link, array $file): RequestUpload
+    public function start(RequestLink $link, array $file, ?RequestSend $send = null): RequestUpload
     {
         $sha = strtolower($file['sha256']);
         $size = (int) $file['size'];
-        $unfinished = $link->uploads()->where('sha256', $sha)->where('size_bytes', $size)->where('status', 'uploading')
+        // On a message page an upload belongs to its send: another send never picks it up.
+        $unfinished = $link->uploads()->where('request_send_id', $send?->id)->where('sha256', $sha)->where('size_bytes', $size)->where('status', 'uploading')
             ->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))->first();
         if ($unfinished instanceof RequestUpload) {
             return $unfinished;
@@ -200,11 +202,14 @@ final class RequestLinks
         $name = (string) preg_replace('/\p{C}+/u', '', basename(str_replace('\\', '/', $file['name'])));
         $name = mb_substr(trim($name), 0, 255) ?: 'File';
 
-        return DB::transaction(function () use ($link, $project, $audioMime, $name, $size, $sha): RequestUpload {
+        return DB::transaction(function () use ($link, $project, $audioMime, $name, $size, $sha, $send): RequestUpload {
             // One start at a time in a workspace, and the checks run again once the new upload is in: two senders at
             // once cannot pass the link's number of files or the plan's storage together (the refusal rolls it back).
             Workspace::query()->whereKey($link->workspace_id)->lockForUpdate()->first();
             $upload = $this->newUpload($link, $project, $audioMime, $name, $size, $sha);
+            if ($send !== null) {
+                $upload->update(['request_send_id' => $send->id]);
+            }
             $this->assertFilesLeft($link, 1);
             $this->assertRoom($link, 0);
 
