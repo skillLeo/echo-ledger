@@ -1,0 +1,13 @@
+# Store submission kits
+
+One checklist per store, with every answer ready to paste, so each owner step takes under 5 minutes and no review
+comes back for a missing item. The rules behind the answers, with their sources, are in [LAUNCH.md](../LAUNCH.md).
+
+| File | What it is for |
+|---|---|
+| [google-play.md](google-play.md) | Google Play: listing (English and Urdu), App content, Data safety, permissions, release |
+| [review-account.md](review-account.md) | The reviewers' sign-in: how it is made, its sample content, the instructions to paste |
+| [ASSETS.md](ASSETS.md) | Icons, feature graphic and screenshots for every store |
+| [ai-answer-reports.md](ai-answer-reports.md) | How people report an AI answer (Play's AI-generated content policy) |
+
+Apple follows after the D-U-N-S number.
