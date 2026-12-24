@@ -250,10 +250,10 @@ class Sidebar extends FilamentSidebar
                 'project.rename' => $this->mountAction('renameProject', ['id' => $id]),
                 'project.archive' => ProjectArchive::toggle($project),
                 // As the apps' project menu: its brief and memory (the page's Overview), a request link that files into
-                // it, and who it was sent to (the web's Members until the page has that tab).
+                // it, and its members (the page's Members tab; the Sent to sheet without the new look, which has no such tab).
                 'project.instructions' => $this->redirect(ClientResource::getUrl('view', ['record' => $project->id, 'tab' => 'overview'])),
                 'project.requestFiles' => $this->redirect(RequestLinksPage::getUrl(['action' => 'create', 'actionArguments' => ['project' => $project->id]])),
-                'project.members' => $this->redirect(ClientResource::getUrl('view', ['record' => $project->id, 'action' => 'sentTo'])),
+                'project.members' => $this->redirect(ClientResource::getUrl('view', ['record' => $project->id] + (ConsoleV2::library() ? ['tab' => 'members'] : ['action' => 'sentTo']))),
                 'project.delete' => $this->mountAction('deleteProject', ['id' => $id]),
                 default => null,
             };
