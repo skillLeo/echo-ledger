@@ -386,6 +386,25 @@ describe("Help › Shortcuts and Settings › Keyboard shortcuts follow the layo
     expect(off.map(([, what]) => what)).not.toContain("Look at screen");
     expect(off.length).toBe(mac.length - 2);
   });
+
+  it("with the captions and the card small by default, their size keys, each saying when it works", async () => {
+    const anywhere = async (compactFloating: boolean) => {
+      respond("get_settings", { ...makeSettings(), shortcuts: { ...makeSettings().shortcuts, small_window: "CommandOrControl+Alt+Shift+1", medium_window: "CommandOrControl+Alt+Shift+2", large_window: "" } });
+      const { unmount } = render(<div className="el-root"><HelpV2 platform="windows" onBack={() => undefined} start={{ tab: "shortcuts", seq: 1 }} compactFloating={compactFloating} /></div>);
+      await act(flushAsync);
+      const rows = [...document.querySelectorAll('dl[aria-label="Anywhere on this computer"] .el-keys__row')].map((row) => [
+        row.querySelector("kbd")!.textContent, row.querySelector("dd")!.firstChild!.textContent, row.querySelector(".el-keys__note")?.textContent ?? null,
+      ]);
+      unmount();
+      return rows;
+    };
+    const on = await anywhere(true);
+    const line = "Works while the captions or the Assistant show";
+    expect(on.slice(-3)).toEqual([["Ctrl + Alt + Shift + 1", "Small window", line], ["Ctrl + Alt + Shift + 2", "Medium window", line], ["Not set", "Large window", line]]);
+    const off = await anywhere(false);
+    expect(off.map(([, what]) => what)).not.toContain("Small window");
+    expect(off.length).toBe(on.length - 3);
+  });
 });
 
 describe("the older Help sheet (? when the new Help can't be reached) follows the layout too", () => {
