@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -97,8 +98,10 @@ class ActivityRowMenuTest : ScreenTest() {
         compose.waitForIdle()
     }
 
-    private fun tap(text: String) {
-        compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+    /** Taps the menu's line for [id] (actions.json's), whatever its words. */
+    private fun tap(id: String) {
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, ACTION_TAG + id) and hasClickAction())
+            .onFirst().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
@@ -115,7 +118,7 @@ class ActivityRowMenuTest : ScreenTest() {
         longPress("Transcription failed")
         pumpUntil("the menu") { menuIds().isNotEmpty() }
         assertEquals(listOf("place.open", "activity.markRead"), menuIds())
-        tap("Mark as read")
+        tap("activity.markRead")
         pumpUntil("marked read") { listOf("a") in marked }
         assertTrue("the menu closed", menuIds().isEmpty())
     }
@@ -125,7 +128,7 @@ class ActivityRowMenuTest : ScreenTest() {
         showActivity(rowMenu = true)
         longPress("Transcription failed")
         pumpUntil("the menu") { menuIds().isNotEmpty() }
-        tap("Open")
+        tap("place.open")
         pumpUntil("opened") { opened == listOf("s-a") }
     }
 
@@ -135,7 +138,7 @@ class ActivityRowMenuTest : ScreenTest() {
         longPress("Upload failed")
         pumpUntil("the menu") { menuIds().isNotEmpty() }
         assertEquals("no Open: it leads nowhere", listOf("activity.markRead", "activity.retry"), menuIds())
-        tap("Try again")
+        tap("activity.retry")
         pumpUntil("sent again") { retried == 1 }
     }
 
