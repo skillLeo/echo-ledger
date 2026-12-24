@@ -175,7 +175,7 @@ export function LibraryTable({ groups, columns, collapsed, onFold, selecting, pi
                       <span className="el-table__title" dir="auto">{name}</span>
                       {item.pinned && <span className="el-row__pin"><Icon icon={Icons.PinIcon} /><span className="el-visually-hidden">{t("Pinned")}</span></span>}
                     </button>
-                    {recovered?.has(item.id) && <Badge tone="accent">{RECOVERED_CHIP}</Badge>}
+                    {recovered?.has(item.id) && <Badge tone="accent">{t(RECOVERED_CHIP)}</Badge>}
                   </td>
                   {columns.map((c) => <td key={c} dir="auto">{cell(item, c, viewsOf ? viewsOf(item) : item.transcript?.views ?? null)}</td>)}
                   <td className="el-table__actions">{selecting ? null : rowActions(item)}</td>
