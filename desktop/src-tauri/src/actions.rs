@@ -289,7 +289,7 @@ pub(crate) async fn ensure_server_session(app: &AppHandle, info: &crate::audio::
         // The recording stopped meanwhile: the stop flow (or its outcome) owns the session now.
         Attach::Deferred => Err(AppError::msg("The recording ended before live captions could start.")),
         Attach::Orphan => {
-            queue_discard(app, id)?;
+            delete_sessions(&state, state.recording_sign_ins.of(&info.client_ref).as_ref(), &[id])?;
             Err(AppError::msg("The recording ended before live captions could start."))
         }
     }
@@ -1098,9 +1098,8 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
         Ok(Some((finished, session, _))) => {
             let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&finished.info.client_ref);
             pending::discard_recording_files(&state.data_dir, &finished.output.dir, &finished.info.client_ref);
-            for id in session.into_iter().chain(late) {
-                queue_discard(app, id)?;
-            }
+            let sessions: Vec<String> = session.into_iter().chain(late).collect();
+            delete_sessions(&state, state.recording_sign_ins.of(&finished.info.client_ref).as_ref(), &sessions)?;
         }
         Ok(None) => {}
         // Its files could not be finished: what was written goes all the same, so it never comes back as recovered.
@@ -1124,10 +1123,8 @@ fn discard_unfinished(app: &AppHandle, client_ref: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
     pending::discard_recording_files(&state.data_dir, &paths::recordings(&state.data_dir).join(client_ref), client_ref);
-    if let Some(id) = late {
-        queue_discard(app, id)?;
-    }
-    Ok(())
+    delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())
+
 }
 
 /// Whether a discard meant for `expected` (any recording when `None`) applies to the recording `running` now (pure).
@@ -1161,9 +1158,8 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         let withheld = input_withheld(&finished.output.mic_wav, &finished.output.system_wav);
         crate::recovery::delete_recording_folder(&finished.output.dir);
         crate::screens::forget(app, &client_ref);
-        for id in session.into_iter().chain(late) {
-            queue_discard(app, id)?;
-        }
+        let sessions: Vec<String> = session.into_iter().chain(late).collect();
+        delete_sessions(&state, started.as_ref(), &sessions)?;
         // Deleted on purpose: nothing to say about what it held.
         if pill != Some(CallChoice::Delete) {
             // Where Stop was pressed: the pill, still on screen as it closes, says it in plain words (a pill the person
@@ -1217,7 +1213,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // Before the short calls, so such a call is never kept for 24 hours among the skipped.
     if end.drops {
         let sessions: Vec<String> = decision.server_session_id().map(str::to_string).into_iter().chain(late).collect();
-        drop_for_rule(app, &finished.output.dir, &client_ref, &sessions);
+        drop_for_rule(app, &finished.output.dir, &client_ref, &sessions, started.as_ref());
         return Ok(false);
     }
     // Short or silent automatic calls go quietly, unless the person chose for this one: before every other rule.
@@ -1399,9 +1395,8 @@ fn surfaces(state: &crate::AppState) -> std::sync::MutexGuard<'_, crate::after_c
 /// new one when it uploads).
 fn skip_finished(app: &AppHandle, mut decision: PendingDecision, late: Option<String>, reason: SkipReason, now: chrono::DateTime<Utc>, started: Option<&crate::owner::SignIn>) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    for session in decision.take_server_session().into_iter().chain(late) {
-        queue_discard(app, session)?;
-    }
+    let sessions: Vec<String> = decision.take_server_session().into_iter().chain(late).collect();
+    delete_sessions(&state, started, &sessions)?;
     let mut call = SkippedCall { decision, reason, skipped_at: now };
     let expires = call.expires_at();
     {
@@ -2042,16 +2037,20 @@ pub async fn undo_saved(app: &AppHandle, id: &str) -> AppResult<()> {
     if discard_upload(app, id).is_ok() {
         return Ok(());
     }
-    if let Some(session) = uploaded {
-        let deleted = match state.api() {
-            Ok(api) => api.delete_session(&session).await,
-            Err(e) => Err(e),
+    if let Some((session, sign_in)) = uploaded {
+        // With the token of the sign-in it was uploaded in, while that one is still here.
+        let here = state.api_signed_in().ok().filter(|(_, now)| now.number == sign_in.number).map(|(api, _)| api);
+        let deleted = match here {
+            Some(api) => match api.delete_session(&session).await {
+                Ok(()) => true,
+                Err(e) => e.status() == Some(404),
+            },
+            None => false,
         };
-        match deleted {
-            Ok(()) => {}
-            Err(e) if e.status() == Some(404) => {}
-            // Offline or refused for now: the worker deletes it once it can.
-            Err(_) => queue_discard(app, session)?,
+        // Offline or refused for now: the worker deletes it once it can. Another sign-in here since: it waits for the
+        // account it was uploaded as, never sent with this token (`discard_reached`).
+        if !deleted {
+            discard_reached(app, session, &sign_in)?;
         }
         let _ = crate::commands::refresh_library_inner(app).await;
     }
@@ -2215,6 +2214,28 @@ fn recording_owner_locked(state: &crate::AppState, started: Option<&crate::owner
     crate::owner::recording_owner(started, &state.signed_in_locked(), ended_as.as_ref())
 }
 
+/// Who the server sessions of a recording that started in sign-in `started` are deleted for, read under the queue lock
+/// the caller holds (`owner::delete_for`): with the token here only while it is the recording's account's.
+fn delete_for_locked(state: &crate::AppState, started: Option<&crate::owner::SignIn>) -> crate::owner::DeleteFor {
+    let ended_as = started.and_then(|s| state.ended_as(s.number));
+    crate::owner::delete_for(started, &state.signed_in_locked(), ended_as.as_ref(), state.owner().as_ref())
+}
+
+/// Queues the server `sessions` of a recording that started in sign-in `started` to be deleted (a silent, skipped or
+/// discarded one) for its account: with the token here while it is that account's, else held for it until it signs in
+/// again (`owner::queue_deletes`), never sent with another account's token.
+fn delete_sessions(state: &crate::AppState, started: Option<&crate::owner::SignIn>, sessions: &[String]) -> AppResult<()> {
+    if sessions.is_empty() {
+        return Ok(());
+    }
+    {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        crate::owner::queue_deletes(&state.data_dir, &delete_for_locked(state, started), sessions, false)?;
+    }
+    state.upload_notify.notify_one(); // the worker deletes a queued server session
+    Ok(())
+}
+
 /// Lets go of a recording's sign-in on every way out of deciding it: its decision is stored, or it went.
 struct LetGo<'a>(&'a crate::owner::RecordingSignIns, &'a str);
 
@@ -2286,7 +2307,9 @@ async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     }
     let dir = paths::recordings(&state.data_dir).join(&client_ref);
     let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(&client_ref);
-    if let Err(e) = crate::call_rules::mark_dropped(&state.data_dir, &dir, open.as_slice(), &state.queue_lock) {
+    // Its sessions are deleted for the account it started in (another account signed in since: held for it).
+    let started = state.recording_sign_ins.of(&client_ref);
+    if let Err(e) = crate::call_rules::mark_dropped(&state.data_dir, &dir, open.as_slice(), &state.queue_lock, || delete_for_locked(&state, started.as_ref())) {
         eprintln!("[echoledger] marking a recording a call rule stops: {e}");
     }
     // Live Assist first, at once: its session taken, so it sends nothing more of the call while captions finish (never
@@ -2306,17 +2329,18 @@ async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&client_ref);
     let _ = take_call_choice(&state, &client_ref);
     let sessions: Vec<String> = session.into_iter().chain(late).collect();
-    drop_for_rule(app, &dir, &client_ref, &sessions);
+    drop_for_rule(app, &dir, &client_ref, &sessions, started.as_ref());
     forget_captions(app, Some(client_ref.as_str()));
     emit_status(app);
     emit_recording_state(app);
 }
 
 /// A recording a contact's rule said not to keep: marked as leaving, its server sessions queued to be deleted and
-/// erased from the Trash (offline they go later), then its folder goes; one neutral notice.
-fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessions: &[String]) {
+/// erased from the Trash for the account it started in (`started`; offline they go later, another account's at its next
+/// sign-in), then its folder goes; one neutral notice.
+fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessions: &[String], started: Option<&crate::owner::SignIn>) {
     let state = app.state::<crate::AppState>();
-    if let Err(e) = crate::call_rules::drop_recording(&state.data_dir, dir, sessions, &state.queue_lock) {
+    if let Err(e) = crate::call_rules::drop_recording(&state.data_dir, dir, sessions, &state.queue_lock, || delete_for_locked(&state, started)) {
         eprintln!("[echoledger] deleting a recording a call rule stopped: {e}");
     }
     crate::screens::forget(app, client_ref);
@@ -2602,9 +2626,7 @@ async fn end_after_problem(app: &AppHandle) {
 fn keep_unfinished(app: &AppHandle, client_ref: &str) -> bool {
     let state = app.state::<crate::AppState>();
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
-    if let Some(id) = late {
-        let _ = queue_discard(app, id);
-    }
+    let _ = delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());
     let dir = paths::recordings(&state.data_dir).join(client_ref);
     // Put back for its own account (its owner.json, under the queue lock); its sign-in is let go of then.
     let kept = crate::recovery::recover_now(&state.data_dir, &dir, Utc::now(), &state.queue_lock);
@@ -3449,7 +3471,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             let mut surfaces = surfaces(&state);
             let undone = surfaces.take_undone(&id);
             if !undone && let Ok(UploadOutcome::Ready { session_id }) = &result {
-                surfaces.uploaded(&id, session_id, Instant::now());
+                surfaces.uploaded(&id, session_id, sign_in.clone(), Instant::now());
             }
             undone
         };
@@ -4231,7 +4253,7 @@ mod pill_tests {
         assert!(delete.contains("discard_unfinished(app, client_ref)"), "what was written goes, its late session too");
         assert!(body(code(), "pub async fn cancel_recording(").contains("discard_unfinished(app, client_ref)"), "the same as Discard");
         let gone = body(code(), "fn discard_unfinished(");
-        assert!(gone.contains("pending::discard_recording_files(") && gone.contains("queue_discard(app, id)"));
+        assert!(gone.contains("pending::discard_recording_files(") && gone.contains("delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())"));
     }
 
     #[test]
@@ -4401,7 +4423,7 @@ mod pill_tests {
         // One keeping for every recording whose files could not be finished: a session opened while it stopped goes,
         // and it waits as recovered (or is kept at once, as "After a call" says).
         let keep = body(code(), "fn keep_unfinished(");
-        for step in ["end_stop(client_ref)", "queue_discard(app, id)", "crate::recovery::recover_now(", "after_recovery(app, "] {
+        for step in ["end_stop(client_ref)", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())", "crate::recovery::recover_now(", "after_recovery(app, "] {
             assert!(keep.contains(step), "{step}");
         }
         assert!(body(code(), "async fn end_after_problem(").contains("keep_unfinished(app, &info.client_ref)"), "the writer that stopped by itself");
@@ -4642,6 +4664,90 @@ mod upload_round_tests {
         assert!(body(code, "fn recording_owner_locked(").contains("crate::owner::recording_owner(started, &state.signed_in_locked(), ended_as.as_ref())"));
         // Let go of once it is stored or went: on every way out of decide_finished, and after a recovery.
         assert!(body(code, "fn keep_unfinished(").contains("state.recording_sign_ins.forget(client_ref);"));
+    }
+
+    #[test]
+    fn a_call_a_rule_drops_or_skips_after_a_switch_mid_recording_is_deleted_only_with_its_own_account_s_token() {
+        // Ayesha's calls are recording when Sara signs in. A contact's "Don't record" then drops one and the short-calls
+        // rule skips the other. Their server sessions are Ayesha's: no round of Sara's sends them with her token, and
+        // Ayesha's first round after she signs in again does (the dropped one erased from the Trash too).
+        use crate::net::sync::paths;
+        use crate::net::uploader::PurgeSet;
+        use crate::owner::Owner;
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path().to_path_buf();
+        let server = "https://ledger.example.test";
+        let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
+        ayesha.save(&dir).unwrap();
+        crate::settings::Settings { server_url: Some(server.into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
+        let state = crate::AppState::load(dir.clone(), true);
+        *state.token.lock().unwrap() = Some("AYESHA-TOKEN".into());
+        for recording in ["rec-rule", "rec-short"] {
+            std::fs::create_dir_all(paths::recordings(&dir).join(recording)).unwrap();
+            super::bind_recording(&state, recording);
+        }
+        // A sign-in as someone else, as adopt_registration takes it over (under the queue lock).
+        let sign_in = |from: &Owner, to: &Owner, token: &str| {
+            let _guard = state.queue_lock.lock().unwrap();
+            crate::owner::hand_over(&dir, Some(from), to, true).unwrap();
+            state.end_sign_in(Some(from.clone()));
+            *state.token.lock().unwrap() = Some(token.into());
+        };
+        sign_in(&ayesha, &sara, "SARA-TOKEN");
+        // As drop_for_rule and skip_finished queue them.
+        let started = state.recording_sign_ins.of("rec-rule");
+        let folder = paths::recordings(&dir).join("rec-rule");
+        crate::call_rules::drop_recording(&dir, &folder, &["S-RULE".into()], &state.queue_lock, || super::delete_for_locked(&state, started.as_ref())).unwrap();
+        assert!(!folder.exists());
+        super::delete_sessions(&state, state.recording_sign_ins.of("rec-short").as_ref(), &["S-SHORT".into()]).unwrap();
+        let round = super::read_round(&state);
+        let (_, now) = round.signed.as_ref().expect("Sara's round");
+        assert_eq!(now.owner.as_ref(), Some(&sara));
+        assert!(round.discards.is_empty(), "nothing of Ayesha's with Sara's token: {:?}", round.discards);
+        sign_in(&sara, &ayesha, "AYESHA-TOKEN");
+        let round = super::read_round(&state);
+        let (_, now) = round.signed.as_ref().expect("Ayesha's round");
+        assert_eq!(now.owner.as_ref(), Some(&ayesha));
+        assert_eq!(round.discards, ["S-RULE", "S-SHORT"], "deleted in Ayesha's round");
+        let marks = PurgeSet::load(&paths::purges(&dir));
+        assert!(marks.contains("S-RULE") && !marks.contains("S-SHORT"), "the Don't record one erased from the Trash too");
+    }
+
+    #[test]
+    fn every_way_a_recording_s_session_is_deleted_goes_for_the_account_it_started_in() {
+        // A call rule's "Don't record", a skipped or silent call, a discard as it ends, a recording whose files could not
+        // be finished, captions that opened after it ended: each tells whose the recording is under the queue lock and
+        // queues the deletion for that account (held for another one), never in the queue for the token here by itself.
+        let code = code();
+        let helper = body(code, "fn delete_sessions(");
+        assert!(at(helper, "let _guard = state.queue_lock.lock()") < at(helper, "crate::owner::queue_deletes(&state.data_dir, &delete_for_locked(state, started), sessions, false)?;"), "{helper}");
+        assert!(body(code, "fn delete_for_locked(").contains("crate::owner::delete_for(started, &state.signed_in_locked(), ended_as.as_ref(), state.owner().as_ref())"));
+        for (name, call) in [
+            ("fn decide_finished(", "delete_sessions(&state, started.as_ref(), &sessions)?;"),
+            ("fn decide_finished(", "drop_for_rule(app, &finished.output.dir, &client_ref, &sessions, started.as_ref());"),
+            ("fn skip_finished(", "delete_sessions(&state, started, &sessions)?;"),
+            ("pub async fn cancel_recording(", "delete_sessions(&state, state.recording_sign_ins.of(&finished.info.client_ref).as_ref(), &sessions)?;"),
+            ("fn discard_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice())"),
+            ("fn keep_unfinished(", "delete_sessions(&state, state.recording_sign_ins.of(client_ref).as_ref(), late.as_slice());"),
+            ("pub(crate) async fn ensure_server_session(", "delete_sessions(&state, state.recording_sign_ins.of(&info.client_ref).as_ref(), &[id])?;"),
+            ("async fn stop_for_contact_rule(", "|| delete_for_locked(&state, started.as_ref())"),
+            ("async fn stop_for_contact_rule(", "drop_for_rule(app, &dir, &client_ref, &sessions, started.as_ref());"),
+            ("fn drop_for_rule(", "|| delete_for_locked(&state, started)"),
+        ] {
+            assert!(body(code, name).contains(call), "{name}: {call}");
+        }
+        // The keep of a recording that could not finish asks before it lets go of the recording's sign-in.
+        let keep = body(code, "fn keep_unfinished(");
+        assert!(at(keep, "delete_sessions(") < at(keep, "state.recording_sign_ins.forget(client_ref);"), "{keep}");
+        // The live queue by itself only where the owner was told already (Discard on a queued upload of the account here).
+        assert_eq!(code.matches("queue_discard(").count(), 2, "its definition and discard_upload: {code}");
+        assert!(body(code, "pub fn discard_upload(").contains("None => queue_discard(app, session_id)?,"));
+        // Undo on the Saved toast: with the sign-in it was uploaded in while that one is here, else as discard_reached.
+        let undo = body(code, "pub async fn undo_saved(");
+        assert!(at(undo, "if let Some((session, sign_in)) = uploaded {") < at(undo, ".filter(|(_, now)| now.number == sign_in.number)"), "{undo}");
+        assert!(at(undo, "api.delete_session(&session).await") < at(undo, "discard_reached(app, session, &sign_in)?;"), "{undo}");
+        assert!(!undo.contains("state.api()"), "{undo}");
+        assert!(body(code, "async fn run_upload_cycle(").contains("surfaces.uploaded(&id, session_id, sign_in.clone(), Instant::now());"));
     }
 
     #[test]
