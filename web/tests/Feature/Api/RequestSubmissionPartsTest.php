@@ -10,6 +10,7 @@ use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\RequestSubmissionChanges;
 use App\Services\Sharing\RequestSubmissionFiling;
 use App\Services\Storage\RecordingFiles;
 use App\Services\TempFileSweeper;
@@ -124,4 +125,22 @@ it('answers 404 for a part not in the submission, and never files a part taken o
     expect(ClientFile::query()->withoutGlobalScopes()->where('request_submission_id', $submission->id)->pluck('name')->sort()->values()->all())
         ->toBe(['Message from Ahmed.txt', 'shot.png'])
         ->and($document->fresh()->path)->not->toBeNull();
+});
+
+it('never files a part taken out while the submission\'s parts are being filed', function () {
+    $submission = ownerSend($this, file: false);
+    $document = RequestUpload::query()->where('request_submission_id', $submission->id)->where('name', 'scope.txt')->sole();
+    // Taken out the moment its voice note became a recording, as the maker's tap would land mid-run.
+    CaptureSession::created(function (CaptureSession $session) use ($submission, $document): void {
+        if ($session->request_submission_id === $submission->id) {
+            app(RequestSubmissionChanges::class)->removePart($submission, $document->id, $this->device->user);
+            app(RequestSubmissionChanges::class)->removePart($submission, 'message', $this->device->user);
+        }
+    });
+
+    (new FileRequestSubmissionJob($submission->id))->handle(app(RequestSubmissionFiling::class));
+
+    expect(ClientFile::query()->withoutGlobalScopes()->pluck('name')->all())->toBe(['shot.png'])
+        ->and($document->fresh())->client_file_id->toBeNull()->path->not->toBeNull()->removed_at->not->toBeNull()
+        ->and($submission->fresh())->message_file_id->toBeNull()->message_removed_at->not->toBeNull();
 });

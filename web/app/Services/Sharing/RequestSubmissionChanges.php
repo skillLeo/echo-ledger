@@ -18,6 +18,7 @@ use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\Workspaces;
+use Closure;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -36,29 +37,33 @@ final class RequestSubmissionChanges
     public function removePart(RequestSubmission $submission, string $part, User $maker): void
     {
         CurrentWorkspace::runAs($submission->workspace_id, function () use ($submission, $part, $maker): void {
-            if ($part === RequestSubmissionView::MESSAGE_PART) {
-                $this->message($submission);
-                if ($submission->message_removed_at === null) {
-                    $file = $submission->message_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($submission->message_file_id) : null;
-                    $submission->forceFill(['message_removed_at' => now(), 'message_file_id' => null])->save();
-                    if ($file instanceof ClientFile) {
-                        $this->workspace->deleteFile($file);
+            // Under the row's lock, read again: a part being filed is filed first and taken out after, never filed after.
+            DB::transaction(function () use ($submission, $part, $maker): void {
+                $submission = self::held($submission);
+                if ($part === RequestSubmissionView::MESSAGE_PART) {
+                    $this->message($submission);
+                    if ($submission->message_removed_at === null) {
+                        $file = $submission->message_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($submission->message_file_id) : null;
+                        $submission->forceFill(['message_removed_at' => now(), 'message_file_id' => null])->save();
+                        if ($file instanceof ClientFile) {
+                            $this->workspace->deleteFile($file);
+                        }
                     }
-                }
 
-                return;
-            }
-            $upload = $this->upload($submission, $part);
-            $session = self::sessionOf($upload);
-            if ($session !== null) {
-                if (! $session->trashed()) {
-                    app(Workspaces::class)->assertCanDeleteSession($maker, $session);
-                    $session->delete();
+                    return;
                 }
-            } elseif ($upload->removed_at === null) {
-                $file = $upload->client_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($upload->client_file_id) : null;
-                $file instanceof ClientFile ? $this->rehold($upload, $file) : $upload->forceFill(['removed_at' => now()])->save();
-            }
+                $upload = $this->upload($submission, $part);
+                $session = self::sessionOf($upload);
+                if ($session !== null) {
+                    if (! $session->trashed()) {
+                        app(Workspaces::class)->assertCanDeleteSession($maker, $session);
+                        $session->delete();
+                    }
+                } elseif ($upload->removed_at === null) {
+                    $file = $upload->client_file_id !== null ? ClientFile::query()->withoutGlobalScopes()->find($upload->client_file_id) : null;
+                    $file instanceof ClientFile ? $this->rehold($upload, $file) : $upload->forceFill(['removed_at' => now()])->save();
+                }
+            });
         });
         app(StorageMeter::class)->refresh($maker->id);
     }
@@ -72,31 +77,43 @@ final class RequestSubmissionChanges
     {
         $over = now()->subHours(CaptureSession::binHours());
         CurrentWorkspace::runAs($submission->workspace_id, function () use ($submission, $part, $over): void {
-            if ($part === RequestSubmissionView::MESSAGE_PART) {
-                $this->message($submission);
-                if ($submission->message_removed_at !== null) {
+            // Marked back under the row's lock (as removePart takes it out), then filed once that is saved.
+            $then = DB::transaction(function () use ($submission, $part, $over): ?Closure {
+                $submission = self::held($submission);
+                if ($part === RequestSubmissionView::MESSAGE_PART) {
+                    $this->message($submission);
+                    if ($submission->message_removed_at === null) {
+                        return null;
+                    }
                     if ($submission->message_removed_at->lte($over)) {
                         throw self::expired();
                     }
                     $submission->forceFill(['message_removed_at' => null])->save();
-                    $this->filing->file($submission, RequestSubmissionView::MESSAGE_PART);
-                }
 
-                return;
-            }
-            $upload = $this->upload($submission, $part);
-            $session = self::sessionOf($upload);
-            if ($session !== null) {
-                if ($session->trashed()) {
-                    app(RetentionPolicy::class)->restore($session);
+                    return fn () => $this->filing->file($submission, RequestSubmissionView::MESSAGE_PART);
                 }
-            } elseif ($upload->removed_at !== null) {
+                $upload = $this->upload($submission, $part);
+                $session = self::sessionOf($upload);
+                if ($session !== null) {
+                    if ($session->trashed()) {
+                        app(RetentionPolicy::class)->restore($session);
+                    }
+
+                    return null;
+                }
+                if ($upload->removed_at === null) {
+                    return null;
+                }
                 if ($upload->removed_at->lte($over) || $upload->path === null) {
                     throw self::expired();
                 }
                 $upload->forceFill(['removed_at' => null])->save();
+
                 // A recording waits for the queue (it may be long); a file is back at once.
-                $upload->kind === 'recording' ? FileRequestSubmissionJob::dispatch($submission->id) : $this->filing->file($submission, $upload->id);
+                return $upload->kind === 'recording' ? fn () => FileRequestSubmissionJob::dispatch($submission->id) : fn () => $this->filing->file($submission, $upload->id);
+            });
+            if ($then !== null) {
+                $then();
             }
         });
         app(StorageMeter::class)->refresh($submission->user_id);
@@ -179,10 +196,16 @@ final class RequestSubmissionChanges
         }
     }
 
-    /** One of the submission's uploads, or `404 not_found`. */
+    /** [$submission] read again under its lock (RequestSubmissionFiling::held), or `404 not_found` once it is deleted. */
+    private static function held(RequestSubmission $submission): RequestSubmission
+    {
+        return RequestSubmissionFiling::held($submission) ?? throw new ApiError(404, 'not_found', 'Submission not found.');
+    }
+
+    /** One of the submission's uploads, read under its lock, or `404 not_found`. */
     private function upload(RequestSubmission $submission, string $part): RequestUpload
     {
-        $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->find($part);
+        $upload = RequestUpload::query()->where('request_submission_id', $submission->id)->lockForUpdate()->find($part);
         if (! $upload instanceof RequestUpload) {
             throw new ApiError(404, 'not_found', 'Part not found.');
         }

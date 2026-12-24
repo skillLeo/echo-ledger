@@ -81,8 +81,8 @@ final class RequestSubmissionFiling
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile($held, $plain, $upload->id);
-            $session = DB::transaction(function () use ($submission, $link, $project, $upload, $voice, $plain): ?CaptureSession {
-                if (! self::stillThere($submission, lock: true)) {
+            $session = DB::transaction(function () use ($submission, $link, $project, $upload, $voice, $plain, $held): ?CaptureSession {
+                if (! self::waiting($submission, $upload, $held)) {
                     return null;
                 }
                 $session = CaptureSession::acrossPeople()->create([
@@ -123,8 +123,8 @@ final class RequestSubmissionFiling
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile($held, $plain, $upload->id);
-            $filed = DB::transaction(function () use ($submission, $project, $upload, $plain): bool {
-                if (! self::stillThere($submission, lock: true)) {
+            $filed = DB::transaction(function () use ($submission, $project, $upload, $plain, $held): bool {
+                if (! self::waiting($submission, $upload, $held)) {
                     return false;
                 }
                 $file = app(ClientWorkspace::class)->storeFile($project, $plain, $upload->name, (string) $upload->mime, $upload->size_bytes, $submission->user_id);
@@ -149,7 +149,9 @@ final class RequestSubmissionFiling
             file_put_contents($plain, (string) $submission->message_text);
             // The file and its mark together, so a run again never makes a second one.
             DB::transaction(function () use ($submission, $project, $plain): void {
-                if (! self::stillThere($submission, lock: true)) {
+                // Read again under the lock: taken out or filed a moment ago, it is not filed (again).
+                $now = self::held($submission);
+                if ($now === null || $now->message_file_id !== null || $now->message_removed_at !== null) {
                     return;
                 }
                 $file = app(ClientWorkspace::class)->storeFile($project, $plain, self::messageName($submission->sender_name), 'text/plain', (int) filesize($plain), $submission->user_id);
@@ -170,16 +172,31 @@ final class RequestSubmissionFiling
             ->where('workspace_id', $submission->workspace_id)->where('user_id', $submission->user_id)->first();
     }
 
-    /**
-     * Whether [$submission] is still there. [$lock]: its row held until the part's transaction ends, so a delete waits
-     * for the part being filed and finds it, and a part filed after a delete never starts.
-     */
-    private static function stillThere(RequestSubmission $submission, bool $lock = false): bool
+    /** Whether [$submission] is still there (a cheap look between parts; each part reads it again under its lock). */
+    private static function stillThere(RequestSubmission $submission): bool
     {
-        $query = RequestSubmission::acrossPeople()->whereKey($submission->id);
+        return RequestSubmission::acrossPeople()->whereKey($submission->id)->value('id') !== null;
+    }
 
+    /**
+     * [$submission] read again, its row held until the transaction ends, so a delete, a part taken out or put back and a
+     * part being filed run one after the other: each finds what the one before did. Null once it is deleted.
+     */
+    public static function held(RequestSubmission $submission): ?RequestSubmission
+    {
         // A plain locked select: a lock inside EXISTS (…) is not one every database takes.
-        return ($lock ? $query->lockForUpdate() : $query)->value('id') !== null;
+        return RequestSubmission::acrossPeople()->whereKey($submission->id)->lockForUpdate()->first();
+    }
+
+    /** Whether [$upload] still waits, under its submission's lock, at [$held]: not filed, taken out or deleted meanwhile. */
+    private static function waiting(RequestSubmission $submission, RequestUpload $upload, string $held): bool
+    {
+        if (self::held($submission) === null) {
+            return false;
+        }
+        $now = RequestUpload::query()->whereKey($upload->id)->lockForUpdate()->first();
+
+        return $now instanceof RequestUpload && $now->path === $held && $now->removed_at === null;
     }
 
     /** A safe file name from a stranger's words: no slashes, control or direction characters, at most 100 characters. */
