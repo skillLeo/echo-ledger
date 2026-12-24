@@ -21,7 +21,8 @@ export function LabelsPageV2() {
   const [deleting, setDeleting] = useState<ListItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
-  const say = (text: string, more: Omit<Said, "id" | "text"> = {}) => setSaid({ id: Date.now(), text, ...more });
+  // A problem is said as one (`error` true); a delete that can be undone carries its label for Undo.
+  const say = (text: string, error = false, undo?: ListItem) => setSaid({ id: Date.now(), text, error, undo });
   if (lists === null) return <PageLoading />;
   const all = lists;
   const reserved = reservedNames();
@@ -33,7 +34,7 @@ export function LabelsPageV2() {
       setLists(data);
       say(added.length ? tc(":count suggested label added|:count suggested labels added", added.length) : t("You already have every suggested label."));
     } catch (e) {
-      say(errorMessage(e), { error: true });
+      say(errorMessage(e), true);
     } finally {
       setBusy(false);
     }
@@ -44,9 +45,9 @@ export function LabelsPageV2() {
       const { undoable } = await deleteLabel(list);
       setLists(all.filter((l) => l.key !== list.key));
       setDeleting(null);
-      say(t(":name deleted · its recordings are still in your Library", { name: list.name }), undoable ? { undo: list } : {});
+      say(t(":name deleted · its recordings are still in your Library", { name: list.name }), false, undoable ? list : undefined);
     } catch (e) {
-      say(errorMessage(e), { error: true });
+      say(errorMessage(e), true);
     } finally {
       setBusy(false);
     }
@@ -57,7 +58,7 @@ export function LabelsPageV2() {
       setLists(row);
       say(t(":name is back", { name: back.name }));
     } catch (e) {
-      say(errorMessage(e), { error: true });
+      say(errorMessage(e), true);
     }
   };
   const question = deleting ? deleteQuestion(deleting, deleting.count ?? 0) : null;
