@@ -211,6 +211,9 @@ describe('secrets and local files', () => {
       'mobile/echoledger-release.jks',
       'mobile/local.properties',
       'web/database/database.sqlite',
+      // The release shell's folder: downloaded builds, signed packages and their signatures.
+      'release/mac-arm/release/EchoLedger.app.tar.gz.sig',
+      'release/windows/EchoLedger_2.3.0_x64-setup.exe',
     ];
     assert.deepEqual(notIgnoredByRepository(generatedOrSecret), []);
   });

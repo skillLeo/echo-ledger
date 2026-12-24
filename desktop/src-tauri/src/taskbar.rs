@@ -1267,7 +1267,7 @@ mod tests {
         let run = &run[..run.find("\n}\n").unwrap()];
         assert!(run.contains("if let Some(id) = jump_recording(args)") && run.contains("recording_id: Some(id)"));
         let commands = include_str!("commands.rs");
-        let refresh = &commands[commands.find("pub async fn refresh_library_inner(").unwrap()..];
+        let refresh = &commands[commands.find("async fn refresh_library(app: &AppHandle, say_unchanged: bool)").unwrap()..];
         assert!(refresh[..refresh.find("\n}\n").unwrap()].contains("crate::taskbar::recent_maybe_changed(app, &cache.items);"));
         let unpair = &commands[commands.find("pub async fn unpair(app: AppHandle)").unwrap()..];
         let unpair = &unpair[..unpair.find("\n}\n").unwrap()];

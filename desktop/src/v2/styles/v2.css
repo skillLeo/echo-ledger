@@ -236,6 +236,18 @@
 .el-menu__section:first-child .el-menu__group { padding-block-start: var(--el-space-4); }
 .el-menu__label { flex: 1; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
 .el-menu__icon-space { inline-size: var(--el-space-16); flex: none; }
+/* labels_v2: a label's icon or dot in its colour where an item's icon goes; a list's search field on top (MenuSearch),
+   and the line shown when it keeps nothing. */
+.el-menu__mark { display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-16); flex: none; }
+.el-menu__search { list-style: none; padding: var(--el-space-4) var(--el-space-4) var(--el-space-8); }
+.el-menu__search-field {
+  inline-size: 100%; min-block-size: calc(var(--el-space-24) + var(--el-space-4)); padding-inline: var(--el-space-8);
+  background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font: inherit;
+  border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sm);
+}
+.el-menu__search-field::placeholder { color: var(--el-role-text-secondary); }
+.el-menu__search-field:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: 0; border-color: var(--el-role-accent-default); }
+.el-menu__empty { list-style: none; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); }
 .el-menu__shortcut { font-family: inherit; color: var(--el-role-text-secondary); padding-inline-start: var(--el-space-16); }
 /* A stepping row (UX-07, "Zoom  [−] 100% [+]"): two small buttons and the value between them, at the row's end. */
 .el-menu__stepper { display: inline-flex; align-items: center; gap: var(--el-space-4); margin-inline-start: var(--el-space-16); }
@@ -675,6 +687,9 @@
 .el-empty__icon { color: var(--el-role-text-secondary); margin-block-end: var(--el-space-8); }
 .el-empty__body { max-inline-size: calc(var(--el-space-64) * 6); color: var(--el-role-text-secondary); text-wrap: pretty; }
 .el-empty__action { margin-block-start: var(--el-space-8); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--el-space-8); }
+.el-empty__points { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--el-space-8); text-align: start; color: var(--el-role-text-secondary); max-inline-size: calc(var(--el-space-64) * 6); }
+.el-empty__points li { display: flex; align-items: flex-start; gap: var(--el-space-8); }
+.el-empty__points .el-icon { color: var(--el-role-accent-default); margin-block-start: var(--el-space-2); flex: none; }
 
 /* ---- Tabs and Segmented ------------------------------------------------------------------------------------- */
 /* Tabs wrap rather than scroll: at large text in a narrow window every tab stays in sight. */
@@ -2406,6 +2421,10 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 /* A colour outside the eight can be anything (an older app, the API): a hairline ring keeps its dot visible. */
 .el-label--other.el-label-dot, .el-label--other .el-label-dot { background: var(--label-dot); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-label-chip__name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* labels_v2: a label's icon in its colour's dot shade (3:1 on the backgrounds, as the dot); outside the eight, the text's. */
+.el-label-icon { display: inline-flex; flex: none; color: var(--label-dot); }
+.el-label-icon.el-label--other { color: var(--el-role-text-secondary); }
+.el-label-icon .el-icon svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
 .el-label-chip > .el-chip__remove { color: inherit; }
 .el-label-chip > .el-chip__remove:hover { background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
 /* ---- Lists (D14): the list chip row, the colour picker, the new-list dialog --------------------------------- */
@@ -2966,6 +2985,10 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-rec__hit:focus-visible { outline-offset: calc(var(--el-focus-offset) * -1); }
 /* The box: on hover and keyboard focus, always while selecting; it takes no room otherwise. */
 .el-rec__pick { position: relative; display: none; flex: none; }
+/* Just arrived in an open list: a short tint that fades, the row in its place (no slide, no jump). */
+.el-rec--fresh { animation: el-rec-fresh 1.6s ease-out; }
+@keyframes el-rec-fresh { from { background: var(--el-role-accent-soft); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .el-rec--fresh { animation: none; } }
 .el-rec:hover .el-rec__pick, .el-rec:focus-within .el-rec__pick, .el-rec--picking .el-rec__pick, .el-rec--selected .el-rec__pick { display: inline-flex; }
 .el-rec:hover .el-rec__mark, .el-rec:focus-within .el-rec__mark { display: none; }
 .el-rec--picking .el-rec__mark { display: none; }
@@ -3009,6 +3032,21 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
   inline-size: var(--el-space-24); block-size: var(--el-space-24); margin: calc(var(--el-space-8) * -1) calc(var(--el-space-4) * -1);
   border: 0; padding: 0; background: transparent; cursor: pointer;
 }
+/* labels_v2: a label as a chip on the row, its icon (or dot) and its name in the caption size, up to three; the list's
+   own width decides: narrower than a laptop's half window, the dots alone (the name stays the button's name and tip). */
+.el-lib-list { container: lib-list / inline-size; }
+.el-rec__label--chip {
+  inline-size: auto; max-inline-size: calc(var(--el-space-64) * 2); gap: var(--el-space-4); margin-inline: 0; padding-inline: var(--el-space-4);
+  border-radius: var(--el-radius-sm); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size);
+}
+.el-rec__label--chip:hover { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+/* A label on a list with no label filter (a project's page) only says it: a click on it opens the row under it. */
+span.el-rec__label { pointer-events: none; }
+.el-rec__label-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container lib-list (max-width: 720px) {
+  .el-rec__label--chip { inline-size: var(--el-space-24); padding-inline: 0; margin-inline: calc(var(--el-space-4) * -1); justify-content: center; }
+  .el-rec__label-name { display: none; }
+}
 /* The hover actions take when and how long's place; the row keeps its height. */
 .el-rec__actions { position: absolute; inset-block: 0; inset-inline-end: var(--el-space-12); display: none; align-items: center; gap: var(--el-space-2); }
 .el-rec--actions:hover .el-rec__actions, .el-rec--actions:focus-within .el-rec__actions, .el-rec__actions:has([aria-expanded="true"]) { display: flex; }
@@ -3019,6 +3057,39 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-rec--current.el-rec--actions:not(:hover):not(:has(:focus-visible, [aria-expanded="true"])) .el-rec__end { visibility: visible; }
 .el-rec--current:not(:hover):not(:has(:focus-visible)) .el-rec__pick { display: none; }
 .el-rec--current:not(:hover):not(:has(:focus-visible)) .el-rec__mark { display: inline-flex; }
+/* row_menu_v2 (ROW_MENU.md): a chat app's row. No hover box (only in selection mode) and the mark stays on hover; titles
+   in the body weight, an unread one in bold with its dot; a pin and a star by the time, up to three label dots then
+   "+2"; one chevron at the end of line 2, under the time, in room kept for it, shown on hover, keyboard focus and while
+   its menu is open, a circle behind it only on its own hover. */
+.el-rec--menu-v2:not(.el-rec--picking):not(.el-rec--selected) .el-rec__pick { display: none; }
+.el-rec--menu-v2:not(.el-rec--picking):hover .el-rec__mark, .el-rec--menu-v2:not(.el-rec--picking):focus-within .el-rec__mark { display: inline-flex; }
+.el-rec--menu-v2 .el-rec__title { font-weight: var(--el-text-body-weight); }
+.el-rec--menu-v2.el-rec--unread .el-rec__title { font-weight: var(--el-text-body-strong-weight); }
+.el-rec__more-labels { flex: none; color: var(--el-role-text-secondary); }
+.el-rec__state { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); margin-inline-start: auto; color: var(--el-role-text-secondary); }
+.el-rec__state + .el-rec__end { margin-inline-start: 0; }
+.el-rec__state-mark { display: inline-flex; }
+.el-rec__state-mark .el-icon svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
+.el-rec__chevron {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  inline-size: var(--el-space-24); block-size: var(--el-space-24); margin-block: calc(var(--el-space-4) * -1); margin-inline-end: calc(var(--el-space-4) * -1);
+  border: 0; padding: 0; border-radius: var(--el-radius-full); background: transparent; color: var(--el-role-text-secondary); cursor: pointer;
+  opacity: 0; transition: opacity var(--el-motion-fast) var(--el-motion-ease-out), background-color var(--el-motion-fast) var(--el-motion-ease-out);
+}
+.el-rec--menu-v2:hover .el-rec__chevron, .el-rec--menu-v2:focus-within .el-rec__chevron, .el-rec__chevron[aria-expanded="true"],
+.el-row--menu-v2:hover .el-rec__chevron, .el-row--menu-v2:focus-within .el-rec__chevron { opacity: 1; }
+/* A list row's (Activity's): under its time, at the end. */
+.el-row--menu-v2 .el-row__end { display: flex; flex-direction: column; align-items: flex-end; }
+.el-rec__chevron:hover, .el-rec__chevron[aria-expanded="true"] { background: var(--el-role-state-hover); color: var(--el-role-text-primary); }
+.el-rec__chevron:focus-visible { opacity: 1; }
+/* The row whose menu is open (from its arrow, a right-click or the keys) stays lit, its arrow shown, as on hover. */
+.el-rec--menu-open, .el-row--menu-open { background: var(--el-role-state-hover); }
+.el-rec--menu-open .el-rec__chevron, .el-row--menu-open .el-rec__chevron { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .el-rec__chevron { transition: none; } }
+/* A row's menu (ROW_MENU.md 7): 224 to 256 px wide, the menus' 8 px corners, soft shadow and 32 px rows. */
+.el-menu--row { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: min(calc(var(--el-space-64) * 4), calc(100% - var(--el-space-16))); }
+/* Its keys smaller and closer, as a system menu's, so Windows' long ones (Ctrl+Shift+L) keep each word on one line. */
+.el-menu--row .el-menu__shortcut { font-size: var(--el-text-caption-size); padding-inline-start: var(--el-space-12); white-space: nowrap; }
 /* Line 2's state: grey words; Failed · Retry and No audio in the danger colour (the only red on a row). */
 .el-rec-state { display: inline-flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; max-inline-size: 100%; }
 .el-rec-state > span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3235,6 +3306,85 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 /* The open menu's 2 px accent ring, after the hover's tint: it stays while the pointer is on the avatar. */
 .el-rail__me .el-rail__item[aria-expanded="true"] .el-avatar { box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-default); }
 .el-rail__me .el-button.el-rail__item > span, .el-rail__more .el-button.el-rail__item > span { display: contents; }
+/* ---- The person's own sidebar (contract 2.0.0-cg) ------------------------------------------------------------------
+   An item new since the person last looked: the accent's dot, once. Customize mode (SidebarCustomize.tsx): the rail
+   tinted with the accent; each item with a handle at its start and an eye on its pill's corner (a lock on Record,
+   Settings and the account); a hidden item dimmed but still there; the selected one ringed. A drag lifts the item
+   (it follows the pointer), the others slide to make room (150 ms) and a 2 px accent line shows where it goes. The
+   places scroll here instead of going into More, so every item can be reached. No motion with reduced motion. */
+.el-rail__dot--new { background: var(--el-role-accent-default); }
+.el-rail--customizing { background: color-mix(in srgb, var(--el-role-accent-default) 6%, var(--el-role-bg-panel)); }
+.el-rail__places--edit { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.el-rail__edit { position: relative; display: flex; flex-direction: column; align-items: center; inline-size: 100%; }
+.el-rail__item--edit { position: relative; cursor: grab; touch-action: none; transition: transform var(--el-motion-fast) var(--el-motion-ease-out); }
+.el-rail__item--edit .el-rail__icon { border: var(--el-border-hairline) dashed color-mix(in srgb, var(--el-role-accent-default) 45%, transparent); }
+.el-rail__item--edit:hover .el-rail__icon { background: var(--el-role-state-selected); }
+.el-rail__item--chosen .el-rail__icon { border-style: solid; border-color: var(--el-role-accent-default); background: var(--el-role-accent-soft); }
+.el-rail__item--off .el-rail__icon > .el-icon, .el-rail__item--off .el-rail__label { opacity: 0.45; }
+.el-rail__item--lifted { z-index: var(--el-layer-sticky); cursor: grabbing; transition: none; }
+.el-rail__item--lifted .el-rail__icon { background: var(--el-role-bg-surface); box-shadow: var(--el-shadow-2); }
+.el-rail__grip {
+  position: absolute; inset-inline-start: var(--el-space-2); inset-block-start: 50%; transform: translateY(-50%);
+  display: inline-flex; color: var(--el-role-text-secondary); opacity: 0.6;
+}
+.el-rail__item--edit:hover .el-rail__grip, .el-rail__item--chosen .el-rail__grip { opacity: 1; }
+.el-rail__eye, .el-rail__lock {
+  position: absolute; inset-block-start: calc(var(--el-space-4) * -1); inset-inline-end: calc(var(--el-space-4) * -1);
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  inline-size: var(--el-space-20); block-size: var(--el-space-20); border-radius: var(--el-radius-full);
+  background: var(--el-role-bg-surface); color: var(--el-role-text-secondary); box-shadow: var(--el-shadow-1);
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+.el-rail__eye { cursor: pointer; }
+.el-rail__eye:hover { color: var(--el-role-text-primary); border-color: var(--el-role-accent-default); }
+.el-rail__eye--off { color: var(--el-role-text-disabled); }
+.el-rail__eye .el-icon svg, .el-rail__lock .el-icon svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
+/* Record's lock sits on its pill's corner. */
+.el-record__button { position: relative; }
+.el-record__button .el-rail__lock { inset-block-start: calc(var(--el-space-8) * -1); inset-inline-end: calc(var(--el-space-8) * -1); }
+.el-rail__drop {
+  position: absolute; inset-inline: var(--el-space-8); block-size: var(--el-focus-width); transform: translateY(-50%);
+  border-radius: var(--el-radius-full); background: var(--el-role-accent-default); pointer-events: none;
+}
+/* The floating bar, at the window's foot in the middle (clear of the panel's own foot, either direction):
+   Customize sidebar · ↑ · ↓ | Reset · Done. */
+.el-customize-bar {
+  position: fixed; z-index: var(--el-layer-dock); inset-block-end: var(--el-space-16);
+  inset-inline: 0; margin-inline: auto; inline-size: max-content;
+  display: flex; align-items: center; gap: var(--el-space-4); padding-block: var(--el-space-4); padding-inline: var(--el-space-16) var(--el-space-4);
+  background: var(--el-role-bg-surface); border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-full);
+  box-shadow: var(--el-shadow-2); animation: el-customize-in var(--el-motion-base) var(--el-motion-ease-out) both;
+}
+.el-customize-bar__title { margin-inline-end: var(--el-space-8); white-space: nowrap; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-text-primary); }
+.el-customize-bar__line { inline-size: var(--el-border-hairline); block-size: var(--el-space-20); margin-inline: var(--el-space-4); background: var(--el-role-border-default); }
+@keyframes el-customize-in { from { opacity: 0; transform: translateY(var(--el-space-8)); } }
+@media (prefers-reduced-motion: reduce) {
+  .el-customize-bar { animation: none; }
+  .el-rail__item--edit { transition: none; }
+}
+/* Settings › Appearance › Sidebar: the same items as rows with a handle, Move up and Move down and a switch. */
+.el-sidebar-list__wrap { list-style: none; }
+/* Settings and the account close the list with the same line as its rows. */
+.el-sidebar-list__wrap ~ li { border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: 0; }
+.el-sidebar-list { position: relative; }
+.el-sidebar-list__row {
+  position: relative; display: flex; align-items: center; gap: var(--el-space-4); min-block-size: var(--el-space-48);
+  padding-inline: var(--el-space-8) var(--el-space-16); background: var(--el-role-bg-surface);
+  border-block-start: var(--el-border-hairline) solid var(--el-role-border-default);
+  transition: transform var(--el-motion-fast) var(--el-motion-ease-out);
+}
+.el-sidebar-list__grip { display: inline-flex; padding: var(--el-space-4); color: var(--el-role-text-secondary); cursor: grab; touch-action: none; }
+.el-sidebar-list__name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-role-text-primary); }
+.el-sidebar-list__row--off .el-sidebar-list__name { color: var(--el-role-text-secondary); }
+.el-sidebar-list__row .el-toggle { margin-inline-start: var(--el-space-8); }
+.el-sidebar-list__row--lifted { z-index: var(--el-layer-sticky); box-shadow: var(--el-shadow-2); transition: none; }
+.el-sidebar-list__row--lifted .el-sidebar-list__grip { cursor: grabbing; }
+.el-sidebar-list__drop {
+  position: absolute; inset-inline: var(--el-space-8); block-size: var(--el-focus-width); transform: translateY(-50%);
+  border-radius: var(--el-radius-full); background: var(--el-role-accent-default); pointer-events: none;
+}
+.el-sidebar-list__lock { display: inline-flex; color: var(--el-role-text-secondary); }
+@media (prefers-reduced-motion: reduce) { .el-sidebar-list__row { transition: none; } }
 /* The account menu's head: the 40 px avatar, the name, the email, the plan. */
 .el-menu__header { list-style: none; padding: var(--el-space-8) var(--el-space-12) var(--el-space-12); margin-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-account-head { display: flex; align-items: center; gap: var(--el-space-12); min-inline-size: calc(var(--el-space-64) * 4); }

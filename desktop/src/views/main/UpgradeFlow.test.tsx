@@ -3,12 +3,16 @@
 // request's timeline and Cancel request, and every refusal in calm words.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { UpgradeSheet, ibanGroups, receiptProblem, timelineSteps, ROUND_FULL, TOO_LARGE, WRONG_TYPE } from "./UpgradeFlow";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { UpgradeSheet, ibanGroups, jazzCashGroups, payAccounts, receiptProblem, timelineSteps, ROUND_FULL, TOO_LARGE, WRONG_TYPE } from "./UpgradeFlow";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeUpgradeRequest, sampleEntitlements } from "../../test/fixtures";
 import { closeUpgradeSheet, openUpgradeSheet, resetEntitlementsForTests } from "../../lib/entitlements";
 import { fileDropClaim } from "../../lib/dropTarget";
-import type { Entitlements, Proof, UpgradeRequest } from "../../lib/ipc";
+import type { Entitlements, PaymentAccount, Proof, UpgradeRequest } from "../../lib/ipc";
+import ur from "../../i18n/ur.json";
 import { ConfirmHost } from "./ConfirmHost";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -160,7 +164,7 @@ describe("step 2: Pay for Pro", () => {
   it("shows the exact amount, the accounts with Copy, the IBAN in fours and the reference", async () => {
     const sheet = open(withRequest("awaiting_payment"), { step: "pay" });
     expect(sheet()).toHaveAccessibleName("Pay for Pro");
-    expect(within(sheet()).getByText("Rs 2,999")).toHaveClass("flow-amount");
+    expect(within(sheet()).getByText("Rs 2,999").parentElement).toHaveClass("flow-amount");
     expect(sheet()).toHaveTextContent("Send exactly this amount. A different amount can slow down your upgrade.");
     expect(within(sheet()).getByText("PK36 SCBL 0000 0011 2345 6702")).toBeInTheDocument();
     expect(within(sheet()).getByText("EXAMPLE PRIVATE LIMITED")).toBeInTheDocument();
@@ -188,6 +192,79 @@ describe("step 2: Pay for Pro", () => {
     const r = makeUpgradeRequest("awaiting_payment");
     const sheet = open({ ...sampleEntitlements("free"), upgrade_request: { ...r, payment: null } }, { step: "pay" });
     expect(within(sheet()).getByTestId("payment-note")).toHaveTextContent("Account title: EXAMPLE PRIVATE LIMITED");
+  });
+});
+
+describe("step 2 with JazzCash (2.0.0-bw)", () => {
+  const jazzCash: PaymentAccount = { method: "jazzcash", bank: "JazzCash", branch: null, title: "EXAMPLE PRIVATE LIMITED", account_number: "03001234567", iban: null };
+  const withAccounts = (accounts: (r: UpgradeRequest) => PaymentAccount[]) => {
+    const r = makeUpgradeRequest("awaiting_payment");
+    return { ...sampleEntitlements("free"), upgrade_request: { ...r, payment: { ...r.payment!, accounts: accounts(r) } } };
+  };
+
+  it("a JazzCash account alone is its name and its number, with its own lines and no bank rows", async () => {
+    const sheet = open(withAccounts(() => [{ ...jazzCash, title: "AYESHA KHAN" }]), { step: "pay" });
+    expect(within(sheet()).getByRole("region", { name: "Pay to" })).toBeInTheDocument();
+    expect(within(sheet()).getByText("0300 1234567").parentElement).toHaveClass("mono");
+    expect(within(sheet()).getByText("Account name")).toBeInTheDocument();
+    expect(within(sheet()).getByText("JazzCash number")).toBeInTheDocument();
+    for (const label of ["Account title", "Account number", "IBAN", "Bank"]) expect(within(sheet()).queryByText(label), label).not.toBeInTheDocument();
+    expect(sheet()).toHaveTextContent("Send to this JazzCash number from JazzCash or any app that sends to JazzCash.");
+    expect(sheet()).not.toHaveTextContent("Pay from any bank app");
+    expect(sheet()).toHaveTextContent("Your app shows the account name before you confirm. It should say AYESHA KHAN. If it doesn't, stop and contact us.");
+    expect(sheet()).not.toHaveTextContent("account title");
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Copy JazzCash number" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("03001234567"));
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Copy account name" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("AYESHA KHAN"));
+  });
+
+  it("with the bank, each section says how it is paid; the bank's lines stay and its title is checked once", async () => {
+    const sheet = open(withAccounts((r) => [{ ...r.payment!.accounts[0], method: "bank" }, jazzCash]), { step: "pay" });
+    expect(within(sheet()).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Pay by bank transfer", "Pay by JazzCash", "Reference"]);
+    expect(within(sheet()).queryByRole("region", { name: "Pay to" })).not.toBeInTheDocument();
+    const bank = within(sheet()).getByRole("region", { name: "Pay by bank transfer" });
+    expect(within(bank).getByText("PK36 SCBL 0000 0011 2345 6702")).toBeInTheDocument();
+    expect(within(bank).getByText("Example Bank, Main Branch (0001)")).toBeInTheDocument();
+    const jazz = within(sheet()).getByRole("region", { name: "Pay by JazzCash" });
+    expect(within(jazz).getByText("0300 1234567")).toBeInTheDocument();
+    expect(within(jazz).queryByText("IBAN")).not.toBeInTheDocument();
+    expect(sheet()).toHaveTextContent("Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.");
+    expect(sheet()).toHaveTextContent("Your app shows the account title before you confirm. It should say EXAMPLE PRIVATE LIMITED.");
+    expect(sheet()).not.toHaveTextContent("Your app shows the account name");
+    fireEvent.click(within(jazz).getByRole("button", { name: "Copy JazzCash number" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("03001234567"));
+  });
+
+  it("reads an account without a method as the bank, leaves out a JazzCash one without a number, and checks a second name", () => {
+    const bank: PaymentAccount = { bank: "Example Bank", branch: null, title: "EXAMPLE PRIVATE LIMITED", account_number: "0123456789", iban: null };
+    expect(payAccounts([bank]).heading(bank)).toBe("Pay to");
+    expect(payAccounts([bank]).onlyJazzCash).toBe(false);
+    const both = payAccounts([bank, { ...jazzCash, account_number: " " }]);
+    expect(both.accounts).toEqual([bank]);
+    expect(both.heading(bank)).toBe("Pay to");
+    const named = payAccounts([bank, { ...jazzCash, title: "AYESHA KHAN" }]);
+    expect([named.bankTitle, named.jazzCashName]).toEqual(["EXAMPLE PRIVATE LIMITED", "AYESHA KHAN"]);
+    expect(payAccounts([jazzCash])).toMatchObject({ onlyJazzCash: true, bankTitle: null, jazzCashName: "EXAMPLE PRIVATE LIMITED" });
+  });
+
+  it("writes a JazzCash number as 0300 1234567, anything else as given", () => {
+    expect(jazzCashGroups("03001234567")).toBe("0300 1234567");
+    expect(jazzCashGroups("0300 1234567")).toBe("0300 1234567");
+    expect(jazzCashGroups("+92 300 1234567")).toBe("+92 300 1234567");
+  });
+
+  it("has the new words in the Urdu catalogue, the website's own where it has them", () => {
+    const web = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "web", "lang", "ur.json"), "utf8")) as Record<string, string>;
+    const catalogue = ur as Record<string, string>;
+    const words = [
+      "Pay by bank transfer", "Pay by JazzCash", "Account name", "Copy account name", "JazzCash number", "Copy JazzCash number",
+      "Send to this JazzCash number from JazzCash or any app that sends to JazzCash.",
+      "Your app shows the account name before you confirm. It should say :name. If it doesn't, stop and contact us.",
+    ];
+    expect(words.filter((w) => !catalogue[w])).toEqual([]);
+    expect(words.filter((w) => web[w] !== undefined && web[w] !== catalogue[w])).toEqual([]);
+    expect(["Pay by bank transfer", "Pay by JazzCash", "Account name", "JazzCash number"].filter((w) => web[w] === undefined)).toEqual([]);
   });
 });
 

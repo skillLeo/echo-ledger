@@ -273,8 +273,9 @@ it('words Pay for Pro in Urdu, with the amount, the account and the reference ke
         "Put {$reference} in the transfer's note.", 'Pay from any bank app', 'It should say EXAMPLE PRIVATE LIMITED.',
         '>Add payment receipt</a>', ">I'll pay later</a>", ".title('Copied')",
     ]);
-    // The values themselves are as they are, Latin digits and all, beside their Urdu labels.
-    expect($ur)->toContain('>Rs 2,999</span>')->toContain('>PK36 SCBL 0000 0011 2345 6702</span>')->toContain('>0123456789</span>')
+    // The values themselves are as they are, Latin digits and all, beside their Urdu labels; a number reads left to
+    // right on its own, so its digit groups keep their order (BW-77).
+    expect($ur)->toContain('>Rs 2,999</span>')->toContain('><bdi dir="ltr">PK36 SCBL 0000 0011 2345 6702</bdi></span>')->toContain('><bdi dir="ltr">0123456789</bdi></span>')
         ->toMatch('~<title>\s*'.upgradeUrduIsolated('Pro').' کی ادائیگی کریں~u')
         ->and($en)->toMatch('~<title>\s*Pay for Pro~u');
 });
@@ -632,4 +633,16 @@ it('names the second bank account as "account 2" in Urdu', function () {
     expect(__('Pay to, account :number', ['number' => '2']))->toBe('اکاؤنٹ '.upgradeUrduIsolated('2').' میں ادائیگی');
     app()->setLocale('en');
     expect(__('Pay to, account :number', ['number' => '2']))->toBe('Pay to, account 2');
+});
+
+it('words JazzCash next to the bank in Urdu, with the number kept whole', function () {
+    upgradeUrduAs($this, 'ur');
+    $waiting = upgradeUrduRequest($this->owner);
+    app(SettingsRepository::class)->setMany(['payment.jazzcash_title' => 'EXAMPLE PRIVATE LIMITED', 'payment.jazzcash_number' => '03001234567']);
+    SettingsContext::forget();
+    expect(upgradeUrduPage($this, UpgradeFlow::payUrl($waiting)))
+        ->toContain('بینک ٹرانسفر سے ادائیگی')->toContain('JazzCash سے ادائیگی')->toContain('JazzCash نمبر')->toContain('اکاؤنٹ کا نام')
+        ->toContain('0300 1234567');
+    app()->setLocale('ur');
+    expect(__("You'll see our JazzCash details on the next screen."))->toBe('ہماری JazzCash تفصیلات اگلی اسکرین پر نظر آئیں گی۔');
 });
