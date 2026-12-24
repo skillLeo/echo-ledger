@@ -15,12 +15,14 @@ use App\Services\CredentialVault;
 use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AskOnce;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -340,6 +342,8 @@ function produceError(object $test, string $code): TestResponse
 
             return $test->flushHeaders()->postJson('/api/auth/device/token', ['code' => 'not-a-code', 'code_verifier' => str_repeat('v', 43), 'name' => 'Laptop', 'platform' => 'windows']);
         case 'streaming_busy':
+            // Starts are counted per clock minute (StreamingStarts): a held clock keeps both starts in the same one.
+            $test->freezeTime();
             $test->configureAssemblyAi();
             Http::fake(['streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200)]);
             app(SettingsRepository::class)->set(StreamingStarts::SETTING, 2);
@@ -357,6 +361,11 @@ function produceError(object $test, string $code): TestResponse
             return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
+        case 'turned_off':
+            $test->configureAssemblyAi();
+            app(SettingsRepository::class)->set(AiOff::SETTING, [AiOff::DICTATION]);
+
+            return $test->postJson('/api/stt/token', ['use_case' => 'dictation']);
         default:
             throw new LogicException("No scenario for {$code}.");
     }
@@ -385,9 +394,25 @@ it('produces each documented code with its status, a message and nothing interna
     expectNoInternals($response);
 })->with(array_diff_key(documentedErrorCodes(), array_flip(ENVELOPE_PENDING_CODES)));
 
+it('keeps streaming_busy\'s two starts in one clock minute, however long the first one takes', function () {
+    // The clock as a slow run sees it: a minute ends while the first start's token is granted. Starts are counted per
+    // clock minute, so the second one would be counted afresh and let in.
+    $granted = false;
+    Carbon::setTestNow(function () use (&$granted) {
+        return Carbon::parse('2026-12-24 10:00:59')->addSeconds($granted ? 2 : 0);
+    });
+    Http::fake(['streaming.assemblyai.com/*' => function () use (&$granted) {
+        $granted = true;
+
+        return Http::response(['token' => 'tmp_tok'], 200);
+    }]);
+
+    produceError($this, 'streaming_busy')->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+});
+
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(67);
+        ->and(count(documentedErrorCodes()))->toBe(68);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

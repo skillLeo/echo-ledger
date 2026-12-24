@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Http\Middleware\EnsureFreshStaffSignIn;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Models\User;
 use App\Models\WorkspaceInvitation;
@@ -17,6 +18,7 @@ use App\Services\Accounts\SignInNetwork;
 use App\Services\Accounts\SignUp;
 use App\Services\Accounts\Turnstile;
 use App\Services\Accounts\TwoFactorCodes;
+use App\Services\Accounts\TwoStepGuesses;
 use App\Support\RecordingConsent;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Actions\Action;
@@ -26,12 +28,14 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\RenderHook;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
@@ -95,6 +99,10 @@ class Login extends BaseLogin
         if (session()->pull('account.suspended') === true) {
             Notification::make()->title(__('This account is suspended'))->body(self::suspended())->danger()->persistent()->send();
         }
+        if (session()->pull(EnsureFreshStaffSignIn::AGAIN) === true) {
+            Notification::make()->title(__('Sign in again to open the admin panel'))
+                ->body(__('The admin panel needs a sign-in with your two-step code from the last :hours hours.', ['hours' => EnsureFreshStaffSignIn::HOURS]))->warning()->persistent()->send();
+        }
     }
 
     /** What a suspended account is told when it tries to sign in (since v1.6); the English key, shown through the translator. */
@@ -143,6 +151,18 @@ class Login extends BaseLogin
         // in 15 minutes close the address for the rest of them, however slowly they come, and tries sent at once cannot
         // all pass the check. A right one starts the count again; a try that checked nothing gives its place back.
         $challenged = filled($this->userUndertakingMultiFactorAuthentication);
+        // The day's wrong codes are the account's whose code is asked (the challenge's own), and only while that is the
+        // account typed: never one named by an address changed in the form.
+        $challenger = $challenged ? $this->getUserUndertakingMultiFactorAuthentication() : null;
+        $coded = $challenger instanceof User && $account instanceof User && $challenger->is($account) ? $account : null;
+        // After a day's share of wrong codes the password no longer leads to the code (TwoStepGuesses): back to the start,
+        // where an email code still signs in. Nothing is checked, so nothing is counted.
+        if ($coded !== null && app(TwoStepGuesses::class)->pausedFor($coded) > 0) {
+            $this->startOver();
+            Notification::make()->title(__(TwoStepGuesses::PAUSED))->danger()->send();
+
+            return null;
+        }
         try {
             $guard->claim($key);
         } catch (ApiError) {
@@ -158,6 +178,9 @@ class Login extends BaseLogin
             if ($guard->holds($key)) {
                 if ($challenged) {
                     $guard->claimedFailed($key, $account?->id);
+                    if ($coded !== null) {
+                        app(TwoStepGuesses::class)->wrong($coded);
+                    }
                 } else {
                     $guard->release($key);
                 }
@@ -296,6 +319,7 @@ class Login extends BaseLogin
         }
         if (! app(TwoFactorCodes::class)->verify($user, trim((string) ($this->data['otp'] ?? '')))) {
             $guard->claimedFailed($this->confirmedEmail, $user->id);
+            app(TwoStepGuesses::class)->wrong($user);
 
             throw ValidationException::withMessages(['data.otp' => __('That code is wrong or was used already.')]);
         }
@@ -413,7 +437,9 @@ class Login extends BaseLogin
             throw ValidationException::withMessages(['data.code' => __('This account cannot use the console. Ask a workspace owner to add you.')]);
         }
         if (! $user->hasVerifiedEmail()) {
+            // The code proves the address, as the confirmation link does (and the welcome follows it).
             $user->markEmailAsVerified();
+            event(new Verified($user));
         }
         app(SignInGuard::class)->clear((string) $this->confirmedEmail);
         Filament::auth()->login($user, (bool) ($this->data['remember'] ?? false));
@@ -511,6 +537,21 @@ class Login extends BaseLogin
     private function limitedEmail(): string
     {
         return $this->confirmedEmail ?? $this->email();
+    }
+
+    /**
+     * A full count, in the page's own words rather than Filament's "Too many login attempts · Please try again in 888
+     * seconds.": "failed sign-ins" where a password or code was checked, "tries" for the steps that look up or send, and
+     * the wait in whole minutes, rounded up (a password lock is 15 minutes, a step's minute is 1).
+     */
+    protected function getRateLimitedNotification(TooManyRequestsException $exception): ?FilamentNotification
+    {
+        $minutes = max(1, (int) ceil((int) $exception->secondsUntilAvailable / 60));
+        $title = in_array($exception->method, ['authenticate', 'checkCode', 'checkOtp'], true)
+            ? trans_choice('Too many failed sign-ins. Try again in :count minute.|Too many failed sign-ins. Try again in :count minutes.', $minutes)
+            : trans_choice('Too many tries. Try again in :count minute.|Too many tries. Try again in :count minutes.', $minutes);
+
+        return Notification::make()->title($title)->danger();
     }
 
     private function limited(int $perMinute, string $method = 'authenticate'): bool

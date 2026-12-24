@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resetLanguageForTests, setLanguage } from "../i18n";
 import {
+  claimDeleteQuestion,
+  claimTitle,
+  claimableUploads,
+  claimedNotice,
   deleteWaitingQuestion,
   deletedNotice,
   DISCARD_QUESTION,
@@ -167,6 +171,36 @@ describe("upload filters", () => {
     expect(failedUploads(items).map((i) => i.id)).toEqual(["b", "e"]);
     expect(verifyingUploads(items).map((i) => i.id)).toEqual(["c"]);
     expect(failedUploads([])).toEqual([]);
+  });
+});
+
+describe("the claim row (recordings made here before the sign-in)", () => {
+  it("lists only what the core marks claimable, in the queue's order", () => {
+    const items = [makeUploadItem("a", { claimable: true, heldFor: "ledger.example.test" }), makeUploadItem("b", { heldFor: "sara@example.test" }), makeUploadItem("c"), makeUploadItem("d", { claimable: true, heldFor: "ledger.example.test" })];
+    expect(claimableUploads(items).map((i) => i.id)).toEqual(["a", "d"]);
+    expect(claimableUploads([])).toEqual([]);
+  });
+
+  it("its words, its question and its notice, for one and for several", () => {
+    expect(claimTitle(3, "en")).toBe("3 recordings made on this computer before you signed in");
+    expect(claimTitle(1, "en")).toBe("1 recording made on this computer before you signed in");
+    expect(claimDeleteQuestion(3, "en")).toEqual({ title: "Delete all 3 recordings?", body: "It can't be undone.", confirm: "Delete all", tone: "danger" });
+    expect(claimDeleteQuestion(1, "en")).toEqual({ title: "Delete this recording?", body: "It's only on this computer and was never saved to your account. This can't be undone.", confirm: "Delete", tone: "danger" });
+    expect(claimedNotice(3, "ayesha@example.test", "en")).toBe("Added 3 recordings to ayesha@example.test");
+    expect(claimedNotice(1, "ayesha@example.test", "en")).toBe("Added 1 recording to ayesha@example.test");
+  });
+
+  it("in Urdu, with no English word left but the account", async () => {
+    try {
+      await setLanguage("ur", { root: false });
+      const plain = (text: string) => text.replace(/[\u2066-\u2069]/g, "");
+      expect(plain(claimTitle(3))).toBe("آپ کے سائن اِن کرنے سے پہلے اس کمپیوٹر پر بنی 3 ریکارڈنگز");
+      expect(plain(claimTitle(1))).toBe("آپ کے سائن اِن کرنے سے پہلے اس کمپیوٹر پر بنی 1 ریکارڈنگ");
+      expect(plain(claimedNotice(2, "ayesha@example.test"))).toBe("2 ریکارڈنگز ayesha@example.test میں شامل ہو گئیں");
+      for (const q of [claimDeleteQuestion(1), claimDeleteQuestion(2)]) expect(`${q.title} ${q.body} ${q.confirm}`).not.toMatch(/[A-Za-z]/);
+    } finally {
+      resetLanguageForTests();
+    }
   });
 });
 

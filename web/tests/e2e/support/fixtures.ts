@@ -264,14 +264,25 @@ export function seedCommand(...args: string[]): void {
     });
 }
 
-/** The six-digit code in the newest mail to [email] since [mark] (mail goes to the local log in the suite). */
+/**
+ * The six-digit code in the newest mail to [email] since [mark] (mail goes to the local log in the suite). The log keeps
+ * the raw mail: Urdu text is quoted-printable, which puts other digits right beside the code in the subject, and the
+ * Message-ID may hold six digits in a row. So the mail is decoded first and the code read from its own line.
+ */
 export async function mailedCode(email: string, mark: number): Promise<string> {
     for (let i = 0; i < 120; i++) {
-        const text = fs.existsSync(MAIL_LOG) ? fs.readFileSync(MAIL_LOG).subarray(mark).toString('utf8') : '';
+        const text = fs.existsSync(MAIL_LOG) ? unquote(fs.readFileSync(MAIL_LOG).subarray(mark)) : '';
         const mails = text.split(/\n(?=\[\d{4}-\d{2}-\d{2} )/).filter((entry) => entry.includes(email));
-        const code = mails.at(-1)?.match(/(?<![\d#])(\d{6})(?!\d)/)?.[1];
+        const code = mails.at(-1)?.match(/^[ \t]*(\d{6})[ \t]*\r?$/m)?.[1];
         if (code) return code;
         await new Promise((resolve) => setTimeout(resolve, 250));
     }
     throw new Error(`No code was mailed to ${email}`);
+}
+
+/** Mail as the person reads it: quoted-printable soft line breaks joined and =XX bytes put back, read as UTF-8. */
+export function unquote(raw: Buffer): string {
+    const bytes = raw.toString('latin1').replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+
+    return Buffer.from(bytes, 'latin1').toString('utf8');
 }

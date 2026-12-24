@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Pages\Upgrade\CardPaymentDone;
 use App\Filament\Support\CommandPalette;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
@@ -17,6 +18,10 @@ use App\Models\User;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
 use App\Services\ActivityFeed;
+use App\Services\CardPayments\Freemius;
+use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
+use App\Services\SettingsRepository;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -127,7 +132,14 @@ it('answers 404 to workspace A on every console route outside Filament that take
         'notices.open' => ['GET', route('notices.open', $bobNotice), [], 404],
         // Since v1.7: a payment receipt is the sender's own; any other id is 404.
         'account.payment-proofs' => ['GET', route('account.payment-proofs', ['proof' => (string) Str::ulid(), 'variant' => 'thumb']), [], 404],
+        // Since card payments: Pay by card, switched on for everyone and ready (below), still never opens B's request.
+        'upgrade.card-checkout' => ['POST', route('upgrade.card-checkout', $b['upgrade']->id), [], 404],
     ];
+    app(InterfaceFlags::class)->set(InterfaceFlags::CARD_PAYMENTS, true, 0, [], []);
+    foreach (['product_id' => '24680', 'public_key' => 'pk_madeup_public_key', 'secret_key' => 'sk_madeup_secret_key'] as $field => $value) {
+        app(CredentialVault::class)->put(Freemius::PROVIDER, $field, $value);
+    }
+    app(SettingsRepository::class)->set(Freemius::PLAN_IDS_SETTING, ['pro' => '31001', 'business' => '31002']);
     $named = collect(Route::getRoutes()->getRoutes())->map(fn (RouteDefinition $r): ?string => $r->getName())->filter()
         ->reject(fn (string $n): bool => str_starts_with($n, 'filament.') || str_starts_with($n, 'livewire.') || str_starts_with($n, 'default-livewire.') || str_starts_with($n, 'api.')
             || in_array($n, ['storage.local', 'storage.local.upload'], true) || str_starts_with($n, 'ignition.') || $n === 'up');
@@ -178,7 +190,9 @@ it('never shows workspace B in any console resource, page, widget or global sear
             continue; // one upgrade request's pages: UpgradeFlowPagesTest checks they open the person's own only
         }
         $response = $this->get($page::getUrl());
-        if (! in_array($response->status(), [200, 403], true) || ($leaks = isoLeaks((string) $response->getContent(), $b)) !== []) {
+        // The card payment's thank-you page is not there at all while card payments are off for the person.
+        $expected = $page === CardPaymentDone::class && ! app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, auth()->user()) ? [404] : [200, 403];
+        if (! in_array($response->status(), $expected, true) || ($leaks = isoLeaks((string) $response->getContent(), $b)) !== []) {
             $failures[] = "{$page}: {$response->status()} ".implode(', ', $leaks ?? []);
         }
     }

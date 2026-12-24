@@ -36,6 +36,9 @@ final class Uptime
     /** @var array<string, int> when this process's worker last wrote each queue's beat */
     private static array $workerBeats = [];
 
+    /** @var array<string, int> the beats a cache clear holds on to, by cache key (holdBeats) */
+    private static array $heldBeats = [];
+
     /** @return array<string, string> */
     public function checks(): array
     {
@@ -98,6 +101,40 @@ final class Uptime
                 Cache::put(self::WORKER.$queue, $now, now()->addDay());
             }
         }
+    }
+
+    /**
+     * Before `cache:clear` (a deploy's optimize:clear): the scheduler's and each checked worker's last beat, which
+     * putBackBeats() writes again after it. A clear says nothing about them, so their ages stay true: a scheduler that
+     * stopped still fails at 10 minutes, and one that runs is not "not ready" until its next beat.
+     */
+    public static function holdBeats(): void
+    {
+        self::$heldBeats = [];
+        foreach (self::beatKeys() as $key) {
+            $at = Cache::get($key);
+            if (is_int($at)) {
+                self::$heldBeats[$key] = $at;
+            }
+        }
+    }
+
+    /** After `cache:clear`: the beats holdBeats() kept, unless a newer one was written meanwhile. */
+    public static function putBackBeats(): void
+    {
+        foreach (self::$heldBeats as $key => $at) {
+            Cache::add($key, $at, now()->addDay());
+        }
+        self::$heldBeats = [];
+    }
+
+    /** @return list<string> the scheduler's beat and the beats of the queues the preflight checks */
+    private static function beatKeys(): array
+    {
+        $connection = (string) config('queue.default');
+        $queues = array_unique([(string) config("queue.connections.{$connection}.queue", 'default'), ...DeployPreflight::OWN_QUEUES]);
+
+        return [self::HEARTBEAT, ...array_map(fn (string $queue): string => self::WORKER.$queue, array_values($queues))];
     }
 
     /** Forgets this process's beats (tests). */

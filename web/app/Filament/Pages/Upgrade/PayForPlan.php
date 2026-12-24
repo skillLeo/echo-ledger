@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Upgrade;
 
 use App\Filament\Support\UpgradeFlow;
+use App\Models\User;
+use App\Services\CardPayments\CardCheckout;
 use App\Services\Entitlements\PaymentDetails;
 use App\Services\Entitlements\UpgradeRequests;
 use Filament\Panel;
 
 /**
  * Upgrade, step 2 (since v1.7): "Pay for {Pro}": the exact amount, the account to pay into (each detail with Copy),
- * the reference for the transfer's note, then "Add payment receipt" (or "I'll pay later").
+ * the reference for the transfer's note, then "Add payment receipt" (or "I'll pay later"). Where card payments are
+ * offered (the card_payments flag, CardCheckout::offered()), "Pay by card" comes first, above the bank details.
  */
 class PayForPlan extends RequestPage
 {
@@ -115,6 +118,10 @@ class PayForPlan extends RequestPage
         if ($instructions === UpgradeRequests::DEFAULT_INSTRUCTIONS) {
             $instructions = __(UpgradeRequests::DEFAULT_INSTRUCTIONS);
         }
+        // Pay by card, above the bank details, only where it is offered (CardCheckout::offered()).
+        $user = auth()->user();
+        $card = $user instanceof User && app(CardCheckout::class)->offered($user, $request)
+            ? ['url' => route('upgrade.card-checkout', ['request' => $request->id]), 'email' => (string) $user->email] : null;
 
         return [
             'plan' => $this->planName(),
@@ -131,6 +138,7 @@ class PayForPlan extends RequestPage
             'receiptUrl' => UpgradeFlow::receiptUrl($request),
             'statusUrl' => UpgradeFlow::statusUrl($request),
             'backUrl' => $this->backUrl(),
+            'card' => $card,
         ];
     }
 }

@@ -115,6 +115,9 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
    system audio and Screen Recording are still allowed (the first self-signed build asks once for all three).
 
 ## Privacy checklist per release
-- No telemetry/analytics crates (`cargo tree | findstr /i "sentry analytics telemetry"` must be empty).
+- No telemetry or analytics crates (`cargo tree | findstr /i "analytics telemetry"` must be empty). The one exception is
+  `sentry` (error reports, `src/error_reports.rs`, owner's decision of 23 Dec): `cargo tree -e features -i sentry` shows
+  only the features `backtrace`, `contexts`, `panic` and `reqwest`, and a release build gets its DSN only from the
+  repository variable `SENTRY_DSN_DESKTOP` (docs/runbooks/MONITORING.md).
 - Provider keys never in the binary: `strings` the installer for `sk_`, `xi-api-key`, AssemblyAI key formats.
 - Device token lives only in the OS keychain (Windows Credential Manager / macOS Keychain).

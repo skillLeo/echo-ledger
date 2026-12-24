@@ -133,7 +133,7 @@ final class SignUp
             $invitation = $this->invitations->pendingFor($email);
         }
 
-        return DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms, $humanChecked, $ip, $language): User {
+        $user = DB::transaction(function () use ($data, $email, $invitation, $emailVerified, $via, $acceptedTerms, $humanChecked, $ip, $language): User {
             $user = new User(['name' => mb_substr(trim($data['name']) ?: Str::before($email, '@'), 0, 255), 'email' => $email, 'password' => $data['password']]);
             $user->forceFill([
                 'google_id' => $data['google_id'] ?? null,
@@ -180,5 +180,10 @@ final class SignUp
 
             return $user;
         });
+        // An account that starts with a proven address (an email code, Google) and came without an invitation is
+        // welcomed now; one made with a password is welcomed when its address is confirmed (SendWelcomeMail).
+        app(Welcome::class)->send($user);
+
+        return $user;
     }
 }

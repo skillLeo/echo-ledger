@@ -949,7 +949,9 @@ class LibraryExtras(
     val status: @Composable () -> Unit = {},
     val top: @Composable () -> Unit = {},
     val scrollToTop: Int = 0,
-    val openSearch: Int = 0
+    val openSearch: Int = 0,
+    /** Search's "Ask about “…”" (as on the computer): the words typed, opened in Ask; null where Ask is off. */
+    val onAsk: ((String) -> Unit)? = null
 )
 
 /** What the full Library adds to [V2LibraryContent]; null keeps the simple page (previews and older tests). */
@@ -1315,6 +1317,20 @@ fun V2LibraryContent(
                                             )
                                         }
                                     }
+                                }
+                            }
+                            val ask = extras?.onAsk
+                            if (searching && ask != null && !selecting) {
+                                // After the titles, as the computer lists Ask after its recordings: also when none match.
+                                item(key = "h-ask") { SearchHeader(stringResource(R.string.v2_ask)) }
+                                item(key = "ask") {
+                                    val words = query.trim()
+                                    EchoListRow(
+                                        // The words isolated, so Urdu around English (or the reverse) keeps its order.
+                                        title = stringResource(R.string.v2_lib_ask_about, "\u2068$words\u2069"),
+                                        leading = { androidx.compose.material3.Icon(EchoIcons.Ask, null, tint = c.textSecondary) },
+                                        onClick = { ask(words) }
+                                    )
                                 }
                             }
                             if (searching && tools.matches.isNotEmpty()) {

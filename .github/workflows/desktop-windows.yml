@@ -137,9 +137,11 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
 
       # The toolchain that runs on this chip, so the build is native and lands in target/release on both.
+      # Rust is pinned, not "stable": a new stable's lints never break a build, release day included. Moved on purpose,
+      # in desktop-mac.yml, desktop-windows.yml and relay.yml together (desktop/src/ciWorkflows.test.ts holds them alike).
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable-${{ matrix.target }}
+          toolchain: 1.99.1-${{ matrix.target }}
           components: clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -256,6 +258,10 @@ jobs:
           # The server the sign-in uses (v1.6), built into the page by vite.config.ts; a repository variable, never in
           # the sources. Unset: the app asks for the server address.
           ECHOLEDGER_DEFAULT_SERVER: ${{ vars.ECHOLEDGER_DEFAULT_SERVER }}
+          # Error reports (error_reports.rs): the desktop's Sentry project, a repository variable (not a secret) built
+          # into the app; unset, the app sends none. A v* tag's build reports as production, any other as staging.
+          SENTRY_DSN_DESKTOP: ${{ vars.SENTRY_DSN_DESKTOP }}
+          SENTRY_ENVIRONMENT_DESKTOP: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'staging' }}
           # A PDB beside the exe, so a stall report's thread stacks can be read with function names and lines: line
           # tables only (the code is optimised the same), and not stripped, which on Windows would leave no PDB. The PDB
           # stays out of the installer (checked below) and is kept as an artifact of its own.
@@ -311,6 +317,42 @@ jobs:
             desktop/src-tauri/target/release/bundle/nsis/*.exe.sig
           if-no-files-found: error
           retention-days: 30
+
+      # The Microsoft Store's MSIX (full trust; src-tauri/windows/msix/AppxManifest.xml): until Partner Center gives the
+      # real identity, a test name and publisher, signed with a throwaway certificate made here and deleted after (its
+      # private key never leaves this step), so the MSIX check below can install it. The certificate's public part goes
+      # with the package. Once the repository variables MSIX_IDENTITY_NAME and MSIX_PUBLISHER hold the Store's identity,
+      # an unsigned package with it is made too, the one to upload (the Store signs what it publishes).
+      - name: Pack the MSIX for the Microsoft Store
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+          STORE_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+        run: |
+          $exe = 'src-tauri/target/release/echoledger-desktop.exe'
+          New-Item -ItemType Directory -Path msix -Force | Out-Null
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=EchoLedger Test' -KeyUsage DigitalSignature -FriendlyName 'EchoLedger MSIX test (throwaway)' -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}') -NotAfter (Get-Date).AddDays(7)
+          try {
+            Export-Certificate -Cert $cert -FilePath msix/EchoLedger-test.cer | Out-Null
+            ./scripts/make-msix.ps1 -Exe $exe -Arch $env:ARCH -Out "msix/EchoLedger-test-$env:ARCH.msix" -IdentityName EchoLedger.Test -Publisher 'CN=EchoLedger Test' -Thumbprint $cert.Thumbprint
+          } finally {
+            Remove-Item -Path "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
+          }
+          if ($env:STORE_IDENTITY_NAME -and $env:STORE_PUBLISHER) {
+            ./scripts/make-msix.ps1 -Exe $exe -Arch $env:ARCH -Out "msix/store/EchoLedger-$env:ARCH.msix" -IdentityName $env:STORE_IDENTITY_NAME -Publisher $env:STORE_PUBLISHER
+          } else {
+            "No Store package yet: MSIX_IDENTITY_NAME and MSIX_PUBLISHER are not set (Partner Center gives them)." >> $env:GITHUB_STEP_SUMMARY
+          }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.artifact }}-msix
+          path: |
+            desktop/msix/**/*.msix
+            desktop/msix/EchoLedger-test.cer
+          if-no-files-found: error
+          retention-days: 14
 
       # The app's PDB, to read a stall report's minidump with symbols: 90 days for a release tag's build, 7 otherwise.
       # Never in the installer, and never attached to a release (the release job attaches the installer only).
@@ -413,6 +455,70 @@ jobs:
         with:
           name: stall-${{ matrix.label }}
           path: ${{ runner.temp }}/stall
+          if-no-files-found: ignore
+
+  # The MSIX installed on a Windows 11 family runner and a Windows 10 family one, and each thing a package changes proven
+  # in the packaged app (desktop/scripts/msix-check.ps1, src-tauri/src/package_check.rs): system sound per app and all
+  # of it, the microphone, a global shortcut, windows hidden from capture, start at login, links, file types, the tray
+  # icon, the updater off. The runners have no sound devices: VB-Cable, a virtual audio cable, is installed for the
+  # sound rows (desktop/scripts/install-test-audio.ps1: one pinned download, SHA-256 and signatures checked first). This
+  # job holds no secret and only reads the repository, and never runs for a tag: no release waits on it.
+  msix:
+    name: MSIX check, ${{ matrix.label }}
+    needs: build
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            label: Server 2025 (Windows 11 family)
+          - runner: windows-2022
+            label: Server 2022 (build 20348, Windows 10 family)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: desktop/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64-msix
+          path: msix
+
+      # The app's PDB, so a crash in the check is read with function names (never in the package).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: EchoLedger-windows-x64-pdb
+          path: pdb
+
+      # Without a device after the install (the vendor asks for a restart, which a hosted runner can't do), or on any
+      # failure of it (the script stops and warns, never failing the step), the sound rows are reported unproven and the
+      # rest still runs.
+      - name: A virtual sound card (VB-Cable) for the sound rows
+        id: sound
+        shell: pwsh
+        run: ./desktop/scripts/install-test-audio.ps1
+
+      - name: Install the MSIX and check each feature in the packaged app
+        shell: pwsh
+        env:
+          SOUND: ${{ steps.sound.outputs.sound }}
+        run: |
+          $msix = Get-ChildItem msix -Filter 'EchoLedger-test-x64.msix' -Recurse | Select-Object -First 1
+          $cert = Get-ChildItem msix -Filter 'EchoLedger-test.cer' -Recurse | Select-Object -First 1
+          if (-not $msix -or -not $cert) { throw 'No test MSIX or certificate in the artifact.' }
+          ./desktop/scripts/msix-check.ps1 -Msix $msix.FullName -Cert $cert.FullName -IdentityName EchoLedger.Test -Sound:($env:SOUND -eq 'true') -Pdb (Resolve-Path pdb).Path
+
+      - name: Keep the MSIX check's report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: msix-check-${{ matrix.runner }}
+          path: ${{ runner.temp }}/msix-check
           if-no-files-found: ignore
 
   # A v* tag's GitHub Release gets the Windows installer (the release is made when the tag has none yet; the Mac

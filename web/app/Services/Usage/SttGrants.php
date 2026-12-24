@@ -15,6 +15,7 @@ use App\Services\Health\ErrorAlerts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingGrant;
+use App\Support\Brand;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,8 @@ use Throwable;
  *   per channel, plus SLACK_SECONDS, and never more than longestSession() (since 2.0.0-bz 15 minutes while
  *   streaming.short_grants is on, else 3 hours; sessionSeconds()); the provider ends a session at that length itself
  *   (AssemblyAI; since 2.0.0-by Soniox too, and ElevenLabs while short grants are on, from their keys). A Live Translate key is redeemable at most what its budget leaves, plus
- *   SLACK_SECONDS (translateSeconds());
+ *   SLACK_SECONDS, and since 2.0.0-cb what the server's limit leaves before AI stops at (translateSeconds(),
+ *   translateLeftUsd());
  * - a person with open_max live sessions or more that no report came under yet gets no new one (`429
  *   live_sessions_open`, assertRoom()) until one is reported or runs out. A device's grants of one kind are one session
  *   for the first RETRIES_FREE (a start and a retry that never connected); since 2.0.0-bx each one more counts as one
@@ -67,6 +69,29 @@ final class SttGrants
     public function shortGrants(): bool
     {
         return (bool) $this->settings->get(self::SHORT_SETTING, false);
+    }
+
+    /**
+     * streaming.require_reports_all (since 2.0.0-ca): while on, a speech or Live Translate key goes only to an app that
+     * reports every grant it is given (`reports_all`); an older app is told to update (requireReports). Off, the default:
+     * every app gets its key as before. Turned on together with short grants on the day the apps that report every grant
+     * are out (docs/runbooks/RELEASE_DAY_COSTS.md).
+     */
+    public function reportsRequired(): bool
+    {
+        return (bool) $this->settings->get(self::REPORTS_SETTING, false);
+    }
+
+    /**
+     * Refuses a key to an app that does not report every grant while reportsRequired() is on: `403 not_allowed`, whose
+     * message the desktop apps from before 2.0.0-bx show as it comes (their plain codes) and the phone's say as "not
+     * available"; [$feature] names what stops, in the sentence's own words. Nothing is noted or counted.
+     */
+    public function requireReports(bool $reportsAll, string $feature): void
+    {
+        if (! $reportsAll && $this->reportsRequired()) {
+            throw new ApiError(403, 'not_allowed', 'Update '.Brand::name()." to keep using {$feature}.");
+        }
     }
 
     /** The longest session a grant gives now: MAX_SESSION_SECONDS with short grants on, else LONG_SESSION_SECONDS. */
@@ -120,6 +145,12 @@ final class SttGrants
      * next grant without a pause are out: an older app's stream that ends at 15 minutes reconnects after a pause.
      */
     public const SHORT_SETTING = 'streaming.short_grants';
+
+    /**
+     * Whether a key goes only to an app that reports every grant (Admin › Settings › Monthly limit). Off until the apps
+     * that send `reports_all` are out: an older app would lose its live captions, dictation and Live Translate.
+     */
+    public const REPORTS_SETTING = 'streaming.require_reports_all';
 
     /** Soniox's longest stream (300 minutes): how long a stream opened with a Live Translate key may run. */
     public const TRANSLATE_STREAM_SECONDS = 18000;
@@ -229,11 +260,13 @@ final class SttGrants
     /**
      * What the open grants on the whole server may still cost (since 2.0.0-bx): each grant with no report that has not
      * run out, at its full length on each channel and its price. The server's monthly US$ limit counts it (BudgetGuard,
-     * sessionSeconds()), so sessions that never report cannot pass the limit. Live Translate has its own budget: never.
+     * sessionSeconds()), so sessions that never report cannot pass the limit. Since 2.0.0-cb the open Live Translate
+     * keys too (translateInFlightUsd()); a key's streams end before AI stops at (translateLeftUsd()), so they never
+     * take what is kept for transcription.
      */
     public function inFlightUsd(): float
     {
-        $total = 0.0;
+        $total = $this->translateInFlightUsd();
         SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', '!=', self::KIND_TRANSLATE)
             ->groupBy('provider', 'use_case', 'kind')->selectRaw('provider, use_case, kind, sum(length_seconds * channels) as seconds')->get()
             ->each(function (SttGrant $row) use (&$total): void {
@@ -246,6 +279,40 @@ final class SttGrants
             });
 
         return $total;
+    }
+
+    /**
+     * The open Live Translate keys (since 2.0.0-cb), each in full at the longest its streams may run: a key's stream may
+     * start at its last second and run its full length, so from when the key was given to its open_until less
+     * GRACE_SECONDS, until a report settles it or it runs out. A key fetched ahead counts as much as the one before.
+     */
+    public function translateInFlightUsd(): float
+    {
+        $total = 0.0;
+        SttGrant::query()->whereNull('reported_at')->whereNull('charged_at')->where('open_until', '>', now())->where('kind', self::KIND_TRANSLATE)
+            ->get(['use_case', 'channels', 'minted_at', 'open_until'])
+            ->each(function (SttGrant $key) use (&$total): void {
+                $seconds = max(0, $key->open_until->getTimestamp() - self::GRACE_SECONDS - $key->minted_at->getTimestamp());
+                $useCase = SttUseCase::tryFrom((string) $key->use_case) ?? SttUseCase::GameTranslate;
+                $total += $seconds * max(1, (int) $key->channels) / 3600 * $this->settings->priceFor(SttProviderKey::Soniox, $useCase);
+            });
+
+        return $total;
+    }
+
+    /**
+     * What the server's US$ limit leaves before AI stops at (since 2.0.0-cb), less what is on its way: the final
+     * transcripts, the open speech grants and the open Live Translate keys. Null without a US$ limit. A Live Translate
+     * key is given only while it is more than nothing, and its streams end within it (translateSeconds()).
+     */
+    public function translateLeftUsd(): ?float
+    {
+        $server = app(UsageSummary::class)->toArray();
+        if ($server['limit_usd'] === null) {
+            return null;
+        }
+
+        return $server['limit_usd'] * $this->settings->aiStopPercent() / 100 - $server['cost_usd'] - app(PlanLimits::class)->inFlight(null)['cost_usd'] - $this->inFlightUsd();
     }
 
     /**
@@ -291,14 +358,18 @@ final class SttGrants
     /**
      * Live Translate's key (since launch, 2.3): how long it is redeemable and how long a stream opened with it may run
      * at most, from what the month's Live Translate budget has left ([$limitUsd]: the budget, or twice it once someone
-     * chose to continue past it), plus SLACK_SECONDS.
+     * chose to continue past it), plus SLACK_SECONDS. Since 2.0.0-cb also from [$serverLeftUsd], what the server's US$
+     * limit leaves before AI stops at (translateLeftUsd()).
      *
      * @return array{key_seconds: int, stream_seconds: int}
      */
-    public function translateSeconds(float $usedUsd, ?float $limitUsd, SttUseCase $useCase): array
+    public function translateSeconds(float $usedUsd, ?float $limitUsd, SttUseCase $useCase, ?float $serverLeftUsd = null): array
     {
         $price = $this->settings->priceFor(SttProviderKey::Soniox, $useCase);
         $left = $limitUsd !== null && $price > 0 ? [($limitUsd - $usedUsd) / $price * 3600] : [];
+        if ($serverLeftUsd !== null && $price > 0) {
+            $left[] = $serverLeftUsd / $price * 3600;
+        }
 
         return ['key_seconds' => self::capped($left, self::TRANSLATE_KEY_SECONDS), 'stream_seconds' => self::capped($left, self::TRANSLATE_STREAM_SECONDS)];
     }

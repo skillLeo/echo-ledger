@@ -18,6 +18,19 @@ const out = join(desktop, "..", "docs", "design", "screens", "desktop");
 
 /** The resize handles, tinted so a picture shows where each edge and corner is taken from. */
 const SHOW_EDGES = ".resize-handle { background: rgba(255, 138, 0, 0.6) !important; }";
+// The recording controls as they ship (the new pill and after-call card; the captions are the same in both looks), and in
+// Urdu with its words; the floating windows' badge, the classic pill's alone, keeps the old look.
+const SHIPPING = `&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`;
+// Urdu kept as the main window's language too (applang), as the pill and the captions follow it in the app.
+const SHIPPING_URDU = `&uiflags=${V2_FLAGS},${LAUNCH_FLAGS},v21_urdu&lang=ur&applang=ur`;
+/** The controls canvas whole (its three windows are 958 px tall with their gaps), the captions' window not cut. */
+const WHOLE_CONTROLS = { width: 1440, height: 960 };
+/** The whole controls screen has drawn in the shipping look: the pill, the call's card and the captions' lines. */
+async function shippingControls(page) {
+  await page.waitForSelector("[data-testid=recording-pill-v2]");
+  await page.waitForSelector("[data-testid=after-call-card]");
+  await page.waitForSelector(".overlay-card .caption-line");
+}
 
 /** Screen name, fixture screen, and what to do before the picture. */
 const SCREENS = [
@@ -145,11 +158,7 @@ const SCREENS = [
     await page.getByTestId("skipped-calls").getByRole("button", { name: "Show" }).click();
     await page.waitForSelector(".skipped-list");
   }],
-  ["controls", "controls", async (page) => {
-    await page.waitForSelector(".rec-pill");
-    await page.waitForSelector(".call-card");
-    await page.waitForSelector(".overlay-card .caption-line");
-  }],
+  ["controls", `controls${SHIPPING}`, shippingControls, WHOLE_CONTROLS],
   // D-013, D-014, D-040, D-041, D-044, D-052, D-062: no internal, debug or vendor text.
   ...[["", undefined], ["-narrow", { width: 860, height: 560 }]].flatMap(([size, viewport]) => [
     [`record-recording${size}`, "record-recording", async (page) => page.waitForSelector(".record-controls"), viewport],
@@ -295,20 +304,30 @@ const SCREENS = [
     }, viewport],
   ]),
   // The call choice: Delete says Deleted with Undo for 8 s (one message at a time).
-  ["controls-discarded", "controls-discarded", async (page) => {
+  ["controls-discarded", `controls-discarded${SHIPPING}`, async (page) => {
+    await page.waitForSelector("[data-testid=recording-pill-v2]");
     await page.waitForSelector("[data-testid=call-done]");
-  }],
-  ["controls-discarded-narrow", "controls-discarded", async (page) => {
+  }, WHOLE_CONTROLS],
+  ["controls-discarded-narrow", `controls-discarded${SHIPPING}`, async (page) => {
+    await page.waitForSelector("[data-testid=recording-pill-v2]");
     await page.waitForSelector("[data-testid=call-done]");
   }, { width: 860, height: 560 }],
-  ["controls-bluetooth", "controls-bluetooth", async (page) => {
-    await page.waitForSelector("[data-testid=bluetooth-notice]");
-    await page.waitForSelector(".call-card");
-  }],
+  // The new pill's passing line under it for its 6 s: a Bluetooth microphone, a changed one (English and Urdu), on the
+  // whole canvas and the pill's window alone.
+  ...[["", SHIPPING], ["-urdu", SHIPPING_URDU]].flatMap(([lang, flags]) => [["bluetooth", "controls-bluetooth"], ["device", "controls-device"]].flatMap(([what, screen]) => {
+    const ready = async (page) => {
+      await page.waitForSelector("[data-testid=recording-pill-v2]");
+      await page.waitForSelector("[data-testid=after-call-card]");
+      await page.waitForSelector("[data-testid=pill-news]");
+    };
+    return [
+      [`controls-${what}${lang}`, `${screen}${flags}`, ready, WHOLE_CONTROLS],
+      [`pill-passing-${what}${lang}`, `${screen}${flags}`, async (page) => { await ready(page); return { clip: ".screens-window" }; }],
+    ];
+  })),
   // Phase 1B: what runs on a Mac and on an old Windows, and what a recording says about what it holds.
-  ["controls-permission", "controls-permission", async (page) => page.waitForSelector("[data-testid=missing-permission]")],
-  ["controls-nothing", "controls-nothing", async (page) => page.waitForSelector("[data-testid=missing-permission]")],
-  ["controls-device", "controls-device", async (page) => page.waitForSelector("[data-testid=device-notice]")],
+  ["controls-permission", `controls-permission${SHIPPING}`, async (page) => { await page.waitForSelector("[data-testid=recording-pill-v2]"); await page.waitForSelector("[data-testid=missing-permission]"); }, WHOLE_CONTROLS],
+  ["controls-nothing", `controls-nothing${SHIPPING}`, async (page) => { await page.waitForSelector("[data-testid=recording-pill-v2]"); await page.waitForSelector("[data-testid=missing-permission]"); }, WHOLE_CONTROLS],
   ["controls-dictation-refused", "controls-dictation-refused", async (page) => page.getByText("Microphone is off", { exact: true }).waitFor()],
   // PILL-06: a running dictation's box with the × that cancels it (Esc over the box does the same), in English and Urdu.
   ["controls-dictation-running", "controls-dictation-running", async (page) => page.getByRole("button", { name: "Cancel dictation" }).waitFor()],
@@ -684,10 +703,10 @@ const SCREENS = [
   }, { width: 560, height: 360 }],
   // Every edge and corner resizes the captions and the card (their handles tinted here; the pointer turns into the
   // resize arrows over them), on the screen's sides in Urdu too.
-  ...[["controls-captions-edges", "controls"], ["controls-captions-edges-urdu", "controls&lang=ur"]].map(([name, screen]) => [name, screen, async (page) => {
-    await page.waitForSelector(".overlay-card .caption-line");
+  ...[["controls-captions-edges", `controls${SHIPPING}`], ["controls-captions-edges-urdu", `controls${SHIPPING_URDU}`]].map(([name, screen]) => [name, screen, async (page) => {
+    await shippingControls(page);
     await page.addStyleTag({ content: SHOW_EDGES });
-  }]),
+  }, WHOLE_CONTROLS]),
   ...[["controls-assist-edges", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS}`], ["controls-assist-edges-urdu", `controls-assist&assistfixture=1&uiflags=${V2_FLAGS},${LAUNCH_FLAGS},v21_urdu&lang=ur`]].map(([name, screen]) => [name, screen, async (page) => {
     await page.waitForSelector("[data-testid=assist-card] [data-testid=assist-answer]");
     await page.addStyleTag({ content: SHOW_EDGES });
@@ -731,11 +750,11 @@ const SCREENS = [
     ];
   }),
   // The captions' More menu: Reset position, in the lines' place.
-  ["controls-captions-menu", "controls", async (page) => {
-    await page.waitForSelector(".overlay-card .caption-line");
+  ["controls-captions-menu", `controls${SHIPPING}`, async (page) => {
+    await shippingControls(page);
     await page.locator(".overlay-card").getByRole("button", { name: "More" }).click();
     await page.waitForSelector(".overlay-menu");
-  }],
+  }, WHOLE_CONTROLS],
   ["settings-mac-check", "settings-mac-check", async (page) => {
     await settingsReady(page);
     await nav(page, "Help");

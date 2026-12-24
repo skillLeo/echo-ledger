@@ -357,6 +357,13 @@ fn microphone_consent_any_deny_blocks() {
     assert_eq!(consent_from(&[allow.clone(), None, deny]), "denied");
     assert_eq!(consent_from(&[None, None, None]), "unknown");
     assert_eq!(consent_from(&[None, allow, None]), "allowed");
+    // The app's own switch: "Let desktop apps access your microphone" for the installer's app, the package's own row in
+    // a package (Windows keeps a Store app's answer under its family name).
+    let base = desktop_lib::audio::health::MIC_CONSENT_KEY;
+    assert_eq!(desktop_lib::audio::health::app_consent_key(None), format!(r"{base}\NonPackaged"));
+    assert_eq!(desktop_lib::audio::health::app_consent_key(Some("EchoLedger.Test_avgsrkg5eee1w")), format!(r"{base}\EchoLedger.Test_avgsrkg5eee1w"));
+    let health = include_str!("../src/audio/health.rs");
+    assert!(health.contains("read(HKEY_CURRENT_USER, &app_consent_key(crate::package::family_name().as_deref()))"));
 }
 
 // ---- The other side of a call, checked within 3 s (2.0.6) --------------------------------------------------------

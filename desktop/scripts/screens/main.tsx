@@ -897,6 +897,20 @@ if (params.get("uploads") === "held") {
     { id: "u-full2", sourceApp: "whatsapp", title: null, startedAt: new Date(Date.now() - 3_600_000).toISOString(), durationMs: 540_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: new Date(Date.now() - 3_600_000).toISOString() },
   ] satisfies UploadItem[];
 }
+// The claim step: `&uploads=claim`, three recordings made on this computer before this sign-in (no account on this server
+// was known then), on the Library's row in Waiting for another account with Add to the account signed in, Keep waiting
+// and Delete; Add, Keep waiting and Delete are answered as the core does.
+if (params.get("uploads") === "claim") {
+  const at = (days: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() - days); d.setHours(hour, 15, 0, 0); return d.toISOString(); };
+  const made = (id: string, sourceApp: string, startedAt: string, durationMs: number): UploadItem => (
+    { id, sourceApp, title: null, startedAt, durationMs, state: "queued", lastError: null, attempts: 0, imported: false, progress: null, heldFor: "server.example.test", claimable: true });
+  let claimed = false;
+  commands.upload_list = () => (claimed ? [] : [made("u-before1", "whatsapp", at(3, 10), 420_000), made("u-before2", "zoom", at(1, 16), 1_860_000), made("u-before3", "phone_call", at(0, 9), 240_000)]);
+  commands.upload_claim_state = () => (claimed ? null : { addTo: ACCOUNT.email, hidden: false, account: `fixture-sign-in ${ACCOUNT.email}`, ids: ["u-before1", "u-before2", "u-before3"] });
+  commands.upload_claim = () => { claimed = true; return 3; };
+  commands.upload_claim_keep_waiting = () => null;
+  commands.upload_discard = () => null;
+}
 if (params.get("audiotrash") === "1") {
   const binned = (list: unknown) => (list as { id: string }[]).map((i) => (i.id === opened ? { ...i, audio_deleted_at: new Date(Date.now() - 86_400_000).toISOString() } : i));
   const listBefore = commands.library_list;

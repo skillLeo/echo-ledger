@@ -80,6 +80,54 @@ impl SessionUsage {
     }
 }
 
+/// When a socket opened (API 2.0.0-bx): set at its successful connect, so its run's checkpoints read how long it has
+/// streamed while it is still open (`super::RunUsage`).
+#[derive(Debug, Default)]
+pub struct OpenClock(std::sync::OnceLock<std::time::Instant>);
+
+impl OpenClock {
+    pub fn opened_at(&self, at: std::time::Instant) {
+        let _ = self.0.set(at);
+    }
+
+    /// The socket's [`SessionUsage::open_ms`] as it would be now; none before it opened.
+    pub fn open_ms(&self) -> Option<u64> {
+        self.0.get().map(|at| (at.elapsed().as_millis() as u64).max(1))
+    }
+
+    /// When it opened; none before it did.
+    pub fn opened(&self) -> Option<std::time::Instant> {
+        self.0.get().copied()
+    }
+}
+
+/// A new grant for a socket whose token ran out before its stream started (API 2.0.0-by: 15 s to open; a slow network):
+/// asked for once by [`run_session_into`]. None: no new grant (refused, or the run's token is in use by another socket).
+#[derive(Clone)]
+pub struct Fresh(std::sync::Arc<dyn Fn() -> futures_util::future::BoxFuture<'static, Option<Grant>> + Send + Sync>);
+
+impl Fresh {
+    pub fn new(ask: impl Fn() -> futures_util::future::BoxFuture<'static, Option<Grant>> + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(ask))
+    }
+}
+
+impl std::fmt::Debug for Fresh {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Fresh")
+    }
+}
+
+/// Whether a grant's time to open (`redeem_by`, RFC 3339) has passed at `now` (pure). A grant that names none, or one
+/// that can't be read, has not.
+pub fn ran_out(redeem_by: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> bool {
+    redeem_by.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).is_some_and(|t| now >= t)
+}
+
+/// How a socket whose token ran out before it opened ends when no new one opened it (a dropped connection to
+/// `one_stream::classify`: the next start asks for a new token, never a refusal for good).
+pub const TOKEN_RAN_OUT_ERROR: &str = "The stream's token ran out before it opened.";
+
 /// What a session is for, as far as the socket cares.
 #[derive(Clone, Debug)]
 pub struct SessionOptions {
@@ -99,6 +147,11 @@ pub struct SessionOptions {
     /// Soniox: after this long with nothing from it a WebSocket ping goes, and with nothing within half as long again
     /// (not even its pong) the run has dropped ([`SONIOX_QUIET`]).
     pub quiet: Duration,
+    /// Set when the socket opens, for its run's checkpoints (API 2.0.0-bx). None: nobody reads it.
+    pub clock: Option<std::sync::Arc<OpenClock>>,
+    /// Asked once for a new grant when the token ran out before the stream started (API 2.0.0-by). None: the socket
+    /// ends as a dropped connection then.
+    pub fresh: Option<Fresh>,
 }
 
 impl PartialEq for SessionOptions {
@@ -120,15 +173,21 @@ impl PartialEq for SessionOptions {
             && self.quiet == other.quiet
             && same(&self.probe, &other.probe)
             && same(&self.audio, &other.audio)
+            && same(&self.clock, &other.clock)
+            && match (&self.fresh, &other.fresh) {
+                (None, None) => true,
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(&a.0, &b.0),
+                _ => false,
+            }
             && same_terms
     }
 }
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None, terms: None, quiet: SONIOX_QUIET, clock: None, fresh: None };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
@@ -153,6 +212,16 @@ impl SessionOptions {
     /// The same options listening to a Call Assistant session's names ([`super::terms::AssistTerms::listen`]).
     pub fn with_terms(self, terms: super::terms::TermsListener) -> Self {
         Self { terms: Some(terms), ..self }
+    }
+
+    /// The same options with a clock the socket sets when it opens ([`OpenClock`]).
+    pub fn with_clock(self, clock: std::sync::Arc<OpenClock>) -> Self {
+        Self { clock: Some(clock), ..self }
+    }
+
+    /// The same options asking `fresh` for a new grant once, should the token run out before the stream started.
+    pub fn with_fresh(self, fresh: Fresh) -> Self {
+        Self { fresh: Some(fresh), ..self }
     }
 
     /// Whether audio may go to the provider now.
@@ -200,16 +269,61 @@ pub async fn run_session_with_usage(
 }
 
 /// [`run_session`] writing the socket's usage into `usage` on every way out, so a session that fails after it
-/// connected is still reported (the provider bills it).
+/// connected is still reported (the provider bills it). A socket whose token ran out before its stream started (a slow
+/// network: a grant's `redeem_by` is 15 s after the answer since API 2.0.0-by) asks `options.fresh` for a new grant once
+/// and opens again before anything is said; with none it ends as a dropped connection ([`TOKEN_RAN_OUT_ERROR`]).
 pub async fn run_session_into(
     grant: Grant,
-    pcm: UnboundedReceiver<Vec<u8>>,
+    mut pcm: UnboundedReceiver<Vec<u8>>,
     stop: watch::Receiver<bool>,
     on_event: impl Fn(SttEvent) + Send + 'static,
     options: SessionOptions,
     usage: &mut SessionUsage,
 ) -> Result<(), String> {
-    let protocol = Protocol::from_grant(&grant).ok_or_else(|| format!("unsupported streaming protocol {:?}", grant.protocol))?;
+    let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let on_event = {
+        let started = started.clone();
+        move |event: SttEvent| {
+            if matches!(event, SttEvent::Started) {
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            on_event(event)
+        }
+    };
+    let mut grant = grant;
+    let mut asked_again = false;
+    loop {
+        let result = run_grant(&grant, &mut pcm, stop.clone(), &on_event, options.clone(), usage).await;
+        let Err(error) = &result else { return result };
+        // Only a stream that never started, whose token's time to open has passed, and that is still wanted.
+        if started.load(std::sync::atomic::Ordering::SeqCst) || !ran_out(grant.redeem_by.as_deref(), chrono::Utc::now()) || *stop.borrow() {
+            return result;
+        }
+        if !asked_again && let Some(fresh) = options.fresh.as_ref() {
+            asked_again = true;
+            if let Some(next) = (fresh.0)().await {
+                grant = next;
+                continue;
+            }
+        }
+        // A token that ran out reads as a refusal from some engines (Soniox's 401): a new token fixes it.
+        return match super::one_stream::classify(error) {
+            super::one_stream::Ended::Refused => Err(TOKEN_RAN_OUT_ERROR.to_string()),
+            _ => result,
+        };
+    }
+}
+
+/// One grant's socket: connect, stream until a stop or the provider's end, its usage written on every way out.
+async fn run_grant(
+    grant: &Grant,
+    pcm: &mut UnboundedReceiver<Vec<u8>>,
+    stop: watch::Receiver<bool>,
+    on_event: &(impl Fn(SttEvent) + Send + 'static),
+    options: SessionOptions,
+    usage: &mut SessionUsage,
+) -> Result<(), String> {
+    let protocol = Protocol::from_grant(grant).ok_or_else(|| format!("unsupported streaming protocol {:?}", grant.protocol))?;
     let url = grant.ws_url.clone().ok_or("grant has no ws_url")?;
     let uri: Uri = url.parse().map_err(|e| format!("invalid ws url: {e}"))?;
     let request = ClientRequestBuilder::new(uri).with_header("User-Agent", concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")));
@@ -217,10 +331,13 @@ pub async fn run_session_into(
     // Stopped while it opens: nothing opened, nothing to close.
     let Some((ws, _)) = open_within(connect, super::one_stream::OPEN_TIMEOUT, &stop).await? else { return Ok(()) };
     let connected = std::time::Instant::now();
+    if let Some(clock) = &options.clock {
+        clock.opened_at(connected);
+    }
     let mut provider_seconds: Option<u64> = None;
     // The provider bills open time: the grant's limit counts from here, and ends the socket as a stop does.
     let (stop, limit_hit) = stop_at_limit(stop, session_limit(protocol, grant.max_session_seconds));
-    let result = stream_socket(ws, &grant, protocol, pcm, stop, &on_event, options, &mut provider_seconds).await;
+    let result = stream_socket(ws, grant, protocol, pcm, stop, on_event, options, &mut provider_seconds).await;
     usage.open_ms = (connected.elapsed().as_millis() as u64).max(1);
     usage.provider_session_s = provider_seconds;
     // At its limit the run has dropped (its user asks for a new token, as after AssemblyAI's own end there).
@@ -273,7 +390,7 @@ async fn stream_socket(
     ws: Socket,
     grant: &Grant,
     protocol: Protocol,
-    mut pcm: UnboundedReceiver<Vec<u8>>,
+    pcm: &mut UnboundedReceiver<Vec<u8>>,
     mut stop: watch::Receiver<bool>,
     on_event: &(impl Fn(SttEvent) + Send + 'static),
     options: SessionOptions,
@@ -331,30 +448,7 @@ async fn stream_socket(
                     let _ = stop_now(&mut tx, protocol).await;
                     terminate_deadline = Some(tokio::time::Instant::now() + TERMINATE_WAIT);
                     if protocol == Protocol::ElevenLabsRealtime {
-                        // ElevenLabs commits and keeps the socket open. Its answers carry no id, and a commit already in
-                        // flight (a forced one, a VAD one) can answer first: so until two answers have come (that one
-                        // and Stop's own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past
-                        // TERMINATE_WAIT. A provider that answers Stop's commit more than STOP_GRACE_FIRST after an
-                        // earlier answer loses that last answer: the limit of telling answers apart by order.
-                        waits.forced_end();
-                        let cap = tokio::time::Instant::now() + TERMINATE_WAIT;
-                        let mut close_at = cap;
-                        let mut answers = 0usize;
-                        while let Ok(Some(Ok(message))) = tokio::time::timeout_at(close_at, rx.next()).await {
-                            let Message::Text(t) = message else { continue };
-                            let raw = t.as_str();
-                            if let Some(answer) = commit_answer(protocol, raw) {
-                                answers += 1;
-                                close_at = close_at.min(tokio::time::Instant::now() + stop_grace(answers));
-                                if waits.answered(answer) || answer != Answer::Text {
-                                    continue;
-                                }
-                            }
-                            if let Some(ev) = protocol.parse(raw) {
-                                on_event(ev);
-                            }
-                        }
-                        let _ = tx.send(Message::Close(None)).await;
+                        last_answers(&mut rx, &mut tx, &mut waits, on_event).await;
                         return Ok(());
                     }
                 }
@@ -490,6 +584,12 @@ async fn stream_socket(
                             let _ = flush_remainder(&mut tx, protocol, &mut pending, frame_bytes).await;
                         }
                         let _ = stop_now(&mut tx, protocol).await;
+                        // Its audio ended (a run that handed over, a microphone that stopped): ElevenLabs keeps the
+                        // socket open after the commit, so its last answers are waited for as after a stop.
+                        if protocol == Protocol::ElevenLabsRealtime {
+                            last_answers(&mut rx, &mut tx, &mut waits, on_event).await;
+                            return Ok(());
+                        }
                         terminating = true;
                         terminate_deadline = Some(tokio::time::Instant::now() + TERMINATE_WAIT);
                     }
@@ -789,6 +889,36 @@ async fn flush_remainder(tx: &mut WsSink, protocol: Protocol, pending: &mut Vec<
 }
 
 type WsSink = futures_util::stream::SplitSink<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, Message>;
+
+type WsStream = futures_util::stream::SplitStream<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>>;
+
+/// ElevenLabs commits and keeps the socket open after its end was asked for. Its answers carry no id, and a commit
+/// already in flight (a forced one, a VAD one) can answer first: so until two answers have come (that one and the end's
+/// own) the wait after an answer is STOP_GRACE_FIRST, then STOP_GRACE; never past TERMINATE_WAIT. A provider that
+/// answers the end's commit more than STOP_GRACE_FIRST after an earlier answer loses that last answer: the limit of
+/// telling answers apart by order. Then the socket is closed.
+async fn last_answers(rx: &mut WsStream, tx: &mut WsSink, waits: &mut CaptionWait, on_event: &(impl Fn(SttEvent) + Send + 'static)) {
+    let protocol = Protocol::ElevenLabsRealtime;
+    waits.forced_end();
+    let cap = tokio::time::Instant::now() + TERMINATE_WAIT;
+    let mut close_at = cap;
+    let mut answers = 0usize;
+    while let Ok(Some(Ok(message))) = tokio::time::timeout_at(close_at, rx.next()).await {
+        let Message::Text(t) = message else { continue };
+        let raw = t.as_str();
+        if let Some(answer) = commit_answer(protocol, raw) {
+            answers += 1;
+            close_at = close_at.min(tokio::time::Instant::now() + stop_grace(answers));
+            if waits.answered(answer) || answer != Answer::Text {
+                continue;
+            }
+        }
+        if let Some(ev) = protocol.parse(raw) {
+            on_event(ev);
+        }
+    }
+    let _ = tx.send(Message::Close(None)).await;
+}
 
 async fn send_audio(tx: &mut WsSink, protocol: Protocol, frame: &[u8]) -> Result<(), String> {
     let msg = match protocol {

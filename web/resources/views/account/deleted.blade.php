@@ -1,4 +1,4 @@
-@extends('site.layout')
+@extends('site.frame')
 
 @section('title', 'Account deletion scheduled · '.\App\Support\Brand::name())
 

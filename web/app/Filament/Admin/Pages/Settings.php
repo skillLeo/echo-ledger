@@ -37,6 +37,7 @@ use App\Services\SettingsSearch;
 use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\SttGrants;
 use App\Services\Views\TranscriptViews;
@@ -266,8 +267,10 @@ class Settings extends Page
                 ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $all[SttGrants::SETTING])) : SttGrants::DEFAULT_OPEN,
             'charge_unreported' => (bool) ($all[SttGrants::CHARGE_SETTING] ?? true),
             'short_grants' => (bool) ($all[SttGrants::SHORT_SETTING] ?? false),
+            'require_reports_all' => (bool) ($all[SttGrants::REPORTS_SETTING] ?? false),
             'grants_per_hour_free' => self::perHourValue($all[SttGrants::HOUR_SETTING_FREE] ?? null, SttGrants::DEFAULT_HOUR_FREE),
             'grants_per_hour_paid' => self::perHourValue($all[SttGrants::HOUR_SETTING_PAID] ?? null, SttGrants::DEFAULT_HOUR_PAID),
+            'ai_off' => AiOff::off(),
         ];
         $stored = is_array($all['budget.prices'] ?? null) ? $all['budget.prices'] : [];
         foreach (self::priceFields() as $field => [$provider, $useCase]) {
@@ -570,7 +573,11 @@ class Settings extends Page
                             // Since launch (2.3): the AI features stop first, so the end of the month is kept for transcription.
                             TextInput::make('ai_stop_percent')->label('AI stops at (% of the US$ limit)')
                                 ->integer()->minValue(1)->maxValue(100)->default(90)->required()
-                                ->helperText('Views, screen descriptions, project AI and Live Assist pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
+                                ->helperText('Views, screen descriptions, project AI, Live Assist and Live Translate pause for everyone when this month\'s cost reaches this share of the limit in US$; recording and transcription go on until the limit itself. 100: they stop with transcription. Default 90.'),
+                            // Since launch (2.3): an admin's stop for the paid features without a switch of their own (AiOff).
+                            CheckboxList::make('ai_off')->label('Turn off now')->columnSpanFull()->columns(2)
+                                ->options(array_map(fn (array $feature): string => $feature[0], AiOff::FEATURES))
+                                ->helperText('Stops new paid work at once for everyone, whatever the limits say; what is already on its way finishes. People see that it is turned off for now. Recording goes on, and own API keys are not affected. The Call Assistant, screen help, live captions and screen descriptions have their own switches.'),
                             // Since launch (2.3): live sessions whose usage has not come yet (SttGrants).
                             TextInput::make('open_live_sessions')->label('Live sessions open per person')
                                 ->integer()->minValue(SttGrants::MIN_OPEN)->maxValue(SttGrants::MAX_OPEN)->default(SttGrants::DEFAULT_OPEN)->required()
@@ -587,6 +594,9 @@ class Settings extends Page
                             // Since 2.0.0-bz: the 15-minute sessions of 2.0.0-by, off until the apps that move on without a pause are out (SttGrants).
                             Toggle::make('short_grants')->label('End each live session after 15 minutes')->columnSpanFull()
                                 ->helperText('Off (the default): a live session lasts up to 3 hours, or what the person has left. On: at most 15 minutes, and the apps go on in a new session. Apps from before the release that switches without a pause stop their captions for a few seconds every 15 minutes, so turn it on with that release.'),
+                            // Since 2.0.0-ca: only apps that report every live session get one (SttGrants::reportsRequired).
+                            Toggle::make('require_reports_all')->label('Only apps that report every live session')->columnSpanFull()
+                                ->helperText('Off (the default): every app gets live captions, dictation and Live Translate. On: only apps that send the usage of every session do; older apps are asked to update. Turn it on with "End each live session after 15 minutes", once that release is out.'),
                             Section::make('Prices (US$ per audio hour per channel)')
                                 ->description('Defaults follow the providers\' list prices. Edit them when you change model or plan.')
                                 ->collapsible()->collapsed()->columns(2)->columnSpanFull()
@@ -1104,6 +1114,7 @@ class Settings extends Page
                 ? max(SttGrants::MIN_OPEN, min(SttGrants::MAX_OPEN, (int) $state['open_live_sessions'])) : SttGrants::DEFAULT_OPEN,
             'charge_unreported' => (bool) ($state['charge_unreported'] ?? true),
             'short_grants' => (bool) ($state['short_grants'] ?? false),
+            'require_reports_all' => (bool) ($state['require_reports_all'] ?? false),
             'grants_per_hour_free' => self::perHourValue($state['grants_per_hour_free'] ?? null, SttGrants::DEFAULT_HOUR_FREE),
             'grants_per_hour_paid' => self::perHourValue($state['grants_per_hour_paid'] ?? null, SttGrants::DEFAULT_HOUR_PAID),
             'client_ai_monthly_usd' => max(0.0, min(1000.0, (float) ($state['client_ai_monthly_usd'] ?? 5.0))),
@@ -1129,6 +1140,12 @@ class Settings extends Page
             if ($value !== $now[$field]) {
                 return $field;
             }
+        }
+        // A feature turned off now (AiOff) comes back on only after the same proof, as spending again; turning one off
+        // needs none, so a stop is quick.
+        $off = array_intersect(array_keys(AiOff::FEATURES), is_array($before[AiOff::SETTING] ?? null) ? $before[AiOff::SETTING] : []);
+        if (array_diff($off, (array) ($state['ai_off'] ?? [])) !== []) {
+            return 'ai_off';
         }
 
         return null;
@@ -1232,9 +1249,11 @@ class Settings extends Page
             'budget.monthly_usd' => $spend['monthly_usd'],
             'budget.warn_percent' => filled($state['warn_percent'] ?? null) ? (int) $state['warn_percent'] : 80,
             'budget.ai_stop_percent' => $spend['ai_stop_percent'],
+            AiOff::SETTING => array_values(array_intersect(array_keys(AiOff::FEATURES), (array) ($state['ai_off'] ?? []))),
             SttGrants::SETTING => $spend['open_live_sessions'],
             SttGrants::CHARGE_SETTING => $spend['charge_unreported'],
             SttGrants::SHORT_SETTING => $spend['short_grants'],
+            SttGrants::REPORTS_SETTING => $spend['require_reports_all'],
             SttGrants::HOUR_SETTING_FREE => $spend['grants_per_hour_free'],
             SttGrants::HOUR_SETTING_PAID => $spend['grants_per_hour_paid'],
             'budget.prices' => self::pricesFromState($state),

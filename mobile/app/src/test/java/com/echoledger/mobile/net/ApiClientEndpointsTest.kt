@@ -227,6 +227,63 @@ class ApiClientEndpointsTest {
         assertEquals("stt-rt-v5", grant.initMessages.single().jsonObject["model"]!!.jsonPrimitive.content)
     }
 
+    /**
+     * API 2.0.0-bx: every speech token (captions, dictation, a practice's speech) and every Live Translate key is asked
+     * for saying the phone reports every grant, and both answers' `grant_id` is read.
+     */
+    @Test
+    fun `every token request says the phone reports every grant, and both answers give their grant`() = runBlocking {
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants(grantId = "01kxsamplegrant0000000000a")))
+        server.on(
+            "POST",
+            "/api/live-translate/token",
+            FakeServer.json(
+                200,
+                """{"provider":"soniox","api_key":"temp:abc","expires_at":"2026-12-23T10:10:00+00:00",""" +
+                    """"websocket_url":"wss://stt-rt.soniox.com/transcribe-websocket","model":"stt-rt-v5",""" +
+                    """"translation":{"type":"one_way","target_language":"en"},"language_hints":["ar"],"grant_id":"01kxsamplegrant0000000000b"}"""
+            )
+        )
+
+        val captions = client().sttToken("live_captions", listOf("me", "client"), null, sessionId = "S1")
+        client().sttToken("dictation", listOf("me"), null)
+        client().sttToken("practice", listOf("me"), null, sessionId = "AS1")
+        val key = client().liveTranslateToken("game", "en", listOf("ar"))
+
+        val bodies =
+            server.requestsTo("POST", "/api/stt/token").map { it.bodyJson() } + only("POST", "/api/live-translate/token").bodyJson()
+        assertEquals(listOf("live_captions", "dictation", "practice", null), bodies.map { it["use_case"]?.jsonPrimitive?.content })
+        for (body in bodies) assertEquals(body.toString(), "true", body["reports_all"]?.jsonPrimitive?.content)
+        assertEquals("01kxsamplegrant0000000000a", captions.grantId)
+        assertEquals("01kxsamplegrant0000000000b", key.grantId)
+    }
+
+    /** API 2.0.0-bx: a usage report names its token's grant; one with none (an older server's token) leaves it out. */
+    @Test
+    fun `a usage report names its token's grant, and leaves it out without one`() = runBlocking {
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+
+        client().reportUsage(
+            com.echoledger.mobile.data.UsageReport(
+                "rep-grant-1",
+                "dictation",
+                "assemblyai",
+                null,
+                0,
+                1,
+                grantId = "01kxsamplegrant0000000000a",
+                account = com.echoledger.mobile.data.UsageAccount("https://a.example", "01JDEVICE0000000000000000A")
+            )
+        )
+        client().reportUsage(com.echoledger.mobile.data.UsageReport("rep-grant-2", "dictation", "assemblyai", null, 1_000, 1))
+
+        val bodies = server.requestsTo("POST", "/api/usage").map { it.bodyJson() }
+        assertEquals("01kxsamplegrant0000000000a", bodies[0]["grant_id"]!!.jsonPrimitive.content)
+        assertEquals(0L, bodies[0]["streamed_ms"]!!.jsonPrimitive.content.toLong())
+        assertFalse("whose report it is stays on the phone", bodies[0].containsKey("account"))
+        assertFalse(bodies[1].toString(), bodies[1].containsKey("grant_id"))
+    }
+
     /** A token's address holds its key (AssemblyAI's `token=`), and Soniox's configuration its temporary key: never printed. */
     @Test
     fun `a speech token and its grants never print their address or configuration`() {

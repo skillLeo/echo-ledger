@@ -50,6 +50,12 @@ function assistRelaySetUp(bool $healthy = true): void
     }
 }
 
+/** Screen help on for everyone (ca_screen_help): the relay token carries its looks and feature only while it is on. */
+function screenHelpOn(): void
+{
+    app(InterfaceFlags::class)->set(InterfaceFlags::CA_SCREEN_HELP, true, 0, [], []);
+}
+
 /** A person on [$plan] with a device, and the live_assist flag on for them (unless [$flag] is false). */
 function assistPerson(string $plan = 'pro', bool $flag = true): Device
 {

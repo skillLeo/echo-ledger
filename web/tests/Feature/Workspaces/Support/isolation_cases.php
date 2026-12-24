@@ -57,6 +57,7 @@ const ISO_API_BYPASS = [
     'api.auth.code.verify' => 'signing in (v1.6): the emailed code decides the account, then its current workspace',
     'api.auth.sign-up' => 'signing up (v1.6): the new account and its own new workspace',
     'api.webhooks.stt' => 'provider callback: found by transcript id and verified signature',
+    'api.webhooks.freemius' => 'card payment callback: HMAC signature of the raw body checked first; the account is found by its email and the request it sent to card checkout',
     'api.recordings.audio' => 'signed, expiring URL issued to a device of the workspace',
     'api.avatars.show' => 'signed, expiring, versioned URL of a profile picture, given only where the API already shows that person (since 2.0.0-l)',
     // Since v1.9 (L1): the Live Assist relay, HMAC-signed with the server's own secret, never a device token; it finds

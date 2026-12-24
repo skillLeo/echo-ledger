@@ -28,11 +28,13 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\AiPause;
 use App\Services\Usage\PaidCall;
 use App\Services\Usage\UnusableAnswer;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\SttManager;
+use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
@@ -138,6 +140,8 @@ final class ClientWorkspace
         if (! $this->configured()) {
             throw new ApiError(409, 'ai_unavailable', self::NOT_SET_UP);
         }
+        // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
+        AiOff::refuse(AiOff::PROJECT_AI);
         // Since launch (2.3): nothing new while the month's AI spend is at its stop (AiPause).
         if (AiPause::on()) {
             throw new ApiError(403, 'ai_budget_reached', __(AiPause::AI));
@@ -667,8 +671,12 @@ final class ClientWorkspace
      */
     public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId): ClientFile
     {
-        app(StorageAccount::class)->assertRoom($userId, $size);
         $image = str_starts_with($mime, 'image/');
+        if ($image) {
+            // Kept as sent, but without what it says beyond its pixels (where a photo was taken, the camera).
+            $size = PictureMetadata::stripFile($plainPath);
+        }
+        app(StorageAccount::class)->assertRoom($userId, $size);
         $file = ClientFile::query()->withoutGlobalScopes()->create([
             'workspace_id' => $client->workspace_id,
             'user_id' => $userId,

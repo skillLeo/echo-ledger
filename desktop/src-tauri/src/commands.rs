@@ -300,28 +300,92 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     let final_pins = crate::net::pinning::follow_server(&pins, registered.config.pins.as_deref());
     // Whose token this is; an account that could not be read now is asked for again by the upload worker.
     let account = ApiClient::new(api.base_url(), &final_pins, Some(registered.token.clone()))?.account().await;
-    state.owner_checked.store(account.is_ok(), std::sync::atomic::Ordering::SeqCst);
+    // Whether the server answered (an account, or that it has none): an account it could not tell is not "none".
+    let read = account.is_ok();
     let incoming = crate::owner::Owner::new(api.base_url(), account.ok().flatten().as_ref().map(|a| a.email.as_str()));
     // The keychain first, outside the queue's lock (it may be slow, or ask the person): the token the app uses is the one
-    // in memory, set under the lock below. A keychain that refuses leaves everything as it was.
-    state.token_store.save(&registered.token).map_err(AppError::Keychain)?;
-    {
+    // in memory, set under the lock below. A keychain that refuses leaves everything as it was; so does a queue that
+    // can't be handed over, the keychain given back the token before (`restore_token`).
+    // One sign-in at a time from here until its mark is gone: the mark's entries follow the keychain's writes in order.
+    // A sign-out waits for it too (`unpair`).
+    let one_at_a_time = state.sign_in_lock.lock().await;
+    // A sign-in a crash cut short that is not finished yet is finished first (its queue set aside for its account), under
+    // the queue lock: a new sign-in never takes over its mark or its token before that. Then the token before and the
+    // sign-in it is, which a failure below gives back to the keychain while they are still the ones here.
+    let previous = {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        if !state.finish_cut_short_locked() {
+            return Err(AppError::msg(LAST_SIGN_IN_UNFINISHED));
+        }
+        TokenBefore::now(&state)
+    };
+    // Its mark next, kept before the token is, naming the server the token is for: a crash before the queue is handed over
+    // is finished at the next start as a sign-in whose account is not read yet, or its token is forgotten when it may be
+    // another server's (`owner::cut_short`), so the queue before never goes with this token. A mark an earlier sign-in
+    // left stays.
+    let signing_in = crate::owner::begin_sign_in(&state.data_dir, api.base_url(), &final_pins)?;
+    if let Err(e) = state.token_store.save(&registered.token) {
+        forget_sign_in_mark(&state.data_dir, &signing_in, false);
+        return Err(AppError::Keychain(e));
+    }
+    // What a hand-over that failed failed with, and whether settings.json is the sign-in before's again.
+    let handed: Result<(), (AppError, bool)> = {
         // Held until the new sign-in's id is noted: whatever reads the sign-in id and the token under this lock
         // (call_prefs) finds both of the last sign-in or both of this one, never one of each.
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let outgoing = state.owner();
-        if crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming)?
-            && let (Some(outgoing), Some(recording)) = (outgoing, state.capture.info())
-        {
-            *state.recording_owner.lock().unwrap_or_else(|p| p.into_inner()) = Some((recording.client_ref, outgoing));
+        let before = state.settings();
+        // The sign-in that ends now; a recording that started a moment ago and is not bound yet started in it. Every
+        // recording it started whose decision is not stored yet gets its account written beside its audio, in the
+        // hand-over, so a crash later never puts it back as the next account's (`owner::recovered_owner`).
+        let ending = state.signed_in_locked();
+        if let Some(recording) = state.capture.info() {
+            state.recording_sign_ins.bind(&recording.client_ref, ending.clone());
         }
-        // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for it
-        // go, and its id with them, before the new token is in place.
-        crate::call_prefs::retire_sign_in(&state);
-        *state.token.lock().unwrap() = Some(registered.token);
-        // A new sign-in: what the window kept for the last one is not this one's (a fresh sign-in id).
-        state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)?;
+        let started_here = state.recording_sign_ins.started_in(ending.number);
+        // Every step that can fail comes before the token in memory changes, and a failure takes back what was done:
+        // the settings (`restore_sign_in`) here, the keychain below. The sign-in before ends as the account it was: its
+        // live sessions' usage stays its own (or waits when that account was never read; a sign-out whose stamping
+        // failed is stamped again here); this sign-in's server, pins, device and a fresh id are kept (what the window
+        // kept for the last one is not this one's); then the queue is handed over (account.json names this one last).
+        // All of it or none: a step that fails leaves every queue file as it was (`owner::all_or_nothing`).
+        let taken_over = crate::owner::all_or_nothing(&state.data_dir, || {
+            crate::owner::note_recording_owners(&paths::recordings(&state.data_dir), &started_here, outgoing.as_ref(), before.sign_in_id.as_deref())
+                .and_then(|()| crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref()))
+                .and_then(|()| state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name))
+                .and_then(|_| crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming, read))
+        });
+        match taken_over {
+            Err(e) => {
+                // A settings file that could not be written was changed in memory all the same: as it was again, on
+                // disk too when it can be written.
+                let settings_back = state.restore_sign_in(&before).is_ok();
+                Err((e, settings_back))
+            }
+            Ok(_) => {
+                // What was asked for in the sign-in before is told from what this one asks: ended as the account it was,
+                // read before the hand-over remembered this one.
+                state.end_sign_in(outgoing.clone());
+                state.owner_checked.store(read, std::sync::atomic::Ordering::SeqCst);
+                // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for
+                // it go (its id went above), before the new token is in place.
+                crate::call_prefs::retire_waiting(&state);
+                *state.token.lock().unwrap() = Some(registered.token);
+                Ok(())
+            }
+        }
+    };
+    if let Err((e, settings_back)) = handed {
+        roll_back_keychain(&state, previous, settings_back, &signing_in);
+        return Err(e);
     }
+    // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
+    forget_sign_in_mark(&state.data_dir, &signing_in, true);
+    state.cut_short_replaced();
+    drop(one_at_a_time);
+    // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
+    // closes its window).
+    stop_live_translate(app);
     // Another account may be signing in: the last one's storage, its refusals and their waits go.
     crate::storage::forget(app);
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
@@ -331,6 +395,81 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
     Ok(status(app))
+}
+
+/// Why a sign-in waits: a sign-in a crash cut short could not be finished yet (its queue could not be set aside).
+const LAST_SIGN_IN_UNFINISHED: &str = "The last sign-in on this computer could not be finished yet. Restart EchoLedger, then sign in again.";
+
+/// The mark of a sign-in being taken over goes (`owner::sign_in_done`; `handed`: with the marks of sign-ins before it). One
+/// that stays is dealt with as a sign-in cut short at the next start, which keeps the queue for its account all the same.
+fn forget_sign_in_mark(data_dir: &std::path::Path, id: &str, handed: bool) {
+    if let Err(e) = crate::owner::sign_in_done(data_dir, id, handed) {
+        eprintln!("[echoledger] the mark of a sign-in stays until the next start: {e}");
+    }
+}
+
+/// The token in memory and the sign-in's number as a sign-in begins (`adopt_registration`), read under the queue lock.
+struct TokenBefore {
+    token: Option<String>,
+    sign_in: u64,
+}
+
+impl TokenBefore {
+    fn now(state: &AppState) -> Self {
+        Self { token: state.token.lock().unwrap_or_else(|p| p.into_inner()).clone(), sign_in: state.sign_in_number() }
+    }
+
+    /// Nobody signed in or out since: the same token in memory, the same sign-in.
+    fn still_here(&self, state: &AppState) -> bool {
+        let now = Self::now(state);
+        now.token == self.token && now.sign_in == self.sign_in
+    }
+}
+
+/// The keychain after a sign-in that could not take over (`id`, its mark; `before`, as it began). With settings.json the
+/// sign-in before's again (`settings_back`) and that sign-in still the one here, it gets the token before back, and the
+/// mark goes once both are back. Else the keychain forgets the token and the mark stays for the next start
+/// (`owner::cut_short`): settings that could not be written back may still name this sign-in's server, where the token
+/// before must never go, and after a sign-out (or another sign-in) the token before is not this computer's any more.
+fn roll_back_keychain(state: &AppState, before: TokenBefore, settings_back: bool, id: &str) {
+    // Looked at under the queue lock, as a sign-out or a sign-in changes them. Both hold `sign_in_lock` while they do, as
+    // the sign-in rolled back here still does: nothing changes them before the keychain is written.
+    let still_here = {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        before.still_here(state)
+    };
+    let store = state.token_store.as_ref();
+    if !settings_back || !still_here {
+        if let Err(e) = store.forget() {
+            eprintln!("[echoledger] the keychain kept the new sign-in's token, which the next start deals with: {e}");
+        }
+        return;
+    }
+    if restore_token(store, before.token) {
+        forget_sign_in_mark(&state.data_dir, id, false);
+    }
+}
+
+/// The keychain gets back the token of the sign-in before (none: forgotten) when a new one could not take over: the token
+/// kept never goes with a queue that is not its account's. True when it has it back.
+fn restore_token(store: &dyn crate::net::keychain::TokenStore, previous: Option<String>) -> bool {
+    let restored = match previous {
+        Some(token) => store.save(&token),
+        None => store.forget(),
+    };
+    if let Err(e) = &restored {
+        eprintln!("[echoledger] the keychain kept the new sign-in's token: {e}");
+    }
+    restored.is_ok()
+}
+
+/// Live Translate stops (its window closes, the tray stops saying listening) when the account it asks for keys as goes:
+/// a sign-out, or a sign-in as someone else. Nothing when it is off.
+fn stop_live_translate(app: &AppHandle) {
+    if crate::translate::current_feed().is_some() {
+        crate::translate::stop(app);
+        crate::actions::emit_status(app);
+    }
 }
 
 /// What a sign-in came to (v1.5): signed in, the account wants its two-factor code, or the server only pairs.
@@ -567,13 +706,41 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     forget_whatsapp_shares(&app);
     forget_avatars(&app);
     crate::secret_copy::clear_now(&app).await;
+    // One sign-in or sign-out at a time (`adopt_registration`): a sign-in that fails never gives the keychain the token
+    // before back after this forgot it. Held until the token in memory is gone and the settings say signed out.
+    let one_at_a_time = state.sign_in_lock.lock().await;
     state.token_store.forget().map_err(AppError::Keychain)?;
-    *state.token.lock().unwrap() = None;
+    {
+        // The sign-in ends as the account it was, under the queue lock with the token (as a sign-in does). The token
+        // goes even when the stamping can't be done now: account.json still names this account until the next sign-in,
+        // which stamps again before it is accepted (`adopt_registration`).
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let outgoing = state.owner();
+        // Each recording this sign-in started whose decision is not stored yet keeps the account it ended as beside its
+        // audio, as a sign-in's hand-over writes it (a restart after a crash puts it back for that account).
+        let ending = state.signed_in_locked();
+        if let Some(recording) = state.capture.info() {
+            state.recording_sign_ins.bind(&recording.client_ref, ending.clone());
+        }
+        let started_here = state.recording_sign_ins.started_in(ending.number);
+        let sign_in_id = state.settings().sign_in_id;
+        if let Err(e) = crate::owner::note_recording_owners(&paths::recordings(&state.data_dir), &started_here, outgoing.as_ref(), sign_in_id.as_deref()) {
+            eprintln!("[echoledger] whose a recording is stays as it started: {e}");
+        }
+        if let Err(e) = crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref()) {
+            eprintln!("[echoledger] live session usage not stamped, stamped at the next sign-in: {e}");
+        }
+        state.end_sign_in(outgoing);
+        *state.token.lock().unwrap() = None;
+    }
+    // Live Translate asks for its keys in this sign-in: it stops with the sign-out.
+    stop_live_translate(&app);
     // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
     // here (an older write is left out, and a write reads the token as it writes).
     crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
+    drop(one_at_a_time);
     // Nothing of this account's storage stays (the banner, the tray, the refusals).
     crate::storage::forget(&app);
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
@@ -1014,7 +1181,7 @@ pub async fn device_rename(app: AppHandle, id: String, name: String) -> AppResul
 /// Settings → About: where updates stand.
 #[tauri::command]
 pub fn update_status(state: State<'_, AppState>) -> crate::updates::UpdateStatus {
-    state.updates.status()
+    crate::updates::shown(state.updates.status(), crate::package::packaged())
 }
 
 /// "Check for updates": the check (and the download of a newer version) runs on; `update:status` tells how it goes.
@@ -1022,7 +1189,7 @@ pub fn update_status(state: State<'_, AppState>) -> crate::updates::UpdateStatus
 pub fn update_check(app: AppHandle) -> crate::updates::UpdateStatus {
     let job = app.clone();
     tauri::async_runtime::spawn(async move { crate::updates::check(job, false).await });
-    app.state::<AppState>().updates.status()
+    crate::updates::shown(app.state::<AppState>().updates.status(), crate::package::packaged())
 }
 
 /// "Restart": installs the update that is ready and starts the new version (never while recording).
@@ -1112,6 +1279,8 @@ pub struct SettingsPatch {
     screen_help_target: Option<String>,
     /// Let my phone press Help me now (V23-33): a running session's phone hears the change at once.
     assist_phone_actions: Option<bool>,
+    /// Send error reports (error_reports.rs): followed at once.
+    error_reports: Option<bool>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1175,6 +1344,7 @@ impl SettingsPatch {
         if let Some(v) = self.screens_during { s.screens_during = v; }
         if let Some(v) = &self.screen_help_target && crate::settings::SCREEN_HELP_TARGETS.contains(&v.as_str()) { s.screen_help_target = v.clone(); }
         if let Some(v) = self.assist_phone_actions { s.assist_phone_actions = v; }
+        if let Some(v) = self.error_reports { s.error_reports = v; }
     }
 
     /// Why the patch is refused, before anything changes (pure): for now screen help's "Looks at".
@@ -1188,7 +1358,6 @@ impl SettingsPatch {
 
 #[tauri::command]
 pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settings> {
-    use tauri_plugin_autostart::ManagerExt;
     if let Some(lines) = patch.caption_lines
         && !crate::settings::CAPTION_LINES.contains(&lines)
     {
@@ -1247,7 +1416,7 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     let before = state.settings();
     let hiding_before = before.hide_from_sharing;
     let lock_before = state.settings().app_lock;
-    let updated = state.update_settings(|s| patch.apply(s))?;
+    let mut updated = state.update_settings(|s| patch.apply(s))?;
     // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
     if updated.app_lock != lock_before {
         crate::taskbar::recent_now(&app);
@@ -1265,9 +1434,17 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     if patch.hide_from_sharing.is_some() || patch.old_windows_sharing.is_some() {
         crate::privacy::apply_all(&app);
     }
+    // Where this EchoLedger keeps it: the Run value, or a package's StartupTask (package.rs).
     if let Some(enable) = patch.autostart {
-        let manager = app.autolaunch();
-        let _ = if enable { manager.enable() } else { manager.disable() };
+        match crate::package::set_start_at_login(&app, enable) {
+            // A StartupTask the person turned off in Windows' Settings stays off: the setting says what Windows does.
+            Ok(now) if now != enable && crate::package::packaged() => {
+                updated = state.update_settings(|s| s.autostart = now)?;
+                let _ = app.emit("settings:changed", &updated);
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("[echoledger] start at login was not changed: {e}"),
+        }
     }
     if patch.input_device.is_some() {
         // A recording in progress moves to it within a second or so (`audio::devices`).
@@ -1722,6 +1899,30 @@ pub fn upload_retry(app: AppHandle, id: String) -> AppResult<()> {
 #[tauri::command]
 pub async fn upload_discard(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::discard_upload(&app, &id)
+}
+
+/// The Library's row for the recordings made here before this sign-in whose account was never read (the claim step):
+/// the account they can be added to, whether Keep waiting hid it, the sign-in it is drawn in and the recordings it
+/// lists; none without a known account of this server signed in here, or with nothing for it to take.
+#[tauri::command]
+pub fn upload_claim_state(app: AppHandle) -> Option<crate::actions::ClaimState> {
+    crate::actions::claim_state(&app.state::<AppState>())
+}
+
+/// Add to <account> on the claim row: the recordings it listed (`ids`), with their screens and their sessions' usage
+/// and ends, become the account's, only while the sign-in it was drawn in (`account`, as upload_claim_state gave it)
+/// is the one here. How many it added.
+#[tauri::command]
+pub fn upload_claim(app: AppHandle, account: String, ids: Vec<String>) -> AppResult<usize> {
+    let added = crate::actions::claim(&app.state::<AppState>(), &account, &ids)?;
+    crate::actions::claimed(&app);
+    Ok(added)
+}
+
+/// Keep waiting on the claim row: hidden for the rest of this sign-in.
+#[tauri::command]
+pub fn upload_claim_keep_waiting(app: AppHandle) -> AppResult<()> {
+    crate::actions::claim_keep_waiting(&app.state::<AppState>())
 }
 
 #[tauri::command]
@@ -2223,9 +2424,10 @@ pub async fn whatsapp_share_voice(app: AppHandle, id: String, text: String, shar
 /// `installId` (v1.6) is this install's own: another computer that imported it would sign in as this one. `signInId`
 /// (2.0.0-p) is this sign-in's: imported, the window would read what it kept for another sign-in as this one's.
 /// Screen help's switch and window (`call_prefs::DEVICE_ONLY`) stay on this computer: never in a file either.
-pub const NOT_PORTABLE: [&str; 11] = [
+/// `errorReports` is the person's choice on this computer (error_reports.rs): a file from another never turns it back on.
+pub const NOT_PORTABLE: [&str; 12] = [
     "serverUrl", "pins", "deviceId", "deviceName", "installId", "signInId", "clientId", "onboardingDone", "consentAcknowledged", "assistScreenHelp",
-    "screenHelpTarget",
+    "screenHelpTarget", "errorReports",
 ];
 /// The `format` marker of an exported settings file.
 pub const SETTINGS_FORMAT: &str = "echoledger-settings";
@@ -4674,6 +4876,14 @@ pub fn diagnostic_report_copy(app: AppHandle) -> AppResult<()> {
     app.clipboard().write_text(text).map_err(|e| AppError::msg(e.to_string()))
 }
 
+/// A window's uncaught error (src/lib/errorReports.ts): its kind, its error's name and its stack's lines, sent as an error
+/// report while Send error reports is on, in a build with a DSN (error_reports.rs). The window is the one Tauri says sent
+/// it; nothing of the error's text is read. Nothing is answered.
+#[tauri::command]
+pub fn error_report(window: WebviewWindow, kind: String, name: String, stack: String) {
+    crate::error_reports::report_window_error(&crate::error_reports::WindowError { kind, name, stack, window: window.label().to_owned() });
+}
+
 /// The last Mac check of this run, to show it again when the page opens.
 #[tauri::command]
 pub fn mac_check_last(state: State<'_, AppState>) -> Option<crate::mac_check::CheckReport> {
@@ -5041,11 +5251,15 @@ pub async fn translate_start(app: AppHandle, state: State<'_, AppState>, request
     if !state.plan_info().live_translate {
         return Err(AppError::Message(crate::plan::feature_text(Some("live_translate"))));
     }
-    let api = state.api()?;
-    let fetch = move || {
+    // The client and the sign-in it is, together: every key is that sign-in's account's. A sign-in or sign-out stops the
+    // session, and no key is asked for as the sign-in before.
+    let (api, sign_in) = state.api_signed_in()?;
+    let number = sign_in.number;
+    let here = app.clone();
+    let fetch = crate::translate::asking_in(number, move || here.state::<AppState>().sign_in_number(), move || {
         let (api, target, hints) = (api.clone(), target.clone(), hints.clone());
         async move { api.live_translate_token(mode.key(), &target, &hints).await.map_err(|e| e.to_string()) }
-    };
+    });
     // The window a Stop just closed is waited for: the new session gets its own.
     crate::translate::wait_closed(&app).await.map_err(AppError::Message)?;
     // Built on a blocking thread: the build waits for the main thread to make its webview, never on an async worker.
@@ -5055,7 +5269,18 @@ pub async fn translate_start(app: AppHandle, state: State<'_, AppState>, request
         .await
         .map_err(|e| AppError::Message(e.to_string()))?
         .map_err(|e| AppError::Message(e.to_string()))?;
-    crate::translate::start(app.clone(), pid, name, mode, speed, fetch).map_err(AppError::Message)?;
+    // Someone signed in or out while it waited: it does not start as the sign-in before (its window goes).
+    if state.sign_in_number() != number {
+        crate::translate::stop(&app);
+        return Err(AppError::msg(crate::translate::SIGNED_IN_SINCE));
+    }
+    crate::translate::start(app.clone(), pid, name, mode, speed, sign_in, fetch).map_err(AppError::Message)?;
+    // Or just as it registered, its stop coming before there was a session to stop: stopped now.
+    if state.sign_in_number() != number {
+        crate::translate::stop(&app);
+        crate::actions::emit_status(&app);
+        return Err(AppError::msg(crate::translate::SIGNED_IN_SINCE));
+    }
     let taken = crate::translate::register_hotkeys(&app);
     // The tray says it is listening (with Stop) for as long as it does.
     crate::actions::emit_status(&app);

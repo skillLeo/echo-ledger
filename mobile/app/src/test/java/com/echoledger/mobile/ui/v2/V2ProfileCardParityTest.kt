@@ -104,6 +104,35 @@ class V2ProfileCardParityTest {
         assertEquals(1, upgraded)
     }
 
+    @Test
+    fun aNewAccountFromTheAppStartsItsFreeTrialFirstWithUpgradeUnderIt() {
+        var started = 0
+        var upgraded = 0
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                ProfileCardSlot(
+                    ProfileState.Ready(profile),
+                    { upgraded++ },
+                    {},
+                    upgrade = UpgradeLook.Filled,
+                    trial = PlanState.TrialOffer(7, "Pro") to { started++ }
+                )
+            }
+        }
+        compose.onNodeWithText("Everything in Pro for 7 days. No payment needed.").assertExists()
+        val trial = compose.onNode(hasText("Start your free trial") and hasClickAction())
+        val upgrade = compose.onNode(hasText("Upgrade") and hasClickAction())
+        // The trial's button comes first, Upgrade under it.
+        assertEquals(
+            true,
+            trial.fetchSemanticsNode().boundsInRoot.top < upgrade.fetchSemanticsNode().boundsInRoot.top
+        )
+        trial.performClick()
+        upgrade.performClick()
+        assertEquals(1, started)
+        assertEquals(1, upgraded)
+    }
+
     // 2.1 GB counted in 1024s, as the storage line counts.
     private val profile = Profile("Ayesha Siddiqui", "ayesha@bilaltraders.pk", "Free", 42, 120, 2_254_857_830, 31)
 

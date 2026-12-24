@@ -173,7 +173,7 @@ describe('the website once ca_names is on for everyone', function () {
         $privacy = caPage(route('legal.privacy'));
         expect($privacy)->toContain('<strong>Call Assistant:</strong>')
             ->toContain('Unless you make it visible, its card is private in screen shares: only you can see it.')
-            ->toContain('Last changed December 23, 2026')
+            ->toContain('Last changed December 24, 2026')
             ->not->toContain('Live Assist');
         expect(caPage(route('legal.terms')))->toContain('Call Assistant time a month')->toContain('Last changed December 21, 2026')
             ->not->toContain('Live Assist');

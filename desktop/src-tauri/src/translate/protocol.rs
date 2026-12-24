@@ -40,6 +40,9 @@ pub struct LiveTranslateToken {
     pub translation: TranslationConfig,
     #[serde(default)]
     pub language_hints: Vec<String>,
+    /// The grant the server keeps for this key (API 2.0.0-bx), named by the key's one usage report.
+    #[serde(default)]
+    pub grant_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -145,6 +148,7 @@ mod tests {
                 target_language: "en".into(),
             },
             language_hints: vec!["ar".into()],
+            grant_id: None,
         }
     }
 

@@ -390,6 +390,9 @@ pub struct Settings {
     /// Let my phone press Help me now (V23-33): while Show on my phone is on, the phone may press Help me now and the
     /// card's chips (`companion_offer.allow_companion_actions`). On by default.
     pub assist_phone_actions: bool,
+    /// Settings › Privacy › Send error reports (error_reports.rs): a panic or a window's uncaught error goes to the
+    /// desktop's error reports, without its text. On by default; this computer only.
+    pub error_reports: bool,
     /// What screen help looks at first: `auto` (the window being shared, else the meeting window), `meeting`, `mine`
     /// (the window in front) or `ask` (the person picks each call). On this computer only (`call_prefs::DEVICE_ONLY`).
     pub screen_help_target: String,
@@ -528,6 +531,7 @@ impl Default for Settings {
             assist_answer_languages: std::collections::BTreeMap::new(),
             assist_screen_help: false,
             assist_phone_actions: true,
+            error_reports: true,
             screen_help_target: "auto".into(),
             assist_style_reset: false,
             assist_headphones_tip: false,
@@ -580,6 +584,16 @@ pub fn screen_target_or_default(value: Option<&str>) -> &'static str {
 }
 
 impl Settings {
+    /// The sign-in of `before` again (its server, pins, device and sign-in id), every other setting as it is now: what a
+    /// sign-in that could not be taken over leaves.
+    pub fn keep_sign_in_of(&mut self, before: &Settings) {
+        self.server_url = before.server_url.clone();
+        self.pins = before.pins.clone();
+        self.device_id = before.device_id.clone();
+        self.device_name = before.device_name.clone();
+        self.sign_in_id = before.sign_in_id.clone();
+    }
+
     /// "After each call" as Settings shows it (Don't record calls when calls are not recorded by themselves).
     pub fn after_each_call(&self) -> AfterEachCall {
         if !self.auto_mode {

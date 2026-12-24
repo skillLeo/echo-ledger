@@ -122,6 +122,7 @@ final class SettingsRepository
         'signup.per_ip_day' => 5,                    // since v1.6: new accounts a day from one IP address
         'abuse.hours_per_day' => 6,                  // since v1.6: alert the super admin above these hours a day per person
         'usage.alert_usd' => null,                   // since v1.6 (P2.6): the month's budget alert in US$; null = none
+        'ai.off' => [],                              // since launch (2.3): the paid features the admin turned off now (AiOff)
         'usage.alert_sent' => null,                  // since v1.6: "YYYY-MM:80,100", the levels already told this month
         'apps.minimum' => null,                      // since v1.6 (P2.7): {"android": "1.6.0", "windows": …, "macos": …}
         'apps.update_message' => null,
@@ -166,6 +167,8 @@ final class SettingsRepository
         'streaming.open_grants' => 6,
         'streaming.charge_unreported' => true,
         'streaming.short_grants' => false,
+        // Since 2.0.0-ca: whether a key goes only to an app that reports every grant (SttGrants::reportsRequired).
+        'streaming.require_reports_all' => false,
         'streaming.grants_per_hour_free' => 20,
         'streaming.grants_per_hour_paid' => 60,
         // US$ per audio hour per channel; pairs that are missing price 0 (provider list prices, 2026-10).

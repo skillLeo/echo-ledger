@@ -96,7 +96,7 @@ final class AccountSecurityController extends Controller
     public function revokeBrowser(Request $request, string $id, WebSessions $browsers): Response
     {
         $user = $this->owner($request);
-        $session = $this->sessionOf($user, $id, $browsers);
+        $session = $browsers->sessionOf($user->id, $id);
         if ($session === null || ! $browsers->revoke($user->id, $session, null)) {
             throw new ApiError(404, 'browser_not_found', 'That browser is not signed in.');
         }
@@ -295,28 +295,12 @@ final class AccountSecurityController extends Controller
             ->orderByDesc('last_used_at')->get(['ip', 'country'])->unique('ip')->pluck('country', 'ip');
 
         return array_map(fn (array $b): array => [
-            'id' => self::browserId($user, $b['id']),
+            'id' => WebSessions::publicId($user->id, $b['id']),
             'agent' => $b['browser'],
             'country' => $b['ip'] !== null ? ($countries[$b['ip']] ?? null) : null,
             'last_active_at' => $b['last_active']->toAtomString(),
             'current' => false,
         ], $list);
-    }
-
-    private function sessionOf(User $user, string $id, WebSessions $browsers): ?string
-    {
-        foreach ($browsers->list($user->id, null) as $browser) {
-            if (hash_equals(self::browserId($user, $browser['id']), $id)) {
-                return $browser['id'];
-            }
-        }
-
-        return null;
-    }
-
-    private static function browserId(User $user, string $session): string
-    {
-        return substr(hash_hmac('sha256', 'browser|'.$user->id.'|'.$session, (string) config('app.key')), 0, 32);
     }
 
     private function ownDevice(Request $request, string $id): Device
