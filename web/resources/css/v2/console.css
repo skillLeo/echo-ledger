@@ -1433,6 +1433,40 @@ button.v2-hub-choice:hover {
     color: var(--el-role-text-secondary);
 }
 
+/* All projects with no project yet (PROJECTS_REDESIGN.md 0): what a project is, three points with a tick each, read
+   from the start edge as a short list under the heading, then Create your first project. */
+.v2-first-project {
+    display: inline-grid;
+    gap: var(--el-space-8);
+    margin-block-start: var(--el-space-8);
+    text-align: start;
+}
+
+/* A point that wraps takes a second word with its last one, so none ends on a word alone (Urdu at 390 did). */
+.v2-first-project-point {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--el-space-8);
+    text-wrap: pretty;
+}
+
+.v2-first-project-point .v2-icon {
+    flex: none;
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+    margin-block-start: var(--el-space-2);
+    color: var(--el-role-accent-text);
+}
+
+/* Nastaliq's tall letters: the body line of Urdu, so a point's second line clears the next. */
+html[lang='ur'] .v2-first-project {
+    line-height: var(--el-text-urdu-body-line);
+}
+
+html[lang='ur'] .v2-first-project-point .v2-icon {
+    margin-block-start: var(--el-space-8);
+}
+
 .v2-skeleton-stack {
     flex-direction: column;
     gap: var(--el-space-8);

@@ -105,6 +105,13 @@ final class InterfaceFlags
     public const UI_COMPACT_FLOATING = 'ui_compact_floating';
 
     /**
+     * Since 2.0.0-cc: request links take a message with voice notes, screenshots and files, sent as one submission.
+     * Off (the admin's lists) or everyone, like V21, and off until the admin turns it on; decided for the link's maker,
+     * and the design choice does not change it.
+     */
+    public const REQUEST_MESSAGES = 'request_messages';
+
+    /**
      * Since 2.0.0-cf: a list's rows like a chat app's (the desktop first; the console and the phone read it later): no
      * hover buttons or box, one arrow under the time and a right-click opening one menu kept inside the window, the
      * row's state drawn on it, and selection mode. Off (the admin's lists) or everyone, like V21, and off until the admin
@@ -182,6 +189,8 @@ final class InterfaceFlags
         'row_menu_v2' => 'Desktop: rows with one menu (an arrow and a right-click), kept inside the window, and selection mode',
         // Since 2.0.0-bq.
         'export_proof' => 'Apps: Export my data asks for the password or a code first (on after the app release that sends it)',
+        // Since 2.0.0-cc (in Urdu too, lang/ur.json).
+        'request_messages' => 'Request links: the sender writes a message, records voice notes and adds screenshots and files, sent together',
         // Card payments (in Urdu too, lang/ur.json).
         'card_payments' => 'Console: Pay by card on an upgrade request, through Freemius (the server only; the apps never read it)',
     ];
@@ -193,7 +202,7 @@ final class InterfaceFlags
     public static function names(): array
     {
         return [...self::UI_V2, self::LIVE_ASSIST, ...self::V21, self::CALL_RULES, self::CA_SCREEN_HELP, self::CA_NAMES, self::CA_TIERS, ...self::CA_APPS, self::CA_PHONE_VIEW,
-            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::ROW_MENU_V2];
+            self::AUD_WIN10_FOLLOW, self::UI_COMPACT_FLOATING, self::EXPORT_PROOF, self::REQUEST_MESSAGES, self::ROW_MENU_V2];
     }
 
     /** @return list<string> every flag: the apps' ones (names()), then the ones only the server reads (SERVER_ONLY) */
