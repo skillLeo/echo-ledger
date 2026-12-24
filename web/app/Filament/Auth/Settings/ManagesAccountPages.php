@@ -29,6 +29,7 @@ use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
 use App\Support\Formats;
 use App\Support\Limits;
@@ -285,6 +286,7 @@ trait ManagesAccountPages
     public function devicesData(): array
     {
         $timezone = app(SettingsRepository::class)->consoleTimezone();
+        $workspace = app(Workspaces::class)->current($this->account());
 
         return [
             'devices' => app(AccountSessions::class)->devices($this->account())->map(fn (Device $d): array => [
@@ -301,6 +303,8 @@ trait ManagesAccountPages
             'connectorLocked' => ! PlanLock::allows('connector'),
             'connectorTag' => PlanLock::tagFor('connector'),
             'connectorUrl' => UpgradeFlow::chooseUrl(feature: 'connector'),
+            // The workspace's owner turned AI apps off for the others in it (Workspace › AI apps): say why they stopped.
+            'aiAppsOff' => $workspace !== null && ! app(Workspaces::class)->allowsAiApps($this->account(), $workspace),
             'apps' => app(ConnectedApps::class)->forUser($this->account())->map(fn (ConnectedApp $app): array => [
                 'id' => $app->id,
                 'name' => ConnectedApps::name($app->client_id),
