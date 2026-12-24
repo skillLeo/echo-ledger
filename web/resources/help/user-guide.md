@@ -1053,7 +1053,9 @@ hours** (from and to, on your computer's clock) and **Notify me about** work as 
 kind: **Transcription**, **Enhancement**, **Uploads**, **Sharing**, **Account & security**, **Usage & limits**, **Plan &
 payments** and **Other**. **Send a test notification** shows one. Your choices are kept with your account, but each
 browser asks for its own permission. Nothing shows while no console tab is open: for that, use the apps, or the emails
-under **Email me about**.
+under **Email me about**. Like any notification on your computer, they can show the titles of your recordings, device
+names and who shared with you, also on a locked screen or while you share your screen: turn them off, or use **Quiet
+hours**, before you present.
 
 **The bell in the console (since v1.6)** counts only what needs you: a transcription or upload that failed, the monthly
 limit reached, an answer to your upgrade request, and calls waiting for **Keep** or **Discard**. Finished transcripts,

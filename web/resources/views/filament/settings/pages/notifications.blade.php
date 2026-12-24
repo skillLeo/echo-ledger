@@ -28,6 +28,8 @@
             <span class="el-set-text">
                 <span class="el-set-title">{{ __('Show notifications') }}</span>
                 <span class="el-set-sub">{{ __('In this browser, while the console is open.') }}</span>
+                {{-- Browser notifications pass the system's own rules: a locked screen or a shared screen shows them too. --}}
+                <span class="el-set-sub">{{ __('They can show the titles of your recordings, device names and who shared with you, also on a locked screen or while you share your screen.') }}</span>
             </span>
             <span class="el-toggle" aria-hidden="true"></span>
         </button>
