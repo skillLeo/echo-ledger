@@ -46,7 +46,7 @@ commands.allow = [
   "privacy_set_hidden", "privacy_share_tip_once", "privacy_share_windows", "privacy_show_in_shares", "privacy_status",
   "privacy_window_share", "privacy_window_share_set", "private_calls_notice_dismiss",
   "project_members", "promo_code_check", "quit_and_reopen", "ready_check", "ready_fix", "ready_last", "record_now",
-  "recovered_sessions",
+  "recording_window_open", "recovered_sessions",
   "request_link_create", "request_link_revoke", "request_link_update", "request_links",
   "request_submission_delete", "request_submission_move", "request_submission_part_remove",
   "request_submission_part_restore", "request_submission_zip", "request_submissions", "reset_shortcuts", "resume_recording",
@@ -181,4 +181,23 @@ commands.allow = [
   "error_report", "live_translate_status", "set_window_theme", "share_check_drawn", "title_double_click",
   "translate_apps", "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "ui_flags",
   "window_appearance", "window_ready", "window_titlebar",
+]
+
+[[permission]]
+identifier = "window-recording"
+description = "A recording in a window of its own (views/recording): its page, as the Library shows it."
+commands.allow = [
+  "client_create", "client_rules", "client_screens", "client_update", "entitlements_get", "error_report",
+  "export_for_ai", "export_transcript", "library_list", "library_refresh", "list_clients", "live_translate_status",
+  "main_view_get", "main_view_set", "meeting_pack", "native_menu_popup", "notification_send", "notify_when_ready",
+  "playable_audio", "save_audio", "screen_delete", "screen_image", "send_to_teammate", "sent_of",
+  "session_audio_restore", "session_improve", "session_improve_cancel", "session_improve_job", "session_notes",
+  "session_notes_write", "session_organise", "session_retranscribe", "session_screens", "session_use_version",
+  "session_versions", "sessions_bulk", "sessions_export", "sessions_transcribe", "sessions_transcribe_estimate",
+  "set_window_theme", "share_create", "share_link_create", "share_list", "share_revoke", "shares_of", "stop_sharing",
+  "title_double_click", "transcript_detail", "transcript_edit", "transcript_replace", "transcript_restore",
+  "transcript_revisions", "transcript_suggestion", "transcript_views", "transcript_views_make", "translate_apps",
+  "translate_start", "translate_status", "translate_stop", "translate_toggle_lock", "trash_keep_hours", "ui_flags",
+  "unsure_markers", "upgrade_request_latest", "vocabulary_add", "vocabulary_replace_add", "whatsapp_open",
+  "whatsapp_share_voice", "window_appearance", "window_ready", "window_titlebar",
 ]

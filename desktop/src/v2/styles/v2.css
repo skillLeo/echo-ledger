@@ -36,6 +36,10 @@
 .el-root :where(button, input, select, textarea) { font: inherit; color: inherit; }
 /* A v2 page inside today's frame takes the frame's background and scrolling. */
 .el-root.el-embedded { background: transparent; }
+/* A recording in a window of its own (views/recording): the window's whole height, its page scrolling in the main
+   window's frame (.content). */
+.el-recording-window { display: flex; flex-direction: column; block-size: 100%; }
+.el-recording-window > .content { flex: 1 1 auto; min-block-size: 0; }
 
 /* Urdu: Nastaliq at the urdu.body size, with room above and below; titles keep their size and gain line height.
    Latin words and digits inside Urdu use the sans face the token family ends in. */
