@@ -53,4 +53,14 @@ describe("the release steps take only the tag's own build (CI-OWN-RUNS)", () => 
     expect(block).toContain(`sum=$(shasum -a 256 "$setup" | cut -d' ' -f1)`);
     expect(block).toMatch(/if gh release view "\$TAG" --json assets --jq '\.assets\[\]\.digest' \| grep -qx "sha256:\$sum"; then\s*$/m);
   });
+
+  it("the phone build is published with the version and code read from the signed APK, never typed", () => {
+    const doc = read("mobile/RELEASE.md");
+    const publish = doc.indexOf("php artisan echoledger:publish-release app-full-release.apk");
+    expect(publish).toBeGreaterThan(0);
+    expect(doc.slice(publish, doc.indexOf("\n", publish))).toContain('--platform=android --app-version="$v" --code="$code"');
+    const block = doc.slice(doc.lastIndexOf("```bash", publish), publish);
+    expect(block).toContain("badging=$(aapt2 dump badging app-full-release.apk | head -1)");
+    expect(block).toMatch(/^if \[ "\$name" = "\$v" \]; then\s*$/m);
+  });
 });

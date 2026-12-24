@@ -6,7 +6,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 // @ts-expect-error a plain script, no types
-import { fetchable, parsePublicKey, problems } from "../scripts/check-updater-signature.mjs";
+import { fetchable, parsePublicKey, problems, readFeed } from "../scripts/check-updater-signature.mjs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
 // Made by `tauri signer sign --app-version 2.3.0` with a throwaway key made for this test (key id 1381B0CC64656F36):
 // the private half was never kept. The package is the line below.
@@ -43,6 +45,24 @@ describe("an updater signature, checked as installed apps check it", () => {
     expect(["http://ledger.example.com/x", "file:///etc/passwd", "../../x", "", undefined].map(fetchable)).toEqual([false, false, false, false, false]);
     // A feed's platform names never become paths: each package is saved as package-<n>.
     expect(readFileSync(resolve(__dirname, "../scripts/check-updater-signature.mjs"), "utf8")).not.toMatch(/join\(dir, platform\)/);
+  });
+
+  it("says why a feed address gives no feed: a wrong path, a page that is no feed, nothing listening", async () => {
+    const server = createServer((request, response) => {
+      if (request.url === "/downloads/desktop.json") response.writeHead(200, { "content-type": "application/json" }).end('{"version":"2.3.0","platforms":{}}');
+      else if (request.url === "/page") response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><p>EchoLedger</p>");
+      else response.writeHead(404).end("<!doctype html>");
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      expect(await readFeed(`${base}/downloads/desktop.json`)).toEqual({ feed: { version: "2.3.0", platforms: {} } });
+      expect(await readFeed(`${base}/updates/desktop.json`)).toEqual({ problem: "the feed answers 404" });
+      expect(await readFeed(`${base}/page`)).toEqual({ problem: "the answer is no update feed (no JSON with a version)" });
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+    expect((await readFeed(`${base}/downloads/desktop.json`)).problem).toMatch(/^the feed can't be read \(/);
   });
 
   it("takes the Tauri CLI's own signature with its key, for its version and file", async () => {

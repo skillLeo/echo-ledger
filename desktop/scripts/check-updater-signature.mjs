@@ -74,6 +74,20 @@ export function fetchable(url) {
   }
 }
 
+/** The feed at `url`, or what is wrong with its answer: a release check says why, never with a stack trace. */
+export async function readFeed(url) {
+  let answer;
+  try {
+    answer = await fetch(url);
+  } catch (e) {
+    return { problem: `the feed can't be read (${e?.cause?.code ?? e?.message ?? e})` };
+  }
+  if (!answer.ok) return { problem: `the feed answers ${answer.status}` };
+  const feed = await answer.json().catch(() => undefined);
+  if (!feed || typeof feed !== "object" || typeof feed.version !== "string") return { problem: "the answer is no update feed (no JSON with a version)" };
+  return { feed };
+}
+
 function appPublicKey() {
   const conf = JSON.parse(readFileSync(join(here, "..", "src-tauri", "tauri.conf.json"), "utf8"));
   return conf.plugins.updater.pubkey;
@@ -95,7 +109,11 @@ async function main(args) {
       console.error("check-updater-signature: the feed's address must be https (or http on this computer)");
       return 2;
     }
-    const feed = await (await fetch(manifest)).json();
+    const { feed, problem } = await readFeed(manifest);
+    if (problem) {
+      console.log(`REFUSED ${manifest}: ${problem}`);
+      return 1;
+    }
     const { mkdtempSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const dir = mkdtempSync(join(tmpdir(), "updater-check-"));
@@ -107,7 +125,7 @@ async function main(args) {
         checks.push({ name: platform, found: [`its URL is not https (or http on this computer): ${String(entry?.url).slice(0, 200)}`] });
         continue;
       }
-      const answer = await fetch(entry.url);
+      const answer = await fetch(entry.url).catch((e) => ({ ok: false, status: `nothing (${e?.cause?.code ?? e?.message ?? e})` }));
       if (!answer.ok) {
         checks.push({ name: platform, found: [`its package answers ${answer.status}`] });
         continue;

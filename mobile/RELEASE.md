@@ -81,6 +81,21 @@ Always sign updates with the same key: Android refuses an update whose certifica
 2.2.0 and earlier were signed with a debug key, so they cannot update to a release-signed build: they are uninstalled
 once (after checking that every recording shows as uploaded) and the new build installed. The downloads page says so.
 
+### Publish
+
+The version and code come from the signed APK itself, never typed by hand (the server takes `--code` as given):
+
+```bash
+badging=$(aapt2 dump badging app-full-release.apk | head -1)   # package: name='…' versionCode='43' versionName='2.3.0' …
+code=$(printf '%s' "$badging" | sed -E "s/.*versionCode='([0-9]+)'.*/\1/")
+name=$(printf '%s' "$badging" | sed -E "s/.*versionName='([^']+)'.*/\1/")
+if [ "$name" = "$v" ]; then
+  php artisan echoledger:publish-release app-full-release.apk --platform=android --app-version="$v" --code="$code"
+else
+  echo "The APK says $name, not $v: nothing published."
+fi
+```
+
 ### Testing beside the release app
 
 Debug builds are another app, `com.echoledger.mobile.debug`, named "EchoLedger Debug": they install beside the release
