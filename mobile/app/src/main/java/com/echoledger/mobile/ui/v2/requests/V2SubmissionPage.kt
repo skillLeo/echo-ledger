@@ -156,11 +156,13 @@ fun V2SubmissionPage(vm: MainViewModel, submissionId: String, onBack: () -> Unit
                     Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
                         when {
                             shown.messageHtml.isNotBlank() -> MessageView(shown.messageHtml)
+
                             shown.messageText.isNotBlank() -> Text(
                                 shown.messageText,
                                 style = EchoV2.type.content(shown.messageText, EchoV2.type.body),
                                 color = c.textPrimary
                             )
+
                             else -> Text(stringResource(R.string.v2_sub_no_message), style = EchoV2.type.body, color = c.textSecondary)
                         }
                         if (shown.messageText.isNotBlank()) {
