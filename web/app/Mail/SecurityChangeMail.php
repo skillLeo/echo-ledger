@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mail;
 
 use App\Support\Brand;
+use App\Support\MailText;
 use App\Support\WebAddresses;
 
 /**
@@ -123,6 +124,6 @@ final class SecurityChangeMail extends AccountMail
         $value = WebAddresses::unlinked(mb_substr(trim((string) preg_replace('/\s+/u', ' ', $value)), 0, 80));
 
         // Letters, marks, numbers and spaces stay; anything else (HTML, Markdown, link and URL characters) is a reference.
-        return (string) preg_replace_callback('/[^\p{L}\p{M}\p{N} ]/u', fn (array $m): string => '&#'.mb_ord($m[0]).';', $value);
+        return MailText::references($value);
     }
 }
