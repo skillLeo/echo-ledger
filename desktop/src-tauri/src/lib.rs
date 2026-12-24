@@ -230,12 +230,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// `smoke`: the smoke test's state, with nothing that reads the keychain.
-    fn load(data_dir: PathBuf, smoke: bool) -> Self {
+    /// `keychain`: the app identifier whose keychain items it uses (`net::secrets::Names::of`), so a build with another
+    /// identifier never reads the installed app's; none for the smoke test's state, with nothing that reads the keychain.
+    fn load(data_dir: PathBuf, keychain: Option<&str>) -> Self {
         let settings = Settings::load(&data_dir.join("settings.json"));
         // One keychain item for the token and the screens key on a Mac, so an update asks for the password once.
-        let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) =
-            if smoke { (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)) } else { net::secrets::system() };
+        let (token_store, screen_keys): (Box<dyn TokenStore>, Box<dyn screens::store::KeySource>) = match keychain {
+            Some(identifier) => net::secrets::system(identifier),
+            None => (Box::new(MemoryStore::default()), Box::new(smoke::NoKeys)),
+        };
         // The token is read by `load_token`, once this state is managed: the keychain may wait on its prompt (a build
         // without a Developer ID), and nothing that asks for the state may find it missing meanwhile.
         let token = None;
@@ -647,7 +650,7 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(paths::recordings(&data_dir))?;
-            app.manage(AppState::load(data_dir, smoke_test));
+            app.manage(AppState::load(data_dir, (!smoke_test).then_some(app.config().identifier.as_str())));
             // Managed first, then the keychain (it may wait on its prompt): a second launch meanwhile finds the state.
             app.state::<AppState>().load_token();
             // The core's own words in the window's language as last kept (D-252): the tray, the Dock and the Jump List

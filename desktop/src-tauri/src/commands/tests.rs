@@ -435,7 +435,7 @@ fn permissions_status_answers_on_one_thread_and_never_waits_on_itself() {
     // The real path, as the command runs it: one thread reads the system, the memory, and builds the answer. A guard on
     // the permission memory left alive while it was locked again froze the app (every permission read after it waited).
     let dir = tempfile::tempdir().unwrap();
-    let state = std::sync::Arc::new(crate::AppState::load(dir.path().to_path_buf(), true));
+    let state = std::sync::Arc::new(crate::AppState::load(dir.path().to_path_buf(), None));
     // Something remembered, so every field reads the memory.
     state.permission_memory.lock().unwrap().notice = vec![crate::permissions::Kind::Screen];
     for round in 0..2 {
@@ -633,7 +633,7 @@ fn a_view_change_that_can_wait_stays_an_error() {
 #[test]
 fn each_sign_in_has_its_own_id_and_signing_out_forgets_it() {
     let dir = tempfile::tempdir().unwrap();
-    let state = crate::AppState::load(dir.path().to_path_buf(), true);
+    let state = crate::AppState::load(dir.path().to_path_buf(), None);
     // Signed out: no id.
     assert_eq!(state.sign_in_id(), None);
     // Signed in: an id, the same for as long as the sign-in lasts.

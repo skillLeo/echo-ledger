@@ -847,7 +847,7 @@ mod tests {
         // The flag off stays exactly as before: the window's update_settings saved it, said settings:changed and woke
         // the readiness check.
         let data = tempfile::tempdir().unwrap();
-        let state = crate::AppState::load(data.path().to_path_buf(), true);
+        let state = crate::AppState::load(data.path().to_path_buf(), None);
         let mut told = Vec::new();
         auto_mode_here(&state, false, |s| told.push(s.auto_mode)).unwrap();
         assert_eq!(told, [false], "told once, with the new settings");
