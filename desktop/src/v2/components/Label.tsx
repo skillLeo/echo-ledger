@@ -1,4 +1,4 @@
-import { createContext, useContext, type CSSProperties } from "react";
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "./Button";
 import { CloseIcon } from "./icons";
 import { labelIcon } from "../labels/labelIcons";
@@ -50,10 +50,10 @@ function look(colour: string | null | undefined, custom: boolean): { className: 
  * A label's colour dot alone (a row's labels when there is no room for chips); named by the label for assistive tools.
  * `decorative` hides it from them where the label's name is already written next to it (a list chip, a menu row).
  */
-export function LabelDot({ name, colour, decorative = false, className: extra }: { name: string; colour: string | null | undefined; decorative?: boolean; className?: string }) {
+export function LabelDot({ name, colour, decorative = false, className: extra, children }: { name: string; colour: string | null | undefined; decorative?: boolean; className?: string; children?: ReactNode }) {
   const { className, style } = look(colour, useContext(CustomLabelColours));
   const cls = ["el-label-dot", className, extra].filter(Boolean).join(" ");
-  if (decorative) return <span className={cls} style={style} aria-hidden="true" />;
+  if (decorative) return <span className={cls} style={style} aria-hidden="true">{children}</span>;
   return <span className={cls} style={style} role="img" aria-label={name} title={name} />;
 }
 
@@ -76,11 +76,13 @@ export function LabelMark({ name, colour, icon, decorative = false }: { name: st
  * labels_v2 a custom colour), or on the neutral chip with primary text and only the dot in the stored colour for any
  * other. With onRemove it has its own remove button, like an applied filter's Chip.
  */
-export function LabelChip({ name, colour, onRemove, removeLabel }: { name: string; colour: string | null | undefined; onRemove?: () => void; removeLabel?: string }) {
+export function LabelChip({ name, colour, icon, onRemove, removeLabel }: { name: string; colour: string | null | undefined; icon?: string | null; onRemove?: () => void; removeLabel?: string }) {
   const { className, style } = look(colour, useContext(CustomLabelColours));
+  // labels_v2: its icon in place of the dot when it has one this app draws.
+  const glyph = labelIcon(icon);
   return (
     <span className={`el-label-chip ${className}${onRemove ? " el-label-chip--removable" : ""}`} style={style}>
-      <span className="el-label-dot" aria-hidden="true" />
+      {glyph ? <span className="el-label-icon el-label-chip__icon" aria-hidden="true"><Icon icon={glyph} /></span> : <span className="el-label-dot" aria-hidden="true" />}
       <span className="el-label-chip__name" dir="auto">{name}</span>
       {onRemove && (
         <button type="button" className="el-chip__remove" aria-label={removeLabel ?? `Remove label: ${name}`} onClick={onRemove}>

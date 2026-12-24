@@ -610,6 +610,26 @@ fn a_list_name_is_cleaned_as_the_server_cleans_it() {
 }
 
 #[test]
+fn a_label_icon_is_a_name_from_the_shared_list_and_nothing_else_is_sent() {
+    for good in ["flame", "clock-hour-4", "brand-whatsapp", "currency-rupee"] {
+        assert_eq!(list_icon(good).unwrap(), good);
+    }
+    for bad in ["", "Flame", "flame icon", "../x", "<svg>", "flame;", &"a".repeat(65)] {
+        assert!(list_icon(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_list_patch_sends_only_what_changes_and_an_empty_icon_takes_it_off() {
+    let all = list_patch(Some(" Follow  up "), Some("#9159D6"), Some("arrow-back-up")).unwrap();
+    assert_eq!(serde_json::Value::Object(all), serde_json::json!({"name": "Follow up", "color": "#9159d6", "icon": "arrow-back-up"}));
+    let off = list_patch(None, None, Some("")).unwrap();
+    assert_eq!(serde_json::Value::Object(off), serde_json::json!({"icon": null}));
+    assert!(list_patch(None, None, None).unwrap().is_empty());
+    assert!(list_patch(None, None, Some("not an icon")).is_err());
+}
+
+#[test]
 fn a_list_colour_is_hash_and_six_hex_digits() {
     assert_eq!(list_colour("#E15F56").unwrap(), "#e15f56");
     for bad in ["red", "#12345", "#1234567", "#GGGGGG", "e15f56"] {

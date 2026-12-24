@@ -33,7 +33,7 @@ commands.allow = [
   "export_transcript", "get_settings", "groq_console_open", "help_guide", "help_guides", "help_whats_new",
   "import_pick", "import_voice_notes", "input_devices", "last_device_report", "library_folder", "library_list",
   "library_refresh", "library_views", "library_views_version", "link_open", "links_resolve", "list_clients",
-  "list_create", "list_delete", "list_update", "lists_get", "lists_order", "live_translate_status", "lock_now",
+  "list_create", "list_delete", "list_restore", "list_update", "lists_defaults", "lists_get", "lists_order", "live_translate_status", "lock_now",
   "lock_set_pin", "lock_status", "lock_touch", "lock_unlock_os", "lock_unlock_pin", "mac_check_copy", "mac_check_last",
   "mac_check_run", "mac_check_send", "main_view_get", "main_view_set", "mark_moment", "meeting_pack",
   "mic_last_not_recorded", "mic_users", "native_menu_popup", "notification_send", "notification_test",

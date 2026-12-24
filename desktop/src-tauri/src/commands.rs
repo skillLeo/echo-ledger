@@ -3075,6 +3075,13 @@ pub fn list_colour(color: &str) -> AppResult<String> {
     if ok { Ok(color.to_ascii_lowercase()) } else { Err(AppError::msg("Choose one of the list colours.")) }
 }
 
+/// A label's icon (contract 2.0.0-ce): a name from the shared icon list (lower case letters, digits and dashes). The
+/// server checks it is in the list; this only keeps anything else from being sent.
+pub fn list_icon(icon: &str) -> AppResult<String> {
+    let ok = !icon.is_empty() && icon.len() <= 64 && icon.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok { Ok(icon.to_string()) } else { Err(AppError::msg("Choose an icon from the list.")) }
+}
+
 /// The person's lists in their order; `None` on a server without lists yet (the Library shows its fixed chips only).
 #[tauri::command]
 pub async fn lists_get(app: AppHandle) -> AppResult<Option<Vec<crate::net::models::ListDto>>> {
@@ -3089,30 +3096,26 @@ pub async fn lists_get(app: AppHandle) -> AppResult<Option<Vec<crate::net::model
 
 /// "+" in the Library's list row: a new, empty list at the end; without a colour the server picks the least used.
 #[tauri::command]
-pub async fn list_create(app: AppHandle, name: String, color: Option<String>) -> AppResult<crate::net::models::ListDto> {
+pub async fn list_create(app: AppHandle, name: String, color: Option<String>, icon: Option<String>) -> AppResult<crate::net::models::ListDto> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
     let name = list_name(&name)?;
     let color = color.as_deref().map(list_colour).transpose()?;
-    match state.api()?.create_list(&name, color.as_deref()).await {
+    let icon = icon.as_deref().map(list_icon).transpose()?;
+    match state.api()?.create_list(&name, color.as_deref(), icon.as_deref()).await {
         Err(e) if e.is_missing_route() => Err(needs_newer_server("Lists")),
         other => Ok(other?.data),
     }
 }
 
-/// Rename… and Change colour… on a list chip. A rename or a recolour changes every recording in the list: the Library
-/// syncs once afterwards (the page asks for it), not here as well.
+/// Rename… and Change colour… on a list chip, and the label editor (labels_v2). A rename or a recolour changes every
+/// recording in the list: the Library syncs once afterwards (the page asks for it), not here as well. `icon` sets the
+/// label's icon; an empty one takes it off (its dot then).
 #[tauri::command]
-pub async fn list_update(app: AppHandle, key: String, name: Option<String>, color: Option<String>) -> AppResult<crate::net::models::ListDto> {
+pub async fn list_update(app: AppHandle, key: String, name: Option<String>, color: Option<String>, icon: Option<String>) -> AppResult<crate::net::models::ListDto> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let mut patch = serde_json::Map::new();
-    if let Some(name) = name.as_deref() {
-        patch.insert("name".into(), list_name(name)?.into());
-    }
-    if let Some(color) = color.as_deref() {
-        patch.insert("color".into(), list_colour(color)?.into());
-    }
+    let patch = list_patch(name.as_deref(), color.as_deref(), icon.as_deref())?;
     if patch.is_empty() {
         return Err(AppError::msg("There is nothing to change."));
     }
@@ -3123,17 +3126,61 @@ pub async fn list_update(app: AppHandle, key: String, name: Option<String>, colo
     Ok(answer.data)
 }
 
-/// Delete list…: the label comes off its recordings (they stay); returns how many changed. The page syncs the Library
-/// once afterwards.
+/// What `PATCH /api/lists/{key}` is sent: only what changes; an empty icon is `null` (the dot).
+pub fn list_patch(name: Option<&str>, color: Option<&str>, icon: Option<&str>) -> AppResult<serde_json::Map<String, serde_json::Value>> {
+    let mut patch = serde_json::Map::new();
+    if let Some(name) = name {
+        patch.insert("name".into(), list_name(name)?.into());
+    }
+    if let Some(color) = color {
+        patch.insert("color".into(), list_colour(color)?.into());
+    }
+    match icon {
+        Some("") => {
+            patch.insert("icon".into(), serde_json::Value::Null);
+        }
+        Some(icon) => {
+            patch.insert("icon".into(), list_icon(icon)?.into());
+        }
+        None => {}
+    }
+    Ok(patch)
+}
+
+/// Delete list…: the label comes off its recordings (they stay); says how many changed and, from a 2.0.0-ce server,
+/// until when Undo can bring it back. The page syncs the Library once afterwards.
 #[tauri::command]
-pub async fn list_delete(app: AppHandle, key: String) -> AppResult<u64> {
+pub async fn list_delete(app: AppHandle, key: String) -> AppResult<crate::net::models::ListDeleted> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let answer = match state.api()?.delete_list(&key).await {
-        Err(e) if e.is_missing_route() => return Err(needs_newer_server("Lists")),
-        other => other?,
-    };
-    Ok(answer.changed)
+    match state.api()?.delete_list(&key).await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Lists")),
+        other => other,
+    }
+}
+
+/// Undo after a delete (labels_v2, contract 2.0.0-ce): within the minute, the label comes back with its name, colour,
+/// icon and place, and goes back on the recordings that lost it. The page syncs the Library once afterwards.
+#[tauri::command]
+pub async fn list_restore(app: AppHandle, key: String) -> AppResult<crate::net::models::ListRestored> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    match state.api()?.restore_list(&key).await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Undoing a delete")),
+        other => other,
+    }
+}
+
+/// "Add suggested labels" and "Restore default labels" (labels_v2, contract 2.0.0-ce): the server adds the defaults
+/// the person lacks and answers the whole row.
+#[tauri::command]
+pub async fn lists_defaults(app: AppHandle) -> AppResult<crate::net::models::ListDefaults> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    match state.api()?.add_default_lists().await {
+        Err(e) if e.is_missing_route() => Err(needs_newer_server("Suggested labels")),
+        other => other,
+    }
 }
 
 /// The person opened a recording here (`POST /api/sessions/{id}/opened`, since v1.3): it is no longer unread, on

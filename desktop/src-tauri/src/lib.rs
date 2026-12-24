@@ -1189,6 +1189,8 @@ pub fn run() {
             commands::list_create,
             commands::list_update,
             commands::list_delete,
+            commands::list_restore,
+            commands::lists_defaults,
             commands::lists_order,
             commands::views_get,
             commands::view_create,

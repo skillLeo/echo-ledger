@@ -64,6 +64,8 @@ export interface SettingsContext {
   phoneView?: boolean;
   /** The captions and the card small by default (the ui_compact_floating flag, RD-1): their size keys. */
   compactFloating?: boolean;
+  /** Labels v2 (the labels_v2 flag): Settings › Labels. */
+  labelsV2?: boolean;
 }
 
 /** Whether an entry is offered here and now (Settings' search, the list and the window's search use the same). */
@@ -84,6 +86,7 @@ export function settingsAvailability(ctx: SettingsContext): (entry: SettingEntry
     if (r?.screenHelp && !ctx.screenHelp) return false;
     if (r?.phoneView && !ctx.phoneView) return false;
     if (r?.compactFloating && !ctx.compactFloating) return false;
+    if (r?.labelsV2 && !ctx.labelsV2) return false;
     switch (entry.id) {
       // Settings › Call Assistant: with screen help or Show on my phone.
       case "assistant":

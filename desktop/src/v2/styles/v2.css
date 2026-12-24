@@ -2489,6 +2489,52 @@ mark.el-find--current { background: var(--el-role-accent-default); color: var(--
 .el-colour-picker__option[aria-checked="true"] .el-colour-picker__dot { outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: var(--el-space-2); }
 
 .el-newlist { display: flex; flex-direction: column; gap: var(--el-space-16); }
+/* labels_v2: a chip with its icon in place of the dot, the icon in the chip's text colour (AA on its fill). */
+.el-label-chip .el-label-chip__icon { color: var(--label-text); }
+
+/* The label editor (labels_v2, LABELS.md 3): the chip as rows will show it, the name, the colours, the icons. */
+.el-label-editor { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-label-editor__preview {
+  display: flex; justify-content: center; align-items: center;
+  min-block-size: var(--el-space-48); padding: var(--el-space-12);
+  border-radius: var(--el-radius-md); background: var(--el-role-bg-subtle);
+}
+.el-label-editor__preview .el-label-chip { max-inline-size: 100%; }
+.el-label-editor__custom { display: flex; align-items: flex-start; gap: var(--el-space-8); }
+.el-label-editor__custom .el-field { flex: 1; }
+.el-label-editor__well {
+  flex: none; inline-size: var(--el-space-40); block-size: var(--el-space-32); margin-block-start: var(--el-space-20);
+  padding: 0; border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-sm);
+  background: transparent; cursor: pointer;
+}
+.el-colour-picker__dot--custom { color: var(--el-role-text-secondary); }
+.el-colour-picker__dot--custom .el-icon svg { inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+.el-icon-picker { display: flex; flex-direction: column; gap: var(--el-space-8); }
+.el-icon-picker__grid {
+  display: flex; flex-direction: column; gap: var(--el-space-12);
+  max-block-size: calc(var(--el-space-64) * 4); overflow-y: auto; padding: var(--el-space-2);
+}
+.el-icon-picker__group { display: flex; flex-direction: column; gap: var(--el-space-4); }
+.el-icon-picker__title { margin: 0; color: var(--el-role-text-secondary); font-weight: var(--el-text-body-strong-weight); }
+.el-icon-picker__icons { display: flex; flex-wrap: wrap; gap: var(--el-space-2); }
+.el-icon-picker__choice {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--el-space-8);
+  inline-size: var(--el-space-40); block-size: var(--el-space-40); padding: 0;
+  border: 0; border-radius: var(--el-radius-md); background: transparent; color: var(--el-role-text-primary); cursor: pointer;
+}
+.el-icon-picker__choice:hover { background: var(--el-role-bg-subtle); }
+.el-icon-picker__choice[aria-checked="true"] { background: var(--el-role-bg-subtle); outline: var(--el-border-strong) solid var(--el-role-text-primary); outline-offset: calc(-1 * var(--el-border-strong)); }
+.el-icon-picker__choice--none { inline-size: auto; padding-inline: var(--el-space-12); }
+.el-icon-picker__empty { margin: 0; color: var(--el-role-text-secondary); }
+/* Settings › Labels (labels_v2): each label with its mark, its count and Edit / Delete; New label and the suggested ones. */
+.el-labels-page { display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-labels-page__mark { display: inline-flex; align-items: center; justify-content: center; inline-size: var(--el-space-24); }
+.el-labels-page__mark .el-label-icon .el-icon svg { inline-size: var(--el-space-16); block-size: var(--el-space-16); }
+.el-labels-page__row-actions { display: flex; align-items: center; gap: var(--el-space-4); }
+.el-labels-page__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
+.el-labels-page__empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-12); padding: var(--el-space-16); }
+.el-labels-page__empty-text { margin: 0; }
+.el-labels-page__note { margin: 0; }
 /* A several-things menu's title ("3 recordings"): not an item. */
 .el-menu__title { list-style: none; padding: var(--el-space-4) var(--el-space-8); color: var(--el-role-text-secondary); }
 .el-menu__separator {
@@ -2843,6 +2889,9 @@ span.el-projects__fold { cursor: default; }
 .el-nav-section:hover .el-nav-section__add, .el-nav-section__head:focus-within .el-nav-section__add { opacity: 1; }
 @media (hover: none) { .el-nav-section__head .el-nav-section__add { opacity: 1; } }
 .el-nav-row--end { display: none; }
+/* labels_v2: no labels yet: one line on what they are, then + New label. */
+.el-nav-empty { display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-nav-empty__text { margin: 0; padding-inline: var(--el-space-8); color: var(--el-role-text-secondary); }
 body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-space-32); }
 .el-shell__foot-start { display: flex; flex-direction: column; gap: var(--el-border-hairline); padding-block-end: var(--el-space-4); margin-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-library-foot { display: flex; flex-direction: column; gap: var(--el-border-hairline); }

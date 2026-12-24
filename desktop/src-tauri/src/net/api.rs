@@ -1647,9 +1647,13 @@ impl ApiClient {
     }
 
     /// `POST /api/lists` (since 2.0.0-m): a new, empty list at the end; without a colour the server picks the one
-    /// fewest lists have.
-    pub async fn create_list(&self, name: &str, color: Option<&str>) -> AppResult<ListResponse> {
-        let resp = self.authed(self.http.post(self.list_url(None)?))?.json(&json!({ "name": name, "color": color })).send().await?;
+    /// fewest lists have. `icon` (since 2.0.0-ce) is sent only when given, so an older server sees what it knows.
+    pub async fn create_list(&self, name: &str, color: Option<&str>, icon: Option<&str>) -> AppResult<ListResponse> {
+        let mut body = json!({ "name": name, "color": color });
+        if let Some(icon) = icon {
+            body["icon"] = json!(icon);
+        }
+        let resp = self.authed(self.http.post(self.list_url(None)?))?.json(&body).send().await?;
         Self::parse(resp).await
     }
 
@@ -1662,6 +1666,22 @@ impl ApiClient {
     /// `DELETE /api/lists/{key}` (since 2.0.0-m): the label comes off its recordings, which stay.
     pub async fn delete_list(&self, key: &str) -> AppResult<ListDeleted> {
         let resp = self.authed(self.http.delete(self.list_url(Some(key))?))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/lists/{key}/restore` (contract 2.0.0-ce): within the minute after a delete, from any device, the list
+    /// comes back with its name, colour, icon and place, and its label goes back on the recordings that lost it.
+    pub async fn restore_list(&self, key: &str) -> AppResult<ListRestored> {
+        let url = format!("{}/restore", self.list_url(Some(key))?);
+        let resp = self.authed(self.http.post(url))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/lists/defaults` (contract 2.0.0-ce, while labels_v2 is on): adds the default labels the person lacks,
+    /// in their language, at the end of the row.
+    pub async fn add_default_lists(&self) -> AppResult<ListDefaults> {
+        let url = format!("{}/defaults", self.list_url(None)?);
+        let resp = self.authed(self.http.post(url))?.send().await?;
         Self::parse(resp).await
     }
 

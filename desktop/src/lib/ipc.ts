@@ -1273,6 +1273,13 @@ export interface ViewRefusal {
 }
 export type ViewAnswer<T> = T | { refused: ViewRefusal };
 
+/** `DELETE /api/lists/{key}`'s answer: the recordings that lost the label, and (2.0.0-ce) until when Undo works. */
+export interface ListDeleted {
+  key: string;
+  changed: number;
+  restore_until?: string | null;
+}
+
 export interface ListItem {
   /** The name in lower case. */
   key: string;
@@ -2899,12 +2906,25 @@ export const api = {
   markUnopenedMany: (ids: string[]) => invoke<OpenedMany | null>("sessions_unopened", { ids }),
   /** The person's lists in their order (since 2.0.0-m); null on a server without lists. */
   lists: () => invoke<ListItem[] | null>("lists_get"),
-  /** "+": a new, empty list; without a colour the server picks the one fewest lists have. */
-  createList: (name: string, color: string | null = null) => invoke<ListItem>("list_create", { name, color }),
-  /** Rename (every recording in it with it) and/or recolour. */
-  updateList: (key: string, change: { name?: string; color?: string }) => invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null }),
-  /** The label comes off its recordings (they stay); how many changed. */
-  deleteList: (key: string) => invoke<number>("list_delete", { key }),
+  /**
+   * "+": a new, empty list; without a colour the server picks the one fewest lists have. `icon` (labels_v2, contract
+   * 2.0.0-ce): a name from the shared icon list, null for the dot; sent only when given.
+   */
+  createList: (name: string, color: string | null = null, icon?: string | null) =>
+    icon !== undefined
+      ? invoke<ListItem>("list_create", { name, color, icon })
+      : invoke<ListItem>("list_create", { name, color }),
+  /** Rename (every recording in it with it) and/or recolour; with labels_v2 also its icon (null: its dot). */
+  updateList: (key: string, change: { name?: string; color?: string; icon?: string | null }) =>
+    "icon" in change
+      ? invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null, icon: change.icon ?? "" })
+      : invoke<ListItem>("list_update", { key, name: change.name ?? null, color: change.color ?? null }),
+  /** The label comes off its recordings (they stay): how many changed and, from a 2.0.0-ce server, until when Undo works. */
+  deleteList: (key: string) => invoke<ListDeleted>("list_delete", { key }),
+  /** Undo a delete (labels_v2): the label back with its place, and on the recordings that lost it. */
+  restoreList: (key: string) => invoke<{ data: ListItem; changed: number }>("list_restore", { key }),
+  /** "Add suggested labels" / "Restore default labels" (labels_v2): the whole row, and the keys of those added. */
+  addDefaultLists: () => invoke<{ data: ListItem[]; added: string[] }>("lists_defaults"),
   /** Every list's key once, in the new order. */
   orderLists: (keys: string[]) => invoke<ListItem[]>("lists_order", { keys }),
   /** My views (contract 2.0.0-p "Saved views"): null on a server without them. */

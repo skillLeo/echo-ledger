@@ -18,6 +18,7 @@ import { RequestLinksSheet } from "./RequestLinks";
 import { settingsAvailability, signOutBody } from "./SettingsView";
 import { ConfirmHost } from "./ConfirmHost";
 import { StorageBanner } from "../../v2/storage/StorageBanner";
+import { CustomLabelColours } from "../../v2/components/Label";
 import { FreeUpHost } from "../../v2/storage/FreeUpSheet";
 import { StorageFullSheet } from "../../v2/storage/StorageFullSheet";
 import { openGetMore } from "../../v2/storage/getMore";
@@ -419,7 +420,7 @@ export default function MainApp() {
   const [linkRequest, setLinkRequest] = useState<{ url: string; seq: number } | null>(null);
   const [requestFocus, setRequestFocus] = useState<{ id: string; seq: number } | null>(null);
   // The toast (v1.6.1, DESIGN_SYSTEM.md "Notices"): one at a time, the newest; a click goes to its target.
-  const [toast, setToast] = useState<{ id: number; text: string; error: boolean; target?: NoticeTarget } | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string; error: boolean; target?: NoticeTarget; action?: { label: string; run: () => void } } | null>(null);
   // REC-03: what only a screen reader hears (aria-live), when a message would get in the way: emptied after a while,
   // so the same words are said again the next time.
   const [spoken, setSpoken] = useState("");
@@ -438,6 +439,10 @@ export default function MainApp() {
   // The server holding the work (maintenance, a refused version) is news, never a failure (v1.6, P2.7).
   const showToast = useCallback((text: string, error = false, target?: NoticeTarget) => {
     setToast({ id: ++toastSeq.current, text, error: error && !isHoldMessage(text), target });
+  }, []);
+  /** A message with one action (the sidebar's Undo after a label is deleted, labels_v2); the new design's toast shows it. */
+  const sayWithAction = useCallback((text: string, action?: { label: string; run: () => void }, error?: boolean) => {
+    setToast({ id: ++toastSeq.current, text, error: !!error && !isHoldMessage(text), target: NO_TARGET, action });
   }, []);
   // After a call where one side was never heard (Phase 1C): why and how to fix it, until dismissed.
   const [oneSided, setOneSided] = useState<OneSided | null>(null);
@@ -1041,7 +1046,7 @@ export default function MainApp() {
     <Suspense fallback={null}>
       <div className="el-root el-embedded">
         <AppToastV2 duration={(m) => (m.error ? ERROR_MS : MESSAGE_MS)}
-          message={toast ? { id: toast.id, text: toast.text, error: toast.error, onOpen: toast.target ? () => goRef.current?.(toast.target!) : undefined } : null}
+          message={toast ? { id: toast.id, text: toast.text, error: toast.error, onOpen: toast.target ? () => goRef.current?.(toast.target!) : undefined, action: toast.action } : null}
           onClose={() => setToast((t) => (t?.id === toast?.id ? null : t))} />
         {zoomOn && <ZoomBubble />}
       </div>
@@ -1321,7 +1326,7 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, privacyV2: ui.flags.ca_privacy_v2, screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating });
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules, labelsV2: ui.flags.labels_v2 && ui.flags["ui_v2.settings"], privacyV2: ui.flags.ca_privacy_v2, screenHelp: ui.flags.ca_screen_help, phoneView: ui.flags.ca_phone_view, compactFloating: ui.flags.ui_compact_floating });
   const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
   // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's
@@ -1617,6 +1622,8 @@ export default function MainApp() {
   if (ui.flags["ui_v2.shell"]) {
     return (
       <RecordedClockContext.Provider value={recordedClock}>
+      {/* labels_v2: a label's custom colour draws with its own shades everywhere in the window. */}
+      <CustomLabelColours.Provider value={!!ui.flags.labels_v2}>
         {/* macOS, a normal window, the classic sidebar: the empty strip for the window's own buttons, which drags and zooms
             the window (D-214, lib/titlebar.ts); in full screen it is not drawn and the classic strip below keeps 2.0.12's
             window. The three levels have their title row instead (UX-20): the buttons sit in the rail's top cell. */}
@@ -1638,7 +1645,7 @@ export default function MainApp() {
                   counts={libraryCounts} labelCounts={labelCounts} onScope={openScope}
                   shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
                   onNewView={() => { if (tab !== "library") openScope(libraryScope); setFiltersRequest({ seq: ++navigations.current }); }}
-                  say={(text, _action, error) => notify(text, !!error, NO_TARGET)} onLibraryChanged={() => void syncLibrary().catch(() => undefined)} />
+                  say={sayWithAction} onLibraryChanged={() => void syncLibrary().catch(() => undefined)} labelsV2={!!ui.flags.labels_v2} />
               </Suspense>
             ) : undefined}
             libraryAttention={(libraryCounts?.needs ?? 0) > 0}
@@ -1777,6 +1784,7 @@ export default function MainApp() {
           </ShellV2>
         </Suspense>
         {overlays}
+      </CustomLabelColours.Provider>
       </RecordedClockContext.Provider>
     );
   }
