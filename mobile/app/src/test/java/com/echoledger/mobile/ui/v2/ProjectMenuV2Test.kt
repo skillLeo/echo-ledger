@@ -91,7 +91,8 @@ class ProjectMenuV2Test : ScreenTest() {
         longPressCard()
         listOf("Open", "Pin", "Rename", "Change icon…", "Request files", "Delete project").forEach { assertTrue(it, has(it)) }
         tap("Change icon…")
-        pumpUntil("the sheet") { has("Automatic") }
+        // The colours' first swatch, "Automatic" to TalkBack (a swatch has no words of its own on screen).
+        pumpUntil("the sheet") { compose.onAllNodes(hasTestTag("look-colour-auto")).fetchSemanticsNodes().isNotEmpty() }
         tag("look-icon-rocket")
         tag("look-colour-amber")
         // The sheet's field (the page's search box is the first one).
@@ -110,7 +111,8 @@ class ProjectMenuV2Test : ScreenTest() {
         open(flag = true)
         longPressCard()
         tap("Change icon…")
-        pumpUntil("the sheet") { has("Automatic") }
+        // The colours' first swatch, "Automatic" to TalkBack (a swatch has no words of its own on screen).
+        pumpUntil("the sheet") { compose.onAllNodes(hasTestTag("look-colour-auto")).fetchSemanticsNodes().isNotEmpty() }
         tap("Save")
         pumpUntil("saved") { server.requestsTo("PATCH", "/api/clients/${WorkspaceFixtures.PROJECT}").isNotEmpty() }
         val body = patchBody()
