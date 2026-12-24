@@ -35,7 +35,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -378,8 +377,6 @@ fun V2LibraryScreen(
     val undo = EchoV2.strings.undo
     val ticked = remember(picked, visible) { visible.mapTo(HashSet()) { it.id }.let { ids -> picked.filter { it in ids }.toSet() } }
     androidx.activity.compose.BackHandler(enabled = ticked.isNotEmpty()) { picked = emptySet() }
-    val deletedN = { n: Int -> context.resources.getString(R.string.v2_lib_n_moved, n) }
-    val restoredN = { n: Int -> context.resources.getString(R.string.v2_lib_n_restored, n) }
     val capWords = stringResource(R.string.v2_lib_select_cap, com.echoledger.mobile.core.Organise.MAX_BULK)
 
     /** Ticks [ids] (or unticks them all when [off]), never more than the server takes at once, with the reason. */
@@ -396,22 +393,7 @@ fun V2LibraryScreen(
 
     // Classic's path for one or many: bulk "delete"; Undo shows only once they went, and brings back exactly those.
     fun deleteRows(items: List<LibraryItem>) {
-        scope.launch {
-            val outcome = vm.deleteMany(items.map { it.id }) ?: return@launch
-            val went = outcome.went
-            if (went.isEmpty()) {
-                // Some went, but the sync after it failed, so which is not known: say how many, without Undo.
-                if (outcome.changed > 0) toasts.show(if (outcome.changed == 1) text.deleted else deletedN(outcome.changed))
-                return@launch
-            }
-            val message = if (went.size == 1) text.deleted else deletedN(went.size)
-            toasts.showUndo(message, undo) {
-                scope.launch {
-                    val back = vm.restoreManyIds(went)
-                    offerKeepForever(toasts, vm, context.resources, back, restoredN(back.size))
-                }
-            }
-        }
+        scope.launch { trashWithUndo(vm, context, toasts, scope, items) }
     }
     val res = androidx.compose.ui.platform.LocalContext.current.resources
     val listActions = remember(vm) {
@@ -517,68 +499,9 @@ fun V2LibraryScreen(
     // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
     fun act(action: SelectionAction, ids: List<String> = ticked.toList(), items: List<LibraryItem> = visible.filter { it.id in ticked }) {
         scope.launch {
-            when (action) {
-                is SelectionAction.Move -> vm.bulk(ids, "move", clientId = action.clientId ?: "")
-
-                is SelectionAction.NewProject -> vm.createClient(action.name)?.let { vm.bulk(ids, "move", clientId = it.id) }
-
-                is SelectionAction.Label -> vm.bulk(ids, if (action.add) "label" else "unlabel", label = action.label)
-
-                is SelectionAction.Pin -> vm.bulk(ids, if (action.on) "pin" else "unpin")
-
-                is SelectionAction.Keep -> vm.bulk(ids, if (action.on) "keep" else "unkeep")
-
-                is SelectionAction.Important -> vm.bulk(ids, if (action.on) "important" else "unimportant")
-
-                is SelectionAction.Export -> vm.exportSelected(ids, action.format)?.let { com.echoledger.mobile.ui.shareFile(context, it) }
-
-                is SelectionAction.ExportForAi -> {
-                    val transcriptId = items.singleOrNull()?.transcript?.takeIf { it.finalStatus == "completed" }?.finalTranscriptId
-                    if (transcriptId == null) {
-                        toasts.show(res.getString(R.string.v2_rec_export_not_ready))
-                    } else {
-                        shareExportForAi(vm, context, res, toasts, transcriptId, action.format)
-                    }
-                }
-
-                is SelectionAction.Rename -> ids.singleOrNull()?.let { vm.organise(it, title = action.title) }
-
-                SelectionAction.Transcribe -> {
-                    val audio = items.filter { LibraryModel.audioOnly(it) }.map { it.id }
-                    val estimate = vm.transcribeEstimate(audio)
-                    when {
-                        estimate == null -> toasts.show(res.getString(R.string.v2_tx_failed))
-                        estimate.items.isEmpty() -> toasts.show(res.getString(R.string.v2_tx_none))
-                        else -> asking = TranscribeAsk(estimate.items.map { it.id }, estimate)
-                    }
-                }
-
-                SelectionAction.CopyForAi -> {
-                    // "Copying…" while the transcripts are read; it gives way to the outcome.
-                    val copying = if (items.size > 1) scope.launch { toasts.show(res.getString(R.string.v2_lib_copying)) } else null
-                    val copied = try {
-                        copyForAi(vm, context, items, settings)
-                    } finally {
-                        copying?.cancel()
-                    }
-                    toasts.show(
-                        when {
-                            copied == 0 -> res.getString(R.string.v2_lib_copy_ai_none)
-                            copied == items.size -> res.getString(R.string.v2_rec_copied_ai)
-                            else -> res.getQuantityString(R.plurals.v2_lib_copy_ai_some, copied, copied, items.size)
-                        }
-                    )
-                }
-
-                SelectionAction.Delete -> deleteRows(items)
-
-                // Contract 2.0.0-y: what wasn't done stays selected, and the words say how many.
-                SelectionAction.MarkRead, SelectionAction.MarkUnread -> {
-                    val run = vm.setOpened(ids, action == SelectionAction.MarkRead)
-                    // Only what was done or is gone leaves: a tick changed meanwhile, or one a filter hides, stays.
-                    picked = picked - run.done - run.notFound
-                    toasts.show(openedWords(res, run, action == SelectionAction.MarkRead))
-                }
+            runRowAction(action, ids, items, vm, context, toasts, settings, scope, { asking = it }, ::deleteRows) { run ->
+                // Only what was done or is gone leaves: a tick changed meanwhile, or one a filter hides, stays.
+                picked = picked - run.done - run.notFound
             }
             val keepsSelection =
                 action is SelectionAction.Export || action is SelectionAction.ExportForAi || action is SelectionAction.CopyForAi ||
@@ -622,22 +545,7 @@ fun V2LibraryScreen(
             onDismiss = { rowMenu = null },
             startPage = rowMenuPage,
             onLabels = if (labelsOn) ({ labelRow = row.id }) else null,
-            // Share is the recording's own share sheet, as on its page; the transcript's text is read when asked for, in
-            // its default view as Copy gives it (null, said, when it could not be read).
-            share = { dismiss ->
-                val transcriptId = row.item.transcript?.finalTranscriptId?.takeIf { row.item.transcript?.finalStatus == "completed" }
-                RecordingShareSheet(
-                    vm,
-                    row.item,
-                    shareText = {
-                        if (transcriptId == null) row.title else transcriptPart(vm, row.item, vm.settings.value, CopyKind.Text)
-                    },
-                    transcriptId = transcriptId,
-                    hasAudio = com.echoledger.mobile.core.ItemStatus.of(row.item) != com.echoledger.mobile.core.ItemStatus.NO_AUDIO,
-                    view = null,
-                    onDismiss = dismiss
-                )
-            }
+            share = { dismiss -> RowShareSheet(vm, row.item, row.title, dismiss) }
         )
     }
     if (sortOpen) {
@@ -1118,7 +1026,7 @@ fun V2LibraryContent(
     onDeleteUpload: (String) -> Unit = {},
     /** A call waiting for Transcribe or Delete (Needs you): opens where the choice is made. */
     onReviewWaiting: () -> Unit = {},
-    /** labels_v2: each label's icon by its name in lower case; the rows show up to three label marks. Null: off. */
+    /** labels_v2: each label's icon by its name in lower case, shown among a row's marks (row_menu_v2). Null: off. */
     labelIcons: Map<String, String>? = null
 ) {
     val c = EchoV2.colors
@@ -1398,6 +1306,7 @@ fun V2LibraryContent(
                                                 },
                                                 onMenu = tools.onMenu?.takeIf { !selecting }?.let { menu -> { menu(row) } },
                                                 onAction = tools.onRowAction?.takeIf { !selecting }?.let { act -> { a -> act(row, a) } },
+                                                rowMenu = tools.onRowMenu != null,
                                                 underPinned = g.key == PINNED_GROUP,
                                                 returned = back,
                                                 modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier,
@@ -1656,7 +1565,12 @@ private fun LibraryRow(
     onMenu: (() -> Unit)? = null,
     /** Pin, Important, Read and Delete, offered to TalkBack as the row's actions. */
     onAction: ((SelectionAction) -> Unit)? = null,
-    /** labels_v2: the labels' icons (see [V2LibraryContent]); null: one colour dot for the first label. */
+    /**
+     * The row menu is on (row_menu_v2): the row shows its state in the marks slot by the time (unread, pin, star, up to
+     * three label dots then "+2"), has no ⋮, and a long press opens the menu.
+     */
+    rowMenu: Boolean = false,
+    /** labels_v2: the labels' icons (see [V2LibraryContent]), in place of their dots among the row's marks. */
     labelIcons: Map<String, String>? = null
 ) {
     val c = EchoV2.colors
@@ -1667,7 +1581,7 @@ private fun LibraryRow(
     val stage = if (row.status == RowStatus.Done) com.echoledger.mobile.core.RowProgress.of(row.item) else null
     val converting = stage?.step == com.echoledger.mobile.core.RowProgress.Step.IMPROVING
     val conversion = stage?.let { conversionWords(res, row.item) }
-    val mark = endMark(row, underPinned)
+    val mark = if (rowMenu) screensMark(row) else endMark(row, underPinned)
     val problem = rowProblem(row, mark, measurer)
     // Beside the Transcribing badge: "part 2 of 3 · about 1 min left" (classic's row line).
     val transcribing = if (row.status == RowStatus.Transcribing) transcribingDetails(res, row.item.transcript?.finalProgress) else null
@@ -1720,14 +1634,10 @@ private fun LibraryRow(
                         tint = c.textSecondary
                     )
 
-                    EndMark.Label -> if (labelIcons != null) {
-                        RowLabelMarks(row.item, labelIcons)
-                    } else {
-                        com.echoledger.mobile.ui.v2.components.EchoLabelDot(
-                            LibraryModel.labelColour(row.item, row.item.labels.first()),
-                            Modifier.semantics { contentDescription = row.item.labels.joinToString(", ") }
-                        )
-                    }
+                    EndMark.Label -> com.echoledger.mobile.ui.v2.components.EchoLabelDot(
+                        LibraryModel.labelColour(row.item, row.item.labels.first()),
+                        Modifier.semantics { contentDescription = row.item.labels.joinToString(", ") }
+                    )
 
                     EndMark.Screens -> ScreensCountMark(row.item.screenCount ?: 0)
 
@@ -1758,13 +1668,23 @@ private fun LibraryRow(
         // and a semibold title, as classic.
         marks = com.echoledger.mobile.ui.v2.components.EchoRowMarks(
             unread = row.item.opened == false,
-            unreadWord = stringResource(R.string.v2_lib_not_opened)
+            pinned = rowMenu && row.item.pinned && !underPinned,
+            important = rowMenu && row.item.important,
+            labels = if (rowMenu) {
+                row.item.labels.map { it to com.echoledger.mobile.ui.v2.components.labelDotColour(LibraryModel.labelColour(row.item, it)) }
+            } else {
+                emptyList()
+            },
+            labelIcons = labelIcons?.let { LibraryModel.rowIcons(row.item, it) }.orEmpty(),
+            unreadWord = stringResource(R.string.v2_lib_not_opened),
+            pinnedWord = pinned,
+            importantWord = important
         ),
         plainTitle = row.item.opened == true,
-        onLongClickLabel = stringResource(R.string.v2_lib_select),
+        onLongClickLabel = if (rowMenu) stringResource(R.string.v2_row_menu, row.title) else stringResource(R.string.v2_lib_select),
         onLongClick = onLongClick,
         onClick = onOpen,
-        trailing = onMenu?.let { menu ->
+        trailing = onMenu?.takeIf { !rowMenu }?.let { menu ->
             { EchoIconButton(EchoIcons.More, stringResource(R.string.v2_row_menu, row.title), menu, tint = c.textSecondary) }
         }
     )
@@ -1772,32 +1692,6 @@ private fun LibraryRow(
 
 /** The one mark a Library row's end shows before its length (v2.1 UX-16). */
 private enum class EndMark { Important, Pin, Label, Screens, None }
-
-internal const val ROW_LABEL_MARKS_TAG = "row-label-marks"
-
-/**
- * labels_v2 (plans/ROW_MENU.md 6): a row's first three labels as small marks, each its icon in its colour or its dot,
- * then "+2" for the rest; TalkBack hears every label's name, so the colour is never all there is.
- */
-@Composable
-private fun RowLabelMarks(item: LibraryItem, icons: Map<String, String>) {
-    val more = item.labels.size - LibraryModel.ROW_LABEL_MARKS
-    Row(
-        Modifier.testTag(ROW_LABEL_MARKS_TAG).clearAndSetSemantics { contentDescription = item.labels.joinToString(", ") },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
-    ) {
-        item.labels.take(LibraryModel.ROW_LABEL_MARKS).forEach { label ->
-            com.echoledger.mobile.ui.v2.components.LabelMark(
-                LibraryModel.labelColour(item, label),
-                icons[label.trim().lowercase(java.util.Locale.ROOT)]
-            )
-        }
-        if (more > 0) {
-            Text(stringResource(R.string.v2_lb_more, more), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary, maxLines = 1)
-        }
-    }
-}
 
 /**
  * Which mark [row] ends with: Important's star, else the pin (unless the Pinned header above it says so, [underPinned]),
@@ -1808,6 +1702,11 @@ private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
     row.item.important -> EndMark.Important
     row.item.pinned && !underPinned -> EndMark.Pin
     row.item.labels.isNotEmpty() -> EndMark.Label
+    else -> screensMark(row)
+}
+
+/** With the row menu on, the state is in the marks slot: the end keeps only the screens count. */
+private fun screensMark(row: V2Row): EndMark = when {
     (row.item.screenCount ?: 0) > 0 -> EndMark.Screens
     else -> EndMark.None
 }

@@ -26,5 +26,4 @@
     </plurals>
     <string name="v2_lb_search">Find or create a label</string>
     <string name="v2_lb_create_named">Create label “%1$s”</string>
-    <string name="v2_lb_more">+%1$d</string>
 </resources>

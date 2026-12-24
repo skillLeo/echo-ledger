@@ -30,9 +30,9 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
+import com.echoledger.mobile.ui.v2.components.ROW_LABEL_ICON_TAG
 import com.echoledger.mobile.ui.v2.components.LabelLook
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
-import com.echoledger.mobile.ui.v2.library.ROW_LABEL_MARKS_TAG
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.UiFlags
@@ -49,8 +49,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Labels on recordings with labels_v2 on (plans/LABELS.md 5, plans/ROW_MENU.md 6): a row shows its first three labels as
- * marks and says every name; the selection bar's Labels and the row menu's Labels open one sheet with each label's
+ * Labels on recordings with labels_v2 on (plans/LABELS.md 5, plans/ROW_MENU.md 6): a row's marks (row_menu_v2) show a
+ * label's icon in place of its dot; the selection bar's Labels and the row menu's Labels open one sheet with each label's
  * icon, a tick for those the recordings have, a search, and Create label "…" for a new name.
  */
 class LabelsOnRecordingsTest : ScreenTest() {
@@ -111,20 +111,20 @@ class LabelsOnRecordingsTest : ScreenTest() {
 
     private fun searchField() = compose.onAllNodes(hasSetTextAction()).onLast()
 
+    private fun rowIcons() = compose.onAllNodes(hasTestTag(ROW_LABEL_ICON_TAG), useUnmergedTree = true).fetchSemanticsNodes().size
+
     @Test
-    fun aRowShowsItsFirstThreeLabelsAsMarksAndSaysEveryName() {
-        seed()
-        val marks = compose.onAllNodes(hasTestTag(ROW_LABEL_MARKS_TAG), useUnmergedTree = true).fetchSemanticsNodes()
-        assertEquals("both rows have labels", 2, marks.size)
-        compose.onNode(hasTestTag(ROW_LABEL_MARKS_TAG) and hasContentDescription(many.joinToString(", ")), useUnmergedTree = true)
-            .assertExists()
+    fun aRowsMarksShowALabelsIconInPlaceOfItsDot() {
+        seed(rowMenu = true)
+        // Clients has an icon (on both rows, among Rehman's first three); the others keep their dots.
+        pumpUntil("the icons") { rowIcons() == 2 }
     }
 
     @Test
-    fun withTheFlagOffARowKeepsItsOneDot() {
-        seed(labels = false)
-        assertTrue(compose.onAllNodes(hasTestTag(ROW_LABEL_MARKS_TAG), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
-        compose.onNode(hasContentDescription(many.joinToString(", "))).assertExists()
+    fun withTheFlagOffTheMarksKeepTheirDots() {
+        seed(labels = false, rowMenu = true)
+        compose.waitForIdle()
+        assertEquals(0, rowIcons())
     }
 
     @Test
