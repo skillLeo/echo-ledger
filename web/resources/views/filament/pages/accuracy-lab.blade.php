@@ -1,21 +1,21 @@
 <x-filament-panels::page>
     @php
         $pct = fn (?float $v): string => $v === null ? '—' : number_format($v * 100, 1).'%';
-        $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);';
+        $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
         $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;';
         $head = 'padding:.5rem .75rem;text-align:right';
     @endphp
 
     <div style="display:flex;flex-direction:column;gap:1.5rem">
         <x-filament::section heading="How to test the engines" collapsible :collapsed="$report['recordings'] !== []">
-            <ol style="list-style:decimal;padding-left:1.25rem;display:flex;flex-direction:column;gap:.35rem;font-size:.9rem">
+            <ol style="list-style:decimal;padding-left:1.25rem;display:flex;flex-direction:column;gap:.35rem;font-size:.875rem">
                 <li>Pick about 10 typical recordings per category: Urdu, English and mixed (real calls, both speakers, a few noisy ones).</li>
                 <li>On each recording choose <strong>⋯ → Use as Accuracy Lab reference</strong>: correct the words exactly as spoken, or paste or upload a corrected text (TurboScribe's .txt, .srt, .vtt or .docx; time codes and speaker labels are removed). Add the Roman Urdu text too to score the Roman Urdu view, and choose the category.</li>
                 <li>Choose <strong>⋯ → Compare engines</strong> with up to three engines (Gemini is one once its key is on API Credentials).</li>
                 <li>Come back here when the runs are done: each one is scored against your references, the original transcript and its Roman Urdu view apart.</li>
                 <li>Press <strong>Apply winners</strong> to make the best engine the first one of each category's list (Urdu, English, Auto for mixed calls, and Arabic). The other engines keep their order.</li>
             </ol>
-            <p style="font-size:.8rem;opacity:.7;margin-top:.5rem">
+            <p style="font-size:.8125rem;color:var(--text-muted);margin-top:.5rem">
                 Word error rate (WER) and character error rate (CER) count the words or letters an engine got wrong, left out or added,
                 after ignoring case, punctuation and Urdu spelling variants; Roman Urdu also ignores doubled letters ("theek" and "thik" are the same word).
                 Lower is better. The winner has the lowest WER on the original transcript; Roman Urdu breaks ties. Long recordings are scored on their first 4,000 words.
@@ -25,7 +25,7 @@
         @forelse ($report['languages'] as $language)
             <x-filament::section :heading="$language['label']">
                 <div style="overflow-x:auto" tabindex="0" role="region" aria-label="{{ $language['label'] }}">
-                    <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                    <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                         <thead><tr style="text-align:left">
                             <th style="padding:.5rem .75rem">Engine</th><th style="{{ $head }}">Recordings</th><th style="{{ $head }}">WER</th><th style="{{ $head }}">CER</th>
                             @if ($language['roman'])
@@ -36,7 +36,7 @@
                         <tbody>
                             @foreach ($language['engines'] as $engine)
                                 <tr>
-                                    <td style="{{ $cell }}">{{ $engine['label'] }} @if ($engine['provider'] === $language['winner']) <span style="font-size:.7rem;opacity:.7">· best</span> @elseif ($engine['wer'] === null && $engine['roman_wer'] === null) <span style="font-size:.7rem;opacity:.7">· not scored yet</span> @endif</td>
+                                    <td style="{{ $cell }}">{{ $engine['label'] }} @if ($engine['provider'] === $language['winner']) <span style="font-size:.6875rem;color:var(--text-muted)">· best</span> @elseif ($engine['wer'] === null && $engine['roman_wer'] === null) <span style="font-size:.6875rem;color:var(--text-muted)">· not scored yet</span> @endif</td>
                                     <td style="{{ $num }}">{{ max($engine['recordings'], $engine['roman_recordings']) }}</td>
                                     <td style="{{ $num }}">{{ $pct($engine['wer']) }}</td>
                                     <td style="{{ $num }}">{{ $pct($engine['cer']) }}</td>
@@ -54,14 +54,14 @@
             </x-filament::section>
         @empty
             <x-filament::section>
-                <p style="opacity:.7">No scores yet. Mark a recording as a reference and run "Compare engines" on it.</p>
+                <p style="color:var(--text-muted)">No scores yet. Mark a recording as a reference and run "Compare engines" on it.</p>
             </x-filament::section>
         @endforelse
 
         @if ($report['recordings'] !== [])
             <x-filament::section heading="Reference recordings">
                 <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Reference recordings">
-                    <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+                    <table style="width:100%;font-size:.875rem;border-collapse:collapse">
                         <thead><tr style="text-align:left"><th style="padding:.5rem .75rem">Recording</th><th style="padding:.5rem .75rem">Category</th><th style="padding:.5rem .75rem">Word error rate per engine (original · Roman Urdu)</th></tr></thead>
                         <tbody>
                             @foreach ($report['recordings'] as $recording)
@@ -78,7 +78,7 @@
                                                 @endif
                                             </span>
                                         @empty
-                                            <span style="opacity:.6">No "Compare engines" runs yet</span>
+                                            <span style="color:var(--text-muted)">No "Compare engines" runs yet</span>
                                         @endforelse
                                     </td>
                                 </tr>

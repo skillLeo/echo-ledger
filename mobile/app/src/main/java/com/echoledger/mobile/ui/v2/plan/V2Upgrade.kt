@@ -420,7 +420,7 @@ private fun ChooseStep(vm: MainViewModel, plan: PlanState, startPlan: String?, f
             offers.forEachIndexed { i, offer ->
                 val on = offer.key == chosen?.key
                 val price = PlanFormat.price(offer.priceText, offer.pricePkr, offer.price)
-                val shape = RoundedCornerShape(EchoTokens.Component.cardRadius)
+                val shape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
                 Column(
                     pad.fillMaxWidth().clip(shape)
                         .background(if (on) c.accentSoft else c.bgSurface)
@@ -836,7 +836,7 @@ private fun ReceiptTile(vm: MainViewModel, requestId: String, proof: ProofDto, o
                 vm.receiptImage(requestId, proof.id)?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
         }
     }
-    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius)
+    val shape = RoundedCornerShape(EchoTokens.Radius.md)
     val receipt = stringResource(R.string.v2_up_receipt)
     Column {
         Box(
@@ -880,7 +880,7 @@ private fun ReceiptTile(vm: MainViewModel, requestId: String, proof: ProofDto, o
 private fun UploadingTile() {
     val label = stringResource(R.string.v2_up_uploading)
     Box(
-        Modifier.size(TILE).clip(RoundedCornerShape(EchoTokens.Component.cardRadius)).background(EchoV2.colors.bgSubtle)
+        Modifier.size(TILE).clip(RoundedCornerShape(EchoTokens.Radius.md)).background(EchoV2.colors.bgSubtle)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) { EchoProgressRing(null, size = EchoTokens.Icon.lg) }

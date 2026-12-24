@@ -155,7 +155,7 @@ final class AccountProfileController extends Controller
             // apps, "remember me"), this device kept.
             $sessions->signOutEverywhere($user, $this->device($request)->id);
         }
-        Mail::to($user->email)->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_CHANGED, $this->device($request)->readableName(), EditProfile::settingsUrl('security')));
+        Mail::to($user->email)->locale($user->preferredLocale())->queue(new SecurityChangeMail(SecurityChangeMail::PASSWORD_CHANGED, $this->device($request)->readableName(), EditProfile::settingsUrl('security')));
 
         return response()->noContent();
     }

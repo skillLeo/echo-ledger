@@ -603,6 +603,25 @@ it('writes the Plan page\'s dates in Urdu as the rest of the console does, and i
     Carbon::setTestNow();
 });
 
+it('words the server\'s own How to pay sentence in Urdu when no bank details are saved, and English as before', function () {
+    upgradeUrduAs($this, 'ur');
+    $request = app(UpgradeRequests::class)->create($this->owner, (int) $this->owner->current_workspace_id, 'pro', null);
+    $ur = upgradeUrduPage($this, UpgradeFlow::payUrl($request));
+    upgradeUrduAs($this, 'en');
+    $en = upgradeUrduPage($this, UpgradeFlow::payUrl($request));
+
+    upgradeUrduBoth($ur, $en, ['ہم آپ کو ای میل کر کے بتائیں گے کہ ادائیگی کیسے کریں۔ ادائیگی کی تصدیق ہوتے ہی ہم آپ کا پلان آن کر دیتے ہیں۔'],
+        [UpgradeRequests::DEFAULT_INSTRUCTIONS]);
+});
+
+it('shows instructions staff wrote as they wrote them, in Urdu too', function () {
+    app(SettingsRepository::class)->set('upgrade.payment_instructions', 'Send it to our JazzCash 0300 0000000.');
+    upgradeUrduAs($this, 'ur');
+    $request = app(UpgradeRequests::class)->create($this->owner, (int) $this->owner->current_workspace_id, 'pro', null);
+
+    expect(upgradeUrduPage($this, UpgradeFlow::payUrl($request)))->toContain('Send it to our JazzCash 0300 0000000.');
+});
+
 it('names the second bank account as "account 2" in Urdu', function () {
     app()->setLocale('ur');
     expect(__('Pay to, account :number', ['number' => '2']))->toBe('اکاؤنٹ '.upgradeUrduIsolated('2').' میں ادائیگی');

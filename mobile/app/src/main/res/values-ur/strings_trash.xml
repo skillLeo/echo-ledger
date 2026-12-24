@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The classic screens' Trash lines; %1$s / %2$s is the server's Trash time in words ("1 دن", "7 دن", "36 گھنٹے"). -->
-    <string name="trash_delete_confirm">یہ ریکارڈنگ ہر ڈیوائس سے حذف کریں؟ آپ اسے %1$s تک حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔</string>
+    <string name="trash_delete_confirm">یہ ریکارڈنگ ہر ڈیوائس سے حذف کریں؟ آپ اسے %1$s تک ردی سے واپس لا سکتے ہیں۔</string>
     <string name="trash_nothing_deleted">پچھلے %1$s میں کچھ حذف نہیں ہوا۔</string>
     <string name="trash_delete_count">%1$d حذف کریں (%2$s تک واپس لائی جا سکتی ہیں)</string>
 </resources>

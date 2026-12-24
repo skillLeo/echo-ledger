@@ -138,7 +138,7 @@ it('deletes a coming session after asking, the person\'s own only', function () 
         ->and(AssistPrep::query()->withoutGlobalScopes()->whereKey($theirs->id)->exists())->toBeTrue();
 });
 
-it('gives a read-only console the lists but no choices and no Delete', function () {
+it('gives a read-only console the lists and why it has no choices, but no choices, how it works or Delete', function () {
     $workspace = Workspace::query()->findOrFail($this->owner->current_workspace_id);
     $viewer = Fx::user(['name' => 'Omar Viewer']);
     app(Workspaces::class)->addMember($workspace, $viewer, WorkspaceRole::Member);
@@ -147,7 +147,8 @@ it('gives a read-only console the lists but no choices and no Delete', function 
 
     $html = hubPage($this, $viewer);
     expect($html)->toContain('data-assist-hub')->toContain('Omar interview')
-        ->not->toContain('wire:click="getReady(')->not->toContain('More types:')->not->toContain('data-delete-prep');
+        ->not->toContain('wire:click="getReady(')->not->toContain('More types:')->not->toContain('data-delete-prep')
+        ->toContain('Your role in this workspace can&#039;t prepare calls.')->not->toContain('v2-hub-choice')->not->toContain('data-hub-how');
 
     $this->actingAs($viewer->fresh(), 'web');
     Livewire::test(Live::class)->call('getReady', 'interview')->assertForbidden();
@@ -168,7 +169,8 @@ it('says the hub in Urdu', function () {
         'Applying for a job. Uses the job post and your CV.', 'A meeting about your work. Starts with your update.', 'A mock interview, out loud. No call is recorded.',
         'A first talk with someone who may hire you.', 'Any other call you want help with.', 'More types:', 'Coming up', 'Past sessions',
         'Its notes, files and voice notes are deleted. Your project files and saved CVs stay. Sessions started from it keep their reports.',
-        'Delete :name', 'Saved :date', 'In the phone and computer apps', 'Get the apps', 'Delete this session?', 'Session deleted'] as $key) {
+        'Delete :name', 'Saved :date', 'In the phone and computer apps', 'Get the apps', 'Delete this session?', 'Session deleted',
+        'Your role in this workspace can\'t prepare calls.'] as $key) {
         expect(__($key, [], 'ur'))->not->toBe($key, $key);
     }
 });

@@ -319,7 +319,7 @@ private fun AssistExpanded(
     val s = state.shown
     val parsed = s?.text?.takeIf { it.isNotBlank() }?.let(SuggestionText::parse)
     val question = s?.turnId?.let { state.turns[it] }
-    val cardShape = RoundedCornerShape(EchoTokens.Component.cardRadius)
+    val cardShape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
     Surface(
         shape = cardShape,
         color = c.bgOverlay,
@@ -589,7 +589,7 @@ private fun Reminder(onCopyConsent: () -> Unit, onOk: () -> Unit) {
         Modifier
             .padding(horizontal = EchoTokens.Space.s8)
             .fillMaxWidth()
-            .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Component.cardRadius))
+            .background(c.bgSubtle, RoundedCornerShape(EchoTokens.Phone.rowRadius))
             .padding(start = EchoTokens.Space.s8, top = EchoTokens.Space.s8)
     ) {
         Text(stringResource(R.string.v2_assist_consent_label), style = EchoV2.type.caption, color = c.textSecondary)

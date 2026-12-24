@@ -11,7 +11,7 @@ fn map(entries: &[(Action, &str)]) -> HashMap<Action, String> {
 #[test]
 fn the_defaults_are_the_documented_chords() {
     let defaults = default_map();
-    assert_eq!(defaults.len(), 10);
+    assert_eq!(defaults.len(), 13);
     assert_eq!(defaults[&Action::RecordNow], "CommandOrControl+Alt+R");
     // Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (PILL-04; Ctrl / ⌘ + Alt + S before).
     let capture = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
@@ -32,6 +32,10 @@ fn the_defaults_are_the_documented_chords() {
     assert_eq!(defaults[&Action::HelpNow], "Control+Alt+H");
     let look = if cfg!(target_os = "macos") { "Control+Alt+Super+L" } else { "CommandOrControl+Alt+Shift+L" };
     assert_eq!(defaults[&Action::LookAtScreen], look);
+    // Held only while the captions or the card small by default show (RD-1): Ctrl / ⌘ + Alt + Shift + 1, 2 and 3.
+    assert_eq!(defaults[&Action::SmallWindow], "CommandOrControl+Alt+Shift+1");
+    assert_eq!(defaults[&Action::MediumWindow], "CommandOrControl+Alt+Shift+2");
+    assert_eq!(defaults[&Action::LargeWindow], "CommandOrControl+Alt+Shift+3");
     assert!(
         !defaults.contains_key(&Action::VoiceNote),
         "voice-note capture ships without a default chord"

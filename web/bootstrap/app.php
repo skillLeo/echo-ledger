@@ -5,6 +5,7 @@ use App\Http\Controllers\HealthzController;
 use App\Http\Middleware\CloudflareClientAddress;
 use App\Http\Middleware\SecurityHeaders;
 use App\Services\Health\ErrorAlerts;
+use App\Support\ServerNames;
 use App\Support\SitePricing;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -32,10 +33,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'abilities' => CheckAbilities::class,
             'ability' => CheckForAnyAbility::class,
         ]);
-        // Only the address in APP_URL reaches the app, without subdomains, so a made-up Host header cannot end up in a
-        // link this server emails (the web server's half is in docs/DEPLOY_VPS.md). These are regular expressions, hence
-        // the anchors. Laravel skips this in local and in tests; Security/ReleaseReviewTest.php runs it as production does.
-        $middleware->trustHosts(fn (): array => ['^'.preg_quote((string) parse_url((string) config('app.url'), PHP_URL_HOST)).'$'], subdomains: false);
+        // Only the names in APP_URL and ECHOLEDGER_OTHER_URLS reach the app, without subdomains, so a made-up Host header
+        // cannot end up in a link this server emails (the web server's half is in docs/DEPLOY_VPS.md). These are regular
+        // expressions, hence the anchors. Laravel skips this in local and in tests; Security/ReleaseReviewTest.php runs
+        // it as production does.
+        $middleware->trustHosts(fn (): array => array_map(fn (string $host): string => '^'.preg_quote($host).'$', ServerNames::hosts()), subdomains: false);
         // The visitor's address and https only from the proxies in config/trustedproxy.php (none unless TRUSTED_PROXIES is
         // set, Cloudflare's ranges with TRUSTED_PROXIES=cloudflare). Never a forwarded host, port or prefix.
         $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);

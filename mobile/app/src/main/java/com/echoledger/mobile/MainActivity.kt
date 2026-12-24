@@ -470,8 +470,9 @@ class MainActivity : FragmentActivity() {
                 showSetup = false
             }
             // Since v1.5: a share, project or request link opens in place when it is this phone's; else in the browser.
+            // The request is cleared only after the server answered (below): clearing it here changed this effect's key,
+            // so Compose cancelled the effect at the next frame and threw the answer away.
             open?.takeIf { it.startsWith(OPEN_LINK_PREFIX) }?.removePrefix(OPEN_LINK_PREFIX)?.let { link ->
-                openRequest.value = null
                 val resolved = if (currentSettings.paired) vm.resolveLink(link) else null
                 when (resolved?.kind) {
                     "session" -> resolved.sessionId?.let {

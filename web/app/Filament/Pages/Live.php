@@ -138,7 +138,7 @@ class Live extends Page
     /**
      * The hub's part of the page (the apps' Hub.tsx).
      *
-     * @return array{line: string, how: string, can: bool, choices: list<array<string, mixed>>, more: list<array<string, mixed>>, coming: list<array<string, mixed>>, past: list<array<string, mixed>>, apps: string}
+     * @return array{line: string, how: string, can: bool, reason: string|null, choices: list<array<string, mixed>>, more: list<array<string, mixed>>, coming: list<array<string, mixed>>, past: list<array<string, mixed>>, apps: string}
      */
     private function hub(): array
     {
@@ -169,6 +169,8 @@ class Live extends Page
             'line' => AssistName::t('Get ready for an interview or a client call. Get help while you talk, on a private card hidden from screen share.'),
             'how' => AssistName::t('How Call Assistant works'),
             'can' => ! ConsoleAccess::readOnly(),
+            // A read-only console gets this line instead of the choices it can't use (as Voice note's row says why).
+            'reason' => ConsoleAccess::readOnly() ? __('Your role in this workspace can\'t prepare calls.') : null,
             'choices' => array_map($kind, self::MAIN_KINDS),
             'more' => array_map($kind, self::MORE_KINDS),
             'coming' => array_map(fn (AssistPrep $p): array => $this->prepRow($p), array_slice($open, 0, self::COMING_UP)),

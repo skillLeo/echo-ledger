@@ -1,7 +1,7 @@
 <x-mail::message>
 # Refund due
 
-{{ $name }} ({{ $email }}) cancelled their move to {{ $plan }} before it started. They paid {{ $amount }} for it (reference {{ $reference }}). Their workspace stays on its plan.
+{{ $refund['name'] }} ({{ $refund['email'] }}) cancelled their move to {{ $refund['plan'] }} before it started. They paid {{ $refund['amount'] }} for it (reference {{ $refund['reference'] }}). Their workspace stays on its plan.
 
 Refund the payment, then reply to them to say it is on its way.
 

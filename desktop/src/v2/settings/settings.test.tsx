@@ -99,7 +99,7 @@ describe("SettingsV2", () => {
     expect(within(screen.getByRole("list", { name: "Results" })).getByRole("button", { name: "Language" })).toBeInTheDocument();
   });
 
-  it("a setting with its own title in the new look is found and shown by it (Trash, once the Bin)", async () => {
+  it("Trash is found by its name and by its old one (Bin)", async () => {
     await show();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "trash" } });
     const results = screen.getByRole("list", { name: "Results" });

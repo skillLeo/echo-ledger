@@ -12,12 +12,14 @@ export function mainShareSaid(view: Pick<WindowShareView, "toggle" | "inCall" | 
   return !!view && view.toggle && (view.inCall || !view.shown || view.chosen);
 }
 
-/** The toggle, for the title row. Always there with `ca_privacy_v2`, so the person can make the window private any time. */
+/** The toggle, for the title row. Always there with `ca_privacy_v2`, so the person can make the window private any time.
+ * Never part of the row's drag region (Tauri's data-tauri-drag-region="false" for it and its problem line): a press on
+ * it, its lock or its word is a press on the switch on a Mac and on Windows, whatever the row around it drags. */
 export function MainShareToggle() {
   const { view, toggle, problem } = useShareToggle(null);
   if (!view || !view.toggle) return null;
   return (
-    <span className="main-share-toggle">
+    <span className="main-share-toggle" data-tauri-drag-region="false" data-testid="main-share-toggle-box">
       <ShareToggle view={view} onToggle={toggle} testId="main-share-toggle" />
       {problem && <span className="privacy-line warning" role="alert">{problem}</span>}
     </span>

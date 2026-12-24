@@ -1,11 +1,11 @@
 {{-- Admin panel → Staff → Permissions (since v1.6, P2.5): a box per permission and role; the super admin has them all. --}}
 @php
-    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--gray-200);';
+    $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
     $head = 'padding:.5rem .75rem;text-align:center;font-weight:600;white-space:nowrap';
 @endphp
 <x-filament::section heading="Permissions" description="Tick what each role may do. It applies at once to everyone with the role." data-permissions-matrix>
     <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Permissions">
-        <table style="width:100%;font-size:.85rem;border-collapse:collapse">
+        <table style="width:100%;font-size:.875rem;border-collapse:collapse">
             <thead>
                 <tr>
                     <th style="padding:.5rem .75rem;text-align:left;font-weight:500">May</th>

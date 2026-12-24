@@ -157,6 +157,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     privateCallsMigrated: false,
     privateCallsNotice: false,
     assistCardPlace: null,
+    floatingPlaces: { captions: [], assist: [] },
     dictationPlace: null,
     browserAutomation: false,
     browserAutomationAsked: false,

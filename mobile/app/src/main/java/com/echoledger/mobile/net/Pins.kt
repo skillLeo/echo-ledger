@@ -32,7 +32,9 @@ object Pins {
         return CertificatePinner.Builder().apply { valid.forEach { add(host, it) } }.build()
     }
 
+    /** A plain-http address on this computer or the emulator's host: debug builds only (release builds drop it). */
     fun isLocalDev(baseUrl: String): Boolean {
+        if (!com.echoledger.mobile.BuildConfig.DEBUG) return false
         val url = baseUrl.toHttpUrlOrNull() ?: return false
         return !url.isHttps && url.host in setOf("10.0.2.2", "localhost", "127.0.0.1")
     }
