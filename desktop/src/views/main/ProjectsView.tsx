@@ -72,7 +72,7 @@ function NameDialogSwitch({ render, ...props }: Parameters<typeof NameDialog>[0]
 /** What the new design's list of projects is given. */
 /** What the redesigned New project gives (projects_v2, v2/projects/NewProjectDialog.tsx). */
 export type NewProjectFields = { name: string; description: string | null; colorToken: string | null; autoFileFrom: string | null };
-export type NewProjectDialogProps = { rules: boolean; onSubmit: (made: NewProjectFields) => Promise<boolean>; onClose: () => void };
+export type NewProjectDialogProps = { rules: boolean; looks: boolean; onSubmit: (made: NewProjectFields) => Promise<boolean>; onClose: () => void };
 
 export type ProjectsListContext = {
   projects: ClientFolder[] | null;
@@ -194,6 +194,9 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
       return false;
     }
   };
+  // The server keeps a project's colour and line (2.0.0-cd answers color_token with every project; v2/projects/looks.ts
+  // serverKeepsLooks): only then does New project offer them.
+  const keepsLooks = !!projects?.some((p) => typeof p.color_token === "string");
   /** The redesigned New project: made with its colour and line, then its filing rule; its Overview opens. */
   const createProject = async (made: NewProjectFields): Promise<boolean> => {
     try {
@@ -268,7 +271,7 @@ export function ProjectsView({ notify, projects, error = null, onReload, onChang
 
   const dialogs = dialog && (
     <>
-      {dialog.kind === "new" && !dialog.parentId && renderNewProject ? renderNewProject({ rules: nested, onSubmit: createProject, onClose: close }) : dialog.kind === "new" && (
+      {dialog.kind === "new" && !dialog.parentId && renderNewProject ? renderNewProject({ rules: nested, looks: keepsLooks, onSubmit: createProject, onClose: close }) : dialog.kind === "new" && (
         <NameDialogSwitch render={renderNameDialog} title={dialog.parentId ? t("New folder in :project", { project: projectLabel(list, dialog.parentId) }) : t("New project")}
           submitLabel={dialog.parentId ? t("Add folder") : t("Add project")}
           hint={dialog.parentId ? t("A folder keeps some of the project's recordings and files apart. It has its own notes and Ask.") : t("A project keeps its calls, files, a brief and notes together, and Ask answers from all of them.")}

@@ -7,7 +7,7 @@ import { api, errorMessage, type ClientFolder } from "../../lib/ipc";
 import { t, useLanguage } from "../../i18n";
 import { Banner, Button, Card, Icons, TextField } from "../components";
 import { ProjectIcon } from "./ProjectIcon";
-import { colorOf, type ColorToken } from "./looks";
+import { colorOf, serverKeepsLooks, type ColorToken } from "./looks";
 import { drawnAs, type DrawnColour } from "../../lib/projectColours";
 
 /**
@@ -65,6 +65,9 @@ export type ProjectSettingsProps = {
 
 export function ProjectSettings({ project, keepForever, rules, onProjectChanged, onDelete, onArchive, archived = false, say }: ProjectSettingsProps) {
   useLanguage();
+  // The colour and the line only where the server keeps them (2.0.0-cd sends color_token with every project): an older
+  // one drops both without a word, so neither is offered there (looks.ts serverKeepsLooks).
+  const looks = serverKeepsLooks([project]);
   const saved = { name: project.name, description: project.description ?? "", colour: colorOf(project) };
   const [name, setName] = useState(saved.name);
   const [description, setDescription] = useState(saved.description);
@@ -72,10 +75,12 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Another change from elsewhere (a rename from the menu): the form follows while nothing is typed.
+  // Another change from elsewhere (a rename from the menu, another window): the form follows the project. Its colour
+  // too: one never chosen is the name's, so it moves with a rename.
   useEffect(() => setName(project.name), [project.name]);
   useEffect(() => setDescription(project.description ?? ""), [project.description]);
-  const changed = name.trim() !== saved.name || description.trim() !== saved.description.trim() || colour !== saved.colour;
+  useEffect(() => setColour(saved.colour), [saved.colour]);
+  const changed = name.trim() !== saved.name || (looks && (description.trim() !== saved.description.trim() || colour !== saved.colour));
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -88,12 +93,15 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
     setBusy(true);
     const patch: Partial<ClientFolder> = {};
     if (name.trim() !== saved.name) patch.name = name.trim();
-    if (description.trim() !== saved.description.trim()) patch.description = description.trim() || null;
-    if (colour !== saved.colour) patch.color_token = colour;
+    if (looks && description.trim() !== saved.description.trim()) patch.description = description.trim() || null;
+    if (looks && colour !== saved.colour) patch.color_token = colour;
     try {
       const next = (await api.updateClient(project.id, patch)).data;
-      onProjectChanged?.({ ...patch, ...next, id: project.id });
-      say(t("Saved"));
+      // Only what the server answered is shown, never what was sent: a value it didn't keep is not said as saved.
+      onProjectChanged?.({ ...next, id: project.id });
+      const dropped = (["description", "color_token"] as const).some((key) => key in patch && !(next && key in next));
+      if (dropped) setError(t("This server didn't keep the colour or the line. Ask the person who runs it to update."));
+      else say(t("Saved"));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -110,11 +118,13 @@ export function ProjectSettings({ project, keepForever, rules, onProjectChanged,
           <form className="el-form" onSubmit={(e) => void save(e)} noValidate>
             <div className="el-pv2-settings__looks">
               <ProjectIcon project={{ name: name.trim() || project.name, avatar: project.avatar, color_token: colour }} size="lg" />
-              <ColourChoice name={name.trim() || project.name} value={colour} onChange={setColour} />
+              {looks && <ColourChoice name={name.trim() || project.name} value={colour} onChange={setColour} />}
             </div>
             <TextField label={t("Name")} value={name} maxLength={NAME_MAX} dir="auto" error={nameError ?? undefined} onChange={(e) => { setName(e.target.value); setNameError(null); }} />
-            <TextField label={t("What is this project?")} hint={t("One line, if you like.")} value={description} maxLength={DESCRIPTION_MAX} dir="auto"
-              onChange={(e) => setDescription(e.target.value)} />
+            {looks && (
+              <TextField label={t("What is this project?")} hint={t("One line, if you like.")} value={description} maxLength={DESCRIPTION_MAX} dir="auto"
+                onChange={(e) => setDescription(e.target.value)} />
+            )}
             <span><Button type="submit" variant="primary" disabled={!changed} loading={busy} loadingLabel={t("Saving…")}>{t("Save changes")}</Button></span>
           </form>
         </Card>

@@ -1,6 +1,6 @@
 // New project in the redesigned Projects (flag projects_v2, PROJECTS_REDESIGN.md 4): the name, the colour the name gives
 // (shown while typing) or the one picked, one line, Auto-file; Create project always ready, an empty name said under
-// the field; Enter creates it.
+// the field; Enter creates it. The colour and the line only where the server keeps them (2.0.0-cd).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NewProjectDialogV2 } from "./NewProjectDialog";
@@ -9,7 +9,8 @@ import { defaultColorToken } from "./looks";
 afterEach(cleanup);
 
 const show = (over: Partial<Parameters<typeof NewProjectDialogV2>[0]> = {}) => {
-  const props = { rules: true, onSubmit: vi.fn(async () => true), onClose: vi.fn(), ...over };
+  // A 2.0.0-cd server keeps the colour and the line (looks); today's doesn't (the last test).
+  const props = { rules: true, looks: true, onSubmit: vi.fn(async () => true), onClose: vi.fn(), ...over };
   render(<NewProjectDialogV2 {...props} />);
   return props;
 };
@@ -53,6 +54,17 @@ describe("New project (projects_v2)", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Green" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create project" })); });
     expect(q.onSubmit).toHaveBeenCalledWith({ name: "Acme", description: null, colorToken: "green", autoFileFrom: null });
+  });
+
+  it("on a server that doesn't keep them (before 2.0.0-cd) neither the colour nor the line is offered or sent", async () => {
+    const p = show({ looks: false });
+    expect(screen.queryByRole("radiogroup", { name: "Colour" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "What is this project?" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Qureshi Textiles" } });
+    // The mark still shows the initials on the colour the name gives.
+    expect(preview()).toHaveClass("el-project-icon--red");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create project" })); });
+    expect(p.onSubmit).toHaveBeenCalledWith({ name: "Qureshi Textiles", description: null, colorToken: null, autoFileFrom: null });
   });
 
   it("a refused create keeps the dialog open to try again; Cancel closes it", async () => {

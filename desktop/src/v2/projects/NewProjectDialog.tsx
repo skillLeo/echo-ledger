@@ -18,9 +18,11 @@ export type NewProject = {
   autoFileFrom: string | null;
 };
 
-export function NewProjectDialogV2({ rules = false, onSubmit, onClose }: {
+export function NewProjectDialogV2({ rules = false, looks = false, onSubmit, onClose }: {
   /** Filing rules exist on this server: the Auto-file field shows. */
   rules?: boolean;
+  /** The server keeps a project's colour and line (2.0.0-cd, looks.ts serverKeepsLooks): only then are they offered. */
+  looks?: boolean;
   onSubmit: (project: NewProject) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -42,7 +44,9 @@ export function NewProjectDialogV2({ rules = false, onSubmit, onClose }: {
       return;
     }
     setBusy(true);
-    const ok = await onSubmit({ name: name.trim(), description: description.trim() || null, colorToken: picked, autoFileFrom: rules ? from.trim() || null : null });
+    const ok = await onSubmit({
+      name: name.trim(), description: looks ? description.trim() || null : null, colorToken: looks ? picked : null, autoFileFrom: rules ? from.trim() || null : null,
+    });
     if (!ok) setBusy(false);
   };
 
@@ -60,10 +64,12 @@ export function NewProjectDialogV2({ rules = false, onSubmit, onClose }: {
           onChange={(e) => { setName(e.target.value); setNameError(null); }} />
         <div className="el-pv2-settings__looks">
           <ProjectIcon project={{ name: shownName, color_token: colour }} size="lg" />
-          <ColourChoice name={shownName} value={colour} onChange={setPicked} />
+          {looks && <ColourChoice name={shownName} value={colour} onChange={setPicked} />}
         </div>
-        <TextField label={t("What is this project?")} hint={t("One line, if you like.")} value={description} maxLength={DESCRIPTION_MAX} dir="auto"
-          onChange={(e) => setDescription(e.target.value)} />
+        {looks && (
+          <TextField label={t("What is this project?")} hint={t("One line, if you like.")} value={description} maxLength={DESCRIPTION_MAX} dir="auto"
+            onChange={(e) => setDescription(e.target.value)} />
+        )}
         {rules && (
           <TextField label={t("Auto-file calls from")} hint={t("A contact's number or email: their calls go into this project by themselves.")}
             value={from} placeholder="+92 300 1234567" dir="ltr" onChange={(e) => setFrom(e.target.value)} />

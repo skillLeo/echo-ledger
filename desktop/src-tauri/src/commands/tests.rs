@@ -417,10 +417,42 @@ fn a_projects_keep_forever_switch_goes_through_the_patch() {
 #[test]
 fn a_new_project_takes_its_looks_and_nothing_else_from_the_page() {
     let looks = json!({"color_token": "green", "description": "Palm oil imports", "icon": null, "user_id": 7, "parent_id": "elsewhere"}).as_object().unwrap().clone();
-    let body = with_looks(new_client_body("Lagos Traders", None, None, None).unwrap(), Some(&looks));
+    let body = with_looks(new_client_body("Lagos Traders", None, None, None).unwrap(), Some(&looks)).unwrap();
     assert_eq!(body, json!({"name": "Lagos Traders", "color": null, "avatar": null, "color_token": "green", "description": "Palm oil imports", "icon": null}));
     // Without looks (every caller before projects_v2): the body as it was.
-    assert_eq!(with_looks(new_client_body("Acme", None, None, None).unwrap(), None), json!({"name": "Acme", "color": null, "avatar": null}));
+    assert_eq!(with_looks(new_client_body("Acme", None, None, None).unwrap(), None).unwrap(), json!({"name": "Acme", "color": null, "avatar": null}));
+}
+
+#[test]
+fn a_projects_looks_are_names_from_the_contracts_lists_and_a_short_line_or_nothing_is_sent() {
+    let looks = |v: serde_json::Value| v.as_object().unwrap().clone();
+    // From the lists, or null (back to the default): sent.
+    assert!(checked_looks(looks(json!({"icon": "building-store", "color_token": "purple", "description": "A".repeat(140)}))).is_ok());
+    assert!(checked_looks(looks(json!({"icon": null, "color_token": null, "description": null, "name": "Acme"}))).is_ok());
+    // An Urdu line is counted in characters, not bytes.
+    assert!(checked_looks(looks(json!({"description": "ک".repeat(140)}))).is_ok());
+    for (bad, said) in [
+        (json!({"icon": "../../etc"}), "Choose an icon from the list."),
+        (json!({"icon": 7}), "Choose an icon from the list."),
+        (json!({"color_token": "violet"}), "Choose one of the colours."),
+        (json!({"color_token": "#ff0000"}), "Choose one of the colours."),
+        (json!({"description": "A".repeat(141)}), "Use at most 140 characters."),
+        (json!({"description": {"text": "x"}}), "Use at most 140 characters."),
+    ] {
+        assert_eq!(checked_looks(looks(bad.clone())).unwrap_err().to_string(), said, "{bad}");
+        // A new project's looks are refused the same way, before anything is sent.
+        assert!(with_looks(new_client_body("Acme", None, None, None).unwrap(), Some(&looks(bad))).is_err());
+    }
+    assert_eq!(PROJECT_ICONS.len(), 30);
+    assert_eq!(PROJECT_ICONS.iter().collect::<std::collections::HashSet<_>>().len(), 30);
+}
+
+#[test]
+fn a_project_id_goes_into_a_path_only_as_the_server_makes_them() {
+    assert_eq!(project_id("c-acme_1").unwrap(), "c-acme_1");
+    for bad in ["", "..", "../sessions", "c1?archived=0", "c1/archive", "c 1", "c1#x", &"a".repeat(129)] {
+        assert!(project_id(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]
@@ -1096,4 +1128,16 @@ fn a_quiet_library_check_tells_the_window_only_a_change() {
     let command = body_of(code, "pub async fn library_refresh(app: AppHandle, quiet: Option<bool>)");
     assert!(command.contains("refresh_library(&app, !quiet.unwrap_or(false)).await?;"), "{command}");
     assert_eq!(code.matches("app.emit(\"library:updated\"").count(), 1, "no sync tells it elsewhere");
+}
+
+#[test]
+fn archive_and_record_here_check_the_project_id_before_anything_else() {
+    let code = include_str!("../commands.rs");
+    let body = |head: &str| {
+        let from = code.find(head).expect(head);
+        &code[from..from + code[from..].find("\n}\n").expect("the end of the function")]
+    };
+    assert!(body("pub async fn client_archive(").contains("archive_client(project_id(&id)?, archived)"));
+    let into = body("pub async fn record_into(");
+    assert!(into.find("project_id(&client_id)?;").expect("checked") < into.find("start_log::by(").expect("started"), "{into}");
 }

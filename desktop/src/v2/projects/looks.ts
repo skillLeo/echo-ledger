@@ -15,6 +15,14 @@ export function colorOf(project: ProjectLooks): ColorToken {
   return sent && (COLOR_TOKENS as readonly string[]).includes(sent) ? (sent as ColorToken) : defaultColorToken(project.name);
 }
 
+/**
+ * Whether the server keeps a project's colour and line (contract 2.0.0-cd): its projects come with `color_token`, which
+ * a 2.0.0-cd server never leaves out. An older one drops both without a word, so the pages offer neither.
+ */
+export function serverKeepsLooks(projects: readonly Partial<Pick<ClientFolder, "color_token">>[] | null | undefined): boolean {
+  return !!projects?.some((p) => typeof p.color_token === "string");
+}
+
 /** The colour the project's mark is drawn in (lib/projectColours). */
 export const drawnColourOf = (project: ProjectLooks): DrawnColour => drawnAs(colorOf(project));
 

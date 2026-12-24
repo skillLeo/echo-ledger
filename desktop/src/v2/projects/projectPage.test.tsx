@@ -10,12 +10,14 @@ import { makeItem } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { WorkspaceV2 } from "../workspace/WorkspaceV2";
 import { overviewSummary } from "./ProjectOverview";
-import { PICKABLE_COLOURS, shownAs } from "./ProjectSettings";
+import { defaultColorToken } from "./looks";
+import { PICKABLE_COLOURS, ProjectSettings, shownAs } from "./ProjectSettings";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const PROJECT = { id: "c1", name: "Qureshi Textiles", ai_notes: true, keep_forever: false, description: "Cotton lawn exports to Rotterdam" };
+// As a 2.0.0-cd server answers: color_token always (the name's default until one is chosen), and the line.
+const PROJECT = { id: "c1", name: "Qureshi Textiles", ai_notes: true, keep_forever: false, color_token: "red", description: "Cotton lawn exports to Rotterdam" };
 const PROJECTS: ClientFolder[] = [{ id: "c1", name: "Qureshi Textiles" }];
 const line = (id: string, kind: MemoryLine["kind"], text: string, over: Partial<MemoryLine> = {}): MemoryLine =>
   ({ id, kind, text, happened_on: null, pinned: false, source: null, ...over });
@@ -208,3 +210,53 @@ describe("a project's page with projects_v2", () => {
     expect(document.querySelector(".el-project-icon")).toBeNull();
   });
 });
+
+describe("a project's Settings on today's server (before 2.0.0-cd)", () => {
+  // Today's server keeps neither the colour nor the line: it drops both without a word and answers without them.
+  const OLD = { id: "c1", name: "Qureshi Textiles", ai_notes: true };
+  const settings = (project: Record<string, unknown>, onProjectChanged = vi.fn(), say = vi.fn()) => {
+    const view = render(<ProjectSettings project={project as never} onProjectChanged={onProjectChanged} say={say} />);
+    return { ...view, onProjectChanged, say, rerenderWith: (next: Record<string, unknown>) => view.rerender(<ProjectSettings project={next as never} onProjectChanged={onProjectChanged} say={say} />) };
+  };
+
+  it("offers neither the colour nor the line; a rename sends the name only and shows what the server answered", async () => {
+    respond("client_update", { data: { id: "c1", name: "Acme", ai_notes: true } });
+    const p = settings(OLD);
+    expect(screen.queryByRole("radiogroup", { name: "Colour" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "What is this project?" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(flushAsync);
+    expect(callsOf("client_update")).toEqual([{ id: "c1", patch: { name: "Acme" } }]);
+    expect(p.onProjectChanged).toHaveBeenLastCalledWith({ id: "c1", name: "Acme", ai_notes: true });
+    expect(p.say).toHaveBeenLastCalledWith("Saved");
+    // The page passes the renamed project back: the mark takes the new name's colour and nothing is left to save.
+    p.rerenderWith({ ...OLD, name: "Acme" });
+    expect(document.querySelector(".el-pv2-settings__looks .el-project-icon")).toHaveClass(`el-project-icon--${shownAs(defaultColorToken("Acme"))}`);
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  it("with the colour offered, a rename elsewhere moves a colour never chosen with it: Save stays off and sends no colour", async () => {
+    // A 2.0.0-cd answer for a project with no colour chosen: the name's default.
+    const p = settings({ ...OLD, color_token: defaultColorToken("Qureshi Textiles") });
+    expect(screen.getByRole("radio", { name: "Red" })).toHaveAttribute("aria-checked", "true");
+    p.rerenderWith({ ...OLD, name: "Acme", color_token: defaultColorToken("Acme") });
+    expect(screen.getByRole("radio", { name: titleCase(shownAs(defaultColorToken("Acme"))) })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  it("a colour or line the server answers without is not said as saved", async () => {
+    respond("client_update", { data: { id: "c1", name: "Qureshi Textiles", ai_notes: true } });
+    const p = settings({ ...OLD, color_token: "red", description: null });
+    fireEvent.click(screen.getByRole("radio", { name: "Green" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await act(flushAsync);
+    expect(callsOf("client_update")).toEqual([{ id: "c1", patch: { color_token: "green" } }]);
+    expect(p.onProjectChanged).toHaveBeenLastCalledWith({ id: "c1", name: "Qureshi Textiles", ai_notes: true });
+    expect(p.say).not.toHaveBeenCalled();
+    expect(screen.getByText("This server didn't keep the colour or the line. Ask the person who runs it to update.")).toBeInTheDocument();
+  });
+});
+
+const titleCase = (word: string) => word[0].toUpperCase() + word.slice(1);
+
