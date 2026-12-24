@@ -27,6 +27,7 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\RenderHook;
 use Filament\Schemas\Components\Text;
@@ -528,6 +529,21 @@ class Login extends BaseLogin
     private function limitedEmail(): string
     {
         return $this->confirmedEmail ?? $this->email();
+    }
+
+    /**
+     * A full count, in the page's own words rather than Filament's "Too many login attempts · Please try again in 888
+     * seconds.": "failed sign-ins" where a password or code was checked, "tries" for the steps that look up or send, and
+     * the wait in whole minutes, rounded up (a password lock is 15 minutes, a step's minute is 1).
+     */
+    protected function getRateLimitedNotification(TooManyRequestsException $exception): ?FilamentNotification
+    {
+        $minutes = max(1, (int) ceil((int) $exception->secondsUntilAvailable / 60));
+        $title = in_array($exception->method, ['authenticate', 'checkCode', 'checkOtp'], true)
+            ? trans_choice('Too many failed sign-ins. Try again in :count minute.|Too many failed sign-ins. Try again in :count minutes.', $minutes)
+            : trans_choice('Too many tries. Try again in :count minute.|Too many tries. Try again in :count minutes.', $minutes);
+
+        return Notification::make()->title($title)->danger();
     }
 
     private function limited(int $perMinute, string $method = 'authenticate'): bool

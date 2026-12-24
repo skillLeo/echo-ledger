@@ -311,6 +311,7 @@ it('exposes exactly the documented public API routes and guards every other one'
         'POST api/internal/assist/summary',
         'POST api/internal/assist/uncharged',
         'POST api/internal/assist/usage',
+        'POST api/webhooks/freemius',
         'POST api/webhooks/stt/{provider}',
     ]);
     // A new guarded route must be added to the dataset above so it is covered by every case in this file.

@@ -123,6 +123,13 @@ final class SttTokenController extends Controller
             return response()->json(['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => []]);
         }
 
+        // Since 2.0.0-ca: while the server asks for it, a key goes only to an app that reports every grant it is given.
+        $sttGrants->requireReports($request->boolean('reports_all'), match (true) {
+            $practice !== null => 'speech in a practice',
+            $useCase === SttUseCase::Dictation => 'dictation',
+            default => 'live captions',
+        });
+
         // The server's own monthly limit stops a practice's speech too (it counts what that speech cost).
         if ($budget->limitReached()) {
             throw new ApiError(403, 'budget_exceeded', 'Monthly transcription limit reached');

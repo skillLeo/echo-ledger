@@ -188,4 +188,12 @@
         <item quantity="one">آپ نے پچھلے ایک گھنٹے میں یہ کئی بار کیا۔ %1$d منٹ بعد کوشش کریں۔</item>
         <item quantity="other">آپ نے پچھلے ایک گھنٹے میں یہ کئی بار کیا۔ %1$d منٹ بعد کوشش کریں۔</item>
     </plurals>
+    <string name="v2_acct_not_verified">تصدیق شدہ نہیں</string>
+    <string name="v2_acct_workspace">ورک اسپیس</string>
+    <string name="v2_acct_since">کب سے ممبر ہیں</string>
+    <string name="v2_acct_workspace_role">%1$s، %2$s</string>
+    <string name="v2_acct_role_owner">مالک</string>
+    <string name="v2_acct_role_admin">ایڈمن</string>
+    <string name="v2_acct_role_member">ممبر</string>
+    <string name="v2_acct_role_viewer">ناظر</string>
 </resources>

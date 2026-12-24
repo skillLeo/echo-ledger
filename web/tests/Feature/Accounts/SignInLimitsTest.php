@@ -55,7 +55,7 @@ it('counts Continue per person: ten from one person do not stop the next person 
             ->assertSet('step', Login::STEP_PASSWORD);
     }
     Livewire::test(Login::class)->fillForm(['email' => 'first.person@example.test'])->call('authenticate')
-        ->assertSet('step', Login::STEP_EMAIL)->assertNotified('Too many login attempts');
+        ->assertSet('step', Login::STEP_EMAIL)->assertNotified('Too many tries. Try again in 1 minute.');
 
     Livewire::test(Login::class)->fillForm(['email' => 'second.person@example.test'])->call('authenticate')
         ->assertSet('step', Login::STEP_PASSWORD);
@@ -96,7 +96,7 @@ it('still caps everyone on one network together, and opens again a minute later'
         $page->fillForm(['email' => "person{$i}@example.test"])->call('authenticate')->assertHasFormErrors(['email']);
     }
     $page->fillForm(['email' => 'one.more@example.test'])->call('authenticate')
-        ->assertHasNoFormErrors()->assertNotified('Too many login attempts');
+        ->assertHasNoFormErrors()->assertNotified('Too many tries. Try again in 1 minute.');
 
     $this->travel(61)->seconds();
     $page->fillForm(['email' => 'one.more@example.test'])->call('authenticate')->assertHasFormErrors(['email']);
@@ -113,7 +113,7 @@ it('shares the network\'s count between the sign-in and sign-up pages', function
 
     $register->fillForm(['email' => 'one.more@example.test'])->call('authenticate')->assertNotified('Too many tries. Try again in 60 seconds.');
     $login->fillForm(['email' => 'one.more@example.test'])->call('authenticate')->assertSet('step', Login::STEP_EMAIL)
-        ->assertNotified('Too many login attempts');
+        ->assertNotified('Too many tries. Try again in 1 minute.');
 });
 
 it('looks up at most so many addresses an hour from one network', function () {
@@ -127,7 +127,7 @@ it('looks up at most so many addresses an hour from one network', function () {
     }
     $this->travel(2)->minutes();
     Livewire::test(Login::class)->fillForm(['email' => 'first.person@example.test'])->call('authenticate')
-        ->assertSet('step', Login::STEP_EMAIL)->assertNotified('Too many login attempts');
+        ->assertSet('step', Login::STEP_EMAIL)->assertNotified('Too many tries. Try again in 58 minutes.');
 
     $this->travel(1)->hours();
     Livewire::test(Login::class)->fillForm(['email' => 'first.person@example.test'])->call('authenticate')->assertSet('step', Login::STEP_PASSWORD);
@@ -150,7 +150,7 @@ it('takes at most so many wrong passwords from one network in 15 minutes, whiche
     }
 
     Livewire::test(Login::class)->fillForm(['email' => "person{$last}@example.test", 'password' => 'correct-password-123'])->call('authenticate')
-        ->assertNotified('Too many login attempts');
+        ->assertNotified('Too many failed sign-ins. Try again in 15 minutes.');
     expect(Auth::guard('web')->check())->toBeFalse();
 
     $this->travel(16)->minutes();
