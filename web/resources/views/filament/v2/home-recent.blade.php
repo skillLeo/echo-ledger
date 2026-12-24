@@ -1,6 +1,7 @@
 {{--
     Home's "Recent recordings" in the new design (App\Filament\Widgets\V2RecentRecordingsWidget): the last five, each a
-    link to its page with the source's mark, the title, the time and the length, as the apps' Home lists them.
+    link to its page with the source's mark, the title, the time and the length, as the apps' Home lists them; a row's
+    state ("Failed · Retry", "Waiting to upload"…) as its Library row says it.
 --}}
 <x-filament-widgets::widget>
     <section class="v2-group" aria-labelledby="home-recent" data-home-recent>
@@ -18,7 +19,16 @@
                             @include('filament.v2.components.source-logo', ['app' => $row['app'], 'device' => $row['device_kind'], 'label' => $row['source_words'], 'fallback' => $row['icon']])
                             <span class="v2-row-main">
                                 <span class="v2-row-title" dir="auto">{{ $row['title'] }}</span>
-                                @if ($row['line'] !== '')<span class="v2-row-meta" dir="auto">{{ $row['line'] }}</span>@endif
+                                @if ($row['status'] !== null)
+                                    <span class="v2-lib-line">
+                                        <span @class(['v2-status', 'is-'.$row['status']['tone']]) data-recent-status="{{ $row['status']['state'] }}">
+                                            <x-el.v2.icon :name="$row['status']['icon']" />{{ $row['status']['label'] }}
+                                        </span>
+                                        @if ($row['line'] !== '')<span class="v2-row-meta" dir="auto">{{ $row['line'] }}</span>@endif
+                                    </span>
+                                @elseif ($row['line'] !== '')
+                                    <span class="v2-row-meta" dir="auto">{{ $row['line'] }}</span>
+                                @endif
                             </span>
                             <span class="v2-row-value">
                                 <span>{{ $row['time'] }}</span>

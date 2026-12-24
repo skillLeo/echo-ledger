@@ -200,16 +200,18 @@ it('asks for it before a spend limit changes, and saves after the code; other se
     expect(app(SettingsRepository::class)->get('retention_days'))->toBe(45);
 });
 
-it('changes no price the US$ limit counts with, no live sessions open and no charging switch without it', function () {
+it('changes no price the US$ limit counts with, no live sessions open or started an hour and no charging switch without it', function () {
     $prices = app(SettingsRepository::class)->get('budget.prices');
     $open = app(SettingsRepository::class)->get(SttGrants::SETTING);
-    foreach ([['price__assemblyai__live_captions', 0], ['open_live_sessions', SttGrants::MAX_OPEN], ['charge_unreported', true]] as [$field, $value]) {
+    foreach ([['price__assemblyai__live_captions', 0], ['open_live_sessions', SttGrants::MAX_OPEN], ['charge_unreported', false],
+        ['grants_per_hour_free', SttGrants::MAX_HOUR], ['grants_per_hour_paid', SttGrants::MAX_HOUR]] as [$field, $value]) {
         Livewire::test(Settings::class)->set("data.{$field}", $value)->call('save')->assertActionMounted('confirmItsYou');
     }
 
     expect(app(SettingsRepository::class)->get('budget.prices'))->toBe($prices)
         ->and(app(SettingsRepository::class)->get(SttGrants::SETTING))->toBe($open)
-        ->and((bool) app(SettingsRepository::class)->get(SttGrants::CHARGE_SETTING))->toBeFalse();
+        ->and((bool) app(SettingsRepository::class)->get(SttGrants::CHARGE_SETTING))->toBeTrue()
+        ->and(app(SttGrants::class)->perHour(Fx::device(Fx::user())))->toBe(SttGrants::DEFAULT_HOUR_FREE);
 });
 
 it('asks for it before a plan\'s feature box changes, and changes it after the code', function () {

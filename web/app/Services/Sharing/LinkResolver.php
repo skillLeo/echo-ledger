@@ -10,6 +10,7 @@ use App\Models\Device;
 use App\Models\SentItem;
 use App\Services\Projects\ProjectTree;
 use App\Services\ShareLinks;
+use App\Support\ServerNames;
 
 /**
  * GET /api/links/resolve (docs/API.md "Links in the apps", since v1.5): what a `/s/`, `/p/` or `/r/` link of this
@@ -31,9 +32,7 @@ final class LinkResolver
     public function resolve(Device $device, string $url): ?array
     {
         $parts = parse_url(trim($url));
-        $app = parse_url((string) config('app.url'));
-        if (! is_array($parts) || ! is_array($app) || ! isset($parts['host'], $app['host'], $parts['path'])
-            || strcasecmp($parts['host'], $app['host']) !== 0 || ($parts['port'] ?? null) !== ($app['port'] ?? null)
+        if (! is_array($parts) || ! isset($parts['host'], $parts['path']) || ServerNames::named($parts['host'], $parts['port'] ?? null) === null
             || preg_match('#^/(s|p|r)/([A-Za-z0-9_-]{43})(?:/([0-9A-Za-z]{26}))?/?$#', $parts['path'], $m) !== 1) {
             return null;
         }

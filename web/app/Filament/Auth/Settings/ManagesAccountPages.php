@@ -29,10 +29,11 @@ use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
+use App\Services\Workspaces\Workspaces;
 use App\Support\Brand;
 use App\Support\Formats;
+use App\Support\Limits;
 use App\Support\RecordingConsent;
-use chillerlan\QRCode\QRCode;
 use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -251,14 +252,13 @@ trait ManagesAccountPages
     private function photoChangeAllowed(): bool
     {
         $key = md5('account-avatar'.'account-avatar:u'.$this->account()->id);
-        if (RateLimiter::tooManyAttempts($key, self::PHOTO_CHANGES_AN_HOUR)) {
+        if (! Limits::take($key, self::PHOTO_CHANGES_AN_HOUR, 3600)) {
             $minutes = max(1, (int) ceil(RateLimiter::availableIn($key) / 60));
             Notification::make()->title(__('You have changed your photo :count times this hour. Try again in :minutes min.', ['count' => self::PHOTO_CHANGES_AN_HOUR, 'minutes' => $minutes]))
                 ->warning()->send();
 
             return false;
         }
-        RateLimiter::hit($key, 3600);
 
         return true;
     }
@@ -285,6 +285,7 @@ trait ManagesAccountPages
     public function devicesData(): array
     {
         $timezone = app(SettingsRepository::class)->consoleTimezone();
+        $workspace = app(Workspaces::class)->current($this->account());
 
         return [
             'devices' => app(AccountSessions::class)->devices($this->account())->map(fn (Device $d): array => [
@@ -301,6 +302,8 @@ trait ManagesAccountPages
             'connectorLocked' => ! PlanLock::allows('connector'),
             'connectorTag' => PlanLock::tagFor('connector'),
             'connectorUrl' => UpgradeFlow::chooseUrl(feature: 'connector'),
+            // The workspace's owner turned AI apps off for the others in it (Workspace › AI apps): say why they stopped.
+            'aiAppsOff' => $workspace !== null && ! app(Workspaces::class)->allowsAiApps($this->account(), $workspace),
             'apps' => app(ConnectedApps::class)->forUser($this->account())->map(fn (ConnectedApp $app): array => [
                 'id' => $app->id,
                 'name' => ConnectedApps::name($app->client_id),
@@ -343,7 +346,7 @@ trait ManagesAccountPages
         }
         $this->watchPairing($code);
 
-        return ['pairing' => ['code' => $code, 'qr' => (new QRCode)->render($pairing->qrPayload($code)), 'url' => rtrim((string) config('app.url'), '/')]];
+        return ['pairing' => $pairing->window($code)];
     }
 
     /** @return list<Component> The pairing window's body: the proof until it is given, then the QR and code. */

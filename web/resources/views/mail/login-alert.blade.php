@@ -1,21 +1,21 @@
 <x-mail::message>
-# New sign-in to your account
+# {{ __('New sign-in to your account') }}
 
-**{{ $what }}** signed in to your @brand account on {{ $when }}.
+{{ __('**:what** signed in to your :app account on :when.', ['what' => $what, 'app' => \App\Support\Brand::name(), 'when' => $when]) }}
 
 <x-mail::table>
 | | |
-|:--|:--|
-| Where | {{ $what }} |
-| When | {{ $when }} |
+|---|---|
+| {{ __('Where') }} | {{ $what }} |
+| {{ __('When') }} | {{ $when }} |
 @if ($ip)
-| Address | {{ $ip }}{{ $country ? ' ('.$country.')' : '' }} |
+| {{ __('Address') }} | <span dir="ltr">{{ $ip }}{{ $country ? ' ('.$country.')' : '' }}</span> |
 @endif
 </x-mail::table>
 
-If this was you, there is nothing to do. If it was not, open your devices, revoke it and change your password.
+{{ __('If this was you, there is nothing to do. If it was not, open your devices, revoke it and change your password.') }}
 
 <x-mail::button :url="$devicesUrl">
-Open my devices
+{{ __('Open my devices') }}
 </x-mail::button>
 </x-mail::message>

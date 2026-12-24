@@ -20,7 +20,7 @@ final class PlanChangeMovedMail extends AccountMail
 
     protected function subjectLine(): string
     {
-        return "Your move to {$this->plan} now starts on {$this->startsOn}";
+        return __('Your move to :plan now starts on :from', ['plan' => $this->plan, 'from' => $this->startsOn]);
     }
 
     protected function template(): string

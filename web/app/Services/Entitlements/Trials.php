@@ -190,8 +190,7 @@ final class Trials
      */
     public function offerFor(User $user): ?Workspace
     {
-        $workspaceId = DB::table('workspace_user')->where('user_id', $user->id)->where('role', 'owner')->orderBy('workspace_id')->value('workspace_id');
-        $workspace = $workspaceId !== null ? Workspace::query()->find($workspaceId) : null;
+        $workspace = $this->ownWorkspace($user);
         if (! $workspace instanceof Workspace || $workspace->trial_started_at !== null || ! $this->on() || ! self::plan() instanceof Plan
             || $user->created_at === null || $user->created_at->lt(now()->subDays(self::days()))
             || ! app(Entitlements::class)->paidPlan($workspace->id)->costsNothing() || $this->claimed($user->email, $user->google_id)) {
@@ -199,6 +198,14 @@ final class Trials
         }
 
         return $workspace;
+    }
+
+    /** The first workspace the person owns: the one their own trial is for. */
+    public function ownWorkspace(User $user): ?Workspace
+    {
+        $workspaceId = DB::table('workspace_user')->where('user_id', $user->id)->where('role', 'owner')->orderBy('workspace_id')->value('workspace_id');
+
+        return $workspaceId !== null ? Workspace::query()->find($workspaceId) : null;
     }
 
     /**

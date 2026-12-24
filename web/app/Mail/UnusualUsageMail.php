@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mail;
 
-use App\Services\TranscriptExporter;
+use App\Support\MailText;
 use App\Support\WebAddresses;
 
 /** To the super admin (since v1.6): one person recorded more hours in a day than the alert's threshold. */
@@ -35,7 +35,8 @@ final class UnusualUsageMail extends AccountMail
 
     protected function data(): array
     {
-        // What the customer wrote (their name) never becomes a link or a heading in the Markdown email.
-        return ['name' => TranscriptExporter::mdEscape($this->name), 'email' => TranscriptExporter::mdEscape($this->email), 'hours' => $this->hours, 'limit' => $this->limit, 'url' => $this->url];
+        // What the customer wrote (their name) never becomes a link, emphasis or a heading, and reads as typed (MailText).
+        // Under its own key: the view gets each public property by its name, over anything data() gives under that name.
+        return ['usage' => ['name' => MailText::of($this->name), 'email' => MailText::of($this->email)]];
     }
 }
