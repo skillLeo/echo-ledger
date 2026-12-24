@@ -77,6 +77,8 @@ it('answers every flag by default, off but aud_win10_follow, in the contract\'s 
         'request_messages',
         // Since 2.0.0-cf.
         'row_menu_v2',
+        // Since 2.0.0-cg.
+        'sidebar_custom',
         // Since 2.0.0-ce.
         'labels_v2',
     ])->and($classic)->toBeFalse();
@@ -377,12 +379,12 @@ it('turns every ui_v2 flag off with Switch back to classic, but not live_assist,
 
     $api->putJson('/api/account/ui', ['classic' => true])->assertOk()
         // Since 2.0.0-r the v2.1 flags are not the design either: classic leaves them as the admin set them (since
-        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating, 2.0.0-bq export_proof, 2.0.0-cc request_messages, 2.0.0-cf row_menu_v2,
+        // 2.0.0-w call_rules too, since 2.0.0-bm ui_compact_floating, 2.0.0-bq export_proof, 2.0.0-cc request_messages, 2.0.0-cf row_menu_v2, 2.0.0-cg sidebar_custom,
         // 2.0.0-ce labels_v2).
-        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::LABELS_V2]), 'ui_classic' => true,
+        ->assertExactJson(['ui_flags' => flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::SIDEBAR_CUSTOM, InterfaceFlags::LABELS_V2]), 'ui_classic' => true,
             // A person who went back to classic can try the new design again.
             'ui_design' => ['choice' => 'classic', 'current' => 'classic', 'can_try' => true, 'can_switch_back' => false]]);
-    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::LABELS_V2]))
+    expect($api->getJson('/api/config')->json('ui_flags'))->toBe(flagsWith(['live_assist', ...InterfaceFlags::V21, InterfaceFlags::CALL_RULES, InterfaceFlags::CA_SCREEN_HELP, InterfaceFlags::CA_NAMES, InterfaceFlags::CA_TIERS, ...InterfaceFlags::CA_APPS, InterfaceFlags::CA_PHONE_VIEW, InterfaceFlags::UI_COMPACT_FLOATING, InterfaceFlags::EXPORT_PROOF, InterfaceFlags::REQUEST_MESSAGES, InterfaceFlags::ROW_MENU_V2, InterfaceFlags::SIDEBAR_CUSTOM, InterfaceFlags::LABELS_V2]))
         ->and($user->fresh()->ui_classic)->toBeTrue();
 
     $api->putJson('/api/account/ui', ['classic' => false])->assertOk()->assertJsonPath('ui_classic', false);

@@ -274,6 +274,7 @@
         "export_proof": false,
         "request_messages": false,
         "row_menu_v2": false,
+        "sidebar_custom": false,
         "labels_v2": false
     },
     "ui_classic": false,

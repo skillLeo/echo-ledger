@@ -62,6 +62,7 @@
     { "id": "view.themeDark", "label": "Dark", "menu": "View", "state": { "check": "themeDark" } },
     { "id": "view.themeSystem", "label": "System", "menu": "View", "state": { "check": "themeSystem" } },
     { "id": "view.compactRail", "label": "Compact rail", "menu": "View", "state": { "check": "compactRail" } },
+    { "id": "view.customizeSidebar", "label": "Customize sidebar…", "menu": "View" },
     { "id": "view.actualSize", "label": "Actual size", "menu": "View", "mac": "⌘0", "win": "Ctrl+0" },
     { "id": "view.zoomIn", "label": "Zoom in", "menu": "View", "mac": "⌘+", "win": "Ctrl++" },
     { "id": "view.zoomOut", "label": "Zoom out", "menu": "View", "mac": "⌘−", "win": "Ctrl+−" },
