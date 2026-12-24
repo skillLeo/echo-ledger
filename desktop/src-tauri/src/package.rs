@@ -90,13 +90,17 @@ pub fn startup_task_on() -> Option<bool> {
 /// Whether Windows started this run at login. Outside a package the Run value says `--autostart`; a package's
 /// StartupTask starts the app with no argument, so its activation says it.
 pub fn started_at_login(args: &[String]) -> bool {
-    if args.iter().any(|a| a == "--autostart") {
-        return true;
-    }
-    #[cfg(windows)]
-    if packaged() {
-        return win::on_mta(|| Ok(win::activated_at_login())).unwrap_or(false);
-    }
+    args.iter().any(|a| a == "--autostart") || started_by_package_at_login()
+}
+
+/// A package's StartupTask started this run (Windows, in a package only).
+#[cfg(windows)]
+fn started_by_package_at_login() -> bool {
+    packaged() && win::on_mta(|| Ok(win::activated_at_login())).unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn started_by_package_at_login() -> bool {
     false
 }
 
