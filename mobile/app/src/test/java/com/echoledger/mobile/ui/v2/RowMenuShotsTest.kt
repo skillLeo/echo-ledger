@@ -253,9 +253,10 @@ class RowMenuShotsTest : ScreenTest() {
             all,
             each("activity-menu", "Bilal Traders") {
                 // The server writes its titles in English; Urdu shows its own words for the kinds it knows.
-                compose.onAllNodes(hasClickAction() and SemanticsMatcher("the failed upload") { node ->
+                val failed = SemanticsMatcher("the failed upload") { node ->
                     node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Bilal Traders" } == true
-                }).onFirst().performTouchInput { longClick() }
+                }
+                compose.onAllNodes(hasClickAction() and failed).onFirst().performTouchInput { longClick() }
                 compose.waitForIdle()
                 pumpUntil("the menu") { "activity.retry" in menuIds() }
             }
