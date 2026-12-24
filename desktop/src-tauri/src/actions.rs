@@ -3935,11 +3935,11 @@ mod start_up_tests {
     fn the_state_is_managed_before_the_keychain_is_read_and_opens_from_outside_wait_for_the_start_up() {
         // A second launch while the setup waited on the keychain's prompt found no state and crashed the running app.
         let lib = include_str!("lib.rs");
-        let load = &lib[lib.find("    fn load(data_dir: PathBuf, smoke: bool) -> Self {").unwrap()..];
+        let load = &lib[lib.find("    fn load(data_dir: PathBuf, keychain: Option<&str>) -> Self {").unwrap()..];
         let load = &load[..load.find("\n    }\n").unwrap()];
         assert!(!load.contains("token_store.load()"), "AppState::load reads no keychain: {load}");
         let setup = &lib[lib.find(".setup(move |app| {").unwrap()..];
-        let manage = setup.find("app.manage(AppState::load(data_dir, smoke_test));").unwrap();
+        let manage = setup.find("app.manage(AppState::load(data_dir, (!smoke_test).then_some(app.config().identifier.as_str())));").unwrap();
         let token = setup.find("app.state::<AppState>().load_token();").expect("the token is read in the setup");
         let started = setup.find("actions::started(&handle);").expect("the setup ends by answering what came during it");
         assert!(manage < token && token < started);
@@ -4645,7 +4645,7 @@ mod help_on_every_call_tests {
         // "Stop and delete" is kept for its call before the recording ends: the banner wait ends at once and the
         // automatic start sees Delete while end_capture still runs.
         let dir = std::env::temp_dir().join(format!("el-delete-choice-{}", std::process::id()));
-        let state = crate::AppState::load(dir.clone(), true);
+        let state = crate::AppState::load(dir.clone(), None);
         *state.start_banner.lock().unwrap() = Some(("rec-1".into(), Instant::now()));
         assert!(start_banner_shows(&state, "rec-1"));
         assert!(wants_auto_help(call_choice_of(&state, "rec-1")));
@@ -4770,7 +4770,7 @@ mod upload_round_tests {
         let (ayesha, sara) = (Owner::new(server, Some("ayesha@example.test")), Owner::new(server, Some("sara@example.test")));
         ayesha.save(&dir).unwrap();
         crate::settings::Settings { server_url: Some(server.into()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
-        let state = crate::AppState::load(dir.clone(), true);
+        let state = crate::AppState::load(dir.clone(), None);
         *state.token.lock().unwrap() = Some("AYESHA-TOKEN".into());
         for recording in ["rec-rule", "rec-short"] {
             std::fs::create_dir_all(paths::recordings(&dir).join(recording)).unwrap();
@@ -4845,7 +4845,7 @@ mod upload_round_tests {
     fn signed_in(dir: &std::path::Path, owner: &crate::owner::Owner, token: Option<&str>) -> crate::AppState {
         owner.save(dir).unwrap();
         crate::settings::Settings { server_url: Some(owner.server.clone()), ..Default::default() }.save(&dir.join("settings.json")).unwrap();
-        let state = crate::AppState::load(dir.to_path_buf(), true);
+        let state = crate::AppState::load(dir.to_path_buf(), None);
         *state.token.lock().unwrap() = token.map(str::to_string);
         state
     }
@@ -5026,7 +5026,7 @@ mod upload_round_tests {
         // held.json can't be written (its next copy is in the way): the start can't finish it.
         let blocked = crate::net::sync::paths::held(&dir).with_extension("json.tmp");
         std::fs::create_dir(&blocked).unwrap();
-        let state = crate::AppState::load(dir.clone(), true);
+        let state = crate::AppState::load(dir.clone(), None);
         let unfinished = || *state.cut_short.lock().unwrap() != crate::owner::CutShort::Nothing;
         assert!(unfinished());
         let round = super::read_round(&state);
@@ -5064,7 +5064,7 @@ mod upload_round_tests {
         usage.push(crate::net::models::UsageReport { report_id: "u-a".into(), ..Default::default() });
         usage.save(&crate::net::sync::paths::usage(&dir)).unwrap();
         crate::owner::begin_sign_in(&dir, "https://other.example.test", &["sha256/OTHER".to_string()]).unwrap();
-        let state = crate::AppState::load(dir.clone(), true);
+        let state = crate::AppState::load(dir.clone(), None);
         assert_eq!(*state.cut_short.lock().unwrap(), crate::owner::CutShort::Forget);
         state.token_store.save("OTHER-SERVER-TOKEN").unwrap();
         state.load_token();

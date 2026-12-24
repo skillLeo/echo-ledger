@@ -45,6 +45,11 @@ data class AppSettings(
      * app's own screens. Off, screenshots of the app are allowed at any time, also while recording.
      */
     val blockScreens: Boolean = false,
+    /**
+     * Settings › Privacy & data › Send error reports (on by default): crashes and errors, scrubbed, go to Sentry when the
+     * build has a DSN (reports.ErrorReports, which keeps a copy for the next start).
+     */
+    val errorReports: Boolean = true,
     /** What the server last said about updates, an announcement and maintenance (since v1.6, P2.7). */
     val serverNotices: com.echoledger.mobile.core.ServerNotices = com.echoledger.mobile.core.ServerNotices(),
     /** The announcement texts the person closed (their hashes), the latest 20. */

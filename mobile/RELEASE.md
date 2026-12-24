@@ -137,7 +137,14 @@ next connect.
 ## Privacy checklist per release
 
 - **No analytics or telemetry SDKs.** `.\gradlew.bat :app:dependencies --configuration fullReleaseRuntimeClasspath`
-  (and `playReleaseRuntimeClasspath`) must not list Firebase, Crashlytics, Sentry or other analytics libraries.
+  (and `playReleaseRuntimeClasspath`) must not list Firebase, Crashlytics or other analytics libraries. The one
+  reporting library is `io.sentry:sentry-android-core` (with `io.sentry:sentry`) for error and crash reports; no
+  `sentry-android-ndk`, `-replay`, `-fragment`, `-okhttp`, `-timber` or the Sentry Gradle plugin.
+- **Error reports.** Build with the phone project's DSN: `-PSENTRY_DSN_PHONE=https://…@….ingest.de.sentry.io/…` (or the
+  `SENTRY_DSN_PHONE` environment variable; not a secret, never committed). Without it the build sends nothing.
+  Reports start only while Settings › Privacy & data › Send error reports is on (on by default) and are scrubbed on
+  the phone (`reports/ErrorScrub.kt`: no message text, user, request, breadcrumbs, device name, screenshots or view
+  hierarchy).
 - **No provider keys in the APK.** `unzip -p app-full-release.apk classes*.dex | strings` must not contain `sk_`,
   `xi-api-key` or AssemblyAI keys. The app receives only short-lived streaming tokens from the server.
 - **Cleartext traffic is off** in release builds (`network_security_config.xml`). Only the debug build allows
