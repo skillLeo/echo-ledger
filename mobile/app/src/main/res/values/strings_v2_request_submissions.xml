@@ -44,4 +44,11 @@
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
+    <string name="v2_vm_sub_list_failed">The submissions could not be loaded.</string>
+    <string name="v2_vm_sub_failed">The submission could not be loaded.</string>
+    <string name="v2_vm_sub_not_moved">The submission could not be moved.</string>
+    <string name="v2_vm_sub_part_not_trashed">It could not be moved to Trash.</string>
+    <string name="v2_vm_sub_part_not_restored">It could not be brought back.</string>
+    <string name="v2_vm_sub_not_deleted">The submission could not be deleted.</string>
+    <string name="v2_vm_sub_zip_failed">The ZIP could not be made.</string>
 </resources>
