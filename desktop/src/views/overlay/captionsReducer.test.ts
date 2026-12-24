@@ -108,6 +108,15 @@ describe("captionsReducer", () => {
     expect(live.message).toBeNull();
   });
 
+  it("keeps the plan offered with a refusal for the plan, and drops it with the next status", () => {
+    const refused = captionsReducer(initialCaptions, {
+      kind: "status", live: false, recording: true, provider: null, message: "Captions aren't available right now. Your recording is safe.", retry: true, plan: { plan: "pro", name: "Pro" },
+    });
+    expect(refused.plan).toEqual({ plan: "pro", name: "Pro" });
+    expect(captionsReducer(refused, { kind: "status", live: false, recording: true, provider: null, message: "Connecting…", retry: false }).plan).toBeNull();
+    expect(captionsReducer(refused, { kind: "clear" }).plan).toBeNull();
+  });
+
   it("tracks live status and message, and clears on clear", () => {
     const live = captionsReducer(initialCaptions, { kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
     expect(live.live).toBe(true);

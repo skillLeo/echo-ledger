@@ -79,6 +79,20 @@ pub fn budget_sentence(needed: u64, left: u64) -> String {
     }
 }
 
+/// A `403` from `POST /api/stt/token` (pure). `feature_not_in_plan` (API 2.0.0-ch: live captions or dictation are not in
+/// the person's plan) comes back as that code with the app's sentence, its `feature` and its `lowest_plan` key, so the
+/// windows can offer the plan that has it; anything else as the server's error.
+pub fn stt_token_refusal(body: &serde_json::Value) -> AppError {
+    if body["code"].as_str() != Some("feature_not_in_plan") {
+        return ApiClient::error_of(403, None, body);
+    }
+    let text = |key: &str| body[key].as_str().map(str::trim).filter(|v| !v.is_empty() && v.len() <= 64).map(str::to_string);
+    let feature = text("feature");
+    let lowest = text("lowest_plan").filter(|p| crate::plan::is_plan_key(p));
+    let detail = json!({"text": crate::plan::feature_text_with(feature.as_deref(), lowest.as_deref()), "feature": feature, "lowest_plan": lowest});
+    AppError::coded("feature_not_in_plan", detail)
+}
+
 impl ApiClient {
     pub fn new(base_url: &str, pins: &[String], token: Option<String>) -> AppResult<Self> {
         let base = base_url.trim().trim_end_matches('/').to_string();
@@ -1168,6 +1182,10 @@ impl ApiClient {
     ) -> AppResult<SttTokenResponse> {
         let body = stt_token_body(use_case, channels, client_id, session_id, language, fallback);
         let resp = self.authed(self.http.post(self.url("stt/token")))?.json(&body).send().await?;
+        if resp.status().as_u16() == 403 {
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            return Err(stt_token_refusal(&body));
+        }
         Self::parse(resp).await
     }
 

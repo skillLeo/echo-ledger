@@ -85,8 +85,8 @@ commands.allow = [
   "floating_state", "floating_tab_rect", "get_settings", "hide_captions", "live_translate_status", "overlay_drag",
   "overlay_reset_place", "overlay_resize", "overlay_set_hit_regions", "privacy_concealed", "privacy_main_hide",
   "privacy_main_show", "privacy_open_check", "privacy_open_share_settings", "privacy_share_windows", "privacy_status",
-  "privacy_window_share", "privacy_window_share_set", "retry_captions", "set_recording_language", "set_window_theme",
-  "subscribe_captions", "title_double_click", "translate_apps", "translate_start", "translate_status",
+  "privacy_window_share", "privacy_window_share_set", "retry_captions", "see_plans", "set_recording_language",
+  "set_window_theme", "subscribe_captions", "title_double_click", "translate_apps", "translate_start", "translate_status",
   "translate_stop", "translate_toggle_lock", "ui_classic_set", "ui_design_set", "ui_flags", "window_appearance",
   "window_ready", "window_titlebar",
 ]
