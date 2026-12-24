@@ -126,6 +126,9 @@ sealed interface V2Route {
      * [projectId] when a project's page asked (UX-09).
      */
     data class Requests(val from: V2Route = Tabs, val startNew: Boolean = false, val projectId: String? = null) : V2Route
+
+    /** One submission through a request link (flag request_messages); Back goes to [from]. */
+    data class Submission(val id: String, val from: V2Route = Tabs) : V2Route
 }
 
 /**
@@ -435,6 +438,7 @@ private fun ShellBody(
             is V2Route.Project -> V2Route.Projects
             is V2Route.Folder -> r.from
             is V2Route.Requests -> r.from
+            is V2Route.Submission -> r.from
             V2Route.ClassicProjects -> if (flags.isOn(UiFlags.ASK)) V2Route.Tabs else V2Route.Projects
             else -> V2Route.Tabs
         }
@@ -693,6 +697,13 @@ private fun ShellBody(
                             onBack = { route = r.from },
                             startNew = r.startNew,
                             projectId = r.projectId
+                        )
+
+                        is V2Route.Submission -> com.echoledger.mobile.ui.v2.requests.V2SubmissionPage(
+                            vm,
+                            r.id,
+                            onBack = { route = r.from },
+                            onOpenRecording = { id -> route = V2Route.Recording(id, from = r) }
                         )
 
                         is V2Route.Project -> V2WorkspaceScreen(
