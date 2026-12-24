@@ -84,8 +84,11 @@ final class RequestLinks
 
     // ---- Links -----------------------------------------------------------------------------------------------------
 
-    /** @return array{link: RequestLink, url: string} */
-    public function create(int $workspaceId, int $userId, ?Client $project, ?string $title, ?Carbon $expiresAt, int $maxFiles, int $maxMb): array
+    /**
+     * @param  array<string, mixed>  $settings  the message page's settings (since 2.0.0-cc), checked by the caller
+     * @return array{link: RequestLink, url: string}
+     */
+    public function create(int $workspaceId, int $userId, ?Client $project, ?string $title, ?Carbon $expiresAt, int $maxFiles, int $maxMb, array $settings = []): array
     {
         if ($expiresAt !== null && ! $expiresAt->isFuture()) {
             throw new ApiError(422, 'validation_failed', 'Choose an expiry in the future.', ['errors' => ['expires_at' => ['Choose an expiry in the future.']]]);
@@ -100,6 +103,7 @@ final class RequestLinks
             'expires_at' => $expiresAt,
             'max_files' => max(1, min(self::MAX_FILES, $maxFiles)),
             'max_mb' => max(1, min(self::maxMegabytes(), $maxMb)),
+            ...$settings,
         ]);
 
         return ['link' => $link, 'url' => self::url($token)];
