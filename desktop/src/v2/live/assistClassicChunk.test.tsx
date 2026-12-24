@@ -20,6 +20,8 @@ beforeEach(() => {
 describe("Live Assist on classic's Record page", () => {
   it("shows its section without loading the whole new design", async () => {
     render(<RecordView status={makeStatus()} run={(fn) => fn().catch(() => undefined)} assistOn />);
-    expect(await screen.findByRole("region", { name: "Live Assist" })).toBeInTheDocument();
+    // The section is loaded when first shown, and the test compiles it then: on a busy computer (the combined build, the
+    // Call Assistant flags on) that takes longer than the suite's 3 s wait. A section that comes at once still passes at once.
+    expect(await screen.findByRole("region", { name: "Live Assist" }, { timeout: 20_000 })).toBeInTheDocument();
   });
 });
