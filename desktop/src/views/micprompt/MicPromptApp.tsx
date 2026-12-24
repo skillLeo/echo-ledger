@@ -2,7 +2,8 @@
 // display, hidden from screen shares, never focused). The core sends the prompt (`ask:show`, again with its site once the
 // Automation permission is given), takes it away (`ask:hide`: its time is the core's alone, held by the pointer, its
 // menu or the Automation dialog) and says when something holds it (`ask:held`). Only what it draws is a hit region; with
-// nothing drawn the window is off the screen. It speaks the main window's language, right to left in Urdu.
+// nothing drawn the window is off the screen (a Mac orders it out; Windows keeps it clear and click-through). It speaks
+// the main window's language, right to left in Urdu.
 import { useCallback, useEffect, useState } from "react";
 import { announceReady, listenTo, type AskPayload } from "../../lib/ipc";
 import { useHitRegions } from "../../lib/hitRegions";
