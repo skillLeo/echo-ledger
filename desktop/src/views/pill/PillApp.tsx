@@ -13,9 +13,10 @@ import { CutName } from "../../components/CutName";
 import { ShareLine, ShareToggle, useShareToggle, useShareWindows } from "../../components/ShareVisibility";
 import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
-import { aroundName, elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
+import { aroundName, elapsedAt, formatTimer, isTwoChannel, meterLevel, micChanged, micChangedLine, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
 import { BLUETOOTH_NOTE } from "../../lib/microphone";
 import { CaptionsIcon, LucideAudioLinesIcon, LucideMonitorOffIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
+import { t } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
@@ -36,6 +37,9 @@ export const DRAG_THRESHOLD_PX = 4;
 export const MARK_TRAY_MS = 6000;
 /** How long "Accuracy is lower with Bluetooth mics" stays under the pill when a recording starts (v1.5). */
 export const BLUETOOTH_NOTICE_MS = 8000;
+/** How long the new look's passing line under the closed pill says a Bluetooth microphone or a changed one: one line,
+ * never over an error (the pill's warning and problem lines come first). */
+export const PASSING_LINE_MS = 6000;
 /** How long "Screens on" stays under the pill the first time screens are kept in a recording (v1.5). */
 export const SCREENS_NOTICE_MS = 6000;
 
@@ -157,6 +161,10 @@ export default function PillApp() {
   const [bluetooth, setBluetooth] = useState(false);
   /** The Bluetooth notice was shown for this recording (once each). */
   const bluetoothShown = useRef(false);
+  /** The new look's line for a microphone that changed during the recording, for PASSING_LINE_MS of the core's 8 s. */
+  const [micLine, setMicLine] = useState<{ name: string | null } | null>(null);
+  /** The core's changed-microphone line last seen: said once while the core keeps it, again for the next change. */
+  const micSeen = useRef<string | null>(null);
   /** "Let them know you're recording" (PR-H07): a call with the Recording reminder on, once each, after the start banner. */
   const [reminding, setReminding] = useState(false);
   const reminded = useRef(false);
@@ -244,6 +252,8 @@ export default function PillApp() {
       setFarSide(null);
       bluetoothShown.current = false;
       setBluetooth(false);
+      micSeen.current = null;
+      setMicLine(null);
       reminded.current = false;
       setReminding(false);
       screensShown.current = false;
@@ -413,11 +423,12 @@ export default function PillApp() {
     return () => window.clearTimeout(timer);
   }, [mark, markAt]);
 
+  const newLook = !!ui.flags["ui_v2.recording_controls"];
   useEffect(() => {
     if (!bluetooth) return;
-    const timer = window.setTimeout(() => setBluetooth(false), BLUETOOTH_NOTICE_MS);
+    const timer = window.setTimeout(() => setBluetooth(false), newLook ? PASSING_LINE_MS : BLUETOOTH_NOTICE_MS);
     return () => window.clearTimeout(timer);
-  }, [bluetooth]);
+  }, [bluetooth, newLook]);
 
   useEffect(() => {
     if (!screensNotice) return;
@@ -433,6 +444,18 @@ export default function PillApp() {
   const notRecorded = shown ? otherSideNotRecorded(live?.missing) : null;
   const missing = shown && (!missingDismissed || notRecorded) ? missingShort(live?.missing, live?.mode) : null;
   const deviceNote = shown ? live?.deviceNote ?? null : null;
+  // A microphone that changed during the recording: said once in the new look's passing line, in the window's language.
+  const micNote = deviceNote && !deviceNote.warning && !deviceNote.followed && micChanged(deviceNote.text) ? deviceNote.text : null;
+  useEffect(() => {
+    if (micNote === micSeen.current) return;
+    micSeen.current = micNote;
+    if (micNote) setMicLine(micChanged(micNote));
+  }, [micNote]);
+  useEffect(() => {
+    if (!micLine) return;
+    const timer = window.setTimeout(() => setMicLine(null), PASSING_LINE_MS);
+    return () => window.clearTimeout(timer);
+  }, [micLine]);
   const banner = shown && !!live?.startBanner;
   // The reminder waits for the start banner (Don't record is never hidden for it), then shows for its own few seconds.
   const reminder = shown && reminding && !banner;
@@ -457,8 +480,7 @@ export default function PillApp() {
   // Closed, "not recorded" needs more room (its sentence on a line and its two buttons under it: 132 px); in the classic
   // look a one-row line that can be dismissed fits the closed pill's 84 px. The new look's pill is 40 px in Urdu and has
   // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
-  // open, any warning keeps its row above it, so the window makes room for it too.
-  const newLook = !!ui.flags["ui_v2.recording_controls"];
+  // open, any warning keeps its row above it, so the window makes room for it too (newLook: the new pill, above).
   const concealed = useConcealed();
   // "Nothing was recorded: …" as the pill closes: two lines fit the closed window; a taller one gets the warning's room
   // (never while EchoLedger is hidden from a screen share).
@@ -730,8 +752,12 @@ export default function PillApp() {
               // One calm line: a failed control first (Retry), then what the recording is missing right now.
               problem: failed ? { text: failed.line, retry: failed.retry ?? true, click: true } : deviceNote?.warning ? { text: deviceNote.short ?? deviceNote.text, detail: deviceNote.text, retry: false, kind: deviceNote.device === "mic" ? "mic" : "no_sound" }
                 : farSide && running ? { text: "Not hearing the other side", retry: false, kind: "no_sound" } : null,
-              // Their voice moved to the device the call app plays on (Windows 10): its line under the pill for its 3 s.
-              news: deviceNote && !deviceNote.warning && deviceNote.followed ? { text: deviceNote.text, name: deviceNote.name ?? null } : null,
+              // Their voice moved to the device the call app plays on (Windows 10): its line under the pill for its 3 s; else
+              // a microphone that changed, or a Bluetooth one, for PASSING_LINE_MS, beside the microphone. Never over an error:
+              // the pill's warning and problem lines come first.
+              news: deviceNote && !deviceNote.warning && deviceNote.followed ? { text: deviceNote.text, name: deviceNote.name ?? null }
+                : micLine ? { text: micChangedLine(micLine), name: micLine.name, mic: true }
+                  : bluetooth ? { text: t(BLUETOOTH_NOTE), name: null, mic: true } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, reminder, shareHide, share: share.view, shareWindows, screensAuto: live.screensAuto,
               assistHidden: !!live.assistCardHidden, assistHelp: !!live.assistHelp, storage: live.storage ?? null,
