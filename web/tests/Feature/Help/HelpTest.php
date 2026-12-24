@@ -43,6 +43,13 @@ it('serves the user guide as docs/USER_GUIDE.md has it (only web/ is deployed: t
     expect(file_get_contents(resource_path(Guides::PATH)))->toBe(file_get_contents(base_path('../docs/USER_GUIDE.md')));
 });
 
+it('calls the bin Trash, as the console and the apps do, with its 7 days', function () {
+    $guide = file_get_contents(resource_path(Guides::PATH));
+    expect($guide)->not->toContain('Recently deleted')
+        ->and($guide)->toContain('(not one in **Trash**)')
+        ->and($guide)->toContain('**Delete** puts it in **Trash**, where it waits 7 days before it is erased.');
+});
+
 it('tells how to change plan on the computer, higher or lower, in English and in the app\'s Urdu words', function () {
     $section = collect(app(Guides::class)->all())->first(fn (array $s): bool => str_starts_with($s['title'], 'Plans, paid features'));
 

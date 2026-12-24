@@ -116,10 +116,22 @@ The owner's decision of 23 Dec (§7): Sentry for the apps too, as the free plan 
 - The privacy policy names Sentry for the apps: "error reports from the apps with the kind of error and where in the
   app it happened, which you can turn off in Settings; never recordings, transcripts, names, files or email addresses."
 
-### Phone app
+### Phone app: error reports
 
-Not yet: the phone's error reports are a separate item for the phone lane. Until they ship, the Play Store answer in
-docs/LAUNCH.md stays "Crash logs: not collected", and mobile/RELEASE.md keeps "no telemetry or crash library".
+The owner decided on 23 Dec 2026 that the apps report errors too, with the same scrubbing as the server and relay.
+
+- **Library:** `io.sentry:sentry-android-core` only, exact version in `mobile/gradle/libs.versions.toml`; no NDK,
+  replay, performance or Gradle plugin. Its start-up provider is removed: the app starts it itself.
+- **When:** only in a build made with the phone project's DSN (`SENTRY_DSN_PHONE`, a Gradle property or environment
+  variable; empty means off) and while Settings › Privacy & data › **Send error reports** is on (on by default).
+  Turned off, reports stop at once and reports waiting to be sent are deleted.
+- **What a report carries:** the error's type and stack, the release and app version, the phone's maker and model, the
+  Android version. Never the error's text (it can quote a transcript, a name or a number), a message, the user (not
+  even an install id), a request, breadcrumbs, tags, extra data, the device's name or ids, the time zone or language,
+  screenshots, the view hierarchy, thread dumps or native crash files (`mobile/app/src/main/java/com/echoledger/mobile/reports/`).
+- **No sessions or performance:** no release-health sessions, traces, profiles or logs.
+- **In Sentry (the project's settings):** Data Scrubber on, "Prevent Storing of IP Addresses" on.
+- **Play:** Data safety's Crash logs and Diagnostics answers say collected, not shared, optional (docs/LAUNCH.md).
 
 ## Who reacts
 

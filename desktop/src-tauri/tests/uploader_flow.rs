@@ -1868,7 +1868,7 @@ fn the_queue_outcome_of_each_attempt() {
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Deleted { session_id: sid() })), AfterAttempt::Remove);
     assert_eq!(after_attempt(&mut item, false, &ok(UploadOutcome::Duplicate)), AfterAttempt::Remove);
 
-    let transient: Result<UploadOutcome, AppError> = Err(AppError::Network("timed out".into()));
+    let transient: Result<UploadOutcome, AppError> = Err(AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::TimedOut, detail: "timed out".into() }));
     assert_eq!(after_attempt(&mut item, false, &transient), AfterAttempt::Keep);
     assert_eq!((item.state.as_str(), item.attempts), (states::QUEUED, 1));
     assert_eq!(after_attempt(&mut item, true, &transient), AfterAttempt::Keep);
@@ -1920,6 +1920,16 @@ fn an_upload_row_names_its_recording_on_the_server_once_there_is_one() {
     assert_eq!(serde_json::to_value(UploadItem::from(&item)).unwrap()["sessionId"], "01JBSESSION");
     item.server_session_id = Some("01JBLIVE".into());
     assert_eq!(UploadItem::from(&item).session_id.as_deref(), Some("01JBLIVE"), "the captions' session it finishes");
+}
+
+#[test]
+fn an_upload_row_names_the_project_it_goes_into() {
+    // An open project page lists its uploads as the Library does (Uploading 40%), so the row says its project.
+    let mut item = pending(Path::new("data/recordings/9a1d"), PathBuf::from("data/recordings/9a1d/recording.flac"));
+    item.client_id = None;
+    assert!(serde_json::to_value(UploadItem::from(&item)).unwrap().get("clientId").is_none(), "no project: left out");
+    item.client_id = Some("c-omar".into());
+    assert_eq!(serde_json::to_value(UploadItem::from(&item)).unwrap()["clientId"], "c-omar");
 }
 
 #[test]

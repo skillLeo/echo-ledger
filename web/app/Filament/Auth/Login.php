@@ -36,6 +36,7 @@ use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Auth\Events\Verified;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
@@ -66,6 +67,12 @@ class Login extends BaseLogin
 
     public const STEP_PROFILE = 'profile';
 
+    /**
+     * A step's first field takes the keyboard focus when it appears: the button or field that had it is gone or read-only,
+     * and Filament's autofocus only works for a field that is there when the page loads (Alpine runs this when Livewire adds it).
+     */
+    public const FOCUS_WHEN_SHOWN = ['x-init' => '$nextTick(() => $el.focus())'];
+
     /** The tries of everyone on one network together, at one sign-in step, in a minute, on both pages (rateLimit). */
     public const PER_NETWORK_PER_MINUTE = 30;
 
@@ -92,6 +99,9 @@ class Login extends BaseLogin
 
     /** Whether this request's password try holds a place among the network's wrong passwords (rateLimit). */
     private bool $wrongPasswordPlace = false;
+
+    /** Filament is checking the password just typed (isUserAllowedToAccessPanel). */
+    private bool $checkingPassword = false;
 
     public function mount(): void
     {
@@ -129,9 +139,6 @@ class Login extends BaseLogin
     private function withPassword(): ?LoginResponse
     {
         $email = $this->email();
-        if (User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => self::suspended()]);
-        }
         // A password signs in only to the account whose stored address is the one typed (User::byEmail).
         if (User::lookAlikeTaken($email)) {
             $this->throwFailureValidationException();
@@ -171,6 +178,7 @@ class Login extends BaseLogin
             return null;
         }
         try {
+            $this->checkingPassword = true;
             $response = parent::authenticate();
         } catch (ValidationException $e) {
             // A wrong password's Failed event (AuditLog) settles this try as one failure; a wrong two-step code is one
@@ -188,6 +196,7 @@ class Login extends BaseLogin
 
             throw $e;
         } finally {
+            $this->checkingPassword = false;
             $this->giveBackPasswordPlace();
         }
         if ($response !== null) {
@@ -212,9 +221,7 @@ class Login extends BaseLogin
         } catch (ApiError $e) {
             throw ValidationException::withMessages(['data.email' => self::codeError($e)]);
         }
-        if ($answer['account'] === 'existing' && User::query()->where('email', $email)->whereNotNull('suspended_at')->exists()) {
-            throw ValidationException::withMessages(['data.email' => self::suspended()]);
-        }
+        // A suspended account goes on as any other: it is told why only once its password or code is right.
         $this->confirmedEmail = $email;
         $this->data['email'] = $email;
         $this->existing = $answer['account'] === 'existing';
@@ -428,6 +435,23 @@ class Login extends BaseLogin
         return null;
     }
 
+    /**
+     * Filament asks this once the password is right, in the same time box as a wrong one: only then is a suspended account
+     * told why, so the email step and a wrong password say nothing of it. Asked anywhere else, it is just a no.
+     */
+    protected function isUserAllowedToAccessPanel(Authenticatable $user): bool
+    {
+        if ($user instanceof User && $user->isSuspended()) {
+            if ($this->checkingPassword) {
+                throw ValidationException::withMessages(['data.email' => self::suspended()]);
+            }
+
+            return false;
+        }
+
+        return parent::isUserAllowedToAccessPanel($user);
+    }
+
     private function signInAs(User $user): LoginResponse
     {
         if ($user->isSuspended()) {
@@ -595,13 +619,15 @@ class Login extends BaseLogin
             Hidden::make('turnstile'),
             TextInput::make('code')->label(__('Code from the email'))->placeholder(__('6 digits'))
                 ->required(fn (): bool => in_array($this->step, [self::STEP_CODE, self::STEP_OTP], true))
-                ->autocomplete('one-time-code')->extraInputAttributes(['inputmode' => 'numeric', 'maxlength' => '9'])
-                ->maxLength(9)->autofocus()
+                ->autocomplete('one-time-code')->extraInputAttributes(['inputmode' => 'numeric', 'maxlength' => '9'] + self::FOCUS_WHEN_SHOWN)
+                ->maxLength(9)
                 ->visible(fn (): bool => $this->step === self::STEP_CODE),
             TextInput::make('otp')->label(__('Code from your authenticator app'))->helperText(__('Or one of your recovery codes.'))
                 ->required(fn (): bool => $this->step === self::STEP_OTP)->autocomplete('one-time-code')->maxLength(64)
+                ->extraInputAttributes(self::FOCUS_WHEN_SHOWN)
                 ->visible(fn (): bool => $this->step === self::STEP_OTP),
             TextInput::make('name')->label(__('Your name'))->required(fn (): bool => $this->step === self::STEP_PROFILE)->maxLength(120)->autocomplete('name')
+                ->extraInputAttributes(self::FOCUS_WHEN_SHOWN)
                 ->visible(fn (): bool => $this->step === self::STEP_PROFILE),
             Text::make(__(RecordingConsent::TEXT))->visible(fn (): bool => $this->step === self::STEP_PROFILE),
             Checkbox::make('accept_terms')
@@ -637,7 +663,8 @@ class Login extends BaseLogin
         /** @var TextInput $field */
         $field = parent::getPasswordFormComponent();
 
-        return $field->visible(fn (): bool => $this->step === self::STEP_PASSWORD);
+        return $field->extraInputAttributes(self::FOCUS_WHEN_SHOWN, merge: true)
+            ->visible(fn (): bool => $this->step === self::STEP_PASSWORD);
     }
 
     protected function getRememberFormComponent(): Component

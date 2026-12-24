@@ -385,8 +385,11 @@ describe("the Library's right-click menus (UX-22)", () => {
     await act(flushAsync);
     expect(screen.queryByRole("menu", { name: "Recording actions" })).toBeNull();
     type Line = { action: string | null; label?: string; accelerator?: string | null; checked?: boolean | null; value?: string; items?: Line[] };
-    const [call] = callsOf("native_menu_popup") as { items: Line[]; x: number; y: number; menu: number }[];
+    const [call] = callsOf("native_menu_popup") as { items: Line[]; x: number; y: number; menu: number; page: { width: number; height: number } }[];
     expect([call.x, call.y]).toEqual([40, 60]);
+    // The point in the page's CSS pixels with the page's size: the core scales it to the window's points (any zoom) and
+    // keeps the menu inside the window (native_menu.rs window_point).
+    expect(call.page).toEqual({ width: window.innerWidth, height: window.innerHeight });
     expect(call.items.map((i) => (i.action === null && !i.label ? "—" : i.label))).toEqual([
       "Open", "—", "Pin", "Mark as Important", "Mark as Unread", "Labels", "Move to Project", "—", "Rename…", "Export", "For AI, with Screens", "—", "Move to Trash",
     ]);
