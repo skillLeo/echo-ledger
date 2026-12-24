@@ -16,10 +16,10 @@ use desktop_lib::error::AppError;
 use desktop_lib::net::api::ApiClient;
 use desktop_lib::net::models::{SegmentDto, ServerConfig, UsageReport};
 use desktop_lib::net::uploader::{
-    AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
+    AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, StreamingCheckpoints, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
     UploadTiming, UsageQueue, after_attempt, delete_local_audio, drain_discards, drain_ends, drain_usage,
-    effective_ended_at, file_sha256, flac_stream_info, is_final_failure, missing_chunks, mime_for,
-    plan_chunks, states, upload, upload_percent, upload_with, use_case,
+    effective_ended_at, file_sha256, finish_report, flac_stream_info, is_final_failure, keep_checkpoint, missing_chunks, mime_for,
+    plan_chunks, recover_checkpoints, states, upload, upload_percent, upload_with, use_case,
 };
 
 const SESSION_ID: &str = "01JB8QA0M1X2C3V4B5N6M7K8J9";
@@ -1948,6 +1948,7 @@ fn report(id: &str) -> UsageReport {
         streamed_ms: 61_000,
         channels: 2,
         ended_at: "2026-10-24T09:43:00Z".into(),
+        grant_id: None,
     }
 }
 
@@ -1996,6 +1997,72 @@ fn the_usage_queue_is_capped_and_ignores_repeats() {
     assert_eq!(queue.items.len(), UsageQueue::CAP);
     assert_eq!(queue.items[0].report_id, "r20", "the oldest reports go first");
     assert_eq!(queue.items.last().unwrap().report_id, format!("r{}", UsageQueue::CAP + 19));
+}
+
+#[test]
+fn a_report_names_its_grant_only_when_its_token_had_one() {
+    // API 2.0.0-bx: `grant_id` is sent when known, left out otherwise (the server then matches the report by time).
+    let sent = serde_json::to_value(report("r1")).unwrap();
+    assert!(sent.get("grant_id").is_none(), "{sent}");
+    let named = UsageReport { grant_id: Some("01JGRANT00000000000000000A".into()), ..report("r2") };
+    assert_eq!(serde_json::to_value(&named).unwrap()["grant_id"], "01JGRANT00000000000000000A");
+    // A queue written before it reads as before, and keeps the grant once there is one.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("usage.json");
+    std::fs::write(&path, serde_json::to_vec(&json!({"items": [serde_json::to_value(report("r1")).unwrap()]})).unwrap()).unwrap();
+    let mut queue = UsageQueue::load(&path);
+    assert_eq!(queue.items[0].grant_id, None);
+    queue.push(named.clone());
+    queue.save(&path).unwrap();
+    assert_eq!(UsageQueue::load(&path).items[1], named);
+}
+
+#[test]
+fn a_streaming_run_s_checkpoint_gives_way_to_its_final_report_and_one_a_crash_left_is_queued_at_the_next_start() {
+    // API 2.0.0-bx: `streaming.json` holds each streaming run's report as it would be sent now, by report_id. One
+    // account throughout here (none named: the one signed in); owner.rs tests a sign-in as someone else.
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let (points, usage) = (data.join("streaming.json"), data.join("usage.json"));
+    let (earlier, this) = ("start-before-the-crash", "start-now");
+    let so_far = |id: &str, streamed_ms: u64, grant: &str| UsageReport { streamed_ms, grant_id: Some(grant.into()), ..report(id) };
+    // A run of the start a crash ended kept two checkpoints: the second replaced the first.
+    keep_checkpoint(data, so_far("run-a", 30_000, "G1"), None, false, earlier).unwrap();
+    keep_checkpoint(data, so_far("run-a", 60_000, "G1"), None, false, earlier).unwrap();
+    // A run of this start streams on.
+    keep_checkpoint(data, so_far("run-b", 30_000, "G2"), None, false, this).unwrap();
+    let kept = StreamingCheckpoints::load(&points);
+    assert_eq!(kept.items.keys().collect::<Vec<_>>(), ["run-a", "run-b"]);
+    assert_eq!(kept.items["run-a"].report.streamed_ms, 60_000);
+
+    // The start: the crashed run's last checkpoint is its report, under its own report_id and grant; this start's stays.
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 1);
+    assert_eq!(UsageQueue::load(&usage).items, [so_far("run-a", 60_000, "G1")]);
+    assert_eq!(StreamingCheckpoints::load(&points).items.keys().collect::<Vec<_>>(), ["run-b"]);
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 0, "nothing more, and never a run still streaming");
+
+    // This start's run ends: its final report is queued and its checkpoint dropped, in one step.
+    finish_report(data, so_far("run-b", 45_000, "G2"), None, None, false).unwrap();
+    let queued: Vec<(String, u64)> = UsageQueue::load(&usage).items.into_iter().map(|r| (r.report_id, r.streamed_ms)).collect();
+    assert_eq!(queued, [("run-a".to_string(), 60_000), ("run-b".to_string(), 45_000)]);
+    assert!(StreamingCheckpoints::load(&points).items.is_empty());
+
+    // A crash between the two writes: the final report and its checkpoint, one report_id; the final one is sent, once.
+    keep_checkpoint(data, so_far("run-c", 30_000, "G3"), None, false, earlier).unwrap();
+    let mut queue = UsageQueue::load(&usage);
+    queue.push(so_far("run-c", 31_000, "G3"));
+    queue.save(&usage).unwrap();
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 1);
+    let run_c: Vec<u64> = UsageQueue::load(&usage).items.into_iter().filter(|r| r.report_id == "run-c").map(|r| r.streamed_ms).collect();
+    assert_eq!(run_c, [31_000]);
+    assert!(StreamingCheckpoints::load(&points).items.is_empty());
+
+    // A report with no checkpoint (a grant never used) writes no checkpoint file.
+    let fresh = tempfile::tempdir().unwrap();
+    let data = fresh.path();
+    finish_report(data, UsageReport { streamed_ms: 0, ..so_far("unused", 0, "G4") }, None, None, false).unwrap();
+    assert!(!data.join("streaming.json").exists() && UsageQueue::load(&data.join("usage.json")).items.len() == 1);
+    assert_eq!(recover_checkpoints(data, this, None).unwrap(), 0, "no file: nothing to recover");
 }
 
 #[tokio::test]
@@ -2144,7 +2211,7 @@ async fn a_recording_made_under_one_account_is_not_sent_after_another_signs_in()
     UploadQueue { items: vec![pending(&recording, primary)] }.save(&paths::uploads(data.path())).unwrap();
 
     // Ayesha signs out, Sara signs in on the same computer: the upload worker sends what `sendable` gives it.
-    assert!(hand_over(data.path(), Some(&ayesha), &sara).unwrap());
+    assert!(hand_over(data.path(), Some(&ayesha), &sara, true).unwrap());
     let queue = UploadQueue::load(&paths::uploads(data.path()));
     assert!(queue.sendable(Some(&sara)).is_empty(), "Ayesha's recording does not go into Sara's library");
     assert_eq!(queue.ui_items(Some(&sara))[0].held_for.as_deref(), Some("ayesha@example.test"));
@@ -2156,7 +2223,7 @@ async fn a_recording_made_under_one_account_is_not_sent_after_another_signs_in()
     assert!(server.requests().is_empty(), "nothing was sent");
 
     // Ayesha signs in again: it goes up as hers.
-    assert!(hand_over(data.path(), Some(&sara), &ayesha).unwrap());
+    assert!(hand_over(data.path(), Some(&sara), &ayesha, true).unwrap());
     let queue = UploadQueue::load(&paths::uploads(data.path()));
     assert_eq!(queue.sendable(Some(&ayesha)), ["r1"]);
     assert_eq!(queue.ui_items(Some(&ayesha))[0].held_for, None);

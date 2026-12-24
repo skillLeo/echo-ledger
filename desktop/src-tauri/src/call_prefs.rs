@@ -328,11 +328,17 @@ pub fn forget(state: &crate::AppState) {
 /// A sign-in about to take this computer's token (called with `queue_lock` held, which the caller keeps until the new
 /// sign-in's id is noted): what the last one left goes, its waiting offer too, and so does its id.
 pub fn retire_sign_in(state: &crate::AppState) {
-    clear(&state.data_dir);
-    state.rule_offer.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    retire_waiting(state);
     if let Err(e) = state.update_settings(|s| s.sign_in_id = None) {
         eprintln!("[echoledger] forgetting the last sign-in's id: {e}");
     }
+}
+
+/// What the last sign-in left waiting goes, its waiting offer too (called with `queue_lock` held, once a new sign-in's
+/// id replaced the last one's and before its token is in place).
+pub fn retire_waiting(state: &crate::AppState) {
+    clear(&state.data_dir);
+    state.rule_offer.lock().unwrap_or_else(|p| p.into_inner()).clear();
 }
 
 /// What one request's answer does to what waits (pure): done or refused for good, it goes; the flag off, everything

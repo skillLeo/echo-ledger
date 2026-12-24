@@ -702,6 +702,10 @@ pub struct SttTokenResponse {
     pub keyterms: Vec<String>,
     #[serde(default)]
     pub grants: Vec<Grant>,
+    /// The grant the server keeps for this token (API 2.0.0-bx; only for an engine it pays for), named by every usage
+    /// report of the run it starts, one with nothing used included.
+    #[serde(default)]
+    pub grant_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -831,7 +835,7 @@ pub struct CallerDto {
 pub struct UsageReport {
     /// UUID v4 generated on the device; the server stores each id once.
     pub report_id: String,
-    /// `live_captions` | `dictation`
+    /// `live_captions` | `dictation` | `practice` | `game_translate` | `watch_translate`
     pub use_case: String,
     pub provider: String,
     #[serde(default)]
@@ -840,6 +844,10 @@ pub struct UsageReport {
     /// Provider sockets in the period, 1-2.
     pub channels: u8,
     pub ended_at: String,
+    /// The `grant_id` of the token the period streamed under (API 2.0.0-bx): the report counts against that grant, and
+    /// one of 0 ms settles a token never used. Left out when the token had none (matched by time, as before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_id: Option<String>,
 }
 
 /// The stored report as the server returns it (`201` new, `200` with `duplicate: true` for a repeat).

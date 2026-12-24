@@ -665,14 +665,114 @@ fn a_new_sign_in_holds_the_queue_lock_from_retiring_the_last_id_until_its_own_is
     let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
     let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
     let lock = adopt.find("let _guard = state.queue_lock.lock()").expect("the lock");
-    let block_end = lock + adopt[lock..].find("\n    }\n").expect("its block");
+    let block_end = lock + adopt[lock..].find("\n    };\n").expect("its block");
     let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}"));
-    let (save, retire, token, noted) = (at("state.token_store.save(&registered.token)"), at("crate::call_prefs::retire_sign_in(&state);"), at("*state.token.lock().unwrap() = Some(registered.token);"), at("state.note_sign_in(api.base_url()"));
-    assert!(lock < retire && retire < token && token < noted && noted < block_end, "the token in memory and the id under the lock");
+    let (save, retire, token, noted) = (at("state.token_store.save(&registered.token)"), at("crate::call_prefs::retire_waiting(&state);"), at("*state.token.lock().unwrap() = Some(registered.token);"), at("state.note_sign_in(api.base_url()"));
+    // The new id is kept (it replaces the last one's) before the queue is handed over; what the last sign-in left
+    // waiting goes once that is done, just before the token in memory changes.
+    assert!(lock < noted && noted < retire && retire < token && token < block_end, "the token in memory and the id under the lock");
     // The keychain before the lock (it may be slow, or ask the person); a refusal changes nothing.
     assert!(save < lock, "the keychain outside the lock");
     let unpair = &code[code.find("pub async fn unpair(").unwrap()..];
     assert!(unpair[..unpair.find("\n}\n").unwrap()].contains("crate::call_prefs::forget(&state);"));
+}
+
+#[test]
+fn a_sign_in_or_sign_out_ends_the_sign_in_before_under_the_queue_lock_and_always_stops_live_translate() {
+    // Security review: what was asked for in one sign-in is told from what a later one asks (its number moves on under
+    // the queue lock, with the account and the token), its live sessions' usage is stamped as it ends, and Live Translate
+    // stops whoever signs in, not only someone else.
+    let code = include_str!("../commands.rs");
+    let body = |start: &str| {
+        let from = &code[code.find(start).unwrap()..];
+        from[..from.find("\n}\n").unwrap()].to_string()
+    };
+    let adopt = body("async fn adopt_registration(");
+    let at = |text: &str, needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle}: {text}"));
+    let lock = at(&adopt, "let _guard = state.queue_lock.lock()");
+    let (outgoing, stamped, noted, handed, ended, checked, token) = (
+        at(&adopt, "let outgoing = state.owner();"),
+        at(&adopt, "crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref())"),
+        at(&adopt, "state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)"),
+        at(&adopt, "crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming, read)"),
+        at(&adopt, "state.end_sign_in(outgoing.clone());"),
+        at(&adopt, "state.owner_checked.store(read, std::sync::atomic::Ordering::SeqCst);"),
+        at(&adopt, "*state.token.lock().unwrap() = Some(registered.token);"),
+    );
+    // Every step that can fail (the stamping, the settings, the hand-over) before the sign-in number, the account read
+    // or the token in memory changes; the sign-in before ends as the account read before the hand-over.
+    assert!(lock < outgoing && outgoing < stamped && stamped < noted && noted < handed && handed < ended && ended < checked && checked < token, "{adopt}");
+    assert!(!adopt[lock..ended].contains("eprintln!") && !adopt[lock..ended].contains("?;"), "never only logged, never half done: {adopt}");
+    // A failure takes the settings back here and the keychain's token below.
+    let failed_here = at(&adopt, "Err(e) => {");
+    assert!(handed < failed_here && failed_here < ended && adopt[failed_here..ended].contains("state.restore_sign_in(&before);"), "{adopt}");
+    assert!(at(&adopt, "let before = state.settings();") < stamped, "{adopt}");
+    assert_eq!(adopt.matches("owner_checked.store(").count(), 1, "the account counts as read only once it is handed over: {adopt}");
+    let previous = at(&adopt, "let previous = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone();");
+    let saved = at(&adopt, "state.token_store.save(&registered.token).map_err(AppError::Keychain)?;");
+    let failed = at(&adopt, "if let Err(e) = handed {");
+    assert!(previous < saved && saved < lock && token < failed, "{adopt}");
+    assert!(adopt[failed..].find("restore_token(state.token_store.as_ref(), previous);") < adopt[failed..].find("return Err(e);"), "{adopt}");
+    // The account counts as read only when the server answered (an account, or none).
+    assert!(at(&adopt, "let read = account.is_ok();") < at(&adopt, "let incoming = crate::owner::Owner::new("), "{adopt}");
+    let stop = at(&adopt, "stop_live_translate(app);");
+    assert!(stop > token && !adopt[..stop].trim_end().ends_with('{'), "Live Translate stops after every sign-in: {adopt}");
+    assert!(!adopt.contains("if someone_else {\n        stop_live_translate"), "{adopt}");
+
+    let unpair = body("pub async fn unpair(");
+    let lock = at(&unpair, "let _guard = state.queue_lock.lock()");
+    let (stamped, ended, token, stop) = (
+        at(&unpair, "crate::owner::sign_in_ends(&state.data_dir, outgoing.as_ref())"),
+        at(&unpair, "state.end_sign_in(outgoing);"),
+        at(&unpair, "*state.token.lock().unwrap() = None;"),
+        at(&unpair, "stop_live_translate(&app);"),
+    );
+    assert!(lock < stamped && stamped < ended && ended < token && token < stop, "{unpair}");
+    // A sign-out still clears the token when the stamping fails: the next sign-in stamps again first (above).
+    assert!(unpair[stamped..ended].contains("stamped at the next sign-in"), "{unpair}");
+}
+
+#[test]
+fn a_sign_in_that_could_not_take_over_leaves_the_settings_of_the_sign_in_before() {
+    // The new sign-in's server, pins, device and id were kept, then its queue could not be handed over: the sign-in
+    // before's come back; a setting changed meanwhile stays.
+    let before = Settings {
+        server_url: Some("https://ledger.example.test".into()),
+        pins: vec!["sha256/BEFORE".into()],
+        device_id: Some("D-BEFORE".into()),
+        device_name: Some("Mac".into()),
+        sign_in_id: Some("S-BEFORE".into()),
+        ..Settings::default()
+    };
+    let mut now = Settings {
+        server_url: Some("https://other.example.test".into()),
+        pins: vec!["sha256/NEW".into()],
+        device_id: Some("D-NEW".into()),
+        device_name: Some("Mac 2".into()),
+        sign_in_id: Some("S-NEW".into()),
+        recording_reminder: !before.recording_reminder,
+        ..before.clone()
+    };
+    now.keep_sign_in_of(&before);
+    assert_eq!((now.server_url.as_deref(), now.pins.clone(), now.device_id.as_deref(), now.device_name.as_deref(), now.sign_in_id.as_deref()), (Some("https://ledger.example.test"), vec!["sha256/BEFORE".to_string()], Some("D-BEFORE"), Some("Mac"), Some("S-BEFORE")));
+    assert_eq!(now.recording_reminder, !before.recording_reminder, "another setting stays as it is");
+    // In the app: every step that can fail is taken back this way, with the keychain's token.
+    let lib = include_str!("../lib.rs");
+    assert!(lib.contains("let restored = self.update_settings(|s| s.keep_sign_in_of(before));"));
+}
+
+#[test]
+fn a_sign_in_that_could_not_take_over_gives_the_keychain_back_the_token_before() {
+    use crate::net::keychain::{MemoryStore, TokenStore};
+    // The new sign-in's token was saved, then its queue could not be handed over: the token before comes back.
+    let store = MemoryStore::default();
+    store.save("NEW-TOKEN").unwrap();
+    restore_token(&store, Some("OLD-TOKEN".into()));
+    assert_eq!(store.load().unwrap().as_deref(), Some("OLD-TOKEN"));
+    // Nobody was signed in before: the keychain forgets the new one.
+    store.save("NEW-TOKEN").unwrap();
+    restore_token(&store, None);
+    assert_eq!(store.load().unwrap(), None);
 }
 
 #[test]
