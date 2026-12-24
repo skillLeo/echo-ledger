@@ -1883,9 +1883,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       if (!id) return;
       void api.openRecordingWindow(id).catch((e: unknown) => {
         const err = e as { code?: string; max?: number; why?: string } | null;
-        // Kept off the screen (EchoLedger's windows hidden, or a whole-screen share): it comes back with them, so a note.
+        // Kept off the screen (EchoLedger's windows hidden, or a whole-screen share): it comes back with them. Kept on screen
+        // as a problem is, so the person sees why no window came up.
         if (err?.code === "recording_window_away") {
-          say(err.why === "hidden"
+          sayProblem(say, err.why === "hidden"
             ? t("EchoLedger's windows are hidden. This recording's window comes back when you show them.")
             : t("This recording's window stays off the screen while you share your whole screen. It comes back when the share ends."));
           return;
