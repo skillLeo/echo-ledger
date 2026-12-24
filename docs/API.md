@@ -2281,9 +2281,11 @@ changes its submissions; anyone else's is `404 not_found`.
   ["01JF…"]}`. `client_id` is one of the caller's own projects in the link's workspace (anything else is `404
   client_not_found`; an archived one `409 project_archived`, as for recordings). Without `part_ids` the whole submission moves (its `client_id` and every part that is where it is);
   with them only those parts move, and the submission stays. Recordings change project (`filed_by` `user`); the
-  message, screenshots and documents move to that project's Files, or back to the submission (`null`). → `200
-  {"data": <submission>}`; `404 client_not_found`, `404 not_found` (a part not in this submission), `409
-  part_removed` (a part in Trash: restore it first).
+  message, screenshots and documents move to that project's Files (each keeps its `file_id`), or back to the
+  submission (`null`). A whole move leaves parts in Trash and parts moved elsewhere where they are; a recording still
+  being filed lands where the submission is. → `200 {"data": <submission>}`; `404 client_not_found`, `404 not_found`
+  (a part not in this submission), `409 part_removed` (a part in Trash: restore it first); when any part is refused,
+  nothing moves.
 - `DELETE /api/request-submissions/{id}/parts/{part}` — `sessions:write`: takes one part out to Trash for 7 days. A
   recording goes as `DELETE /api/sessions/{id}` sends it (and comes back with `POST /api/sessions/{id}/restore`); the
   message, a screenshot or a document leaves the project's Files and stays with the submission, marked `removed_at`,

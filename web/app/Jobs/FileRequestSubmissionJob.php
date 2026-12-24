@@ -26,18 +26,19 @@ final class FileRequestSubmissionJob implements ShouldBeUnique, ShouldQueue
     /** @var list<int> */
     public array $backoff = [60, 600];
 
-    public function __construct(public readonly string $submissionId) {}
+    /** [$only]: that part alone (one put back), so a part its maker moved back to the submission stays there. */
+    public function __construct(public readonly string $submissionId, public readonly ?string $only = null) {}
 
     public function uniqueId(): string
     {
-        return $this->submissionId;
+        return $this->submissionId.($this->only !== null ? ':'.$this->only : '');
     }
 
     public function handle(RequestSubmissionFiling $filing): void
     {
         $submission = RequestSubmission::acrossPeople()->find($this->submissionId);
         if ($submission instanceof RequestSubmission) {
-            $filing->file($submission);
+            $filing->file($submission, $this->only);
         }
     }
 }

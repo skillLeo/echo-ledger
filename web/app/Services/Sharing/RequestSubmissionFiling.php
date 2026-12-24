@@ -36,12 +36,15 @@ final class RequestSubmissionFiling
 {
     public function __construct(private readonly RequestLinks $links, private readonly RecordingFiles $files) {}
 
-    /** Files what is left of [$submission]; [$only]: that part alone (an upload's id, or `message`). */
-    public function file(RequestSubmission $submission, ?string $only = null): void
+    /**
+     * Files what is left of [$submission]; [$only]: that part alone (an upload's id, or `message`); [$into]: into that
+     * project, not where the submission is (a move).
+     */
+    public function file(RequestSubmission $submission, ?string $only = null, ?Client $into = null): void
     {
         $link = $submission->link;
-        CurrentWorkspace::runAs($link->workspace_id, function () use ($submission, $link, $only): void {
-            $project = $this->projectOf($submission);
+        CurrentWorkspace::runAs($link->workspace_id, function () use ($submission, $link, $only, $into): void {
+            $project = $into ?? $this->projectOf($submission);
             $failure = null;
             $voice = 0;
             foreach ($submission->uploads()->orderBy('created_at')->orderBy('id')->get() as $upload) {

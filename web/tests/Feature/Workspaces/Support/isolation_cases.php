@@ -379,6 +379,7 @@ function isoApiCases(array $b): array
         'api.request-submissions' => ['GET', '/api/request-submissions', [], 'list'],
         'api.request-submissions.show' => ['GET', "/api/request-submissions/{$b['requestSubmission']->id}", [], 404],
         'api.request-submissions.destroy' => ['DELETE', "/api/request-submissions/{$b['requestSubmission']->id}", [], 404],
+        'api.request-submissions.move' => ['POST', "/api/request-submissions/{$b['requestSubmission']->id}/move", ['client_id' => null], 404],
         'api.request-submissions.parts.destroy' => ['DELETE', "/api/request-submissions/{$b['requestSubmission']->id}/parts/message", [], 404],
         'api.request-submissions.parts.restore' => ['POST', "/api/request-submissions/{$b['requestSubmission']->id}/parts/message/restore", [], 404],
         // B's own share link is not A's to open in the app: the same 404 as an unknown link.
