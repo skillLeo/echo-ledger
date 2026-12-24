@@ -93,8 +93,8 @@ const SERVED_BEFORE_DOCUMENTED = [
 ];
 
 // Since 2.0.0-j the audio-only endpoints of 1.8.0-e are served, and since 2.0.0-r's BE-02, BE-03 and BE-04 those of
-// 2.0.0-r: nothing documented waits for the router.
-const NOT_SERVED_YET = [];
+// 2.0.0-r. 2.0.0-cg's sidebar routes are documented ahead of the server part, which serves them and empties this list.
+const NOT_SERVED_YET = ['GET /api/settings/sidebar', 'PUT /api/settings/sidebar'];
 
 it('documents every endpoint the router serves, except the provider webhook which has its own section', function () {
     $documented = collect(documentedEndpoints())->map(fn (array $e) => $e['method'].' '.shapeOf($e['uri']))->sort()->values()->all();
