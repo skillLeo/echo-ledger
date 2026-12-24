@@ -30,8 +30,8 @@ import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
-import com.echoledger.mobile.ui.v2.components.ROW_LABEL_ICON_TAG
 import com.echoledger.mobile.ui.v2.components.LabelLook
+import com.echoledger.mobile.ui.v2.components.ROW_LABEL_ICON_TAG
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts

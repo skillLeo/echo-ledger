@@ -483,12 +483,7 @@ data class ListEntry(val name: String, val stored: String?, val icon: String? = 
  * The words of the Add to list sheet; with [search] (labels_v2) a field finds a label by its name, and [create] names
  * the line that makes one of the typed name.
  */
-data class AddToListWords(
-    val title: String,
-    val newList: String,
-    val search: String? = null,
-    val create: (String) -> String = { it }
-)
+data class AddToListWords(val title: String, val newList: String, val search: String? = null, val create: (String) -> String = { it })
 
 /**
  * ⋮ › Add to list, or a long press on a recording (D14 §3): each of the person's lists with its colour dot, ticked
