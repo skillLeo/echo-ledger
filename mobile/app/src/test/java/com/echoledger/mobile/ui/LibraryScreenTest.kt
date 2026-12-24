@@ -124,17 +124,17 @@ class LibraryScreenTest : ScreenTest() {
         assertEquals("f1", opened?.id)
     }
 
-    /** The UX audit: Recently deleted that the server could not give says so, not "Nothing deleted", and Try again asks again. */
+    /** The UX audit: Trash that the server could not give says so, not "Nothing deleted", and Try again asks again. */
     @Test
-    fun `Recently deleted that could not be loaded says so, and Try again loads it`() {
+    fun `Trash that could not be loaded says so, and Try again loads it`() {
         seed(item("a1"))
         server.on("GET", "/api/bin", FakeServer.json(500, """{"message":"Server Error"}"""))
         showLibrary()
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNodeWithText("Recently deleted").performClick()
+        compose.onNodeWithText("Trash").performClick()
 
         pumpUntil("the error") {
-            compose.onAllNodesWithText("Couldn't load Recently deleted. Check the internet connection.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Couldn't load Trash. Check the internet connection.").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodesWithText("Nothing deleted in the last 7 days.").assertCountEquals(0)
 
@@ -145,16 +145,16 @@ class LibraryScreenTest : ScreenTest() {
         }
     }
 
-    /** Recently deleted and the selection's Delete say the server's Trash time (`trash.keep_hours`), never 48 hours. */
+    /** Trash and the selection's Delete say the server's Trash time (`trash.keep_hours`), never 48 hours. */
     @Test
-    fun `Recently deleted and Delete say the server's Trash time`() {
+    fun `Trash and Delete say the server's Trash time`() {
         vm.updateSettings { it.copy(trashKeepHours = 24) }
         pumpUntil("the server's Trash time") { vm.settings.value.trashKeepHours == 24 }
         seed(item("a1"))
         server.on("GET", "/api/bin", FakeServer.json(200, """{"data":[]}"""))
         showLibrary()
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNodeWithText("Recently deleted").performClick()
+        compose.onNodeWithText("Trash").performClick()
         pumpUntil("an empty bin") {
             compose.onAllNodesWithText("Nothing deleted in the last 1 day.").fetchSemanticsNodes().isNotEmpty()
         }

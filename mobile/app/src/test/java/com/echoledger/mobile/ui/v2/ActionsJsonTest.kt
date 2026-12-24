@@ -405,7 +405,7 @@ class ActionsJsonTest {
             compose.onNode(hasText(again) and !hasClickAction()).assertExists()
             compose.onNode(hasText(again) and hasClickAction()).assertExists()
 
-            // Recently deleted › Delete immediately…: asked in that action's words (its confirm in actions.json, the
+            // Trash › Delete immediately…: asked in that action's words (its confirm in actions.json, the
             // question then why), and the button says them again; never "Erase".
             show(language) { V2TrashContent(listOf(BinItemDto("01JT", "Old call")), 48, {}, {}, {}) }
             compose.onNode(hasText("Old call") and hasClickAction()).performClick()
@@ -418,7 +418,7 @@ class ActionsJsonTest {
             compose.onNodeWithText(question).assertExists()
             compose.onNodeWithText(why).assertExists()
             compose.onNode(hasText(now) and hasClickAction()).assertExists()
-            assertEquals("Recently deleted's question ($language)", now + if (language == EchoLanguage.English) "?" else "؟", question)
+            assertEquals("Trash's question ($language)", now + if (language == EchoLanguage.English) "?" else "؟", question)
             val confirm = ACTIONS.getValue("recording.deleteNow").text("confirm")!!
             val asked = if (language == EchoLanguage.English) confirm else URDU.getValue(confirm)
             assertEquals("the question and why ($language)", asked, "$question $why")
@@ -444,7 +444,7 @@ class ActionsJsonTest {
             show(language) { V2TrashContent(listOf(BinItemDto("01JT", "Old call")), 48, {}, {}, {}) }
             compose.onNode(hasText("Old call") and hasClickAction()).performClick()
             compose.waitForIdle()
-            assertEquals("Restore and Delete immediately…", 2, check("Recently deleted's sheet", language, content = setOf("Old call")))
+            assertEquals("Restore and Delete immediately…", 2, check("Trash's sheet", language, content = setOf("Old call")))
         }
     }
 
