@@ -264,7 +264,7 @@ class WorkspaceSettings extends Page implements HasTable
                 ->authorize(fn (): bool => $this->can('manage'))
                 ->modalDescription(__('AI apps read what a person can open here, once that person connects one. Turned off, nobody here but you can use them, and connections made before stop.'))
                 ->fillForm(fn (): array => ['ai_apps' => $this->workspace()->ai_apps ?? true])
-                ->schema([Toggle::make('ai_apps')->label(__('Let people here use AI apps'))])
+                ->schema([Toggle::make('ai_apps')->label(__('Let people here use AI apps'))])->modalSubmitActionLabel(__('Save'))
                 ->action(function (array $data): void {
                     $workspace = $this->workspaceOrFail();
                     $on = (bool) ($data['ai_apps'] ?? true);

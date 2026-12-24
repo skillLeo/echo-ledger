@@ -40,19 +40,21 @@ class StartTrial extends Page
     /** @var array{turnstile?: string|null} The check's answer, filled by its widget (filament.auth.turnstile). */
     public array $data = ['turnstile' => null];
 
+    /** The heading fits the page below it: the offer, the trial that runs, or neither. */
     public function getTitle(): string
     {
-        return __('Start your free trial');
+        return match (true) {
+            $this->offered() => __('Start your free trial'),
+            $this->daysLeft() > 0 => __('Your free trial'),
+            default => __('Free trial'),
+        };
     }
 
     public function content(Schema $schema): Schema
     {
-        $trials = app(Trials::class);
-        if ($trials->offerFor($this->account()) === null) {
+        if (! $this->offered()) {
             // A trial that runs already says so with its days left, as the Library's line does.
-            $own = $trials->ownWorkspace($this->account());
-            $end = $own instanceof Workspace ? app(Entitlements::class)->trialEndsAt($own->id) : null;
-            $days = $end === null ? 0 : Trials::daysLeft($end);
+            $days = $this->daysLeft();
 
             return $schema->components([
                 Section::make()->schema([
@@ -101,6 +103,21 @@ class StartTrial extends Page
         Notification::make()->danger()->title($result === Trials::PAGE_CHECK_FAILED
             ? __('The check that you are not a robot did not pass. Try it again.')
             : __('The trial could not start. Try again tomorrow, or choose a plan.'))->send();
+    }
+
+    /** Whether the person may still start the trial here (Trials::offerFor). */
+    private function offered(): bool
+    {
+        return app(Trials::class)->offerFor($this->account()) !== null;
+    }
+
+    /** The days left in the person's own trial while it runs, else 0. */
+    private function daysLeft(): int
+    {
+        $own = app(Trials::class)->ownWorkspace($this->account());
+        $end = $own instanceof Workspace ? app(Entitlements::class)->trialEndsAt($own->id) : null;
+
+        return $end === null ? 0 : Trials::daysLeft($end);
     }
 
     private function account(): User
