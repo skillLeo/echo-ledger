@@ -218,7 +218,7 @@ it('shows this month plainly: the own key on Free (never "0 of 0"), amber near t
         'use_case' => 'final_transcript', 'provider' => 'assemblyai', 'duration_ms' => 500 * 60000, 'channels' => 1, 'billed_ms' => 500 * 60000,
         'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()]);
     $html = settingsHtml($pro, '/plan');
-    expect($html)->toContain('500 of 600 min')->toMatch('/el-meter el-set-group is-warning/')->toContain('of your minutes.')
+    expect($html)->toContain('100 of 600 min left')->toMatch('/el-meter el-set-group is-warning/')->toContain('of your minutes.')
         ->toContain('Upgrade to Ultra')->not->toContain('data-plan-card="pro"')->toContain('Minutes reset on the 1st of each month.')->not->toContain('Free plan');
 
     $ultra = settingsHtml(settingsPerson('business'), '/plan');

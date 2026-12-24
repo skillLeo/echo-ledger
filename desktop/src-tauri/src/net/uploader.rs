@@ -253,6 +253,10 @@ pub struct UploadItem {
     pub progress: Option<u8>,
     /// The account it waits for, when it was made while another account was signed in here (v1.5).
     pub held_for: Option<String>,
+    /// Made on this computer in a sign-in of this server whose account was never read: the Library offers to add it to
+    /// the account signed in here (the claim step, `owner::claimable`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub claimable: bool,
     /// Its recording on the server, once one was made (UX-08: Activity's group of uploads that didn't finish lists it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
@@ -282,6 +286,7 @@ impl From<&PendingUpload> for UploadItem {
             imported: p.imported,
             progress: p.progress,
             held_for: None,
+            claimable: false,
             session_id: p.server_session(),
             recording_mode: p.recording_mode.clone(),
             storage_full_at: p.storage_full_at.clone(),
@@ -947,7 +952,10 @@ impl UploadQueue {
 
     /// The rows for the UI; `current` is the account signed in now (an item made under another one says which).
     pub fn ui_items(&self, current: Option<&crate::owner::Owner>) -> Vec<UploadItem> {
-        self.items.iter().map(|i| UploadItem { held_for: crate::owner::held_for(i.owner.as_ref(), current), ..UploadItem::from(i) }).collect()
+        self.items
+            .iter()
+            .map(|i| UploadItem { held_for: crate::owner::held_for(i.owner.as_ref(), current), claimable: crate::owner::claimable(i.owner.as_ref(), current), ..UploadItem::from(i) })
+            .collect()
     }
 
     /// The items to send while `current` is signed in, oldest first: not failed, and not waiting for another account.
@@ -1010,6 +1018,27 @@ impl UploadQueue {
             n += 1;
         }
         n
+    }
+
+    /// Replaces the stored copy of an item (by id) with `item`, keeping the owner stamped on the stored one: a sign-in as
+    /// someone else may have stamped it while this copy was on its way, and that stamp never goes. An item discarded
+    /// meanwhile is not brought back. True when it was stored.
+    pub fn replace(&mut self, item: &PendingUpload) -> bool {
+        let id = item.id();
+        let Some(slot) = self.items.iter_mut().find(|i| i.id() == id) else { return false };
+        let owner = slot.owner.clone().or_else(|| item.owner.clone());
+        *slot = PendingUpload { owner, ..item.clone() };
+        true
+    }
+
+    /// The current copy of item `id` to upload as `current`, the account of sign-in `asked` the round was read in, while
+    /// sign-in `now` is here: none when it is gone or may not upload as that account; once someone signed in or out
+    /// since, nothing more of the round goes ([`crate::owner::SignedInSince`]).
+    pub fn to_upload(&self, id: &str, asked: u64, now: u64, current: Option<&crate::owner::Owner>) -> Result<Option<PendingUpload>, crate::owner::SignedInSince> {
+        if asked != now {
+            return Err(crate::owner::SignedInSince);
+        }
+        Ok(self.items.iter().find(|i| i.id() == id).filter(|i| crate::owner::may_upload(i.owner.as_ref(), current)).cloned())
     }
 }
 
@@ -1151,7 +1180,7 @@ fn queue_owned(data_dir: &Path, report: UsageReport, owner: Option<&crate::owner
     if known.is_none() && switched && let Some(server) = owner.or(current) {
         return crate::owner::hold_unknown(data_dir, server, report);
     }
-    match owner.filter(|o| !crate::owner::may_upload(Some(o), current)) {
+    match owner.filter(|o| !crate::owner::goes_with(Some(o), current)) {
         Some(other) => crate::owner::hold_usage(data_dir, other, report),
         None => {
             let path = super::sync::paths::usage(data_dir);
@@ -1368,10 +1397,12 @@ pub async fn drain_discards_erasing(api: &ApiClient, ids: &[String], purge: &Pur
     out
 }
 
-/// The sessions to delete: those queued, then any to erase from the Trash that a crash kept out of the queue.
-pub fn with_purges(mut discards: Vec<String>, purges: &PurgeSet) -> Vec<String> {
+/// The sessions to delete: those queued, then any to erase from the Trash that a crash kept out of the queue. None that
+/// another account's set-aside work names (`held`, `owner::held_sessions`): that account deletes it with its own token.
+pub fn with_purges(mut discards: Vec<String>, purges: &PurgeSet, held: &std::collections::HashSet<String>) -> Vec<String> {
+    discards.retain(|id| !held.contains(id));
     for id in &purges.items {
-        if !discards.contains(id) {
+        if !discards.contains(id) && !held.contains(id) {
             discards.push(id.clone());
         }
     }

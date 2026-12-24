@@ -6,6 +6,10 @@ namespace App\Services\Connector;
 
 use DateInterval;
 use Exception;
+use Illuminate\Support\Facades\DB;
+use Laravel\Passport\Passport;
+use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
+use League\OAuth2\Server\Entities\ClientEntityInterface;
 use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\Grant\AuthCodeGrant;
 use League\OAuth2\Server\Repositories\AuthCodeRepositoryInterface;
@@ -23,6 +27,12 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 final class S256AuthCodeGrant extends AuthCodeGrant
 {
+    /** The code being exchanged, used up just before its tokens (issueAccessToken). */
+    private string $claiming = '';
+
+    /** The exchange found the code already used up by another one. */
+    private bool $claimLost = false;
+
     public function __construct(
         AuthCodeRepositoryInterface $codes,
         RefreshTokenRepositoryInterface $refreshTokens,
@@ -54,26 +64,55 @@ final class S256AuthCodeGrant extends AuthCodeGrant
         if (! McpResource::accepts(((array) $request->getParsedBody())['resource'] ?? null)) {
             throw McpResource::refusal();
         }
+        $this->claiming = (string) ($this->payload($request)['auth_code_id'] ?? '');
         try {
-            return parent::respondToAccessTokenRequest($request, $responseType, $accessTokenTTL);
+            // One transaction, so an exchange of the same code at the same moment waits for this one to finish and then
+            // ends the connection with the tokens given here, after the transaction.
+            return DB::transaction(fn (): ResponseTypeInterface => parent::respondToAccessTokenRequest($request, $responseType, $accessTokenTTL));
         } catch (OAuthServerException $e) {
             $this->noticeReuse($request);
 
             throw $e;
+        } finally {
+            $this->claiming = '';
+            $this->claimLost = false;
         }
+    }
+
+    /**
+     * After every check and before any token, the code is used up at once (the library marks it used only after the
+     * tokens): of two exchanges at the same moment one gets tokens, and the other is a code used again.
+     */
+    protected function issueAccessToken(DateInterval $accessTokenTTL, ClientEntityInterface $client, ?string $userIdentifier, array $scopes = []): AccessTokenEntityInterface
+    {
+        if ($this->claiming === '' || Passport::authCode()->newQuery()->whereKey($this->claiming)->where('revoked', false)->update(['revoked' => true]) !== 1) {
+            $this->claimLost = $this->claiming !== '';
+
+            throw OAuthServerException::invalidGrant('Authorization code has been revoked');
+        }
+
+        return parent::issueAccessToken($accessTokenTTL, $client, $userIdentifier, $scopes);
+    }
+
+    /** @return array<string, mixed>|null the code as the library reads it; null when it cannot be read */
+    private function payload(ServerRequestInterface $request): ?array
+    {
+        try {
+            $code = json_decode($this->decrypt((string) $this->getRequestParameter('code', $request)), true);
+        } catch (Exception) {
+            return null;
+        }
+
+        return is_array($code) ? $code : null;
     }
 
     private function noticeReuse(ServerRequestInterface $request): void
     {
-        try {
-            $code = json_decode($this->decrypt((string) $this->getRequestParameter('code', $request)), true);
-            $clientId = $this->getRequestParameter('client_id', $request);
-        } catch (Exception) {
-            return;
-        }
+        $code = $this->payload($request);
+        $clientId = $this->getRequestParameter('client_id', $request);
         // Only a real code of this app, still in its time, and used: a wrong verifier leaves a code unused.
-        if (! is_array($code) || ($code['client_id'] ?? null) !== $clientId || (int) $code['expire_time'] < time()
-            || ! $this->authCodeRepository->isAuthCodeRevoked((string) $code['auth_code_id'])) {
+        if ($code === null || ($code['client_id'] ?? null) !== $clientId || (int) $code['expire_time'] < time()
+            || (! $this->claimLost && ! $this->authCodeRepository->isAuthCodeRevoked((string) $code['auth_code_id']))) {
             return;
         }
         $this->apps->codeReused((int) $code['user_id'], (string) $clientId);

@@ -54,6 +54,8 @@
   outline: var(--el-focus-width) solid var(--el-role-accent-focus);
   outline-offset: var(--el-focus-offset);
 }
+/* A heading given focus for screen readers (a new step, a page that opened) is not a control: no ring on it. */
+.el-root :is(h1, h2, h3)[tabindex="-1"]:focus-visible { outline: none; }
 
 /* Type roles */
 .el-title-l { font-size: var(--el-text-title-l-size); line-height: var(--el-text-title-l-line); font-weight: var(--el-text-title-l-weight); }
@@ -367,6 +369,12 @@
 .el-row--actions-always .el-row__actions { opacity: 1; color: var(--el-role-text-secondary); }
 /* The meta line takes two lines before it is cut, so a time at its end stays readable in a narrow window. */
 .el-row--meta-2 .el-row__meta-text {
+  white-space: normal; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
+/* A title that is a sentence (the claim row) takes two lines before it is cut: next to the row's buttons, in Urdu or in a
+   narrow window, its end stays on screen. */
+.el-row--title-2 .el-row__title {
   white-space: normal; overflow-wrap: break-word;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
@@ -1760,6 +1768,7 @@ div.el-assist__practice-hold > p { margin: 0; }
 /* The month's minutes on the profile card: what is left, the bar, Live Assist's time and when they start again. */
 .el-profile__meter { display: flex; flex-direction: column; gap: var(--el-space-4); margin-block-start: var(--el-space-8); max-inline-size: calc(var(--el-space-64) * 6); }
 .el-profile__meter > .el-progress { margin-block: var(--el-space-2); }
+.el-profile__paused { color: var(--el-role-danger-default); }
 .el-profile-error > .el-empty { padding: var(--el-space-24); }
 .el-group { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-group__title { padding-inline: var(--el-space-4); }
@@ -1949,6 +1958,8 @@ div.el-assist__practice-hold > p { margin: 0; }
   overflow: hidden;
 }
 .el-progress__fill { display: block; block-size: 100%; background: var(--el-role-accent-default); border-radius: inherit; }
+.el-progress--warn .el-progress__fill { background: var(--el-role-warning-default); }
+.el-progress--full .el-progress__fill { background: var(--el-role-danger-default); }
 .el-empty--error .el-empty__icon { color: var(--el-role-danger-default); }
 
 /* Meeting assets (v1.8 P4.3): the screens mark on a row. */
@@ -2114,6 +2125,8 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-check-frame img { inline-size: 100%; block-size: auto; display: block; }
 .el-check-mark { position: absolute; }
 .el-setting__time { inline-size: calc(var(--el-space-64) * 2); }
+/* Urdu's larger type: "10:00 PM" stays whole in the time field. */
+:lang(ur) .el-setting__time { inline-size: calc(var(--el-space-64) * 2 + var(--el-space-24)); }
 .el-input:has(> input:disabled) { background: var(--el-role-bg-subtle); color: var(--el-role-text-disabled); border-color: var(--el-role-border-default); }
 .el-input > input:disabled { color: var(--el-role-text-disabled); cursor: not-allowed; }
 
@@ -2603,6 +2616,8 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 .el-rec-level .el-meter { flex: 1; }
 .el-record__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 4), 1fr)); gap: var(--el-space-12); }
 .el-record__card, .el-record__drop, .el-record__errors { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; padding: var(--el-space-16); }
+/* The Voice notes card's title reads like Live captions' beside it: body size, strong. */
+.el-record__card > h2 { margin: 0; font-size: var(--el-text-body-size); line-height: var(--el-text-body-line); }
 .el-record__drop { border-style: dashed; }
 .el-record__error-list { margin: 0; padding-inline-start: var(--el-space-16); display: grid; gap: var(--el-space-4); }
 
@@ -2724,7 +2739,7 @@ span.el-projects__fold { cursor: default; }
 
 /* The first-run wizard (OnboardingV2): one card in the middle of the window, the steps across its top. */
 .el-wizard { min-block-size: 100%; display: flex; align-items: center; justify-content: center; padding: var(--el-space-32) var(--el-space-16); background: var(--el-role-bg-canvas); }
-.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 9); display: flex; flex-direction: column; gap: var(--el-space-16); }
+.el-wizard__card { inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 9); display: flex; flex-direction: column; gap: var(--el-space-16); padding: var(--el-space-24); }
 .el-wizard__brand { margin: 0; font-weight: var(--el-text-body-strong-weight); color: var(--el-role-accent-text); }
 .el-wizard__steps { display: flex; flex-wrap: wrap; gap: var(--el-space-8) var(--el-space-16); margin: 0; padding: 0; list-style: none; }
 .el-wizard__step { display: inline-flex; align-items: center; gap: var(--el-space-8); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); }
@@ -2733,8 +2748,6 @@ span.el-projects__fold { cursor: default; }
 .el-wizard__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); border: var(--el-border-hairline) solid var(--el-role-border-strong); }
 .el-wizard__step--current .el-wizard__dot { background: var(--el-role-accent-default); border-color: var(--el-role-accent-default); }
 .el-wizard__body { display: flex; flex-direction: column; gap: var(--el-space-12); align-items: flex-start; }
-.el-wizard__body > .el-title-l:focus { outline: none; }
-.el-wizard__body > .el-title-l:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); }
 .el-wizard__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8) var(--el-space-12); }
 .el-wizard__consent { padding: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); align-self: stretch; }
 .el-wizard__consent > p { margin: 0; }

@@ -22,6 +22,7 @@ use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
 use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
@@ -127,6 +128,12 @@ final class TranscribeFinalJob implements ShouldQueue
         // one) and this recording: one that would pass the limit waits, so uploads at once near it cannot all pass. Since
         // 2.0.0-bh the server's monthly limit (minutes and US$) counts them so too.
         if (! $ownKey && UsageLedger::isBillable($provider)) {
+            // Since 2.0.0-bv: the admin's off switch (AiOff), before anything is sent; Retry once it is back on.
+            if (AiOff::is(AiOff::TRANSCRIPTION)) {
+                $store->failWith($transcript, TranscriptErrorCode::TurnedOff);
+
+                return;
+            }
             $left = app(PlanLimits::class)->minutesLeft($session->workspace_id, $session->user_id, $transcript);
             if (app(BudgetGuard::class)->finalPasses($transcript, $session, $provider) || ($left !== null && ($left <= 0 || PlanLimits::estimatedMinutes($session, $provider) > $left))) {
                 $store->failWith($transcript, TranscriptErrorCode::BudgetExceeded);
@@ -144,7 +151,7 @@ final class TranscribeFinalJob implements ShouldQueue
             $channel1 = $recordings->get(RecordingRole::Channel1->value);
             $channel2 = $recordings->get(RecordingRole::Channel2->value);
             $caps = $driver->capabilities();
-            $useChannels = $channel1?->isReady() && $channel2?->isReady() && ($caps->needsChannelArtifacts || $caps->usesChannelArtifacts);
+            $useChannels = $caps->sendsChannelFiles($channel1, $channel2);
             // Since v1.8.1: a stored file that is not there, or that was read in full and does not decrypt, is missing
             // audio, not an interrupted run, so "Transcribe again" does not loop on it. Anything passing (a dropped
             // request, a bucket's 503, a download cut short, a full temp disk) throws: the queue tries again, and the

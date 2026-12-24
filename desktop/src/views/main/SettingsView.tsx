@@ -495,7 +495,7 @@ export function SettingsView({ status, run, onUnpaired, theme, onTheme, section 
     security: () => (account ? <SecurityPage account={account} run={run} onSignedOut={onUnpaired} onActivity={() => open("security.activity")} /> : null),
     "security.activity": () => <SignInActivityPage />,
     devices: () => <DevicesPage run={run} />,
-    privacy: () => needSettings((s) => <PrivacyPage account={account ?? null} settings={s} onAccount={setAccount} onConsent={() => open("privacy.consent")} />),
+    privacy: () => needSettings((s) => <PrivacyPage account={account ?? null} settings={s} patch={patch} onAccount={setAccount} onConsent={() => open("privacy.consent")} />),
     "privacy.consent": () => needSettings((s) => <ConsentPage status={status} settings={s} patch={patch} />),
     help: () => <HelpPage platform={status.platform} available={available} article={article} onArticle={setArticle} onTarget={goId} onMacCheck={() => open(deviceCheckSection(status.platform))} />,
     "help.mac_check": () => <MacCheckCard status={status} />,

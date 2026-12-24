@@ -16,6 +16,7 @@ use App\Services\Assist\PracticeSpeech;
 use App\Services\Assist\PrepKeyTerms;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\StreamingStarts;
@@ -99,6 +100,10 @@ final class SttTokenController extends Controller
             'reports_all' => ['sometimes', 'boolean'],
         ]);
 
+        // Since 2.0.0-bv: the admin's off switch for dictation (AiOff), `403 turned_off`.
+        if ($data['use_case'] === SttUseCase::Dictation->value) {
+            AiOff::refuse(AiOff::DICTATION);
+        }
         $practice = $data['use_case'] === PracticeSpeech::USE_CASE ? $practices->forToken($device, $data['session_id'] ?? null) : null;
         // A practice streams with dictation's engine: one channel, the person's microphone.
         $useCase = $data['use_case'] === PracticeSpeech::USE_CASE ? SttUseCase::Dictation : SttUseCase::from($data['use_case']);
@@ -122,6 +127,13 @@ final class SttTokenController extends Controller
         if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'off') {
             return response()->json(['provider' => null, 'mode' => 'off', 'expires_at' => null, 'keyterms' => [], 'grants' => []]);
         }
+
+        // Since 2.0.0-ca: while the server asks for it, a key goes only to an app that reports every grant it is given.
+        $sttGrants->requireReports($request->boolean('reports_all'), match (true) {
+            $practice !== null => 'speech in a practice',
+            $useCase === SttUseCase::Dictation => 'dictation',
+            default => 'live captions',
+        });
 
         // The server's own monthly limit stops a practice's speech too (it counts what that speech cost).
         if ($budget->limitReached()) {

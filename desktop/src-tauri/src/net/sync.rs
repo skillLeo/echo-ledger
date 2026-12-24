@@ -214,4 +214,14 @@ pub mod paths {
     pub fn held(data_dir: &std::path::Path) -> PathBuf {
         data_dir.join("held.json")
     }
+
+    /// A sign-in being taken over: there from before its token is kept until its queue is handed over (`owner`).
+    pub fn signing_in(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("signing_in.json")
+    }
+
+    /// The sign-in in which Keep waiting hid the Library's row for the recordings made here before it (the claim step).
+    pub fn claim_waiting(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("claim_waiting.json")
+    }
 }

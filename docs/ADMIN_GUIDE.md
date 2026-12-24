@@ -429,9 +429,9 @@ time: only opening the link claims it, so whoever opens theirs first gets it, an
 use. Asking for a link holds nothing. The percent, the plan and
 the months are `site.student_offer` in `config/echoledger.php`.
 
-**Card payments (Paddle), when they come:** `App\Services\Entitlements\StudentOffer::checkout($user, $plan)` gives
-the percent and the Paddle discount id (`PADDLE_STUDENT_DISCOUNT_ID` in `.env`; make a 30% discount in Paddle for it).
-Pass that discount to Paddle's checkout, and check `percentFor()` again when Paddle's webhook arrives.
+**Card payments and the student offer:** card checkout (Freemius, see Card payments below) sells only the full price.
+A request priced with the student offer or a promo code shows no card button and is paid by bank transfer or JazzCash
+at its lower amount, as before. `PADDLE_STUDENT_DISCOUNT_ID` is not used.
 
 ### Promo codes (since v1.6.2)
 **Admin panel → Promo codes** (staff who can see plans; making and changing them needs the Plans permission). Customers
@@ -544,6 +544,81 @@ checked) and an optional note, where `{reference}` becomes the request's code. T
 each request; apps older than v1.7 get the same as text. While all of them are empty, the older **Payment
 instructions** text is shown instead, as before.
 
+### Card payments (Freemius)
+
+People can pay for a plan by card through **Freemius**, which sells as the merchant of record: Freemius charges the
+card, handles the tax and sends the receipt, and pays the money out to the company. It is behind the **card_payments**
+interface flag, off for everyone; while it is off nothing changes anywhere, and the apps never read it.
+
+**Setting it up (super admin, once):**
+1. In the Freemius Developer Dashboard, make the product and one plan for each paid plan sold by card, priced in US
+   dollars: **Pro** at US$ 12 a month (US$ 108 a year; EchoLedger's checkout sells the month). **Business** has no card
+   price at launch: give it no Freemius plan ID, so it stays bank transfer and JazzCash. Give these plans **no free
+   trial** in Freemius: a trial license would switch a plan on before anything is paid (EchoLedger's own free trial is
+   separate). The card price lives only in Freemius; the rupee price on **Plans** stays the bank transfer price.
+2. **Admin panel → API Credentials → Freemius (card payments, optional):** **Product ID**, **Public key** and
+   **Secret key**, from the product's settings in the Freemius dashboard. They are stored encrypted and never shown
+   again; card payments count as set up only with all three.
+3. **Admin panel → Plans → Card payments** (staff who may change server settings): the **Freemius plan ID** of each
+   paid plan (digits, as Freemius shows it; two plans cannot share one), and **Test mode (Freemius sandbox)** while you
+   try it with Freemius's test cards. A plan with no ID is paid by bank transfer only. A checkout opened in test mode
+   stays a test one: its payments give a plan only while test mode is on. Turn test mode off here before customers
+   pay (saving notes when). For 30 days after that, and always for someone who opened a test checkout, a card payment
+   Freemius does not mark as live waits for you instead of switching a plan on (you are told), and so do that
+   license's later payments until one is marked live.
+4. In the Freemius dashboard's webhooks, add the address shown on **API Credentials → Webhook URLs** under "Freemius
+   webhook (card payments)" (it ends in `/api/webhooks/freemius`) and send these events: `license.created`,
+   `license.updated`, `license.extended`, `license.shortened`, `license.plan.changed`, `license.cancelled`,
+   `license.expired`, `license.deleted`, `payment.created`, `payment.refund` and `payment.dispute.created`.
+5. In the Freemius checkout's settings, set the address people go back to after paying to the one shown under it,
+   "Freemius return address after checkout" (it ends in `/app/settings/plan/card-payment`).
+6. **Admin panel → Interface flags → card_payments:** opt in yourself or a few people first; **Everyone** when a test
+   purchase has gone through from start to end (the steps and checks: docs/runbooks/CARD_SANDBOX_TEST.md).
+
+**What people see.** On **Pay for Pro** (the step after asking), **Pay by card** comes above the bank details: only
+for a plan with a Freemius plan ID, and not for a lower plan nor a price with a promo code or the student offer (those
+are paid by bank transfer). It opens Freemius's checkout with the account's email filled in and locked; the price
+there is in US dollars. After paying they come back to **Payment received**, which turns into **You're on Pro** when
+the payment is confirmed (usually within seconds). That page never switches a plan on by itself; only the signed
+webhook does.
+
+**What a card payment does.** The first payment approves the request exactly as **Approve** does for a bank transfer,
+until the end date Freemius gives the license and one day more, so a renewal whose news comes a little late never
+drops anyone: the person gets the same email and notice, and the activity log says "approved … by Card payment
+(Freemius)". It always gives the plan the request asked for: if the Freemius plan IDs were changed after the checkout,
+you are told instead. Then the plan follows the license: a renewal moves the end date (no email from us; Freemius sends
+the receipt), even one that comes after the plan ended (a charge Freemius tried again); a plan change at Freemius moves
+the plan, a cancelled renewal keeps the plan until its end, and an expired or deleted license ends it at once, the way
+an expiring bank plan ends. If another card license of the same workspace still runs, the workspace goes on that one's
+plan until its end instead.
+
+**Refunds and disputes.** Refunds are made by staff in the Freemius dashboard (the policy: 14 days on the first
+payment), never by this server. A **full refund** of the last payment, or a **dispute** with the bank, ends the card plan
+at once, as a deleted license does; a plan paid since by bank transfer or JazzCash stays. A **partial refund** keeps the
+plan running. You are told each time.
+
+**When you are told** (a notice in the bell and an email to each member of staff who answers upgrade requests). In
+each case below nothing changes until you change it by hand:
+- a card payment for an email with no account here, for a Freemius plan with no plan ID here, or by someone with no
+  request that went to card checkout for that plan;
+- a card payment that was not applied because the plan was changed since the license last set it (by staff, a bank
+  transfer or another license), its request was already decided another way, or a plan change waits to start;
+- a card payment for another plan than the request asked for (the Freemius plan IDs changed since the checkout);
+- a card payment from a checkout opened in test mode, after test mode was turned off: check in Freemius whether it was
+  a real payment;
+- a refund whose amount could not be matched to the license's last payment: end the plan on their page if it was a
+  full refund (full refunds and disputes are told too, but those end the card plan by themselves);
+- a card payment event that could not be applied after five tries: check the person's plan against Freemius.
+
+**Safety.** Every event must carry Freemius's signature, made with the secret key over the exact body; one without it
+or with a wrong one is refused and kept nowhere, and one for another product too. Each event is applied once, however
+often it is sent, and only in the order Freemius sent them: an older event never undoes a newer one, and an ended
+license comes back only with a newer event that grants it for longer than it ran (a renewal). An event without its
+time, or older than **Settings → Delete recordings & transcripts after** (the days webhook events are kept), is
+refused, so an old event sent again cannot change anything. The keys, and what an event holds, are never written to
+the log. Never roll back the card licenses migration once card payments are live: it drops each license's link to
+its account, and every renewal after that would come to you.
+
 ## 5. Usage and costs
 
 - **Admin panel → Server usage** (staff who see usage): minutes, tokens and the estimated cost at the top, each
@@ -616,6 +691,14 @@ starts, never to one already running.
   (during a call: "Suggestions are paused for now … Captions continue."). Raise the limit or the share to resume at
   once. 100 stops AI with transcription. Live Translate has its own budget and is not paused. Without a limit in US$
   nothing pauses.
+- **Turn off now** (Settings → Storage → Monthly limit, nothing ticked by default): stops any of transcription,
+  dictation, Live Translate, project AI, views and automatic titles at once for everyone, whatever the limits say. Use
+  it when a cost jumps or a provider has a problem. New work is refused when it starts and what is on its way finishes;
+  recording goes on, and a person's own Groq key is not affected. People see "… is turned off for now. Try again
+  later."; a recording waits in Failed uploads with its audio kept, and Retry sends it once transcription is back on.
+  Turning a feature back on asks **Confirm it's you**, as raising a limit does; turning one off never waits for it.
+  The Call Assistant, screen help, live captions and screen descriptions have their own switches. Every paid feature,
+  with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
 - **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):
   after this many screen descriptions in a month, a workspace's new screens keep only the text the person's computer
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
@@ -634,7 +717,12 @@ starts, never to one already running.
   minutes** on (same section, since 2.0.0-bz; off by default): the engine ends it there. With it on, the apps move to the
   next session without losing words; apps built before that release reconnect, so their captions pause a few seconds
   every 15 minutes. Turn it on on release day, once the Mac, Windows and phone apps that switch without a pause are out,
-  together with refusing speech tokens to apps that don't send `reports_all`.
+  together with **Only apps that report every live session** (below). The steps are in docs/runbooks/RELEASE_DAY_COSTS.md.
+- **Only apps that report every live session** (same section, since 2.0.0-ca; off by default): on, live captions,
+  dictation, a practice's speech and Live Translate start only in apps that send the usage of every session. An older
+  app is told "Update EchoLedger to keep using live captions" (or dictation, Live Translate); recording and uploading go
+  on as before. This closes the way an old app could stream without ever being counted. Turn it on with **End each live
+  session after 15 minutes**, once the new apps are out; turn it off again if many people are still on an older app.
 - **Count a live session that never sends its usage** (same section, on by default since 2.0.0-bx): a live session whose
   app never reported how long it streamed counts, 30 minutes after it ran out, as 10 minutes on each channel (less if it
   could last less; Usage shows it as "unreported session"). Only apps that report every session count this way: they

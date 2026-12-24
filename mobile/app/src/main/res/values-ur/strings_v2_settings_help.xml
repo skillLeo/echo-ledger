@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_set_help_answers">مدد</string>
+    <string name="v2_set_help_q_pay">Pro یا Business کی ادائیگی کیسے کروں؟</string>
+    <string name="v2_set_help_a_pay">اپ گریڈ دبائیں، کوئی پلان چنیں اور رقم ہمارے بینک اکاؤنٹ میں بھیجیں۔ پھر رسید کا اسکرین شاٹ لگائیں۔</string>
+    <string name="v2_set_help_q_approval">منظوری میں کتنا وقت لگتا ہے؟</string>
+    <string name="v2_set_help_a_approval">ہم ہر روز رسیدیں دیکھتے ہیں۔ زیادہ تر چند گھنٹوں میں ہو جاتی ہیں۔</string>
+    <string name="v2_set_help_q_receipt">ادائیگی کا اسکرین شاٹ کیسے بھیجوں؟</string>
+    <string name="v2_set_help_a_receipt">ترتیبات › پلان اور استعمال کھولیں، اپنی درخواست کھولیں اور رسید لگائیں دبائیں۔</string>
+    <string name="v2_set_help_q_key">ٹرانسکرپٹس میری اپنی Groq کلید سے کب بنتے ہیں؟</string>
+    <string name="v2_set_help_a_key">جس پلان میں ٹرانسکرپشن شامل نہیں، اس پر ٹرانسکرپٹس آپ کی اپنی مفت Groq کلید سے بنتے ہیں۔ console.groq.com پر ایک کلید بنائیں اور اسے ترتیبات › ٹرانسکرپشن کی کلید میں پیسٹ کریں۔</string>
+    <string name="v2_set_help_q_minutes">میرے منٹ کب نئے سرے سے شروع ہوتے ہیں؟</string>
+    <string name="v2_set_help_a_minutes">آپ کے منٹ ہر مہینے کی 1 تاریخ کو نئے سرے سے شروع ہوتے ہیں۔ بچے ہوئے منٹ اگلے مہینے میں نہیں جاتے۔</string>
+    <string name="v2_set_help_q_dark">ڈارک موڈ کیسے آن کروں؟</string>
+    <string name="v2_set_help_a_dark">ترتیبات › ظاہری شکل › تھیم میں جائیں اور ڈارک چنیں۔</string>
+    <string name="v2_set_help_q_delete">اپنا اکاؤنٹ کیسے حذف کروں؟</string>
+    <string name="v2_set_help_a_delete">ترتیبات › پرائیویسی اور ڈیٹا › میرا اکاؤنٹ حذف کریں میں جائیں۔ ہم آپ کی ریکارڈنگز اور ڈیٹا مٹا دیتے ہیں۔</string>
+</resources>

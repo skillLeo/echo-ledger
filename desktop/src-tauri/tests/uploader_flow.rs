@@ -2230,6 +2230,94 @@ async fn a_recording_made_under_one_account_is_not_sent_after_another_signs_in()
     assert_eq!(upload(&api(&server), &queue.items[0]).await.unwrap(), SESSION_ID);
 }
 
+#[tokio::test]
+async fn a_recording_of_a_sign_in_whose_account_was_never_read_is_not_sent_after_anyone_signs_in() {
+    use desktop_lib::net::sync::paths;
+    use desktop_lib::owner::{Owner, hand_over, sign_in_ends};
+
+    let data = tempfile::tempdir().unwrap();
+    let recording = data.path().join("recordings").join("r1");
+    std::fs::create_dir_all(&recording).unwrap();
+    let primary = write_file(&recording, "recording.flac", 2_500, 7);
+    let (server, _) = Flow::new(1_000, vec![Slot::fresh("primary", 2_500)]).start();
+    let unknown = Owner::new(&server.base_url(), None);
+    let sara = Owner::new(&server.base_url(), Some("sara@example.test"));
+    // An install from before v1.5 (or a sign-in the server could not tell): only the server is known.
+    unknown.save(data.path()).unwrap();
+    UploadQueue { items: vec![pending(&recording, primary)] }.save(&paths::uploads(data.path())).unwrap();
+
+    // Sara signs in: whose the recording is can't be told, so it never goes into her library.
+    sign_in_ends(data.path(), Some(&unknown)).unwrap();
+    assert!(!hand_over(data.path(), Some(&unknown), &sara, true).unwrap());
+    let queue = UploadQueue::load(&paths::uploads(data.path()));
+    assert!(queue.sendable(Some(&sara)).is_empty());
+    assert_eq!(queue.held(Some(&sara)), 1);
+    for id in queue.sendable(Some(&sara)) {
+        let mut item = queue.items.iter().find(|i| i.id() == id).unwrap().clone();
+        let _ = upload_with(&api(&server), &ServerConfig::default(), &mut item, UploadTiming::default(), &|_: &PendingUpload| {}).await;
+    }
+    // The next sign-in's account can't be read: not taken for a server without accounts either.
+    sign_in_ends(data.path(), Some(&sara)).unwrap();
+    hand_over(data.path(), Some(&sara), &unknown, false).unwrap();
+    assert!(UploadQueue::load(&paths::uploads(data.path())).sendable(Some(&unknown)).is_empty());
+    assert!(server.requests().is_empty(), "nothing was sent");
+
+    // The server answers that it has no accounts: the recording is its one account's, and goes.
+    hand_over(data.path(), Some(&unknown), &unknown, true).unwrap();
+    let queue = UploadQueue::load(&paths::uploads(data.path()));
+    assert_eq!(queue.sendable(Some(&unknown)), ["r1"]);
+    assert_eq!(upload(&api(&server), &queue.items[0]).await.unwrap(), SESSION_ID);
+}
+
+#[test]
+fn a_stored_copy_keeps_the_owner_a_sign_in_stamped_while_it_was_on_its_way() {
+    use desktop_lib::owner::Owner;
+    let ayesha = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+    let unknown = Owner::new("https://ledger.example.test", None);
+    let item = |name: &str, owner: Option<&Owner>| PendingUpload { dir: PathBuf::from(format!("/tmp/recordings/{name}")), owner: owner.cloned(), ..PendingUpload::default() };
+    // The upload worker took its copy before Sara signed in; the hand-over stamped the stored one as Ayesha's meanwhile.
+    let mut queue = UploadQueue { items: vec![item("r1", Some(&ayesha)), item("r2", Some(&unknown))] };
+    let mut copy = item("r1", None);
+    copy.state = states::UPLOADING.into();
+    copy.progress = Some(40);
+    assert!(queue.replace(&copy));
+    assert_eq!(queue.items[0].owner.as_ref(), Some(&ayesha), "the stamp stays");
+    assert_eq!((queue.items[0].state.as_str(), queue.items[0].progress), (states::UPLOADING, Some(40)), "the rest is the copy's");
+    assert!(queue.sendable(Some(&Owner::new("https://ledger.example.test", Some("sara@example.test")))).is_empty(), "so it never goes as Sara's");
+    // An account not known stays so as well; a copy's own owner is kept where the stored one has none.
+    assert!(queue.replace(&item("r2", None)));
+    assert_eq!(queue.items[1].owner.as_ref(), Some(&unknown));
+    let mut plain = UploadQueue { items: vec![item("r3", None)] };
+    assert!(plain.replace(&item("r3", Some(&ayesha))));
+    assert_eq!(plain.items[0].owner.as_ref(), Some(&ayesha));
+    // One discarded meanwhile is not brought back.
+    assert!(!queue.replace(&item("gone", None)));
+    assert_eq!(queue.items.len(), 2);
+}
+
+#[test]
+fn an_upload_round_sends_nothing_more_once_someone_signed_in_or_out() {
+    use desktop_lib::owner::{Owner, SignedInSince};
+    let ayesha = Owner::new("https://ledger.example.test", Some("ayesha@example.test"));
+    let sara = Owner::new("https://ledger.example.test", Some("sara@example.test"));
+    let unknown = Owner::new("https://ledger.example.test", None);
+    let item = |name: &str, owner: Option<&Owner>| PendingUpload { dir: PathBuf::from(format!("/tmp/recordings/{name}")), owner: owner.cloned(), ..PendingUpload::default() };
+    let queue = UploadQueue { items: vec![item("mine", None), item("hers", Some(&ayesha)), item("unknown", Some(&unknown))] };
+    let to_upload = |id: &str, asked: u64, now: u64, current: &Owner| queue.to_upload(id, asked, now, Some(current)).map(|i| i.map(|i| i.id()));
+    // A round read in sign-in 4 as Ayesha, still the one here: her own and the account's here.
+    assert_eq!(to_upload("mine", 4, 4, &ayesha), Ok(Some("mine".to_string())));
+    assert_eq!(to_upload("hers", 4, 4, &ayesha), Ok(Some("hers".to_string())));
+    // Stamped as someone else's since, of an account never read, or gone: skipped.
+    assert_eq!(to_upload("hers", 4, 4, &sara), Ok(None));
+    assert_eq!(to_upload("unknown", 4, 4, &sara), Ok(None));
+    assert_eq!(to_upload("unknown", 4, 4, &unknown), Ok(None));
+    assert_eq!(to_upload("gone", 4, 4, &ayesha), Ok(None));
+    // Someone signed in or out since (sign-in 5 here): the round ends, whatever the item.
+    for id in ["mine", "hers", "unknown", "gone"] {
+        assert_eq!(to_upload(id, 4, 5, &ayesha), Err(SignedInSince), "{id}");
+    }
+}
+
 // ---- The server holds the work (v1.6, P2.7) --------------------------------------------------------------------
 
 /// `503 maintenance` with `Retry-After`, as docs/API.md "Updates, announcements and maintenance" sends it.
@@ -2326,6 +2414,46 @@ async fn a_call_rule_s_session_is_deleted_then_erased_from_the_trash_and_kept_qu
     assert!(drain.stopped.is_some(), "R3 waits: deleted again next time (404) and erased then");
     let order: Vec<String> = server.requests().iter().map(|r| r.path().to_string()).collect();
     assert_eq!(order, ["/api/sessions/R1", "/api/bin/R1", "/api/sessions/R2", "/api/bin/R2", "/api/sessions/D1", "/api/sessions/R3", "/api/bin/R3"]);
+}
+
+#[tokio::test]
+async fn a_rule_s_deletion_after_a_switch_mid_recording_waits_for_the_recording_s_account_and_goes_with_its_token() {
+    use desktop_lib::call_rules;
+    use desktop_lib::net::sync::paths;
+    use desktop_lib::net::uploader::{DiscardQueue, PurgeSet, with_purges};
+    use desktop_lib::owner::{self, DeleteFor, Owner, SignIn};
+    // A call recorded while Ayesha was signed in; Sara signs in during it, and a contact's "Don't record" drops it.
+    // Its server session is Ayesha's: never deleted with Sara's token, and deleted (and erased from the Trash) with
+    // Ayesha's once she signs in again.
+    let server = MockServer::start(Router::new().fixed("DELETE", "/api/sessions/S-AYESHA", Reply::empty(204)).fixed("DELETE", "/api/bin/S-AYESHA", Reply::empty(204)));
+    let url = server.base_url();
+    let data = tempfile::tempdir().unwrap();
+    let dir = data.path();
+    let (ayesha, sara) = (Owner::new(&url, Some("ayesha@example.test")), Owner::new(&url, Some("sara@example.test")));
+    ayesha.save(dir).unwrap();
+    let recording = paths::recordings(dir).join("rec-ayesha");
+    std::fs::create_dir_all(&recording).unwrap();
+    std::fs::write(recording.join("recording.flac"), vec![1u8; 4096]).unwrap();
+    // The recording started in Ayesha's sign-in (number 0); Sara's (number 1) replaced it during the call.
+    let started = SignIn { number: 0, signed_in: true, owner: Some(ayesha.clone()) };
+    owner::hand_over(dir, Some(&ayesha), &sara, true).unwrap();
+    let now = SignIn { number: 1, signed_in: true, owner: Some(sara.clone()) };
+    let lock = Mutex::new(());
+    call_rules::drop_recording(dir, &recording, &["S-AYESHA".to_string()], &lock, || owner::delete_for(Some(&started), &now, Some(&ayesha), Some(&sara))).unwrap();
+    assert_eq!(owner::delete_for(Some(&started), &now, Some(&ayesha), Some(&sara)), DeleteFor::Held(ayesha.clone()));
+    let to_delete = || with_purges(DiscardQueue::load(&paths::discards(dir)).items, &PurgeSet::load(&paths::purges(dir)), &owner::held_sessions(dir));
+    assert!(to_delete().is_empty(), "Sara's round deletes nothing of Ayesha's");
+    let sara_api = ApiClient::new(&url, &[], Some("tok-sara".into())).unwrap();
+    let drain = desktop_lib::net::uploader::drain_discards_erasing(&sara_api, &to_delete(), &PurgeSet::load(&paths::purges(dir))).await;
+    assert!(drain.done.is_empty() && server.requests().is_empty(), "nothing sent with Sara's token");
+    owner::hand_over(dir, Some(&sara), &ayesha, true).unwrap();
+    assert_eq!(to_delete(), ["S-AYESHA"]);
+    let ayesha_api = ApiClient::new(&url, &[], Some("tok-ayesha".into())).unwrap();
+    let drain = desktop_lib::net::uploader::drain_discards_erasing(&ayesha_api, &to_delete(), &PurgeSet::load(&paths::purges(dir))).await;
+    assert_eq!((drain.done, drain.erased), (vec!["S-AYESHA".to_string()], vec!["S-AYESHA".to_string()]));
+    let sent: Vec<(String, Option<String>)> = server.requests().iter().map(|r| (r.path().to_string(), r.header("authorization").map(str::to_string))).collect();
+    let with_ayesha = |path: &str| (path.to_string(), Some("Bearer tok-ayesha".to_string()));
+    assert_eq!(sent, [with_ayesha("/api/sessions/S-AYESHA"), with_ayesha("/api/bin/S-AYESHA")], "only with Ayesha's token");
 }
 
 // ---- The storage is full (contract 2.0.0-al, STO-C): the recording stays here and waits for room ------------------

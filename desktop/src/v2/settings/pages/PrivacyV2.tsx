@@ -11,12 +11,13 @@ import { ExportProofDialog } from "../../../views/main/AccountFlows";
 import { V2_KIT } from "../accountKit";
 import { ConsentNotice } from "../../../views/main/ConsentNotice";
 import { Button, Dialog, ListRow, TextField } from "../../components";
-import { Group, LinkSetting, type Patch } from "./rows";
+import { Group, LinkSetting, SwitchSetting, type Patch } from "./rows";
 import { t } from "../../../i18n";
 
-export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
+export function PrivacyPageV2({ account, settings, patch, onAccount, onConsent }: {
   account: Account | null;
   settings: Settings;
+  patch: Patch;
   onAccount: (a: Account) => void;
   onConsent: () => void;
 }) {
@@ -55,6 +56,8 @@ export function PrivacyPageV2({ account, settings, onAccount, onConsent }: {
     <>
       <Group>
         <LinkSetting id="privacy.consent" value={settings.consentAcknowledged ? t("Acknowledged") : t("Not yet")} onOpen={onConsent} />
+        {/* Error reports (src-tauri/src/error_reports.rs): on by default, this computer only; off, nothing is sent. */}
+        <SwitchSetting id="privacy.error_reports" on={settings.errorReports} onChange={(on) => void patch({ errorReports: on })} />
       </Group>
       {account && (
         <Group footer={<>

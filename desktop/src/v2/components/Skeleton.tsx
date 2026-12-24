@@ -33,10 +33,14 @@ export function SkeletonRow({ end = true }: { end?: boolean }) {
 }
 
 /** How far something has gone (an upload, a transcription in parts), with its words. Determinate only. */
-export function Progress({ value, max = 100, label, valueText }: { value: number; max?: number; label: string; valueText?: string }) {
+export function Progress({ value, max = 100, label, valueText, tone }: {
+  value: number; max?: number; label: string; valueText?: string;
+  /** A limit's bar: amber when nearly used ("warn"), red when used up ("full"), as the plan page's meters are. */
+  tone?: "warn" | "full";
+}) {
   const part = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
-    <div className="el-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}
+    <div className={tone ? `el-progress el-progress--${tone}` : "el-progress"} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}
       aria-valuetext={valueText}>
       <span className="el-progress__fill" style={{ inlineSize: `${Math.round(part * 1000) / 10}%` }} />
     </div>

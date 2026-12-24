@@ -1,6 +1,7 @@
 // A window that hits an error while drawing shows what happened and a way back, never an empty window. Without it a
 // render error unmounts everything, and on a Mac the transparent main window is left dark with only the menu bar.
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { reportError } from "../lib/errorReports";
 
 type State = { error: Error | null };
 
@@ -13,6 +14,8 @@ export class WindowErrorBoundary extends Component<{ children: ReactNode; label:
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error(`[echoledger] the ${this.props.label} window could not draw`, error, info.componentStack);
+    // An error report while Send error reports is on: the error's name and places, never its text (lib/errorReports.ts).
+    reportError("render", error);
   }
 
   render() {

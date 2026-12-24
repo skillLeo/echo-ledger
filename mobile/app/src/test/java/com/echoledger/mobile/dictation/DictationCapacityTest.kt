@@ -82,6 +82,14 @@ class DictationCapacityTest : AppTest() {
                 .filter { it.toString().contains("\"use_case\":\"dictation\"") }
                 .map { it.toString().substringAfter("\"streamed_ms\":").takeWhile(Char::isDigit).toLong() }
 
+    /** The dictation's usage reports (queued or sent) as their report ids and grants. */
+    private fun dictationGrants(): List<Pair<String, String?>> =
+        com.echoledger.mobile.net.UsageQueue.of(app).all().filter { it.useCase == "dictation" }.map { it.reportId to it.grantId } +
+            server.requestsTo("POST", "/api/usage")
+                .map { kotlinx.serialization.json.Json.parseToJsonElement(it.bodyText()) as kotlinx.serialization.json.JsonObject }
+                .filter { it["use_case"].toString() == "\"dictation\"" }
+                .map { it["report_id"]!!.toString().trim('"') to it["grant_id"]?.toString()?.trim('"') }
+
     private fun tone() {
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         ShadowAudioRecord.setSource(
@@ -105,7 +113,7 @@ class DictationCapacityTest : AppTest() {
         server.on(
             "POST",
             "/api/stt/token",
-            FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x"))
+            FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x", grantId = GRANT_1))
         )
         server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
         val session = DictationSession(app, scope, {}, plan = { SttCapacity.Plan(firstWaitsMs = listOf(50L, 100L, 150L, 200L)) })
@@ -116,6 +124,9 @@ class DictationCapacityTest : AppTest() {
 
         pumpUntil("its report") { dictationReports().isNotEmpty() }
         assertEquals(listOf(0L), dictationReports())
+        // API 2.0.0-bx: under its token's grant, and no checkpoint left behind.
+        assertEquals(listOf(GRANT_1), dictationGrants().map { it.second })
+        assertEquals(emptyMap<String, Any>(), com.echoledger.mobile.net.StreamingCheckpoints.of(app).all())
     }
 
     @Test
@@ -126,7 +137,7 @@ class DictationCapacityTest : AppTest() {
         val gate = server.hold()
         server.on("POST", "/api/stt/token") { _ ->
             gate.await()
-            FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x"))
+            FakeServer.json(200, ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "x", grantId = GRANT_1))
         }
         server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
         val session = DictationSession(app, scope, {}, plan = { SttCapacity.Plan(firstWaitsMs = listOf(50L, 100L, 150L, 200L)) })
@@ -139,6 +150,8 @@ class DictationCapacityTest : AppTest() {
         pumpUntil("its report") { dictationReports().isNotEmpty() }
         assertEquals(listOf(0L), dictationReports())
         assertEquals("no stream was made", 0, provider.requestCount)
+        // API 2.0.0-bx: the 0 ms report settles that token's own grant.
+        assertEquals(listOf(GRANT_1), dictationGrants().map { it.second })
     }
 
     /** A provider's stream that refuses as AssemblyAI does when its minute is full (an Error, then close 1008). */
@@ -192,13 +205,16 @@ class DictationCapacityTest : AppTest() {
         )
         provider.start()
         val ws = provider.url("/").toString().replaceFirst("http", "ws")
+        // Each token's own grant (API 2.0.0-bx).
+        val granted = AtomicInteger()
         server.on("POST", "/api/stt/token") { request ->
+            val grant = "01kxsamplegrant000000000%02d".format(granted.incrementAndGet())
             FakeServer.json(
                 200,
                 if (request.bodyText().contains("\"fallback\":\"soniox\"")) {
-                    ServerFixtures.sonioxGrants(wsUrl = ws + "soniox")
+                    ServerFixtures.sonioxGrants(wsUrl = ws + "soniox", grantId = grant)
                 } else {
-                    ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "assemblyai")
+                    ServerFixtures.assemblyAiGrants(listOf("me"), emptyList(), wsUrl = ws + "assemblyai", grantId = grant)
                 }
             )
         }
@@ -218,10 +234,26 @@ class DictationCapacityTest : AppTest() {
         assertTrue(tokens.all { it.contains("\"protocols\":[\"soniox_rt\"]") })
         assertTrue("its configuration first", sonioxText.first().contains("stt-rt-v5"))
         assertFalse("never unavailable: ${messages.toSet()}", messages.any { it == DictationTokens.UNAVAILABLE })
+        assertTrue(tokens.all { it.contains("\"reports_all\":true") })
+        // While Soniox's stream runs, its report is checkpointed under its own token's grant (API 2.0.0-bx).
+        pumpUntil("the busy streams' reports") { dictationGrants().size >= 3 }
+        val running = com.echoledger.mobile.net.StreamingCheckpoints.of(app).all().values.single()
+        assertEquals("01kxsamplegrant00000000004", running.grantId)
 
         session.finish()
         pumpUntil("the words to be typed") { typed.isNotEmpty() }
         assertTrue(typed.single(), typed.single().contains("Hello there"))
         assertEquals("stopping sends Soniox's end-of-audio frame", "", sonioxText.last())
+        // Each token's period under its own grant, once; Soniox's final report took its checkpoint's place.
+        pumpUntil("every token's report") { dictationGrants().size >= 4 }
+        val reports = dictationGrants()
+        assertEquals((1..4).map { "01kxsamplegrant000000000%02d".format(it) }, reports.map { it.second }.sortedBy { it })
+        assertTrue("Soniox's report has its checkpoint's id", reports.any { it.first == running.reportId })
+        assertEquals(4, reports.map { it.first }.toSet().size)
+        assertEquals(emptyMap<String, Any>(), com.echoledger.mobile.net.StreamingCheckpoints.of(app).all())
+    }
+
+    private companion object {
+        const val GRANT_1 = "01kxsamplegrant0000000000a"
     }
 }

@@ -122,14 +122,25 @@ fun V2AskScreen(
     /** Ask inside a project's page: the scope is that project, with no picker and no page title. */
     fixedProject: ClientDto? = null,
     /** A file source opens the project it was asked about (its Files); none where no project is known. */
-    onOpenFile: ((projectId: String) -> Unit)? = null
+    onOpenFile: ((projectId: String) -> Unit)? = null,
+    /** Search's "Ask about “…”": the question to start from, written in and not yet asked (as on the computer). */
+    start: String? = null,
+    /** [start] is in the field: the shell forgets it, so coming back to Ask later starts empty again. */
+    onStarted: () -> Unit = {}
 ) {
     val all by vm.clients.collectAsState()
     val projects = fixedProject?.let { listOf(it) } ?: all
     // Ask across every recording first; a project's page asks that project.
     var selected by rememberSaveable { mutableStateOf(if (fixedProject == null) EVERYWHERE else fixedProject.id) }
-    var question by rememberSaveable { mutableStateOf("") }
+    var question by rememberSaveable { mutableStateOf(start.orEmpty()) }
     var state by remember { mutableStateOf<AskState>(AskState.Idle) }
+    LaunchedEffect(start) {
+        if (start != null) {
+            question = start
+            state = AskState.Idle
+            onStarted()
+        }
+    }
     // The language the app speaks (the account's while signed in), never the phone's own.
     val appLanguage = if (com.echoledger.mobile.ui.v2.account.appLocale().language == "ur") EchoLanguage.Urdu else EchoLanguage.English
     var answerIn by rememberSaveable { mutableStateOf(AskLanguage.from(appLanguage)) }

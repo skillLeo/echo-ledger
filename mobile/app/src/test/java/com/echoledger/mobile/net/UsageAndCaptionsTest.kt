@@ -94,6 +94,100 @@ class UsageAndCaptionsTest : AppTest() {
         assertEquals(listOf("rep-waiting1"), queue.all().map { it.reportId })
     }
 
+    // ---- live streams' checkpoints (API 2.0.0-bx) -------------------------------------------------------------------
+
+    @Test
+    fun `a stream a crash ended is queued from its checkpoint at the app's next start, and sent under its grant`() {
+        val grant = "01kxsamplegrant0000000000a"
+        // The last process: a stream ran 41 s, last checkpointed at 30 s, and the process was killed.
+        var streamed = 0L
+        val last = LiveUsage(StreamingCheckpoints.of(app), ticks = null)
+        val run = last.start { id ->
+            UsageReport(id, "live_captions", "assemblyai", ServerFixtures.SESSION_ID, streamed, 2, "2026-12-23T10:00:30Z", grant)
+        }
+        streamed = 30_000
+        run.checkpoint()
+        assertTrue(File(app.noBackupFilesDir, "streaming.json").exists())
+        assertTrue("nothing queued while it ran", UsageQueue.of(app).all().isEmpty())
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+
+        // This process: the app's start finds it.
+        val next = LiveUsage(StreamingCheckpoints.of(app), queued = { UsageWorker.schedule(app) }, ticks = null)
+        assertEquals(listOf(run.reportId), next.recover().map { it.reportId })
+        assertEquals(ListenableWorker.Result.success(), runWorker<UsageWorker>())
+
+        val sent = server.requestsTo("POST", "/api/usage").single().bodyText()
+        assertTrue(sent, sent.contains("\"report_id\":\"${run.reportId}\"") && sent.contains("\"streamed_ms\":30000"))
+        assertTrue(sent, sent.contains("\"grant_id\":\"$grant\"") && sent.contains("\"ended_at\":\"2026-12-23T10:00:30Z\""))
+        assertTrue(UsageQueue.of(app).all().isEmpty())
+        assertTrue(StreamingCheckpoints.of(app).all().isEmpty())
+        // The app's start does it, off the main thread, before anything else waits on it.
+        val start = File("src/main/java/com/echoledger/mobile/EchoLedgerApp.kt").readText()
+        assertTrue(start.contains("graph.scope.launch(Dispatchers.IO) { runCatching { graph.liveUsage.recover() } }"))
+    }
+
+    private val deviceA = "01JDEVICE0000000000000000A"
+    private val deviceB = "01JDEVICE0000000000000000B"
+
+    /** Signs out, and pairs this phone as another person ([device]) on the same server. */
+    private fun pairAs(device: String) = runBlocking {
+        app.graph.settings.clearPairing()
+        app.pairLocally(server, token = "7|eld_$device")
+        app.graph.settings.update { it.copy(deviceId = device) }
+    }
+
+    private fun usageSent(): List<String> = server.requestsTo("POST", "/api/usage").map { it.bodyText() }
+
+    @Test
+    fun `a token carries the pairing that got it, and its report goes only with that pairing`() {
+        server.on("POST", "/api/stt/token", FakeServer.json(200, ServerFixtures.assemblyAiGrants(grantId = "01kxsamplegrant0000000000a")))
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val token = runBlocking { app.graph.api()!!.sttToken("dictation", listOf("me"), null) }
+        assertEquals(com.echoledger.mobile.data.UsageAccount(server.baseUrl.trimEnd('/'), deviceA), token.account)
+
+        // A run starts under A; A signs out and B signs in on this phone while it streams; then it ends.
+        var streamed = 0L
+        val run = app.graph.liveUsage.start { id ->
+            UsageReport(id, "dictation", token.provider!!, null, streamed, 1, grantId = token.grantId, account = token.account)
+        }
+        pairAs(deviceB)
+        streamed = 12_000
+        run.end()
+
+        assertEquals(ListenableWorker.Result.success(), runWorker<UsageWorker>())
+        assertTrue("never sent under B: ${usageSent()}", usageSent().isEmpty())
+        assertEquals("kept for A", listOf(run.reportId), UsageQueue.of(app).all().map { it.reportId })
+
+        // A signs in again: it goes, with A's token.
+        pairAs(deviceA)
+        assertEquals(ListenableWorker.Result.success(), runWorker<UsageWorker>())
+        val sent = usageSent().single()
+        assertTrue(sent, sent.contains(run.reportId) && sent.contains("\"streamed_ms\":12000") && !sent.contains("account"))
+        assertEquals("Bearer 7|eld_$deviceA", server.requestsTo("POST", "/api/usage").single().headers["Authorization"])
+        assertTrue(UsageQueue.of(app).all().isEmpty())
+    }
+
+    @Test
+    fun `a checkpoint of a crashed run is recovered for its own account only, after an account change`() {
+        server.on("POST", "/api/usage", FakeServer.json(201, """{"report":{},"usage":{}}"""))
+        val a = com.echoledger.mobile.data.UsageAccount(server.baseUrl.trimEnd('/'), deviceA)
+        // The last process: a run of A's, checkpointed at 30 s, then killed. Then B signed in before the app started again.
+        val last = LiveUsage(StreamingCheckpoints.of(app), ticks = null)
+        val run = last.start { id -> UsageReport(id, "live_captions", "assemblyai", null, 30_000, 2, account = a) }
+        pairAs(deviceB)
+
+        val next = LiveUsage(StreamingCheckpoints.of(app), queued = { UsageWorker.schedule(app) }, ticks = null)
+        assertEquals(listOf(run.reportId), next.recover().map { it.reportId })
+        assertEquals(ListenableWorker.Result.success(), runWorker<UsageWorker>())
+
+        assertTrue("never sent under B", usageSent().isEmpty())
+        assertEquals(listOf(a), UsageQueue.of(app).all().map { it.account })
+        assertTrue("the checkpoint is gone, the report waits in the queue", StreamingCheckpoints.of(app).all().isEmpty())
+        pairAs(deviceA)
+        assertEquals(ListenableWorker.Result.success(), runWorker<UsageWorker>())
+        assertTrue(usageSent().single().contains(run.reportId))
+    }
+
     // ---- discard ----------------------------------------------------------------------------------------------------
 
     @Test
@@ -126,6 +220,8 @@ class UsageAndCaptionsTest : AppTest() {
         assertTrue(
             server.requestsTo("POST", "/api/stt/token").single().bodyText().contains("\"session_id\":\"${ServerFixtures.SESSION_ID}\"")
         )
+        // API 2.0.0-bx: the phone reports every grant it gets.
+        assertTrue(server.requestsTo("POST", "/api/stt/token").single().bodyText().contains("\"reports_all\":true"))
         assertTrue("no artifacts in an open session", !server.requestsTo("POST", "/api/sessions").single().bodyText().contains("artifacts"))
     }
 

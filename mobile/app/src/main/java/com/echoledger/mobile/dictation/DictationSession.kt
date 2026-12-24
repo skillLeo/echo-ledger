@@ -16,6 +16,7 @@ import com.echoledger.mobile.data.SttTokenResponse
 import com.echoledger.mobile.data.UsageReport
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.net.ApiException
+import com.echoledger.mobile.net.LiveUsage
 import com.echoledger.mobile.net.NotPairedException
 import com.echoledger.mobile.net.SttCapacity
 import com.echoledger.mobile.net.SttEvent
@@ -49,7 +50,11 @@ class DictationTokens(
     sealed interface Outcome {
         data class Token(val token: SttTokenResponse) : Outcome
 
-        data class Refused(val message: String) : Outcome
+        /**
+         * [unused]: a token that came but no stream of the phone can use, which names a grant: reported at 0 ms, so the
+         * server settles it (API 2.0.0-bx).
+         */
+        data class Refused(val message: String, val unused: SttTokenResponse? = null) : Outcome
 
         /** Let go while the server's queue was waited out: nothing to say. */
         object Abandoned : Outcome
@@ -70,7 +75,7 @@ class DictationTokens(
                 ) {
                     Outcome.Token(token)
                 } else {
-                    Outcome.Refused(UNAVAILABLE)
+                    Outcome.Refused(UNAVAILABLE, unused = token.takeIf { it.grantId != null })
                 }
             } catch (e: ApiException) {
                 when {
@@ -174,7 +179,8 @@ class DictationSession(
 
     @Volatile private var streamer: SttStreamer? = null
 
-    @Volatile private var provider: String? = null
+    /** The usage of the stream in use, checkpointed while it runs (API 2.0.0-bx); null on a v1 server. */
+    @Volatile private var usage: LiveUsage.Run? = null
     private var turns = DictationTurns()
 
     /** This dictation's busy refusals (CA-A9). */
@@ -209,8 +215,13 @@ class DictationSession(
             if (message != null || api == null) return@launch fail(message ?: DictationTokens.NOT_PAIRED)
             val outcome = DictationTokens(api).fetch(settings.clientId, stillWanted = { !stopRequested }) { forgetClient() }
             val token = when (outcome) {
-                is DictationTokens.Outcome.Refused -> return@launch fail(outcome.message)
+                is DictationTokens.Outcome.Refused -> {
+                    outcome.unused?.let { reportUnopened(it, settings) }
+                    return@launch fail(outcome.message)
+                }
+
                 DictationTokens.Outcome.Abandoned -> return@launch idle()
+
                 is DictationTokens.Outcome.Token -> outcome.token
             }
             // Let go before the connection was ready: nothing to insert, and the token's grant closes at nothing.
@@ -221,12 +232,11 @@ class DictationSession(
             if (!openMic()) {
                 val made = synchronized(streams) {
                     streamSet++
-                    streamer.also {
-                        it?.stop()
-                        streamer = null
-                    }
+                    streamer?.stop()
+                    streamer = null
+                    usage.also { usage = null }
                 }
-                report(made, settings, provider)
+                made?.end()
                 return@launch fail(MIC_UNAVAILABLE)
             }
             beep(settings, start = true)
@@ -240,12 +250,13 @@ class DictationSession(
 
     /**
      * Opens [token]'s stream in place of stream [set] (the one in use), the audio that one had not sent going first, and
-     * reports the replaced one's time as its own engine's. False when [set] is no longer the one in use.
+     * reports the replaced one's time as its own engine's, under its own token's grant. False when [set] is no longer the
+     * one in use.
      */
     private fun open(token: SttTokenResponse, set: Int, settings: AppSettings): Boolean {
         val grant = token.grants.first { it.protocol in DictationTokens.PROTOCOLS }
         val earlier: SttStreamer?
-        val earlierProvider: String?
+        val earlierUsage: LiveUsage.Run?
         synchronized(streams) {
             if (set != streamSet) return false
             capacity.granted(token.provider)
@@ -253,16 +264,16 @@ class DictationSession(
             capacity.opened(mine, 1)
             val next = SttStreamer(grant, { onEvent(it, mine) }, onEnd = { ended(mine, it) })
             earlier = streamer
-            earlierProvider = provider
+            earlierUsage = usage
             streamer = next
-            provider = token.provider
+            usage = track(next, token, settings)
             earlier?.let {
                 next.carry(it.handOver())
                 it.stop()
             }
             next.start()
         }
-        earlier?.let { report(it, settings, earlierProvider) }
+        earlierUsage?.end()
         return true
     }
 
@@ -292,7 +303,10 @@ class DictationSession(
                 is DictationTokens.Outcome.Token -> if (!open(outcome.token, set, settings)) reportUnopened(outcome.token, settings)
 
                 // Refused for good now: what was heard is typed, and the keyboard says why it stopped.
-                is DictationTokens.Outcome.Refused -> if (wanted(set)) complete(insert = true, said = outcome.message)
+                is DictationTokens.Outcome.Refused -> {
+                    outcome.unused?.let { reportUnopened(it, settings) }
+                    if (wanted(set)) complete(insert = true, said = outcome.message)
+                }
 
                 DictationTokens.Outcome.Abandoned -> Unit
             }
@@ -379,17 +393,21 @@ class DictationSession(
         withContext(Dispatchers.IO) { reader?.join(2_000) }
         reader = null
         // A busy stream's new start, still waiting, is void now.
-        val stream = synchronized(streams) {
+        val (stream, streamUsage) = synchronized(streams) {
             streamSet++
-            streamer
+            streamer to usage
         }
-        val streamProvider = provider
         stream?.stop()
         delay(FLUSH_MS) // the provider sends the last turn
-        synchronized(streams) { if (streamer === stream) streamer = null }
+        synchronized(streams) {
+            if (streamer === stream) {
+                streamer = null
+                usage = null
+            }
+        }
         val settings = graph.settings.current()
         beep(settings, start = false)
-        report(stream, settings, streamProvider)
+        streamUsage?.end()
         val text = DictationText.compose(
             turns.finished(),
             settings.dictationCleanup,
@@ -404,30 +422,35 @@ class DictationSession(
     }
 
     /**
-     * [stream]'s time as [provider]'s. One whose socket never opened reports 0 ms, so the server closes its token's grant
-     * at nothing (API 2.0.0-bf); a v1 server has no usage endpoint.
+     * [stream]'s usage, as [token]'s engine's and under its grant (API 2.0.0-bx): checkpointed while it runs, its time
+     * reported at [LiveUsage.Run.end]. One whose socket never opened reports 0 ms, so the server closes its token's grant
+     * at nothing (API 2.0.0-bf); a v1 server has no usage endpoint: null.
      */
-    private fun report(stream: SttStreamer?, settings: AppSettings, provider: String?) {
-        if (stream != null) usage(settings, provider, stream.streamedMs())
+    private fun track(stream: SttStreamer, token: SttTokenResponse, settings: AppSettings): LiveUsage.Run? {
+        if (!settings.serverIsV1_1) return null
+        return graph.liveUsage.start { id -> usage(id, token, stream.streamedMs()) }
     }
 
-    /** A token no stream was made for (the dictation was let go meanwhile, or another start took its place): 0 ms. */
-    private fun reportUnopened(token: SttTokenResponse, settings: AppSettings) = usage(settings, token.provider, 0L)
-
-    private fun usage(settings: AppSettings, provider: String?, streamedMs: Long) {
+    /**
+     * A token no stream was made for (the dictation was let go meanwhile, another start took its place, or none of its
+     * streams can be used here): 0 ms under its grant.
+     */
+    private fun reportUnopened(token: SttTokenResponse, settings: AppSettings) {
         if (!settings.serverIsV1_1) return
-        UsageWorker.report(
-            context,
-            UsageReport(
-                reportId = UUID.randomUUID().toString(),
-                useCase = "dictation",
-                provider = provider ?: "assemblyai",
-                streamedMs = streamedMs.coerceIn(0, 86_400_000),
-                channels = 1,
-                endedAt = Instant.now().toString()
-            )
-        )
+        UsageWorker.report(context, usage(UUID.randomUUID().toString(), token, 0L))
     }
+
+    /** [token]'s report: its engine, its grant, and the pairing that got it. */
+    private fun usage(reportId: String, token: SttTokenResponse, streamedMs: Long) = UsageReport(
+        reportId = reportId,
+        useCase = "dictation",
+        provider = token.provider ?: "assemblyai",
+        streamedMs = streamedMs.coerceIn(0, 86_400_000),
+        channels = 1,
+        endedAt = Instant.now().toString(),
+        grantId = token.grantId,
+        account = token.account
+    )
 
     private fun beep(settings: AppSettings, start: Boolean) {
         if (!settings.dictationSounds) return

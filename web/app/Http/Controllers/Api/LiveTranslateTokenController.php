@@ -12,6 +12,7 @@ use App\Models\Device;
 use App\Services\CredentialVault;
 use App\Services\LiveTranslate\LiveTranslateBudget;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AiOff;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\SttGrants;
 use App\Services\Workspaces\PlanLimits;
@@ -67,10 +68,14 @@ final class LiveTranslateTokenController extends Controller
             'reports_all' => ['sometimes', 'boolean'],
         ]);
         app(PlanLimits::class)->assertFeature($device->workspace_id, 'live_translate', $device->user_id);
+        // Since 2.0.0-bv: the admin's off switch (AiOff), `403 turned_off`.
+        AiOff::refuse(AiOff::LIVE_TRANSLATE);
         $spending = $budget->state($device->workspace_id);
         if ($spending['reached']) {
             $this->assertMayContinue($device, (float) $spending['used_usd'], (float) $spending['limit_usd'], $request->boolean('continue_over_budget'));
         }
+        // Since 2.0.0-ca: while the server asks for it, a key goes only to an app that reports every key it is given.
+        $sttGrants->requireReports($request->boolean('reports_all'), 'Live Translate');
         $sttGrants->assertRoom($device, SttGrants::KIND_TRANSLATE);
         $key = $vault->get('soniox', 'api_key');
         if ($key === null || $key === '') {

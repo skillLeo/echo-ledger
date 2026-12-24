@@ -91,6 +91,31 @@ history, so we see which error hits how many people after a release.
 - A report carries the kind of error, its stack, the log event's fixed label, the OS and the Rust version: never the
   text of a panic or an error (it can quote data), other log fields, breadcrumbs or the host name.
 
+### Desktop app (Mac and Windows)
+
+The owner's decision of 23 Dec (§7): Sentry for the apps too, as the free plan allows. The desktop has it at launch.
+
+- Crate `sentry` 0.49.6, the relay's, with only `backtrace`, `contexts`, `panic` and `reqwest` (the app's own reqwest
+  with rustls and ring: no second TLS stack, no OpenSSL), in `desktop/src-tauri/src/error_reports.rs`.
+- What is reported: a panic in the core, and a window's uncaught error, an unhandled rejection with an Error, or a
+  window that could not draw (`desktop/src/lib/errorReports.ts`, through the `error_report` command). A crash that is
+  not a panic (the system ending the app) is not.
+- A report carries the kind of error, its stack and places in the code (home folders as `~`, email addresses and IP
+  addresses taken out), the window's name and a fixed label, the app's version, the OS, the Rust version and the
+  computer's model and chip. Never the text of a panic or an error (it can quote a transcript, a name or a path), a
+  user, a request, breadcrumbs, extra data, tags, the host name or the computer's name. A window's frames outside the
+  app's own scripts are left out. Each kind of window error goes once per run, and at most 25 a run.
+- Settings › Privacy › **Send error reports**, on by default, this computer only; off, nothing is sent. Never in the
+  smoke test.
+- The DSN: a repository **variable** (not a secret, never in the sources) `SENTRY_DSN_DESKTOP`, built in by the
+  tauri-action steps of `desktop-mac.yml` and `desktop-windows.yml`. Unset or empty: the app sends nothing. A v* tag's
+  build reports as `production`, any other CI build as `staging`. For a local test, a debug build reads
+  `ECHOLEDGER_SENTRY_DSN` in its place (empty turns it off); a release build never does.
+- In the Sentry project ("echoledger-desktop", EU region): turn on **Prevent Storing of IP Addresses** and keep the
+  default data scrubbers on, so the server keeps no address of the computer that sent a report either.
+- The privacy policy names Sentry for the apps: "error reports from the apps with the kind of error and where in the
+  app it happened, which you can turn off in Settings; never recordings, transcripts, names, files or email addresses."
+
 ### Phone app: error reports
 
 The owner decided on 23 Dec 2026 that the apps report errors too, with the same scrubbing as the server and relay.
@@ -107,10 +132,6 @@ The owner decided on 23 Dec 2026 that the apps report errors too, with the same 
 - **No sessions or performance:** no release-health sessions, traces, profiles or logs.
 - **In Sentry (the project's settings):** Data Scrubber on, "Prevent Storing of IP Addresses" on.
 - **Play:** Data safety's Crash logs and Diagnostics answers say collected, not shared, optional (docs/LAUNCH.md).
-
-### Desktop app
-
-Added the same way on its own branch; until then the desktop sends no reports (desktop/RELEASE.md).
 
 ## Who reacts
 
