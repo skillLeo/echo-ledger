@@ -153,6 +153,7 @@ object NoticeWords {
         NotifyCategory.SHARING -> R.string.c_sharing to R.string.c_sharing_d
         NotifyCategory.ACCOUNT -> R.string.c_account to R.string.c_account_d
         NotifyCategory.USAGE -> R.string.c_usage to R.string.c_usage_d
+        NotifyCategory.PLAN_PAYMENTS -> R.string.c_plan_payments to R.string.c_plan_payments_d
         NotifyCategory.STORAGE -> R.string.c_storage to R.string.c_storage_d
         NotifyCategory.LIVE_TRANSLATE -> R.string.c_live_translate to R.string.c_live_translate_d
         NotifyCategory.UPDATES -> R.string.c_updates to R.string.c_updates_d
@@ -169,6 +170,7 @@ object NoticeWords {
         NotifyCategory.SHARING -> R.string.c_sharing_t to R.string.c_sharing_b
         NotifyCategory.ACCOUNT -> R.string.c_account_t to R.string.c_account_b
         NotifyCategory.USAGE -> R.string.c_usage_t to R.string.c_usage_b
+        NotifyCategory.PLAN_PAYMENTS -> R.string.c_plan_payments_t to R.string.c_plan_payments_b
         NotifyCategory.STORAGE -> R.string.c_storage_t to R.string.c_storage_b
         NotifyCategory.LIVE_TRANSLATE -> R.string.c_live_translate_t to R.string.c_live_translate_b
         NotifyCategory.UPDATES -> R.string.c_updates_t to R.string.c_updates_b

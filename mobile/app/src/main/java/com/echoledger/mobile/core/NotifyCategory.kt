@@ -1,9 +1,9 @@
 package com.echoledger.mobile.core
 
 /**
- * The 11 kinds of notification (since v1.5, Phase 1C): one Android channel each, the same list in Settings →
- * Notifications on the phone and the desktop, and the email preferences on the web. Recording has a second Android
- * channel for the question after a call, which must pop up while "Recording now" stays quiet.
+ * The kinds of notification (since v1.5, Phase 1C; Plan & payments since 2.1, as the desktop's): one Android channel each,
+ * the same list in Settings → Notifications on the phone and the desktop, and the email preferences on the web. Recording
+ * has a second Android channel for the question after a call, which must pop up while "Recording now" stays quiet.
  * [critical]: says that recording stopped working, so quiet hours never hold it back.
  */
 enum class NotifyCategory(
@@ -89,6 +89,15 @@ enum class NotifyCategory(
         testTitle = "80% of this month's minutes used",
         testBody = "240 of 300 minutes"
     ),
+    PLAN_PAYMENTS(
+        "plan_payments",
+        "plan_payments",
+        "Plan & payments",
+        "Your plan request, payment checks and your plan ending",
+        Level.DEFAULT,
+        testTitle = "Checking your payment for Pro",
+        testBody = "This is how a payment update looks. Nothing was sent."
+    ),
     STORAGE(
         "storage",
         "storage",
@@ -148,7 +157,7 @@ enum class NotifyCategory(
             // A call that was not recorded (since v1.8): recording calls did not work, so it is about readiness.
             "missed_recording" -> READINESS
 
-            "shared_with_you", "invitation" -> SHARING
+            "shared_with_you", "invitation", "share_viewed" -> SHARING
 
             "device_paired", "sign_in", "password_changed", "two_factor" -> ACCOUNT
 
@@ -157,7 +166,10 @@ enum class NotifyCategory(
             // STO-C: storage almost full, full, or a call that could not be saved.
             "storage_alert" -> STORAGE
 
-            else -> OTHER
+            // As the desktop's: a plan request and its answer (upgrade_*), and the plan ending or ended.
+            "plan_ending", "plan_ended" -> PLAN_PAYMENTS
+
+            else -> if (kind?.startsWith("upgrade_") == true) PLAN_PAYMENTS else OTHER
         }
 
         /**

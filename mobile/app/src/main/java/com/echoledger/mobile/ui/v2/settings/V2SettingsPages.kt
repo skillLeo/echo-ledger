@@ -281,6 +281,7 @@ private fun kindWords(category: NotifyCategory): Pair<Int, Int> = when (category
     NotifyCategory.SHARING -> R.string.v2_ntf_sharing to R.string.v2_ntf_sharing_help
     NotifyCategory.ACCOUNT -> R.string.v2_ntf_account to R.string.v2_ntf_account_help
     NotifyCategory.USAGE -> R.string.v2_ntf_usage to R.string.v2_ntf_usage_help
+    NotifyCategory.PLAN_PAYMENTS -> R.string.v2_ntf_plan_payments to R.string.v2_ntf_plan_payments_help
     NotifyCategory.STORAGE -> R.string.v2_ntf_storage to R.string.v2_ntf_storage_help
     NotifyCategory.LIVE_TRANSLATE -> R.string.v2_ntf_live_translate to R.string.v2_ntf_live_translate_help
     NotifyCategory.UPDATES -> R.string.v2_ntf_updates to R.string.v2_ntf_updates_help

@@ -131,6 +131,10 @@
     <string name="c_usage_d">Close to or at the monthly limit</string>
     <string name="c_usage_t">80% of this month\'s minutes used</string>
     <string name="c_usage_b">240 of 300 minutes</string>
+    <string name="c_plan_payments">Plan &amp; payments</string>
+    <string name="c_plan_payments_d">Your plan request, payment checks and your plan ending</string>
+    <string name="c_plan_payments_t">Checking your payment for Pro</string>
+    <string name="c_plan_payments_b">This is how a payment update looks. Nothing was sent.</string>
     <string name="c_live_translate">Live Translate</string>
     <string name="c_live_translate_d">Live Translate is running</string>
     <string name="c_live_translate_t">Live Translate</string>

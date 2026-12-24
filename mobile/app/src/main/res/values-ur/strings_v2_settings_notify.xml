@@ -31,6 +31,8 @@
     <string name="v2_ntf_account_help">کسی نئے ڈیوائس سے سائن اِن، اور اکاؤنٹ کی دوسری تبدیلیاں</string>
     <string name="v2_ntf_usage">استعمال اور حدیں</string>
     <string name="v2_ntf_usage_help">ماہانہ حد کے قریب یا اس تک</string>
+    <string name="v2_ntf_plan_payments">پلان اور ادائیگیاں</string>
+    <string name="v2_ntf_plan_payments_help">آپ کی پلان کی درخواست، ادائیگی کی جانچ اور پلان کا ختم ہونا</string>
     <string name="v2_ntf_live_translate">لائیو ترجمہ</string>
     <string name="v2_ntf_live_translate_help">لائیو ترجمہ چل رہا ہے</string>
     <string name="v2_ntf_updates">ایپ اپ ڈیٹس</string>
