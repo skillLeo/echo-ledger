@@ -113,7 +113,7 @@ class RowPopupMenuTest : ScreenTest() {
     /** The menu's lines by their actions.json ids, top to bottom. */
     private fun menuIds(): List<String> = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
         .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { t -> t.startsWith(ACTION_TAG) }?.removePrefix(ACTION_TAG) }
-        .filter { it.startsWith("recording.") || it == "file.rename" }
+        .filter { it.startsWith("recording.") || it.startsWith("file.") }
 
     @Test
     fun withTheFlagOnALongPressOpensTheMenuInTheComputersOrder() {
@@ -131,6 +131,7 @@ class RowPopupMenuTest : ScreenTest() {
                 "recording.moveToProject",
                 "recording.select",
                 "file.rename",
+                "file.share",
                 "recording.exportAs",
                 "recording.exportForAi",
                 "recording.moveToTrash"
