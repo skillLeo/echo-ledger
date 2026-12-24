@@ -80,7 +80,9 @@ internal object MessageHtml {
             pieces(all).forEachIndexed { i, t ->
                 blocks += when {
                     kind == "h2" -> MessageBlock.Heading(2, t, dir)
+
                     kind == "h3" -> MessageBlock.Heading(3, t, dir)
+
                     kind == "li" -> {
                         val (ordered, n) = lists.lastOrNull() ?: (false to 0)
                         // A long item's further pieces go on under it, without a second marker.
@@ -91,7 +93,9 @@ internal object MessageHtml {
                         }
                         MessageBlock.Item(marker, (lists.size - 1).coerceAtLeast(0), t, dir)
                     }
+
                     quotes > 0 -> MessageBlock.Quote(t, dir)
+
                     else -> MessageBlock.Paragraph(t, dir)
                 }
             }
@@ -224,9 +228,13 @@ internal object MessageHtml {
     private fun mark(tag: String, attrs: Map<String, String>, outer: Mark?, look: MessageLook): Mark? {
         val own = when (tag) {
             "strong", "b" -> SpanStyle(fontWeight = FontWeight.SemiBold)
+
             "em", "i" -> SpanStyle(fontStyle = FontStyle.Italic)
+
             "u" -> SpanStyle(textDecoration = TextDecoration.Underline)
+
             "s" -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+
             "span" -> SpanStyle(
                 color = attrs["data-color"]?.let { look.colours[it] } ?: Color.Unspecified,
                 fontSize = when (attrs["data-size"]) {
@@ -235,18 +243,23 @@ internal object MessageHtml {
                     else -> TextUnit.Unspecified
                 }
             )
+
             "a" -> null
+
             else -> return null
         }
         val href = if (tag == "a") safeLink(attrs["href"]) else null
         val style = when {
             outer?.style == null -> own
+
             own == null -> outer.style
+
             // Underline and line-through together, as the browser draws <u><s>.
             own.textDecoration != null && outer.style.textDecoration != null -> {
                 val both = TextDecoration.combine(listOfNotNull(outer.style.textDecoration, own.textDecoration))
                 outer.style.merge(own).copy(textDecoration = both)
             }
+
             else -> outer.style.merge(own)
         }
         return Mark(tag, style, href ?: outer?.href)
@@ -276,7 +289,9 @@ internal object MessageHtml {
                     val linked = TextLinkStyles(SpanStyle(color = look.link, textDecoration = TextDecoration.Underline))
                     withLink(LinkAnnotation.Url(link, linked)) { mark?.style?.let { withStyle(it) { append(t) } } ?: append(t) }
                 }
+
                 mark?.style != null -> withStyle(mark.style) { append(t) }
+
                 else -> append(t)
             }
         }
