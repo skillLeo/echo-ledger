@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -165,6 +166,25 @@ class RowPopupMenuTest : ScreenTest() {
         pumpUntil("the delete") { server.requestsTo("POST", "/api/sessions/bulk").any { it.bodyText().contains("\"delete\"") } }
         assertTrue(server.requestsTo("POST", "/api/sessions/bulk").last().bodyText().contains("01JB"))
         assertFalse("nothing asked first", has("Delete this recording?"))
+    }
+
+    @Test
+    fun whileChoosingTheBarOffersExportBesideMoveLabelsAndTrash() {
+        seed(rowMenu = true)
+        longPress("Bilal Traders")
+        pumpUntil("the menu") { has("Move to Trash") }
+        tap("Select")
+        pumpUntil("choosing") { has("1 selected") }
+        compose.onAllNodes(hasContentDescription("Export") and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        pumpUntil("its formats") { has("Subtitles (.srt)") }
+    }
+
+    @Test
+    fun withTheFlagOffTheBarKeepsExportInItsMenu() {
+        seed(rowMenu = false)
+        longPress("Bilal Traders")
+        pumpUntil("choosing") { has("1 selected") }
+        assertTrue(compose.onAllNodes(hasContentDescription("Export") and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

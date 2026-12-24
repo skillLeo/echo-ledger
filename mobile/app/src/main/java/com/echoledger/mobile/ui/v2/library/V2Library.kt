@@ -757,7 +757,8 @@ fun V2LibraryScreen(
                     choices = OrganiseChoices.of(visible.filter { it.id in ticked }),
                     reads = ReadChoices.of(visible.filter { it.id in ticked }),
                     onAddToList = { addingToList = true },
-                    canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) }
+                    canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) },
+                    rowMenu = rowMenuOn
                 )
             },
             filterRow = {
