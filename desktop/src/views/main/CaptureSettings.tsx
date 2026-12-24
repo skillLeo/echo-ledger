@@ -399,14 +399,15 @@ export function previewLines(value: unknown): 2 | 3 | 5 {
 export function CaptionPreview({ style, lines }: { style: CaptionStyle; lines?: number }) {
   const size = style.size === "small" ? 13 : style.size === "large" ? 19 : 15;
   const sample = { fontSize: size, background: `rgba(24, 25, 27, ${style.opacity / 100})`, "--caption-lines": previewLines(lines) } as CSSProperties;
-  const client = <span style={{ color: style.clientColor ?? DEFAULT_CLIENT_COLOR }}>{style.compact ? "" : "Client  "}</span>;
+  // The sample in the window's language, the speakers named as the captions name them (an Urdu window: کلائنٹ, میں).
+  const client = <span style={{ color: style.clientColor ?? DEFAULT_CLIENT_COLOR }}>{style.compact ? "" : `${t("Client")}  `}</span>;
   return (
     <div className="set-preview" aria-hidden="true">
       <div className="caption-sample" style={sample}>
         <div className="caption-sample-lines">
-          <div dir="auto">{client}Can you send the estimate by Monday?</div>
-          <div dir="auto"><span style={{ color: style.meColor ?? DEFAULT_ME_COLOR }}>{style.compact ? "" : "Me  "}</span>Yes, with the timeline.</div>
-          <div dir="auto">{client}Great, thanks.</div>
+          <div dir="auto">{client}{t("Can you send the estimate by Monday?")}</div>
+          <div dir="auto"><span style={{ color: style.meColor ?? DEFAULT_ME_COLOR }}>{style.compact ? "" : `${t("Me")}  `}</span>{t("Yes, with the timeline.")}</div>
+          <div dir="auto">{client}{t("Great, thanks.")}</div>
         </div>
       </div>
     </div>
