@@ -684,6 +684,15 @@ fun SummaryPane(vm: MainViewModel, item: LibraryItem, ready: Boolean, notesOnPla
                 }
             }
         }
+        // Written notes again in the other language, on asking (the computer's Notes language switch).
+        notes?.takeIf { it.status !in setOf("pending", "failed", "skipped") }?.let { note ->
+            val roman = note.language == "roman_urdu"
+            EchoButton(
+                stringResource(if (roman) R.string.v2_rec_notes_again_english else R.string.v2_rec_notes_again_roman),
+                { scope.launch { vm.makeNotes(item.id, if (roman) "en" else "roman_urdu")?.let { notes = it } } },
+                kind = EchoButtonKind.Quiet
+            )
+        }
         if (notes == null || notes?.status in setOf("failed", "skipped")) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),

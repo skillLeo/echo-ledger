@@ -29,6 +29,7 @@ import com.echoledger.mobile.data.TranscriptSummary
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
@@ -1495,5 +1496,25 @@ class RecordingPageTest : ScreenTest() {
         pumpUntil("notes asked") { server.requestsTo("POST", "/api/sessions/.+/notes").isNotEmpty() }
         press("Moments")
         awaitText("Bookmark · Price")
+    }
+
+    @Test
+    fun writtenCallNotesCanBeWrittenAgainInTheOtherLanguage() {
+        val notes = """{"data":{"id":"n1","session_id":"${ServerFixtures.SESSION_ID}","status":"completed","language":"en",""" +
+            """"sections":[{"key":"asked","heading":"Asked for","items":[{"text":"Send the invoice","at_ms":1000}]}]}}"""
+        server.on("GET", "/api/sessions/${ServerFixtures.SESSION_ID}/notes", FakeServer.json(200, notes))
+        server.on(
+            "POST",
+            "/api/sessions/${ServerFixtures.SESSION_ID}/notes",
+            FakeServer.json(200, notes.replace("\"completed\"", "\"pending\"").replace("\"en\"", "\"roman_urdu\""))
+        )
+        open()
+        awaitText("Hi, thanks for calling.")
+        press("Summary")
+        awaitText("Send the invoice")
+        press("Write again in Roman Urdu")
+        pumpUntil("asked again in Roman Urdu") {
+            server.requestsTo("POST", "/api/sessions/.+/notes").any { it.bodyText().contains("roman_urdu") }
+        }
     }
 }
