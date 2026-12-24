@@ -215,17 +215,22 @@ final class CardPaymentEvents
                 $workspaceId = $request->workspace_id;
             }
             // Test payments count only while test mode is on. What Freemius says decides; else the license's own mark once
-            // it is matched, and before that whether any checkout of theirs for this Freemius plan was opened in test mode
-            // (a test checkout left open can be paid after a later request went to a real one).
-            $test = $live === false || ($live === null && ($matched ? $row->sandbox : ($request->card_sandbox
-                || UpgradeRequest::query()->forPlans()->where('user_id', $customer->id)->where('card_plan_id', $fsPlanId)->where('card_sandbox', true)->exists())));
-            if ($test && ! $this->freemius->sandbox()) {
+            // it is matched. Before that, when Freemius does not say it is live, it may be a test (a test checkout link
+            // carries no email or plan of its own, so one left open can be paid later, for another plan or account) when
+            // this person ever opened a checkout in test mode, or test mode was on lately (Freemius::testModeRecent()).
+            // Only a sign of a test marks the license as one for good; test mode on lately alone sends it to staff.
+            $test = $live === false || ($live === null && ($matched ? $row->sandbox
+                : UpgradeRequest::query()->where('user_id', $customer->id)->where('card_sandbox', true)->exists()));
+            $maybeTest = $test || ($live === null && ! $matched && $this->freemius->testModeRecent());
+            if ($maybeTest && ! $this->freemius->sandbox()) {
                 if ($live === false || ($matched && $row->sandbox)) {
                     logger()->info('Ignored a test card payment event: test mode is off', ['license' => $licenseId]);
 
                     return self::TEST_IGNORED;
                 }
-                $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." has Freemius license {$licenseId}, from a card checkout opened in test mode, and test mode is off now. Nothing was changed. If Freemius shows a real payment for it, approve their request by hand.", $customer);
+                $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." has Freemius license {$licenseId}, and it may be a test payment: "
+                    .($test ? 'they opened a card checkout in test mode' : 'test mode was on less than '.Freemius::SANDBOX_DOUBT_DAYS.' days ago')
+                    .', and Freemius did not say it is live. Nothing was changed. If Freemius shows a real payment for it, approve their request by hand.', $customer);
 
                 return self::STAFF_TOLD;
             }
@@ -243,7 +248,7 @@ final class CardPaymentEvents
             }
             // Only the plan asked for: plan IDs changed on Admin › Plans since the checkout never give another one. Nothing
             // is kept of such a license, so it never stands in for another either.
-            if ($request instanceof UpgradeRequest && ! $request->isDecided() && $plan->key !== $request->plan) {
+            if ($request instanceof UpgradeRequest && (! $matched || ! $request->isDecided()) && $plan->key !== $request->plan) {
                 $asked = (string) (Plan::query()->where('key', $request->plan)->value('name') ?? $request->plan);
                 $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." paid by card for Freemius plan {$fsPlanId} (license {$licenseId}), which is {$plan->name} on Admin › Plans › Card payments now, but their request was for {$asked}. "
                     .'It was not switched on by itself: check the Freemius plan IDs, then approve or change it by hand.', $customer);

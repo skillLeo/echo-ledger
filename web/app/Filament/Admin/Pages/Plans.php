@@ -257,7 +257,12 @@ class Plans extends Page implements HasTable
                             $ids[$plan->key] = $id;
                         }
                         $sandbox = ($data['sandbox'] ?? false) === true;
-                        app(SettingsRepository::class)->setMany([Freemius::SANDBOX_SETTING => $sandbox, Freemius::PLAN_IDS_SETTING => $ids]);
+                        $values = [Freemius::SANDBOX_SETTING => $sandbox, Freemius::PLAN_IDS_SETTING => $ids];
+                        // Turned off: test checkout links made until now may still be paid (Freemius::testModeRecent()).
+                        if (! $sandbox && app(Freemius::class)->sandbox()) {
+                            $values[Freemius::SANDBOX_OFF_SETTING] = now()->toIso8601String();
+                        }
+                        app(SettingsRepository::class)->setMany($values);
                         app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, 'Card payment settings changed',
                             ['sandbox' => $sandbox, 'plan_ids' => $ids]);
                         Notification::make()->title('Card payment settings saved')->success()->send();

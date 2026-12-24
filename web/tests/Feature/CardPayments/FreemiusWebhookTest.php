@@ -15,6 +15,7 @@ use App\Models\WebhookEvent;
 use App\Models\Workspace;
 use App\Services\CardPayments\CardCheckout;
 use App\Services\CardPayments\CardPaymentEvents;
+use App\Services\CardPayments\Freemius;
 use App\Services\CredentialVault;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
@@ -538,7 +539,7 @@ describe('renewals, test payments and the plan asked for', function () {
 
         expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and($this->request->fresh()->status)->toBe(UpgradeRequest::PENDING)
             ->and(fsxStaffBell($this->staff))->toBe(['Card payment needs a look: Nida Shah']);
-        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'from a card checkout opened in test mode'));
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'they opened a card checkout in test mode'));
     });
 
     it('ignores an event Freemius marks as not live while test mode is off, telling nobody', function () {
@@ -602,6 +603,28 @@ describe('renewals, test payments and the plan asked for', function () {
 
         expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and($real->fresh()->status)->toBe(UpgradeRequest::PENDING)
             ->and(fsxStaffBell($this->staff))->toContain('Card payment needs a look: Nida Shah');
+    });
+
+    it('sends a license that does not say it is live to staff while test mode was on lately, and applies one that does', function () {
+        app(SettingsRepository::class)->set(Freemius::SANDBOX_OFF_SETTING, now()->subDays(5)->toIso8601String());
+
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test'))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and(FreemiusLicense::query()->count())->toBe(0)
+            ->and(fsxStaffBell($this->staff))->toBe(['Card payment needs a look: Nida Shah']);
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'test mode was on less than 30 days ago'));
+
+        Carbon::setTestNow(now()->addMinute());
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00'], ['is_live' => true]))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', fsxEnds('2027-02-10 09:00:00')])->and(FreemiusLicense::query()->sole()->sandbox)->toBeFalse();
+    });
+
+    it('keeps no license for another plan than asked for, even when the request was decided by hand', function () {
+        $this->request->forceFill(['status' => UpgradeRequest::APPROVED, 'approved_plan' => 'pro', 'decided_at' => now()])->save();
+        fsxMapPlans(['pro' => FSX_BUSINESS, 'business' => FSX_PRO]);
+
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test'))->assertOk();
+
+        expect(FreemiusLicense::query()->count())->toBe(0)->and(fsxStaffBell($this->staff))->toContain('Card payment needs a look: Nida Shah');
     });
 
     it('ignores an event without its time, storing nothing', function () {

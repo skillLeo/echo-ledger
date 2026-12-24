@@ -138,7 +138,16 @@ describe('Admin › Plans › Card payments', function () {
             ->assertHasTableActionErrors(['plan_ids.pro']);
         Livewire::test(Plans::class)->callTableAction('cardPayments', data: ['sandbox' => false, 'plan_ids' => ['pro' => FSX_PRO, 'business' => FSX_PRO]])
             ->assertHasTableActionErrors(['plan_ids.business']);
-        expect(app(SettingsRepository::class)->get(Freemius::PLAN_IDS_SETTING))->toBe(['pro' => FSX_PRO]);
+        expect(app(SettingsRepository::class)->get(Freemius::PLAN_IDS_SETTING))->toBe(['pro' => FSX_PRO])
+            ->and(app(SettingsRepository::class)->get(Freemius::SANDBOX_OFF_SETTING))->toBeNull();
+
+        // Turned off: when is noted, and for SANDBOX_DOUBT_DAYS after it test mode still counts as recent.
+        Livewire::test(Plans::class)->callTableAction('cardPayments', data: ['sandbox' => false, 'plan_ids' => ['pro' => FSX_PRO, 'business' => '']])
+            ->assertHasNoTableActionErrors();
+        expect(app(Freemius::class)->sandbox())->toBeFalse()->and(app(SettingsRepository::class)->get(Freemius::SANDBOX_OFF_SETTING))->toBeString()
+            ->and(app(Freemius::class)->testModeRecent())->toBeTrue();
+        $this->travel(Freemius::SANDBOX_DOUBT_DAYS + 1)->days();
+        expect(app(Freemius::class)->testModeRecent())->toBeFalse();
     });
 
     it('lists only the current plans with a price, filled in as saved, for staff who change server settings', function () {

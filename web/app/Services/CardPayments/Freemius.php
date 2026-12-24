@@ -7,6 +7,8 @@ namespace App\Services\CardPayments;
 use App\Models\Plan;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use Illuminate\Support\Carbon;
+use Throwable;
 
 /**
  * Freemius, the merchant of record of card payments: its three credentials (Admin › API Credentials › Freemius: the
@@ -24,6 +26,12 @@ final class Freemius
 
     /** On: checkout links carry the sandbox parameters (test payments). */
     public const SANDBOX_SETTING = 'freemius.sandbox';
+
+    /** When test mode was last turned off (ISO 8601), for testModeRecent(). */
+    public const SANDBOX_OFF_SETTING = 'freemius.sandbox_off_at';
+
+    /** Days after test mode is turned off during which a license that does not say it is live goes to staff. */
+    public const SANDBOX_DOUBT_DAYS = 30;
 
     /** Plan key => Freemius plan ID (digits). */
     public const PLAN_IDS_SETTING = 'freemius.plan_ids';
@@ -56,6 +64,27 @@ final class Freemius
     public function sandbox(): bool
     {
         return $this->settings->get(self::SANDBOX_SETTING) === true;
+    }
+
+    /**
+     * Whether test mode is on, or was turned off less than SANDBOX_DOUBT_DAYS ago (SANDBOX_OFF_SETTING): a test checkout
+     * link made then may still be paid, and its license need not say it is a test, so a license that does not say it
+     * is live goes to staff meanwhile.
+     */
+    public function testModeRecent(): bool
+    {
+        if ($this->sandbox()) {
+            return true;
+        }
+        $off = $this->settings->get(self::SANDBOX_OFF_SETTING);
+        if (! is_string($off) || trim($off) === '') {
+            return false;
+        }
+        try {
+            return Carbon::parse($off)->greaterThan(now()->subDays(self::SANDBOX_DOUBT_DAYS));
+        } catch (Throwable) {
+            return true;
+        }
     }
 
     /**
