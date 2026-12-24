@@ -428,6 +428,12 @@ Server settings (`.env`):
   and pick the phone's bottom-bar tabs; Reset to default puts it back. It is kept for the person on the server, so it
   is the same on every device. Off, the sidebar is as before and nothing a person chose is lost: it comes back when the
   flag is on again. Try it on your lists first; "Switch back to classic" leaves it as it is.
+- **The redesigned Projects**: **Interface flags › Apps and console: the redesigned Projects (the sidebar list, All
+  projects, the project page and the New project dialog)** (`projects_v2`) is off until you turn it on. With it, the
+  apps and the web console show projects in the sidebar with each project's newest items, an All projects page of
+  cards, a project page with Overview, Recordings, Files and Settings, and a simpler New project dialog. Until the
+  server keeps each project's icon, colour and description, a project shows its initials on a colour picked from its
+  name. Off keeps today's Projects. Try it on your lists first; "Switch back to classic" leaves it as it is.
 - **At launch** (docs/runbooks/LAUNCH_DAY.md, step 4), **Interface flags** are set so:
   - on for everyone: the Call Assistant's `ca_card_v2`, `ca_prep_v2`, `ca_names` and `ca_tiers`; the v2.1 flags
     `v21_aftercall_notify` (the phone's after-call notification), `v21_aftercall_card` (the desktop's small after-call
@@ -435,8 +441,8 @@ Server settings (`.env`):
     Appearance), `v21_preview_pane` (the Library's preview pane) and `v21_urdu` (the desktop in the account's
     language); and `call_rules` (After each call, and the rules per contact and app);
   - off until you decide: `ca_screen_help`, `ca_phone_view`, `ca_project_folder`, `ca_mic_prompt_v2`,
-    `ca_privacy_v2`, `v21_win_titlebar` (the desktop's own title row on Windows), and `sidebar_custom` (customize the
-    sidebar);
+    `ca_privacy_v2`, `v21_win_titlebar` (the desktop's own title row on Windows), `sidebar_custom` (customize the
+    sidebar) and `projects_v2` (the redesigned Projects);
   - `aud_win10_follow` stays on, as it starts.
 
 ### Student offer (since 2.2)
