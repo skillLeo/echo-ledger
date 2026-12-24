@@ -4,7 +4,7 @@
 {{ __('Enter this code in :app:', ['app' => \App\Support\Brand::name()]) }}
 
 <x-mail::panel>
-{{ $code }}
+<span class="code" dir="ltr">{{ $code }}</span>
 </x-mail::panel>
 
 @if (! empty($url))
