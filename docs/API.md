@@ -4,7 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-cc (2026-12-24; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-cc (proposed 2026-12-24, accepted when merged; built on 2.0.0-cb; see "Request messages (since 2.0.0-cc)"): a request link's page takes a message with voice notes, screenshots and files, sent together as one submission. New flag `request_messages` in `ui_flags` (off). Request link objects gain `message_max_chars`, `voice_note_max_minutes`, `name_required`, `email_required` and `submissions`; new `PATCH /api/request-links/{id}`. New public `POST /r/{token}/submissions`; `POST /r/{token}/files` takes `part` and `duration_ms`. New owner calls under `/api/request-submissions` (list, one, move, take a part out and restore it, delete, ZIP). Library items and project files gain `request_submission_id`, `GET /api/library/views` `folders` gains `submissions`, and Activity gains the kind `request_received` and `request_submission_id`. New codes `422 message_too_long`, `422 empty_submission`, `422 uploads_not_ready`, `422 voice_note_too_long` and `409 part_removed`. Nothing changes while the flag is off.
+2.0.0-cc (proposed 2026-12-24, accepted when merged; built on 2.0.0-cb; see "Request messages (since 2.0.0-cc)"): a request link's page takes a message with voice notes, screenshots and files, sent together as one submission. New flag `request_messages` in `ui_flags` (off). Request link objects gain `message_max_chars`, `voice_note_max_minutes`, `name_required`, `email_required` and `submissions`; new `PATCH /api/request-links/{id}`. New public `POST /r/{token}/sends` (the send token, after Turnstile) and `POST /r/{token}/submissions`; while the flag is on, the upload calls carry the send token, `POST /r/{token}/files` takes `part`, voice notes are measured by the server, and nothing is filed before its submission is sent. New owner calls under `/api/request-submissions` (list, one, move, take a part out and restore it, delete, ZIP). Library items and project files gain `request_submission_id`, `GET /api/library/views` `folders` gains `submissions`, and Activity gains the kind `request_received` and `request_submission_id`. New codes `403 send_token_invalid`, `409 already_sent`, `409 part_removed`, `422 message_too_long`, `422 empty_submission`, `422 uploads_not_ready`, `422 voice_note_too_long` and `422 voice_unreadable`. Nothing changes while the flag is off.
 2.0.0-cb (proposed 2026-12-24, accepted when merged; built on 2.0.0-ca): Live Translate counts in the server's monthly limit. The whole server's `usage.cost_usd` (`GET /api/config`, `POST /api/usage` while no workspace is named, the admin's figures) now includes Game and Watch translate; their minutes stay out of `minutes` and the minutes limit, and a workspace's own `minutes` and `cost_usd` still leave them out (they count against Live Translate's own budget, as before). While the month's cost is at AI stops at, at the limit itself with what is on its way, or once nothing is left before AI stops at with what is on its way counted, `POST /api/live-translate/token` answers `403 budget_exceeded` with `reason: "ai_paused"` and "Live Translate is paused for now: this month's AI limit is reached. Try again later." (its own budget's refusal has no `reason`); `continue_over_budget` does not pass it. Below it, a key's lifetime (`expires_at`) and its streams' length are also at most what is left before AI stops at, less what is on its way (the final transcripts, the open live sessions and the open Live Translate keys, each key in full from when it was given to the longest a stream opened with it may run, until a report settles it), plus 5 minutes. The open Live Translate keys also count in the limit's sessions on their way, as live captions do since 2.0.0-bx; their streams end before AI stops at, so they never take what is kept for transcription. Apps: nothing to change; a phone that shows its own words for `budget_exceeded` stops as it does at its budget.
 2.0.0-ca (proposed 2026-12-24, accepted when merged; built on 2.0.0-bz): apps that report every grant. While the server asks for it (Admin › Settings › Monthly limit › Only apps that report every live session; off until the apps that send `reports_all` are out), `POST /api/stt/token` (every use case) and `POST /api/live-translate/token` without `reports_all: true` answer `403 not_allowed` with `message` "Update EchoLedger to keep using live captions." (dictation: "… dictation.", a practice: "… speech in a practice.", Live Translate: "… Live Translate."); nothing is granted or counted. Off, nothing changes. Apps from before 2.0.0-bx show that message as it comes (desktop) or say live captions are not available (phone); apps since 2.0.0-bx always send `reports_all`.
 2.0.0-bz (proposed 2026-12-24, accepted when merged; built on 2.0.0-by): the 15-minute grants of 2.0.0-by apply only while the server turns them on (Admin › Settings › Monthly limit › End each live session after 15 minutes; off until the apps that move to the next grant without a pause are out). Off, a `POST /api/stt/token` grant's `max_session_seconds` is again what is left plus 5 minutes, at most 10 800, and an ElevenLabs grant's token carries no `max_session_duration_seconds` (the app ends the stream at `max_session_seconds`, as before 2.0.0-by); a Soniox grant's key still carries its grant's length and opens one stream. Everything else of 2.0.0-by stays either way: the 15 seconds to open a token, the one retry for a token that ran out, `grant_id`, `reports_all`, the charge of an unreported grant and Live Assist's `stt` `null`. On, every grant is as 2.0.0-by says. Apps read `max_session_seconds` as before; nothing for them to change.
@@ -214,6 +214,9 @@ Every addition below is marked **(since v1.1)**.
 | 422 | `empty_submission` | Since 2.0.0-cc: a submission with no text and no files | Add a message or a file |
 | 422 | `uploads_not_ready` | Since 2.0.0-cc: a submission names uploads that are not finished, not this link's or already sent (`upload_ids`) | Finish or drop those uploads, then send again |
 | 422 | `voice_note_too_long` | Since 2.0.0-cc: a voice note longer than the link's `voice_note_max_minutes` (`limit_minutes`) | Record a shorter note |
+| 403 | `send_token_invalid` | Since 2.0.0-cc: a request page call without its send token, or with one of another link or older than 24 hours | Open the page again (a new send) |
+| 409 | `already_sent` | Since 2.0.0-cc: a send that made its submission is used for something else | Start a new send |
+| 422 | `voice_unreadable` | Since 2.0.0-cc on request pages: the server could not read a voice note's length | Record it again |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
 | 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt"]` or `fallback: "soniox"`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
 | 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report (6 by default; since 2.0.0-bx a device's first two grants of one kind count as one, each one more as another; Admin › Settings › Storage › Monthly limit › Live sessions open per person), or since 2.0.0-bx has started the most grants in the last hour (20 on a free plan, 60 on a paid one). `Retry-After` (15 to 600; up to 3 600 for the hourly limit) is the seconds until the first of them runs out or the oldest is an hour old, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
@@ -2191,25 +2194,41 @@ show the settings and Submissions only while it is `true`.
 - The plain-text copy has one line per paragraph, heading, list item (`- ` or `1. `), quote line and table row (cells
   separated by a tab), and a link as `words (address)` when its words are not its address. Ask, AI notes, Copy for
   AI, search, the bell and the email read this copy, never the HTML.
-- Length: the plain-text copy has at most the link's `message_max_chars` characters (Unicode code points; a line
-  break counts as one), else `422 message_too_long` with `limit` and `length`; the HTML sent is at most 1 MB, else
-  `422 message_too_long` too. The page counts the same way.
+- Length: at most the link's `message_max_chars` characters, else `422 message_too_long` with `limit` and `length`.
+  The count is the Unicode code points of the text, plus one for each break between blocks (paragraphs, headings,
+  list items, quoted paragraphs, table rows), one for each `br` and one between two cells of a row; an empty
+  paragraph adds one break, nested list items count as flat ones, and list markers, indents and link addresses do
+  not count. Blank lines at the start and the end do not count. The server may count a little less than that (a run
+  of spaces as one, several blank lines in a row as one), never more, so a page that counts this way is never
+  refused for a message its counter allowed.
+- The HTML sent is at most 1 MB and 5,000 elements, else `422 message_too_long` too, before anything is read.
 
-**Sending (the public page, no account).** The page uploads each file first with the calls of "Request links"
-(`POST /r/{token}/files`, its chunks, `complete`; resumed as before), then sends the submission.
+**Sending (the public page, no account).** While the flag is on for the link's maker, a send starts with a send
+token; the page then uploads each file with the calls of "Request links" (`POST /r/{token}/files`, its chunks,
+`complete`; resumed as before) and sends the submission. Every call under `/r/{token}/files` and `POST
+/r/{token}/submissions` carries the token in a `Send-Token` header; a missing or unknown one, one of another link or
+one older than 24 hours is `403 send_token_invalid` ("Open the page again to send."). An upload belongs to its send.
+- `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per address):
+  `{"turnstile": "…" | null}` → `201 {"data": {"send_token": "…", "expires_at": "…"}}`. `turnstile` is required
+  while the server's Turnstile keys are set (`422 turnstile_failed`), so no file comes in before the check. "Send
+  more" starts a new send.
 - `POST /r/{token}/files` takes an optional `part`: `voice_note` or `screenshot` (without it, sound and video are a
-  `recording` and anything else a `file`). A voice note also sends `duration_ms`; one longer than the link's
-  `voice_note_max_minutes` is `422 voice_note_too_long` with `limit_minutes`, and `complete` checks the stored
-  audio's own length again when the server can read it (5 seconds of slack). A screenshot is a PNG, JPEG or WebP
-  image. While the flag is on for the link's maker, documents and images are taken without a project too.
-- Sound and video become recordings at `complete`, as before, transcribed like any recording (language Auto, or the
-  project's). Documents and images wait on their upload and are filed only once their submission is sent; one not
-  sent within 24 hours is erased, as an abandoned upload is.
+  `recording` and anything else a `file`). A screenshot is a PNG, JPEG or WebP image. While the flag is on for the
+  link's maker, documents and images are taken without a project too. `max_files` stays the link's total over all its
+  submissions (finished files and files still coming), as before.
+- Voice notes: the server reads every voice note's length itself at `complete` (ffmpeg, local files only). One longer
+  than the link's `voice_note_max_minutes` (5 seconds of slack) is `422 voice_note_too_long` with `limit_minutes`;
+  one it cannot read is `422 voice_unreadable`. An optional `duration_ms` on `POST /r/{token}/files` only lets the
+  server refuse a note that says it is too long at once; it is never believed otherwise. While the server cannot read
+  voice notes (no ffmpeg), the page offers none.
+- Nothing is filed before its submission is sent: sound, video, documents and images are checked and kept on their
+  upload, and an upload not sent within 24 hours is erased, as an abandoned upload is. Once sent, sound and video
+  become recordings, transcribed like any recording (language Auto, or the project's).
 - `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per address and 100 a day
   per link, `429 rate_limited`):
   ```json
   {"message_html": "<p>Here are the <strong>invoices</strong>.</p>", "sender_name": "Ahmed" | null,
-   "sender_email": "ahmed@example.com" | null, "upload_ids": ["01JF…"], "turnstile": "…" | null}
+   "sender_email": "ahmed@example.com" | null, "upload_ids": ["01JF…"]}
   ```
   → `201 {"data": {"id": "01JG…", "files": 3, "voice_notes": 1, "owner_name": "Hassam"}}`. `files` counts every
   upload sent (voice notes and screenshots too); `owner_name` is the maker's name as their account shows it, for
@@ -2217,12 +2236,11 @@ show the settings and Submissions only while it is `true`.
   - `sender_name` is at most 120 characters and `sender_email` a valid address of at most 255 (`422
     validation_failed` with `errors.sender_name` or `errors.sender_email`); each is required when the link says so
     ("Add your name." / "Add your email address.").
-  - `upload_ids` are finished uploads (`status` `ready`) of this link that are in no other submission, at most the
-    link's `max_files`. Any other is `422 uploads_not_ready` with `upload_ids` (the ones that are not).
+  - `upload_ids` are finished uploads (`status` `ready`) of this send. Any other is `422 uploads_not_ready` with
+    `upload_ids` (the ones that are not).
   - No text and no uploads is `422 empty_submission`.
-  - `turnstile` is required while the server's Turnstile keys are set (`422 turnstile_failed`).
-  - With an `Idempotency-Key` header, the same key on the same link within 24 hours gets the first answer again, so
-    a send retried after a dropped connection is not made twice.
+  - A send makes one submission. Sent again with the same `upload_ids` (a retry after a dropped connection), it gets
+    the first answer with `200`; anything else on that send is `409 already_sent`.
   - Storage: a file the maker's storage cannot hold is refused at `POST /r/{token}/files` (`507 storage_full`, "This
     link cannot take more files right now."), as before; a message alone is still taken.
 
@@ -2231,6 +2249,11 @@ text file named from the sender, holding the plain-text copy), screenshots and d
 any file, so Ask, AI notes, the brief and Copy for AI read them. Without a project (or once its project is gone):
 recordings go to the Inbox, and the message, screenshots and documents stay with the submission, in the Library's
 Submissions. Every part counts in the maker's storage.
+
+The sender's name, email and file names are a stranger's words. In file names (the message's text file, the ZIP and
+its entries) only a safe name is used: no `/`, `\`, control or direction characters, at most 100 characters, and a
+ZIP entry never leaves its folder. The bell, the email's subject and its excerpt show them as plain text, with web
+addresses not made into links.
 
 **A submission** (the owner's calls below):
 ```json
@@ -2253,7 +2276,8 @@ changes its submissions; anyone else's is `404 not_found`.
   Library's Submissions: no project); without it, all of them. `422 invalid_cursor`.
 - `GET /api/request-submissions/{id}` — `library:read` → `200 {"data": <submission>}`.
 - `POST /api/request-submissions/{id}/move` — `sessions:write`: `{"client_id": "01JB…" | null, "part_ids":
-  ["01JF…"]}`. Without `part_ids` the whole submission moves (its `client_id` and every part that is where it is);
+  ["01JF…"]}`. `client_id` is one of the caller's own projects in the link's workspace (anything else is `404
+  client_not_found`; an archived one `409 project_archived`, as for recordings). Without `part_ids` the whole submission moves (its `client_id` and every part that is where it is);
   with them only those parts move, and the submission stays. Recordings change project (`filed_by` `user`); the
   message, screenshots and documents move to that project's Files, or back to the submission (`null`). → `200
   {"data": <submission>}`; `404 client_not_found`, `404 not_found` (a part not in this submission), `409
@@ -2282,7 +2306,7 @@ title says what came: "New message and 3 files from Ahmed", "New message from Ah
 someone" without a name); its body is the project's name, else the link's title. Activity items gain
 `request_submission_id` (`null` for other kinds); `session_id` is `null` on this kind. The maker also gets one email
 per submission, in the Sharing emails (Settings › Emails), with the first 300 characters of the plain-text copy and
-an Open link, never the HTML.
+an Open link, never the HTML; at most 10 an hour per link (later submissions in that hour ring the bell only).
 
 ### Links in the apps (since v1.5)
 `/.well-known/assetlinks.json` lets Android open `/s/…`, `/p/…` and `/r/…` links of this server in the phone app
