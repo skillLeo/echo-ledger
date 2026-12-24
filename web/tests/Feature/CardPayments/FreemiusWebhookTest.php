@@ -638,6 +638,22 @@ describe('renewals, test payments and the plan asked for', function () {
         expect(FreemiusLicense::query()->count())->toBe(0)->and(fsxStaffBell($this->staff))->toContain('Card payment needs a look: Nida Shah');
     });
 
+    it('never falls back on a license held as a possible test, even with test mode on', function () {
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00']))->assertOk();
+        // A second checkout's license, held while test mode was on lately.
+        app(SettingsRepository::class)->set(Freemius::SANDBOX_OFF_SETTING, now()->subDays(5)->toIso8601String());
+        fsxStartedRequest($this->person, 'business');
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['id' => '5002', 'plan_id' => FSX_BUSINESS, 'expiration' => '2027-06-01 00:00:00']))->assertOk();
+        expect(FreemiusLicense::query()->where('fs_license_id', '5002')->value('sandbox'))->toBeTruthy()
+            ->and(FreemiusLicense::query()->where('fs_license_id', '5002')->first()?->expiration?->toDateTimeString())->toBe('2027-06-01 00:00:00');
+
+        fsxMapPlans(sandbox: true);
+        Carbon::setTestNow(now()->addMinute());
+        fsxPost($this, fsxEvent('license.deleted', 'nida.shah@example.test', null, ['data' => ['license_id' => '5001']]))->assertOk();
+
+        expect(fsxPlanOf($this->workspace))->toBe([Plan::defaultPlan()->key, null]);
+    });
+
     it('ignores an event without its time, storing nothing', function () {
         $event = fsxEvent('license.created', 'nida.shah@example.test');
         unset($event['created']);

@@ -233,6 +233,7 @@ final class CardPaymentEvents
                 FreemiusLicense::query()->updateOrCreate(['fs_license_id' => $licenseId], [
                     'user_id' => $customer->id, 'workspace_id' => $workspaceId, 'upgrade_request_id' => $request?->id,
                     'plan_key' => $this->freemius->planFor($fsPlanId)?->key, 'fs_plan_id' => $fsPlanId, 'sandbox' => true, 'last_event_at' => $at,
+                    'expiration' => $readable ? $expiration : now(),
                 ]);
                 $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." has Freemius license {$licenseId}, and it may be a test payment: "
                     .($matched ? 'it is held as one' : ($test ? 'they opened a card checkout in test mode' : 'test mode was on less than '.Freemius::SANDBOX_DOUBT_DAYS.' days ago'))
@@ -509,10 +510,9 @@ final class CardPaymentEvents
     private function bestRunning(int $workspaceId, int $exceptId, Carbon $now): ?array
     {
         $best = null;
-        // Still running: not ended, and its expiration not more than the grace ago (a renewal may yet come); no test license
-        // while test mode is off.
-        $running = FreemiusLicense::query()->where('workspace_id', $workspaceId)->whereKeyNot($exceptId)->whereNull('ended_at')
-            ->when(! $this->freemius->sandbox(), fn ($q) => $q->where('sandbox', false))
+        // Still running: not ended, and its expiration not more than the grace ago (a renewal may yet come); never a test
+        // license or one held as a possible test, whatever the test mode.
+        $running = FreemiusLicense::query()->where('workspace_id', $workspaceId)->whereKeyNot($exceptId)->whereNull('ended_at')->where('sandbox', false)
             ->where(fn ($q) => $q->whereNull('expiration')->orWhere('expiration', '>', $now->copy()->subHours(self::GRACE_HOURS)))->lockForUpdate()->get();
         foreach ($running as $license) {
             $plan = Plan::query()->where('key', $license->plan_key)->first();
