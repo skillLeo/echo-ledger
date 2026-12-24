@@ -1508,6 +1508,21 @@ export interface RequestLink {
   received: number;
   revoked_at: string | null;
   created_at?: string | null;
+  /** The message page's settings (2.0.0-cc, flag request_messages); absent from an older server. */
+  message_max_chars?: number;
+  voice_note_max_minutes?: number;
+  name_required?: boolean;
+  email_required?: boolean;
+  /** How many messages (submissions) the link received (2.0.0-cc). */
+  submissions?: number;
+}
+
+/** A request link's message settings (Rust `sharing::RequestLinkSettings`): only those given are sent. */
+export interface RequestLinkSettings {
+  messageMaxChars?: number;
+  voiceNoteMaxMinutes?: number;
+  nameRequired?: boolean;
+  emailRequired?: boolean;
 }
 
 /** What the Request files sheet asks for (Rust `sharing::RequestLinkOptions`); `clientId` null = the Inbox. */
@@ -1517,6 +1532,11 @@ export interface RequestLinkOptions {
   expiresAt: string | null;
   maxFiles: number | null;
   maxMb: number | null;
+  /** The message page's settings (request_messages, 2.0.0-cc); left out = the server's defaults. */
+  messageMaxChars?: number;
+  voiceNoteMaxMinutes?: number;
+  nameRequired?: boolean;
+  emailRequired?: boolean;
 }
 
 /** What a share, project or request link is for this workspace (`GET /api/links/resolve`, since v1.5). */
@@ -2919,6 +2939,8 @@ export const api = {
   /** null: the server has no request links yet. */
   requestLinks: () => invoke<{ data: RequestLink[] } | null>("request_links"),
   revokeRequestLink: (id: string) => invoke<void>("request_link_revoke", { id }),
+  /** Changes a request link's message settings (2.0.0-cc): only those given; the answer is the link. */
+  updateRequestLink: (id: string, settings: RequestLinkSettings) => invoke<{ data: RequestLink }>("request_link_update", { id, settings }),
   /** null: the app cannot open it in place; `openLink` opens its page in the browser. */
   resolveLink: (url: string) => invoke<ResolvedLink | null>("links_resolve", { url }),
   openLink: (url: string) => invoke<void>("link_open", { url }),

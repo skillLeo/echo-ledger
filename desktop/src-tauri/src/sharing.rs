@@ -17,6 +17,9 @@ pub const MAX_REQUEST_TITLE_CHARS: usize = 200;
 /// What one request link may take at most: files per link and megabytes per file (the server may allow less).
 pub const MAX_REQUEST_FILES: u32 = 100;
 pub const MAX_REQUEST_MB: u32 = 2048;
+/// What a request link's message page may be set to (2.0.0-cc): characters per message and minutes per voice note.
+pub const REQUEST_MESSAGE_CHARS: std::ops::RangeInclusive<u32> = 1000..=50_000;
+pub const REQUEST_VOICE_MINUTES: std::ops::RangeInclusive<u32> = 1..=60;
 
 /// A share link as the share dialog asks for it (camelCase from the UI). `expires_at` is an RFC 3339 time, none = no
 /// expiry; `view` is a Show as view the page opens in.
@@ -40,6 +43,63 @@ pub struct RequestLinkOptions {
     pub expires_at: Option<String>,
     pub max_files: Option<u32>,
     pub max_mb: Option<u32>,
+    /// The message page's settings (2.0.0-cc, see [`RequestLinkSettings`]); none = the server's default.
+    pub message_max_chars: Option<u32>,
+    pub voice_note_max_minutes: Option<u32>,
+    pub name_required: Option<bool>,
+    pub email_required: Option<bool>,
+}
+
+/// What a request link's message page asks of the sender (2.0.0-cc, behind the `request_messages` flag). A setting
+/// left out is the server's default when the link is made, and stays as it is when the link is changed.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RequestLinkSettings {
+    pub message_max_chars: Option<u32>,
+    pub voice_note_max_minutes: Option<u32>,
+    pub name_required: Option<bool>,
+    pub email_required: Option<bool>,
+}
+
+impl RequestLinkSettings {
+    /// Adds the settings given to a request body, each one checked against the documented range.
+    fn add_to(&self, body: &mut Value) -> AppResult<()> {
+        if let Some(chars) = self.message_max_chars {
+            if !REQUEST_MESSAGE_CHARS.contains(&chars) {
+                return Err(AppError::msg(format!("Allow between {} and {} characters in a message.", REQUEST_MESSAGE_CHARS.start(), REQUEST_MESSAGE_CHARS.end())));
+            }
+            body["message_max_chars"] = json!(chars);
+        }
+        if let Some(minutes) = self.voice_note_max_minutes {
+            if !REQUEST_VOICE_MINUTES.contains(&minutes) {
+                return Err(AppError::msg(format!("Allow voice notes between {} and {} minutes long.", REQUEST_VOICE_MINUTES.start(), REQUEST_VOICE_MINUTES.end())));
+            }
+            body["voice_note_max_minutes"] = json!(minutes);
+        }
+        if let Some(name) = self.name_required {
+            body["name_required"] = json!(name);
+        }
+        if let Some(email) = self.email_required {
+            body["email_required"] = json!(email);
+        }
+        Ok(())
+    }
+
+    /// The body of `PATCH /api/request-links/{id}`: only the settings that change, at least one.
+    pub fn change_body(&self) -> AppResult<Value> {
+        let mut body = json!({});
+        self.add_to(&mut body)?;
+        if body.as_object().is_none_or(|keys| keys.is_empty()) {
+            return Err(AppError::msg("Nothing to change on this request link."));
+        }
+        Ok(body)
+    }
+}
+
+/// Whether an id from the window can name a request link in a URL path: the server's ids are letters and digits.
+pub fn request_link_id(id: &str) -> AppResult<&str> {
+    let ok = (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok { Ok(id) } else { Err(AppError::msg("That request link is not one of yours.")) }
 }
 
 /// An email address as typed, trimmed, when it looks like one (one `@`, a dotted domain, no spaces).
@@ -135,13 +195,21 @@ impl RequestLinkOptions {
             return Err(AppError::msg(format!("Allow between 1 and {MAX_REQUEST_MB} MB per file.")));
         }
         let client_id = self.client_id.as_deref().map(str::trim).filter(|c| !c.is_empty());
-        Ok(json!({
+        let mut body = json!({
             "title": title,
             "client_id": client_id,
             "expires_at": check_expiry(self.expires_at.as_deref(), now)?,
             "max_files": self.max_files,
             "max_mb": self.max_mb,
-        }))
+        });
+        let settings = RequestLinkSettings {
+            message_max_chars: self.message_max_chars,
+            voice_note_max_minutes: self.voice_note_max_minutes,
+            name_required: self.name_required,
+            email_required: self.email_required,
+        };
+        settings.add_to(&mut body)?;
+        Ok(body)
     }
 }
 
@@ -258,6 +326,38 @@ mod tests {
         assert!(RequestLinkOptions::default().body(now()).is_err());
         assert!(RequestLinkOptions { title: "x".into(), max_files: Some(0), ..RequestLinkOptions::default() }.body(now()).is_err());
         assert!(RequestLinkOptions { title: "x".into(), max_mb: Some(4096), ..RequestLinkOptions::default() }.body(now()).is_err());
+    }
+
+    #[test]
+    fn a_request_link_s_message_settings_go_in_only_when_given_and_in_range() {
+        let options: RequestLinkOptions = serde_json::from_value(json!({"title": "Notes", "maxFiles": 5, "messageMaxChars": 30000, "voiceNoteMaxMinutes": 10, "nameRequired": true, "emailRequired": false})).unwrap();
+        assert_eq!(
+            options.body(now()).unwrap(),
+            json!({"title": "Notes", "client_id": null, "expires_at": null, "max_files": 5, "max_mb": null, "message_max_chars": 30000, "voice_note_max_minutes": 10, "name_required": true, "email_required": false})
+        );
+        let plain = RequestLinkOptions { title: "Notes".into(), ..RequestLinkOptions::default() }.body(now()).unwrap();
+        assert!(plain.get("message_max_chars").is_none() && plain.get("name_required").is_none());
+        for (chars, minutes) in [(Some(999), None), (Some(50_001), None), (None, Some(0)), (None, Some(61))] {
+            let settings = RequestLinkSettings { message_max_chars: chars, voice_note_max_minutes: minutes, ..RequestLinkSettings::default() };
+            let options = RequestLinkOptions { title: "x".into(), message_max_chars: chars, voice_note_max_minutes: minutes, ..RequestLinkOptions::default() };
+            assert!(options.body(now()).is_err(), "{settings:?}");
+            assert!(settings.change_body().is_err(), "{settings:?}");
+        }
+        for (chars, minutes) in [(1000, 1), (50_000, 60)] {
+            let settings = RequestLinkSettings { message_max_chars: Some(chars), voice_note_max_minutes: Some(minutes), ..RequestLinkSettings::default() };
+            assert_eq!(settings.change_body().unwrap(), json!({"message_max_chars": chars, "voice_note_max_minutes": minutes}));
+        }
+    }
+
+    #[test]
+    fn a_request_link_change_sends_only_what_changes_and_needs_something() {
+        let change: RequestLinkSettings = serde_json::from_value(json!({"emailRequired": true})).unwrap();
+        assert_eq!(change.change_body().unwrap(), json!({"email_required": true}));
+        assert!(RequestLinkSettings::default().change_body().is_err());
+        assert_eq!(request_link_id("01JDRQ000000000000000000AB").unwrap(), "01JDRQ000000000000000000AB");
+        for bad in ["", "../shares", "rq1?x=1", "rq/1", &"a".repeat(65)] {
+            assert!(request_link_id(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -1818,6 +1818,12 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `PATCH /api/request-links/{id}` (since 2.0.0-cc): changes a link's message settings; `200 {"data": link}`.
+    pub async fn update_request_link(&self, id: &str, body: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.patch(self.url(&format!("request-links/{id}"))))?.json(body).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `DELETE /api/request-links/{id}` (since v1.5): the upload page stops working.
     pub async fn revoke_request_link(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("request-links/{id}"))))?.send().await?;

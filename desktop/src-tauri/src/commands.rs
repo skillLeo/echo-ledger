@@ -3609,6 +3609,24 @@ pub async fn request_links(state: State<'_, AppState>) -> AppResult<Option<serde
     when_available(state.api()?.request_links().await)
 }
 
+/// What the app says when a request link to change is not the person's any more (deleted on another device).
+pub const REQUEST_LINK_GONE: &str = "That request link is gone. It may have been deleted on another device.";
+
+/// Changes what a request link's message page asks of the sender (`request_messages`, 2.0.0-cc): only the
+/// settings given, each checked first. The answer is the link as the server now has it.
+#[tauri::command]
+pub async fn request_link_update(state: State<'_, AppState>, id: String, settings: crate::sharing::RequestLinkSettings) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    let id = crate::sharing::request_link_id(&id)?;
+    let body = settings.change_body()?;
+    // The route shares its path with revoke, so a server without it answers 405; 404 is a link that is not yours.
+    match state.api()?.update_request_link(id, &body).await {
+        Err(e) if e.status() == Some(405) => Err(needs_newer_server("Changing a request link")),
+        Err(e) if e.status() == Some(404) => Err(AppError::msg(REQUEST_LINK_GONE)),
+        other => other,
+    }
+}
+
 #[tauri::command]
 pub async fn request_link_revoke(state: State<'_, AppState>, id: String) -> AppResult<()> {
     ensure_unlocked(&state)?;

@@ -1209,6 +1209,7 @@ pub fn run() {
             commands::request_link_create,
             commands::request_links,
             commands::request_link_revoke,
+            commands::request_link_update,
             commands::links_resolve,
             commands::link_open,
             commands::screens_status,

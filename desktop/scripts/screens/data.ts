@@ -265,10 +265,12 @@ export const SHARED: SharedItem[] = [
   { id: "sw2", kind: "project", from: { name: "Ana", email: "ana@contoso.com" }, note: null, title: "Northwind onboarding", sent_at: at(2, 14), saved_at: null, session: null, client: { id: "x-nw", name: "Northwind onboarding" } },
 ];
 
-/** Request links (v1.5). */
+/** Request links (v1.5), with their message page's settings and submissions (2.0.0-cc, shown with request_messages). */
 export const REQUESTS: RequestLink[] = [
-  { id: "rq1", title: "Send me your voice notes", client_id: null, expires_at: at(-5, 23, 59), max_files: 20, max_mb: 100, received: 4, revoked_at: null, created_at: at(2, 9) },
-  { id: "rq2", title: "Contoso documents", client_id: "c-acme", expires_at: at(-12, 23, 59), max_files: 10, max_mb: 50, received: 1, revoked_at: null, created_at: at(4, 9) },
+  { id: "rq1", title: "Send me your voice notes", client_id: null, expires_at: at(-5, 23, 59), max_files: 20, max_mb: 100, received: 4, revoked_at: null, created_at: at(2, 9),
+    message_max_chars: 20000, voice_note_max_minutes: 30, name_required: true, email_required: false, submissions: 3 },
+  { id: "rq2", title: "Contoso documents", client_id: "c-acme", expires_at: at(-12, 23, 59), max_files: 10, max_mb: 50, received: 1, revoked_at: null, created_at: at(4, 9),
+    message_max_chars: 5000, voice_note_max_minutes: 10, name_required: true, email_required: true, submissions: 1 },
 ];
 
 /** Settings → Account (v1.5). */

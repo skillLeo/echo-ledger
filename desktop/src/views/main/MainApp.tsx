@@ -1414,6 +1414,7 @@ export default function MainApp() {
           projectId={projectId} onOpenProject={openProject} onOpenRecording={openRecording} expanded={expanded} onToggle={toggleExpanded}
           requestFocus={requestFocus} onRequestFocusHandled={clearRequestFocus} aiNotesInPlan={status.plan?.aiNotes !== false} request={projectRequest} onRequestHandled={clearProjectRequest}
           onRequestLink={ui.flags["ui_v2.shell"] ? (id) => setRequestSheet({ projectId: id }) : undefined}
+          requestMessages={ui.flags.request_messages}
           renderList={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>
               <div className="el-root el-embedded">
@@ -1491,7 +1492,7 @@ export default function MainApp() {
       {tab === "shared" && ui.flags["ui_v2.shell"] && (
         <Suspense fallback={null}>
           <div className="el-root el-embedded">
-            <SharedV2 tab={sharedTab} onTab={(t) => { setSharedTab(t); setSharedFocus(null); }} notify={notify} projects={projects} focusId={sharedFocus} onFocusHandled={() => setSharedFocus(null)}
+            <SharedV2 tab={sharedTab} onTab={(t) => { setSharedTab(t); setSharedFocus(null); }} notify={notify} projects={projects} focusId={sharedFocus} messages={ui.flags.request_messages} onFocusHandled={() => setSharedFocus(null)}
               onOpenRecording={(id) => openRecording(id)} onOpenProject={(id) => openProject(id)}
               onSaved={(saved) => { if (saved.client_id) openProject(saved.client_id); else if (saved.session_id) openRecording(saved.session_id); }} />
           </div>
@@ -1564,11 +1565,11 @@ export default function MainApp() {
         </Suspense>
       )}
       {help && <HelpDialog platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} onClose={() => setHelp(false)} onSettings={openAccount} />}
-      {requestSheet && !ui.flags["ui_v2.shell"] && <RequestLinksSheet projects={projects ?? []} notify={notify} onClose={() => setRequestSheet(false)} />}
+      {requestSheet && !ui.flags["ui_v2.shell"] && <RequestLinksSheet projects={projects ?? []} messages={ui.flags.request_messages} notify={notify} onClose={() => setRequestSheet(false)} />}
       {requestSheet && ui.flags["ui_v2.shell"] && (
         <Suspense fallback={null}>
           <div className="el-root el-embedded">
-            <RequestLinkSheetV2 projects={projects ?? []} projectId={requestSheet.projectId} notify={notify} onClose={() => setRequestSheet(false)} onShowLinks={() => openShared("requests")} />
+            <RequestLinkSheetV2 projects={projects ?? []} projectId={requestSheet.projectId} messages={ui.flags.request_messages} notify={notify} onClose={() => setRequestSheet(false)} onShowLinks={() => openShared("requests")} />
           </div>
         </Suspense>
       )}

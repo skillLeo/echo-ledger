@@ -210,6 +210,27 @@ async fn request_links_are_made_listed_and_revoked() {
 }
 
 #[tokio::test]
+async fn a_request_link_s_message_settings_are_sent_with_patch_and_a_refusal_keeps_its_status() {
+    let changed = json!({"data": {"id": "rq1", "message_max_chars": 5000, "voice_note_max_minutes": 30, "name_required": true, "email_required": false, "submissions": 3}});
+    let server = MockServer::start(
+        Router::new()
+            .fixed("PATCH", "/api/request-links/rq1", Reply::json(200, changed.clone()))
+            .fixed("PATCH", "/api/request-links/rq2", Reply::json(404, json!({"message": "Not found.", "code": "not_found"})))
+            .fixed("PATCH", "/api/request-links/rq3", Reply::json(405, json!({"message": "The PATCH method is not supported.", "code": "method_not_allowed"}))),
+    );
+    let api = client(&server);
+    let body = desktop_lib::sharing::RequestLinkSettings { message_max_chars: Some(5000), name_required: Some(true), ..Default::default() }.change_body().unwrap();
+
+    assert_eq!(api.update_request_link("rq1", &body).await.unwrap(), changed);
+    let sent = &server.requests()[0];
+    assert_eq!(sent.path(), "/api/request-links/rq1");
+    assert_eq!(sent.json(), json!({"message_max_chars": 5000, "name_required": true}));
+    assert_eq!(sent.header("authorization"), Some(format!("Bearer {TOKEN}").as_str()));
+    assert_eq!(api.update_request_link("rq2", &body).await.unwrap_err().status(), Some(404));
+    assert_eq!(api.update_request_link("rq3", &body).await.unwrap_err().status(), Some(405));
+}
+
+#[tokio::test]
 async fn a_link_is_resolved_with_the_url_in_the_query() {
     let server = MockServer::start(Router::new().fixed("GET", "/api/links/resolve", Reply::json(200, json!({"kind": "session", "session_id": SESSION}))));
     let link = format!("{}/s/AbC123", server.base_url());

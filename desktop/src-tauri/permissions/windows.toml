@@ -47,7 +47,7 @@ commands.allow = [
   "privacy_window_share", "privacy_window_share_set", "private_calls_notice_dismiss",
   "project_members", "promo_code_check", "quit_and_reopen", "ready_check", "ready_fix", "ready_last", "record_now",
   "recovered_sessions",
-  "request_link_create", "request_link_revoke", "request_links", "reset_shortcuts", "resume_recording",
+  "request_link_create", "request_link_revoke", "request_link_update", "request_links", "reset_shortcuts", "resume_recording",
   "retention_preview", "save_audio", "screen_delete", "screen_help_again", "screen_help_apply", "screen_help_default",
   "screen_help_default_set", "screen_help_drop_look", "screen_help_folder_connect", "screen_help_folder_forget",
   "screen_help_keep", "screen_help_look", "screen_help_pick", "screen_help_pick_system", "screen_help_pin",
