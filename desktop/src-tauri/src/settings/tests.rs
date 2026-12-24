@@ -539,6 +539,21 @@ fn an_unknown_shortcut_action_is_dropped_and_the_known_ones_are_kept() {
 }
 
 #[test]
+fn a_shortcut_added_later_never_takes_keys_the_person_gave_another_action() {
+    // A file from before the window sizes, whose Mark already has Small window's keys (as ⌘ on a Mac, Ctrl elsewhere).
+    let mine = if cfg!(target_os = "macos") { "Super+Alt+Shift+1" } else { "Control+Alt+Shift+1" };
+    let s = Settings::from_value(json!({"shortcuts": {"mark": mine, "toggle_captions": "Ctrl+Shift+K"}}));
+    assert_eq!(s.shortcuts[&Action::Mark], mine, "the person's own keys stay");
+    assert_eq!(s.shortcuts[&Action::SmallWindow], "", "the new action starts cleared");
+    assert_eq!(s.shortcuts[&Action::MediumWindow], "CommandOrControl+Alt+Shift+2", "the free ones get their defaults");
+    assert_eq!(s.shortcuts[&Action::LargeWindow], "CommandOrControl+Alt+Shift+3");
+    assert!(crate::shortcuts::duplicates(&s.shortcuts).is_empty(), "{:?}", crate::shortcuts::duplicates(&s.shortcuts));
+    // Saved and read again, it stays as it is: cleared is kept.
+    let again = Settings::from_value(serde_json::to_value(&s).unwrap());
+    assert_eq!(again.shortcuts, s.shortcuts);
+}
+
+#[test]
 fn a_cleared_record_now_stays_cleared() {
     let s = Settings::from_value(json!({"shortcuts": {"record_now": ""}}));
     assert_eq!(s.shortcuts[&Action::RecordNow], "");
