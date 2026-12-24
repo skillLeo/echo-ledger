@@ -117,7 +117,7 @@ fun StorageBanner(
     val (fill, ink) = if (banner == StorageRules.Banner.WARNING) c.warningSoft to c.warning else c.dangerSoft to c.danger
     Surface(
         modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
         color = fill,
         contentColor = c.textPrimary,
         border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)

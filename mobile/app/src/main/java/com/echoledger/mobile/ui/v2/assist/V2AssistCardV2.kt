@@ -231,7 +231,7 @@ private fun CardV2Body(
             held = null
         }
     }
-    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius)
+    val shape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
     // A rewrite tapped waits for the relay's answer (its start or an error), at most 1.5 s, so a double tap sends one.
     var pendingAt by remember(state.sessionId) { mutableStateOf<Int?>(null) }
     LaunchedEffect(pendingAt) {
@@ -710,7 +710,7 @@ private fun Header(
             DropdownMenu(
                 expanded = menu != null,
                 onDismissRequest = { menu = null },
-                shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+                shape = RoundedCornerShape(EchoTokens.Component.menuRadius),
                 containerColor = c.bgOverlay,
                 shadowElevation = EchoTokens.Space.s8,
                 border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)
@@ -846,7 +846,7 @@ internal fun CardChip(
     onClick: () -> Unit
 ) {
     val c = EchoV2.colors
-    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    val shape = RoundedCornerShape(EchoTokens.Phone.controlRadius)
     val notInPlan = stringResource(R.string.cv2_not_in_plan)
     // Nastaliq's strokes reach past a word's measured width: in Urdu each side is s4 wider, so they never touch the edge.
     val overhang = if (LocalLayoutDirection.current == LayoutDirection.Rtl) EchoTokens.Space.s4 else EchoTokens.Space.s0
@@ -1073,7 +1073,7 @@ private fun TypeChooser(chosen: MeetingType?, onPick: (MeetingType) -> Unit, onC
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
     ) {
         Text(label, style = EchoV2.type.caption, color = c.textSecondary)
-        val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+        val shape = RoundedCornerShape(EchoTokens.Phone.controlRadius)
         // The label above names the group: the row itself says nothing more.
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
             CardV2.TYPES.forEach { (type, words) ->
@@ -1142,7 +1142,7 @@ private fun WaitingBar(state: CardState, onShow: () -> Unit) {
 
         else -> return
     }
-    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius / 2)
+    val shape = RoundedCornerShape(EchoTokens.Phone.controlRadius)
     Row(
         Modifier
             .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s4)
@@ -1329,7 +1329,7 @@ private fun KeyedText(
     onLayout: ((TextLayoutResult) -> Unit)? = null
 ) {
     val mark = keyBackground()
-    val radius = with(LocalDensity.current) { (EchoTokens.Component.cardRadius / 2).toPx() }
+    val radius = with(LocalDensity.current) { EchoTokens.Radius.sm.toPx() }
     val side = with(LocalDensity.current) { EchoTokens.Space.s2.toPx() }
     val keys = remember(text) { text.getStringAnnotations(KEY_MARK, 0, text.length) }
     // Around the letters (a little above their tops, a little below the baseline), not the whole line: Nastaliq's lines

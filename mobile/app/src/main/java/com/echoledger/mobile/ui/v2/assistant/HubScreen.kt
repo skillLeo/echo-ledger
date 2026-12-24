@@ -195,7 +195,7 @@ fun AssistantHub(ui: HubUi, actions: HubActions, modifier: Modifier = Modifier) 
 @Composable
 private fun EveryCallSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     EchoSectionHeader(stringResource(R.string.ca_every_call_title))
-    EchoGroupCard {
+    EchoGroupCard(radius = EchoTokens.Phone.cardRadius) {
         EchoSwitch(
             checked = on,
             onCheckedChange = onChange,
@@ -306,7 +306,7 @@ private fun Choice(kind: CallKind, chosen: Boolean, free: Boolean, tile: Boolean
         modifier = modifier
             .selectable(selected = chosen, role = Role.RadioButton, onClick = onClick)
             .testTag("$CHOICE_TAG-${kind.wire}"),
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
         color = if (chosen) c.accentSoft else c.bgSurface,
         border = BorderStroke(
             if (chosen) EchoTokens.Border.strong else EchoTokens.Border.hairline,
@@ -396,7 +396,7 @@ private fun Sessions(
 ) {
     if (rows?.isEmpty() == true || (rows == null && !failed && onStart == null)) return
     EchoSectionHeader(title)
-    EchoGroupCard {
+    EchoGroupCard(radius = EchoTokens.Phone.cardRadius) {
         when {
             rows == null && failed -> Column(
                 Modifier.fillMaxWidth().padding(EchoTokens.Space.s16),

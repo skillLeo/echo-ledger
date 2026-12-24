@@ -148,7 +148,7 @@ private fun ConsentQuote(consent: String) {
             copied = false
         }
     }
-    val shape = RoundedCornerShape(EchoTokens.Component.cardRadius)
+    val shape = RoundedCornerShape(EchoTokens.Phone.cardRadius)
     Column(
         Modifier
             .fillMaxWidth()

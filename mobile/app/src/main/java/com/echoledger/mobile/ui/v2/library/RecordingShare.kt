@@ -169,7 +169,7 @@ fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifie
     Box(
         modifier
             .defaultMinSize(minWidth = EchoTokens.Space.s64, minHeight = EchoTokens.Space.s64)
-            .clip(RoundedCornerShape(EchoTokens.Component.buttonRadius))
+            .clip(RoundedCornerShape(EchoTokens.Phone.controlRadius))
             .onGloballyPositioned {
                 laidOut[0] = it
                 measure()
