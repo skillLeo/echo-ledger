@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 use super::RunHooks;
-use super::captions::{CaptionEvent, CaptionHub};
+use super::captions::{CaptionEvent, CaptionHub, PlanOffer};
 use super::one_stream::{Ended, Feature, Phase, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, refusal_kind};
 use super::practice_mic::PracticeRelay;
 use crate::audio::sleep::{SleepClock, SystemClock};
@@ -90,6 +90,8 @@ pub struct SharedStream {
     /// and what the Live Assist card says for it.
     note: Mutex<Option<String>>,
     trouble: Mutex<Option<&'static str>>,
+    /// With a refusal for the plan that stands: the plan that has it, offered in the caption window (See plans).
+    plan_offer: Mutex<Option<PlanOffer>>,
     /// The Live Assist card has been told the stream is unavailable (once, until it is live again, when the card is
     /// told it hears the call, or until Live Assist or the recording ends).
     assist_told: AtomicBool,
@@ -145,6 +147,7 @@ pub enum AssistGate {
 pub struct HeldRefusal {
     pub note: Option<String>,
     pub trouble: &'static str,
+    pub offer: Option<PlanOffer>,
 }
 
 /// What a run refused for the plan does ([`AssistGate::refused`]).
@@ -605,6 +608,7 @@ impl SharedStream {
         self.change(app, |plan| {
             *lock(&self.note) = held.note;
             *lock(&self.trouble) = Some(held.trouble);
+            *lock(&self.plan_offer) = held.offer;
             plan.gave_up()
         });
     }
@@ -686,7 +690,7 @@ impl SharedStream {
                 OpenFailure::Note(note) => {
                     // Refused for the plan around a Call Assistant start (API 2.0.0-ch): its session may let captions in.
                     if e.code() == Some("feature_not_in_plan") {
-                        let refusal = HeldRefusal { note: note.clone(), trouble: assist_trouble(&e) };
+                        let refusal = HeldRefusal { note: note.clone(), trouble: assist_trouble(&e), offer: PlanOffer::of(&e) };
                         match lock(&self.assist_gate).refused(plan.opening_since(), refusal) {
                             PlanRefusal::Wait => return plan.queued(now, ASSIST_START_WAIT),
                             PlanRefusal::AskAgain => {
@@ -694,7 +698,7 @@ impl SharedStream {
                                 steps.extend(plan.retry(now));
                                 return steps;
                             }
-                            PlanRefusal::Final => {}
+                            PlanRefusal::Final => *lock(&self.plan_offer) = PlanOffer::of(&e),
                         }
                     }
                     *lock(&self.note) = note;
@@ -760,6 +764,12 @@ impl SharedStream {
     fn forget_note(&self) {
         *lock(&self.note) = None;
         *lock(&self.trouble) = None;
+        *lock(&self.plan_offer) = None;
+    }
+
+    /// The plan offered beside a refusal for the plan that stands (See plans), while it does.
+    pub fn plan_offer(&self) -> Option<PlanOffer> {
+        lock(&self.plan_offer).clone()
     }
 
     /// Carries out the plan's steps (under the order lock), then tells the windows where the stream stands.
@@ -862,6 +872,7 @@ impl Carrier for AppHandle {
                 provider: state.live.provider(),
                 message: line,
                 retry: matches!(shown, Shown::Reconnecting | Shown::Unavailable),
+                plan: if shown == Shown::Unavailable { state.stream.plan_offer() } else { None },
             };
             self.state::<CaptionHub>().send(TARGETS, event);
         }
@@ -964,6 +975,8 @@ pub fn open_failure(e: &AppError) -> OpenFailure {
         AppError::Server { code: Some(code), .. } if code == "budget_exceeded" => OpenFailure::Note(Some(super::BUDGET_REACHED.to_string())),
         AppError::Server { code: Some(code), .. } if code == "session_not_recording" => OpenFailure::Note(Some(super::CAPTIONS_TOO_LONG.to_string())),
         AppError::Server { code: Some(code), message, .. } if code == "provider_not_configured" => OpenFailure::Note(Some(message.clone())),
+        // Not in the plan (API 2.0.0-ch): the app's sentence, which names the plan that has it.
+        AppError::Coded { code, detail } if code == "feature_not_in_plan" => OpenFailure::Note(detail["text"].as_str().map(str::to_string)),
         AppError::Server { status, .. } if *status == 408 || *status >= 500 => OpenFailure::Dropped,
         // The server session could not be opened for now (`token_error` words a lost connection or a lost session so).
         AppError::Message(sentence) if sentence == super::CAPTIONS_UNAVAILABLE => OpenFailure::Dropped,

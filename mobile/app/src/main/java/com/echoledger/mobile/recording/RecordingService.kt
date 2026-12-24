@@ -1627,7 +1627,7 @@ class RecordingService : LifecycleService() {
         }
         session ?: return
         if (!settings.captionsEnabled) {
-            captionFeed.value = captionFeed.value.copy(notice = captionWords(R.string.v2_cap_notice_off), calm = false)
+            captionFeed.value = captionFeed.value.noticed(captionWords(R.string.v2_cap_notice_off), calm = false)
             return
         }
         // The person opened them: captions Help on every call started are theirs now, and stay.
@@ -1677,7 +1677,7 @@ class RecordingService : LifecycleService() {
         // more and leaves no "Connecting…" for the next recording.
         val stillWanted = { session.active && capture === session }
         val notice = { words: String, calm: Boolean ->
-            main.post { if (stillWanted()) captionFeed.value = captionFeed.value.copy(notice = words, calm = calm) }
+            main.post { if (stillWanted()) captionFeed.value = captionFeed.value.noticed(words, calm) }
         }
         // The Call Assistant session's names reach these captions (V23-32): noted before the token is asked for.
         val askedAt = session.assistCaptions.asking()
@@ -1716,7 +1716,7 @@ class RecordingService : LifecycleService() {
                 session.quietRefusal = null
                 // A start a busy provider refused, or one after a failure, keeps its line until its streams have started.
                 if (session.capacity.quiet()) {
-                    main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.copy(notice = null, calm = false) }
+                    main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.noticed(null, calm = false) }
                 }
                 outcome.token
             }
@@ -1734,8 +1734,9 @@ class RecordingService : LifecycleService() {
                     com.echoledger.mobile.assist.AssistCaptions.Refusal.QUIET -> {
                         // The start failed already and took its captions with it: nothing to say.
                         if (run != session.captionsRun || !session.captionsStarted) return
-                        // "Starting…", as the desktop says while its start is on its way; said if that start fails.
-                        session.quietRefusal = outcome.why
+                        // "Starting…", as the desktop says while its start is on its way (never See plans while its second
+                        // ask may come); said if that start fails.
+                        session.quietRefusal = outcome
                         notice(captionWords(R.string.v2_cap_notice_starting), true)
                         return
                     }
@@ -1743,8 +1744,9 @@ class RecordingService : LifecycleService() {
                     com.echoledger.mobile.assist.AssistCaptions.Refusal.SAY -> Unit
                 }
                 // Captions never stop the recording; the caption panel says why they are missing, as calmly as the
-                // desktop when they are only unavailable for now.
-                notice(captionWords(CaptionTokens.words(outcome.why)), outcome.why == CaptionTokens.Why.UNAVAILABLE)
+                // desktop when they are only unavailable for now, and for the plan names the plan that has them with
+                // See plans, which opens nothing until the person taps it.
+                main.post { if (stillWanted()) captionFeed.value = refusalFeed(captionFeed.value, outcome) }
                 return
             }
 
@@ -1810,7 +1812,7 @@ class RecordingService : LifecycleService() {
         CaptureLog.add(this, "captions", "${end.name.lowercase()}: " + (next.waitMs?.let { "starting again in $it ms" } ?: "no more tries"))
         main.post {
             if (capture === session && session.active) {
-                captionFeed.value = captionFeed.value.copy(notice = captionWords(CaptionTokens.words(next.shown)), calm = true)
+                captionFeed.value = captionFeed.value.noticed(captionWords(CaptionTokens.words(next.shown)), calm = true)
             }
         }
         val wait = next.waitMs ?: return
@@ -1936,12 +1938,7 @@ class RecordingService : LifecycleService() {
         session.quietRefusal = null
         if (!session.everyCallCaptions) {
             // The person kept them while the start they were turned on for failed: the refusal held back is said now.
-            if (quiet != null && capture === session && session.active) {
-                captionFeed.value = captionFeed.value.copy(
-                    notice = captionWords(CaptionTokens.words(quiet)),
-                    calm = quiet == CaptionTokens.Why.UNAVAILABLE
-                )
-            }
+            if (quiet != null && capture === session && session.active) captionFeed.value = refusalFeed(captionFeed.value, quiet)
             return
         }
         session.everyCallCaptions = false
@@ -1980,6 +1977,10 @@ class RecordingService : LifecycleService() {
 
     /** A caption notice in the app's language (Settings › Appearance), as the caption bubble and the Live view show it. */
     private fun captionWords(id: Int): String = AppWords.resources(this).getString(id)
+
+    /** The caption panel with [refused]'s line in place of captions ([com.echoledger.mobile.overlay.CaptionRefusal]). */
+    private fun refusalFeed(feed: CaptionFeed, refused: CaptionTokens.Outcome.Refused): CaptionFeed =
+        com.echoledger.mobile.overlay.CaptionRefusal.feed(feed, refused, AppWords.resources(this), settings.plan.offers)
 
     // ---- Pause, bookmarks and capture health (B2, B3, B5) ---------------------------------------------------------
 
@@ -2157,7 +2158,7 @@ class RecordingService : LifecycleService() {
                     if (capture === session &&
                         captionFeed.value.calm
                     ) {
-                        captionFeed.value = captionFeed.value.copy(notice = null, calm = false)
+                        captionFeed.value = captionFeed.value.noticed(null, calm = false)
                     }
                 }
             }
@@ -2580,7 +2581,7 @@ class RecordingService : LifecycleService() {
         val assistCaptions = com.echoledger.mobile.assist.AssistCaptions()
 
         /** Why captions turned on for a Call Assistant start were refused, held back until its session asks again. */
-        @Volatile var quietRefusal: CaptionTokens.Why? = null
+        @Volatile var quietRefusal: CaptionTokens.Outcome.Refused? = null
         val streamers = ConcurrentHashMap<Int, SttStreamer>()
 
         /** The captions' busy refusals (CA-A9); each token's set of streams by number, and the set starting again. */

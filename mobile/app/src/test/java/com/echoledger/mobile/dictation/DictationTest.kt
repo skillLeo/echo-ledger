@@ -195,6 +195,24 @@ class DictationTest : ScreenTest() {
                 DictationTokens(app.graph.api()!!).fetch(null) {}
             }
         )
+        // Not in the plan (API 2.0.0-ch): said with the plan that has it, which the keyboard then opens.
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(403, """{"message":"x","code":"feature_not_in_plan","feature":"dictation","lowest_plan":"business"}""")
+        )
+        assertEquals(
+            DictationTokens.Outcome.Refused(
+                "Dictation is in the Business plan.",
+                forPlan = DictationTokens.Outcome.ForPlan("business")
+            ),
+            runBlocking { DictationTokens(app.graph.api()!!).fetch(null) {} }
+        )
+        server.on("POST", "/api/stt/token", FakeServer.json(403, """{"message":"x","code":"feature_not_in_plan"}"""))
+        assertEquals(
+            DictationTokens.Outcome.Refused("Dictation isn't in your plan.", forPlan = DictationTokens.Outcome.ForPlan(null)),
+            runBlocking { DictationTokens(app.graph.api()!!).fetch(null) {} }
+        )
 
         var calls = 0
         var cleared = false

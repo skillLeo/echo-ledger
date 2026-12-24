@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { useUiFlags } from "../../v2/flags";
 import { setNewNames } from "../../i18n/names";
-import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type ResizeEdge, type TranscriptionLanguage } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionPlanOffer, type CaptionSize, type CaptionStyle, type ResizeEdge, type TranscriptionLanguage } from "../../lib/ipc";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useEscape } from "../../lib/callChoice";
@@ -16,7 +16,7 @@ import { devanagariToUrdu } from "../../lib/devanagari";
 import { missingShort } from "../../lib/controls";
 import { useT } from "../../i18n";
 import { useKeptLanguage } from "../../i18n/language";
-import { CompactCaptions, retryCaptions } from "./CompactCaptions";
+import { CompactCaptions, planLine, retryCaptions, seePlans } from "./CompactCaptions";
 import type { FloatSize } from "../../v2/floating/compactFloating";
 import { floatingPlatform, sizeKeysOf } from "../../v2/floating/coreBridge";
 
@@ -46,11 +46,13 @@ export interface CaptionState {
   message: string | null;
   /** Captions are reconnecting or unavailable: the window offers Retry (the recording goes on either way). */
   retry: boolean;
+  /** Refused for the plan (API 2.0.0-ch): the plan that has live captions, offered with See plans in place of Retry. */
+  plan: CaptionPlanOffer | null;
   /** Id for the next final line (stable React keys while old lines are dropped). */
   nextId: number;
 }
 
-export const initialCaptions: CaptionState = { lines: [], partial: {}, live: false, message: null, retry: false, nextId: 0 };
+export const initialCaptions: CaptionState = { lines: [], partial: {}, live: false, message: null, retry: false, plan: null, nextId: 0 };
 
 /** Pure reducer (unit-tested): keeps the last MAX_CAPTION_LINES final lines plus the current partial per speaker. */
 export function captionsReducer(state: CaptionState, event: CaptionEvent): CaptionState {
@@ -80,7 +82,7 @@ export function captionsReducer(state: CaptionState, event: CaptionEvent): Capti
       return { ...state, lines: [...state.lines.slice(0, at), ...state.lines.slice(at + 1)] };
     }
     case "status":
-      return { ...state, live: event.live, message: event.message, retry: !!event.retry };
+      return { ...state, live: event.live, message: event.message, retry: !!event.retry, plan: event.plan ?? null };
     case "clear":
       return initialCaptions;
     case "probe":
@@ -414,7 +416,7 @@ export default function OverlayApp() {
     // Auto-hide fades it out as it does the full window, and its clicks go through meanwhile.
     return (
       <div className={`el-fcap-root${visible && !concealed ? "" : " overlay-hidden"}${idle ? " el-fcap-root--idle" : ""}`} data-testid="caption-card">
-        <CompactCaptions captions={captions} notes={notes} warning={share.problem} stream={state.message} retry={state.retry} onRetry={retryCaptions} whoSays={whoSays}
+        <CompactCaptions captions={captions} notes={notes} warning={share.problem} stream={state.message} retry={state.retry} onRetry={retryCaptions} offer={state.plan} whoSays={whoSays}
           shown={shown} share={share.view} onShare={share.toggle} keys={sizeKeys} platform={floatingPlatform()} onDrag={drag} onResize={resize} />
       </div>
     );
@@ -493,8 +495,10 @@ export default function OverlayApp() {
           {/* Where the live stream stands, below the newest words: the window follows them, so it is always in view. */}
           {state.message && (
             <div className="caption-line small caption-message caption-calm" data-testid="caption-stream" dir="auto">
-              {t(state.message)}
-              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Try again")}</button>}
+              {state.plan ? planLine(t, state.plan) : t(state.message)}
+              {state.plan
+                ? <button type="button" className="caption-retry" onClick={() => state.plan && seePlans(state.plan)}>{t("See plans")}</button>
+                : state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Try again")}</button>}
             </div>
           )}
         </div>

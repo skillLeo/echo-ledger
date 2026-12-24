@@ -1724,6 +1724,13 @@ pub fn retry_captions(app: AppHandle) -> AppStatus {
     status(&app)
 }
 
+/// The caption window's See plans, beside live captions refused for the plan: the main window's upgrade sheet at
+/// `plan`.
+#[tauri::command]
+pub fn see_plans(app: AppHandle, plan: Option<String>) {
+    crate::actions::see_plans(&app, plan);
+}
+
 /// The dictation box's × (and Esc over it): the dictation ends without typing anything, or the box that says why it could
 /// not start closes.
 #[tauri::command]

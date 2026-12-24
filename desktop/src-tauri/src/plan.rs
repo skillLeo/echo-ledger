@@ -87,6 +87,8 @@ pub fn feature_text_with(feature: Option<&str>, lowest_plan: Option<&str>) -> St
         Some("platform_transcription") => "Transcription on EchoLedger is",
         Some("team") => "A team workspace is",
         Some("premium_engines") => "The premium engines are",
+        Some("live_captions") => "Live captions are",
+        Some("dictation") => "Dictation is",
         _ => "This is",
     };
     match lowest_plan.map(str::trim).filter(|p| !p.is_empty() && p.len() <= 32) {
@@ -129,7 +131,7 @@ pub fn offered_name<'a>(plans: &'a [crate::net::models::OfferedPlan], key: Optio
 }
 
 /// "pro" → "Pro", "business" → "Business" (a plan key as a name, when the answer gives only the key).
-fn plan_name(key: &str) -> String {
+pub fn plan_name(key: &str) -> String {
     let mut chars = key.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars.flat_map(|c| c.to_lowercase())).collect()).unwrap_or_default()
 }
