@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-cc (2026-12-24; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cd (2026-12-24; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cd (proposed 2026-12-24, accepted when merged; built on 2.0.0-cc; see "Project looks and Overview (since 2.0.0-cd)"): the redesigned Projects. New flag `projects_v2` in `ui_flags` (off). Client objects gain `icon` (one of 30 Tabler names, or `null` for the initials), `color_token` (one of 8 names; the default is picked from the name), `color_token_chosen`, `description` (one line, at most 140 characters), `file_count` and `last_activity_at`; `POST` and `PATCH /api/clients` take `icon`, `color_token` and `description`. New `GET /api/clients/{id}/overview`: a summary read from the project's brief and memory (`null` while its AI is off), the 5 newest items and the counts. `color` and `avatar` are unchanged. Additions only.
 2.0.0-cc (proposed 2026-12-24, accepted when merged; built on 2.0.0-cb; see "Request messages (since 2.0.0-cc)"): a request link's page takes a message with voice notes, screenshots and files, sent together as one submission. New flag `request_messages` in `ui_flags` (off). Request link objects gain `message_max_chars`, `voice_note_max_minutes`, `name_required`, `email_required` and `submissions`; new `PATCH /api/request-links/{id}`. New public `POST /r/{token}/sends` (the send token, after Turnstile) and `POST /r/{token}/submissions`; while the flag is on, the upload calls carry the send token, `POST /r/{token}/files` takes `part`, voice notes are measured by the server, and nothing is filed before its submission is sent. New owner calls under `/api/request-submissions` (list, one, move, take a part out and restore it, delete, ZIP). Library items and project files gain `request_submission_id`, `GET /api/library/views` `folders` gains `submissions`, and Activity gains the kind `request_received` and `request_submission_id`. New codes `403 send_token_invalid`, `409 already_sent`, `409 part_removed`, `422 message_too_long`, `422 empty_submission`, `422 uploads_not_ready`, `422 voice_note_too_long` and `422 voice_unreadable`. Nothing changes while the flag is off.
 2.0.0-cb (proposed 2026-12-24, accepted when merged; built on 2.0.0-ca): Live Translate counts in the server's monthly limit. The whole server's `usage.cost_usd` (`GET /api/config`, `POST /api/usage` while no workspace is named, the admin's figures) now includes Game and Watch translate; their minutes stay out of `minutes` and the minutes limit, and a workspace's own `minutes` and `cost_usd` still leave them out (they count against Live Translate's own budget, as before). While the month's cost is at AI stops at, at the limit itself with what is on its way, or once nothing is left before AI stops at with what is on its way counted, `POST /api/live-translate/token` answers `403 budget_exceeded` with `reason: "ai_paused"` and "Live Translate is paused for now: this month's AI limit is reached. Try again later." (its own budget's refusal has no `reason`); `continue_over_budget` does not pass it. Below it, a key's lifetime (`expires_at`) and its streams' length are also at most what is left before AI stops at, less what is on its way (the final transcripts, the open live sessions and the open Live Translate keys, each key in full from when it was given to the longest a stream opened with it may run, until a report settles it), plus 5 minutes. The open Live Translate keys also count in the limit's sessions on their way, as live captions do since 2.0.0-bx; their streams end before AI stops at, so they never take what is kept for transcription. Apps: nothing to change; a phone that shows its own words for `budget_exceeded` stops as it does at its budget.
 2.0.0-ca (proposed 2026-12-24, accepted when merged; built on 2.0.0-bz): apps that report every grant. While the server asks for it (Admin › Settings › Monthly limit › Only apps that report every live session; off until the apps that send `reports_all` are out), `POST /api/stt/token` (every use case) and `POST /api/live-translate/token` without `reports_all: true` answer `403 not_allowed` with `message` "Update EchoLedger to keep using live captions." (dictation: "… dictation.", a practice: "… speech in a practice.", Live Translate: "… Live Translate."); nothing is granted or counted. Off, nothing changes. Apps from before 2.0.0-bx show that message as it comes (desktop) or say live captions are not available (phone); apps since 2.0.0-bx always send `reports_all`.
@@ -2037,6 +2038,72 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
   of its subfolders. `GET /api/library/views` gains `folders`: `{"inbox": 4, "whatsapp": 31, …, "shared": 1}`.
 - Library items gain `filed_by`: `user` (moved by hand or chosen when recording), `contact` (the caller is one of the
   project's contacts), `rule` (a filing rule) or `null` (Inbox).
+
+### Project looks and Overview (since 2.0.0-cd)
+For the redesigned Projects (the sidebar, All projects, a project's page), behind the interface flag `projects_v2`:
+`ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains it, off (the admin's lists) or everyone, like
+the v2.1 flags, and off until the admin turns it on. The fields and the call below are served either way; the apps use
+them only while the flag is `true`.
+
+**Client objects** (`GET /api/clients`, the answers of `POST` and `PATCH /api/clients…`, `GET /api/clients/{id}/workspace`'s
+`client`) gain:
+- `icon`: one name from the list below, or `null` (the default: the project's initials).
+- `color_token`: one of `teal`, `blue`, `indigo`, `purple`, `pink`, `red`, `amber`, `green`. Never `null` in an answer:
+  a project with none chosen answers its default, the one at position CRC-32 (IEEE) of its name (trimmed, lower case,
+  UTF-8) modulo 8 in that list, so the New project dialog can show it while the name is typed. Each app draws the
+  names with its own theme's colours (light and dark).
+- `color_token_chosen`: `true` once the person picked a colour (the default then no longer follows the name).
+- `description`: one line, at most 140 characters, or `null`.
+- `file_count`: the project's files (documents, images and pasted instructions).
+- `last_activity_at`: the newest of a recording started in it, a file added and (since 2.0.0-cc) a submission
+  received, or `null`; "Last activity" sorts by it.
+
+The initials, while `icon` is `null`: `avatar` when it is set, else the first letter of each of the first two words of
+the name, in upper case (one word: its first two letters; `Acme Holdings` → `AH`, `Acme` → `AC`). `color` and `avatar`
+(since v1.1) are unchanged; the apps with `projects_v2` draw `color_token`, not `color`.
+
+`POST /api/clients` and `PATCH /api/clients/{id}` take `icon` (a name from the list, or `null`), `color_token` (a name
+from the list, or `null` to go back to the default) and `description` (line breaks and control characters removed,
+trimmed; empty is `null`). Anything else is `422 validation_failed` with `errors.icon`, `errors.color_token` or
+`errors.description` (more than 140 characters).
+
+**The icons** (Tabler names): `briefcase`, `building`, `building-store`, `user`, `users`, `phone`, `device-mobile`,
+`code`, `heart`, `home`, `star`, `rocket`, `school`, `stethoscope`, `scale`, `shopping-cart`, `truck`, `plane`,
+`camera`, `microphone`, `music`, `palette`, `book`, `file-text`, `chart-bar`, `coin`, `tool`, `leaf`, `world`, `flag`.
+The list may grow; an app that does not know a name draws the initials.
+
+### `GET /api/clients/{id}/overview` — `library:read` (since 2.0.0-cd)
+A project's Overview tab: a summary from the project's own brief and memory (the AI already writes them from its files
+and call notes, so reading them costs nothing), its newest items and its counts.
+```json
+{"data": {
+  "summary": {"status": "ready", "what_it_is": "An online shop for Acme's spare parts",
+              "open_items": [{"id": "01JC…", "text": "Confirm the launch date", "source": {"type": "call", "id": "01JB…", "at_ms": 125000}}],
+              "decisions": [{"id": "01JC…", "text": "Launch on November 15", "happened_on": "2026-10-30",
+                             "source": {"type": "call", "id": "01JB…", "at_ms": 125000}}],
+              "updated_at": "…"},
+  "recent": [{"type": "recording", "id": "01JB…", "title": "Kick-off", "source_app": "zoom", "at": "…"},
+             {"type": "file", "id": "01JE…", "title": "scope.pdf", "at": "…"},
+             {"type": "submission", "id": "01JG…", "title": "Ahmed", "at": "…"}],
+  "stats": {"recordings": 3, "files": 1, "submissions": 0, "last_activity_at": "…"},
+  "ai": "on"
+}}
+```
+- `what_it_is` is the brief's goal (`null` without one); `open_items` the memory's `question` lines and `decisions` its
+  `decision` lines, pinned first, then the newest, at most 5 each. `source` is as in the memory.
+- `status`: `ready` (a brief is there), `working` (it is being written), `none` (nothing to write it from yet).
+  Opening the Overview of a project that has no brief, but has a finished transcript or a file, starts writing one on
+  the queue, as `POST /api/clients/{id}/brief/refresh` does, at most once a day per project, counted as the owner's AI
+  use (`client_brief`). A brief the person edited is never rewritten; new files and call notes keep the brief and the
+  memory current as they come in, as before.
+- `ai` is `off` while the project's AI cannot run (the admin turned project AI off, the AI budget is used up, no AI
+  key, the plan has no AI notes, or `ai_notes` is off for the project): `summary` is then `null`, nothing is written,
+  and the page shows the newest items and the Ask box only.
+- `recent`: the 5 newest items directly in the project (not its subfolders): recordings (`source_app` as on library
+  items), files and, while `request_messages` is on, submissions (`title` the sender's name, else "Submission"). The
+  sidebar lists a project's newest items with `GET /api/library?client_id=…&limit=5`.
+- `stats`: `recordings` (as `session_count`), `files` (as `file_count`), `submissions`, `last_activity_at`.
+- `404 client_not_found` for a project that is not the caller's.
 
 ### Archived projects (since 2.0.0-ai)
 A person archives a project they are done with (UX-09): it leaves the default list with every subproject in it, and
