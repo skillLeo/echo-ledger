@@ -117,7 +117,10 @@ describe("caption overlay", () => {
     await pushChannelMessage({ kind: "partial", channel: 2, speaker: "Client", text: "good mor" });
     await pushChannelMessage(final(2, "Client", "Good morning."));
     expect(container.querySelectorAll(".caption-line.partial")).toHaveLength(0);
-    const line = screen.getByText("Good morning.", { exact: false });
+    const words = screen.getByText("Good morning.");
+    // The words in their own direction: in an Urdu window an English line keeps its "." and "?" at its own end.
+    expect(words).toHaveAttribute("dir", "auto");
+    const line = words.closest(".caption-line")!;
     expect(line.querySelector(".who")).toHaveClass("spk-2");
     expect(line.querySelector(".who")).toHaveTextContent("Client");
     // The room after the name is on its end side, so an Urdu window keeps it between the name and the words.
@@ -127,7 +130,7 @@ describe("caption overlay", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "styles.css"), "utf8");
     expect(css).toContain(".caption-line .who { font-size: var(--text-xs); font-weight: 600; margin-inline-end: var(--space-2); }");
     await pushChannelMessage(final(1, "Me", "Hi there."));
-    expect(screen.getByText("Hi there.", { exact: false }).querySelector(".who")).toHaveClass("spk-1");
+    expect(screen.getByText("Hi there.").closest(".caption-line")!.querySelector(".who")).toHaveClass("spk-1");
   });
 
   it("keeps earlier final lines in the scrolling body instead of dropping them after three", async () => {
