@@ -1014,7 +1014,7 @@ pub async fn device_rename(app: AppHandle, id: String, name: String) -> AppResul
 /// Settings → About: where updates stand.
 #[tauri::command]
 pub fn update_status(state: State<'_, AppState>) -> crate::updates::UpdateStatus {
-    state.updates.status()
+    crate::updates::shown(state.updates.status(), crate::package::packaged())
 }
 
 /// "Check for updates": the check (and the download of a newer version) runs on; `update:status` tells how it goes.
@@ -1022,7 +1022,7 @@ pub fn update_status(state: State<'_, AppState>) -> crate::updates::UpdateStatus
 pub fn update_check(app: AppHandle) -> crate::updates::UpdateStatus {
     let job = app.clone();
     tauri::async_runtime::spawn(async move { crate::updates::check(job, false).await });
-    app.state::<AppState>().updates.status()
+    crate::updates::shown(app.state::<AppState>().updates.status(), crate::package::packaged())
 }
 
 /// "Restart": installs the update that is ready and starts the new version (never while recording).
@@ -1188,7 +1188,6 @@ impl SettingsPatch {
 
 #[tauri::command]
 pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settings> {
-    use tauri_plugin_autostart::ManagerExt;
     if let Some(lines) = patch.caption_lines
         && !crate::settings::CAPTION_LINES.contains(&lines)
     {
@@ -1247,7 +1246,7 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     let before = state.settings();
     let hiding_before = before.hide_from_sharing;
     let lock_before = state.settings().app_lock;
-    let updated = state.update_settings(|s| patch.apply(s))?;
+    let mut updated = state.update_settings(|s| patch.apply(s))?;
     // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
     if updated.app_lock != lock_before {
         crate::taskbar::recent_now(&app);
@@ -1265,9 +1264,17 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     if patch.hide_from_sharing.is_some() || patch.old_windows_sharing.is_some() {
         crate::privacy::apply_all(&app);
     }
+    // Where this EchoLedger keeps it: the Run value, or a package's StartupTask (package.rs).
     if let Some(enable) = patch.autostart {
-        let manager = app.autolaunch();
-        let _ = if enable { manager.enable() } else { manager.disable() };
+        match crate::package::set_start_at_login(&app, enable) {
+            // A StartupTask the person turned off in Windows' Settings stays off: the setting says what Windows does.
+            Ok(now) if now != enable && crate::package::packaged() => {
+                updated = state.update_settings(|s| s.autostart = now)?;
+                let _ = app.emit("settings:changed", &updated);
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("[echoledger] start at login was not changed: {e}"),
+        }
     }
     if patch.input_device.is_some() {
         // A recording in progress moves to it within a second or so (`audio::devices`).
