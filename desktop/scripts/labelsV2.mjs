@@ -1,7 +1,7 @@
 // Labels v2 on the rows (flag labels_v2, with row_menu_v2): in the screens fixture's Library, saved as
 // docs/design/screens/desktop/labels-v2/<lang>-<theme>-<state>.png, <state> one of:
 //   chips        the rows at rest, 1280 wide: each row's labels as chips (mark and name)
-//   narrow       the same at 900 wide (the list narrower than 720): the marks alone, named on hover
+//   narrow       the same at 800 wide (the list narrower than 720): the marks alone, named on hover
 //   list         a row's menu with its Labels list open: the search field, each label's mark, ticks
 //   search       "fo" typed in the field: the labels that match
 //   create       a name no label has typed: Create label "Lahore"
@@ -57,7 +57,8 @@ async function rowLabels(page, lang) {
   const row = labelled(page);
   await row.hover();
   await row.locator(".el-rec__chevron").click();
-  await page.locator(".el-menu--row").first().getByRole("menuitem", { name: word(lang, "Labels") }).click();
+  // A hover opens it (a click after the hover would close it again).
+  await page.locator(".el-menu--row").first().getByRole("menuitem", { name: word(lang, "Labels") }).hover();
   await labelsList(page, lang).waitFor();
 }
 
@@ -83,7 +84,8 @@ const STATES = {
     await rows.nth(0).locator(".el-rec__chevron").click({ force: true });
     await page.locator(".el-menu--row").first().getByRole("menuitem", { name: word(lang, "Select") }).click();
     await labelled(page).locator("button[data-row-id]").click();
-    await page.getByRole("button", { name: word(lang, "Labels"), exact: true }).click();
+    // The top bar's Labels (the sidebar's Labels heading has the same name).
+    await page.locator('[role="toolbar"] button[aria-haspopup="menu"]', { hasText: word(lang, "Labels") }).click();
     await labelsList(page, lang).waitFor();
   },
 };
@@ -92,7 +94,7 @@ try {
   for (const [lang, theme] of SETS) {
     for (const [state, go] of Object.entries(STATES)) {
       if (only && !only.includes(state)) continue;
-      const page = await open(lang, theme, state === "narrow" ? 900 : 1280);
+      const page = await open(lang, theme, state === "narrow" ? 800 : 1280);
       await go(page, lang);
       await settle(page);
       const file = join(out, `${lang}-${theme}-${state}.png`);
