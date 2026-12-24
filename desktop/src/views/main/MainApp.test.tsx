@@ -1296,13 +1296,15 @@ describe("MainApp and what the plan allows (v1.6)", () => {
       return null;
     }
     render(<Probe />);
+    // An earlier test's sheet may still be open: closed first, so the event's own sheet is what opens.
+    act(() => closeUpgradeSheet());
     expect(sheet).toBeNull();
     await emitEvent("plan:upgrade", { plan: "pro" });
     await waitFor(() => expect(sheet).toMatchObject({ feature: null, plan: "pro", step: null }));
-    closeUpgradeSheet();
+    act(() => closeUpgradeSheet());
     await emitEvent("plan:upgrade", { plan: null });
     await waitFor(() => expect(sheet).toMatchObject({ feature: null, plan: null }));
-    closeUpgradeSheet();
+    act(() => closeUpgradeSheet());
   });
 
   it("keeps working with an older server that has no entitlements", async () => {
