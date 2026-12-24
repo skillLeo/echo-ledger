@@ -915,7 +915,7 @@ mod tests {
     #[test]
     fn a_new_sign_in_retires_the_last_one_s_id_and_what_it_left_before_its_token_comes() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::AppState::load(dir.path().to_path_buf(), true);
+        let state = crate::AppState::load(dir.path().to_path_buf(), None);
         *state.token.lock().unwrap() = Some("token-a".into());
         state.note_sign_in("https://ledger.example.test", &[], "dev-a", "Work laptop").unwrap();
         let a = state.sign_in_id().unwrap();
@@ -1072,7 +1072,7 @@ mod tests {
     #[test]
     fn a_waiting_offer_and_what_waits_go_with_the_sign_in_and_with_the_flag() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::AppState::load(dir.path().to_path_buf(), true);
+        let state = crate::AppState::load(dir.path().to_path_buf(), None);
         *state.token.lock().unwrap() = Some("token-a".into());
         state.note_sign_in("https://ledger.example.test", &[], "dev-a", "Work laptop").unwrap();
         let a = state.sign_in_id().unwrap();

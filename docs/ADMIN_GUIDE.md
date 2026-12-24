@@ -626,7 +626,9 @@ its account, and every renewal after that would come to you.
   customers** by cost (each opens their page); per provider (Groq, AssemblyAI, ElevenLabs, Soniox, Anthropic with its
   uses, Gemini), per workspace and per person; the last six months; **Period** (this month, last month, the last 7 or
   30 days, this year, or your own dates) and a workspace filter; **Download CSV**. The dollars come from **Prices** on
-  the same page (edit one when a provider changes theirs).
+  the same page (edit one when a provider changes theirs). Azure MAI counts at US$ 0.54 an hour (Microsoft's price
+  for MAI-Transcribe-2, a promotion until 31 Dec 2026; a saved 0.10 moved to it with the update): check Azure's price
+  in January and change it here if it went up.
 - **Budget alert** (since v1.6): a monthly budget in US$. Staff who see usage get a notice in the bell and an email when
   this month's estimated cost passes 80% of it, and again at 100%, once each a month. It only warns; the monthly limit
   in Settings is what stops transcription.

@@ -88,6 +88,9 @@
   max-height: calc(var(--el-fcap-rows) * var(--el-fcap-line));
   overflow: hidden;
 }
+/* A line whose start the newest rows pushed out of view keeps its room but shows nothing: its wrapped tail never stands
+   alone at the top without its speaker (a lone "Monday?"). */
+.el-fcap__line[data-cut] { visibility: hidden; }
 .el-fcap[data-size="L"] .el-fcap__lines,
 .el-fcap[data-size="custom"] .el-fcap__lines {
   display: block;
