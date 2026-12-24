@@ -102,10 +102,7 @@ final class CaptureSessionsTable
             ->groupingDirectionSettingHidden()
             // The new Library's rows also show the unread dot: whether this person opened each one (U9).
             // Since v2.1 also whether an upload of each failed: the row's state is its one Status (LibraryFilters::state).
-            ->modifyQueryUsing(fn (Builder $query): Builder => ConsoleV2::library()
-                ? RetentionPolicy::withTranscribing(LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
-                    'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())])))
-                : $query->with('labels'))
+            ->modifyQueryUsing(fn (Builder $query): Builder => self::withRowData($query))
             // The phone's list: one row per recording (tile, title, time, a second line, a status only when needed).
             // Since v1.6 (P4.4) the Library's List/Table switch shows a table instead, its columns chosen in Columns.
             // Since v2.0 (ui_v2.library) the rows of the apps' Library: filament.v2.library-row.
@@ -219,6 +216,21 @@ final class CaptureSessionsTable
                     // Members and viewers can't open the Devices list: their own Devices page in Settings signs one in.
                     ->url(fn (): string => DeviceResource::canAccess() ? DeviceResource::getUrl('index') : EditProfile::settingsUrl('devices', 'devices.pair')),
             ]);
+    }
+
+    /**
+     * What a Library row reads, loaded with the rows: the Library's own list and a project's Recordings tab (which
+     * draws the same rows) load the same, so the two never differ.
+     *
+     * @param  Builder<CaptureSession>  $query
+     * @return Builder<CaptureSession>
+     */
+    public static function withRowData(Builder $query): Builder
+    {
+        return ConsoleV2::library()
+            ? RetentionPolicy::withTranscribing(LibraryItemResource::withUploadFailed($query->with(['labels', 'finalTranscript' => fn ($final) => self::rowTranscriptColumns($final), 'client', 'device',
+                'opens' => fn ($opens) => $opens->where('user_id', (int) auth()->id())])))
+            : $query->with('labels');
     }
 
     /**
@@ -999,6 +1011,21 @@ final class CaptureSessionsTable
 
         // From what is stored (no lines read); since U19 also a view about to be made ("Converting to Roman Urdu…").
         return $final !== null && $final->status === TranscriptStatus::Completed && (TranscriptViews::rowSummary($final)['status'] ?? null) === 'making';
+    }
+
+    /**
+     * The newest recordings of [$sessions] as a live check reads them (App\Filament\Support\LiveList::moving): their
+     * status and when they changed, with their final transcript's row columns (rowTranscriptColumns), never its lines.
+     *
+     * @param  Builder<CaptureSession>  $sessions
+     * @return Collection<int, CaptureSession>
+     */
+    public static function forMovingCheck(Builder $sessions, int $limit = 50): Collection
+    {
+        return (clone $sessions)->reorder()->latest('capture_sessions.started_at')->limit($limit)
+            ->select(['capture_sessions.id', 'capture_sessions.status', 'capture_sessions.started_at', 'capture_sessions.updated_at'])
+            ->with(['finalTranscript' => fn ($final) => self::rowTranscriptColumns($final)])
+            ->get();
     }
 
     /** @param  iterable<mixed>|null  $records  the rows the list shows now */

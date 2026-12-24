@@ -6,6 +6,8 @@ namespace App\Filament\Auth;
 
 use Filament\Auth\MultiFactor\App\AppAuthentication as BaseAppAuthentication;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\OneTimeCodeInput;
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Contracts\Auth\Authenticatable;
 
@@ -17,6 +19,9 @@ use Illuminate\Contracts\Auth\Authenticatable;
  * therefore first sent the blur update, the button was disabled while it ran, and the click was lost. Here the
  * choice "use a recovery code" (already a server round trip) decides which of the two fields is required, so the
  * recovery-code field does not need to be live. Codes are still verified by the upstream rules.
+ *
+ * Each field also takes the keyboard focus when it appears (Login::FOCUS_WHEN_SHOWN): the step comes after the password,
+ * so upstream's autofocus, which only works when the page loads, left the focus on the button that was gone.
  */
 class AppAuthentication extends BaseAppAuthentication
 {
@@ -34,6 +39,9 @@ class AppAuthentication extends BaseAppAuthentication
             }
             if ($component->getName() === 'recoveryCode') {
                 $component->live(condition: false)->required(fn (Get $get): bool => $isRecoverable && (bool) $get('useRecoveryCode'));
+            }
+            if ($component instanceof OneTimeCodeInput || $component instanceof TextInput) {
+                $component->extraInputAttributes(Login::FOCUS_WHEN_SHOWN, merge: true);
             }
         }
 

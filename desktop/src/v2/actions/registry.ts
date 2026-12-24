@@ -122,6 +122,8 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   /** The assistant's new names (ca_names): the menu bar's state says it, else the window's flag. */
   assistantNames: (c) => namesIn(c),
   notAssistantNames: (c) => !namesIn(c),
+  /** The person's own sidebar is on (sidebar_custom, 2.0.0-cg): View › Customize sidebar…. */
+  sidebarCustom: (c) => !!c.state?.sidebarCustom,
   /** Each of the four windows is open (a closed one's item is greyed). */
   shareOpenMain: (c) => !!c.state?.shareOpenMain,
   shareOpenPill: (c) => !!c.state?.shareOpenPill,
