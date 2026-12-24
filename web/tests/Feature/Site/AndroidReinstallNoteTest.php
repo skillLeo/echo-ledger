@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\AppRelease;
 use App\Services\InterfaceFlags;
+use App\Support\ApkCheck;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 
@@ -18,6 +19,14 @@ const REINSTALL_NOTE_EN = 'Installed EchoLedger on Android before 24 December? L
 
 beforeEach(function (): void {
     Storage::fake('downloads');
+    // These tests publish stand-in files; what the APK check refuses is in PublishReleaseApkCheckTest.
+    app()->instance(ApkCheck::class, new class extends ApkCheck
+    {
+        public function check(string $path): array
+        {
+            return [];
+        }
+    });
 });
 
 /** Publishes version 1.6.0 for [$platform], a file of [$contents]. */
