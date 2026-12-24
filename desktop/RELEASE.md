@@ -82,11 +82,13 @@ certificate. A Mac build from a branch other than main or v1.1 is ad hoc and is 
 1. Tag the release on main or v1.1 (`git tag v1.8.1 && git push origin v1.8.1`) and wait for "Desktop (macOS)" to pass
    on both chips. Its "Check the signature" step must say "Signed with the self-signed identity".
 2. In the release shell, download both chips' artifacts of that run, one folder each. Only this repository's own green
-   run at the tag's commit counts (the tag's push, or a run started by hand on it), never a pull request's:
+   run of the tag at the tag's commit counts (the tag's push, or a run started by hand on the tag), never a pull
+   request's and never another branch's at the same commit:
    ```bash
-   commit=$(git rev-parse "v1.8.1^{commit}")
-   run=$(gh api -X GET "repos/{owner}/{repo}/actions/workflows/desktop-mac.yml/runs" -f head_sha="$commit" -f status=success \
-     --jq '[.workflow_runs[] | select(.head_repository.full_name == .repository.full_name and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+   export GH_REPO=skillLeo/echo-ledger TAG=v1.8.1
+   commit=$(git rev-parse "$TAG^{commit}")
+   run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/desktop-mac.yml/runs" -f head_sha="$commit" -f status=success \
+     --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .head_branch == env.TAG and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
    gh run download "${run:?no green run of the tag yet}" -n EchoLedger-mac-apple-silicon -D release/mac-arm
    gh run download "$run" -n EchoLedger-mac-intel -D release/mac-intel
    ```
@@ -144,14 +146,22 @@ The order, with `v=1.9.0` standing for the release's version:
 3. **Sign the Windows installer that is on the GitHub Release.** CI has no updater key, so its installer has no `.sig`.
    Sign that exact file in the same release shell, so the GitHub download and the update are the same build. The
    updater installs the NSIS installer itself:
-   Like the Mac's, only this repository's own green run at the tag's commit:
+   Like the Mac's, only this repository's own green run of the tag at its commit; and the installer is signed only when
+   it is byte for byte a file of the tag's GitHub Release (its SHA-256 is one of the Release's asset digests, whatever
+   the file is called there):
    ```bash
-   commit=$(git rev-parse "v$v^{commit}")
-   run=$(gh api -X GET "repos/{owner}/{repo}/actions/workflows/desktop-windows.yml/runs" -f head_sha="$commit" -f status=success \
-     --jq '[.workflow_runs[] | select(.head_repository.full_name == .repository.full_name and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
+   export GH_REPO=skillLeo/echo-ledger TAG="v$v"
+   commit=$(git rev-parse "$TAG^{commit}")
+   run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/desktop-windows.yml/runs" -f head_sha="$commit" -f status=success \
+     --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and .head_branch == env.TAG and (.event == "push" or .event == "workflow_dispatch"))][0].id // empty')
    gh run download "${run:?no green run of the tag yet}" -n EchoLedger-windows-x64 -D ../release/windows
    setup=$(find ../release/windows -name "EchoLedger_${v}_x64-setup.exe")
-   npx --no-install tauri signer sign --app-version "$v" "$setup"     # writes "$setup.sig"
+   sum=$(shasum -a 256 "$setup" | cut -d' ' -f1)
+   if gh release view "$TAG" --json assets --jq '.assets[].digest' | grep -qx "sha256:$sum"; then
+     npx --no-install tauri signer sign --app-version "$v" "$setup"     # writes "$setup.sig"
+   else
+     echo "Not a file of the GitHub Release $TAG: nothing signed." >&2
+   fi
    ```
 4. **Check every signature names the version**, before anything goes to the server:
    ```bash
