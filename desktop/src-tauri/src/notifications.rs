@@ -155,14 +155,32 @@ pub fn send(app: &AppHandle, category: Category, title: &str, body: &str) -> boo
 
 /// Shows it whatever the switches and the quiet hours say (the Test button), with the category's sound.
 pub fn show(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> bool {
+    // RD-1: during a call with the small windows' flag on, nothing pops up over it: it waits for the call's end (it is in
+    // Activity already) and shows then if it is among the newest (`overlay::in_call`). Call capture and account notices
+    // never wait: they are about this call or this account now.
+    if waits_for_call(category) && crate::overlay::in_call::on(app) {
+        let held = Held::now(app, settings, category, title, body);
+        if crate::overlay::in_call::holds(app, move || held.release()) {
+            return true;
+        }
+    }
+    show_now(app, settings, category, title, body)
+}
+
+/// Whether a notification of `category` waits for the call's end (pure): all but call capture and account notices.
+pub fn waits_for_call(category: Category) -> bool {
+    !category.critical() && category != Category::Account
+}
+
+/// Shows it now, or once a whole-screen share is over: never held for the call (a notification let go after the call
+/// shows then, or after [`crate::overlay::in_call::HELD_AT_MOST`], and never waits again).
+fn show_now(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> bool {
     use tauri_plugin_notification::NotificationExt;
     // CA-A5: during a whole-screen share EchoLedger can't exclude its windows from, nothing of it appears (a Mac's
     // notifications show in screen shares): it waits, and shows once the share is over.
     if crate::privacy::notifications_held(app) {
-        let (later, settings, title, body) = (app.clone(), settings.clone(), title.to_string(), body.to_string());
-        crate::privacy::after_share(app, move || {
-            show(&later, &settings, category, &title, &body);
-        });
+        let held = Held::now(app, settings, category, title, body);
+        crate::privacy::after_share(app, move || held.release());
         return true;
     }
     let mut builder = app.notification().builder().title(title).body(body);
@@ -170,6 +188,65 @@ pub fn show(app: &AppHandle, settings: &crate::settings::Settings, category: Cat
         builder = builder.sound(sound);
     }
     builder.show().is_ok()
+}
+
+/// A notification waiting (for a share or a call to end), and whose it was.
+struct Held {
+    app: AppHandle,
+    settings: crate::settings::Settings,
+    category: Category,
+    title: String,
+    body: String,
+    owner: Option<crate::owner::Owner>,
+}
+
+impl Held {
+    fn now(app: &AppHandle, settings: &crate::settings::Settings, category: Category, title: &str, body: &str) -> Held {
+        use tauri::Manager;
+        let owner = app.try_state::<crate::AppState>().and_then(|state| signed_in(&state));
+        Held { app: app.clone(), settings: settings.clone(), category, title: title.to_string(), body: body.to_string(), owner }
+    }
+
+    /// Shows it as things are now: not at all once its account has signed out (or another signed in), and in the lock's
+    /// words when EchoLedger locked meanwhile.
+    fn release(self) {
+        use tauri::Manager;
+        let Some(state) = self.app.try_state::<crate::AppState>() else { return };
+        let (title, body) = match released(self.owner.as_ref(), signed_in(&state).as_ref(), state.lock.is_locked()) {
+            Release::Drop => return,
+            Release::Locked => (crate::activity::LOCKED_TEXT.0.to_string(), crate::activity::LOCKED_TEXT.1.to_string()),
+            Release::AsItWas => (self.title, self.body),
+        };
+        show_now(&self.app, &self.settings, self.category, &title, &body);
+    }
+}
+
+/// The account signed in now: none once signed out (its `account.json` stays for the uploads it left, so the token
+/// says whether anyone is signed in).
+pub fn signed_in(state: &crate::AppState) -> Option<crate::owner::Owner> {
+    state.is_paired().then(|| state.owner()).flatten()
+}
+
+/// What a held notification shows once let go.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Release {
+    /// Nothing: its account is not the one signed in now (it stays in that account's Activity).
+    Drop,
+    /// The lock's words: EchoLedger is locked now.
+    Locked,
+    /// Its own words.
+    AsItWas,
+}
+
+/// See [`Release`] (pure): `then` the account signed in when it was held, `now` the one signed in now.
+pub fn released(then: Option<&crate::owner::Owner>, now: Option<&crate::owner::Owner>, locked: bool) -> Release {
+    if then != now {
+        Release::Drop
+    } else if locked {
+        Release::Locked
+    } else {
+        Release::AsItWas
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
-// PARITY 38-39: Settings › Shortcuts & start-up on Windows at the main window's default size (945 × 719), scrolled to
-// its Notification area rows (Show in the notification area, Show timer on the icon). English and Urdu (right to left),
+// PARITY 37-39: Settings › Shortcuts & start-up on Windows at the main window's default size (945 × 719), scrolled to
+// its Taskbar rows (Show in the notification area, Show timer on the icon, Show count on the taskbar icon). English and
+// Urdu (right to left),
 // light and dark, in the screens fixture, window only, into docs/design/screens/desktop/tray-settings-win/
 // startup-<lang>-<theme>.png. The run fails when the rows or their title don't show, a row's words are cut, or the
 // Mac's Menu bar & Dock shows on Windows.
@@ -15,7 +16,7 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "tray-settings-win");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const LANGS = process.env.LANGS ? process.env.LANGS.split(",") : ["en", "ur"];
-const IDS = ["app.tray_icon", "app.tray_timer"];
+const IDS = ["app.tray_icon", "app.tray_timer", "app.taskbar_badge"];
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5294, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
 await server.listen();
@@ -57,7 +58,7 @@ try {
         if (!row) problems.push(`${name}: ${IDS[i]} didn't show`);
         else if (row.cut) problems.push(`${name}: ${row.id}'s words are cut: ${row.words}`);
       });
-      const tray = lang === "ur" ? "نوٹیفکیشن ایریا" : "Notification area";
+      const tray = lang === "ur" ? "ٹاسک بار" : "Taskbar";
       const dock = lang === "ur" ? "مینو بار اور Dock" : "Menu bar & Dock";
       if (!seen.titles.includes(tray)) problems.push(`${name}: no "${tray}" title (${seen.titles.join(" | ")})`);
       if (seen.titles.includes(dock)) problems.push(`${name}: the Mac's "${dock}" shows on Windows`);

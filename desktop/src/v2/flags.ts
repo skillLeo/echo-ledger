@@ -49,6 +49,9 @@ export const UI_FLAG_NAMES = [
   "ca_tiers",
   // V23-33 (API_ASSIST 1.10.4): Show on my phone in the card's ⋯ menu, and Let my phone press Help me now.
   "ca_phone_view",
+  // RD-1: the captions and the Call Assistant card small by default, in sizes S, M and L. The core sizes and places them
+  // (overlay/floating.rs); the pages draw the frame (v2/floating).
+  "ui_compact_floating",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

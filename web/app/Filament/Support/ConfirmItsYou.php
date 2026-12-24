@@ -9,10 +9,10 @@ use App\Filament\Support\Notice as Notification;
 use App\Models\User;
 use App\Services\Accounts\AccountProof;
 use App\Services\Accounts\WebProof;
+use App\Support\Limits;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
@@ -69,7 +69,7 @@ final class ConfirmItsYou
             return;
         }
         $user = self::user();
-        $sent = RateLimiter::attempt('web-proof-code:'.$user->id, 5, fn () => app(AccountProof::class)->sendCode($user), 3600);
+        $sent = Limits::attempt('web-proof-code:'.$user->id, 5, fn () => app(AccountProof::class)->sendCode($user), 3600);
         if ($sent === false) {
             Notification::make()->title(__('Too many codes'))->body(__('Use the last code we sent, or try again in an hour.'))->warning()->send();
         }

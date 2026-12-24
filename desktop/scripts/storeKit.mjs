@@ -41,8 +41,10 @@ const DESKTOP_SCENES = [
   ["library", "screen=library", "[data-row-id]"],
   ["transcript", "screen=library", '[role="tab"][aria-selected="true"]'],
   ["assistant", "screen=library&plan=pro&assistant=1", ".el-hub-choices"],
-  ["project", "screen=projects", '[data-v2="workspace"]'],
-  ["calls", "screen=settings", '[data-setting="calls.ask_unknown"]'],
+  // Projects and Settings open from the Library, as a person gets there: the Library's sync has run, so the panel's
+  // line says "Synced", never "Not synced yet" (the sync starts on the Library only).
+  ["project", "screen=library", '[data-v2="workspace"]'],
+  ["calls", "screen=library", '[data-setting="calls.ask_unknown"]'],
 ];
 /** The fixture's dates count from now: one fixed morning, so every run shows the same days and times. */
 const NOW = new Date("2026-12-22T11:30:00+05:00");
@@ -158,6 +160,11 @@ async function desktopShots(browser) {
       await page.waitForTimeout(800);
       if (scene === "assistant") await rail.locator(".el-rail__item", { hasText: "Assistant" }).first().click();
       if (scene === "library") await page.getByRole("button", { name: /^All recordings/ }).first().click();
+      if (scene === "project" || scene === "calls") {
+        await page.getByText(/^Synced/).first().waitFor();
+        await rail.locator(".el-rail__item", { hasText: scene === "project" ? "Projects" : "Settings" }).first().click();
+        await page.waitForTimeout(800);
+      }
       if (scene === "project") await page.getByRole("main").getByText("Acme Holdings", { exact: true }).first().click();
       if (scene === "transcript") {
         // The opened recording's transcript at the top of its pane, under the player.
@@ -191,6 +198,7 @@ async function desktopShots(browser) {
       }, PHONE_NUMBER.source);
       const text = await page.evaluate(() => document.body.innerText);
       if (PHONE_NUMBER.test(text)) problems.push(`desktop ${scene}: a phone number shows (${text.match(PHONE_NUMBER)[0]})`);
+      if (/Not synced/.test(text)) problems.push(`desktop ${scene}: the panel says it has not synced`);
       await save(`microsoft/desktop-${n}-${scene}.png`, await page.screenshot(), 3);
       await page.close();
       console.log(`desktop ${n} ${scene}: ${shown ? "done" : "MISSING"}`);

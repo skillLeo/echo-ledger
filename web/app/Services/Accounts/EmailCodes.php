@@ -130,7 +130,10 @@ final class EmailCodes
         // An account's code is kept under, and mailed to, its own stored address: never the address as typed.
         $email = $user instanceof User ? $user->email : $email;
 
-        return DB::transaction(function () use ($email, $exists, $ip, $human): array {
+        // A new address has no language yet: its sign-up code is in English.
+        $language = $user instanceof User ? $user->preferredLocale() : 'en';
+
+        return DB::transaction(function () use ($email, $exists, $ip, $human, $language): array {
             $last = EmailCode::query()->where('email', $email)->latest('id')->lockForUpdate()->first();
             if ($last instanceof EmailCode && $last->created_at->gt(now()->subSeconds(self::RESEND_SECONDS))) {
                 $wait = max(1, self::RESEND_SECONDS - (int) $last->created_at->diffInSeconds(now()));
@@ -162,7 +165,7 @@ final class EmailCodes
             ]);
             // Sent at once (the sync connection), not on the next queue run: a code that waits a minute (production's queue
             // runs from the scheduler) makes people tap Send again.
-            Mail::to($email)->queue((new EmailCodeMail($code, $exists ? self::SIGN_IN : self::SIGN_UP, self::CODE_MINUTES))->onConnection('sync'));
+            Mail::to($email)->locale($language)->queue((new EmailCodeMail($code, $exists ? self::SIGN_IN : self::SIGN_UP, self::CODE_MINUTES))->onConnection('sync'));
 
             return ['resend_after' => self::RESEND_SECONDS, 'expires_in' => self::CODE_MINUTES * 60];
         });

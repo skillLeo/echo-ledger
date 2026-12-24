@@ -11,7 +11,7 @@ use App\Models\User;
 use App\Services\ShareLinks;
 use App\Services\Sharing\WhatsAppMessage;
 use App\Services\Workspaces\ConsoleAccess;
-use Illuminate\Support\Facades\RateLimiter;
+use App\Support\Limits;
 
 /**
  * Send to WhatsApp → Link (since v1.6, P5.5) on the Library and the recording page: a share link anyone can open for
@@ -38,10 +38,9 @@ trait SendsToWhatsApp
         $user = auth()->user();
         abort_unless($user instanceof User, 403);
         $key = 'whatsapp-link:'.$user->getAuthIdentifier();
-        if (RateLimiter::tooManyAttempts($key, 10)) {
+        if (! Limits::take($key, 10, 60)) {
             return ['error' => 'Too many links in a minute. Try again shortly.'];
         }
-        RateLimiter::hit($key, 60);
         $session = CaptureSessionResource::getEloquentQuery()->whereKey($sessionId)->firstOrFail();
         if (! $session instanceof CaptureSession || $session->hasNoAudio()) {
             return ['error' => 'This recording has nothing to share.'];

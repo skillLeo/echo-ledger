@@ -6,7 +6,8 @@ import { newNames } from "../../i18n/names";
 import { useEffect, useState } from "react";
 import { api, errorMessage, type Account, type Entitlements, type StorageInfo } from "../../lib/ipc";
 import { fileSize, rowDate } from "../../lib/format";
-import { openUpgradeSheet, plansAbove, useEntitlements } from "../../lib/entitlements";
+import { openUpgradeSheet, plansAbove, trialOffer, useEntitlements } from "../../lib/entitlements";
+import { startTrialInBrowser } from "../../lib/trial";
 import { Avatar, Badge, Button, Card, EmptyState, Icons, List, ListRow, Loading, Progress, Skeleton, SkeletonRow } from "../components";
 import { useDesignSwitch, type UiState } from "../flags";
 import { initials } from "./initials";
@@ -117,6 +118,9 @@ export function AccountCard() {
 
   const plan = entitlements?.plan?.name ?? null;
   const canUpgrade = !!entitlements && plansAbove(entitlements).length > 0;
+  // A new account from the app may still start its free trial on the console's trial page (2.0.0-bt): that comes first,
+  // and Upgrade stays beside it.
+  const offer = trialOffer(entitlements);
   return (
     <>
       <Card className="el-profile" label={account.name || account.email}>
@@ -125,9 +129,15 @@ export function AccountCard() {
           <span className="el-title-s" dir="auto">{account.name || account.email}</span>
           {account.name && <span className="el-caption el-profile__email">{account.email}</span>}
           {plan && <span className="el-profile__plan"><Badge>{plan}</Badge></span>}
+          {offer && <span className="el-caption el-profile__offer" data-testid="trial-offer">{t("Everything in :plan for :days days. No payment needed.", { plan: offer.plan, days: offer.days })}</span>}
           <Meter entitlements={entitlements} />
         </div>
-        {canUpgrade && <Button variant="primary" onClick={() => openUpgradeSheet(null, { plan: plansAbove(entitlements)[0]?.key ?? null })}>{t("Upgrade")}</Button>}
+        {(offer || canUpgrade) && (
+          <span className="el-profile__actions">
+            {offer && <Button variant="primary" onClick={() => void startTrialInBrowser().catch(() => undefined)}>{t("Start your free trial")}</Button>}
+            {canUpgrade && <Button variant={offer ? "secondary" : "primary"} onClick={() => openUpgradeSheet(null, { plan: plansAbove(entitlements)[0]?.key ?? null })}>{t("Upgrade")}</Button>}
+          </span>
+        )}
       </Card>
     </>
   );

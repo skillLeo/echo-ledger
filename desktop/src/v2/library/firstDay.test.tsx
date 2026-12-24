@@ -177,6 +177,41 @@ describe("the top of the Library on the first day", () => {
     expect(screen.queryByTestId("trial-line")).toBeNull();
   });
 
+  it("a new account from the app may start its free trial: the offer's line, and its button opens the console's trial page", async () => {
+    const offer = { url: "https://ledger.example.com/app/trial", days: 7, plan: "pro" };
+    const plans = [{ ...makeEntitlements().plans[0], key: "pro", name: "Pro" }];
+    resetEntitlementsForTests(makeEntitlements({ plan: { ...makeEntitlements().plan!, trial_offer: offer }, plans }));
+    respond("server_page_open", null);
+    respond("entitlements_get", makeEntitlements());
+    const p = await show();
+    expect(screen.getByTestId("trial-offer-line")).toHaveTextContent("Everything in Pro for 7 days. No payment needed.");
+    fireEvent.click(screen.getByRole("button", { name: "Start your free trial" }));
+    await act(flushAsync);
+    // Its own server's page, never an address the answer carried.
+    expect(callsOf("server_page_open")).toEqual([{ page: "app/trial", serverUrl: null }]);
+    // Back from the browser: the plan is read again, so a started trial shows.
+    await act(async () => { window.dispatchEvent(new Event("focus")); await flushAsync(); });
+    expect(callsOf("entitlements_get").length).toBeGreaterThan(0);
+    p.unmount();
+    // No offer while a trial runs (its days-left line instead), after one, or from an older server.
+    resetEntitlementsForTests(makeEntitlements({ plan: { ...makeEntitlements().plan!, key: "pro", name: "Pro", trial: { days_left: 5, after: "free" }, trial_offer: offer } }));
+    const running = await show();
+    expect(screen.queryByTestId("trial-offer-line")).toBeNull();
+    expect(screen.getByTestId("trial-line")).toBeInTheDocument();
+    running.unmount();
+    resetEntitlementsForTests(makeEntitlements({ plan: { ...makeEntitlements().plan!, trial_offer: null } }));
+    await show();
+    expect(screen.queryByTestId("trial-offer-line")).toBeNull();
+  });
+
+  it("the trial offer in Urdu", async () => {
+    await act(() => setLanguage("ur"));
+    resetEntitlementsForTests(makeEntitlements({ plan: { ...makeEntitlements().plan!, trial_offer: { url: "https://ledger.example.com/app/trial", days: 7, plan: "pro" } } }));
+    await show();
+    expect(screen.getByTestId("trial-offer-line").textContent?.replace(/[\u2066-\u2069]/g, "")).toContain("کی ہر سہولت 7 دن کے لیے۔ کوئی ادائیگی نہیں چاہیے۔");
+    expect(screen.getByRole("button", { name: "اپنی مفت آزمائش شروع کریں" })).toBeInTheDocument();
+  });
+
   it("the trial line stays once Get started is done or hidden", async () => {
     resetEntitlementsForTests(makeEntitlements({ plan: { ...makeEntitlements().plan!, key: "pro", name: "Pro", trial: { days_left: 1, after: "free" } } }));
     await show();

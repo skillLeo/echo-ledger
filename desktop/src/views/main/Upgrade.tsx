@@ -6,7 +6,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type OfferedPlan, type UpgradeRequest } from "../../lib/ipc";
 import {
-  featureWords, isLocked, isTopPlan, lowestPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, freeLine, isLocked, isTopPlan, lowestPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage, useEntitlements,
 } from "../../lib/entitlements";
 import { count, fileSize, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../lib/format";
@@ -455,7 +455,7 @@ export function PlanUsagePage({ e, role, workspace, onKey }: { e: Entitlements; 
         <div className="set-group set-card plan-current">
           <div className="plan-name">{isFree ? "Free plan" : `${name} plan`}</div>
           {!allowed && workspace && <p className="muted">{plan ? `${workspace} is on ${name}. Its owner manages the plan.` : `${workspace}'s plan is managed by its owner.`}</p>}
-          {isFree && allowed && <p className="muted">Transcripts use your own free Groq key.</p>}
+          {isFree && allowed && <p className="muted">{freeLine(!isLocked(e, "platform_transcription"), e.limits.monthly_minutes?.limit, "en")}</p>}
           {!isFree && price && <p className="muted tabular">{price}</p>}
           {!isFree && <p className="muted">{plan?.expires_at ? `Paid until ${rowDateWithYear(plan.expires_at)}` : "No end date"}</p>}
           {plan?.trial_minutes_left ? <p className="muted">{count(plan.trial_minutes_left)} trial minutes left</p> : null}

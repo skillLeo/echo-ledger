@@ -171,7 +171,7 @@ final class ActivityFeed
     {
         $this->post($session->user, 'transcript_ready', self::line('Transcript ready'), $session->displayTitle(), $session, 'heroicon-o-document-text');
         if (EmailPreferences::wants($session->user, EmailPreferences::TRANSCRIPTION)) {
-            Mail::to($session->user->email)->queue(new TranscriptReadyMail($session->displayTitle(), url('/app/sessions/'.$session->id)));
+            Mail::to($session->user->email)->locale($session->user->preferredLocale())->queue(new TranscriptReadyMail($session->displayTitle(), url('/app/sessions/'.$session->id)));
         }
         // Since v1.6: the one email asked for with "Notify me when ready".
         app(ReadyNotices::class)->deliver($session, ready: true);

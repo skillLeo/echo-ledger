@@ -704,9 +704,11 @@ starts, never to one already running.
   oldest of them is an hour old. You get an alert (the error alert's webhook or email) when someone reaches 80% of it:
   look them up in **Customers**. Each live session is also given
   at most what the person has left this month (minutes, or Practice's budget for a practice) and what the server's
-  monthly limit has left, plus 5 minutes, never more than 15 minutes (since 2.0.0-by; before, 3 hours): the engine ends
-  it there, and the apps move to the next one without losing words (apps built before reconnect, so their captions
-  pause a moment every 15 minutes until they are updated).
+  monthly limit has left, plus 5 minutes, never more than 3 hours, or 15 minutes with **End each live session after 15
+  minutes** on (same section, since 2.0.0-bz; off by default): the engine ends it there. With it on, the apps move to the
+  next session without losing words; apps built before that release reconnect, so their captions pause a few seconds
+  every 15 minutes. Turn it on on release day, once the Mac, Windows and phone apps that switch without a pause are out,
+  together with refusing speech tokens to apps that don't send `reports_all`.
 - **Count a live session that never sends its usage** (same section, on by default since 2.0.0-bx): a live session whose
   app never reported how long it streamed counts, 30 minutes after it ran out, as 10 minutes on each channel (less if it
   could last less; Usage shows it as "unreported session"). Only apps that report every session count this way: they

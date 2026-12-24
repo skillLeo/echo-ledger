@@ -10,9 +10,11 @@
 
 pub mod compact;
 pub mod drag;
+pub mod floating;
 pub mod follow;
 pub mod geometry;
 pub mod hud;
+pub mod in_call;
 pub mod keyboard;
 pub mod pill_life;
 pub mod place;
@@ -74,10 +76,11 @@ pub const DICTATION_SIZE: (f64, f64) = (320.0, 52.0);
 /// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84: any row under it, a
 /// warning or the start banner, gets [`PILL_WARNING_SIZE`].)
 pub const PILL_SIZE: (f64, f64) = (352.0, 84.0);
-/// The pill window while its menu (More: the call's choice, Show captions, Capture screen now, Capture slides
-/// automatically, Hide from screen shares ›, Stop and delete) shows. (Room for a pill a little
-/// taller with a right-to-left name in Urdu metrics too.)
-pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 300.0);
+/// The pill window while its menu (More at its longest, eight rows: the call's two choices, Show captions, Show Live
+/// Assist card, Capture screen now, Capture slides automatically, Hide from screen shares ›, Stop and delete) shows. The
+/// last row ends at 309 px in English and 317 in Urdu; the rest is room for its edge and shadow, so Stop and delete is
+/// never cut.
+pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 340.0);
 /// The warning under the pill (the other side not being recorded, 2.0.6): its sentence on a line of its own and its two
 /// buttons under it, kept above the open menu or banner: 70 px in an Urdu window, with the gap above it.
 pub const PILL_WARNING_ROW: f64 = 80.0;
@@ -297,7 +300,8 @@ pub fn review_base(state: &crate::after_call::AfterCallState) -> (f64, f64) {
 fn base_now(label: &str) -> Option<(f64, f64)> {
     use std::sync::atomic::Ordering::SeqCst;
     match label {
-        PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
+        // Built under RD-1's flag, as wide as the open pill ([`floating::pill_frame`]).
+        PILL => Some(floating::pill_frame(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst)))),
         REVIEW => Some((review_floor().0, review_height())),
         DICTATION => Some(DICTATION_SIZE),
         MIC_PROMPT => Some(MIC_PROMPT_SIZE),
@@ -667,15 +671,16 @@ pub fn seen_now(label: &str, asked: bool) -> bool {
     comes_on_when_ready(label) && ((label != DICTATION && label != ASSIST) || asked)
 }
 
-/// What the after-call window does with what its page draws now (pure): on the screen with a card (a hit region),
-/// see-through with nothing (its clicks go through then too: no region for the click-through poll). None for the other
-/// windows, which keep their own way.
+/// What the after-call window and the Record? prompt's do with what their page draws now (pure): on the screen with a
+/// card or a prompt (a hit region), off it with nothing (a Mac: `macos::see_through`; elsewhere clear, its clicks going
+/// through: no region for the click-through poll). None for the other windows, which keep their own way.
 pub fn shown_for_regions(label: &str, regions: &[RectPx]) -> Option<bool> {
     (label == REVIEW || label == MIC_PROMPT).then_some(!regions.is_empty())
 }
 
 /// The page of `window` said what it draws (`overlay_set_hit_regions`): the after-call window comes on with a card in
-/// it and goes see-through as soon as it has none (a Mac; elsewhere it is clear and lets clicks through, as before).
+/// it, the prompt's with a prompt, and each leaves the screen as soon as it has none (a Mac: see-through at once, then
+/// ordered out, so it never takes a click meant for a window under it; elsewhere it is clear and lets clicks through).
 pub fn regions_drawn<R: Runtime>(window: &WebviewWindow<R>, regions: &[RectPx]) {
     let Some(shown) = shown_for_regions(window.label(), regions) else { return };
     #[cfg(target_os = "macos")]
@@ -695,13 +700,21 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         PILL_PLACED.store(false, std::sync::atomic::Ordering::SeqCst);
         *PILL_BUILT.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
-    // Where the person left the captions or the card, at the size they gave it (`place`).
+    // RD-1: the captions and the card small by default while the flag is on as they are built (`floating`).
+    let compact = floating::latch(app, label);
+    // RD-1: the pill's window as wide as the open pill while the flag is on as it is built ([`floating::pill_frame`]).
+    if label == PILL {
+        floating::latch_pill(app);
+    }
+    // Where the person left the captions or the card, at the size they gave it (`place`); small by default, where they
+    // were left on the display instead ([`floating::open`]).
     let kept = match label {
-        OVERLAY => setup.caption_place,
-        ASSIST => setup.assist_card_place,
+        OVERLAY if !compact => setup.caption_place,
+        ASSIST if !compact => setup.assist_card_place,
         _ => None,
     };
     let size = match (label, kept) {
+        (OVERLAY | ASSIST, _) if compact => floating::build_size(label).unwrap_or(ASSIST_SIZE),
         (_, Some(kept)) => (kept.w.max(place::min_size(label).0), kept.h.max(place::min_size(label).1)),
         (OVERLAY, _) => {
             let (w, h) = caption_overlay_size_for(setup.caption_lines, setup.caption_size, setup.caption_width);
@@ -735,6 +748,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     let _ = window.set_ignore_cursor_events(true);
     match label {
+        // Small by default: where it was left on this display, else its default place.
+        OVERLAY | ASSIST if floating::open(&window) => {}
         // Back where the person left it while that display is connected; else by its own rule.
         OVERLAY | ASSIST if place::restore(&window, kept) => {}
         OVERLAY => redock(&window, setup.corner),
@@ -747,6 +762,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     }
     // In order around the pill (PILL-06): the window just built, and the rest around it.
     restack_later(app);
+    // RD-1: the window sizes' keys while the captions or the card small by default show.
+    floating::follow_keys(app, label);
     Ok(())
 }
 
@@ -773,7 +790,7 @@ fn place_dictation<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
 /// where it would open (its saved position or top-centre), above it when there is no room below.
 pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
-    let logical = scaled_size(PILL_SIZE, text_scale());
+    let logical = scaled_size(floating::pill_frame(PILL_SIZE), text_scale());
     let logical = (logical.0 as u32, logical.1 as u32);
     // A pill window built but not placed yet (the windows are built at once on threads of their own, as at a start)
     // stands where the system built it: the card goes beside where it will open ([`pill_beside`]). Whether it was placed
@@ -1008,6 +1025,10 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
     for label in labels {
         let Some(window) = app.get_webview_window(label) else { continue };
         let Some((_, size)) = frame_of(&window) else { continue };
+        // Small by default, the captions go where they were left on that display, else to their default place there.
+        if floating::open_on_display(&window, area, scale) {
+            continue;
+        }
         // The pill goes back where it was last left on that display.
         if label == PILL
             && let Some(at) = remembered
@@ -1198,6 +1219,8 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
     let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
     let placed_by_person = |label: &str| place::saved(&settings, label).is_some();
+    // Small by default (RD-1), the captions and the card are placed on their own: never in the stack, always kept clear of.
+    let own_place = |label: &str| OWN_PLACE.contains(&label) || floating::on(label);
     // A window being dragged or resized is left alone until it is let go (its drop or resize keeps its place and puts
     // the stack in order then). The windows placed by their own rule ([`OWN_PLACE`]) are kept clear of, and so is one
     // the person placed, as around the after-call card, while its place covers neither the pill nor a window kept
@@ -1205,17 +1228,18 @@ fn restack<R: Runtime>(app: &AppHandle<R>) {
     let fixed: Vec<(&str, stack::Frame)> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]
         .iter()
         .filter(|l| !drag::holds(l))
-        .filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))
+        .filter(|l| own_place(l) || placed_by_person(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l).and_then(|w| frame_of(&w)).map(|(at, size)| (*l, stack::Frame::new(at, size))))
         .collect();
-    let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (OWN_PLACE.contains(l), *frame)).collect::<Vec<_>>());
+    let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (own_place(l), *frame)).collect::<Vec<_>>());
     let gives_way: Vec<&str> = fixed.iter().zip(&keeps).filter(|(_, keeps)| !**keeps).map(|((l, _), _)| *l).collect();
     let others: Vec<stack::Frame> = fixed.iter().zip(&keeps).filter(|(_, keeps)| **keeps).map(|((_, frame), _)| *frame).collect();
     let windows: Vec<Attached<R>> = ATTACHED
         .iter()
         .filter(|l| !drag::holds(l))
         .filter(|l| !placed_by_person(l) || gives_way.contains(l))
+        .filter(|l| !own_place(l))
         .filter(|l| lifecycle::on_screen(app, l))
         .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
         .filter_map(|(label, window)| {
@@ -1304,6 +1328,10 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
 /// Captions the person placed stay where they are: only a change of their lines, text size or width (`shape_changed`)
 /// sizes them again, from where they are, and that size is kept (`place`); their opacity or colours move nothing.
 pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style: &CaptionStyle, corner: Corner, shape_changed: bool) {
+    // Small by default (RD-1), the captions have S, M and L instead.
+    if floating::on(OVERLAY) {
+        return;
+    }
     let Some(window) = app.get_webview_window(OVERLAY) else { return };
     let (w, h) = caption_overlay_size_for(caption_lines, style.size, style.width);
     let h = h + crate::privacy::caption_line_px(app);
@@ -1414,6 +1442,18 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 } };
                 if (resync || ignoring.get(label) != Some(&want_ignore)) && window.set_ignore_cursor_events(want_ignore).is_ok() {
                     ignoring.insert(label, want_ignore);
+                }
+                // Small by default (RD-1), the captions and the card show their tab while the pointer is over the body or
+                // the tab, which shows only then: the tab's place counts too, sent by the page ([`floating::tab_region`]).
+                if floating::on(label) {
+                    let over_tab = floating::tab_region(label).is_some_and(|band| {
+                        window.inner_position().is_ok_and(|origin| {
+                            let scale = scale_of(&window);
+                            let window_scale = if cfg!(target_os = "macos") { scale } else { 1.0 };
+                            cursor_in_regions_scaled((cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), window_scale, &geometry::scale_regions(&[band], scale))
+                        })
+                    });
+                    floating::pointer(&app, label, (regions.contains_key(label) && !want_ignore) || over_tab);
                 }
                 // A Mac's panel never hears the mouse, so the page's resize cursors never show there: which edge or
                 // corner of the captions or the card the pointer is over is read here, from the handles' regions.
@@ -1729,6 +1769,16 @@ fn still_empty(asked: u64) -> bool {
 /// The after-call toast and chip (v1.5): the window shows `state`; with nothing in it the window goes after
 /// [AFTER_CALL_GRACE], unless something new is shown first.
 pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallState) {
+    // RD-1: in a call with the small windows' flag on, it waits while the "Record?" prompt shows ([`in_call`]), with the
+    // newest state; once there is nothing to show, nothing waits.
+    if state.is_empty() {
+        in_call::forget(REVIEW, "after_call");
+    } else {
+        let (later, newest) = (app.clone(), state.clone());
+        if in_call::waits(app, REVIEW, "after_call", move || show_after_call(&later, &newest)) {
+            return;
+        }
+    }
     let asked = AFTER_CALL_SHOWN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     if state.is_empty() {
         lifecycle::emit(app, REVIEW, "aftercall:state", state);
@@ -1780,6 +1830,14 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
 
 /// The "Record?" prompt's second look, in its own window (built when needed; on the screen once it is drawn).
 pub fn show_prompt<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    // RD-1: in a call with the small windows' flag on, it waits while the after-call window shows ([`in_call`]).
+    if let Ok(payload) = serde_json::to_value(&payload) {
+        let later = app.clone();
+        let kept = payload.clone();
+        if in_call::waits(app, MIC_PROMPT, "ask", move || show_prompt(&later, kept)) {
+            return;
+        }
+    }
     lifecycle::show(app, MIC_PROMPT, "ask");
     lifecycle::emit(app, MIC_PROMPT, "ask:show", payload);
 }
@@ -1791,6 +1849,13 @@ pub fn hide_prompt(app: &AppHandle) {
 
 /// The "ask" chip for an unrecognised call app (the prompt's first look) shares the after-call window.
 pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    // RD-1: in a call with the small windows' flag on, it waits while the "Record?" prompt shows ([`in_call`]).
+    if let Ok(payload) = serde_json::to_value(&payload) {
+        let later = app.clone();
+        if in_call::waits(app, REVIEW, "ask", move || show_ask(&later, payload)) {
+            return;
+        }
+    }
     let small = review_floor() != REVIEW_SIZE;
     REVIEW_ASKING.store(true, std::sync::atomic::Ordering::SeqCst);
     lifecycle::show(app, REVIEW, "ask");
@@ -1909,12 +1974,14 @@ mod tests {
         assert!(!include_str!("../commands.rs").contains("pub fn overlay_snap("), "a dropped caption box is never snapped to a corner");
         assert!(!include_str!("../assist/live.rs").contains("fn rest_later("));
         let restack = body("fn restack<");
-        assert!(restack.contains(".filter(|l| !placed_by_person(l) || gives_way.contains(l))") && restack.contains(".filter(|l| OWN_PLACE.contains(l) || placed_by_person(l))"), "{restack}");
+        assert!(restack.contains(".filter(|l| !placed_by_person(l) || gives_way.contains(l))") && restack.contains(".filter(|l| own_place(l) || placed_by_person(l))"), "{restack}");
+        // The windows placed by their own rule, and the captions and the card small by default (RD-1, `floating`).
+        assert!(restack.contains("let own_place = |label: &str| OWN_PLACE.contains(&label) || floating::on(label);"), "{restack}");
         // The windows placed by their own rule are among those it reads (the after-call card and the Record? prompt).
         assert!(restack.contains("let fixed: Vec<(&str, stack::Frame)> = [REVIEW, MIC_PROMPT, OVERLAY, ASSIST, DICTATION]"), "{restack}");
         // BA-06: a place the person saved that covers the pill or a window kept before it gives way (stack.rs tests it),
         // into the stack without its offset; only the others are kept clear of.
-        assert!(restack.contains("let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (OWN_PLACE.contains(l), *frame)).collect::<Vec<_>>());"), "{restack}");
+        assert!(restack.contains("let keeps = stack::keeps_place(hub.pill, &fixed.iter().map(|(l, frame)| (own_place(l), *frame)).collect::<Vec<_>>());"), "{restack}");
         assert!(restack.contains(".filter(|_| !gives_way.contains(&label))"), "{restack}");
         assert!(restack.contains("fixed.iter().zip(&keeps).filter(|(_, keeps)| **keeps).map(|((_, frame), _)| *frame).collect();"), "{restack}");
         assert_eq!(OWN_PLACE, [REVIEW, MIC_PROMPT]);
@@ -2138,10 +2205,10 @@ mod tests {
         // The pill: its old size while the menu is closed, room for the menu only while it is open.
         assert_eq!(pill_base(false, false), (352.0, 84.0));
         assert_eq!(pill_base(false, true), (352.0, 132.0), "the warning's sentence and its buttons under the pill");
-        assert_eq!(pill_base(true, false), (352.0, 300.0), "More's seven rows under the pill");
-        assert_eq!(pill_base(true, true), (352.0, 380.0), "the menu and the warning both, neither clipped");
-        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 600.0), "at 200 % text too");
-        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 760.0), "both at 200 % text: twice in each direction");
+        assert_eq!(pill_base(true, false), (352.0, 340.0), "More's eight rows under the pill");
+        assert_eq!(pill_base(true, true), (352.0, 420.0), "the menu and the warning both, neither clipped");
+        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 680.0), "at 200 % text too");
+        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 840.0), "both at 200 % text: twice in each direction");
         assert_eq!(scaled_size(pill_base(false, true), 2.0), (704.0, 264.0));
         // The after-call window: its old size for a confirmation, the grouped card or nothing; taller only for the card.
         let done = CallDone {

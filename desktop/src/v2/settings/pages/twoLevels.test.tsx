@@ -171,10 +171,10 @@ describe("a group's page (UX-11)", () => {
     expect(screen.queryByRole("switch", { name: "Show EchoLedger in the menu bar" })).toBeNull();
   });
 
-  it("on Windows (PARITY 38-39): the notification area icon and its timer, under their own title, save the Mac's two settings; a Mac has neither", async () => {
+  it("on Windows (PARITY 37-39): the notification area icon, its timer and the taskbar icon's count, under Taskbar, save the Mac's three settings; a Mac has none", async () => {
     const windows = (e: SettingEntry) => !e.requires?.os || e.requires.os === "windows";
     await show("shortcuts", { platform: "windows", available: windows });
-    const group = screen.getByRole("heading", { level: 3, name: "Notification area" }).closest("section") ?? document.body;
+    const group = screen.getByRole("heading", { level: 3, name: "Taskbar" }).closest("section") ?? document.body;
     const icon = within(group as HTMLElement).getByRole("switch", { name: "Show in the notification area" });
     const timer = within(group as HTMLElement).getByRole("switch", { name: "Show timer on the icon" });
     expect(screen.getByText("Shown while recording")).toBeInTheDocument();
@@ -185,12 +185,19 @@ describe("a group's page (UX-11)", () => {
     fireEvent.click(timer);
     await act(flushAsync);
     expect(callsOf("update_settings")).toContainEqual({ patch: { menuBarTimer: !SETTINGS.menuBarTimer } });
+    const count = within(group as HTMLElement).getByRole("switch", { name: "Show count on the taskbar icon" });
+    expect(count).toBeChecked();
+    fireEvent.click(count);
+    await act(flushAsync);
+    expect(callsOf("update_settings")).toContainEqual({ patch: { dockBadge: false } });
+    expect(screen.queryByRole("switch", { name: "Show count on the app icon" })).toBeNull();
     cleanup();
     const mac = (e: SettingEntry) => !e.requires?.os || e.requires.os === "macos";
     await show("shortcuts", { available: mac });
     expect(screen.getByRole("heading", { level: 3, name: "Menu bar & Dock" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Notification area" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: /notification area|on the icon/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Taskbar" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /notification area|on the icon|taskbar/ })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Show count on the app icon" })).toBeInTheDocument();
   });
 
   it("About & help: Help is one row (no title over it, its words from the settings list) that opens its own page", async () => {

@@ -11,6 +11,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
+use App\Support\Limits;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
@@ -36,10 +37,9 @@ final class AiExports
     public static function startLimit(int $userId): ?int
     {
         $key = 'ai-export:'.$userId;
-        if (RateLimiter::tooManyAttempts($key, self::STARTS_PER_MINUTE)) {
+        if (! Limits::take($key, self::STARTS_PER_MINUTE, 60)) {
             return max(1, RateLimiter::availableIn($key));
         }
-        RateLimiter::hit($key, 60);
 
         return null;
     }
