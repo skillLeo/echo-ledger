@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Pages\Upgrade\CardPaymentDone;
 use App\Filament\Support\CommandPalette;
 use App\Jobs\MakeCallNotesJob;
 use App\Mail\ShareReceivedMail;
@@ -19,6 +20,7 @@ use App\Models\Workspace;
 use App\Services\Callers\CallerMatcher;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\CredentialVault;
+use App\Services\InterfaceFlags;
 use App\Services\Projects\FilingRules;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
@@ -145,7 +147,9 @@ it('never shows a member\'s content to the owner on any console page, widget or 
             continue; // one upgrade request's pages: the person's own only (UpgradeFlowPagesTest)
         }
         $response = $this->get($page::getUrl());
-        if (! in_array($response->status(), [200, 403], true) || ($leaks = privacyLeaks((string) $response->getContent(), $b)) !== []) {
+        // The card payment's thank-you page is not there at all while card payments are off for the person.
+        $expected = $page === CardPaymentDone::class && ! app(InterfaceFlags::class)->active(InterfaceFlags::CARD_PAYMENTS, auth()->user()) ? [404] : [200, 403];
+        if (! in_array($response->status(), $expected, true) || ($leaks = privacyLeaks((string) $response->getContent(), $b)) !== []) {
             $failures[] = "{$page}: {$response->status()} ".implode(', ', $leaks ?? []);
         }
     }

@@ -211,10 +211,10 @@ it('shows Free\'s month under Plan & billing: the minutes with their bar and res
     $html = (string) $this->get('/app/settings/profile')->assertOk()->getContent();
     $plan = meterPart($html, 'plan');
 
-    // Both rows count what is left (BW-59), each bar filling as it is used.
+    // Both rows count what is left (BW-59), in the same words (BW-68), each bar filling as it is used.
     expect(meterRow($plan, 'plan.usage.minutes'))->toBe(['label' => 'Transcription, 52 of 120 min left, resets 1 January', 'title' => 'Transcription',
         'value' => '52 of 120 min left', 'line' => 'Resets 1 Jan', 'bar' => 56])
-        ->and(meterRow($plan, 'plan.usage.live_assist'))->toMatchArray(['title' => oldNameNow('Live Assist'), 'value' => '12 minutes of 15 minutes left',
+        ->and(meterRow($plan, 'plan.usage.live_assist'))->toMatchArray(['title' => oldNameNow('Live Assist'), 'value' => '12 of 15 min left',
             'line' => 'Resets 1 Jan · Practice: 30 minutes left', 'bar' => 20])
         // The plan card's Upgrade, right above; the meter has none of its own.
         ->and(substr_count($html, '>Upgrade</a>'))->toBe(1)
@@ -230,7 +230,7 @@ it('shows the month in Urdu, the reset day in Urdu words', function () {
 
     expect(meterRow($plan, 'plan.usage.minutes'))->toBe(['label' => 'ٹرانسکرپشن، 120 میں سے 52 منٹ باقی، 1 جنوری کو دوبارہ شروع ہوگا', 'title' => 'ٹرانسکرپشن',
         'value' => '120 میں سے 52 منٹ باقی', 'line' => '1 جنوری کو دوبارہ شروع ہوگا', 'bar' => 56])
-        ->and(meterRow($plan, 'plan.usage.live_assist'))->toMatchArray(['title' => oldNameNow('لائیو اسسٹ'), 'value' => meterText(__(':left of :total left', ['left' => '12 منٹ', 'total' => '15 منٹ'], 'ur')), 'bar' => 20]);
+        ->and(meterRow($plan, 'plan.usage.live_assist'))->toMatchArray(['title' => oldNameNow('لائیو اسسٹ'), 'value' => '15 میں سے 12 منٹ باقی', 'bar' => 20]);
 });
 
 it('has no bar for the minutes on a plan without a minutes limit, and no Upgrade in the meter', function () {
