@@ -71,9 +71,11 @@ use App\Http\Middleware\EnsureCanRecord;
 use App\Http\Middleware\EnsureLiveAssist;
 use App\Http\Middleware\EnsureNotSuspended;
 use App\Http\Middleware\EnsurePlatformAvailable;
+use App\Http\Middleware\LogLiveTokenAnswer;
 use App\Http\Middleware\RecordAppVersion;
 use App\Http\Middleware\TouchDevice;
 use App\Http\Middleware\VerifyAssistRelay;
+use App\Services\Usage\SttGrants;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -176,10 +178,10 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         // Since 2.0.0-m: the person's lists (labels with a colour and a place in the row).
         Route::get('lists', [ListController::class, 'index'])->middleware('abilities:config:read')->name('api.lists');
 
-        Route::post('stt/token', SttTokenController::class)->middleware(['abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.stt.token');
+        Route::post('stt/token', SttTokenController::class)->middleware([LogLiveTokenAnswer::class, 'abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.stt.token');
         // Since 2.0.0-ad (ADM-01): a live session AssemblyAI refused (no credit, a bad key…), counted for the admin's alert.
         Route::post('v1/stt/refusals', SttRefusalController::class)->middleware(['abilities:stt:token', 'throttle:stt-refusals', EnsureCanRecord::class])->name('api.stt.refusals');
-        Route::post('live-translate/token', LiveTranslateTokenController::class)->middleware(['abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.live-translate.token');
+        Route::post('live-translate/token', LiveTranslateTokenController::class)->middleware([LogLiveTokenAnswer::class.':'.SttGrants::KIND_TRANSLATE, 'abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.live-translate.token');
         Route::post('usage', [UsageController::class, 'store'])->middleware(['abilities:stt:token', EnsureCanRecord::class])->name('api.usage.store');
 
         // Since 2.0.0-y: Mark as read / unread for many recordings, before every sessions/{id} route (which only takes a
