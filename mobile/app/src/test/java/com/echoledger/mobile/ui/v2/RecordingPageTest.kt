@@ -1347,6 +1347,29 @@ class RecordingPageTest : ScreenTest() {
             .forEach { compose.onAllNodesWithText(it).onFirst().assertExists() }
     }
 
+    @Test
+    fun detailsSayWhichRuleFiledItAndWhichEngineTranscribedIt() {
+        serveTranscript(ServerFixtures.transcript(providerLabel = "Soniox"))
+        server.on(
+            "GET",
+            "/api/clients/01JCLIENT0000000000000000A/rules",
+            FakeServer.json(200, """{"data":[{"id":1,"kind":"app","value":"zoom"},{"id":2,"kind":"title","value":"acme"}]}""")
+        )
+        open(item().copy(filedBy = "rule"))
+        awaitText("Hi, thanks for calling.")
+        press("Details")
+        awaitText("Rule: title contains acme")
+        listOf("Filed by", "Transcribed in", "Soniox").forEach { compose.onAllNodesWithText(it).onFirst().assertExists() }
+    }
+
+    @Test
+    fun detailsSayAContactFiledIt() {
+        open(item().copy(filedBy = "contact"))
+        awaitText("Hi, thanks for calling.")
+        press("Details")
+        awaitText("Contact: the caller is one of Acme Holdings's contacts")
+    }
+
     private fun transcriptJson(extra: String = "", status: String = "completed", errorCode: String? = null, segments: String? = null) =
         ServerFixtures.transcript(status = status, errorCode = errorCode, segments = segments ?: ServerFixtures.DEFAULT_SEGMENTS)
             .trimEnd().removeSuffix("}") + extra + "}"

@@ -462,6 +462,12 @@ private fun V2RecordingPage(
     var lineActions by remember(item.id) { mutableStateOf<LineUi?>(null) }
     // UX-23: the speaker named from a line's menu (its key: "Me", "Client", "Speaker 2").
     var naming by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // Details' "Filed by": which of the project's rules filed it, as the computer says (read only when a rule did).
+    var filingRules by remember(item.client?.id) { mutableStateOf<List<com.echoledger.mobile.data.FilingRuleDto>?>(null) }
+    LaunchedEffect(item.client?.id, item.filedBy) {
+        val project = item.client?.id
+        if (item.filedBy == "rule" && project != null) filingRules = vm.filingRulesQuietly(project)
+    }
     // UX-23: the Ask tab's question, started from words selected in the transcript.
     var askAbout by remember(item.id) { mutableStateOf<String?>(null) }
     lineActions?.let { line ->
@@ -588,6 +594,15 @@ private fun V2RecordingPage(
         },
         head = RecordingHead(
             device = item.sourceDeviceLabel ?: item.device?.name,
+            filedBy = com.echoledger.mobile.core.FiledBy.reason(
+                item.filedBy,
+                item.client?.name,
+                item.title,
+                item.sourceApp,
+                item.sourceAppLabel,
+                filingRules
+            ),
+            engine = page.transcript?.providerLabel?.takeIf { it.isNotBlank() },
             bookmarks = page.bookmarks,
             onBookmark = { page.playFrom(it) },
             skipSilence = player.skipSilence,
@@ -1215,6 +1230,8 @@ private fun DetailRows(item: LibraryItem, row: V2Row, text: V2Text, head: Record
         item.languageChip?.let { EchoSettingRow(text.detailLanguage, value = it) }
         row.time.takeIf { it.isNotBlank() }?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_created), value = it) }
         item.client?.name?.let { EchoSettingRow(text.detailProject, value = it) }
+        head.filedBy?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_filed_by), value = filedByWords(it)) }
+        head.engine?.let { EchoSettingRow(stringResource(R.string.v2_rec_detail_engine), value = it) }
         head.fileBytes?.let {
             EchoSettingRow(stringResource(R.string.v2_rec_detail_size), value = com.echoledger.mobile.core.StorageRules.size(it))
         }
@@ -1230,9 +1247,21 @@ private fun DetailRows(item: LibraryItem, row: V2Row, text: V2Text, head: Record
     }
 }
 
+@Composable
+private fun filedByWords(reason: com.echoledger.mobile.core.FiledBy.Reason): String = when (reason) {
+    is com.echoledger.mobile.core.FiledBy.Reason.Contact -> stringResource(R.string.v2_rec_filed_contact, reason.project)
+    is com.echoledger.mobile.core.FiledBy.Reason.TitleRule -> stringResource(R.string.v2_rec_filed_title, reason.text)
+    is com.echoledger.mobile.core.FiledBy.Reason.AppRule -> stringResource(R.string.v2_rec_filed_app, reason.app)
+    com.echoledger.mobile.core.FiledBy.Reason.Rule -> stringResource(R.string.v2_rec_filed_rule)
+}
+
 /** The recording's device, bookmarks and skip silence for the page's head (defaults: none). */
 data class RecordingHead(
     val device: String? = null,
+    /** Details: why it is in its project when nobody moved it there (FiledBy); null: by hand or no project. */
+    val filedBy: com.echoledger.mobile.core.FiledBy.Reason? = null,
+    /** Details: the engine that wrote the transcript, as the server names it; null: not said. */
+    val engine: String? = null,
     val bookmarks: List<com.echoledger.mobile.data.SessionMarkerDto> = emptyList(),
     val onBookmark: (Long) -> Unit = {},
     val skipSilence: Boolean = false,
