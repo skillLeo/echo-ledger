@@ -39,7 +39,8 @@ class LabelsV2ModelTest : AppTest() {
         runBlocking { vm.loadLists() }
         assertEquals("flame", vm.lists.value.single().icon)
 
-        server.on("POST", "/api/lists", FakeServer.json(201, """{"data":{"key":"calls","name":"Calls","color":"#1d93b8","position":1,"icon":"phone"}}"""))
+        val calls = """{"data":{"key":"calls","name":"Calls","color":"#1d93b8","position":1,"icon":"phone"}}"""
+        server.on("POST", "/api/lists", FakeServer.json(201, calls))
         assertTrue(runBlocking { vm.createList("Calls", "#1d93b8", "phone") }.isSuccess)
         assertEquals(JsonPrimitive("phone"), body("POST", "/api/lists")["icon"])
 
@@ -57,7 +58,10 @@ class LabelsV2ModelTest : AppTest() {
         server.on(
             "POST",
             "/api/lists/defaults",
-            FakeServer.json(200, """{"data":[$urgent,{"key":"done","name":"Done","color":"#2d9a63","position":1,"icon":"circle-check"}],"added":["done"]}""")
+            FakeServer.json(
+                200,
+                """{"data":[$urgent,{"key":"done","name":"Done","color":"#2d9a63","position":1,"icon":"circle-check"}],"added":["done"]}"""
+            )
         )
         assertEquals(listOf("done"), runBlocking { vm.addDefaultLabels() })
         assertEquals(listOf("Urgent", "Done"), vm.lists.value.map { it.name })
@@ -67,7 +71,8 @@ class LabelsV2ModelTest : AppTest() {
     fun undoAfterDeleteRestoresAndReadsTheRowAgain() {
         server.on("GET", "/api/lists", FakeServer.json(200, """{"data":[$urgent]}"""))
         runBlocking { vm.loadLists() }
-        server.on("DELETE", "/api/lists/urgent", FakeServer.json(200, """{"key":"urgent","changed":2,"restore_until":"2026-12-25T10:01:00Z"}"""))
+        val deleted = """{"key":"urgent","changed":2,"restore_until":"2026-12-25T10:01:00Z"}"""
+        server.on("DELETE", "/api/lists/urgent", FakeServer.json(200, deleted))
         assertTrue(runBlocking { vm.deleteList("urgent") })
         assertTrue(vm.lists.value.isEmpty())
         server.on("POST", "/api/lists/urgent/restore", FakeServer.json(200, """{"data":$urgent,"changed":2}"""))
