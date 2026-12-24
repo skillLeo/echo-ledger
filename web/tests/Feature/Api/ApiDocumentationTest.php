@@ -103,6 +103,8 @@ const NOT_SERVED_YET = [
     'POST /api/request-submissions/{}/parts/{}/restore',
     'DELETE /api/request-submissions/{}',
     'GET /api/request-submissions/{}/zip',
+    // 2.0.0-cd: a project's Overview, served with the rest of 2.0.0-cd's server part (2.0.0-ce came first).
+    'GET /api/clients/{}/overview',
 ];
 
 it('documents every endpoint the router serves, except the provider webhook which has its own section', function () {

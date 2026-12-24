@@ -14,6 +14,7 @@ use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
 use App\Models\CaptureSession;
 use App\Models\LabelList;
+use App\Models\LabelListUndo;
 use App\Models\MissedRecording;
 use App\Models\Passkey;
 use App\Models\SavedView;
@@ -31,6 +32,7 @@ use App\Models\WorkspaceInviteLink;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
+use App\Services\Lists\LabelLists;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Storage\StorageMeter;
@@ -182,6 +184,11 @@ function isoWorld(bool $sameWorkspace = false): array
     $transcript = Fx::transcript($session, 'BOBSECRETTRANSCRIPT spoken here');
     $marker = SessionMarker::query()->create(['capture_session_id' => $session->id, 'at_ms' => 1000, 'note' => 'BOBSECRETNOTE', 'source' => 'device']);
     SessionLabel::query()->create(['capture_session_id' => $session->id, 'label' => 'bobsecretlabel']);
+    // Since 2.0.0-ce: labels v2 on for everyone, and a list Bob deleted a moment ago, his alone to bring back.
+    app(InterfaceFlags::class)->set(InterfaceFlags::LABELS_V2, true, 0, [], []);
+    $bobUndo = LabelListUndo::query()->create(['workspace_id' => $session->workspace_id, 'user_id' => $bob->id, 'label_key' => 'bobsecretlabel deleted',
+        'name' => 'bobsecretlabel deleted', 'color' => '#e15f56', 'icon' => 'flame', 'position' => 0, 'labels' => ['bobsecretlabel deleted' => [$session->id]],
+        'restore_until' => now()->addMinute()]);
     // Since 2.0.0-p: Bob's saved view, its name and search his own.
     $bobView = app(SavedViews::class)->create((int) $session->workspace_id, $bob->id, ['name' => 'BOB-SECRET-TITLE view', 'search' => 'BOBSECRETTRANSCRIPT',
         'filters' => ['labels' => ['op' => 'is', 'values' => ['bobsecretlabel']]]])['view'];
@@ -240,7 +247,7 @@ function isoWorld(bool $sameWorkspace = false): array
         'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'bobUndo', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'bobWaiting', 'proof', 'missed', 'assistPrep', 'assistPrepItem', 'assistLibraryFile', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
@@ -311,6 +318,14 @@ function isoApiCases(array $b): array
         'api.lists.destroy' => ['DELETE', '/api/lists/bobsecretlabel', [], 404],
         'api.lists.order' => ['PUT', '/api/lists/order', ['keys' => ['bobsecretlabel']], fn (TestResponse $r): bool => $r->status() === 422
             && unscoped(fn (): bool => LabelList::query()->where('user_id', $b['bob']->id)->doesntExist() || LabelList::query()->where('user_id', $b['bob']->id)->pluck('position')->all() === [0])],
+        // Since 2.0.0-ce: the default labels go to this person's own lists only, and the list Bob deleted is his alone to
+        // bring back: to anybody else it is gone (410), and his recording, his lists and his Undo stay as they were.
+        'api.lists.defaults' => ['POST', '/api/lists/defaults', [], fn (TestResponse $r): bool => $r->status() === 200 && count((array) $r->json('added')) === 5
+            && unscoped(fn (): bool => LabelList::query()->where('user_id', $b['bob']->id)->whereIn('label_key', array_keys(LabelLists::DEFAULTS))->doesntExist())],
+        'api.lists.restore' => ['POST', '/api/lists/'.rawurlencode('bobsecretlabel deleted').'/restore', [], fn (TestResponse $r): bool => $r->status() === 410
+            && $r->json('code') === 'restore_expired' && unscoped(fn (): bool => LabelListUndo::query()->whereKey($b['bobUndo']->id)->exists()
+                && LabelList::query()->where('label_key', 'bobsecretlabel deleted')->doesntExist()
+                && SessionLabel::query()->where('capture_session_id', $b['session']->id)->pluck('label')->all() === ['bobsecretlabel'])],
         'api.clients.store' => ['POST', '/api/clients', ['name' => 'Alice new client'], fn (TestResponse $r): bool => $r->status() === 201],
         'api.clients.update' => ['PATCH', "/api/clients/{$b['client']->id}", ['name' => 'hijacked'], 404],
         'api.clients.destroy' => ['DELETE', "/api/clients/{$b['client']->id}", [], 404],
