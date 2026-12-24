@@ -34,6 +34,7 @@ use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageChoice;
 use App\Support\Formats;
+use App\Support\Labels\LabelsV2;
 use Illuminate\Support\Carbon;
 
 /**
@@ -102,6 +103,8 @@ final class SettingsContext
             'v2_shell' => ConsoleV2::shell(),
             // The rail, its panels and the page's tabs (the new frame and the new Library together).
             'v2_frame' => ConsoleV2::frame(),
+            // labels_v2: Settings › Labels, with the label editor and the suggested labels.
+            'labels_v2' => LabelsV2::on($user),
             // The account's call rules (Settings › Calls & meetings), as the apps have them.
             'call_rules' => app(InterfaceFlags::class)->active(InterfaceFlags::CALL_RULES, $user, $workspace > 0 ? $workspace : null),
             // Since V23-15: Settings › Plan › View as, the super admin's way to try Call Assistant as a plan.

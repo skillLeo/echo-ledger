@@ -83,6 +83,8 @@ final class NavFrame
         'privacy' => ['Privacy & data', ['privacy']],
         // STO-C: Storage is its own group, as WhatsApp's "Storage and data", with its drive and its live line.
         'storage' => ['Storage', ['storage']],
+        // labels_v2: the person's labels, after Storage as in the apps.
+        'labels' => ['Labels', ['labels']],
         'notifications' => ['Notifications', ['notifications']],
         'appearance' => ['Appearance', ['appearance']],
         'account' => ['Account & plan', ['profile', 'plan', 'security', 'workspace']],
@@ -96,7 +98,7 @@ final class NavFrame
      * family, as WhatsApp's settings, so the Storage row's drive (STO-C) sits among its own.
      */
     public const SETTINGS_ICONS = [
-        'recording' => 'record', 'transcription' => 'transcript', 'live' => 'captions', 'privacy' => 'shield', 'storage' => 'hard-drive', 'notifications' => 'bell',
+        'recording' => 'record', 'transcription' => 'transcript', 'live' => 'captions', 'privacy' => 'shield', 'storage' => 'hard-drive', 'labels' => 'label', 'notifications' => 'bell',
         'appearance' => 'palette', 'account' => 'user', 'setup' => 'monitor-check', 'shortcuts' => 'keyboard', 'about' => 'help',
     ];
 

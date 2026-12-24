@@ -4030,5 +4030,6 @@
   "EchoLedger couldn't reach the server. Try again in a moment.": "EchoLedger سرور تک نہیں پہنچ سکا۔ ذرا دیر بعد دوبارہ کوشش کریں۔",
   "The server took too long to answer. Try again in a moment.": "سرور نے جواب دینے میں بہت دیر لگائی۔ ذرا دیر بعد دوبارہ کوشش کریں۔",
   "The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.": "سرور کا سیکیورٹی سرٹیفکیٹ قبول نہیں ہوا، اس لیے EchoLedger نہیں جڑا۔ کسی دوسرے نیٹ ورک پر دوبارہ کوشش کریں۔",
-  "The connection to the server was lost. Try again.": "سرور سے کنکشن ٹوٹ گیا۔ دوبارہ کوشش کریں۔"
+  "The connection to the server was lost. Try again.": "سرور سے کنکشن ٹوٹ گیا۔ دوبارہ کوشش کریں۔",
+  "Edit label…": "لیبل میں ترمیم کریں…"
 }

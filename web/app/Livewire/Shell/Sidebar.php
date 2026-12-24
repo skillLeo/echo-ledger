@@ -28,6 +28,8 @@ use App\Services\Projects\ProjectTree;
 use App\Services\RetentionPolicy;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Support\Labels\ConsoleLabels;
+use App\Support\Labels\LabelsV2;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -156,6 +158,35 @@ class Sidebar extends FilamentSidebar
         $this->orderViews($ids);
     }
 
+    /**
+     * labels_v2: a label dragged to another place in LABELS (the apps get the same order); not in a read-only console.
+     *
+     * @param  list<mixed>  $keys
+     */
+    public function orderLabels(array $keys): void
+    {
+        if (ConsoleAccess::readOnly() || ! LabelsV2::on()) {
+            return;
+        }
+        $this->changeLabels(fn () => app(ConsoleLabels::class)->order(array_values(array_map('strval', array_filter($keys, 'is_scalar')))));
+    }
+
+    /** labels_v2: a label's menu › Move up / Move down, the keyboard's way to reorder. */
+    public function moveLabel(string $key, int $by): void
+    {
+        if (ConsoleAccess::readOnly() || ! LabelsV2::on()) {
+            return;
+        }
+        $keys = array_column(app(ConsoleLabels::class)->index(), 'key');
+        $at = array_search($key, $keys, true);
+        $to = is_int($at) ? $at + ($by < 0 ? -1 : 1) : -1;
+        if (! is_int($at) || $to < 0 || $to >= count($keys)) {
+            return;
+        }
+        [$keys[$at], $keys[$to]] = [$keys[$to], $keys[$at]];
+        $this->orderLabels($keys);
+    }
+
     /** Since 2.0.0-p: LABELS › + New label: a list with a name and one of the eight colours. */
     public function newLabelAction(): Action
     {
@@ -196,10 +227,22 @@ class Sidebar extends FilamentSidebar
         'place' => ['place.open', 'view.markAllRead', 'view.transcribeAll'],
     ];
 
+    /**
+     * labels_v2 (LABELS.md 2): a label's menu is Show recordings | Edit label… · Move up · Move down | Delete label…, as
+     * the desktop's LABEL_V2; the editor holds its name and colour.
+     */
+    public const LABEL_ACTIONS_V2 = ['label.showRecordings', 'label.edit', 'view.moveUp', 'view.moveDown', 'label.delete'];
+
+    /** @return array<string, list<string>> what the objects' menus can do here, for the person signed in */
+    private static function objectActions(): array
+    {
+        return LabelsV2::on() ? ['label' => self::LABEL_ACTIONS_V2] + self::OBJECT_ACTIONS : self::OBJECT_ACTIONS;
+    }
+
     /** @return array<string, mixed> */
     public function objectMenus(): array
     {
-        return ObjectMenus::data(self::OBJECT_ACTIONS, colours: true);
+        return ObjectMenus::data(self::objectActions(), colours: ! LabelsV2::on());
     }
 
     /**
@@ -208,7 +251,7 @@ class Sidebar extends FilamentSidebar
      */
     public function objectAction(string $kind, string $action, string $id, ?string $value = null): void
     {
-        if (! ObjectMenus::picked(self::OBJECT_ACTIONS, $kind, $action)) {
+        if (! ObjectMenus::picked(self::objectActions(), $kind, $action)) {
             return;
         }
         $ws = (int) CurrentWorkspace::id();
@@ -234,6 +277,18 @@ class Sidebar extends FilamentSidebar
                 }),
                 // The view, its filter panel open (Save changes keeps what is changed there).
                 'view.editFilters' => $this->redirect(CaptureSessionResource::getUrl('index', ['v' => $id, 'compose' => 'filters'])),
+                default => null,
+            };
+
+            return;
+        }
+        if ($kind === 'label' && LabelsV2::on()) {
+            match ($action) {
+                // The label windows (App\Livewire\Labels\LabelWindows) check the label is the person's.
+                'label.edit' => $this->dispatch('el-label-edit', key: $id),
+                'label.delete' => $this->dispatch('el-label-delete', key: $id),
+                'view.moveUp' => $this->moveLabel($id, -1),
+                'view.moveDown' => $this->moveLabel($id, 1),
                 default => null,
             };
 

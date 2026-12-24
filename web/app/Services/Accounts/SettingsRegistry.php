@@ -26,7 +26,7 @@ final class SettingsRegistry
         // Since the parity work: the account's own part of the apps' Calls & meetings, while call rules are on.
         'Recording' => ['calls'],
         'Transcription' => ['language', 'transcription-key'],
-        'App' => ['appearance', 'notifications', 'storage', 'shortcuts'],
+        'App' => ['appearance', 'notifications', 'storage', 'labels', 'shortcuts'],
         'Account' => ['profile', 'plan', 'security', 'devices', 'workspace', 'privacy'],
         'Support' => ['help'],
     ];
@@ -39,6 +39,7 @@ final class SettingsRegistry
         'appearance' => 'appearance',
         'notifications' => 'notifications',
         'storage' => 'storage',
+        'labels' => 'labels',
         'shortcuts' => 'shortcuts',
         'profile' => 'profile',
         'plan' => 'plan',
@@ -164,6 +165,11 @@ final class SettingsRegistry
                 'keywords' => ['audio only', 'keep transcripts', 'delete audio'], 'ru' => ['sirf audio'], 'ur' => ['کیا حذف ہو', 'صرف آڈیو']]),
             $e('storage.bin', 'Trash', 'storage', 'info', ['aliases' => ['Bin', 'Recently deleted'], 'keywords' => ['trash', 'deleted', 'restore', 'recently deleted'], 'ru' => ['kachra', 'mitaya hua']]),
             $e('storage.when_full', 'When storage is full', 'storage', 'info', ['keywords' => ['full', 'kept on phone', 'kept on computer', 'offline', 'safety net']]),
+            // labels_v2 (contract 2.0.0-ce): the person's labels with their colours and counts, and the suggested ones.
+            $e('labels', 'Labels', 'labels', 'page', ['section' => 'App', 'requires' => ['labels_v2' => true],
+                'description' => "Your labels' names, colours and icons, and the suggested ones.",
+                'keywords' => ['label', 'tags', 'tag', 'lists', 'colours', 'icons', 'suggested labels', 'default labels', 'restore default labels'],
+                'ru' => ['label', 'labels'], 'ur' => ['لیبل', 'لیبلز']]),
             $e('shortcuts', 'Keyboard shortcuts', 'shortcuts', 'page', ['section' => 'App', 'keywords' => ['hotkeys', 'keys', 'keyboard']]),
 
             // Account
