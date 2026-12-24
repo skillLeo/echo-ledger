@@ -63,6 +63,7 @@
 @includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::shell(), 'filament.v2.header-fit')
 {{-- The three levels of navigation (docs/PLAN_NAV_3_LEVELS.md): the rail, the panels, the flyout, the memory and their keys. --}}
 @includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::frame(), 'filament.v2.frame-script')
+@includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::frame() && \App\Filament\Support\NavFrame::sidebar() !== null, 'filament.v2.sidebar-custom-script')
 {{-- Since 2.0.0-p: the filter panel (open, closed, a drawer) and the keys F, ⌘F / Ctrl+F, Esc and ⌘1…⌘9. --}}
 @includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::library(), 'filament.v2.library-shell-script')
 @includeWhen(($sheet ?? 'console') === 'console' && \App\Filament\Support\ConsoleV2::library(), 'filament.v2.copy')
