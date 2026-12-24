@@ -130,7 +130,8 @@ class ActivityActions(
  * Activity v2 (the bell in Library's header; classic's Activity tab): Needs action (calls waiting for Keep or Discard,
  * each with Keep and Discard and, for several, Keep all and Discard all; recordings that didn't upload, with Retry;
  * missed recordings with why in plain words and their fix; the server's unread problems; untranscribed and failed
- * ones), "Skipped 3 short calls" with Show and Restore, then Today and Earlier. A tap marks a row read and opens its
+ * ones), In progress (uploads and transcripts on their way, as on the computer), "Skipped 3 short calls" with Show and
+ * Restore, then Today and Earlier. A tap marks a row read and opens its
  * recording; Mark all as read; a swipe either way dismisses a row; "You're all caught up", and "Couldn't load activity"
  * with Retry.
  */
@@ -153,6 +154,9 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
     )
     val shown = library.filter { !it.deleted }
     val clients by vm.clients.collectAsState()
+    val sending by com.echoledger.mobile.core.RowProgress.uploads.collectAsState()
+    val text = com.echoledger.mobile.ui.v2.shell.v2Text
+    val transcribingWords = stringResource(R.string.v2_lib_state_transcribing)
     V2ActivityContent(
         load = { vm.activity() },
         markRead = { vm.markActivityRead(it) },
@@ -179,7 +183,8 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
         onMissedRead = { vm.readMissed(it) },
         onMissedDismiss = { vm.dismissMissed(it) },
         modifier = modifier,
-        scrollToTop = scrollToTop
+        scrollToTop = scrollToTop,
+        inProgress = inProgressRows(pending, shown, text, transcribingWords, { res.getString(R.string.v2_lib_uploading_pct, it) }, sending)
     )
 }
 
@@ -220,7 +225,9 @@ fun V2ActivityContent(
     /** A group's items, read when its line opens; null: those of the list read here. */
     loadGroup: suspend (String) -> List<com.echoledger.mobile.data.ActivityItemDto>? = { null },
     /** Retry all (UX-08): here and on the person's other devices; null: only this phone's Retry. */
-    onRetryAll: (suspend () -> RetryAllOutcome)? = null
+    onRetryAll: (suspend () -> RetryAllOutcome)? = null,
+    /** In progress: what is on its way ([inProgressRows]); a row with a recording opens it. */
+    inProgress: List<InProgressRow> = emptyList()
 ) {
     val c = EchoV2.colors
     val res = LocalContext.current.resources
@@ -390,7 +397,7 @@ fun V2ActivityContent(
 
                     items == null -> item(key = "loading") { EchoSkeletonList(4) }
 
-                    !needs && loaded.isEmpty() && local.isEmpty() && skipped.isEmpty() -> item(key = "empty") {
+                    !needs && loaded.isEmpty() && local.isEmpty() && skipped.isEmpty() && inProgress.isEmpty() -> item(key = "empty") {
                         EchoEmptyState(
                             stringResource(R.string.v2_act_empty_title),
                             stringResource(R.string.v2_act_empty_body),
@@ -533,6 +540,17 @@ fun V2ActivityContent(
                                 onClick = actions.onOpenUntranscribed
                             )
                         }
+                    }
+                }
+                if (inProgress.isNotEmpty()) {
+                    item(key = "h-moving") { EchoSectionHeader(stringResource(R.string.v2_act_in_progress)) }
+                    items(inProgress, key = { "p-" + it.id }) { row ->
+                        EchoSettingRow(
+                            row.title,
+                            subtitle = row.line,
+                            icon = if (row.recordingId == null) EchoIcons.Upload else EchoIcons.Transcribe,
+                            onClick = row.recordingId?.let { id -> { actions.onOpenRecording(id) } }
+                        )
                     }
                 }
                 if (skipped.isNotEmpty()) item(key = "skipped") { SkippedLine(skipped, onRestore) }
