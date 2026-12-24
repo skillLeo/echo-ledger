@@ -10,6 +10,8 @@ use Dom\Node;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerAction;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
+use Symfony\Component\HtmlSanitizer\Parser\NativeParser;
+use Symfony\Component\HtmlSanitizer\Parser\ParserInterface;
 use Symfony\Component\HtmlSanitizer\Visitor\AttributeSanitizer\AttributeSanitizerInterface;
 
 /**
@@ -29,10 +31,22 @@ final class RequestMessage implements AttributeSanitizerInterface
     public const MAX_HTML_BYTES = 1_000_000;
 
     /**
-     * The most elements (start tags) a message may have. Reading HTML takes longer the deeper it nests, and nesting is
-     * never deeper than the elements there are: at this many the worst case is under a second.
+     * The most elements a message may have. Reading HTML takes longer the deeper it nests, and nesting is never deeper
+     * than the elements there are: at this many the worst case is under a second.
      */
     public const MAX_ELEMENTS = 5000;
+
+    /**
+     * What makes an element: a start tag, and the two end tags HTML reads as one when nothing is open for them (a stray
+     * `</p>` makes an empty paragraph, `</br>` a line break).
+     */
+    private const ELEMENT_TAGS = '~<[a-z]|</(?:p|br)[\s/>]~i';
+
+    /**
+     * The most tags of any kind: an element has two at most, and comments and other markup that make no element would
+     * otherwise still give the reader a node each.
+     */
+    public const MAX_TAGS = 2 * self::MAX_ELEMENTS;
 
     /** The elements that may carry `dir` (Urdu and Arabic read right to left in their own blocks). */
     private const WITH_DIR = ['p', 'h2', 'h3', 'li', 'blockquote', 'td', 'th'];
@@ -58,7 +72,8 @@ final class RequestMessage implements AttributeSanitizerInterface
     /** Whether the page's HTML is small enough to be read at all (else `422 message_too_long`). */
     public function fits(string $html): bool
     {
-        return strlen($html) <= self::MAX_HTML_BYTES && preg_match_all('/<[a-zA-Z]/', $html) <= self::MAX_ELEMENTS;
+        return strlen($html) <= self::MAX_HTML_BYTES && substr_count($html, '<') <= self::MAX_TAGS
+            && preg_match_all(self::ELEMENT_TAGS, $html) <= self::MAX_ELEMENTS;
     }
 
     /** The message as it is stored and shown: only the allow-listed elements, attributes and values. */
@@ -216,6 +231,33 @@ final class RequestMessage implements AttributeSanitizerInterface
         return $document->body ?? throw new \RuntimeException('No body.');
     }
 
+    /**
+     * The sanitizer's parser, without its warnings: it reports each mistake in the HTML as one (a stray end tag, an
+     * unclosed element), and a message can hold thousands, each of which would otherwise go through the error handlers.
+     */
+    private static function quietParser(): ParserInterface
+    {
+        return new class implements ParserInterface
+        {
+            private NativeParser $parser;
+
+            public function __construct()
+            {
+                $this->parser = new NativeParser;
+            }
+
+            public function parse(string $html, string $context = 'body'): ?Node
+            {
+                set_error_handler(static fn (): bool => true, E_WARNING);
+                try {
+                    return $this->parser->parse($html, $context);
+                } finally {
+                    restore_error_handler();
+                }
+            }
+        };
+    }
+
     private function sanitizer(): HtmlSanitizer
     {
         if ($this->sanitizer instanceof HtmlSanitizer) {
@@ -241,7 +283,7 @@ final class RequestMessage implements AttributeSanitizerInterface
             $config = $config->dropElement($element);
         }
 
-        return $this->sanitizer = new HtmlSanitizer($config);
+        return $this->sanitizer = new HtmlSanitizer($config, self::quietParser());
     }
 
     // ---- The allowed attribute values (AttributeSanitizerInterface) -----------------------------------------------

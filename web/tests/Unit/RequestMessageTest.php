@@ -133,6 +133,32 @@ describe('the size it reads at all', function () {
         $this->message->clean(str_repeat('<div>', RequestMessage::MAX_ELEMENTS + 1));
     })->throws(InvalidArgumentException::class);
 
+    it('counts the end tags that make elements as elements', function () {
+        $max = RequestMessage::MAX_ELEMENTS;
+
+        expect($this->message->fits('<div>'.str_repeat('</p>', $max)))->toBeFalse()
+            ->and($this->message->fits(str_repeat('</br>', $max + 1)))->toBeFalse()
+            ->and($this->message->fits(str_repeat("</P\n>", $max + 1)))->toBeFalse()
+            ->and($this->message->fits(str_repeat('</p/>', $max + 1)))->toBeFalse()
+            ->and($this->message->fits('<p>'.str_repeat('</b>', $max + 1)))->toBeTrue();
+
+        $atLimit = '<div>'.str_repeat('</p>', $max - 1);
+        $started = microtime(true);
+        $clean = $this->message->clean($atLimit);
+
+        expect($this->message->length($clean))->toBe(0)->and(microtime(true) - $started)->toBeLessThan(10.0);
+    });
+
+    it('refuses more tags of any kind than twice its elements', function () {
+        $tags = RequestMessage::MAX_TAGS;
+
+        expect($this->message->fits(str_repeat('<!---->', $tags + 1)))->toBeFalse()
+            ->and($this->message->fits('<p>'.str_repeat('</b>', $tags)))->toBeFalse()
+            ->and($this->message->fits(str_repeat('<?x>', $tags + 1)))->toBeFalse()
+            ->and($this->message->fits(str_repeat('<!---->', $tags)))->toBeTrue()
+            ->and($this->message->fits('a &lt; b '.str_repeat('&lt;', $tags)))->toBeTrue();
+    });
+
     it('reads the deepest nesting it takes in well under the time a request has', function () {
         $deep = str_repeat('<span>', RequestMessage::MAX_ELEMENTS).'x'.str_repeat('</span>', RequestMessage::MAX_ELEMENTS);
         $started = microtime(true);
