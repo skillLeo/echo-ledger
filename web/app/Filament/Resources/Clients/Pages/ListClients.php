@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Clients\Pages;
 
+use App\Filament\Concerns\FollowsLiveList;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\LiveList;
+use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Services\Workspaces\CurrentWorkspace;
 use Filament\Actions\Action;
@@ -14,6 +17,7 @@ use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\RenderHook;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
@@ -22,6 +26,8 @@ use Illuminate\Support\Number;
 
 class ListClients extends ListRecords
 {
+    use FollowsLiveList;
+
     protected static string $resource = ClientResource::class;
 
     /**
@@ -88,8 +94,23 @@ class ListClients extends ListRecords
                 RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE),
                 EmbeddedTable::make(),
                 RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER),
+                // The projects' counts follow the Library live (LiveList), as a project's own page does.
+                View::make('filament.v2.live-watch'),
             ])->extraAttributes(ConsoleV2::frame() ? ['class' => 'el-list v2-projects-overview'] : ['class' => 'el-list', 'style' => 'max-width: 880px']),
         ]);
+    }
+
+    /**
+     * The person's projects as their cards show them (LiveList): the projects, and the recordings filed in any of them
+     * (each card's count and last call), so a recording filed, moved or trashed elsewhere shows without a reload.
+     */
+    protected function liveStampNow(): string
+    {
+        $workspace = (int) CurrentWorkspace::id();
+        $person = CurrentWorkspace::userId();
+
+        return LiveList::stamp(LiveList::rows(Client::query()->where('workspace_id', $workspace)->where('user_id', $person)),
+            LiveList::recordings(CaptureSession::query()->where('workspace_id', $workspace)->where('user_id', $person)->whereNotNull('client_id')));
     }
 
     /** A list page is the top of its section: no "Sessions > List" trail (C3). */

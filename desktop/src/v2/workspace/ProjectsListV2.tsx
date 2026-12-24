@@ -8,6 +8,7 @@
 import { PanelToggle } from "../shell/NavRail";
 import { useMemo, useState } from "react";
 import { usePageTitle } from "../pageTitle";
+import { useServerCheck } from "../library/liveLibrary";
 import { PROJECT_SORTS, projectOrder, useProjectSort } from "../shell/projectSort";
 import type { ClientFolder, LibraryItem } from "../../lib/ipc";
 import { nestedCount, projectRecordings, projectTree, visibleRows } from "../../lib/projects";
@@ -67,6 +68,8 @@ const Line = ({ className, children }: { className: string; children: string }) 
 
 export function ProjectsListV2({ projects, error, onRetry, items, expanded, onToggle, onOpen, onNew, onRequest, overview = false }: ProjectsListV2Props) {
   useLanguage();
+  // Its counts follow the server while it is open (a call recorded on the phone): the host reads the list on the news.
+  useServerCheck();
   const rows = useMemo(() => (projects ? visibleRows(projectTree(projects), expanded) : []), [projects, expanded]);
   const names = useMemo(() => new Map((projects ?? []).map((p) => [p.id, p.name])), [projects]);
   const [sort, setSort] = useProjectSort();

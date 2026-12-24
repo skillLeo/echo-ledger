@@ -346,3 +346,23 @@ describe('the check after a release (QA-H04)', function () {
             ->assertExitCode(1);
     });
 });
+
+it('says what the page is for until the first build, and how to check a file once there is one, in both designs', function () {
+    $lead = function (): string {
+        preg_match('~data-downloads-lead>(.*?)</p>~s', (string) $this->get('/downloads')->assertOk()->getContent(), $m);
+
+        return trim((string) preg_replace('/\s+/', ' ', strip_tags($m[1] ?? '')));
+    };
+    $intro = 'Get '.\App\Support\Brand::name().' for Android, Windows and Mac.';
+
+    foreach ([false, true] as $v2) {
+        app(\App\Services\InterfaceFlags::class)->set('ui_v2.website', $v2, 0, [], [], $v2 ? 'everyone' : 'off');
+        AppRelease::query()->delete();
+        // Before the first build: no SHA-256 to check yet.
+        expect($lead())->toBe($intro);
+
+        publishRelease(releaseFile('apk', 'phone '.($v2 ? 'new' : 'classic')), ['--platform' => 'android', '--app-version' => '1.5.'.($v2 ? '2' : '1'), '--code' => $v2 ? 18 : 17]);
+        expect($lead())->toStartWith('Download a build, then check it: the SHA-256 of the file you got must match the one below.')
+            ->toContain('shasum -a 256')->not->toContain($intro);
+    }
+});

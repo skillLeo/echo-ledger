@@ -7,6 +7,7 @@
 // its notices, the language question) in the window's language, as the v2 Library asks it.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PendingItem, UploadItem } from "../../lib/ipc";
+import type { NoticeTarget } from "../../lib/notice";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel, whenParts } from "../../lib/format";
 import { claimTitle, heldLine, importProgressText, pendingTitle, queueSource, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
@@ -84,6 +85,29 @@ const answered = new WeakSet<object>();
  */
 export function queueCovers(q: LibraryQueueState): { waiting: boolean; failed: boolean } | null {
   return q.loaded ? { waiting: q.pending.length > 0, failed: q.failed.length > 0 } : null;
+}
+
+/**
+ * The queue as a project's page shows it: only what is on its way into this project (imports with their percent,
+ * uploads being checked, recordings kept here for full storage), never the Library's waiting calls or claim row.
+ */
+export function queueFor(q: LibraryQueueState, projectId: string): LibraryQueueState {
+  const mine = (u: UploadItem) => u.clientId === projectId;
+  return {
+    ...q, pending: [], held: [], claim: null, failed: q.failed.filter(mine), verifying: q.verifying.filter(mine), importing: q.importing.filter(mine),
+    storageFull: q.storageFull.filter(mine), uploads: q.uploads.filter(mine),
+  };
+}
+
+/**
+ * A notice of the queue's (classic's Notify) in a page's toast (the Library's, a project's). A fix done in place
+ * ("Deleted · Undo", its target an action) becomes the toast's own button: "Deleted" with Undo, which runs it; the
+ * queue's other targets are places the page already is.
+ */
+export function queueNotice(say: (text: string, action?: { label: string; run: () => void }, error?: boolean) => void, text: string, error?: boolean, target?: NoticeTarget): void {
+  if (target?.kind !== "action") return say(text, undefined, error);
+  const tail = / · ([^·]+)$/.exec(text);
+  say(tail ? text.slice(0, tail.index) : text, { label: tail ? tail[1] : t("Undo"), run: target.run }, error);
 }
 
 /**

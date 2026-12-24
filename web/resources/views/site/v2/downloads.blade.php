@@ -12,9 +12,14 @@
 @section('content')
     <section class="s-page-head">
         <h1 class="s-display">{{ __('Get the apps') }}</h1>
-        <p class="s-lead">
-            {{ __('Download a build, then check it: the SHA-256 of the file you got must match the one below.') }}
-            <span dir="ltr">(Windows: <code class="s-code">certutil -hashfile &lt;file&gt; SHA256</code>; Mac: <code class="s-code">shasum -a 256 &lt;file&gt;</code>)</span>
+        {{-- How to check a file only once there is one to check; before the first build, what the page is for. --}}
+        <p class="s-lead" data-downloads-lead>
+            @if ($latest->isEmpty())
+                {{ __('Get :name for Android, Windows and Mac.', ['name' => \App\Support\Brand::name()]) }}
+            @else
+                {{ __('Download a build, then check it: the SHA-256 of the file you got must match the one below.') }}
+                <span dir="ltr">(Windows: <code class="s-code">certutil -hashfile &lt;file&gt; SHA256</code>; Mac: <code class="s-code">shasum -a 256 &lt;file&gt;</code>)</span>
+            @endif
         </p>
     </section>
 
