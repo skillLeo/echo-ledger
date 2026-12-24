@@ -10,6 +10,7 @@ import { answerConfirm } from "../../test/confirm";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
 import { oldNameNow } from "../../test/caFlags";
+import { FLAGS_WAIT_MS } from "../../v2/flags";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -146,6 +147,65 @@ describe("MainApp start-up and pairing gate", () => {
     expect(within(screen.getByRole("main")).getByRole("heading", { name: "Library" })).toBeInTheDocument();
     expect(screen.getAllByRole("main")).toHaveLength(1);
     await flushAsync();
+  });
+
+  describe("a cold start: the core has not heard from the server yet (ui_heard false)", () => {
+    /** A newer core before its first config read has ended: everything off, not heard (ui_flags.rs `cached`). */
+    const NOT_YET = { ui_flags: {}, ui_classic: false, ui_design: null, ui_heard: false };
+    const HEARD_V2 = { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true }, ui_classic: false, ui_design: null, ui_heard: true };
+    /** Whether the classic look's sidebar is ever drawn, however briefly (Server 2025's first frame, run 51436833404). */
+    function watchClassic(): { ever: () => boolean; stop: () => void } {
+      let seen = false;
+      const look = () => { seen ||= document.querySelector(".sidebar") !== null; };
+      const watch = new MutationObserver(look);
+      watch.observe(document.body, { childList: true, subtree: true });
+      return { ever: () => (look(), seen), stop: () => watch.disconnect() };
+    }
+
+    it("keeps Starting EchoLedger… until the core's ui:flags, then draws the new look: never the classic one first", async () => {
+      mockBackend();
+      respond("ui_flags", NOT_YET);
+      const classic = watchClassic();
+      render(<MainApp />);
+      await waitFor(() => expect(callsOf("ui_flags")).toHaveLength(1));
+      await flushAsync();
+      expect(screen.getByRole("main")).toHaveTextContent("Starting EchoLedger…");
+      // A menu pick while it waits (View › Theme › Dark) waits too: it runs once the app is drawn, once.
+      respond("set_window_theme", null);
+      await emitEvent("menu:action", "view.themeDark");
+      await flushAsync();
+      expect(callsOf("set_window_theme")).toHaveLength(0);
+      respond("ui_flags", HEARD_V2);
+      await emitEvent("ui:flags", HEARD_V2);
+      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull());
+      expect(screen.queryByText("Starting EchoLedger…")).not.toBeInTheDocument();
+      expect(classic.ever()).toBe(false);
+      await waitFor(() => expect(callsOf("set_window_theme")).toEqual([{ theme: "dark" }]));
+      classic.stop();
+    });
+
+    it("waits FLAGS_WAIT_MS at most (a slow network): then the app as the read had it, and the late ui:flags applies at once", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mockBackend();
+      respond("ui_flags", NOT_YET);
+      render(<MainApp />);
+      await waitFor(() => expect(callsOf("ui_flags")).toHaveLength(1));
+      await flushAsync();
+      expect(screen.getByText("Starting EchoLedger…")).toBeInTheDocument();
+      await act(async () => void vi.advanceTimersByTime(FLAGS_WAIT_MS));
+      expect(await screen.findByRole("heading", { name: "Library" })).toBeInTheDocument();
+      respond("ui_flags", HEARD_V2);
+      await emitEvent("ui:flags", HEARD_V2);
+      await waitFor(() => expect(document.querySelector('[data-shell="v2"]')).not.toBeNull());
+    });
+
+    it("a core whose read has ended, with everything off, opens the app at once", async () => {
+      mockBackend();
+      respond("ui_flags", { ...NOT_YET, ui_heard: true });
+      render(<MainApp />);
+      expect(await screen.findByRole("heading", { name: "Library" })).toBeInTheDocument();
+      expect(callsOf("ui_flags")).toHaveLength(1);
+    });
   });
 
   it("stays on the start-up message when the status can never be read", async () => {

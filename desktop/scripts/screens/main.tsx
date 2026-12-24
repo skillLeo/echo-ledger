@@ -1067,6 +1067,33 @@ if (params.get("assistant") === "1") {
   };
 }
 
+// "&coldstart=<ms>": the main window at a cold start (the core's ui_heard). The core answers everything off and
+// `ui_heard: false` until its first config read ends, that many ms after the window first asks, then announces the
+// address's uiflags with `ui:flags` (heard). Those flags are then the server's, not the development override: the address
+// loses them before the app reads it. `window.flagsAsked` says the window has asked.
+const coldStart = params.get("coldstart");
+if (coldStart !== null) {
+  const on = (params.get("uiflags") ?? "").split(",").filter(Boolean);
+  let heard = false;
+  let asked = false;
+  const answer = () => ({ ui_flags: heard ? Object.fromEntries(on.map((n) => [n, true])) : {}, ui_classic: false, ui_design: null, ui_heard: heard });
+  commands.ui_flags = () => {
+    if (!asked) {
+      asked = true;
+      (window as unknown as { flagsAsked: boolean }).flagsAsked = true;
+      window.setTimeout(async () => {
+        heard = true;
+        const { emit } = await import("@tauri-apps/api/event");
+        await emit("ui:flags", answer());
+      }, Number(coldStart));
+    }
+    return answer();
+  };
+  const address = new URL(location.href);
+  address.searchParams.delete("uiflags");
+  history.replaceState(null, "", address);
+}
+
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());
