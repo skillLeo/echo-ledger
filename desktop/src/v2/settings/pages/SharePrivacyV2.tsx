@@ -97,7 +97,8 @@ export function SharePrivacyPageV2({ settings, patch, onCheck }: { settings: Set
           ))}
         </div>
       ) : undefined}>
-        <ListRow compact anchor="share_privacy.status" title={setting("share_privacy.status").title}
+        {/* Status and its badge speak for the call windows, never the main window, which has its own row (BA-15). */}
+        <ListRow compact anchor="share_privacy.status" title={setting("share_privacy.status").title} meta={t("The windows you use during calls")}
           value={value ? <span className={value.tone ? "el-privacy-value el-privacy-value--warning" : "el-privacy-value"}>{value.text}</span> : undefined}
           control={status ? <PrivacyBadgeView badge={status.badge} compact /> : undefined} />
         {windows && status?.oldWindows && (
