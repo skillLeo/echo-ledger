@@ -62,6 +62,9 @@ data class UiFlags(
         /** Screen help on card v2 (CA-C1, V23-28): Look at screen with Android's own consent each time, off by default. */
         const val SCREEN_HELP = "ca_screen_help"
 
+        /** The redesigned Projects (2.0.0-cd, plans/PROJECTS_REDESIGN.md): cards, project looks and the new menu. Off by default. */
+        const val PROJECTS_V2 = "projects_v2"
+
         const val ADMIN = "ui_v2.admin"
         const val WEBSITE = "ui_v2.website"
 

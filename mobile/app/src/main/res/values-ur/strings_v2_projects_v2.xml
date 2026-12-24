@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_pc_title">پروجیکٹس</string>
+    <string name="v2_pc_intro">ہر کلائنٹ کی کالز، وائس نوٹس اور فائلیں ایک جگہ رکھیں۔</string>
+    <string name="v2_pc_tab_yours">آپ کے پروجیکٹس</string>
+    <string name="v2_pc_tab_shared">میرے ساتھ شیئر کردہ</string>
+    <string name="v2_pc_sort_activity">آخری سرگرمی</string>
+    <string name="v2_pc_sort_created">بنانے کی تاریخ</string>
+    <plurals name="v2_pc_files">
+        <item quantity="one">%1$d فائل</item>
+        <item quantity="other">%1$d فائلیں</item>
+    </plurals>
+    <string name="v2_pc_last">آخری سرگرمی %1$s</string>
+    <string name="v2_pc_archived_empty_title">کوئی آرکائیو شدہ پروجیکٹ نہیں</string>
+    <string name="v2_pc_archived_empty_body">جو پروجیکٹس آپ آرکائیو کریں، وہ اپنی ہر چیز کے ساتھ یہاں آ جاتے ہیں۔</string>
+    <string name="v2_pc_first_title">پروجیکٹ کیا ہے؟</string>
+    <string name="v2_pc_first_1">ہر کلائنٹ یا کام کے لیے ایک جگہ</string>
+    <string name="v2_pc_first_2">فائلنگ رولز سے کالز، وائس نوٹس اور فائلیں خود اس میں جاتی ہیں</string>
+    <string name="v2_pc_first_3">اس کی ہر چیز کے بارے میں ایک ساتھ پوچھیں</string>
+    <string name="v2_pc_first_make">اپنا پہلا پروجیکٹ بنائیں</string>
+</resources>
