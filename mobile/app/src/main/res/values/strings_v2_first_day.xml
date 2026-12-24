@@ -19,6 +19,12 @@
     </plurals>
     <string name="v2_fd_trial_today">Your free Pro trial ends today</string>
     <string name="v2_fd_see_plans">See plans</string>
+    <!-- 2.0.0-bt: a new account from the app may start its free trial on the website's trial page. -->
+    <plurals name="v2_fd_trial_offer">
+        <item quantity="one">Everything in %1$s for %2$d day. No payment needed.</item>
+        <item quantity="other">Everything in %1$s for %2$d days. No payment needed.</item>
+    </plurals>
+    <string name="v2_fd_trial_start">Start your free trial</string>
     <string name="v2_fd_sample_title">Sample recording</string>
     <string name="v2_fd_sample_about">A made-up call, to show what you get after each call. It isn\'t in your library.</string>
     <string name="v2_fd_sample_meta">WhatsApp call with Bilal · 1 min</string>

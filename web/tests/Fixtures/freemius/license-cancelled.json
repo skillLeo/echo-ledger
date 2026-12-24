@@ -1,0 +1,56 @@
+{
+    "id": "90003",
+    "created": "2027-01-20 12:00:00",
+    "updated": null,
+    "type": "license.cancelled",
+    "state": "pending",
+    "developer_id": "1201",
+    "plugin_id": "24680",
+    "user_id": "880",
+    "install_id": null,
+    "data": {
+        "license_id": "5001"
+    },
+    "event_trigger": "system",
+    "process_time": null,
+    "objects": {
+        "user": {
+            "id": "880",
+            "created": "2027-01-15 09:58:12",
+            "updated": null,
+            "email": "nida.shah@example.test",
+            "first": "Nida",
+            "last": "Shāh",
+            "picture": "https://secure.gravatar.com/avatar/00000000000000000000000000000000?s=80&d=mp",
+            "ip": "203.0.113.24",
+            "is_verified": true,
+            "auth": "password",
+            "is_marketing_allowed": false,
+            "is_beta": false,
+            "gross": 12.0,
+            "email_status": "delivered",
+            "last_login_at": null,
+            "note": null
+        },
+        "license": {
+            "id": "5001",
+            "plugin_id": "24680",
+            "user_id": "880",
+            "plan_id": "31001",
+            "pricing_id": "41",
+            "quota": 1,
+            "activated": 0,
+            "activated_local": null,
+            "expiration": "2027-02-15 10:00:00",
+            "secret_key": "fixture-not-a-secret",
+            "is_free_localhost": true,
+            "is_block_features": true,
+            "is_cancelled": true,
+            "is_whitelabeled": false,
+            "environment": 0,
+            "source": 0,
+            "created": "2027-01-15 10:00:00",
+            "updated": "2027-01-20 12:00:00"
+        }
+    }
+}

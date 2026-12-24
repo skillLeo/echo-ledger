@@ -74,7 +74,7 @@ export function sameMicApp(a: Pick<MicUser, "name" | "site">, b: Pick<MicUser, "
   return a.name === b.name && (a.site ?? null) === (b.site ?? null);
 }
 
-/** When it was last seen (pure): "at 3:42 pm", "yesterday at 3:42 pm" or "on 9 Dec at 3:42 pm" (Settings' clock). */
+/** When it was last seen (pure): "at 3:42 PM", "yesterday at 3:42 PM" or "on 9 Dec at 3:42 PM" (Settings' clock). */
 export function seenWhen(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
@@ -91,7 +91,7 @@ export function seenWhen(iso: string, now: Date = new Date()): string {
 }
 
 /** The line about the last app not recorded (pure), kept by the core since EchoLedger started, so a call from before
- * the page was opened is explained too: "Last not recorded: Slack at 3:42 pm, because it isn't a call app EchoLedger
+ * the page was opened is explained too: "Last not recorded: Slack at 3:42 PM, because it isn't a call app EchoLedger
  * knows." */
 export function lastNotRecordedLine(last: NotRecordedMic, now: Date = new Date()): string {
   const why = whyNot(last.user);

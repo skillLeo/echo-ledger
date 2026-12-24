@@ -2500,8 +2500,10 @@ html .fi-body .el-player .el-btn:not(.el-btn-text)[aria-pressed='true'] {
 }
 
 /* Right to left: a row's title keeps the list's right edge even when its words are English (dir="auto" on the title
-   makes it left to right, so its ellipsis falls at the end of its own words). D4 6. */
-html[dir='rtl'] .v2-row-title {
+   makes it left to right, so its ellipsis falls at the end of its own words). D4 6. A Library row's second and third
+   lines do the same, so "WhatsApp · Galaxy S25 · …" keeps the app's name on a phone. */
+html[dir='rtl'] .v2-row-title,
+html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     text-align: right;
 }
 

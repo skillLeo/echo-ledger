@@ -26,6 +26,7 @@ use App\Services\SettingsRepository;
 use App\Services\Storage\StorageAccount;
 use App\Services\Usage\UsageLedger;
 use App\Services\Usage\UsagePeriod;
+use App\Stt\SttManager;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -198,13 +199,19 @@ final class PlanLimits
 
     /**
      * What a final transcript of [$session] on [$provider] will count (minutesInFlight's estimate of one): its
-     * recordingMs() in whole minutes, once a channel the engine is sent.
+     * recordingMs() in whole minutes, once a channel the engine is sent: the playback file's channels, at least two
+     * when it is sent the two channel files (ProviderCapabilities::sendsChannelFiles, as TranscribeFinalJob decides).
      */
     public static function estimatedMinutes(CaptureSession $session, SttProviderKey $provider): int
     {
-        $primary = self::files($session)->first(fn (Recording $r): bool => $r->role === RecordingRole::Primary);
+        $files = self::files($session);
+        $file = fn (RecordingRole $role): ?Recording => $files->first(fn (Recording $r): bool => $r->role === $role);
+        $channels = max(1, (int) ($file(RecordingRole::Primary)->channels ?? 1));
+        if (app(SttManager::class)->driver($provider)->capabilities()->sendsChannelFiles($file(RecordingRole::Channel1), $file(RecordingRole::Channel2))) {
+            $channels = max(2, $channels);
+        }
 
-        return (int) ceil(self::recordingMs($session) / 60000) * UsageLedger::estimatedChannels($provider, (int) ($primary->channels ?? 1));
+        return (int) ceil(self::recordingMs($session) / 60000) * UsageLedger::estimatedChannels($provider, $channels);
     }
 
     /**

@@ -154,6 +154,9 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
   // Contract 2.0.0-y: one request per 200 ids (POST or DELETE /api/sessions/opened through the core's sessions_opened
   // and sessions_unopened); an older server's answer (anything but a 200 with done: null from the core, or an error)
   // gets one request per recording, as above.
+  // 450 rows drawn, picked and redrawn take 15 to 40 s here with every Call Assistant flag on, and more in the combined
+  // build: the cap of 200 needs more than 400 rows to show its third request, so these tests get their own time.
+  const MANY_ROWS_MS = 150_000;
   const many = Array.from({ length: 450 }, (_, n) => makeItem(`r${n}`, { title: `Call ${n}`, source_app: "zoom", started_at: new Date(2026, 10, 24, 8).toISOString(), opened: true, transcript: done("Hello", `t${n}`) }));
   const allDone = (args: unknown) => ({ done: (args as { ids: string[] }).ids, not_found: [] });
   const bar = () => screen.getByRole("toolbar", { name: "Selected recordings" });
@@ -175,7 +178,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     expect(callsOf("session_unopen")).toEqual([]);
     expect(unreadCount(onItems)).toBe(450);
     expect(screen.getByText("Marked 450 recordings as unread")).toBeInTheDocument();
-  }, 60_000);
+  }, MANY_ROWS_MS);
 
   it("Mark all as read: one request per 200, and it says so once the answers are in", async () => {
     const unread = many.map((i) => ({ ...i, opened: false }));
@@ -195,7 +198,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     expect(callsOf("sessions_opened").map((c) => (c.ids as string[]).length)).toEqual([200, 200, 50]);
     expect(callsOf("session_opened")).toEqual([]);
     expect(screen.getByText("Marked 450 recordings as read")).toBeInTheDocument();
-  }, 60_000);
+  }, MANY_ROWS_MS);
 
   it("an id the server doesn't find leaves the selection quietly, as it was; the rest is marked", async () => {
     respond("library_list", ITEMS.map((i) => ({ ...i, opened: true })));
@@ -271,7 +274,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     expect(within(bar()).getByRole("heading")).toHaveTextContent("250 selected");
     expect(row("Call 0")).toHaveAttribute("aria-pressed", "false");
     expect(row("Call 200")).toHaveAttribute("aria-pressed", "true");
-  }, 60_000);
+  }, MANY_ROWS_MS);
 
   it("the first 200 taken at once and the next answered as an older server: one by one for the next 200, the cap the same", async () => {
     respond("library_list", many);
@@ -289,7 +292,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     expect(unreadCount(onItems)).toBe(400);
     expect(screen.getByText("Marked 400 recordings as unread · The other 50 recordings are still selected")).toBeInTheDocument();
     expect(within(bar()).getByRole("heading")).toHaveTextContent("50 selected");
-  }, 60_000);
+  }, MANY_ROWS_MS);
 
   it("one by one and one fails partway: what was done stays marked, the rest goes back, and it says how many of 450", async () => {
     respond("library_list", many);
@@ -308,7 +311,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     const unreadIds = shown.filter((i) => i.opened === false && !read.has(i.id)).map((i) => i.id);
     expect(unreadIds).toEqual(many.slice(0, 300).map((i) => i.id));
     expect(screen.getByText(/^300 of 450 marked as unread · /)).toBeInTheDocument();
-  }, 60_000);
+  }, MANY_ROWS_MS);
 
   it("450 picked: the selection bar's More and a right-click still offer Mark as unread, one request per 200", async () => {
     respond("library_list", many);
@@ -334,7 +337,7 @@ describe("Mark as unread (UX-22, contract 2.0.0-t)", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^Mark as read/ }));
     await act(flushAsync);
     expect(callsOf("sessions_opened").map((c) => (c.ids as string[]).length)).toEqual([200, 200, 50]);
-  }, 60_000);
+  }, MANY_ROWS_MS);
 
   it("every one the server doesn't find: they leave the selection, the Library is synced so they drop out, and it says so", async () => {
     // Both went to the bin on another device: the server doesn't find them, and the next sync leaves them out.

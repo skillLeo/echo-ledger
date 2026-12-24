@@ -83,7 +83,7 @@ describe("copies in the view shown (U19)", () => {
     };
     expect(await pick("Copy with timestamps")).toMatch(/^\[0:00\] Me: Hello, yeh Sam hai\.\n\[0:12\] Bilal: Hi Sam, shukriya\./);
     const ai = await pick("Copy for AI");
-    expect(ai).toMatch(/^# Bilal Usmani\n17 November 2026, 11:42 am · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: Roman Urdu\n\nNote: \[\?word\]/);
+    expect(ai).toMatch(/^# Bilal Usmani\n17 November 2026, 11:42 AM · WhatsApp · 1:02:10\nPeople: Me, Bilal\nLanguage: Roman Urdu\n\nNote: \[\?word\]/);
     expect(ai).toContain("Me: Hello, yeh Sam hai.");
     // The recording's ⋮ copies what the page shows, never a fresh read in another view.
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
