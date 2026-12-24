@@ -55,7 +55,8 @@ final class RequestSubmissionFiling
                     $failure ??= $e;
                 }
             }
-            if ($project !== null && $submission->message_text !== null && $submission->message_file_id === null) {
+            // Once only: a message whose file its maker deleted (message_removed_at) is not filed again.
+            if ($project !== null && $submission->message_text !== null && $submission->message_file_id === null && $submission->message_removed_at === null) {
                 $this->storeMessage($submission, $project);
             }
             app(StorageMeter::class)->refresh($link->user_id);
@@ -125,9 +126,12 @@ final class RequestSubmissionFiling
         $plain = RecordingFiles::tempPath('request');
         try {
             file_put_contents($plain, (string) $submission->message_text);
-            $file = app(ClientWorkspace::class)->storeFile($project, $plain, self::messageName($submission->sender_name), 'text/plain', (int) filesize($plain), $submission->user_id);
-            $file->update(['request_submission_id' => $submission->id]);
-            $submission->update(['message_file_id' => $file->id]);
+            // The file and its mark together, so a run again never makes a second one.
+            DB::transaction(function () use ($submission, $project, $plain): void {
+                $file = app(ClientWorkspace::class)->storeFile($project, $plain, self::messageName($submission->sender_name), 'text/plain', (int) filesize($plain), $submission->user_id);
+                $file->update(['request_submission_id' => $submission->id]);
+                $submission->update(['message_file_id' => $file->id]);
+            });
         } catch (ApiError) {
             // No room: the message stays with the submission.
         } finally {

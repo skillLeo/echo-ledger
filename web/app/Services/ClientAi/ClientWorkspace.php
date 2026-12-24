@@ -17,6 +17,7 @@ use App\Models\Client;
 use App\Models\ClientBrief;
 use App\Models\ClientFile;
 use App\Models\ClientMemoryItem;
+use App\Models\RequestSubmission;
 use App\Models\Scopes\OwnerScope;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Transcript;
@@ -760,9 +761,10 @@ final class ClientWorkspace
         }
     }
 
-    /** Deletes a file and its encrypted original. */
+    /** Deletes a file and its encrypted original. A request message's text file is then never filed again. */
     public function deleteFile(ClientFile $file): void
     {
+        RequestSubmission::acrossPeople()->where('message_file_id', $file->id)->update(['message_removed_at' => now()]);
         if ($file->path !== null) {
             Storage::disk('recordings')->delete($file->path);
         }

@@ -10,6 +10,7 @@ use App\Models\Client;
 use App\Models\ClientFile;
 use App\Models\RequestSubmission;
 use App\Models\RequestUpload;
+use App\Services\ClientAi\ClientWorkspace;
 use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Sharing\RequestSends;
@@ -106,6 +107,20 @@ it('files a sent message\'s parts in the link\'s project, once', function () {
     foreach ($held as $path) {
         expect(app(RecordingFiles::class)->exists($path))->toBeFalse();
     }
+});
+
+it('never files a message again once its maker deleted its file from the project', function () {
+    filingLink($this, withProject: true);
+    $submission = filingSend($this);
+    filingRun($submission);
+    $message = ClientFile::query()->withoutGlobalScopes()->findOrFail($submission->fresh()->message_file_id);
+
+    app(ClientWorkspace::class)->deleteFile($message);
+    // A try again, or the same send sent again, runs the job once more.
+    filingRun($submission->fresh());
+
+    expect(ClientFile::query()->withoutGlobalScopes()->where('name', 'Message from Ahmed.txt')->count())->toBe(0)
+        ->and($submission->fresh())->message_file_id->toBeNull()->message_removed_at->not->toBeNull();
 });
 
 it('sends recordings to the Inbox and keeps the rest with the submission when the link has no project', function () {
