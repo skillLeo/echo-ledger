@@ -15,6 +15,8 @@
         if (window.elV2ContextMenu) return;
         const core = window.ElContextMenuCore;
         const rtl = () => document.documentElement.dir === 'rtl';
+        // Since 2.0.0-cf (row_menu_v2): every menu by core.position, 8 px inside the window, from a button below it.
+        const rowMenu = @js(\App\Filament\Support\ConsoleV2::rowMenu());
         const dataOf = () => {
             const el = document.querySelector('[data-v2-menu-data]');
             try { return el ? JSON.parse(el.textContent) : null; } catch (e) { return null; }
@@ -130,6 +132,16 @@
             el.style.top = at.y + 'px';
         }
 
+        /** row_menu_v2: where core.position puts it (how: {anchor}, {point} or {item}, window px), inside the window. */
+        function placeBy(el, how) {
+            const box = el.getBoundingClientRect();
+            const page = document.documentElement;
+            const at = core.position({ w: box.width, h: box.height, W: page.clientWidth, H: page.clientHeight, rtl: rtl(), ...how });
+            el.style.left = at.x + 'px';
+            el.style.top = at.y + 'px';
+            el.classList.toggle('is-up', at.up);
+        }
+
         function openSub(row, focusFirst) {
             if (open.sub && open.sub.parentItem === row) {
                 if (focusFirst) focusAt(open.sub, 0);
@@ -147,10 +159,14 @@
             row.setAttribute('aria-controls', sub.id);
             // Beside its item, on the reading side, turned over when there is no room; never off the window.
             const r = row.getBoundingClientRect();
-            const w = sub.getBoundingClientRect().width;
-            const after = rtl() ? r.left - w + 4 : r.right - 4;
-            const room = rtl() ? after >= 0 : after + w <= window.innerWidth;
-            placeAt(sub, room ? after : (rtl() ? r.right - 4 : r.left - w + 4), r.top - 4, false);
+            if (rowMenu) {
+                placeBy(sub, { item: r });
+            } else {
+                const w = sub.getBoundingClientRect().width;
+                const after = rtl() ? r.left - w + 4 : r.right - 4;
+                const room = rtl() ? after >= 0 : after + w <= window.innerWidth;
+                placeAt(sub, room ? after : (rtl() ? r.right - 4 : r.left - w + 4), r.top - 4, false);
+            }
             if (focusFirst) focusAt(sub, 0);
         }
 
@@ -221,7 +237,8 @@
             layer.append(menu);
             document.body.append(layer);
             open = { layer, menu, sub: null, targets: made.targets, back, ...extra };
-            placeAt(menu, at.x, at.y);
+            if (rowMenu) placeBy(menu, at.anchor ? { anchor: at.anchor } : { point: at });
+            else placeAt(menu, at.x, at.y);
             layer.addEventListener('keydown', onKey);
             layer.addEventListener('click', (e) => {
                 const row = e.target instanceof Element ? e.target.closest('.v2-ctx-item') : null;
@@ -325,7 +342,7 @@
                 if (e) { e.preventDefault(); e.stopPropagation(); }
                 if (open && open.from === button) { close(true); return; }
                 const r = button.getBoundingClientRect();
-                if (openObject(el, { x: rtl() ? r.right : r.left, y: r.bottom + 4 }, ! e || e.detail === 0)) {
+                if (openObject(el, { x: rtl() ? r.right : r.left, y: r.bottom + 4, anchor: r }, ! e || e.detail === 0)) {
                     open.from = button;
                     button.setAttribute('aria-expanded', 'true');
                     open.onClose = () => button.setAttribute('aria-expanded', 'false');
@@ -345,7 +362,7 @@
                 if (open && open.from === button) { close(true); return; }
                 const rows = this.rowsFor(row);
                 const r = button.getBoundingClientRect();
-                if (openFor(rows, { x: rtl() ? r.right : r.left, y: r.bottom + 4 }, window.Livewire.find(host.getAttribute('wire:id')), ! e || e.detail === 0, this.picked(row))) {
+                if (openFor(rows, { x: rtl() ? r.right : r.left, y: r.bottom + 4, anchor: r }, window.Livewire.find(host.getAttribute('wire:id')), ! e || e.detail === 0, this.picked(row))) {
                     open.from = button;
                     button.setAttribute('aria-expanded', 'true');
                     open.onClose = () => button.setAttribute('aria-expanded', 'false');

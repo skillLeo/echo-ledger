@@ -674,6 +674,7 @@
     "Send me your files": "مجھے اپنی فائلیں بھیجیں",
     "Not opened yet": "ابھی کھولی نہیں گئی",
     "Label: :name": "لیبل: :name",
+    ":count more labels: :names": ":count مزید لیبل: :names",
     "Important": "اہم",
     "Audio · :count day left|Audio · :count days left": "آڈیو · :count دن باقی|آڈیو · :count دن باقی",
     "Mark important": "اہم نشان لگائیں",

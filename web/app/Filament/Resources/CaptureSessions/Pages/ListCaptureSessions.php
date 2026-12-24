@@ -1000,7 +1000,7 @@ class ListCaptureSessions extends ListRecords
                         RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER),
                         // UX-22: what a row's right-click menu needs (filament.v2.context-menu-script opens it).
                         View::make('filament.v2.context-menu'),
-                    ])->extraAttributes(['class' => 'v2-library el-library']),
+                    ])->extraAttributes(fn (): array => ['class' => 'v2-library el-library'.(ConsoleV2::rowMenu() ? ' is-row-menu' : '')]),
                     // Since docs/PLAN_NAV_3_LEVELS.md section 4 (the three levels): the filters come from the right, 320 wide,
                     // beside the list from --el-breakpoint-wide (1440) and over it below; their edge sets their width (UX-03),
                     // kept with the places' memory (one person's in one workspace: the frame's scope).
