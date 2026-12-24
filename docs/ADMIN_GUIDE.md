@@ -561,8 +561,10 @@ interface flag, off for everyone; while it is off nothing changes anywhere, and 
 3. **Admin panel → Plans → Card payments** (staff who may change server settings): the **Freemius plan ID** of each
    paid plan (digits, as Freemius shows it; two plans cannot share one), and **Test mode (Freemius sandbox)** while you
    try it with Freemius's test cards. A plan with no ID is paid by bank transfer only. A checkout opened in test mode
-   stays a test one: its payments give a plan only while test mode is on, so a test card used after you turn it off
-   gives nothing (you are told, in case it was a real payment). Turn it off before customers pay.
+   stays a test one: its payments give a plan only while test mode is on. Turn test mode off here before customers
+   pay (saving notes when). For 30 days after that, and always for someone who opened a test checkout, a card payment
+   Freemius does not mark as live waits for you instead of switching a plan on (you are told), and so do that
+   license's later payments until one is marked live.
 4. In the Freemius dashboard's webhooks, add the address shown on **API Credentials → Webhook URLs** under "Freemius
    webhook (card payments)" (it ends in `/api/webhooks/freemius`) and send these events: `license.created`,
    `license.updated`, `license.extended`, `license.shortened`, `license.plan.changed`, `license.cancelled`,

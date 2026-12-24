@@ -524,8 +524,13 @@ describe('renewals, test payments and the plan asked for', function () {
         fsxMapPlans();
         Carbon::setTestNow(now()->addMinute());
         fsxPost($this, fsxEvent('license.extended', 'nida.shah@example.test', ['expiration' => '2028-01-10 09:00:00']))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', fsxEnds('2027-02-10 09:00:00')])->and(fsxStaffBell($this->staff))->toBe(['Card payment needs a look: Nida Shah']);
+        Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'it is held as one'));
 
-        expect(fsxPlanOf($this->workspace))->toBe(['pro', fsxEnds('2027-02-10 09:00:00')])->and(fsxStaffBell($this->staff))->toBe([]);
+        // One Freemius marks as a test is dropped without telling anyone.
+        Carbon::setTestNow(now()->addMinute());
+        fsxPost($this, fsxEvent('license.extended', 'nida.shah@example.test', ['expiration' => '2028-02-10 09:00:00'], ['is_live' => false]))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', fsxEnds('2027-02-10 09:00:00')])->and(fsxStaffBell($this->staff))->toHaveCount(1);
     });
 
     it('tells staff of a payment for a checkout opened in test mode once test mode is off, and keeps the mark', function () {
@@ -609,13 +614,19 @@ describe('renewals, test payments and the plan asked for', function () {
         app(SettingsRepository::class)->set(Freemius::SANDBOX_OFF_SETTING, now()->subDays(5)->toIso8601String());
 
         fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test'))->assertOk();
-        expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and(FreemiusLicense::query()->count())->toBe(0)
+        expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and(FreemiusLicense::query()->sole()->sandbox)->toBeTrue()
+            ->and(FreemiusLicense::query()->sole()->applied_plan_key)->toBeNull()
             ->and(fsxStaffBell($this->staff))->toBe(['Card payment needs a look: Nida Shah']);
         Mail::assertQueued(StaffNoticeMail::class, fn (StaffNoticeMail $m): bool => str_contains($m->body, 'test mode was on less than 30 days ago'));
 
+        // Held for good: past the window, its next event without a live mark still goes to staff.
+        Carbon::setTestNow(now()->addDays(40));
+        fsxPost($this, fsxEvent('license.updated', 'nida.shah@example.test'))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['free', null])->and(fsxStaffBell($this->staff))->toHaveCount(2);
+
         Carbon::setTestNow(now()->addMinute());
-        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-02-10 09:00:00'], ['is_live' => true]))->assertOk();
-        expect(fsxPlanOf($this->workspace))->toBe(['pro', fsxEnds('2027-02-10 09:00:00')])->and(FreemiusLicense::query()->sole()->sandbox)->toBeFalse();
+        fsxPost($this, fsxEvent('license.created', 'nida.shah@example.test', ['expiration' => '2027-04-10 09:00:00'], ['is_live' => true]))->assertOk();
+        expect(fsxPlanOf($this->workspace))->toBe(['pro', fsxEnds('2027-04-10 09:00:00')])->and(FreemiusLicense::query()->sole()->sandbox)->toBeFalse();
     });
 
     it('keeps no license for another plan than asked for, even when the request was decided by hand', function () {

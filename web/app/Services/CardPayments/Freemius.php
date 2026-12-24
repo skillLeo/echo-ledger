@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\CardPayments;
 
 use App\Models\Plan;
+use App\Models\UpgradeRequest;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use Illuminate\Support\Carbon;
@@ -78,7 +79,9 @@ final class Freemius
         }
         $off = $this->settings->get(self::SANDBOX_OFF_SETTING);
         if (! is_string($off) || trim($off) === '') {
-            return false;
+            // Never noted as turned off: recent while any checkout was opened in test mode (saving Admin › Plans › Card
+            // payments with test mode off notes it then).
+            return UpgradeRequest::query()->where('card_sandbox', true)->exists();
         }
         try {
             return Carbon::parse($off)->greaterThan(now()->subDays(self::SANDBOX_DOUBT_DAYS));

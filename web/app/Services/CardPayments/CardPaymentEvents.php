@@ -223,14 +223,20 @@ final class CardPaymentEvents
                 : UpgradeRequest::query()->where('user_id', $customer->id)->where('card_sandbox', true)->exists()));
             $maybeTest = $test || ($live === null && ! $matched && $this->freemius->testModeRecent());
             if ($maybeTest && ! $this->freemius->sandbox()) {
-                if ($live === false || ($matched && $row->sandbox)) {
+                if ($live === false) {
                     logger()->info('Ignored a test card payment event: test mode is off', ['license' => $licenseId]);
 
                     return self::TEST_IGNORED;
                 }
+                // Held, not dropped: kept as a possible test (so its later events stay held too, whenever they come) and
+                // told to staff, so a real payment approved by hand never loses a renewal without anyone knowing.
+                FreemiusLicense::query()->updateOrCreate(['fs_license_id' => $licenseId], [
+                    'user_id' => $customer->id, 'workspace_id' => $workspaceId, 'upgrade_request_id' => $request?->id,
+                    'plan_key' => $this->freemius->planFor($fsPlanId)?->key, 'fs_plan_id' => $fsPlanId, 'sandbox' => true, 'last_event_at' => $at,
+                ]);
                 $this->alert('Card payment needs a look: '.self::who($customer), self::who($customer, true)." has Freemius license {$licenseId}, and it may be a test payment: "
-                    .($test ? 'they opened a card checkout in test mode' : 'test mode was on less than '.Freemius::SANDBOX_DOUBT_DAYS.' days ago')
-                    .', and Freemius did not say it is live. Nothing was changed. If Freemius shows a real payment for it, approve their request by hand.', $customer);
+                    .($matched ? 'it is held as one' : ($test ? 'they opened a card checkout in test mode' : 'test mode was on less than '.Freemius::SANDBOX_DOUBT_DAYS.' days ago'))
+                    .', and Freemius did not say it is live. Nothing was changed. If Freemius shows a real payment for it, change their plan by hand.', $customer);
 
                 return self::STAFF_TOLD;
             }
@@ -258,7 +264,7 @@ final class CardPaymentEvents
             $row = FreemiusLicense::query()->updateOrCreate(['fs_license_id' => $licenseId], [
                 'user_id' => $customer->id, 'workspace_id' => $workspaceId, 'upgrade_request_id' => $request?->id,
                 'plan_key' => $plan->key, 'fs_plan_id' => (string) $fsPlanId, 'fs_user_id' => $fsUserId ?? $row?->fs_user_id,
-                'expiration' => $expiration, 'is_cancelled' => $cancelled, 'last_event_at' => $at, 'ended_at' => null, 'sandbox' => $test,
+                'expiration' => $expiration, 'is_cancelled' => $cancelled, 'last_event_at' => $at, 'ended_at' => null, 'sandbox' => $maybeTest,
             ]);
 
             return $this->apply($row, $customer, $plan, self::endsAt($expiration), $request, $previousEnd);
@@ -636,18 +642,27 @@ final class CardPaymentEvents
     }
 
     /**
-     * Whether Freemius marks the event live (`is_live` on the event, its license or its payment): false when any says
-     * not live (a test payment), true when one says live, null when none says.
+     * Whether Freemius marks the event live (`is_live` or `environment` on the event, its license or its payment): false
+     * when any says not live (a test payment), true when one says live, null when none says.
      *
      * @param  array<string, mixed>  $event
      */
     private static function live(array $event): ?bool
     {
         $said = [];
-        foreach ([$event['is_live'] ?? null, self::object($event, 'license')['is_live'] ?? null, self::object($event, 'payment')['is_live'] ?? null] as $value) {
+        foreach ([$event, self::object($event, 'license'), self::object($event, 'payment')] as $object) {
+            $value = $object['is_live'] ?? null;
             $flag = is_bool($value) ? $value : (is_int($value) || is_string($value) ? filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null);
             if ($flag !== null && $value !== '') {
                 $said[] = $flag;
+            }
+            // Or `environment`: 0 or "production" / "live" is live, 1 or "sandbox" / "test" is not.
+            $environment = $object['environment'] ?? null;
+            $environment = is_string($environment) ? strtolower(trim($environment)) : $environment;
+            if (in_array($environment, [0, '0', 'production', 'live'], true)) {
+                $said[] = true;
+            } elseif (in_array($environment, [1, '1', 'sandbox', 'test'], true)) {
+                $said[] = false;
             }
         }
 
