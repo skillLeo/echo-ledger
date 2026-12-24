@@ -20,6 +20,9 @@
     <string name="v2_ab_import">Import settings</string>
     <string name="v2_ab_phone">This phone</string>
     <string name="v2_ab_setup_guide">Setup guide</string>
+    <string name="v2_ab_legal">Privacy and terms</string>
+    <string name="v2_ab_privacy">Privacy policy</string>
+    <string name="v2_ab_terms">Terms</string>
     <string name="v2_st_deletes">Your account will be deleted on %1$s.</string>
     <string name="v2_st_receipt">We need another receipt for %1$s</string>
     <string name="v2_st_waiting">%1$s requested. Waiting for your payment</string>
