@@ -737,6 +737,18 @@ fn screen_help_s_settings_never_leave_in_an_export_or_come_in_from_one() {
 }
 
 #[test]
+fn send_error_reports_never_leaves_in_an_export_or_comes_in_from_one() {
+    let s = Settings { error_reports: false, ..Settings::default() };
+    assert!(!portable_settings(&s)["settings"].as_object().unwrap().contains_key("errorReports"), "exported");
+    let text = json!({"format": SETTINGS_FORMAT, "version": 1, "settings": {"errorReports": true, "captionLines": 3}}).to_string();
+    let (patch, _) = read_portable(&text).unwrap();
+    let mut here = Settings { error_reports: false, ..Settings::default() };
+    patch.apply(&mut here);
+    assert!(!here.error_reports, "a file from another computer never turns error reports back on");
+    assert_eq!(here.caption_lines, 3);
+}
+
+#[test]
 fn check_my_setup_stops_when_the_main_window_is_minimised_or_hidden_and_takes_the_core_s_run_numbers() {
     let source = include_str!("../commands.rs");
     let check = body_of(source, "pub async fn assist_setup_check(");

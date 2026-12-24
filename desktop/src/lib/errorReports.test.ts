@@ -2,10 +2,13 @@
 // its name and its stack's frame lines, never its text, and only for a real Error.
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { callsOf, resetTauriMock, respond } from "../test/tauri";
 import { frameLines, installErrorReports, reportError } from "./errorReports";
 import { WindowErrorBoundary } from "../components/WindowErrorBoundary";
+import { PrivacyPageV2 } from "../v2/settings/pages/PrivacyV2";
+import { makeSettings } from "../test/fixtures";
+import ur from "../i18n/ur.json";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eventModule);
@@ -79,5 +82,20 @@ describe("error reports from the windows", () => {
     resetTauriMock();
     expect(() => reportError("error", errorWith("TypeError", V8_STACK))).not.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+});
+
+describe("Settings › Privacy › Send error reports", () => {
+  it("is a switch, on by default, that saves at once; it says what is sent and never, in English and Urdu", () => {
+    const patch = vi.fn(async () => true);
+    render(createElement(PrivacyPageV2, { account: null, settings: makeSettings(), patch, onAccount: vi.fn(), onConsent: vi.fn() }));
+    const reports = screen.getByRole("switch", { name: "Send error reports" });
+    expect(reports).toBeChecked();
+    expect(screen.getByText(/Never your recordings, transcripts, names or files\./)).toBeInTheDocument();
+    fireEvent.click(reports);
+    expect(patch).toHaveBeenCalledWith({ errorReports: false });
+    const urdu = ur as Record<string, string>;
+    expect(urdu["Send error reports"]).toBeTruthy();
+    expect(urdu["When something in EchoLedger fails, it sends the kind of error and where in the app it happened. Never your recordings, transcripts, names or files."]).toBeTruthy();
   });
 });
