@@ -9,12 +9,12 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.ui.v2.theme.EchoLanguage
+import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.workspace.CardSort
 import com.echoledger.mobile.ui.v2.workspace.CardsActions
 import com.echoledger.mobile.ui.v2.workspace.ProjectCards
 import com.echoledger.mobile.ui.v2.workspace.V2ProjectCards
-import com.echoledger.mobile.ui.v2.theme.EchoLanguage
-import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
