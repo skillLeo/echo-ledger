@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2
 
 import android.content.ClipboardManager
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -10,7 +11,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.FeatureDto
@@ -33,6 +36,7 @@ import com.echoledger.mobile.ui.v2.plan.payShareText
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -41,6 +45,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Upgrading in the new design does what classic's flow does (parity.csv PH-OTH-041): the plans above yours with their
@@ -336,6 +341,39 @@ class V2UpgradeParityTest : ScreenTest() {
         await("بینک ٹرانسفر سے ادائیگی")
         assertTrue(seen("JazzCash سے ادائیگی"))
         assertTrue(seen("اکاؤنٹ کا نام") && seen("JazzCash نمبر"))
+    }
+
+    /** Where [part] of the first text holding [whole] starts, as drawn (its left edge). */
+    private fun leftOf(whole: String, part: String): Float {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onAllNodesWithText(whole, substring = true, useUnmergedTree = true).onFirst()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        return layout.getBoundingBox(layout.layoutInput.text.text.indexOf(part)).left
+    }
+
+    /**
+     * BW-77: a number on its own has no letter to set its direction, so a phone set to Urdu would draw its groups the
+     * other way round ("1234567 0300"); on the Urdu screens they stay in order.
+     */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inUrduANumberKeepsItsGroupsInOrder() {
+        val was = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ur-PK"))
+        try {
+            val spaced = bank.copy(accountNumber = "0123 4567 8901", method = PaymentAccountDto.BANK)
+            open(request("awaiting_payment", accounts = listOf(spaced, jazzCash)), FlowStep.Pay, EchoLanguage.Urdu)
+            await("0300 1234567")
+            assertTrue("0300 before 1234567", leftOf("0300 1234567", "0300") < leftOf("0300 1234567", "1234567"))
+            assertTrue("0123 before 8901", leftOf("0123 4567 8901", "0123") < leftOf("0123 4567 8901", "8901"))
+            assertTrue("PK00 before 6789", leftOf("PK00 XXXX", "PK00") < leftOf("PK00 XXXX", "6789"))
+            // What Copy copies has no marks.
+            press("JazzCash نمبر کاپی کریں")
+            assertEquals("03001234567", clipboard())
+        } finally {
+            Locale.setDefault(was)
+        }
     }
 
     @Test
