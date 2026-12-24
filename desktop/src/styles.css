@@ -1452,12 +1452,15 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .sign-in-primary { margin-top: var(--space-3); }
 .sign-in-secondary { margin-top: var(--space-2); }
 .sign-in-email { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-3); }
-.sign-in-email .btn { margin-left: auto; }
+.sign-in-email .btn { margin-inline-start: auto; }
 .sign-in-code { font-size: var(--text-lg); letter-spacing: 0.3em; font-variant-numeric: tabular-nums; text-align: center; }
 .sign-in-resend { margin-top: var(--space-2); }
 .sign-in-accept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: var(--space-2) 0; }
+/* Urdu's Nastaliq needs room to breathe: the sign-in and code cards' title and lines don't touch the wordmark or each other. */
+:lang(ur) :is(.sign-in, .pairing) .page-title { line-height: 2; margin-block-start: var(--space-1); }
+:lang(ur) :is(.sign-in, .pairing) :is(.page-sub, .small, .field) { line-height: 2; }
 .sign-in-accept .btn { height: auto; padding: 0 2px; }
-.sign-in-accept input { width: 16px; height: 16px; margin: 0 var(--space-1) 0 0; accent-color: var(--accent); }
+.sign-in-accept input { width: 16px; height: 16px; margin: 0; margin-inline-end: var(--space-1); accent-color: var(--accent); }
 .sign-in-advanced { margin-top: var(--space-3); border-top: 1px solid var(--border); padding-top: var(--space-2); }
 .sign-in-advanced > .btn { padding-inline: 0; }
 .sign-in-advanced-body { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
