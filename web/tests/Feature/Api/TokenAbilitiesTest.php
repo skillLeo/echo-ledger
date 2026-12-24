@@ -86,6 +86,7 @@ function abilityRoutes(): array
         'remove shared item' => ['DELETE', "/api/shared-with-me/{$id}", 'sessions:write'],
         'make request link' => ['POST', '/api/request-links', 'sessions:write'],
         'list request links' => ['GET', '/api/request-links', 'library:read'],
+        'change request link' => ['PATCH', "/api/request-links/{$id}", 'sessions:write'],
         'revoke request link' => ['DELETE', "/api/request-links/{$id}", 'sessions:write'],
         'resolve app link' => ['GET', '/api/links/resolve', 'library:read'],
         'vocabulary' => ['GET', '/api/vocabulary', 'library:read'],
@@ -201,6 +202,9 @@ function abilityRoutes(): array
         'retention, read' => ['GET', '/api/settings/retention', 'config:read'],
         'retention preview' => ['GET', '/api/settings/retention/preview', 'config:read'],
         'retention, change' => ['PUT', '/api/settings/retention', 'sessions:write'],
+        // Since 2.0.0-cg: the person's sidebar.
+        'sidebar, read' => ['GET', '/api/settings/sidebar', 'config:read'],
+        'sidebar, change' => ['PUT', '/api/settings/sidebar', 'sessions:write'],
         'post account/avatar' => ['POST', '/api/account/avatar', 'sessions:write'],
         'delete account/avatar' => ['DELETE', '/api/account/avatar', 'sessions:write'],
         'post account/email' => ['POST', '/api/account/email', 'sessions:write'],

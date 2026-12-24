@@ -11,7 +11,7 @@
     @include('filament.library.tile', ['row' => $row])
     <span class="el-row-main">
         <span class="el-row-top">
-            <span class="el-row-title">{{ $row['title'] }}</span>
+            <span class="el-row-title" dir="auto">{{ $row['title'] }}</span>
             <time class="el-row-time" datetime="{{ $row['iso'] }}" title="{{ $row['full_time'] }}">{{ $row['time'] }}</time>
         </span>
         <span class="el-row-sub">

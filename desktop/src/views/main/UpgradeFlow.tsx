@@ -229,9 +229,9 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
     <div className="flow-actions">
       <div className="flow-pay">
         <span className="small muted">To pay</span>
-        <span className="flow-amount tabular">
+        <span className="flow-amount tabular"><bdi dir="ltr">
           {free ? "Rs 0" : discounted !== null && !Number.isNaN(discounted) ? <>{rupees(discounted)} {full ? <s className="muted">{rupees(full)}</s> : null}</> : full ? rupees(full) : priceText(chosenPlan ?? { price: null }) ?? ""}
-        </span>
+        </bdi></span>
         {codeFits && !free && <span className="small muted">for the first month</span>}
       </div>
       <div className="flow-go">
@@ -275,7 +275,7 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
           {promoOpen ? (
             <form className="set-row set-form" onSubmit={(ev) => { ev.preventDefault(); void apply(); }} data-testid="promo-field">
               <label htmlFor={promoId} className="set-title">Code</label>
-              <input id={promoId} className="input" value={promoText} maxLength={24} spellCheck={false} autoComplete="off" autoFocus
+              <input id={promoId} className="input" dir="ltr" value={promoText} maxLength={24} spellCheck={false} autoComplete="off" autoFocus
                 onChange={(ev) => setPromoText(ev.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} />
               <button type="button" className="btn ghost compact" onClick={() => { setPromoOpen(false); setPromoProblem(null); }}>Cancel</button>
               <button type="submit" className="btn compact" disabled={checking || promoText.trim().length < 6}>{checking ? "Checking…" : "Apply"}</button>
@@ -322,7 +322,10 @@ function CopyRow({ label, value, copyText, copied, onCopy, mono = false, copyNam
     <div className="set-row pay-row">
       <span className="set-main">
         <span className="set-sub">{label}</span>
-        <span className={`pay-value ${mono ? "mono" : ""}`.trim()}>{value}</span>
+        {/* In an Urdu window (the page right to left) a number, an IBAN or a reference reads left to right ("0300
+            1234567", never its groups swapped) and an account title or a bank in its own direction ("Main Branch (0001)",
+            its brackets the right way round), each isolated inside the row so it still lines up with its label. */}
+        <span className={`pay-value ${mono ? "mono" : ""}`.trim()}>{mono ? <bdi dir="ltr">{value}</bdi> : <bdi>{value}</bdi>}</span>
       </span>
       <button type="button" className="btn ghost icon-only" aria-label={`Copy ${copyName}`} title={copied ? "Copied" : `Copy ${copyName}`} onClick={onCopy}
         data-copied={copied || undefined}>
@@ -356,7 +359,7 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
           <div className="set-row pay-row">
             <span className="set-main">
               <span className="set-sub">Amount</span>
-              <span className="flow-amount tabular">{rupees(amount)}</span>
+              <span className="flow-amount tabular"><bdi dir="ltr">{rupees(amount)}</bdi></span>
             </span>
             <button type="button" className="btn ghost icon-only" aria-label="Copy amount" onClick={() => void copy("amount", String(Math.round(amount)))}>
               {copied === "amount" ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}
@@ -387,7 +390,7 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
           </section>
         ))
       ) : (
-        <div className="set-group flow-group"><p className="pre-line set-block" data-testid="payment-note">{payment?.note || request.payment_instructions || "We'll email you our bank details."}</p></div>
+        <div className="set-group flow-group"><p className="pre-line set-block" data-testid="payment-note" dir="auto">{payment?.note || request.payment_instructions || "We'll email you our bank details."}</p></div>
       )}
       {request.reference_code && (
         <section className="set-section" aria-label="Reference">
@@ -401,7 +404,7 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
       <p>{onlyJazzCash ? "Send to this JazzCash number from JazzCash or any app that sends to JazzCash." : "Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay."}</p>
       {bankTitle && <p>Your app shows the account title before you confirm. It should say {bankTitle}. If it doesn't, stop and contact us.</p>}
       {jazzCashName && <p>Your app shows the account name before you confirm. It should say {jazzCashName}. If it doesn't, stop and contact us.</p>}
-      {accounts.length > 0 && payment?.note && <p className="pre-line muted" data-testid="payment-note">{payment.note}</p>}
+      {accounts.length > 0 && payment?.note && <p className="pre-line muted" data-testid="payment-note" dir="auto">{payment.note}</p>}
     </FlowSheet>
   );
 }
@@ -641,12 +644,12 @@ function ReceiptStep({ request, guard, onDirty, onUpdate, onSent }: {
         <span className="small muted">JPEG, PNG, WebP or PDF, up to 5 MB. Up to 3 at a time.</span>
       </div>
       <label className="field" htmlFor={refId}>Transaction ID (optional)
-        <input id={refId} className="input" value={reference} maxLength={64} spellCheck={false} autoComplete="off" onChange={(ev) => setReference(ev.target.value)}
+        <input id={refId} className="input" dir="ltr" value={reference} maxLength={64} spellCheck={false} autoComplete="off" onChange={(ev) => setReference(ev.target.value)}
           aria-invalid={!refFine || undefined} aria-describedby={`${refId}-help`} />
         <span id={`${refId}-help`} className="small muted">On your receipt as Transaction ID, TID or Reference no.</span>
       </label>
       <label className="field" htmlFor={payerId}>Paid from (optional)
-        <input id={payerId} className="input" value={payer} maxLength={120} onChange={(ev) => setPayer(ev.target.value)} aria-describedby={`${payerId}-help`} />
+        <input id={payerId} className="input" dir="auto" value={payer} maxLength={120} onChange={(ev) => setPayer(ev.target.value)} aria-describedby={`${payerId}-help`} />
         <span id={`${payerId}-help`} className="small muted">The name on the account you paid from, if it isn't yours.</span>
       </label>
       <p className="small muted">Only our payments team sees your receipt. We delete it 90 days after we decide.</p>
@@ -740,15 +743,15 @@ function StatusStep({ e, request, name, onPay, onReceipt, onUpdate, onAgain }: {
         <h3 className="set-head">Details</h3>
         <div className="set-group">
           <div className="set-row"><span className="set-title">Plan</span><span className="set-end"><span className="set-value">{name}, 1 month</span></span></div>
-          {amount !== null && <div className="set-row"><span className="set-title">Amount</span><span className="set-end"><span className="set-value tabular">{rupees(amount)}</span></span></div>}
+          {amount !== null && <div className="set-row"><span className="set-title">Amount</span><span className="set-end"><span className="set-value tabular"><bdi dir="ltr">{rupees(amount)}</bdi></span></span></div>}
           {request.promo_code && <div className="set-row"><span className="set-title">Promo code</span><span className="set-end"><span className="set-value">{request.promo_code}</span></span></div>}
           {request.reference_code && (
-            <div className="set-row"><span className="set-title">Reference</span><span className="set-end"><span className="set-value mono">{request.reference_code}</span>
+            <div className="set-row"><span className="set-title">Reference</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.reference_code}</bdi></span>
               <button type="button" className="btn ghost icon-only" aria-label="Copy reference" onClick={() => void copy("ref", request.reference_code!)}>{copied === "ref" ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}</button>
             </span></div>
           )}
           {request.created_at && <div className="set-row"><span className="set-title">Requested</span><span className="set-end"><span className="set-value">{rowDateWithYear(request.created_at)}</span></span></div>}
-          {request.payment?.reference && <div className="set-row"><span className="set-title">Transaction ID</span><span className="set-end"><span className="set-value mono">{request.payment.reference}</span></span></div>}
+          {request.payment?.reference && <div className="set-row"><span className="set-title">Transaction ID</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.payment.reference}</bdi></span></span></div>}
         </div>
       </section>
       {proofs.length > 0 && (
