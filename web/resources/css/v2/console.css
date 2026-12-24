@@ -2613,6 +2613,51 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
     background-color: var(--label-own, var(--el-role-bg-subtle));
 }
 
+/* A project's mark in the redesigned Projects (projects_v2): its initials on its colour, a rounded square the label
+   colours' fill and text, as the apps draw it (desktop .el-project-icon). sm in the panel's rows, md on cards, lg on
+   the project's page. Six of the eight project colours are drawn; the other two come as their nearest
+   (ProjectLooks::drawn) until the labels' twelve colours bring their own. */
+.v2-project-icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: var(--el-space-20);
+    block-size: var(--el-space-20);
+    border-radius: var(--el-radius-sm);
+    font-size: var(--el-text-caption-size);
+    line-height: 1;
+    font-weight: var(--el-text-body-strong-weight);
+    background-color: var(--el-role-label-grey-fill);
+    color: var(--el-role-label-grey-text);
+}
+
+.v2-project-icon--md {
+    inline-size: var(--el-space-32);
+    block-size: var(--el-space-32);
+    border-radius: var(--el-radius-md);
+    font-size: var(--el-text-small-size);
+}
+
+.v2-project-icon--lg {
+    inline-size: var(--el-space-48);
+    block-size: var(--el-space-48);
+    border-radius: var(--el-radius-lg);
+    font-size: var(--el-text-title-s-size);
+}
+
+.v2-project-icon-letters {
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.v2-project-icon--teal { background-color: var(--el-role-label-teal-fill); color: var(--el-role-label-teal-text); }
+.v2-project-icon--blue { background-color: var(--el-role-label-blue-fill); color: var(--el-role-label-blue-text); }
+.v2-project-icon--pink { background-color: var(--el-role-label-pink-fill); color: var(--el-role-label-pink-text); }
+.v2-project-icon--red { background-color: var(--el-role-label-red-fill); color: var(--el-role-label-red-text); }
+.v2-project-icon--amber { background-color: var(--el-role-label-amber-fill); color: var(--el-role-label-amber-text); }
+.v2-project-icon--green { background-color: var(--el-role-label-green-fill); color: var(--el-role-label-green-text); }
+
 /* Selection on the Library list (U9): a selected row is tinted, never marked with a coloured start bar (anti-template
    rule 4), and Filament's red "Clear" link goes: the selection bar's × already clears it, and red is for deleting. */
 .v2-library .fi-ta-record.fi-selected::before {
