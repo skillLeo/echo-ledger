@@ -601,9 +601,18 @@ mod connection_tests {
 
     /// What a request to `url` fails with, from a client that waits at most a second.
     async fn failure(url: &str, client: reqwest::ClientBuilder) -> reqwest::Error {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        client.timeout(Duration::from_secs(1)).build().unwrap().get(url).send().await.expect_err("it can't succeed")
+        failure_within(url, client, Duration::from_secs(1)).await
     }
+
+    async fn failure_within(url: &str, client: reqwest::ClientBuilder, wait: Duration) -> reqwest::Error {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        client.timeout(wait).build().unwrap().get(url).send().await.expect_err("it can't succeed")
+    }
+
+    /// How long a client waits for a request to a closed port, so that the refusal ends it
+    /// and not the client's own limit: Windows tries a refused local connection again for
+    /// about two seconds before it gives up.
+    const PAST_A_REFUSAL: Duration = Duration::from_secs(20);
 
     /// A port nothing listens on.
     fn closed_port() -> u16 {
@@ -625,7 +634,7 @@ mod connection_tests {
 
     #[tokio::test]
     async fn a_refused_connection_is_a_server_out_of_reach() {
-        let e = failure(&format!("http://127.0.0.1:{}/api/config", closed_port()), reqwest::Client::builder()).await;
+        let e = failure_within(&format!("http://127.0.0.1:{}/api/config", closed_port()), reqwest::Client::builder(), PAST_A_REFUSAL).await;
         assert_eq!(connection_of(&e), Connection::Unreachable, "{e:?}");
     }
 
@@ -663,7 +672,7 @@ mod connection_tests {
     #[tokio::test]
     async fn the_log_never_keeps_a_signed_link_s_query_or_a_sign_in() {
         let url = format!("http://someone:hunter2@127.0.0.1:{}/api/recordings/rec-1/audio?expires=1&signature=SECRET#private", closed_port());
-        let e: AppError = failure(&url, reqwest::Client::builder()).await.into();
+        let e: AppError = failure_within(&url, reqwest::Client::builder(), PAST_A_REFUSAL).await.into();
         let AppError::Network(failure) = &e else { panic!("{e:?}") };
         assert!(failure.detail.contains("127.0.0.1") && failure.detail.contains("/api/recordings/rec-1/audio"), "where it went: {}", failure.detail);
         for secret in ["SECRET", "signature", "expires", "private", "someone", "hunter2"] {
@@ -675,7 +684,7 @@ mod connection_tests {
 
     #[tokio::test]
     async fn people_read_the_calm_sentence_and_never_the_transport_s_words() {
-        let e: AppError = failure(&format!("http://127.0.0.1:{}/api/config", closed_port()), reqwest::Client::builder()).await.into();
+        let e: AppError = failure_within(&format!("http://127.0.0.1:{}/api/config", closed_port()), reqwest::Client::builder(), PAST_A_REFUSAL).await.into();
         let AppError::Network(failure) = &e else { panic!("{e:?}") };
         assert!(failure.detail.contains("127.0.0.1"), "the log keeps the transport's words: {}", failure.detail);
         // As the window gets it (a command's error) and as a toast shows it.
