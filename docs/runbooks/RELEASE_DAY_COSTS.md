@@ -83,7 +83,8 @@ captions session, or start one in the new desktop app yourself.
 Admin › Settings › Storage › Monthly limit › **Live sessions given and refused** shows the last hour and the last 24
 hours: keys given, keys refused by reason, the accounts and the paying accounts refused, and the last 24 hours by app
 and version. **Update needed** is the reports switch; the others are **Hourly limit**, **Too many open**, **Monthly
-limit**, **Busy (app retries)** and **Other**. It shows counts only, no names, and it refreshes when the page is opened.
+limit**, **Not in the plan** (Free asking for live captions or dictation), **Busy (app retries)** and **Other**. It shows
+counts only, no names, and it refreshes when the page is opened.
 The same numbers from tinker:
 
 ```
@@ -91,7 +92,7 @@ php artisan tinker --execute='echo json_encode(app(App\Services\Usage\LiveTokenA
 ```
 
 - `hour` and `day` each hold:
-  - `answers` by outcome: `granted`, `reports_all`, `hourly`, `open`, `monthly`, `busy`, `other`;
+  - `answers` by outcome: `granted`, `reports_all`, `hourly`, `open`, `monthly`, `plan`, `busy`, `other`;
   - `refused`, `accounts` and `paid_accounts`: refused accounts, counted once each.
 - `alert.paid_accounts` is the number of paying accounts asked to update in the last 30 minutes.
 - `apps` is the last 24 hours by `platform` and `version`.
