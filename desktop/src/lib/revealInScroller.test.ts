@@ -42,7 +42,45 @@ describe("revealInScroller", () => {
     expect(clip.scrollTop).toBe(0);
   });
 
-  it("falls back to scrollIntoView where nothing scrolls", () => {
+  it("laid out with nothing to scroll (the page fits), moves nothing, never a clipped box above it", () => {
+    document.body.innerHTML = `<main id="clip" style="overflow:hidden"><div id="area" style="overflow-y:auto"><p id="row">row</p></div></main>`;
+    const [clip, area, row] = ["clip", "area", "row"].map((id) => document.getElementById(id) as HTMLElement);
+    Object.defineProperty(area, "scrollHeight", { value: 400 });
+    Object.defineProperty(area, "clientHeight", { value: 400 });
+    Object.defineProperty(clip, "scrollHeight", { value: 430 });
+    Object.defineProperty(clip, "clientHeight", { value: 400 });
+    row.getClientRects = () => [rect(300, 40)] as unknown as DOMRectList;
+    area.scrollTo = vi.fn() as unknown as typeof area.scrollTo;
+    row.scrollIntoView = vi.fn();
+    revealInScroller(row, "center");
+    expect(row.scrollIntoView).not.toHaveBeenCalled();
+    expect(area.scrollTo).not.toHaveBeenCalled();
+    expect(clip.scrollTop).toBe(0);
+  });
+
+  it("where only the page itself scrolls, scrolls the page in the window's height", () => {
+    document.body.innerHTML = `<div><p id="row">row</p></div>`;
+    const row = document.getElementById("row") as HTMLElement;
+    // jsdom has no scrolling element of its own: the page's root, as in a browser.
+    const page = document.documentElement;
+    Object.defineProperty(document, "scrollingElement", { value: page, configurable: true });
+    Object.defineProperty(page, "scrollHeight", { value: 3000, configurable: true });
+    Object.defineProperty(page, "clientHeight", { value: window.innerHeight, configurable: true });
+    row.getBoundingClientRect = () => rect(1200, 40);
+    const scrollTo = vi.fn();
+    page.scrollTo = scrollTo as unknown as typeof page.scrollTo;
+    try {
+      revealInScroller(row, "center");
+      expect(scrollTo).toHaveBeenCalledWith({ top: 1200 - (window.innerHeight - 40) / 2, behavior: "auto" });
+    } finally {
+      delete (document as unknown as Record<string, unknown>).scrollingElement;
+      delete (page as unknown as Record<string, unknown>).scrollHeight;
+      delete (page as unknown as Record<string, unknown>).clientHeight;
+      delete (page as unknown as Record<string, unknown>).scrollTo;
+    }
+  });
+
+  it("with no layout at all (tests), falls back to scrollIntoView", () => {
     document.body.innerHTML = `<div><p id="row">row</p></div>`;
     const row = document.getElementById("row") as HTMLElement;
     row.scrollIntoView = vi.fn();

@@ -141,7 +141,7 @@ fun EchoBanner(
     }
     Surface(
         modifier = modifier.fillMaxWidth().then(if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
-        shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
+        shape = RoundedCornerShape(EchoTokens.Phone.cardRadius),
         color = fill,
         contentColor = c.textPrimary,
         border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault)

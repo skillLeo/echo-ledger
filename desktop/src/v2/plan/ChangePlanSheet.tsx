@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage, type Entitlements, type OfferedPlan, type PlanChangePreview, type UpgradeRequest } from "../../lib/ipc";
 import {
-  monthlyPrice, noteUpgradeRequest, openUpgradeSheet, planName, plansAbove, plansBelow, refreshEntitlements, requestStage, useEntitlements,
+  monthlyPrice, noteUpgradeRequest, offeredFreeLine, openUpgradeSheet, planName, plansAbove, plansBelow, refreshEntitlements, requestStage, useEntitlements,
 } from "../../lib/entitlements";
 import { askLabel, changeRows, closeChangePlan, nextLine, notAllowedLine, refusalLine, useChangePlan, waitingLine } from "../../lib/planChange";
 import { CancelChange } from "./CancelChange";
@@ -32,7 +32,7 @@ export function ChangePlanSheet({ assistantRows = false }: { assistantRows?: boo
 /** A plan's price as the sheet says it: the server's words in English, the app's own from the amount in another language. */
 function priceOf(plan: OfferedPlan): string | null {
   const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? plan.price_pkr : null;
-  if (pkr === null && plan.key === "free") return t("Transcripts use your own free Groq key.");
+  if (pkr === null && plan.key === "free") return offeredFreeLine(plan);
   return monthlyPrice(plan);
 }
 

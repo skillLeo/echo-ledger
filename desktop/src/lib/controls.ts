@@ -106,10 +106,12 @@ export function secondsLeft(deadlineAt: string | null, now: number): number | nu
 
 /**
  * Who the ask chip (its first look) names: the browser's site when the core knows it, else the app as people know it,
- * never its bundle id or file name (CA-A6).
+ * never its bundle id or file name (CA-A6). A process the system won't name is "An app" (BA-09).
  */
 export function askSubject(ask: AskPayload): string {
-  return (ask.browser ? ask.product?.trim() || ask.site?.trim() : null) || ask.app?.trim() || processName(ask.name);
+  const named = (ask.browser ? ask.product?.trim() || ask.site?.trim() : null) || ask.app?.trim();
+  if (named) return named;
+  return ask.name.trim().toLowerCase() === "a protected process" ? "An app" : processName(ask.name);
 }
 
 /** A site means "this site" and its absence "this app"; a browser's tab whose site can't be told has no such rule. */

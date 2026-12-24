@@ -1,15 +1,15 @@
 <x-mail::message>
-# We need another receipt for {{ $plan }}
+# {{ __('We need another receipt for :plan', ['plan' => $plan]) }}
 
-We looked at the receipt for your request {{ $reference }} and need another one before we can switch {{ $plan }} on.
+{{ __('We looked at the receipt for your request :reference and need another one before we can switch :plan on.', ['reference' => $reference, 'plan' => $plan]) }}
 
 <x-mail::panel>
 {{ $note }}
 </x-mail::panel>
 
-Open your request in the app or the console, add the receipt and press Send. Your request stays open in the meantime.
+{{ __('Open your request in the app or the console, add the receipt and press Send. Your request stays open in the meantime.') }}
 
 <x-mail::button :url="$url">
-Open @brand
+{{ __('Open :app', ['app' => \App\Support\Brand::name()]) }}
 </x-mail::button>
 </x-mail::message>

@@ -169,7 +169,7 @@ it('opens Rename for one recording, Transcribe and the format\'s Export for what
         ->assertActionMounted(TestAction::make('transcribeInMenu')->table()->bulk());
 
     Livewire::test(ListCaptureSessions::class)->call('menuAction', 'recording.moveToTrash', [$this->a->id, $this->b->id])
-        ->assertNotified('2 recordings moved to Recently deleted');
+        ->assertNotified('2 recordings moved to Trash');
     expect(CaptureSession::query()->whereIn('id', [$this->a->id, $this->b->id])->count())->toBe(0);
 });
 

@@ -1,6 +1,6 @@
 // Settings › Transcription & language in the new look, with today's data and rules (AppSettings.tsx, Upgrade.tsx):
 // the language recordings are transcribed in, the project whose names and terms help the transcript, and the person's
-// own Groq key on Free (add, replace, remove after asking).
+// own Groq key for a plan without included transcription (add, replace, remove after asking).
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorMessage, type Entitlements, type Settings, type TranscriptionLanguage } from "../../../lib/ipc";
 import { isLocked, refreshEntitlements } from "../../../lib/entitlements";
@@ -89,7 +89,7 @@ export function KeyPageV2({ e }: { e: Entitlements }) {
           <ListRow compact anchor="key.saved" icon={Icons.LockIcon} iconStyle="plain" title={t("Saved key")} value={t("Ending in :digits", { digits: key.last4 ?? "…" })}
             control={<Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{t("Remove key")}</Button>} />
         </Group>
-      ) : <p className="el-secondary">{t("Transcripts on Free use your own free Groq key. It takes about 2 minutes.")}</p>}
+      ) : <p className="el-secondary">{t("On a plan without included transcription, transcripts use your own free Groq key. It takes about 2 minutes.")}</p>}
       <Card label={key?.set ? t("Replace the key") : t("Add your key")}>
         <div className="el-form">
           <SectionTitle className="el-body-strong">{key?.set ? t("Replace the key") : t("Add your key")}</SectionTitle>

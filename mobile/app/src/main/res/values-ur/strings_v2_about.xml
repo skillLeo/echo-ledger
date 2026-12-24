@@ -20,6 +20,9 @@
     <string name="v2_ab_import">ترتیبات امپورٹ کریں</string>
     <string name="v2_ab_phone">یہ فون</string>
     <string name="v2_ab_setup_guide">سیٹ اپ گائیڈ</string>
+    <string name="v2_ab_legal">پرائیویسی اور شرائط</string>
+    <string name="v2_ab_privacy">پرائیویسی پالیسی</string>
+    <string name="v2_ab_terms">شرائط</string>
     <string name="v2_st_deletes">آپ کا اکاؤنٹ %1$s کو حذف ہو جائے گا۔</string>
     <string name="v2_st_receipt">%1$s کے لیے ہمیں ایک اور رسید چاہیے</string>
     <string name="v2_st_waiting">%1$s کی درخواست ہو گئی۔ آپ کی ادائیگی کا انتظار ہے</string>

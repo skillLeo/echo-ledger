@@ -76,6 +76,7 @@ fn grant(protocol: &str, port: u16, max_session_seconds: Option<u64>, init: Vec<
         protocol: Some(protocol.into()),
         ws_url: Some(format!("ws://127.0.0.1:{port}/stream?token=short-lived")),
         max_session_seconds,
+        redeem_by: None,
         audio: Some(AudioSpec { encoding: "pcm_s16le".into(), sample_rate: 16_000, channels: 1, frame_ms: 100 }),
         init_messages: init,
     }

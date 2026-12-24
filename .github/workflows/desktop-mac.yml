@@ -1,5 +1,6 @@
 # The Mac app (.dmg) cannot be built on Windows: this builds it on GitHub's macOS runners for Apple Silicon and
-# Intel, on every v* tag, on demand, and whenever the desktop app changes (a branch push: Apple Silicon only, below). Each chip runs on its own real runner
+# Intel, on every v* tag and when the desktop app changes on v1.1 or main; pull requests into v1.1 and runs by hand
+# (the lead's combined builds, a check of v1.1) build for Apple Silicon only unless "intel" is ticked, below. No push to a working branch runs it. Each chip runs on its own real runner
 # (macos-15 is Apple Silicon, macos-15-intel is Intel): all Rust and front-end tests, the build, then the built app's
 # smoke test (--smoke-test, src-tauri/src/smoke.rs), which also runs from the .dmg on macOS 26. Only main, v1.1 and
 # v* tags are signed: with the Developer ID certificate and notarized when the Apple secrets exist; until then with the
@@ -14,8 +15,11 @@ name: Desktop (macOS)
 
 on:
   push:
-    # Branch pushes run only when the desktop app or this file changed (paths are not checked for tags).
-    branches: ['**']
+    # Heavy builds (50-80 min on GitHub's macOS and Windows runners) run only for v1.1 and main, release tags, pull
+    # requests into v1.1, and the lead's combined builds (ci/train-N, started by hand with workflow_dispatch). A push
+    # to a working branch runs only the fast checks (Repository checks, Web, Relay): CI confirms what was checked
+    # locally, and a working branch never waits for the scarce macOS runners (paths are not checked for tags).
+    branches: [v1.1, main]
     tags: ['v*']
     paths:
       - 'desktop/**'
@@ -25,7 +29,22 @@ on:
       # The web calling sites the "Record?" prompt names (detect/web_calls.rs).
       - 'web/resources/data/call-sites.json'
       - '.github/workflows/desktop-mac.yml'
+  pull_request:
+    branches: [v1.1]
+    paths:
+      - 'desktop/**'
+      - 'docs/api-samples/**'
+      # The sharing-bar patterns the app is built with (privacy/bars.rs).
+      - 'web/resources/data/share-bars.json'
+      # The web calling sites the "Record?" prompt names (detect/web_calls.rs).
+      - 'web/resources/data/call-sites.json'
+      - '.github/workflows/desktop-mac.yml'
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Also build and test for Intel Macs (v* tags always do; a run by hand on any branch, v1.1 too, only when ticked)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -102,13 +121,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Branch pushes build for Apple Silicon only, the chip the merge gate waits for, so they don't queue for the
-        # macOS runners twice over. main, v1.1, v* tags and runs by hand build for Intel as well, so every merge is still
-        # built and tested on x86_64. (An `include` entry can't be left out by a condition, so the list is one value.)
+        # Runs by hand (the lead's combined builds ci/train-N, a check of v1.1) and pull requests build for Apple Silicon
+        # only, the chip the merge gate waits for, so they don't queue for the macOS runners twice over (an Apple Silicon
+        # check of v1.1 waited about 70 min for Intel). Pushes to main and v1.1, every v* tag (a release, by hand too)
+        # and a run by hand with "intel" ticked build for Intel as well, so every merge is still built and tested on x86_64.
+        # (An `include` entry can't be left out by a condition, so the list is one value.)
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
           '{"target":"aarch64-apple-darwin","runner":"macos-15","label":"Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
-          (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v'))
+          (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))
           && ',{"target":"x86_64-apple-darwin","runner":"macos-15-intel","label":"Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
     defaults:
       run:
@@ -324,11 +345,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The chips the build job built for (Intel only on main, v1.1, v* tags and runs by hand, as above).
+        # The chips the build job built for (Intel only on pushes to main and v1.1, v* tags and runs by hand with "intel",
+        # as above).
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
           '{"runner":"macos-26","label":"macOS 26 Apple Silicon","artifact":"EchoLedger-mac-apple-silicon"}',
-          (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1' || startsWith(github.ref, 'refs/tags/v'))
+          (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.intel) || (github.event_name != 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1')))
           && ',{"runner":"macos-26-intel","label":"macOS 26 Intel","artifact":"EchoLedger-mac-intel"}' || '')) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -655,7 +655,7 @@ class SessionScreenTest : ScreenTest() {
             server.requestsTo("DELETE", "/api/sessions/${ServerFixtures.SESSION_ID}").size
         )
         compose.onNodeWithText(
-            "Delete this recording on every device? You can restore it from Recently deleted for 7 days."
+            "Delete this recording on every device? You can restore it from Trash for 7 days."
         ).assertExists()
         compose.onNodeWithText("Delete").performClick()
         pumpUntil("the delete request") { server.requestsTo("DELETE", "/api/sessions/${ServerFixtures.SESSION_ID}").isNotEmpty() }
@@ -674,7 +674,7 @@ class SessionScreenTest : ScreenTest() {
         compose.onNodeWithContentDescription("More").performClick()
         compose.onNodeWithText("Delete").performClick()
         compose.onNodeWithText(
-            "Delete this recording on every device? You can restore it from Recently deleted for 1 day."
+            "Delete this recording on every device? You can restore it from Trash for 1 day."
         ).assertExists()
         compose.onAllNodesWithText("48 hours", substring = true).assertCountEquals(0)
     }

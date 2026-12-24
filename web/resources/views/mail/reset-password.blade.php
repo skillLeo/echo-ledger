@@ -1,11 +1,11 @@
 <x-mail::message>
-# Reset your password
+# {{ __('Reset your password') }}
 
-Someone (we hope you) asked to reset the password of your @brand account.
+{{ __('Someone (we hope you) asked to reset the password of your :app account.', ['app' => \App\Support\Brand::name()]) }}
 
 <x-mail::button :url="$url">
-Choose a new password
+{{ __('Choose a new password') }}
 </x-mail::button>
 
-The link works for {{ $minutes }} minutes and only once. If you did not ask for it, ignore this email: your password stays as it is.
+{{ __('The link works for :minutes minutes and only once. If you did not ask for it, ignore this email: your password stays as it is.', ['minutes' => $minutes]) }}
 </x-mail::message>

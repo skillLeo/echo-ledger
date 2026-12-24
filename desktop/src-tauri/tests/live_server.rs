@@ -111,6 +111,7 @@ async fn every_call_the_desktop_makes_passes_the_server_and_reads_back() {
                 streamed_ms: 60000,
                 channels: 2,
                 ended_at: "2026-11-01T10:01:00Z".into(),
+                grant_id: None,
             })
             .await,
         );

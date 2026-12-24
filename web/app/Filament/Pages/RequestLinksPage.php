@@ -147,6 +147,9 @@ class RequestLinksPage extends Page implements HasTable
             ->recordActions(V2Tables::actions($actions))
             ->emptyStateIcon(Heroicon::OutlinedInboxArrowDown)
             ->emptyStateHeading(__('No request links yet'))
-            ->emptyStateDescription(__('Make one to collect voice notes, recordings or documents from anyone, without an account.'));
+            ->emptyStateDescription(__('Make one to collect voice notes, recordings or documents from anyone, without an account.'))
+            // One main button (C10 item 3): the page's own New request link.
+            ->emptyStateActions([Action::make('createFirst')->label($v2 ? __('New request link') : 'New request link')->icon(Heroicon::OutlinedPlus)
+                ->alpineClickHandler("\$wire.mountAction('create')")]);
     }
 }

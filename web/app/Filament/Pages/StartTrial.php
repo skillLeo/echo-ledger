@@ -6,8 +6,11 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\Notice as Notification;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Accounts\Turnstile;
+use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Trials;
+use App\Support\Limits;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
@@ -37,17 +40,27 @@ class StartTrial extends Page
     /** @var array{turnstile?: string|null} The check's answer, filled by its widget (filament.auth.turnstile). */
     public array $data = ['turnstile' => null];
 
+    /** The heading fits the page below it: the offer, the trial that runs, or neither. */
     public function getTitle(): string
     {
-        return __('Start your free trial');
+        return match (true) {
+            $this->offered() => __('Start your free trial'),
+            $this->daysLeft() > 0 => __('Your free trial'),
+            default => __('Free trial'),
+        };
     }
 
     public function content(Schema $schema): Schema
     {
-        if (app(Trials::class)->offerFor($this->account()) === null) {
+        if (! $this->offered()) {
+            // A trial that runs already says so with its days left, as the Library's line does.
+            $days = $this->daysLeft();
+
             return $schema->components([
                 Section::make()->schema([
-                    Text::make(__('This account cannot start a free trial. A trial is for new accounts, once per person.')),
+                    Text::make($days > 0
+                        ? trans_choice(':count day left in your free Pro trial|:count days left in your free Pro trial', $days, ['count' => $days])
+                        : __('This account cannot start a free trial. A trial is for new accounts, once per person.')),
                     Actions::make([Action::make('openDashboard')->label(__('Open the dashboard'))->url(Dashboard::getUrl())]),
                 ]),
             ]);
@@ -71,12 +84,11 @@ class StartTrial extends Page
     {
         $user = $this->account();
         $key = 'trial-page:'.$user->id;
-        if (RateLimiter::tooManyAttempts($key, self::TRIES_PER_HOUR)) {
+        if (! Limits::take($key, self::TRIES_PER_HOUR, 3600)) {
             Notification::make()->title(__('Too many tries. Try again in :seconds seconds.', ['seconds' => RateLimiter::availableIn($key)]))->danger()->send();
 
             return;
         }
-        RateLimiter::hit($key, 3600);
         $answer = $this->data['turnstile'] ?? null;
         $this->data['turnstile'] = null;
 
@@ -91,6 +103,21 @@ class StartTrial extends Page
         Notification::make()->danger()->title($result === Trials::PAGE_CHECK_FAILED
             ? __('The check that you are not a robot did not pass. Try it again.')
             : __('The trial could not start. Try again tomorrow, or choose a plan.'))->send();
+    }
+
+    /** Whether the person may still start the trial here (Trials::offerFor). */
+    private function offered(): bool
+    {
+        return app(Trials::class)->offerFor($this->account()) !== null;
+    }
+
+    /** The days left in the person's own trial while it runs, else 0. */
+    private function daysLeft(): int
+    {
+        $own = app(Trials::class)->ownWorkspace($this->account());
+        $end = $own instanceof Workspace ? app(Entitlements::class)->trialEndsAt($own->id) : null;
+
+        return $end === null ? 0 : Trials::daysLeft($end);
     }
 
     private function account(): User

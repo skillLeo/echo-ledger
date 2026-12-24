@@ -1,11 +1,11 @@
 <x-mail::message>
-# {{ $sender }} sent you {{ $project ? 'a project' : 'a recording' }}
+# {{ $project ? __(':sender sent you a project', ['sender' => $sender]) : __(':sender sent you a recording', ['sender' => $sender]) }}
 
 @if ($senderEmail)
-Sent from the account {{ $senderEmail }}.
+{{ __('Sent from the account :email.', ['email' => $senderEmail]) }}
 
 @endif
-**{{ $what }}** is waiting for you under Shared with me. Open it, or save a copy to your own library.
+{{ __('**:what** is waiting for you under Shared with me. Open it, or save a copy to your own library.', ['what' => $what]) }}
 
 @if ($note)
 <x-mail::panel>
@@ -14,6 +14,6 @@ Sent from the account {{ $senderEmail }}.
 @endif
 
 <x-mail::button :url="$url">
-Open Shared with me
+{{ __('Open Shared with me') }}
 </x-mail::button>
 </x-mail::message>

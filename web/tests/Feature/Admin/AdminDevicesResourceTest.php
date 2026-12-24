@@ -8,6 +8,7 @@ use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\DevicePairingCode;
+use App\Providers\AppServiceProvider;
 use App\Services\Accounts\WebProof;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
@@ -15,8 +16,10 @@ use chillerlan\QRCode\QRCode;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 
 uses(AdminTestHelpers::class);
@@ -242,6 +245,23 @@ it('shows the server address next to the code', function () {
     [, , $html] = adminOpenPairing($this);
 
     expect(strip_tags($html))->toContain('Server: '.rtrim((string) config('app.url'), '/'));
+});
+
+it('shows the same server in the line as in the QR code when the console is open on an older name', function () {
+    config(['echoledger.other_urls' => ['https://second.test']]);
+    $this->signInAsAdmin();
+    // The console as production serves it on the older name (ServerNames): its links, and so its updates, stay there.
+    app()['env'] = 'production';
+    $request = Request::create('https://second.test/app/devices');
+    app()->instance('request', $request);
+    URL::setRequest($request);
+    AppServiceProvider::useAppUrl(app());
+
+    [, $code, $html] = adminOpenPairing($this);
+
+    $qr = (new QRCode)->render(json_encode(['v' => 1, 'url' => 'https://second.test', 'code' => str_replace('-', '', $code), 'pins' => app(SettingsRepository::class)->pins()], JSON_UNESCAPED_SLASHES));
+    expect(html_entity_decode($html))->toContain($qr)
+        ->and(strip_tags($html))->toContain('Server: https://second.test')->not->toContain('Server: https://echoledger.test');
 });
 
 it('does not keep the code in the page once the dialog is closed', function () {

@@ -324,24 +324,26 @@ may be marked "optional" only if every user can choose not to provide it; approx
 address must be declared as location.
 
 In our case the service providers are the speech-recognition and language engines listed in the Privacy Policy, the
-hosting provider and the email provider. Share links and "Send to a teammate" are user-initiated.
+hosting provider, the email provider, Cloudflare (content delivery, Turnstile and R2 backups), Sentry (error reports)
+and the company that rents us the Call Assistant server. Share links and "Send to a teammate" are user-initiated.
 
 | Play data type | Collected | Shared | Ephemeral | Required or optional | Purposes | What it is in the app | Status |
 |---|---|---|---|---|---|---|---|
 | Personal info → Name | Yes | No | No | Required | Account management, App functionality | The name given at sign-up (`ApiClient.authSignUp`) | Draft — Hassam confirms |
 | Personal info → Email address | Yes | No | No | Required | Account management, App functionality | Sign-in and sign-up; addresses typed to share with people | Draft — Hassam confirms |
 | Personal info → User IDs | Yes | No | No | Required | Account management, App functionality | The account id behind the device token | Draft — Hassam confirms |
-| Location → Approximate location | Only if the server's `ECHOLEDGER_COUNTRY_HEADER` is set (check production) | No | No | Required | Fraud prevention, security, and compliance | The country shown next to devices and in sign-in alerts (`web/app/Support/ClientCountry.php`); the server also keeps sign-in IP addresses (Privacy Policy, "Devices and sign-ins") | Draft — Hassam confirms |
-| Messages → Other in-app messages | Yes | No | No | Optional | App functionality | The note sent with "Send to a teammate" (`ApiClient.sendToTeammates`) | Draft — Hassam confirms |
+| Location → Approximate location | Yes: the country comes from the CDN's header (`ECHOLEDGER_COUNTRY_HEADER`, `CF-IPCountry` once Cloudflare is in front), and sign-in IP addresses are always kept; the form takes one answer | No | No | Required | Fraud prevention, security, and compliance | The country shown next to devices and in sign-in alerts (`web/app/Support/ClientCountry.php`); the server also keeps sign-in IP addresses (Privacy Policy, "Devices and sign-ins") | Draft — Hassam confirms |
+| Messages → Other in-app messages | Yes | No | No | Optional | App functionality | The note sent with "Send to a teammate" (`ApiClient.sendToTeammates`); Contact support (subject and message) and Send feedback | Draft — Hassam confirms |
 | Audio → Voice or sound recordings | Yes | No | No | Required | App functionality | Recordings, live captions and dictation audio, Live Translate audio (sent from the phone to the engine with a key valid for minutes) | Draft — Hassam confirms |
 | Audio → Other audio files | Yes | No | No | Optional | App functionality | Audio files the person shares into the app (`ShareImportActivity`) | Draft — Hassam confirms |
-| Files and docs | Yes | No | No | Optional | App functionality | Project files (`ApiClient.uploadClientFile`) | Draft — Hassam confirms |
+| Files and docs | Yes | No | No | Optional | App functionality | Project files (`ApiClient.uploadClientFile`); a document given to the Call Assistant's "Get ready", read by Anthropic | Draft — Hassam confirms |
 | App activity → App interactions | Yes | No | No | Required | App functionality, Account management | "Opened" marks, notifications marked read, minutes used for plan limits (`markOpened`, `UsageWorker`); a thumbs up or down on an AI answer in Ask or Live Assist, with no text (`ApiClient.sendAiFeedback`) | Draft — Hassam confirms |
 | App activity → In-app search history | Yes | No | No: the query is in the URL, so the web server's access log may keep it | Optional | App functionality | Library search (`ApiClient.search`) | Draft — Hassam confirms |
 | App activity → Other user-generated content | Yes | No | No | Required | App functionality | Transcripts, titles, notes, bookmarks, project instructions, questions asked in Ask, Live Assist's caption lines and suggestions; a report of an AI answer ("Report this answer": the reason, an optional note and the reported answer's text, kept 90 days, never the transcript) (`ApiClient.sendAiFeedback`) | Draft — Hassam confirms |
-| App info and performance → Diagnostics | Yes | No | No | Optional | App functionality | The device check, sent only when the person taps "Send to my admin" (`ApiClient.reportDevice`): brand, model, Android and app version, check results | Draft — Hassam confirms |
-| App info and performance → Crash logs | No | — | — | — | — | No crash or analytics library; "Copy diagnostics" only copies to the clipboard (`CaptureLog`) | Draft — Hassam confirms |
-| Photos and videos → Photos | Yes | No | No | Optional | App functionality, Account management | A profile picture the person picks (`ApiClient.uploadAvatar`, from `ui/v2/account/ProfilePages.kt`), and screenshots the person adds to a recording with the photo picker (`calls/AddScreenshotsWorker.kt` → `ScreenUpload.add`) | Draft — Hassam confirms |
+| App info and performance → Diagnostics | Yes | No | No | Optional | App functionality | The device check, sent only when the person taps "Send to my admin" (`ApiClient.reportDevice`): brand, model, Android and app version, check results; error reports the server sends to Sentry (EU) when a request fails, with the account number only, scrubbed of content, name, email and IP | Draft — Hassam confirms |
+| App info and performance → Other app performance data | Yes | No | No | Required | App functionality, Analytics | The Call Assistant's render time and time to answer for each answer, with the account | Draft — Hassam confirms |
+| App info and performance → Crash logs | No (Yes if a phone Sentry project is added) | — | — | — | — | No crash or analytics library in the app; "Copy diagnostics" only copies to the clipboard (`CaptureLog`) | Draft — Hassam confirms |
+| Photos and videos → Photos | Yes | No | No | Optional | App functionality, Account management | A profile picture the person picks (`ApiClient.uploadAvatar`, from `ui/v2/account/ProfilePages.kt`), screenshots the person adds to a recording with the photo picker or the in-app capture (`calls/AddScreenshotsWorker.kt` → `ScreenUpload.add`), a photo given to "Get ready", and screen help: the one picture sent when the person taps Look at screen, passed through the Call Assistant server to Anthropic and kept only in memory for that answer (the only ephemeral part, so the row stays No) | Draft — Hassam confirms |
 | Device or other IDs | Yes | No | No | Required | App functionality, Account management, Fraud prevention, security, and compliance | A random install id (`core/InstallId.kt`), the device name (maker and model) and versions sent at sign-in | Draft — Hassam confirms |
 | Contacts, Phone number, Videos, Financial info, Calendar, Health, Precise location, Web browsing | No | — | — | — | — | Not read or sent by the Play build | Draft — Hassam confirms |
 
@@ -547,10 +549,12 @@ From [Open a developer account](https://learn.microsoft.com/en-us/windows/apps/p
 **Privacy Policy changes to make before the first submission** (found on 2026-11-16 in
 `web/resources/views/legal/privacy.blade.php`):
 
-1. The contact line points to a personal mailbox; use `contact@<final-domain>`.
-2. Name the data the website build attaches to call recordings (the caller's name and number from the call log,
-   contacts and call notifications) and the optional device check report; today the policy does not mention them.
-3. Update the product name when the listing changes (Play's deletion page must use the listing name, section 2.9).
+1. The contact line uses the company mailbox the server admin sets; set it to `contact@<final-domain>` once it exists.
+2. Done: the website build's call-log data and the device check report are named.
+3. Done (2026-12-23): no certificate pinning claim; Cloudflare, Sentry, R2 backups, screen moments, screen help, live
+   audio (Soniox, AssemblyAI), the Free plan's own Groq key, Have I Been Pwned, the Claude or ChatGPT connector and
+   the retention periods are named. When the AssemblyAI training opt-out is confirmed, say neither keeps live audio.
+4. Update the product name when the listing changes (Play's deletion page must use the listing name, section 2.9).
 
 ### 5.2 Texts
 

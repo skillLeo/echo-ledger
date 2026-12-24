@@ -109,7 +109,8 @@ pub fn dragged(edge: Edge, height: f64) {
 /// height [`Follow`] gives, at most [`most`], placed by [`grown_frame`]; then the windows around the pill are put in
 /// order. Nothing while the person drags or resizes it. Call from an async command (it waits for the main thread).
 pub fn card_needs<R: Runtime>(app: &AppHandle<R>, needed: f64, menu: Option<f64>, view: f64, session: Option<&str>, screen_answer: bool) {
-    if super::drag::holds(ASSIST) || view.is_nan() || view <= 0.0 {
+    // Small by default (RD-1), the card has S, M, L or a dragged size, and its content scrolls inside.
+    if super::drag::holds(ASSIST) || super::floating::on(ASSIST) || view.is_nan() || view <= 0.0 {
         return;
     }
     let Some(window) = app.get_webview_window(ASSIST) else { return };

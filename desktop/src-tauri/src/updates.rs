@@ -274,6 +274,23 @@ impl Updates {
 }
 
 pub const INSTALLING: &str = "EchoLedger is installing an update and restarts in a moment.";
+
+/// Settings → About in the Microsoft Store's EchoLedger: the Store updates it.
+pub const FROM_THE_STORE: &str = "The Microsoft Store keeps EchoLedger up to date.";
+
+/// Whether EchoLedger's own updater runs (pure): never in a package (the Microsoft Store's MSIX, which the Store
+/// updates: `package.rs`), always outside one, as before.
+pub fn runs(packaged: bool) -> bool {
+    !packaged
+}
+
+/// What Settings → About shows (pure): in a package, that the Store keeps it up to date, whatever ran before.
+pub fn shown(status: UpdateStatus, packaged: bool) -> UpdateStatus {
+    if runs(packaged) {
+        return status;
+    }
+    UpdateStatus { phase: UpdatePhase::Unavailable, message: Some(FROM_THE_STORE.into()), version: None, notes: None, progress: None, ..status }
+}
 const NOT_SIGNED_IN: &str = "Sign in to your server to get updates.";
 
 // ---- The updater in the running app ------------------------------------------------------------------------------
@@ -287,6 +304,10 @@ fn emit(app: &AppHandle, status: &UpdateStatus) {
 
 /// The updater for `endpoint`, its requests (manifest and package) pinned like every request to the server.
 fn updater(app: &AppHandle, endpoint: reqwest::Url, pins: &[String]) -> Result<tauri_plugin_updater::Updater, (UpdatePhase, String)> {
+    // Every download and install goes through this updater: none is ever built in a package.
+    if !runs(crate::package::packaged()) {
+        return Err((UpdatePhase::Unavailable, FROM_THE_STORE.into()));
+    }
     let tls = crate::net::pinning::server_tls_config(pins).map_err(|e| (UpdatePhase::Failed, e))?;
     let exiting = app.clone();
     app.updater_builder()
@@ -316,6 +337,10 @@ pub async fn check(app: AppHandle, quiet: bool) {
 async fn run_check(app: &AppHandle, quiet: bool) -> UpdateStatus {
     let state = app.state::<crate::AppState>();
     let updates = &state.updates;
+    // The Store updates a package: nothing is asked of the server.
+    if !runs(crate::package::packaged()) {
+        return updates.set(|s| *s = shown(s.clone(), true));
+    }
     if updates.status().phase == UpdatePhase::Ready && updates.ready().is_some() {
         return updates.status();
     }
@@ -479,6 +504,9 @@ pub async fn install_now(app: &AppHandle) -> crate::error::AppResult<()> {
 /// At start: an update kept by an earlier run is installed now, once, before anything records; the new version then
 /// starts in its place. One that is not newer any more (installed already) or was tried before is dropped.
 pub fn install_kept(app: &AppHandle) {
+    if !runs(crate::package::packaged()) {
+        return;
+    }
     let state = app.state::<crate::AppState>();
     let data_dir = state.data_dir.clone();
     let saved = SavedUpdate::load(&data_dir);
@@ -534,6 +562,9 @@ pub fn install_kept(app: &AppHandle) {
 /// The quiet check: on start (once it settled), then whenever 6 hours passed since the last one (looked at every half
 /// hour, so a computer that slept checks soon after it wakes).
 pub fn spawn_quiet_checks(app: AppHandle) {
+    if !runs(crate::package::packaged()) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK_AFTER).await;
         loop {
@@ -552,6 +583,32 @@ pub fn spawn_quiet_checks(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outside_a_package_the_updater_runs_as_before_and_in_one_it_never_does() {
+        assert!(runs(false), "the installer's EchoLedger and a Mac: its own updater, as before");
+        assert!(!runs(true), "the Microsoft Store's: the Store updates it");
+        let ready = UpdateStatus { phase: UpdatePhase::Ready, version: Some("1.7.0".into()), current: "1.6.0".into(), ..Default::default() };
+        assert_eq!(shown(ready.clone(), false), ready, "unchanged outside a package");
+        let store = shown(ready, true);
+        assert_eq!((store.phase, store.message.as_deref(), store.version, store.current.as_str()), (UpdatePhase::Unavailable, Some(FROM_THE_STORE), None, "1.6.0"));
+        // Every way in stops first in a package: the one updater the plugin builds, the check, the kept install and the
+        // quiet checks, each before it reads anything or asks the server.
+        let code = include_str!("updates.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        assert_eq!(code.matches(".updater_builder()").count(), 1, "one updater");
+        for (head, before) in [
+            ("fn updater(", ".updater_builder()"),
+            ("async fn run_check(", "endpoint(settings.server_url.as_deref())"),
+            ("pub fn install_kept(", "SavedUpdate::load(&data_dir)"),
+            ("pub fn spawn_quiet_checks(", "tauri::async_runtime::spawn("),
+        ] {
+            let body = &code[code.find(head).unwrap()..];
+            let gate = body.find("if !runs(crate::package::packaged()) {").unwrap_or_else(|| panic!("{head} has no gate"));
+            assert!(gate < body.find(before).unwrap(), "{head}: the gate comes first");
+        }
+        let commands = include_str!("commands.rs");
+        assert_eq!(commands.matches("crate::updates::shown(").count(), 2, "update_status and update_check say it");
+    }
 
     fn url(text: &str) -> reqwest::Url {
         reqwest::Url::parse(text).unwrap()
@@ -618,8 +675,13 @@ mod tests {
             assert_eq!(version, "1.6.0");
             assert!(package.as_str().ends_with(file), "{package}");
         }
-        assert!(["windows-x86_64", "darwin-aarch64", "darwin-x86_64"].contains(&this_target()) || cfg!(not(any(windows, target_os = "macos"))));
-        assert!(manifest()["platforms"].get(this_target()).is_some() || cfg!(not(any(windows, target_os = "macos"))), "this build's own key is in the manifest");
+        // The native Arm64 Windows app is built and tested in CI only, never released: the server lists no
+        // windows-aarch64 package yet (desktop/RELEASE.md "Windows on Arm"). Every released build finds its own key.
+        let released = cfg!(any(windows, target_os = "macos")) && !cfg!(all(windows, target_arch = "aarch64"));
+        assert!(["windows-x86_64", "darwin-aarch64", "darwin-x86_64"].contains(&this_target()) || !released);
+        assert!(manifest()["platforms"].get(this_target()).is_some() || !released, "this build's own key is in the manifest");
+        assert_eq!(cfg!(all(windows, target_arch = "aarch64")), this_target() == "windows-aarch64");
+        assert!(manifest()["platforms"].get("windows-aarch64").is_none(), "Arm64 is listed now: release it (desktop/RELEASE.md)");
     }
 
     #[test]

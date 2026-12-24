@@ -189,7 +189,8 @@ class UpgradeRequestsPage extends Page implements HasTable
         $current = fn (UpgradeRequest $r): string => app(Entitlements::class)->plan($r->workspace_id)->name;
 
         return $table
-            ->query(fn () => UpgradeRequest::query()->with(['user:id,name,email', 'proofs']))
+            // The person's language and zone too: the emails a decision sends are written in them (MailDates).
+            ->query(fn () => UpgradeRequest::query()->with(['user:id,name,email,timezone,console_preferences', 'proofs']))
             ->defaultSort(fn (Builder $query): Builder => self::byStage($query))
             ->columns([
                 TextColumn::make('user.name')->label('Person')->description(fn (UpgradeRequest $r): string => $r->user->email)->searchable(['name', 'email']),

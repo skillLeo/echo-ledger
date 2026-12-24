@@ -237,7 +237,7 @@ fun EchoToast(message: String, actionLabel: String?, onAction: () -> Unit, modif
             TextButton(
                 onClick = onAction,
                 modifier = Modifier.defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin),
-                shape = RoundedCornerShape(EchoTokens.Component.buttonRadius),
+                shape = RoundedCornerShape(EchoTokens.Phone.controlRadius),
                 colors = ButtonDefaults.textButtonColors(contentColor = c.inverseAccent)
             ) { Text(label, style = EchoV2.type.label) }
         }
