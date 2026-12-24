@@ -41,12 +41,12 @@ export const RECORDING_ONE = [
   "-", "recording.moveToTrash",
 ] as const;
 /**
- * A row's one menu with row_menu_v2 (ROW_MENU.md 5 and RM5), the same on every system: Open · Transcribe (Audio only) |
- * Pin · Important · Unread · Labels › · Move to project › | Select · Rename… · Share › · Export › · For AI, with
- * screens › | Move to Trash. ("Open in new window" follows in its own change: the core has no recording window yet.)
+ * A row's one menu with row_menu_v2 (ROW_MENU.md 5 and RM5), the same on every system: Open · Open in new window ·
+ * Transcribe (Audio only) | Pin · Important · Unread · Labels › · Move to project › | Select · Rename… · Share › ·
+ * Export › · For AI, with screens › | Move to Trash.
  */
 export const ROW_MENU_ONE = [
-  "recording.open", "recording.transcribe",
+  "recording.open", "recording.openWindow", "recording.transcribe",
   "-", "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",
   "-", "recording.select", "file.rename", "file.share", "recording.exportAs", "recording.exportForAi",
   "-", "recording.moveToTrash",

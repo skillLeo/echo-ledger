@@ -83,16 +83,20 @@ once (after checking that every recording shows as uploaded) and the new build i
 
 ### Publish
 
-The version and code come from the signed APK itself, never typed by hand (the server takes `--code` as given):
+The version and code come from the signed APK itself, never typed by hand. The server reads them from the APK too and
+refuses a `--code` that disagrees; the code is passed only as digits, so a badging line without one publishes nothing:
 
 ```bash
 badging=$(aapt2 dump badging app-full-release.apk | head -1)   # package: name='…' versionCode='43' versionName='2.3.0' …
-code=$(printf '%s' "$badging" | sed -E "s/.*versionCode='([0-9]+)'.*/\1/")
-name=$(printf '%s' "$badging" | sed -E "s/.*versionName='([^']+)'.*/\1/")
+code=$(printf '%s' "$badging" | sed -nE "s/.*versionCode='([0-9]+)'.*/\1/p")   # digits, or empty
+name=$(printf '%s' "$badging" | sed -nE "s/.*versionName='([^']+)'.*/\1/p")
 if [ "$name" = "$v" ]; then
-  php artisan echoledger:publish-release app-full-release.apk --platform=android --app-version="$v" --code="$code"
+  case "$code" in
+    '' | *[!0-9]*) echo "No version code read from the APK: nothing published." ;;
+    *) php artisan echoledger:publish-release app-full-release.apk --platform=android --app-version="$v" --code="$code" ;;
+  esac
 else
-  echo "The APK says $name, not $v: nothing published."
+  echo "The APK says ${name:-no version name}, not $v: nothing published."
 fi
 ```
 

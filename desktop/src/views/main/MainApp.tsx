@@ -691,6 +691,8 @@ export default function MainApp() {
       // The core's notices: words, or words with where they go (v1.6.1).
       listen<NoticePayload>("app:error", (e) => { const n = noticeOf(e.payload); showToast(n.text, true, n.target); }),
       listen<NoticePayload>("app:toast", (e) => { const n = noticeOf(e.payload); showToast(n.text, false, n.target); }),
+      // See plans beside captions the plan refused, or a dictation it refused (API 2.0.0-ch): the sheet at that plan.
+      listen<{ plan: string | null }>("plan:upgrade", (e) => openUpgradeSheet(null, { plan: e.payload?.plan ?? null })),
       listenTo("capture:one_sided", (said) => said && oneSidedShown(said) && setOneSided(said)),
       listenTo("capture:both_sides", () => setOneSided(null)),
       // Tray "Review recordings (N)" and the after-call chip's title, which opens its title field (contract 4.5).
@@ -1651,6 +1653,7 @@ export default function MainApp() {
             libraryAttention={(libraryCounts?.needs ?? 0) > 0}
             nav={{
               panelFlyout: ui.flags.v21_panel_flyout,
+              sidebarCustom: ui.flags.sidebar_custom,
               noProjects: projects !== null ? projects.length === 0 : hadNoProjects,
               projectsV2: ui.flags.projects_v2 ? { items: libraryItems?.items ?? null, currentItem: openRecordingId, onOpenItem: (id: string) => openRecording(id) } : null,
               projectsLoading: projects === null && !projectsError,
