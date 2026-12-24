@@ -98,7 +98,9 @@ internal fun RowPopupMenu(
     onSheet: (RowPage) -> Unit,
     onSelect: () -> Unit,
     onTrash: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** labels_v2: Labels › opens the labels sheet (icons, search, several at once) in place of the short list. */
+    labelsV2: Boolean = false
 ) {
     var sub by remember(item.id) { mutableStateOf<RowSub?>(null) }
     fun then(run: () -> Unit) {
@@ -112,7 +114,7 @@ internal fun RowPopupMenu(
                 canTranscribe = LibraryModel.audioOnly(item),
                 onOpen = { then(onOpen) },
                 onAction = { a -> then { onAction(a) } },
-                onSub = { sub = it },
+                onSub = { if (labelsV2 && it == RowSub.Labels) then { onSheet(RowPage.Labels) } else sub = it },
                 onSelect = { then(onSelect) },
                 onSheet = { page -> then { onSheet(page) } },
                 onTrash = { then(onTrash) }

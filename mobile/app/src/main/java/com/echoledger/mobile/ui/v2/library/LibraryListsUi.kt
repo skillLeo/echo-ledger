@@ -26,10 +26,13 @@ import com.echoledger.mobile.ui.v2.components.EchoListColourSheet
 import com.echoledger.mobile.ui.v2.components.EchoNewListSheet
 import com.echoledger.mobile.ui.v2.components.EchoRenameListSheet
 import com.echoledger.mobile.ui.v2.components.LabelEditorWords
+import com.echoledger.mobile.ui.v2.components.LabelLook
 import com.echoledger.mobile.ui.v2.components.ListChipMenuWords
 import com.echoledger.mobile.ui.v2.components.ListEntry
 import com.echoledger.mobile.ui.v2.components.NewListWords
 import com.echoledger.mobile.ui.v2.components.RenameListWords
+import com.echoledger.mobile.ui.v2.components.listNameTaken
+import com.echoledger.mobile.ui.v2.components.nextListColour
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import kotlinx.coroutines.launch
 
@@ -261,10 +264,32 @@ fun AddToListFlow(
     inAll: (ListDto) -> Boolean,
     onToggle: (ListDto, add: Boolean) -> Unit,
     onCreate: suspend (name: String, colour: String) -> ListDto?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** labels_v2: icons, a search, Create label "…", and New label… in the label editor ([onCreateLabel]). */
+    labelsV2: Boolean = false,
+    onCreateLabel: suspend (name: String, colour: String, icon: String?) -> ListDto? = { name, colour, _ -> onCreate(name, colour) }
 ) {
     val scope = rememberCoroutineScope()
     var making by remember { mutableStateOf(false) }
+    val reserved = LibraryLists.RESERVED + fixedChipWords()
+    if (making && labelsV2) {
+        EchoLabelEditorSheet(
+            initial = null,
+            existing = lists.map { it.name },
+            usedColours = lists.map { it.color },
+            words = labelEditorWords(false),
+            onDismiss = { making = false },
+            reserved = reserved
+        ) { name, colour, icon ->
+            scope.launch {
+                onCreateLabel(name, colour, icon)?.let { made ->
+                    making = false
+                    onToggle(made, true)
+                }
+            }
+        }
+        return
+    }
     if (making) {
         EchoNewListSheet(
             existing = lists.map { it.name },
@@ -282,12 +307,31 @@ fun AddToListFlow(
         }
         return
     }
+    val res = LocalContext.current.resources
     EchoAddToListSheet(
-        lists = lists.map { ListEntry(it.name, it.color) },
+        lists = lists.map { ListEntry(it.name, it.color, it.icon.takeIf { labelsV2 }) },
         checked = lists.filter(inAll).map { it.name }.toSet(),
-        words = AddToListWords(stringResource(R.string.v2_lists_add_to), stringResource(R.string.v2_lists_new_list)),
+        words = if (labelsV2) {
+            AddToListWords(
+                stringResource(R.string.v2_lib_labels),
+                stringResource(R.string.v2_lf_new_label_ask),
+                search = stringResource(R.string.v2_lb_search),
+                create = { res.getString(R.string.v2_lb_create_named, it) }
+            )
+        } else {
+            AddToListWords(stringResource(R.string.v2_lists_add_to), stringResource(R.string.v2_lists_new_list))
+        },
         onToggle = { name -> lists.firstOrNull { it.name == name }?.let { onToggle(it, !inAll(it)) } },
         onNew = { making = true },
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        // A typed name the editor would take: not another label's, not a fixed view's word, at most 30 letters; in the
+        // colour used least so far, with no icon (Edit label… adds one).
+        canCreate = { labelsV2 && it.length <= LabelLook.MAX_NAME && listNameTaken(it, lists.map { l -> l.name }, reserved) == null },
+        onCreate = { name ->
+            scope.launch {
+                val colour = LabelLook.PRESETS.getValue(nextListColour(lists.map { it.color }))
+                onCreateLabel(name, colour, null)?.let { made -> onToggle(made, true) }
+            }
+        }
     )
 }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -469,15 +470,25 @@ fun EchoDeleteListDialog(name: String, words: DeleteListWords, onConfirm: () -> 
 }
 
 /** One of the person's lists as the Add to list sheet shows it: its name and stored colour. */
-data class ListEntry(val name: String, val stored: String?)
+data class ListEntry(val name: String, val stored: String?, val icon: String? = null)
 
-/** The words of the Add to list sheet. */
-data class AddToListWords(val title: String, val newList: String)
+/**
+ * The words of the Add to list sheet; with [search] (labels_v2) a field finds a label by its name, and [create] names
+ * the line that makes one of the typed name.
+ */
+data class AddToListWords(
+    val title: String,
+    val newList: String,
+    val search: String? = null,
+    val create: (String) -> String = { it }
+)
 
 /**
  * ⋮ › Add to list, or a long press on a recording (D14 §3): each of the person's lists with its colour dot, ticked
  * when the recording is in it; a tap ticks or unticks and the sheet stays open, so several can be ticked in a row.
- * Then, after a hairline, New list…, which opens the new-list sheet (the recording comes back ticked in it).
+ * Then, after a hairline, New list…, which opens the new-list sheet (the recording comes back ticked in it). With
+ * labels_v2 each label shows its icon, a field above finds labels by name, and Create label "…" makes the one typed
+ * when [canCreate] allows that name ([onCreate]).
  */
 @Composable
 fun EchoAddToListSheet(
@@ -486,12 +497,42 @@ fun EchoAddToListSheet(
     words: AddToListWords,
     onToggle: (String) -> Unit,
     onNew: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    canCreate: (String) -> Boolean = { false },
+    onCreate: (String) -> Unit = {}
 ) {
     val c = EchoV2.colors
+    var query by remember { mutableStateOf("") }
+    val typed = query.trim()
+    val shown = if (typed.isEmpty()) lists else lists.filter { it.name.contains(typed, ignoreCase = true) }
     EchoBottomSheet(onDismiss = onDismiss, title = words.title) {
-        Column(Modifier.padding(vertical = EchoTokens.Space.s8)) {
-            lists.forEach { list ->
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = EchoTokens.Space.s8)) {
+            words.search?.let { label ->
+                EchoTextField(
+                    query,
+                    { query = it.take(LabelLook.MAX_NAME) },
+                    label,
+                    Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
+                )
+            }
+            if (typed.isNotEmpty() && lists.none { it.name.trim().equals(typed, ignoreCase = true) } && canCreate(typed)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
+                        .clickable(role = Role.Button) {
+                            query = ""
+                            onCreate(typed)
+                        }
+                        .padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+                ) {
+                    Icon(EchoIcons.Add, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
+                    Text(words.create(typed), Modifier.weight(1f), style = EchoV2.type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            shown.forEach { list ->
                 val on = list.name in checked
                 Row(
                     Modifier
@@ -502,7 +543,7 @@ fun EchoAddToListSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
                 ) {
-                    EchoLabelDot(list.stored)
+                    if (list.icon != null) LabelMark(list.stored, list.icon, iconSize = EchoTokens.Icon.md) else EchoLabelDot(list.stored)
                     Text(list.name, Modifier.weight(1f), style = EchoV2.type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (on) Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.md), tint = c.accent)
                 }

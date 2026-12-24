@@ -35,6 +35,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -201,6 +202,7 @@ fun V2LibraryScreen(
     val offline by vm.offline.collectAsState()
     val clients by vm.clients.collectAsState()
     val settings by vm.settings.collectAsState()
+    val labelsOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.LABELS_V2] == true
     // Live status (classic's rule): while something is uploading, being transcribed or converted to its default view,
     // the list asks again every 5 s, so "Converting to Roman Urdu… 60%" moves and goes; it stops once all is done.
     // A view still `making` 20 minutes after the recording last changed has stopped on the server (it says failed,
@@ -231,6 +233,8 @@ fun V2LibraryScreen(
     // The lists are read on opening and again after each sync (another device may have changed them).
     LaunchedEffect(syncing) { if (!syncing) vm.loadLists() }
     var addingToList by remember { mutableStateOf(false) }
+    // labels_v2: the one recording whose row menu opened Labels (the same sheet as the selection's).
+    var labelRow by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<TranscribeAsk?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     // Where Library is (the title menu: a view, one of My views or a label), its filters (the contract's filter set) and
@@ -465,8 +469,9 @@ fun V2LibraryScreen(
             }
         }
     }
-    if (addingToList) {
-        val chosenItems = library.filter { it.id in picked }
+    if (addingToList || labelRow != null) {
+        val chosenIds = labelRow?.let(::setOf) ?: picked
+        val chosenItems = library.filter { it.id in chosenIds }
         AddToListFlow(
             lists = lists,
             inAll = { list -> chosenItems.isNotEmpty() && chosenItems.all { com.echoledger.mobile.core.LibraryLists.carries(it, list) } },
@@ -485,7 +490,12 @@ fun V2LibraryScreen(
                 }
             },
             onCreate = { name, colour -> listActions.create(name, colour) },
-            onDismiss = { addingToList = false }
+            onDismiss = {
+                addingToList = false
+                labelRow = null
+            },
+            labelsV2 = labelsOn,
+            onCreateLabel = listActions::createLabel
         )
     }
     asking?.let { ask ->
@@ -502,7 +512,6 @@ fun V2LibraryScreen(
     var rowMenuPage by remember { mutableStateOf(RowPage.Menu) }
     // The row menu (row_menu_v2), opened by a long press where it was: the row and that place.
     val rowMenuOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.ROW_MENU_V2] == true
-    val labelsOn = settings.uiFlags[com.echoledger.mobile.ui.v2.shell.UiFlags.LABELS_V2] == true
     var rowPopup by remember { mutableStateOf<Pair<V2Row, IntOffset>?>(null) }
 
     // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
@@ -587,12 +596,17 @@ fun V2LibraryScreen(
             onAction = { act(it, listOf(row.id), listOf(row.item)) },
             // New label…, New project… and Rename…: the ⋮'s own sheets, at that step.
             onSheet = { page ->
-                rowMenuPage = page
-                rowMenu = row
+                if (labelsOn && page == RowPage.Labels) {
+                    labelRow = row.id
+                } else {
+                    rowMenuPage = page
+                    rowMenu = row
+                }
             },
             onSelect = { pick(listOf(row.id)) },
             onTrash = { deleteRows(listOf(row.item)) },
-            onDismiss = { rowPopup = null }
+            onDismiss = { rowPopup = null },
+            labelsV2 = labelsOn
         )
     }
     rowMenu?.let { row ->
@@ -607,6 +621,7 @@ fun V2LibraryScreen(
             onAction = { act(it, listOf(row.id), listOf(row.item)) },
             onDismiss = { rowMenu = null },
             startPage = rowMenuPage,
+            onLabels = if (labelsOn) ({ labelRow = row.id }) else null,
             // Share is the recording's own share sheet, as on its page; the transcript's text is read when asked for, in
             // its default view as Copy gives it (null, said, when it could not be read).
             share = { dismiss ->
@@ -772,7 +787,8 @@ fun V2LibraryScreen(
                     reads = ReadChoices.of(visible.filter { it.id in ticked }),
                     onAddToList = { addingToList = true },
                     canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) },
-                    rowMenu = rowMenuOn
+                    rowMenu = rowMenuOn,
+                    labelsV2 = labelsOn
                 )
             },
             filterRow = {
@@ -847,7 +863,8 @@ fun V2LibraryScreen(
                 }
             },
             onRowMenu = if (rowMenuOn) ({ row, at -> rowPopup = row to at }) else null
-        )
+        ),
+        labelIcons = if (labelsOn) LibraryModel.labelIcons(lists) else null
     )
     if (menuOpen) {
         LibraryMenuSheet(
@@ -1100,7 +1117,9 @@ fun V2LibraryContent(
     /** A recording that never uploaded, deleted after the question (this phone has the only copy). */
     onDeleteUpload: (String) -> Unit = {},
     /** A call waiting for Transcribe or Delete (Needs you): opens where the choice is made. */
-    onReviewWaiting: () -> Unit = {}
+    onReviewWaiting: () -> Unit = {},
+    /** labels_v2: each label's icon by its name in lower case; the rows show up to three label marks. Null: off. */
+    labelIcons: Map<String, String>? = null
 ) {
     val c = EchoV2.colors
     // One text measurer for every row's room (LeaveRoomForLength), not one per row.
@@ -1336,7 +1355,7 @@ fun V2LibraryContent(
                             items(state.rows, key = { it.id }) { row ->
                                 LibraryRow(row, rowMeasurer, selected = null, compact = false, onOpen = {
                                     onOpen(row)
-                                }, onLongClick = { actionsFor = row })
+                                }, onLongClick = { actionsFor = row }, labelIcons = labelIcons)
                             }
                         } else {
                             val searching = query.trim().length >= 2
@@ -1381,7 +1400,8 @@ fun V2LibraryContent(
                                                 onAction = tools.onRowAction?.takeIf { !selecting }?.let { act -> { a -> act(row, a) } },
                                                 underPinned = g.key == PINNED_GROUP,
                                                 returned = back,
-                                                modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier
+                                                modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier,
+                                                labelIcons = labelIcons
                                             )
                                         }
                                     }
@@ -1635,7 +1655,9 @@ private fun LibraryRow(
     /** Its ⋮, the one-recording menu (UX-23): the long-press's visible twin. */
     onMenu: (() -> Unit)? = null,
     /** Pin, Important, Read and Delete, offered to TalkBack as the row's actions. */
-    onAction: ((SelectionAction) -> Unit)? = null
+    onAction: ((SelectionAction) -> Unit)? = null,
+    /** labels_v2: the labels' icons (see [V2LibraryContent]); null: one colour dot for the first label. */
+    labelIcons: Map<String, String>? = null
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -1698,10 +1720,14 @@ private fun LibraryRow(
                         tint = c.textSecondary
                     )
 
-                    EndMark.Label -> com.echoledger.mobile.ui.v2.components.EchoLabelDot(
-                        LibraryModel.labelColour(row.item, row.item.labels.first()),
-                        Modifier.semantics { contentDescription = row.item.labels.joinToString(", ") }
-                    )
+                    EndMark.Label -> if (labelIcons != null) {
+                        RowLabelMarks(row.item, labelIcons)
+                    } else {
+                        com.echoledger.mobile.ui.v2.components.EchoLabelDot(
+                            LibraryModel.labelColour(row.item, row.item.labels.first()),
+                            Modifier.semantics { contentDescription = row.item.labels.joinToString(", ") }
+                        )
+                    }
 
                     EndMark.Screens -> ScreensCountMark(row.item.screenCount ?: 0)
 
@@ -1746,6 +1772,32 @@ private fun LibraryRow(
 
 /** The one mark a Library row's end shows before its length (v2.1 UX-16). */
 private enum class EndMark { Important, Pin, Label, Screens, None }
+
+internal const val ROW_LABEL_MARKS_TAG = "row-label-marks"
+
+/**
+ * labels_v2 (plans/ROW_MENU.md 6): a row's first three labels as small marks, each its icon in its colour or its dot,
+ * then "+2" for the rest; TalkBack hears every label's name, so the colour is never all there is.
+ */
+@Composable
+private fun RowLabelMarks(item: LibraryItem, icons: Map<String, String>) {
+    val more = item.labels.size - LibraryModel.ROW_LABEL_MARKS
+    Row(
+        Modifier.testTag(ROW_LABEL_MARKS_TAG).clearAndSetSemantics { contentDescription = item.labels.joinToString(", ") },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
+    ) {
+        item.labels.take(LibraryModel.ROW_LABEL_MARKS).forEach { label ->
+            com.echoledger.mobile.ui.v2.components.LabelMark(
+                LibraryModel.labelColour(item, label),
+                icons[label.trim().lowercase(java.util.Locale.ROOT)]
+            )
+        }
+        if (more > 0) {
+            Text(stringResource(R.string.v2_lb_more, more), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary, maxLines = 1)
+        }
+    }
+}
 
 /**
  * Which mark [row] ends with: Important's star, else the pin (unless the Pinned header above it says so, [underPinned]),
