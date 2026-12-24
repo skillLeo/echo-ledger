@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_vm_lb_defaults_failed">ڈیفالٹ لیبل شامل نہیں ہو سکے۔</string>
+    <string name="v2_vm_lb_not_restored">لیبل واپس نہیں لایا جا سکا۔</string>
+</resources>

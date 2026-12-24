@@ -1159,11 +1159,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else -> ListProblem.Other.also { _message.value = com.echoledger.mobile.core.Problems.text(e, "The list could not be saved.") }
     }
 
-    /** `POST /api/lists`: the new list, or what was wrong with its name. */
-    suspend fun createList(name: String, color: String?): Result<com.echoledger.mobile.data.ListDto> {
+    /** `POST /api/lists`: the new list (with [icon] since 2.0.0-ce), or what was wrong with its name. */
+    suspend fun createList(name: String, color: String?, icon: String? = null): Result<com.echoledger.mobile.data.ListDto> {
         val epoch = graph.accountEpoch.get()
         return withContext(Dispatchers.IO) {
-            runCatching { graph.api()?.createList(name, color) ?: error("Not signed in") }
+            runCatching { graph.api()?.createList(name, color, icon) ?: error("Not signed in") }
         }.onSuccess { made ->
             sameAccount(epoch) { _lists.value = (_lists.value.filterNot { it.key == made.key } + made).sortedBy { it.position } }
         }
@@ -1171,10 +1171,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun problemOf(e: Throwable): ListProblem = listProblem(e)
 
-    /** `PATCH /api/lists/{key}`: a new name or colour; the library follows (every recording's label changed). */
-    suspend fun updateList(key: String, name: String? = null, color: String? = null): Result<com.echoledger.mobile.data.ListDto> {
+    /** `PATCH /api/lists/{key}`: a new name, colour or icon; the library follows (every recording's label changed). */
+    suspend fun updateList(
+        key: String,
+        name: String? = null,
+        color: String? = null,
+        icon: com.echoledger.mobile.data.ListIcon? = null
+    ): Result<com.echoledger.mobile.data.ListDto> {
         val epoch = graph.accountEpoch.get()
-        return withContext(Dispatchers.IO) { runCatching { graph.api()?.updateList(key, name, color) ?: error("Not signed in") } }
+        return withContext(Dispatchers.IO) { runCatching { graph.api()?.updateList(key, name, color, icon) ?: error("Not signed in") } }
             .onSuccess { changed ->
                 sameAccount(epoch) {
                     _lists.value = _lists.value.map { if (it.key == key) changed else it }
@@ -1201,6 +1206,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 loadLists()
             }
         }
+    }
+
+    /**
+     * `POST /api/lists/defaults` (labels_v2): Add suggested labels and Restore default labels; the row as it is now, and
+     * the keys of the defaults added (none when the person had them all).
+     */
+    suspend fun addDefaultLabels(): List<String>? {
+        val epoch = graph.accountEpoch.get()
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { graph.api()?.addDefaultLists() ?: error("Not signed in") }
+                .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The default labels could not be added.") }
+                .getOrNull()
+        } ?: return null
+        sameAccount(epoch) { _lists.value = answer.data }
+        return answer.added
+    }
+
+    /**
+     * `POST /api/lists/{key}/restore` (2.0.0-ce): Undo after Delete, within its minute: the list back in its place and its
+     * label on the recordings that lost it.
+     */
+    suspend fun restoreList(key: String): Boolean {
+        val epoch = graph.accountEpoch.get()
+        val ok = withContext(Dispatchers.IO) {
+            runCatching { graph.api()?.restoreList(key) ?: error("Not signed in") }
+                .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The label could not be brought back.") }
+                .isSuccess
+        }
+        if (stillAccount(epoch)) {
+            // Its place moved the lists after it: read the row again, and the recordings that got the label back.
+            loadLists()
+            if (ok) refreshQuietly()
+        }
+        return ok
     }
 
     /** `PUT /api/lists/order`: [key] one place earlier ([delta] −1) or later (+1). */

@@ -78,6 +78,9 @@ object VmMessages {
         "The link could not be made." to R.string.v2_vm_link_not_made,
         "The list could not be saved." to R.string.v2_vm_list_not_saved,
         "The list could not be deleted." to R.string.v2_vm_list_not_deleted,
+        // Labels v2 (2.0.0-ce).
+        "The default labels could not be added." to R.string.v2_vm_lb_defaults_failed,
+        "The label could not be brought back." to R.string.v2_vm_lb_not_restored,
         "The lists could not be moved." to R.string.v2_vm_lists_not_moved,
         "The meeting pack could not be made." to R.string.v2_vm_pack_not_made,
         "The project could not be created." to R.string.v2_vm_project_not_created,

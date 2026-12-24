@@ -1839,10 +1839,18 @@ data class LibraryViewsDto(val folders: Map<String, Int>? = null)
 
 /**
  * One of the person's lists (contract 2.0.0-m): a label with its name, colour and place in the Library's chip row.
- * [key] is the name in lower case and names it in `/api/lists/{key}`; [color] is `#rrggbb` or null (made by labelling).
+ * [key] is the name in lower case and names it in `/api/lists/{key}`; [color] is `#rrggbb` or null (made by labelling);
+ * [icon] (2.0.0-ce) one of the shared icon names, or null for a coloured dot.
  */
 @Serializable
-data class ListDto(val key: String, val name: String, val color: String? = null, val position: Int = 0, val count: Int = 0)
+data class ListDto(
+    val key: String,
+    val name: String,
+    val color: String? = null,
+    val position: Int = 0,
+    val count: Int = 0,
+    val icon: String? = null
+)
 
 /** `GET /api/lists` and `PUT /api/lists/order`: the lists in their order. */
 @Serializable
@@ -1852,9 +1860,23 @@ data class ListsResponse(val data: List<ListDto> = emptyList())
 @Serializable
 data class ListResponse(val data: ListDto)
 
-/** `DELETE /api/lists/{key}`: the list gone and how many recordings lost its label. */
+/**
+ * `DELETE /api/lists/{key}`: the list gone and how many recordings lost its label; since 2.0.0-ce until when
+ * `POST /api/lists/{key}/restore` brings it back ([restoreUntil], a minute later).
+ */
 @Serializable
-data class ListDeletedAnswer(val key: String, val changed: Int = 0)
+data class ListDeletedAnswer(val key: String, val changed: Int = 0, @SerialName("restore_until") val restoreUntil: String? = null)
+
+/** `POST /api/lists/defaults` (2.0.0-ce): the whole row and the keys of the defaults it added. */
+@Serializable
+data class ListDefaultsAnswer(val data: List<ListDto> = emptyList(), val added: List<String> = emptyList())
+
+/** `POST /api/lists/{key}/restore` (2.0.0-ce): the list back in its place, and how many recordings got its label again. */
+@Serializable
+data class ListRestoredAnswer(val data: ListDto, val changed: Int = 0)
+
+/** A list's icon to set (2.0.0-ce): a shared icon's [name], or null to take it off (a coloured dot). */
+data class ListIcon(val name: String?)
 
 /**
  * Improve a transcript (contract 2.0.0-ac, RTX-01): one job per recording. `status` is waiting, running, done, failed or
