@@ -219,5 +219,10 @@
   "The microphone is off for EchoLedger, so practice can't hear you. Allow it in your computer's privacy settings.",
   "Some files couldn't be put back: :files. Their copies are in :folder.",
   "Some new files couldn't be removed: :files. Remove these if you don't want them.",
-  "EchoLedger is saving your recording."
+  "EchoLedger is saving your recording.",
+  "You're offline. Check your internet connection and try again.",
+  "EchoLedger couldn't reach the server. Try again in a moment.",
+  "The server took too long to answer. Try again in a moment.",
+  "The server's security certificate wasn't accepted, so EchoLedger didn't connect. Try again on another network.",
+  "The connection to the server was lost. Try again."
 ]

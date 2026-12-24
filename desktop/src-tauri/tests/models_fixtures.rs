@@ -7,7 +7,7 @@ mod common;
 use serde_json::{Value, json};
 
 use common::fixture;
-use desktop_lib::error::AppError;
+use desktop_lib::error::{AppError, Connection, NetworkFailure};
 use desktop_lib::net::models::*;
 use desktop_lib::stt::stream::Protocol;
 
@@ -613,8 +613,8 @@ fn errors_serialise_to_plain_messages() {
             "Server returned 422: The pairing code is invalid.",
         ),
         (
-            AppError::Network("connection refused".into()),
-            "Network error: connection refused",
+            AppError::Network(NetworkFailure { kind: Connection::Unreachable, detail: "connection refused".into() }),
+            "EchoLedger couldn't reach the server. Try again in a moment.",
         ),
         (AppError::msg("custom"), "custom"),
         (

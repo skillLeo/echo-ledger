@@ -298,7 +298,7 @@ Owner devices now: Mac 2.0.1 (installed 2026-11-17, start-up check passed), phon
 Builds:
 - **Mac:** 2.0.2 is already installed in /Applications. Its start-up check passed.
 - **Phone:** the 2.0.2 APK (code 22) is built from release/v2.0.2. It is installed over Wi-Fi with `adb install -r`, so data is kept. The S25 needs Settings › Developer options › Wireless debugging on.
-- **Windows:** the 2.0.2 installer is the `EchoLedger-windows-x64` artifact of the Desktop (Windows) run on release/v2.0.2 (Actions → Desktop (Windows) → release/v2.0.2 → Artifacts).
+- **Windows:** the 2.0.2 installer is the `EchoLedger-windows-x64` artifact of this repository's own Desktop (Windows) run at release/v2.0.2's commit, a push or a run started by hand, never a pull request's (Actions → Desktop (Windows) → filter `branch:release/v2.0.2 event:push` → the run whose commit is the branch's → Artifacts).
 
 Gate 3: approved 2026-11-17, no images pending.
 
@@ -341,8 +341,9 @@ Builds:
   (`sh desktop/scripts/smoke-mac.sh <app> 180`), installed over 2.0.2 in /Applications.
 - **Phone 2.0.2** (code 22, release/v2.0.2): installed over Wi-Fi with `adb install -r` (data kept). Turn on
   Settings › Developer options › Wireless debugging first. Not on a call.
-- **Windows 2.0.2**: the `EchoLedger-windows-x64` artifact of the Desktop (Windows) run on release/v2.0.2
-  (Actions → Desktop (Windows) → release/v2.0.2 → Artifacts).
+- **Windows 2.0.2**: the `EchoLedger-windows-x64` artifact of this repository's own Desktop (Windows) run at
+  release/v2.0.2's commit, never a pull request's (Actions → Desktop (Windows) → filter
+  `branch:release/v2.0.2 event:push` → the run whose commit is the branch's → Artifacts).
 
 ### 1. Mac 2.0.3 — the half-screen window, 25 min
 Before: Settings › Appearance in light mode, the app in English. At least 10 recordings in the Library, one with an

@@ -291,7 +291,7 @@ it('words Send receipt in Urdu, with its tiles, its answers and its notice, and 
         // A receipt's number in a sentence.
         'aria-label="رسید '.upgradeUrduIsolated('1').'، تصویر، پورے سائز میں کھولیں"', 'aria-label="رسید '.upgradeUrduIsolated('1').' ہٹائیں"',
         '<span>اسکرین شاٹ یا PDF یہاں چھوڑیں، یا <strong>فائل چنیں</strong></span>',
-        'JPEG، PNG، WebP یا PDF، زیادہ سے زیادہ 5 MB۔ اس بار '.upgradeUrduIsolated('2').' اور فائلیں۔',
+        'JPEG، PNG، WebP یا PDF، زیادہ سے زیادہ 5'."\u{00A0}".'MB۔ اس بار '.upgradeUrduIsolated('2').' اور فائلیں۔',
         '<label for="el-tid">ٹرانزیکشن ID (اختیاری)</label>', 'آپ کی رسید پر Transaction ID، TID یا Reference no. کے نام سے۔',
         '<label for="el-payer">ادا کرنے والے کا نام (اختیاری)</label>', 'آپ کی رسید صرف ہماری ادائیگیوں کی ٹیم دیکھتی ہے۔',
         '>ادائیگی کی تفصیل</a>',
