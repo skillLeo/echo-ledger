@@ -105,6 +105,23 @@ it('words the switch in Urdu', function () {
         ->assertNotified('اے آئی ایپس یہاں آپ کے سوا سب کے لیے بند ہیں');
 });
 
+it('refuses a member in their own language, and the switch\'s dialog saves with Save', function () {
+    $this->team->forceFill(['ai_apps' => false])->save();
+    $this->mate->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    $client = connectorRegister($this);
+    [, $challenge] = connectorPkce();
+    $this->actingAs($this->mate->fresh(), 'web')->withSession([WebProof::SESSION => ['user' => $this->mate->id, 'at' => now()->getTimestamp()]]);
+
+    $this->get(connectorAuthorizeUrl($client, $challenge))->assertForbidden()
+        ->assertSee('یہ اکاؤنٹ کوئی ایپ منسلک نہیں کر سکتا')->assertSee('آپ کے ورک اسپیس کے مالک نے اے آئی ایپس بند کر دی ہیں۔')
+        ->assertSee('کنسول کھولیں')->assertDontSee(WORKSPACE_SWITCH_OFF)->assertDontSee('auth_token');
+
+    app()->setLocale('en');
+    $this->actingAs($this->owner->fresh(), 'web');
+    Livewire::test(WorkspaceSettings::class)
+        ->assertActionExists('aiApps', fn (Action $action): bool => $action->getModalSubmitActionLabel() === 'Save');
+});
+
 it('keeps out what was sent from that workspace while the member works in another', function () {
     $sent = Fx::session($this->owner, Fx::device($this->owner), ['title' => 'Team pricing call', 'workspace_id' => $this->team->id]);
     Fx::transcript($sent, 'The walrus discount stays at ten percent');
