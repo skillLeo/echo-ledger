@@ -28,6 +28,10 @@
         'edge' => $edge, 'edges' => $edges];
     // UX-02 (v21_panel_flyout): the flyouts, the pin and the top bar's ⊟ (its name for the place you are in).
     $flyouts = \App\Filament\Support\ConsoleV2::panelFlyout();
+    // projects_v2: the redesigned Projects panel, with Find a project and New project in its head.
+    $projectsV2 = \App\Filament\Support\ConsoleV2::projectsV2();
+    $newProject = $projectsV2 && ! \App\Services\Workspaces\ConsoleAccess::readOnly() && \App\Filament\Resources\Clients\ClientResource::canCreate()
+        ? \App\Filament\Resources\Clients\ClientResource::getUrl('create') : null;
     if ($flyouts) {
         $config['flyouts'] = true;
         $config['show'] = in_array($here, $panels, true) ? __('Show the :place panel', ['place' => $places[$here]['label']]) : null;
@@ -135,6 +139,7 @@
                             x-bind:hidden="shown() !== @js($key)" id="v2-panel-{{ $key }}">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="{{ $place['url'] }}" data-panel-home="{{ $key }}">{{ $place['label'] }}</a></h2>
+@includeWhen($key === 'projects' && $projectsV2, 'filament.v2.projects-panel-tools', ['newProject' => $newProject])
                                 @if ($flyouts)
                                     {{-- UX-02: in a small window (760 to 1199 px) the pin keeps the panel beside the page there; unpinned it is
                                          a flyout again. Kept in this browser for small windows. --}}
@@ -153,7 +158,7 @@
                                 </button>
                             </header>
                             <div class="v2-panel-body" x-on:click="if ($event.target.closest('a[href]')) closeFlyout('chosen')">
-                                @include('filament.v2.frame-panel-'.$key)
+                                @include('filament.v2.frame-panel-'.$key.($key === 'projects' && $projectsV2 ? '-v2' : ''))
                             </div>
                         </section>
                     @endforeach

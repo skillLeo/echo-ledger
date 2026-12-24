@@ -459,6 +459,14 @@ class Sidebar extends FilamentSidebar
         return Shell::remember($user, $key, $value);
     }
 
+    /** Since projects_v2: the Projects panel's Sort projects (Name or Recent), kept for the person; the panel is drawn again in it. */
+    public function sortProjects(string $sort): void
+    {
+        $user = auth()->user();
+        abort_unless($user instanceof User, 403);
+        Shell::remember($user, 'projects_sort', $sort);
+    }
+
     public function render(): View
     {
         // Since v2.0: the five-module sidebar under ui_v2.shell (the classic one otherwise, unchanged).

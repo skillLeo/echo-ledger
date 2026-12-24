@@ -89,6 +89,9 @@
         'list' => '<path d="M9 6.5h11M9 12h11M9 17.5h11"/>'.$dot(4.8, 6.5).$dot(4.8, 12).$dot(4.8, 17.5),
         'table' => '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/>',
         'columns' => '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.2 4.5v15M14.8 4.5v15"/>',
+        // All projects (the apps' AllProjectsIcon) and a list's sort (Sort projects).
+        'grid' => '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+        'sort' => '<path d="m3.5 8.5 3.5-3.5 3.5 3.5M7 5v14M20.5 15.5 17 19l-3.5-3.5M17 19V5"/>',
         'group' => '<path d="M4 5.5h16M4 12.5h16"/><path d="M7 8.5h10M7 15.5h10M7 18.5h7"/>',
         'plus' => '<path d="M12 5v14M5 12h14"/>',
         'record' => '<circle cx="12" cy="12" r="8"/>'.$dot(12, 12, 4),

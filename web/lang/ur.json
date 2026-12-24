@@ -3693,5 +3693,13 @@
     "Paying accounts refused": "رد ہونے والے ادائیگی کرنے والے اکاؤنٹس",
     "By app and version, last 24 hours": "ایپ اور ورژن کے لحاظ سے، پچھلے 24 گھنٹے",
     "No app asked for a live session in the last 24 hours.": "پچھلے 24 گھنٹوں میں کسی ایپ نے لائیو سیشن نہیں مانگا۔",
-    "Version": "ورژن"
+    "Version": "ورژن",
+    "Show :name's recordings": ":name کی ریکارڈنگز دکھائیں",
+    "Hide :name's recordings": ":name کی ریکارڈنگز چھپائیں",
+    ":name's recordings": ":name کی ریکارڈنگز",
+    "View all :count": "تمام :count دیکھیں",
+    "Sort projects: :sort": "پروجیکٹس کی ترتیب: :sort",
+    "Sort projects": "پروجیکٹس کی ترتیب",
+    "No project matches": "کوئی پروجیکٹ نہیں ملا",
+    "Matches": "نتائج"
 }

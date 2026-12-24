@@ -2658,6 +2658,316 @@ html[dir='rtl'] .v2-lib-line .v2-row-meta[dir='auto'] {
 .v2-project-icon--amber { background-color: var(--el-role-label-amber-fill); color: var(--el-role-label-amber-text); }
 .v2-project-icon--green { background-color: var(--el-role-label-green-fill); color: var(--el-role-label-green-text); }
 
+/* The redesigned Projects panel (projects_v2, filament.v2.frame-panel-projects-v2), as the apps' (desktop .el-pv2-*):
+   32 px rows of 13 px text, 20 px marks, names in the primary colour; a project's chevron and its menu's chevron sit in
+   room kept for them, the menu's shown on hover and keyboard focus, so nothing moves. Each level indents 16 px; a
+   recording sits under its project's name, past the chevron and the mark. */
+.v2-pv2 {
+    display: flex;
+    flex-direction: column;
+    gap: var(--el-space-4);
+}
+
+.v2-pv2-list,
+.v2-pv2-sub {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.v2-pv2-all,
+.v2-pv2-main,
+.v2-pv2-rec-hit {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    min-inline-size: 0;
+    min-block-size: var(--el-space-32);
+    color: var(--el-role-text-primary);
+    font-size: var(--el-text-small-size);
+    line-height: var(--el-text-small-line);
+    text-decoration: none;
+}
+
+.v2-pv2-all {
+    padding-inline: calc(var(--el-space-4) + var(--el-space-24) + var(--el-space-2)) var(--el-space-8);
+    border-radius: var(--el-radius-md);
+}
+
+.v2-pv2-all:hover,
+.v2-pv2-row:hover,
+.v2-pv2-rec-hit:hover {
+    background-color: var(--el-role-state-hover);
+}
+
+.v2-pv2-all.is-on,
+.v2-pv2-row.is-on,
+.v2-pv2-rec-hit[aria-current='page'] {
+    background-color: var(--el-role-state-selected);
+}
+
+.v2-pv2-all.is-on .v2-pv2-name,
+.v2-pv2-row.is-on .v2-pv2-name {
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-pv2-all-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: var(--el-space-20);
+    block-size: var(--el-space-20);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-pv2-all:focus-visible,
+.v2-pv2-main:focus-visible,
+.v2-pv2-rec-hit:focus-visible,
+.v2-pv2-more:focus-visible,
+.v2-pv2-fold:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: calc(-1 * var(--el-focus-width));
+    border-radius: var(--el-radius-md);
+}
+
+.v2-pv2-section {
+    display: flex;
+    flex-direction: column;
+    margin-block-start: var(--el-space-8);
+}
+
+.v2-pv2-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--el-space-4);
+    min-block-size: var(--el-space-24);
+    padding-inline: var(--el-space-8) var(--el-space-4);
+}
+
+.v2-pv2-section-title {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-pv2-archived {
+    min-block-size: var(--el-space-24);
+    padding-inline: var(--el-space-8) var(--el-space-4);
+}
+
+.v2-pv2-row {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-2);
+    padding-inline: calc(var(--el-space-4) + var(--el-space-16) * var(--el-tree-depth, 0)) var(--el-space-4);
+    border-radius: var(--el-radius-md);
+}
+
+.v2-pv2-item.el-drop-over > .v2-pv2-row {
+    background-color: var(--el-role-accent-soft);
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+}
+
+.v2-pv2-main {
+    flex: 1;
+}
+
+.v2-pv2-name,
+.v2-pv2-rec-title {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.v2-pv2-fold,
+.v2-pv2-more {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    inline-size: var(--el-space-24);
+    block-size: var(--el-space-24);
+    padding: 0;
+    border: 0;
+    border-radius: var(--el-radius-sm);
+    background: none;
+    color: var(--el-role-text-secondary);
+    cursor: pointer;
+}
+
+.v2-pv2-fold:hover,
+.v2-pv2-more:hover {
+    background-color: var(--el-role-state-hover);
+    color: var(--el-role-text-primary);
+}
+
+.v2-pv2-more {
+    visibility: hidden;
+}
+
+.v2-pv2-row:hover .v2-pv2-more,
+.v2-pv2-row:focus-within .v2-pv2-more,
+.v2-pv2-more[aria-expanded='true'] {
+    visibility: visible;
+}
+
+/* A touch screen has no hover: the menu's chevron always shows there. */
+@media (hover: none) {
+    .v2-pv2-more {
+        visibility: visible;
+    }
+}
+
+.v2-pv2-fold-room {
+    flex: none;
+    inline-size: var(--el-space-24);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .v2-pv2-caret {
+        transition: transform var(--el-motion-fast) var(--el-motion-ease-out);
+    }
+}
+
+.v2-pv2-fold[aria-expanded='true'] .v2-pv2-caret {
+    transform: rotate(90deg);
+}
+
+[dir='rtl'] .v2-pv2-fold[aria-expanded='true'] .v2-pv2-caret {
+    transform: rotate(-90deg);
+}
+
+.v2-pv2-rec-hit {
+    inline-size: 100%;
+    box-sizing: border-box;
+    padding-inline: calc(var(--el-space-8) + var(--el-space-16) * var(--el-tree-depth, 1) + var(--el-space-24) + var(--el-space-2)) var(--el-space-8);
+    border-radius: var(--el-radius-md);
+    color: var(--el-role-text-secondary);
+}
+
+.v2-pv2-rec-hit[aria-current='page'] {
+    color: var(--el-role-text-primary);
+}
+
+.v2-pv2-rec-icon {
+    flex: none;
+    inline-size: var(--el-icon-sm);
+    block-size: var(--el-icon-sm);
+}
+
+.v2-pv2-rec-title {
+    flex: 1;
+}
+
+.v2-pv2-rec-when {
+    flex: none;
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    font-variant-numeric: tabular-nums;
+}
+
+.v2-pv2-view-all {
+    color: var(--el-role-accent-text);
+}
+
+.v2-pv2-none {
+    margin: 0;
+    padding: var(--el-space-8);
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+}
+
+.v2-pv2-find {
+    padding-inline: var(--el-space-4);
+}
+
+/* Sort projects: a small menu under its button, Name or Recent, the one in use ticked. */
+.v2-pv2-sort {
+    position: relative;
+}
+
+.v2-pv2-sort-menu {
+    position: absolute;
+    z-index: 30;
+    inset-block-start: calc(100% + var(--el-space-4));
+    inset-inline-end: 0;
+    display: flex;
+    flex-direction: column;
+    min-inline-size: calc(var(--el-space-64) * 2);
+    padding: var(--el-space-4);
+    border: var(--el-border-hairline) solid var(--el-role-border-default);
+    border-radius: var(--el-radius-md);
+    background-color: var(--el-role-bg-surface);
+    box-shadow: var(--el-shadow-2);
+}
+
+.v2-pv2-sort-item {
+    display: flex;
+    align-items: center;
+    gap: var(--el-space-8);
+    min-block-size: var(--el-space-32);
+    padding-inline: var(--el-space-8);
+    border: 0;
+    border-radius: var(--el-radius-sm);
+    background: none;
+    color: var(--el-role-text-primary);
+    font-size: var(--el-text-small-size);
+    text-align: start;
+    cursor: pointer;
+}
+
+.v2-pv2-sort-item:hover,
+.v2-pv2-sort-item:focus-visible {
+    background-color: var(--el-role-state-hover);
+}
+
+.v2-pv2-sort-check {
+    display: inline-flex;
+    inline-size: var(--el-icon-sm);
+    color: var(--el-role-accent-text);
+}
+
+/* The panel head's Find a project and New project, beside its title. */
+.v2-panel-tool {
+    flex: none;
+}
+
+/* In the other theme's sidebar style (drawn the other way round, as the frame's rows: Settings › Appearance › Sidebar
+   style), the panel's words take its light text, its quieter words (a recording, a time, a section's title) the frame's
+   quieter colour, and hover and the open project the frame's other rows' look. */
+:root[data-theme='light'] .v2-frame[data-style='dark'] :is(.v2-pv2-all, .v2-pv2-main, .v2-pv2-fold, .v2-pv2-more, .v2-pv2-all-mark),
+:root[data-theme='dark'] .v2-frame[data-style='light'] :is(.v2-pv2-all, .v2-pv2-main, .v2-pv2-fold, .v2-pv2-more, .v2-pv2-all-mark) {
+    color: var(--el-role-bg-subtle);
+}
+
+:root[data-theme='light'] .v2-frame[data-style='dark'] :is(.v2-pv2-rec-hit, .v2-pv2-rec-when, .v2-pv2-section-title, .v2-pv2-none),
+:root[data-theme='dark'] .v2-frame[data-style='light'] :is(.v2-pv2-rec-hit, .v2-pv2-rec-when, .v2-pv2-section-title, .v2-pv2-none) {
+    color: color-mix(in srgb, var(--el-role-bg-subtle) 75%, var(--el-role-text-primary));
+}
+
+:root[data-theme='light'] .v2-frame[data-style='dark'] :is(.v2-pv2-all:hover, .v2-pv2-row:hover, .v2-pv2-rec-hit:hover, .v2-pv2-all.is-on, .v2-pv2-row.is-on, .v2-pv2-rec-hit[aria-current='page'], .v2-pv2-fold:hover, .v2-pv2-more:hover),
+:root[data-theme='dark'] .v2-frame[data-style='light'] :is(.v2-pv2-all:hover, .v2-pv2-row:hover, .v2-pv2-rec-hit:hover, .v2-pv2-all.is-on, .v2-pv2-row.is-on, .v2-pv2-rec-hit[aria-current='page'], .v2-pv2-fold:hover, .v2-pv2-more:hover) {
+    background-color: var(--el-role-text-secondary);
+    color: var(--el-role-bg-surface);
+}
+
+:root[data-theme='light'] .v2-frame[data-style='dark'] :is(.v2-pv2-row:hover, .v2-pv2-row.is-on) :is(.v2-pv2-main, .v2-pv2-fold, .v2-pv2-more),
+:root[data-theme='dark'] .v2-frame[data-style='light'] :is(.v2-pv2-row:hover, .v2-pv2-row.is-on) :is(.v2-pv2-main, .v2-pv2-fold, .v2-pv2-more) {
+    color: var(--el-role-bg-surface);
+}
+
+:root[data-theme='light'] .v2-frame[data-style='dark'] .v2-pv2-view-all,
+:root[data-theme='dark'] .v2-frame[data-style='light'] .v2-pv2-view-all {
+    color: var(--el-role-accent-soft);
+}
+
 /* Selection on the Library list (U9): a selected row is tinted, never marked with a coloured start bar (anti-template
    rule 4), and Filament's red "Clear" link goes: the selection bar's × already clears it, and red is for deleting. */
 .v2-library .fi-ta-record.fi-selected::before {

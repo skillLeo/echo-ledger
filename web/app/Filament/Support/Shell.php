@@ -101,7 +101,7 @@ final class Shell
     /**
      * The person's shell choices, each checked, or its default.
      *
-     * @return array{width: int, collapsed: bool, style: string, open: list<string>, density: string, clock: string, layout: string, language: string, app_language: string, compact_rail: bool}
+     * @return array{width: int, collapsed: bool, style: string, open: list<string>, density: string, clock: string, layout: string, language: string, app_language: string, compact_rail: bool, projects_sort: string}
      */
     public static function preferences(?User $user = null): array
     {
@@ -123,6 +123,8 @@ final class Shell
             'app_language' => is_string($saved['app_language'] ?? null) && isset(ConsoleV2::LANGUAGES[$saved['app_language']]) ? $saved['app_language'] : 'en',
             // The new frame's rail with its icons only (Settings › Appearance › Compact rail), as in the apps.
             'compact_rail' => ($saved['compact_rail'] ?? false) === true,
+            // Since projects_v2: the Projects panel's order, by name or the newest recording first (Sort projects).
+            'projects_sort' => ($saved['projects_sort'] ?? null) === 'recent' ? 'recent' : 'name',
         ];
     }
 
@@ -142,6 +144,7 @@ final class Shell
             'language' => $value === '' ? '' : (is_string($value) && LanguageChoice::normalize($value) === $value ? $value : null),
             'app_language' => is_string($value) && isset(ConsoleV2::LANGUAGES[$value]) ? $value : null,
             'open' => is_array($value) ? array_values(array_intersect(self::GROUPS, array_filter($value, 'is_string'))) : null,
+            'projects_sort' => in_array($value, ['name', 'recent'], true) ? $value : null,
             default => null,
         };
         if ($clean === null) {
