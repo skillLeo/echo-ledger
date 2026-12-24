@@ -2059,6 +2059,12 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
     opacity: 0;
 }
 
+/* With the row menu, selecting starts from the menu's Select: until a row is chosen the hidden box takes no click, so a
+   click at the row's start edge opens it and a right-click there opens its menu (BW-78). The keyboard still reaches it. */
+.v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record > .fi-ta-record-checkbox:not(:focus-visible) {
+    pointer-events: none;
+}
+
 .v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record:hover:not(:has(> .fi-ta-record-checkbox:focus-visible)) .v2-row-tile {
     visibility: visible;
 }

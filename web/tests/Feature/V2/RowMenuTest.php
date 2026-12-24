@@ -106,6 +106,20 @@ it('runs the row to its end while on, so a right-click at its end opens its menu
     expect($css)->toMatch('~\.v2-library\.is-row-menu \.fi-ta-record \.fi-ta-actions\s*\{\s*display:\s*none;\s*\}~');
 });
 
+it('keeps the hidden select box from taking a click at the row\'s start edge while on, as before while off (BW-78)', function () {
+    // While on, selecting starts from the menu's Select: the box, kept at opacity 0, took the click at the row's start
+    // edge (the row was chosen, not opened) and a right-click there (the browser's menu, not the row's).
+    $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(resource_path('css/v2/console.css')));
+    $rule = '~\.v2-library\.is-row-menu \.fi-ta-ctn:not\(:has\(\.fi-ta-record-checkbox:checked\)\) \.fi-ta-record > \.fi-ta-record-checkbox:not\(:focus-visible\)\s*\{\s*pointer-events:\s*none;\s*\}~';
+
+    expect($css)->toMatch($rule);
+    // Off, and once a row is chosen, the box takes clicks as before: no other rule turns them off.
+    preg_match_all('~([^{}]+)\{[^}]*pointer-events:\s*none[^}]*\}~', $css, $m);
+    $boxes = array_values(array_filter(array_map('trim', $m[1]), fn (string $s): bool => str_contains($s, 'fi-ta-record-checkbox')));
+    // The Library carries is-row-menu only while on (above).
+    expect($boxes)->toHaveCount(1)->and($boxes[0])->toStartWith('.v2-library.is-row-menu');
+});
+
 it('lists the rows\' one menu while on: Select and For AI, with screens › the browser\'s, Remove important in Urdu too', function () {
     rowMenuConsole(true);
     app()->setLocale('ur');

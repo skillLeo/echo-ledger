@@ -221,6 +221,43 @@ test.describe('Change plan on Free', () => {
     });
 });
 
+// The Library's row menu is off at launch: E2E_ROW_MENU=1 runs this with it on (README); without, it checks the rows as
+// they were.
+test('BW-78: with the row menu on, a click at a row\'s start edge opens it and a right-click there opens its menu', async ({ page, language }) => {
+    const rowMenu = process.env.E2E_ROW_MENU === '1';
+    await page.goto('/app/sessions');
+    await settle(page);
+    await expect(page.locator('.v2-library.is-row-menu')).toHaveCount(rowMenu ? 1 : 0);
+    const row = page.locator('.v2-library .fi-ta-record').nth(1);
+    await row.scrollIntoViewIfNeeded();
+    const edge = await row.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        // 14 px in from the start edge: on the hidden select box, before the source's mark (right in Urdu).
+        return { x: getComputedStyle(el).direction === 'rtl' ? r.right - 14 : r.left + 14, y: r.top + r.height / 2 };
+    });
+    const hit = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('fi-ta-record-checkbox') ?? false, edge);
+    const chosen = page.locator('.fi-ta-record-checkbox:checked');
+    await page.mouse.move(edge.x, edge.y);
+
+    if (!rowMenu) {
+        // Off, as before: the box shows on hover, so it is seen before a click there chooses the row.
+        expect(await hit()).toBe(true);
+        await expect(row.locator('> .fi-ta-record-checkbox')).toHaveCSS('opacity', '1');
+        await page.mouse.click(edge.x, edge.y);
+        await expect(chosen).toHaveCount(1);
+
+        return;
+    }
+    expect(await hit()).toBe(false);
+    await page.mouse.click(edge.x, edge.y, { button: 'right' });
+    await expect(page.locator('.v2-ctx').filter({ hasText: say(language, 'Select') })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(edge.x, edge.y);
+    // Opened: in the reading pane beside the list when wide, on its own page when narrow; never chosen.
+    await expect(page).toHaveURL(/\/app\/sessions(\/[^/?]+|\?(.*&)?selected=)/);
+    await expect(chosen).toHaveCount(0);
+});
+
 test.describe('admin', () => {
     test.use({ who: 'admin' });
 
