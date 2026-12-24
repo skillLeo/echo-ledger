@@ -234,6 +234,7 @@ fn grant(ws_url: String) -> Grant {
         protocol: Some("assemblyai_v3".into()),
         ws_url: Some(ws_url),
         max_session_seconds: Some(10_800),
+        redeem_by: None,
         audio: Some(AudioSpec { encoding: "pcm_s16le".into(), sample_rate: 16_000, channels: 1, frame_ms: FRAME_MS }),
         init_messages: vec![],
     }
