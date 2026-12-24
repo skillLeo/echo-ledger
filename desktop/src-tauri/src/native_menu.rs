@@ -577,9 +577,9 @@ pub fn window_point(x: f64, y: f64, page: Option<PageSize>, window: (f64, f64), 
     let (sx, sy) = (ratio(win_w, page.map(|p| p.width)), ratio(win_h, page.map(|p| p.height)));
     let (mut px, mut py) = (if x.is_finite() { x * sx } else { 0.0 }, if y.is_finite() { y * sy } else { 0.0 });
     let (menu_w, menu_h) = (if real(menu.0) { menu.0 } else { 0.0 }, if real(menu.1) { menu.1 } else { 0.0 });
-    if end {
-        px -= menu_w;
-    } else if menu_w > 0.0 && real(win_w) && px + menu_w > win_w - MENU_MARGIN && px - menu_w >= MENU_MARGIN {
+    // A right-to-left menu ends at the point; any other goes left only when it would not fit to the right.
+    let no_room_right = menu_w > 0.0 && real(win_w) && px + menu_w > win_w - MENU_MARGIN && px - menu_w >= MENU_MARGIN;
+    if end || no_room_right {
         px -= menu_w;
     }
     if menu_h > 0.0 && real(win_h) && py + menu_h > win_h - MENU_MARGIN && py - menu_h >= MENU_MARGIN {
