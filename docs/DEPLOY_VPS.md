@@ -122,8 +122,9 @@ as with the rule above.
 
 **Phone App Links and passkeys (since 2.0.0-l):** set `ECHOLEDGER_ANDROID_FINGERPRINTS` to the SHA-256 of the phone app's
 release signing key (comma separated if more than one). It is empty by default, and until it is set Android App Links
-and phone passkeys stay off (`/.well-known/assetlinks.json` lists no key, `passkeys_available` is false). The debug
-builds' keys belong only in a local `.env` (see `.env.example`).
+and phone passkeys stay off (`/.well-known/assetlinks.json` lists no key, `passkeys_available` is false), and
+`echoledger:publish-release` refuses every APK (since 2.0.0-ci it publishes only one signed with a key listed here). The
+debug builds' keys belong only in a local `.env` (see `.env.example`).
 
 ## PHP-FPM workers and pictures
 

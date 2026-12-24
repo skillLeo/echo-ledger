@@ -15,6 +15,9 @@ tools=$(ls -d "$sdk"/build-tools/* 2>/dev/null | sort -V | tail -1)
 
 # The certificate that signed the website's debug builds up to 2.2.0.
 old_debug=d217d196652559760dc0a9f2380a0169ff1e07ccaf2093ff6deb597ab1271415
+# The release key's certificate: installed phones take an update signed only with it (the server's publish-release
+# pins the same, from ECHOLEDGER_ANDROID_FINGERPRINTS). RELEASE_CERT_SHA256 names another for a rehearsal's throwaway key.
+release_cert=$(printf '%s' "${RELEASE_CERT_SHA256:-0372a09e106b8ecea9637e0a241ea221cbb2d1dcb92b9c02cbaaaf36294e3e3f}" | tr -d ': ' | tr 'A-F' 'a-f')
 
 fail() { echo "FAIL  $1" >&2; exit 1; }
 pass() { echo "ok    $1"; }
@@ -46,3 +49,9 @@ if lineage=$("$tools/apksigner" lineage --in "$apk" --print-certs 2>/dev/null); 
   grep -qi "$old_debug" <<<"$lineage" && fail "the debug key of the builds up to 2.2.0 is in the signing history"
 fi
 pass "signed, and with no debug key"
+signers=$( (grep -i "^Signer.*certificate SHA-256 digest: " <<<"$verify" || true) | sed 's/.*digest: //' | tr 'A-F' 'a-f' | sort -u)
+[ -n "$signers" ] || fail "no signer certificate in apksigner's answer"
+while read -r digest; do
+  [ "$digest" = "$release_cert" ] || fail "signed with another key ($digest), not the release key: phones would refuse this update"
+done <<<"$signers"
+pass "signed with the release key"

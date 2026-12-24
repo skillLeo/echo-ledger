@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Models\AppRelease;
 use App\Support\ApkCheck;
+use App\Support\UpdaterSignature;
 use Illuminate\Console\Command;
 use Illuminate\Http\File;
 use Illuminate\Support\Facades\Storage;
@@ -14,6 +15,10 @@ use Illuminate\Support\Facades\Storage;
  * Puts an app build on the downloads page and in the update manifests (since v1.5, docs/API.md "Public pages and app
  * downloads"): the file is copied to the "downloads" disk, measured and hashed; publishing the same platform and
  * version again replaces it. Older builds stay listed.
+ *
+ * Since 2.0.0-ci it publishes only what installed apps will take: a phone build signed with the release key, its version
+ * code and name read from the APK itself (`--code`, when given, must agree; the name must be `--app-version`), and a
+ * desktop updater signature made with the apps' key for that file and version (App\Support\UpdaterSignature).
  */
 final class PublishRelease extends Command
 {
@@ -21,7 +26,7 @@ final class PublishRelease extends Command
         {file : The build: the APK, the Windows installer, or the Mac disk image}
         {--platform= : android, windows, macos-arm or macos-intel}
         {--app-version= : The version people see, e.g. 1.5.0 or 1.5.0-beta.2}
-        {--code= : The phone build\'s version code (needed for android)}
+        {--code= : Android, optional: the version code you expect; it is read from the APK and must agree}
         {--notes= : What changed, in a sentence or two}
         {--updater-file= : Mac only: the .app.tar.gz the desktop updater installs}
         {--signature= : Desktop only: the updater signature (.sig) of the installer, or of --updater-file on a Mac}';
@@ -58,16 +63,25 @@ final class PublishRelease extends Command
 
         $code = null;
         if ($platform === AppRelease::ANDROID) {
-            $code = filter_var($this->option('code'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-            if ($code === false) {
-                return $this->refuse('A phone build needs --code, its version code (a whole number above 0).');
-            }
             // After 2.2.0, only the release build, signed with the release key, goes on the downloads page.
             $problems = app(ApkCheck::class)->check($file);
             if ($problems !== []) {
                 return $this->refuse('This APK can\'t go on the downloads page: '.implode('; ', $problems)
                     .'. Publish the release build (assembleFullRelease) signed with the release key: mobile/RELEASE.md.');
             }
+            // Since 2.0.0-ci the version code and name are the APK's own, never what was typed.
+            $read = app(ApkCheck::class)->read($file);
+            if ($read === null) {
+                return $this->refuse('This APK\'s version code and name could not be read from its manifest.');
+            }
+            if ($read['name'] !== $version) {
+                return $this->refuse("This APK is version {$read['name']}, not {$version}. Publish the build of the version you release.");
+            }
+            $typed = $this->option('code');
+            if ($typed !== null && (string) $typed !== (string) $read['code']) {
+                return $this->refuse("This APK's version code is {$read['code']}, not ".mb_substr((string) $typed, 0, 20).'.');
+            }
+            $code = $read['code'];
         }
 
         $updater = $this->option('updater-file');
@@ -87,6 +101,12 @@ final class PublishRelease extends Command
             $signature = is_file($sigPath) ? trim((string) file_get_contents($sigPath)) : '';
             if ($signature === '' || strlen($signature) > 4000) {
                 return $this->refuse("The signature file {$sigPath} is missing or not an updater signature.");
+            }
+            // Since 2.0.0-ci: only a signature every installed app will take (the Mac's of its .app.tar.gz).
+            $problems = app(UpdaterSignature::class)->check($updater !== null ? (string) $updater : $file, $signature, $version);
+            if ($problems !== []) {
+                return $this->refuse('The installed apps would refuse this updater signature: '.implode('; ', $problems)
+                    .'. Sign the build with the apps\' updater key for this version: desktop/RELEASE.md.');
             }
         }
 
