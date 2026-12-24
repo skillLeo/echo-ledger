@@ -2969,6 +2969,10 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-rec__hit:focus-visible { outline-offset: calc(var(--el-focus-offset) * -1); }
 /* The box: on hover and keyboard focus, always while selecting; it takes no room otherwise. */
 .el-rec__pick { position: relative; display: none; flex: none; }
+/* Just arrived in an open list: a short tint that fades, the row in its place (no slide, no jump). */
+.el-rec--fresh { animation: el-rec-fresh 1.6s ease-out; }
+@keyframes el-rec-fresh { from { background: var(--el-role-accent-soft); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .el-rec--fresh { animation: none; } }
 .el-rec:hover .el-rec__pick, .el-rec:focus-within .el-rec__pick, .el-rec--picking .el-rec__pick, .el-rec--selected .el-rec__pick { display: inline-flex; }
 .el-rec:hover .el-rec__mark, .el-rec:focus-within .el-rec__mark { display: none; }
 .el-rec--picking .el-rec__mark { display: none; }
