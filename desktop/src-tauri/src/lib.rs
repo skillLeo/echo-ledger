@@ -193,6 +193,9 @@ pub struct AppState {
     pub prefs_drain: crate::call_prefs::Drain,
     /// The server said who this computer is signed in as (or that it has no accounts) this run.
     pub owner_checked: AtomicBool,
+    /// One sign-in at a time (`adopt_registration`), from reading the token before to its mark gone: the mark's entries
+    /// follow the keychain's writes in the same order, and no update of the mark is lost.
+    pub sign_in_lock: tokio::sync::Mutex<()>,
     /// What is left of a sign-in a crash cut short (`owner::cut_short`): one the start could not finish is finished by
     /// the upload worker first (nothing is sent until then) or by the next sign-in before it begins; a token to forget is
     /// forgotten as the keychain is read (`load_token`).
@@ -308,6 +311,7 @@ impl AppState {
             rule_offer: Mutex::new(crate::call_prefs::OfferSlot::default()),
             prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
+            sign_in_lock: tokio::sync::Mutex::new(()),
             cut_short: Mutex::new(cut_short),
             sign_ins: owner::SignIns::default(),
             updates: updates::Updates::default(),
@@ -590,11 +594,13 @@ impl AppState {
 
     /// The sign-in a sign-in that could not be taken over leaves (`before`, the settings as they were): its server,
     /// pins, device and sign-in id again, nothing else touched.
-    pub fn restore_sign_in(&self, before: &Settings) {
+    /// An error when settings.json could not be written back (they are the sign-in before's in memory all the same).
+    pub fn restore_sign_in(&self, before: &Settings) -> AppResult<()> {
         let restored = self.update_settings(|s| s.keep_sign_in_of(before));
-        if let Err(e) = restored {
+        if let Err(e) = &restored {
             eprintln!("[echoledger] the sign-in before could not be kept on disk: {e}");
         }
+        restored.map(|_| ())
     }
 
     pub fn api(&self) -> AppResult<ApiClient> {

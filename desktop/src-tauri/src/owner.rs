@@ -306,7 +306,6 @@ pub fn recovered_owner(kept: Option<&RecordingOwner>, sign_in_now: Option<&str>,
 /// settings name. An entry is never replaced by a later sign-in, and goes only with its own sign-in ([`sign_in_done`]).
 #[derive(Default, Serialize, Deserialize)]
 struct SigningIn {
-    #[serde(default)]
     attempts: Vec<Attempt>,
 }
 
@@ -319,10 +318,14 @@ struct Attempt {
     pins: Vec<String>,
 }
 
-/// The mark as it is: none, or `Err` when it is there but can't be read.
+/// The mark as it is: none, or `Err` when it is there but can't be read. One that names no sign-in (an older form, which
+/// held only an id) can't be read either: which server its token is for is not known.
 fn read_mark(data_dir: &Path) -> Result<Option<SigningIn>, ()> {
     match std::fs::read(paths::signing_in(data_dir)) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|_| ()),
+        Ok(bytes) => match serde_json::from_slice::<SigningIn>(&bytes) {
+            Ok(mark) if !mark.attempts.is_empty() => Ok(Some(mark)),
+            _ => Err(()),
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(()),
     }
@@ -2011,6 +2014,25 @@ mod tests {
         let seventh = begin_sign_in(dir, SERVER, &[]).unwrap();
         sign_in_done(dir, &seventh, true).unwrap();
         assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Nothing);
+    }
+
+    #[test]
+    fn a_mark_of_the_older_form_counts_as_one_whose_server_is_not_known() {
+        // Security review: a mark kept as an id alone (or naming no sign-in) says nothing of the server its token is for:
+        // it is not read as empty, and a later sign-in keeps it as a sign-in to a server not known.
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path();
+        for older in [&br#"{"id":"0b6f0c1e-9d1a-4d6e-8f2b-older"}"#[..], br#"{"attempts":[]}"#, b"{}"] {
+            std::fs::write(paths::signing_in(dir), older).unwrap();
+            assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget);
+            let failed = begin_sign_in(dir, SERVER, &[]).unwrap();
+            sign_in_done(dir, &failed, false).unwrap();
+            assert!(sign_in_cut_short(dir));
+            assert_eq!(cut_short(dir, Some(SERVER)), CutShort::Forget, "its token may still be any server's");
+            let handed = begin_sign_in(dir, SERVER, &[]).unwrap();
+            sign_in_done(dir, &handed, true).unwrap();
+            assert!(!sign_in_cut_short(dir), "a sign-in handed over replaced it");
+        }
     }
 
     #[test]

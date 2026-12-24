@@ -306,6 +306,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     // The keychain first, outside the queue's lock (it may be slow, or ask the person): the token the app uses is the one
     // in memory, set under the lock below. A keychain that refuses leaves everything as it was; so does a queue that
     // can't be handed over, the keychain given back the token before (`restore_token`).
+    // One sign-in at a time from here until its mark is gone: the mark's entries follow the keychain's writes in order.
+    let one_at_a_time = state.sign_in_lock.lock().await;
     let previous = state.token.lock().unwrap_or_else(|p| p.into_inner()).clone();
     // A sign-in a crash cut short that is not finished yet is finished first (its queue set aside for its account), under
     // the queue lock: a new sign-in never takes over its mark or its token before that.
@@ -324,7 +326,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         forget_sign_in_mark(&state.data_dir, &signing_in, false);
         return Err(AppError::Keychain(e));
     }
-    let handed: AppResult<()> = {
+    // What a hand-over that failed failed with, and whether settings.json is the sign-in before's again.
+    let handed: Result<(), (AppError, bool)> = {
         // Held until the new sign-in's id is noted: whatever reads the sign-in id and the token under this lock
         // (call_prefs) finds both of the last sign-in or both of this one, never one of each.
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
@@ -352,9 +355,10 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         });
         match taken_over {
             Err(e) => {
-                // A settings file that could not be written was changed in memory all the same: as it was again.
-                state.restore_sign_in(&before);
-                Err(e)
+                // A settings file that could not be written was changed in memory all the same: as it was again, on
+                // disk too when it can be written.
+                let settings_back = state.restore_sign_in(&before).is_ok();
+                Err((e, settings_back))
             }
             Ok(_) => {
                 // What was asked for in the sign-in before is told from what this one asks: ended as the account it was,
@@ -369,16 +373,14 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
             }
         }
     };
-    if let Err(e) = handed {
-        // The keychain has the token before again: nothing of this sign-in is left to finish (an earlier one's mark stays).
-        if restore_token(state.token_store.as_ref(), previous) {
-            forget_sign_in_mark(&state.data_dir, &signing_in, false);
-        }
+    if let Err((e, settings_back)) = handed {
+        roll_back_keychain(state.token_store.as_ref(), previous, settings_back, &state.data_dir, &signing_in);
         return Err(e);
     }
     // account.json names this sign-in now, and its token replaced any a sign-in before it kept: their marks go.
     forget_sign_in_mark(&state.data_dir, &signing_in, true);
     state.cut_short_replaced();
+    drop(one_at_a_time);
     // Live Translate asks for its keys in the sign-in before: it stops, whoever signed in (outside the queue's lock: it
     // closes its window).
     stop_live_translate(app);
@@ -401,6 +403,22 @@ const LAST_SIGN_IN_UNFINISHED: &str = "The last sign-in on this computer could n
 fn forget_sign_in_mark(data_dir: &std::path::Path, id: &str, handed: bool) {
     if let Err(e) = crate::owner::sign_in_done(data_dir, id, handed) {
         eprintln!("[echoledger] the mark of a sign-in stays until the next start: {e}");
+    }
+}
+
+/// The keychain after a sign-in that could not take over (`id`, its mark). With settings.json the sign-in before's again
+/// (`settings_back`), it gets the token before back, and the mark goes once both are back. Settings that could not be
+/// written back may still name this sign-in's server, where the token before must never go: the keychain forgets it
+/// (the sign-in before signs in again) and the mark stays for the next start (`owner::cut_short`).
+fn roll_back_keychain(store: &dyn crate::net::keychain::TokenStore, previous: Option<String>, settings_back: bool, data_dir: &std::path::Path, id: &str) {
+    if !settings_back {
+        if let Err(e) = store.forget() {
+            eprintln!("[echoledger] the keychain kept the new sign-in's token, which the next start deals with: {e}");
+        }
+        return;
+    }
+    if restore_token(store, previous) {
+        forget_sign_in_mark(data_dir, id, false);
     }
 }
 
