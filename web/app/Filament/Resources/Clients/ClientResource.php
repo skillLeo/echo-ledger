@@ -23,10 +23,12 @@ use App\Models\Client;
 use App\Services\Projects\ProjectTree;
 use App\Services\SettingsRepository;
 use App\Services\TextReplacements;
+use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
 use BackedEnum;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
@@ -48,7 +50,9 @@ use Filament\Tables\Columns\Layout\Split;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use UnitEnum;
 
 /**
@@ -210,8 +214,11 @@ class ClientResource extends Resource
         // With the three levels the panel holds the tree and + New project; the All projects page is an overview of
         // cards (each with its counts, last activity and whether it is pinned) that doesn't list the tree again.
         $overview = ConsoleV2::frame() && $table->getLivewire() instanceof ListClients;
+        // No project at all: nothing to search either (PROJECTS_REDESIGN.md 0, as the apps' empty page).
+        $none = $overview && self::noProjectYet($table->getLivewire());
 
         return $table
+            ->when($none, fn (Table $t): Table => $t->searchable(false))
             ->defaultSort('name')
             // The top level, like a file browser; a search looks through every level (rows then show their folder).
             ->modifyQueryUsing(fn (Builder $query, ListRecords $livewire): Builder => self::shown($query->with('parent:id,name'), $livewire instanceof ListClients ? $livewire->show : '', filled($livewire->getTableSearch()))
@@ -246,13 +253,31 @@ class ClientResource extends Resource
             ->contentGrid($overview ? ['md' => 2] : null)
             ->emptyStateIcon(Heroicon::OutlinedFolder)
             ->emptyStateHeading(fn (ListRecords $livewire): string => $livewire instanceof ListClients && $livewire->show === 'archived' ? __('No archived projects') : __('No projects yet'))
-            ->emptyStateDescription(fn (ListRecords $livewire): ?string => match (true) {
+            ->emptyStateDescription(fn (ListRecords $livewire): string|Htmlable|null => match (true) {
                 $livewire instanceof ListClients && $livewire->show === 'archived' => null,
+                $overview && self::noProjectYet($livewire) => new HtmlString(view('filament.clients.first-project')->render()),
                 $overview => __('A project groups its recordings, files and notes, and teaches the engines its names and words. Start one with New project in the panel.'),
                 default => __('A project groups its recordings, files and notes, and teaches the engines its names and words.'),
             })
-            ->emptyStateActions($overview ? [] : [CreateAction::make()->label(__('Add a project'))
+            // With no project at all (PROJECTS_REDESIGN.md 0): one button to the New project page, never a dialog by itself.
+            ->emptyStateActions($overview ? [Action::make('firstProject')->label(__('Create your first project'))->icon(Heroicon::OutlinedPlus)
+                ->url(fn (): string => self::getUrl('create'))
+                ->visible(fn (ListRecords $livewire): bool => self::noProjectYet($livewire) && self::canCreate() && ! ConsoleAccess::readOnly())
+                ->extraAttributes(['data-first-project' => true])] : [CreateAction::make()->label(__('Add a project'))
                 ->hidden(fn (ListRecords $livewire): bool => $livewire instanceof ListClients && $livewire->show === 'archived')]);
+    }
+
+    /**
+     * All projects (no search, not Pinned, Recent or Archived) for someone with no project in this workspace, archived
+     * ones included: then the empty page says what a project is and offers Create your first project.
+     */
+    private static function noProjectYet(mixed $livewire): bool
+    {
+        if (! $livewire instanceof ListClients || $livewire->show !== '' || filled($livewire->getTableSearch())) {
+            return false;
+        }
+
+        return Client::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->doesntExist();
     }
 
     public static function getRelations(): array

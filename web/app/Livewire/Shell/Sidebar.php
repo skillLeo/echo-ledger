@@ -38,6 +38,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\View\View as IlluminateView;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Attributes\Renderless;
 use Throwable;
 
@@ -57,6 +58,15 @@ class Sidebar extends FilamentSidebar
      */
     #[Locked]
     public ?string $here = null;
+
+    /** A list page saw the Library change (App\Filament\Concerns\FollowsLiveList): the counts and recent items follow. */
+    public const LIVE_EVENT = 'el-live-changed';
+
+    #[On(self::LIVE_EVENT)]
+    public function liveChanged(): void
+    {
+        Shell::forget();
+    }
 
     public function mount(): void
     {

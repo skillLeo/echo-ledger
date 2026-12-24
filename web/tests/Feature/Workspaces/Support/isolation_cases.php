@@ -367,6 +367,7 @@ function isoApiCases(array $b): array
         'api.shared.destroy' => ['DELETE', "/api/shared-with-me/{$s}", [], 404],
         'api.request-links.store' => ['POST', '/api/request-links', ['client_id' => $b['client']->id], 404],
         'api.request-links' => ['GET', '/api/request-links', [], 'list'],
+        'api.request-links.update' => ['PATCH', "/api/request-links/{$b['requestLink']->id}", ['name_required' => true], 404],
         'api.request-links.destroy' => ['DELETE', "/api/request-links/{$b['requestLink']->id}", [], 404],
         // B's own share link is not A's to open in the app: the same 404 as an unknown link.
         'api.links.resolve' => ['GET', '/api/links/resolve?url='.rawurlencode($b['shareUrl']), [], 404],

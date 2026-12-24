@@ -100,7 +100,7 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
       </Section>
       {account && onRules && (
         <Section title="Call rules" footer={<>
-          <p>For a contact or an app, on every device of your account.</p>
+          <p>For a contact or an app, on your computers and the website. The phone keeps its own After each call setting.</p>
           {offers.problem && <p role="alert">{offers.problem}</p>}
         </>}>
           <LinkRow id="calls.rules" value={account.rules.length === 1 ? "1 rule" : `${account.rules.length} rules`} onOpen={onRules} chevron />
@@ -127,7 +127,7 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
         {platform === "macos" && <SwitchRow id="calls.browser_tabs" on={settings.browserAutomation} onChange={(v) => void patch({ browserAutomation: v })} />}
       </Section>
       {account ? (
-        <Section footer={<p>Automatically recorded calls shorter than {account.short_call_seconds ?? 30} seconds, and missed calls, aren't kept. This is your account's setting, the same on every device; this computer's own seconds don't apply while it is on.</p>}>
+        <Section footer={<p>Automatically recorded calls shorter than {account.short_call_seconds ?? 30} seconds, and missed calls, aren't kept. This is your account's setting, the same on your computers and the website; this computer's own seconds don't apply while it is on. The phone keeps its own setting for short calls.</p>}>
           <div className="set-row" data-setting="calls.short_calls">
             <label className="set-hit">
               <span className="set-title">Don't keep short calls</span>
@@ -399,14 +399,15 @@ export function previewLines(value: unknown): 2 | 3 | 5 {
 export function CaptionPreview({ style, lines }: { style: CaptionStyle; lines?: number }) {
   const size = style.size === "small" ? 13 : style.size === "large" ? 19 : 15;
   const sample = { fontSize: size, background: `rgba(24, 25, 27, ${style.opacity / 100})`, "--caption-lines": previewLines(lines) } as CSSProperties;
-  const client = <span style={{ color: style.clientColor ?? DEFAULT_CLIENT_COLOR }}>{style.compact ? "" : "Client  "}</span>;
+  // The sample in the window's language, the speakers named as the captions name them (an Urdu window: کلائنٹ, میں).
+  const client = <span style={{ color: style.clientColor ?? DEFAULT_CLIENT_COLOR }}>{style.compact ? "" : `${t("Client")}  `}</span>;
   return (
     <div className="set-preview" aria-hidden="true">
       <div className="caption-sample" style={sample}>
         <div className="caption-sample-lines">
-          <div dir="auto">{client}Can you send the estimate by Monday?</div>
-          <div dir="auto"><span style={{ color: style.meColor ?? DEFAULT_ME_COLOR }}>{style.compact ? "" : "Me  "}</span>Yes, with the timeline.</div>
-          <div dir="auto">{client}Great, thanks.</div>
+          <div dir="auto">{client}{t("Can you send the estimate by Monday?")}</div>
+          <div dir="auto"><span style={{ color: style.meColor ?? DEFAULT_ME_COLOR }}>{style.compact ? "" : `${t("Me")}  `}</span>{t("Yes, with the timeline.")}</div>
+          <div dir="auto">{client}{t("Great, thanks.")}</div>
         </div>
       </div>
     </div>

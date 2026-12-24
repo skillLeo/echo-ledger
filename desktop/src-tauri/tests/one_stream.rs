@@ -648,7 +648,7 @@ fn a_failed_open_waits_in_the_servers_queue_backs_off_or_says_the_servers_words(
     // The server's limit on asking (its throttle): reconnecting, with a back-off of at least its Retry-After.
     assert_eq!(open_failure(&server(429, "rate_limited", Some(20))), OpenFailure::Throttled(secs(20)));
     assert_eq!(open_failure(&server(429, "rate_limited", Some(600))), OpenFailure::Throttled(secs(60)), "never held back past a minute");
-    assert_eq!(open_failure(&AppError::Network("offline".into())), OpenFailure::Dropped);
+    assert_eq!(open_failure(&AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::Offline, detail: "offline".into() })), OpenFailure::Dropped);
     assert_eq!(open_failure(&server(502, "provider_error", None)), OpenFailure::Dropped);
     assert_eq!(open_failure(&AppError::msg(desktop_lib::stt::CAPTIONS_UNAVAILABLE)), OpenFailure::Dropped);
     assert_eq!(open_failure(&server(403, "budget_exceeded", None)), OpenFailure::Note(Some(desktop_lib::stt::BUDGET_REACHED.into())));
@@ -963,7 +963,7 @@ fn a_late_end_or_failure_of_an_older_run_changes_nothing() {
     assert_ne!(first, second);
     stream.started(&app, second);
     stream.session_ended(&app, first, AAI, Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
-    stream.open_failed(&app, first, desktop_lib::error::AppError::Network("offline".into()));
+    stream.open_failed(&app, first, desktop_lib::error::AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::Offline, detail: "offline".into() }));
     assert_eq!(stream.shown(Feature::Captions), Shown::Live);
     assert!(app.refusals.lock().unwrap().is_empty(), "an older run's refusal is not this one's");
 }
@@ -1331,7 +1331,7 @@ fn live_practice() -> (Recorder, SharedStream, Arc<AtomicBool>) {
 fn practice_s_microphone_fails_closed_whenever_nothing_listens() {
     let off = |stream: &SharedStream, stopped: &AtomicBool| stopped.load(Ordering::SeqCst) && !stream.practice_mic_on();
     // The reopen after a change of language fails (a dropped connection, or the server's refusal): it stops at once.
-    for failure in [desktop_lib::error::AppError::Network("offline".into()), desktop_lib::error::AppError::NotPaired] {
+    for failure in [desktop_lib::error::AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::Offline, detail: "offline".into() }), desktop_lib::error::AppError::NotPaired] {
         let (app, stream, stopped) = live_practice();
         stream.set_practice_language(&app, Some(PRACTICE_URDU_LANGUAGE.into()));
         assert!(!stopped.load(Ordering::SeqCst), "parked for the new run");
@@ -1737,7 +1737,7 @@ fn a_practice_out_of_practice_time_stops_and_an_ended_one_is_parked_never_asking
         (server(502, "provider_error"), "502 provider_error"),
         (server(408, "timeout"), "a timeout"),
         (AppError::Server { status: 429, message: "slow down".into(), code: Some("rate_limited".into()), retry_after_secs: Some(2) }, "429"),
-        (AppError::Network("offline".into()), "a lost connection"),
+        (AppError::Network(desktop_lib::error::NetworkFailure { kind: desktop_lib::error::Connection::Offline, detail: "offline".into() }), "a lost connection"),
     ] {
         let app = Recorder::default();
         let stream = SharedStream::default();

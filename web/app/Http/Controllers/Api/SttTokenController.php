@@ -9,11 +9,14 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
+use App\Models\AssistSession;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
+use App\Services\Assist\AssistPlans;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\Assist\PrepKeyTerms;
+use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\AiOff;
@@ -40,8 +43,8 @@ use Throwable;
 
 /**
  * POST /api/stt/token — mints short-lived provider streaming credentials. Never returns provider API keys.
- * Checks run in the documented order: validation → session → client → captions off → monthly limit → live sessions
- * open → new sessions this minute → provider.
+ * Checks run in the documented order: validation → session → client → captions off → monthly limit → the plan's
+ * engines → live sessions open → new sessions this minute → provider.
  *
  * Since 2.0.0-ax use case `practice` with the person's practice session hears a practice's answers: dictation's engine
  * and one channel, checked against the server's monthly limit and the Practice budget instead of the person's own
@@ -63,6 +66,12 @@ use Throwable;
  * person has left, plus 5 minutes (AssemblyAI ends it there); a person whose apps hold too many grants with no usage
  * report yet waits (429 live_sessions_open with Retry-After); a grant whose report never comes is charged at its full
  * length once it ran out.
+ *
+ * Since 2.0.0-ch the person's plan's engines count: live captions take the first engine on the language's list the plan
+ * allows (ElevenLabs too on a plan with AssemblyAI, where the language's list puts it first, as before), and a plan with
+ * no engine the server can stream from (Free) gets `403 feature_not_in_plan` for live captions and dictation. A practice's
+ * speech stays on, and so do captions while the person's Live Assist session runs beside the recording, is in use and
+ * has time and budget left (for at most that time).
  */
 final class SttTokenController extends Controller
 {
@@ -75,10 +84,22 @@ final class SttTokenController extends Controller
     /** The same for dictation. */
     public const DICTATION_NOT_SET_UP = 'Dictation is not set up on the server yet. Ask your admin.';
 
+    /** `403 feature_not_in_plan` for live captions on a plan without an engine that streams (since 2.0.0-ch). */
+    public const CAPTIONS_NOT_IN_PLAN = 'Live captions are not in your plan. Upgrade to turn them on.';
+
+    /** The same for dictation. */
+    public const DICTATION_NOT_IN_PLAN = 'Dictation is not in your plan. Upgrade to turn it on.';
+
+    /**
+     * The longest grant of captions a plan without them gets during its Live Assist call (since 2.0.0-ch): the next one
+     * checks again that the session is still in use and has time left, so ending the session ends its captions soon.
+     */
+    public const ASSIST_CAPTIONS_SECONDS = 300;
+
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks, SttGrants $sttGrants): JsonResponse
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals, PracticeSpeech $practices, SonioxFallback $fallbacks, SttGrants $sttGrants, Entitlements $entitlements): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -151,8 +172,27 @@ final class SttTokenController extends Controller
         $language = LanguageChoice::normalize($data['language'] ?? null)
             ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize(CaptureSession::query()->find($data['session_id'] ?? '')?->language) : null)
             ?? LanguageChoice::normalize($client?->language) ?? LanguageChoice::normalize($settings->get('default_language'));
-        $provider = $useCase === SttUseCase::LiveCaptions ? $router->live($language)->provider : $settings->providerFor($useCase);
+        // Since 2.0.0-ch the person's plan's engines (Entitlements::engines) pick among the language's live engines; a
+        // practice's speech counts against its own budget, whatever the plan's engines.
+        $allowed = $practice === null ? $entitlements->engines((int) $device->workspace_id, (int) $device->user_id) : null;
+        $provider = $useCase === SttUseCase::LiveCaptions ? $router->live($language, $allowed)->provider : $settings->providerFor($useCase);
         $driver = $stt->driver($provider);
+
+        // Since V23-32 captions a running Call Assistant listens to (its session beside this recording) hear differently
+        // (below).
+        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
+
+        // Since 2.0.0-ch: a plan whose engines hold none the server can stream from (Free: Groq, the person's own key, the
+        // computer) has no live captions and no dictation on the server's engines (403 feature_not_in_plan), except the
+        // captions of the person's own Live Assist call while that session is in use and has time and budget left; its
+        // grant then lasts at most that time, and at most ASSIST_CAPTIONS_SECONDS.
+        $assistSeconds = null;
+        if ($allowed !== null && UsageLedger::isBillable($provider) && ! LanguageRouter::streamsAny($allowed)) {
+            $assistSeconds = $assist !== null ? self::assistSecondsLeft($assist) : 0;
+            if ($assistSeconds <= 0) {
+                throw self::notInPlan($useCase, $entitlements);
+            }
+        }
 
         // Since launch (2.3): a paid engine's grant waits while too many of the person's have no report yet, and its
         // session lasts at most what is left (SttGrants).
@@ -161,16 +201,18 @@ final class SttTokenController extends Controller
         if (UsageLedger::isBillable($provider)) {
             $sttGrants->assertRoom($device, $kind);
             $longest = $sttGrants->sessionSeconds($device, $kind, $provider, count($channels), $practice);
+            if ($assistSeconds !== null) {
+                $longest = min($longest, $assistSeconds, self::ASSIST_CAPTIONS_SECONDS);
+            }
         }
 
-        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording) end a line
-        // after at least 128 ms of silence, so fewer questions are split in two; on AssemblyAI they also hear the prep's
-        // names and terms, merged with the project's and the server's own. Only AssemblyAI: its open stream takes them
-        // back when the session ends (`captions.assemblyai.restore`), while ElevenLabs carries its terms in the
-        // stream's address and Soniox in its first message, for the whole stream, the recording's after the call too.
-        // Those get the project's and the server's terms, as plain captions do. Read only once the captions are on and
-        // within the month's limits.
-        $assist = $useCase === SttUseCase::LiveCaptions ? PrepKeyTerms::runningAssist((int) $device->user_id, $data['session_id'] ?? null) : null;
+        // Since V23-32: captions a running Call Assistant listens to (its session beside this recording, $assist above)
+        // end a line after at least 128 ms of silence, so fewer questions are split in two; on AssemblyAI they also hear
+        // the prep's names and terms, merged with the project's and the server's own. Only AssemblyAI: its open stream
+        // takes them back when the session ends (`captions.assemblyai.restore`), while ElevenLabs carries its terms in
+        // the stream's address and Soniox in its first message, for the whole stream, the recording's after the call
+        // too. Those get the project's and the server's terms, as plain captions do. Read only once the captions are on
+        // and within the month's limits.
         $plain = $stt->keytermsFor($client);
         $keyterms = $assist !== null && $provider === SttProviderKey::AssemblyAi ? app(PrepKeyTerms::class)->merged(PrepKeyTerms::prepOf($assist), $client) : $plain;
 
@@ -207,7 +249,9 @@ final class SttTokenController extends Controller
         if ($busyFor !== null) {
             // CA-A9: past AssemblyAI's minute, an app that speaks Soniox's stream streams from Soniox now, within
             // Soniox's own limits; any other start waits its turn, as before.
-            if (! SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) || ! $fallbacks->available($language)) {
+            // Since 2.0.0-ch only for a plan whose engines have Soniox (or every engine).
+            if (! SonioxFallback::spokenBy($data['protocols'] ?? null, $data['fallback'] ?? null) || ! $fallbacks->available($language)
+                || ($allowed !== null && ! in_array(SttProviderKey::Soniox->value, $allowed, true))) {
                 throw self::busy($busyFor);
             }
             // Soniox in AssemblyAI's place: the project's and the server's terms only (above).
@@ -255,6 +299,36 @@ final class SttTokenController extends Controller
 
         // Since 2.0.0-bx: the grant kept for it (an engine the server pays for), which its usage report names.
         return response()->json($kept !== null ? [...$grant->toArray(), 'grant_id' => $kept->id] : $grant->toArray())->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * `403 feature_not_in_plan` (since 2.0.0-ch): the person's plan has no engine the server can stream from. `feature`
+     * is `live_captions` or `dictation`, `lowest_plan` the cheapest plan on offer that has one; the apps open their
+     * upgrade sheet (older ones say live captions or dictation are not available).
+     */
+    private static function notInPlan(SttUseCase $useCase, Entitlements $entitlements): ApiError
+    {
+        $dictation = $useCase === SttUseCase::Dictation;
+
+        return new ApiError(403, 'feature_not_in_plan', $dictation ? self::DICTATION_NOT_IN_PLAN : self::CAPTIONS_NOT_IN_PLAN, [
+            'feature' => $dictation ? 'dictation' : 'live_captions',
+            'lowest_plan' => $entitlements->lowestPlanWithEngine(LanguageRouter::STREAMING_ENGINES)?->key,
+        ]);
+    }
+
+    /**
+     * The seconds [$assist] (the person's running Live Assist session beside the recording) has left for its captions on a
+     * plan without live captions (since 2.0.0-ch): 0 once the app stopped refreshing it (as an abandoned session,
+     * `assist.abandoned_after_seconds`), or once the month's Live Assist time or AI budget is used up.
+     */
+    private static function assistSecondsLeft(AssistSession $assist): int
+    {
+        if (($assist->last_token_at ?? $assist->started_at)->lt(now()->subSeconds((int) config('assist.abandoned_after_seconds', 1200)))) {
+            return 0;
+        }
+        $left = app(AssistPlans::class)->left((int) $assist->workspace_id, (int) $assist->user_id, false);
+
+        return $left['cents_left'] > 0 ? (int) $left['seconds_left'] : 0;
     }
 
     /**

@@ -137,4 +137,10 @@ object PlanFormat {
 
     /** An IBAN in groups of four: "PK36 SCBL 0000 0011 2345 6702". */
     fun groupIban(iban: String): String = iban.replace(" ", "").chunked(4).joinToString(" ")
+
+    /** A JazzCash number as people read it: "0300 1234567" (as the website groups it); anything else as given. */
+    fun groupJazzCash(number: String): String {
+        val digits = number.replace(" ", "")
+        return if (digits.length == 11 && digits.all(Char::isDigit)) digits.take(4) + " " + digits.drop(4) else number
+    }
 }
