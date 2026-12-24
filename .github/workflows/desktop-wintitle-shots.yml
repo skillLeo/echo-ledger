@@ -1,11 +1,12 @@
 # Pictures of the Windows app's own title row (UX-20, the `v21_win_titlebar` flag, off for everyone) on GitHub's
 # Windows runners, before the flag is turned on. Nothing is built: the installer of the newest successful Desktop
-# (Windows) run on v1.1, or on the branch named when it is started, is installed silently as the smoke test there
-# installs it, signed in against a stand-in server on the runner (desktop/scripts/wintitle-stand-in.mjs, the real
-# server's answers from docs/api-samples) whose config turns the row on, and desktop/scripts/wintitle-shots.ps1 takes
-# pictures of the app's main window only (never the screen): light, dark, maximized and restored with the page's own
-# button, snapped with Win+Left, the pointer on Maximize (Snap Layouts on Windows 11), and at 150 % and 200 % display
-# scaling. They are kept as the artifact wintitle-shots-<runner> for 14 days, with a summary of each picture.
+# (Windows) run on v1.1, or on the branch named when it is started (a push or a run by hand of this repository, never
+# a pull request's), is installed silently as the smoke test there installs it, signed in against a stand-in server
+# on the runner (desktop/scripts/wintitle-stand-in.mjs, the real server's answers from docs/api-samples) whose config
+# turns the row on, and desktop/scripts/wintitle-shots.ps1 takes pictures of the app's main window only (never the
+# screen): light, dark, maximized and restored with the page's own button, snapped with Win+Left, the pointer on
+# Maximize (Snap Layouts on Windows 11), and at 150 % and 200 % display scaling. They are kept as the artifact
+# wintitle-shots-<runner> for 14 days, with a summary of each picture.
 #
 # Runs only by hand, never on a push (heavy Windows runs start by hand), and only once this file is on the default
 # branch: gh workflow run desktop-wintitle-shots.yml --ref v1.1 [-f installer_branch=<branch>] pictures that branch's
@@ -47,12 +48,16 @@ jobs:
           # Read from the environment, never written into the script: a branch name is not trusted text.
           FROM: ${{ inputs.installer_branch || 'v1.1' }}
         run: |
-          run_id=$(gh run list --workflow desktop-windows.yml --branch "$FROM" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run_id" ]; then
-            echo "::error::No successful Desktop (Windows) run on $FROM"
+          # Only a run of this repository's own branch, pushed or started by hand: never a pull request's, whose branch
+          # may come from a fork under the same name, so a fork's build is never installed here.
+          run=$(gh api -X GET "repos/$GH_REPO/actions/workflows/desktop-windows.yml/runs" -f branch="$FROM" -f status=success -f per_page=50 \
+            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO and (.event == "push" or .event == "workflow_dispatch"))][0] // empty | "\(.id) \(.head_sha)"')
+          if [ -z "$run" ]; then
+            echo "::error::No successful Desktop (Windows) run of this repository's $FROM"
             exit 1
           fi
-          sha=$(gh run view "$run_id" --json headSha --jq .headSha)
+          run_id=${run%% *}
+          sha=${run#* }
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
           echo "The installer of Desktop (Windows) run $run_id ($FROM at ${sha:0:9})." >> "$GITHUB_STEP_SUMMARY"
 

@@ -93,8 +93,18 @@ const SERVED_BEFORE_DOCUMENTED = [
 ];
 
 // Since 2.0.0-j the audio-only endpoints of 1.8.0-e are served, and since 2.0.0-r's BE-02, BE-03 and BE-04 those of
-// 2.0.0-r: nothing documented waits for the router.
-const NOT_SERVED_YET = [];
+// 2.0.0-r. 2.0.0-cc (request messages) came with its message cleaner, ahead of these routes: each leaves the list when
+// it is served.
+const NOT_SERVED_YET = [
+    'PATCH /api/request-links/{}',
+    'GET /api/request-submissions',
+    'GET /api/request-submissions/{}',
+    'POST /api/request-submissions/{}/move',
+    'DELETE /api/request-submissions/{}/parts/{}',
+    'POST /api/request-submissions/{}/parts/{}/restore',
+    'DELETE /api/request-submissions/{}',
+    'GET /api/request-submissions/{}/zip',
+];
 
 it('documents every endpoint the router serves, except the provider webhook which has its own section', function () {
     $documented = collect(documentedEndpoints())->map(fn (array $e) => $e['method'].' '.shapeOf($e['uri']))->sort()->values()->all();

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { notifyWhenAway } from "../../lib/notify";
 import { api, errorMessage, type AnswerCitation, type AnswerLanguage, type ClientAnswer } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
+import { isConnectionText } from "../../lib/connection";
 import { Banner, Button, Card, EmptyState, Icons, List, ListRow, ListSection, Loading, Segmented, Select, Skeleton, TextArea } from "../components";
 import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { AnswerFeedback } from "./AnswerFeedback";
@@ -30,7 +31,7 @@ const TECHNICAL = /^(Server returned|Audio error|I\/O error|Data error|Tauri err
  */
 export function askFailureWords(e: unknown, online: boolean = typeof navigator === "undefined" ? true : navigator.onLine): string {
   const text = errorMessage(e);
-  if (!online || /^Network error/.test(text)) return offlineWords();
+  if (!online || isConnectionText(text)) return offlineWords();
   if (TECHNICAL.test(text)) return tryAgainWords();
   return text;
 }

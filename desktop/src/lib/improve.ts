@@ -2,6 +2,7 @@
 // over the transcript, and the job, the plan minutes and Speakers as the server sent them. The phone works the line out the same way
 // (ImproveLines), so both say the same thing at the same moment.
 import type { ImproveJob } from "./ipc";
+import { isConnectionText } from "./connection";
 
 /**
  * What the sheet offers before it starts (2.0.0-ac): the plan minutes an Improve would use, as the usage ledger bills
@@ -111,8 +112,8 @@ export function improveRefusal(error: unknown): string {
     ["The server is busy.", "rate_limited"],
     ["The transcript isn't being improved any more.", "not_running"],
     ["That is no longer on the server.", "gone"],
-    ["Network error:", "offline"],
   ];
+  if (isConnectionText(text)) return "offline";
   return known.find(([start]) => text.startsWith(start))?.[1] ?? "later";
 }
 

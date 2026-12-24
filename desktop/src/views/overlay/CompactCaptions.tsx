@@ -84,10 +84,29 @@ function CaptionLines({ size, captions, notes, stream, retry, onRetry, whoSays, 
   const { t } = useT();
   const history = size === "L" || size === null;
   const bodyRef = useRef<HTMLDivElement>(null);
+  const stackRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
+  // S and M keep the newest rows at the bottom: a line whose start is above the top edge is cut (its wrapped tail alone,
+  // a "Monday?" with no speaker), so it shows nothing; the newest line always shows.
+  const [cut, setCut] = useState(0);
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (body && (following || !history)) body.scrollTop = body.scrollHeight;
+    const stack = stackRef.current;
+    if (history || !stack) {
+      setCut(0);
+      return;
+    }
+    const top = stack.getBoundingClientRect().top;
+    const lines = [...stack.querySelectorAll<HTMLElement>(".el-fcap__line")];
+    // Cut: more than half of one row above the edge (an Urdu line's box may start a little above it, its letters whole).
+    const isCut = (line: HTMLElement) => {
+      const box = line.getBoundingClientRect();
+      const row = parseFloat(getComputedStyle(line).lineHeight) || box.height;
+      return top - box.top > row / 2;
+    };
+    const shown = lines.findIndex((line) => !isCut(line));
+    setCut(Math.max(0, Math.min(shown === -1 ? lines.length : shown, lines.length - 1)));
   }, [captions, stream, following, history, size]);
   const onScroll = () => {
     const body = bodyRef.current;
@@ -98,13 +117,14 @@ function CaptionLines({ size, captions, notes, stream, retry, onRetry, whoSays, 
     <div className="el-fcap__inner" data-warn={!!warn}>
       {warn}
       <div className="el-fcap__lines" ref={bodyRef} onScroll={onScroll} data-testid="compact-captions" aria-live="off">
-        <div className="el-fcap__stack">
+        <div className="el-fcap__stack" ref={stackRef}>
           {notes.map((note) => <p key={note} className="el-fcap__note" dir="auto">{note}</p>)}
           {drawn.length === 0 && !stream && <p className="el-fcap__line el-fcap__line--waiting">{t("Listening…")}</p>}
-          {drawn.map((c) => {
+          {drawn.map((c, i) => {
             const ur = ARABIC.test(c.text);
             return (
               <p key={c.key} className={`el-fcap__line${c.partial ? " el-fcap__line--partial" : ""}`} data-channel={c.channel === 2 ? "them" : "me"}
+                data-cut={i < cut || undefined}
                 lang={ur ? "ur" : undefined} dir={ur ? "rtl" : "auto"}>
                 {history && <span className="el-fcap__time" dir="ltr">{c.at === undefined ? "" : timestamp(c.at)}</span>}
                 <b className="el-fcap__who">{whoSays(c.channel)}</b>
