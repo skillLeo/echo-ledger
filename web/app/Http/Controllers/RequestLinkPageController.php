@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Exceptions\ApiError;
+use App\Http\Middleware\SecurityHeaders;
 use App\Models\RequestLink;
 use App\Models\RequestSend;
 use App\Models\RequestUpload;
+use App\Services\Accounts\Turnstile;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\ConsoleUploads;
 use App\Services\Sharing\RequestLinks;
 use App\Services\Sharing\RequestSends;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Stt\Audio\AudioPrep;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,11 +39,14 @@ final class RequestLinkPageController extends Controller
     public function __construct(private readonly RequestLinks $links, private readonly RequestSends $sends) {}
 
     /** GET /r/{token}: the upload page, or the same "no longer available" page as a share link. */
-    public function show(string $token): Response
+    public function show(Request $request, string $token): Response
     {
         $link = $this->links->usable($token);
         if ($link === null) {
             return response()->view('share.gone', [], 404, self::HEADERS);
+        }
+        if ($this->sends->messagesOn($link)) {
+            return $this->messagePage($request, $link, $token);
         }
         $project = $this->links->project($link);
 
@@ -58,6 +64,38 @@ final class RequestLinkPageController extends Controller
                 'nativeHashMaxBytes' => 100 * 1024 * 1024,
             ],
             'pageUrl' => url('/r/'.$token),
+        ], 200, self::HEADERS);
+    }
+
+    /**
+     * The page as a message (since 2.0.0-cc, while request_messages is on for the link's maker): message, voice notes,
+     * screenshots and files sent together. It takes documents without a project, and voice notes while the server can
+     * read their length.
+     */
+    private function messagePage(Request $request, RequestLink $link, string $token): Response
+    {
+        $siteKey = app(Turnstile::class)->siteKey();
+        $request->attributes->set(SecurityHeaders::MESSAGE_PAGE, $siteKey !== null ? SecurityHeaders::MESSAGE_TURNSTILE : SecurityHeaders::MESSAGE_PLAIN);
+
+        return response()->view('share.request-message', [
+            'link' => $link,
+            'takesDocuments' => true,
+            'config' => [
+                'store' => url('/r/'.$token.'/files'),
+                'csrf' => csrf_token(),
+                'maxBytes' => $link->max_mb * 1024 * 1024,
+                'maxDocumentBytes' => ClientWorkspace::MAX_FILE_BYTES,
+                'maxFiles' => $link->max_files,
+                'audio' => array_keys(ConsoleUploads::EXTENSIONS),
+                'documents' => array_keys(RequestLinks::DOCUMENTS),
+                'nativeHashMaxBytes' => 100 * 1024 * 1024,
+                'messageMaxChars' => $link->message_max_chars,
+                'voiceMaxSeconds' => $link->voice_note_max_minutes * 60,
+                'voiceNotes' => app(AudioPrep::class)->available(),
+                'nameRequired' => $link->name_required,
+                'emailRequired' => $link->email_required,
+                'turnstileSiteKey' => $siteKey,
+            ],
         ], 200, self::HEADERS);
     }
 
