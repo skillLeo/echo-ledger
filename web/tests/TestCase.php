@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Http\Middleware\EnsureFreshStaffSignIn;
 use App\Services\Accounts\WebProof;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
@@ -31,6 +32,8 @@ abstract class TestCase extends BaseTestCase
     public function be(Authenticatable $user, $guard = null)
     {
         parent::be($user, $guard);
+        // Noted as a sign-in made now, as a real one is (EnsureFreshStaffSignIn::signedIn): the admin panel opens on it.
+        session()->put(EnsureFreshStaffSignIn::SESSION, ['user' => $user->getAuthIdentifier(), 'at' => now()->getTimestamp()]);
         if ($this->provesOnSignIn) {
             WebProof::remember();
         }

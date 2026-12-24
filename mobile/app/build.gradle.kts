@@ -47,6 +47,15 @@ android {
                 ((project.findProperty("echoledger.defaultServer") as String?) ?: System.getenv("ECHOLEDGER_DEFAULT_SERVER") ?: "").trim() +
                 "\""
         )
+        // Error reports (Settings › Privacy & data's Send error reports): the phone project's DSN, from the gradle property
+        // or CI variable SENTRY_DSN_PHONE (not a secret, but never in the repository). Empty, the default: nothing is
+        // started and nothing is sent. Only a DSN of the expected shape is taken, so a stray value can't break the build.
+        val sentryDsn = ((project.findProperty("SENTRY_DSN_PHONE") as String?) ?: System.getenv("SENTRY_DSN_PHONE") ?: "").trim()
+        buildConfigField(
+            "String",
+            "SENTRY_DSN_PHONE",
+            "\"" + sentryDsn.takeIf { Regex("https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+").matches(it) }.orEmpty() + "\""
+        )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Every instrumented test runs in its own process with cleared app data (a crash fails only that test).
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
@@ -158,6 +167,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.tink.android)
+    implementation(libs.sentry.android.core)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.hiddenapibypass)

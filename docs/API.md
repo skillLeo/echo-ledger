@@ -3,15 +3,19 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ca (2026-12-24; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-cc (2026-12-24; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-cc (proposed 2026-12-24, accepted when merged; built on 2.0.0-cb; see "Request messages (since 2.0.0-cc)"): a request link's page takes a message with voice notes, screenshots and files, sent together as one submission. New flag `request_messages` in `ui_flags` (off). Request link objects gain `message_max_chars`, `voice_note_max_minutes`, `name_required`, `email_required` and `submissions`; new `PATCH /api/request-links/{id}`. New public `POST /r/{token}/sends` (the send token, after Turnstile) and `POST /r/{token}/submissions`; while the flag is on, the upload calls carry the send token, `POST /r/{token}/files` takes `part`, voice notes are measured by the server, and nothing is filed before its submission is sent. New owner calls under `/api/request-submissions` (list, one, move, take a part out and restore it, delete, ZIP). Library items and project files gain `request_submission_id`, `GET /api/library/views` `folders` gains `submissions`, and Activity gains the kind `request_received` and `request_submission_id`. New codes `403 send_token_invalid`, `409 already_sent`, `409 part_removed`, `422 message_too_long`, `422 empty_submission`, `422 uploads_not_ready`, `422 voice_note_too_long` and `422 voice_unreadable`. Nothing changes while the flag is off.
+2.0.0-cb (proposed 2026-12-24, accepted when merged; built on 2.0.0-ca): Live Translate counts in the server's monthly limit. The whole server's `usage.cost_usd` (`GET /api/config`, `POST /api/usage` while no workspace is named, the admin's figures) now includes Game and Watch translate; their minutes stay out of `minutes` and the minutes limit, and a workspace's own `minutes` and `cost_usd` still leave them out (they count against Live Translate's own budget, as before). While the month's cost is at AI stops at, at the limit itself with what is on its way, or once nothing is left before AI stops at with what is on its way counted, `POST /api/live-translate/token` answers `403 budget_exceeded` with `reason: "ai_paused"` and "Live Translate is paused for now: this month's AI limit is reached. Try again later." (its own budget's refusal has no `reason`); `continue_over_budget` does not pass it. Below it, a key's lifetime (`expires_at`) and its streams' length are also at most what is left before AI stops at, less what is on its way (the final transcripts, the open live sessions and the open Live Translate keys, each key in full from when it was given to the longest a stream opened with it may run, until a report settles it), plus 5 minutes. The open Live Translate keys also count in the limit's sessions on their way, as live captions do since 2.0.0-bx; their streams end before AI stops at, so they never take what is kept for transcription. Apps: nothing to change; a phone that shows its own words for `budget_exceeded` stops as it does at its budget.
 2.0.0-ca (proposed 2026-12-24, accepted when merged; built on 2.0.0-bz): apps that report every grant. While the server asks for it (Admin › Settings › Monthly limit › Only apps that report every live session; off until the apps that send `reports_all` are out), `POST /api/stt/token` (every use case) and `POST /api/live-translate/token` without `reports_all: true` answer `403 not_allowed` with `message` "Update EchoLedger to keep using live captions." (dictation: "… dictation.", a practice: "… speech in a practice.", Live Translate: "… Live Translate."); nothing is granted or counted. Off, nothing changes. Apps from before 2.0.0-bx show that message as it comes (desktop) or say live captions are not available (phone); apps since 2.0.0-bx always send `reports_all`.
 2.0.0-bz (proposed 2026-12-24, accepted when merged; built on 2.0.0-by): the 15-minute grants of 2.0.0-by apply only while the server turns them on (Admin › Settings › Monthly limit › End each live session after 15 minutes; off until the apps that move to the next grant without a pause are out). Off, a `POST /api/stt/token` grant's `max_session_seconds` is again what is left plus 5 minutes, at most 10 800, and an ElevenLabs grant's token carries no `max_session_duration_seconds` (the app ends the stream at `max_session_seconds`, as before 2.0.0-by); a Soniox grant's key still carries its grant's length and opens one stream. Everything else of 2.0.0-by stays either way: the 15 seconds to open a token, the one retry for a token that ran out, `grant_id`, `reports_all`, the charge of an unreported grant and Live Assist's `stt` `null`. On, every grant is as 2.0.0-by says. Apps read `max_session_seconds` as before; nothing for them to change.
 2.0.0-by (proposed 2026-12-23, accepted when merged; built on 2.0.0-bx): shorter grants. Every `POST /api/stt/token` grant's `max_session_seconds` is at most 900 (15 minutes; what is left plus 5 minutes when that is less), where before it was up to 10 800, with or without `reports_all`; the app moves to a new token at that length without losing words (its next token is checked like any start). An app built before this reconnects there as after any dropped stream (its captions pause a moment every 15 minutes). The provider now ends a stream at its grant's length itself on every engine: a Soniox grant's key carries `max_session_duration_seconds` and opens one stream (`single_use`), an ElevenLabs grant's token carries `max_session_duration_seconds` (AssemblyAI already did), and a `live-translate/token` key's streams end at what Live Translate's budget leaves (at most Soniox's 300 minutes; the key still opens more than one). A `stt/token` grant's `redeem_by` (and `expires_at`) is now 15 seconds after the answer, not 60: an AssemblyAI token opens any number of sessions until then. The app opens its socket at once and, when the token ran out first (a slow network), asks for a new one once before saying anything. Live Assist sessions no longer carry a Soniox key: `stt` in `POST /api/assist/sessions` and its token refresh is always `null` (no app read it; docs/API_ASSIST.md 1.10.11). Additions only, besides the shorter grants, the shorter time to open and the key no longer given.
 2.0.0-bx (proposed 2026-12-23, accepted when merged; built on 2.0.0-bw): live sessions are counted one by one. `POST /api/stt/token` and `POST /api/live-translate/token` take an optional `reports_all: true` (the app reports every grant it is given: a 0 ms report for one it never used, and a run a crash cut short once it starts again) and answer a `grant_id` (the grant kept for it; `stt/token` only for an engine the server pays for). `POST /api/usage` takes an optional `grant_id`: the report counts against that grant of the device (a 0 ms report naming it settles a grant never used); without it, it is matched by time as before. A report no longer closes the device's other grants. A device's first two grants of one kind with no report count as one live session, and each one more as another (before: all of them as one), so a device's open grants count too; one person may start at most 20 grants in any hour across devices on a free plan and 60 on a paid one (Admin › Settings › Storage › Monthly limit, 10 to 500 each), past which both token routes answer `429 live_sessions_open` with `Retry-After` until the oldest of them is an hour old (at most 3 600); the owner gets an alert when someone reaches 80% of it. A grant with no report 30 minutes after it ran out is counted only when its app sent `reports_all`, at most 10 minutes on each channel (its length if shorter), and that charge is now on by default; older apps' grants close at nothing. Until it is reported or runs out, each open grant counts in the server's monthly US$ limit at its full cost (Live Translate keys excepted), which lowers later grants' `max_session_seconds` and can answer `403 budget_exceeded`; it charges no one. Additions only, besides the stricter counting.
+2.0.0-bv (proposed 2026-12-23, accepted when merged; built on 2.0.0-bu): the admin's off switches for paid features. Admin › Settings › Storage › Monthly limit › Turn off now stops, at once and whatever the limits say, any of: transcription, dictation, Live Translate, project AI, views and automatic titles. While one is off a new paid action is refused when it starts; what is already on its way finishes, and the person's own Groq key is not affected. `POST /api/stt/token` with `use_case` `dictation` and `POST /api/live-translate/token` answer `403 turned_off` with `feature` (`dictation`, `live_translate`) and a message ("Dictation is turned off for now. Try again later.", "Live Translate is turned off for now. Try again later."); live captions are not affected. Client workspace AI (notes, brief, memory, Ask, suggested fixes, reading a PDF) answers `403 turned_off` with `feature: "project_ai"` ("AI is turned off for now. Try again later."). Views answer `409 views_unavailable` ("Views are turned off for now. Try again later."), as for their other refusals. A final transcript not yet sent to an engine fails with the new `error_code` `turned_off` ("Transcription is turned off for now. Your audio is safe: try again later."; Retry once it is back on), and the second engine's checks are skipped. Automatic titles are the first words, as during the AI pause. The relay token lists `screen_help` in `features`, and carries `screen_looks_left` above 0, only while `ca_screen_help` is on for the person: off, the relay takes no picture, whatever the plan gives (the project memory, `project_folder`, does not depend on it). **Clients** (Mac, Windows and Android): show the message of `turned_off`; an app that does not know the code shows its generic failure line, and the transcript's `error` already carries the sentence above. Additions only.
 2.0.0-bu (proposed 2026-12-23, accepted when merged; built on 2.0.0-bt): a workspace's owner can turn AI apps off. With Workspace › AI apps off, everyone in that workspace but its owner gets the reason instead of Allow on `GET /oauth/authorize` (`403`), a consent form sent anyway gets `403` and no code, and every `/mcp` tool answers the tool error "Your workspace owner turned off AI apps.", also for apps connected before. The workspace is the person's current one, as for what the tools read; in any other workspace the tools leave out what was sent to the person from it. On for every workspace until its owner turns it off. Device apps: nothing changes.
 2.0.0-bt (proposed 2026-12-23, accepted when merged; built on 2.0.0-bs): the free trial for app sign-ups. While the anti-bot check is on, the apps' email-code sign-ups start without the trial (as before); `GET /api/me/entitlements` gains `plan.trial_offer`: `{"url": "https://<server>/app/trial", "days": 7, "plan": "pro"}` while the person may still start it there, else `null`. The apps show a button that opens `url` in the browser; the person signs in to the console if needed, passes the check and presses Start my free trial. See "Free trial and student offer".
 2.0.0-bs (proposed 2026-12-23, accepted when merged; built on 2.0.0-br): connector tokens are for `/mcp` only (RFC 8707). `GET /oauth/authorize` and `POST /oauth/token` (both grants) take an optional `resource`: the MCP address (`https://<server>/mcp`) or the site, compared without case in scheme and host and without a slash at the end; any other value answers `400` `invalid_target`, before the person is asked and without using the code or refresh token. Leaving it out still gives a token for `/mcp`. Access tokens name `https://<server>/mcp` in `aud` after the app's id, and `/mcp` answers `401` to a token without it, so a token from before this change is refreshed once. Device apps: nothing changes.
 2.0.0-br (proposed 2026-12-23, accepted when merged; built on 2.0.0-bq): shorter media links. `playback_url` (`GET /api/sessions/{id}`) and the screens' `image_url` and `thumb_url` are signed for 10 minutes instead of 30 when a phone asks; a link past its time answers `403`, and the phone asks for a fresh one then (since its fresh-link fix, again after 30 seconds). A desktop app's links stay 30 minutes until a desktop release asks for a fresh one on every `403` (today it asks once each time a recording is opened); the server's setting then comes down to 10. The connector's `get_recording` picture links are 10 minutes too. No new fields or codes.
+2.0.0-bq (proposed 2026-12-23, accepted when merged; built on 2.0.0-bp): Export my data from the apps asks who it is. `POST /api/account/export` takes the proof that `DELETE /api/account` and the account's security changes take (`password`, `otp` or `email_code`, as in "Account and security from the apps"; with two-step on, `otp`): while the new flag `export_proof` is on for the person, an export without one answers `422 proof_required` with `accepts`, and a wrong one `422 wrong_password`, `invalid_otp` or `invalid_code`; wrong proofs count as failed sign-ins (`429 too_many_attempts` after 5 in 15 minutes). While it is off (the default, until the apps that send the proof are out) an export without a proof starts as before, but a proof that is sent is checked either way, so a wrong one never starts an export. `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `export_proof` (off, or everyone; the admin's lists; no `opt_in`); the apps need not read it. **Clients:** ask "Confirm it's you" before starting an export and send the proof with it; on `422 proof_required`, or `invalid_otp` with `accepts`, ask for what `accepts` names. Additions only while the flag is off.
 2.0.0-bp (proposed 2026-12-23, accepted when merged; built on 2.0.0-bo): who can open a project. New `GET /api/clients/{id}/members` (`library:read`, one of the person's own projects, else `404 client_not_found`) → `200 {"people": [...], "links": [...]}`: everyone besides the person who can open it, one row a person (by email, else name), each `{"name", "email", "avatar_url", "avatar_version", "avatar_color", "ways": [{"via": "sent" | "link", "project": null | {"id", "name"}}]}` (`project` `null`: this project; else the project it sits in whose send or link holds it, since a send holds its subfolders and a project's link opens them too); a link's people have only `email`. `links`: the open share links that open it, newest first, each a ShareLink with `project` the same way, the links of the projects it sits in included. The console's Members tab counts the same. Additions only. **Clients** (Mac, Windows and Android): read Members from it, so a subfolder never shows fewer people than can open it; on a server before this one the route answers `404 not_found` (a project that is gone is `client_not_found`): read `GET /api/shares?client_id=` and `GET /api/sent` as before.
 2.0.0-bo (proposed 2026-12-23, accepted when merged; built on 2.0.0-bn): an app's upload is looked at as the website's is. `POST /api/recordings/{id}/chunks` answers `422 not_audio` when chunk 0 is not a sound or video file the server can read; the upload is discarded (`failed`, `received_chunks` `[]`). `complete` answers the same when the file put together is not one. The apps show the message and Retry, as for any other refused upload.
 2.0.0-bn (proposed 2026-12-23, accepted when merged; built on 2.0.0-bm): a new password known from a data leak is refused. `PUT /api/account/password` answers `422 validation_failed` with `errors.new` ["This password has appeared in a data leak. Choose a different one."] and `error_codes.new` [{"code": "password_compromised"}], checked last, only for a password that meets every other rule; an app that doesn't know the code shows the words. The console's Settings and reset page refuse the same passwords. Only the first 5 characters of the password's SHA-1 hash leave the server (Have I Been Pwned's range search); when the service is slow (3 seconds) or down, the password is taken. `password_rules` is unchanged. Additions only.
@@ -150,6 +154,7 @@ Every addition below is marked **(since v1.1)**.
 | 403 | `device_limit_reached` | Since B20: pairing would pass the workspace plan's devices (message `Device limit reached — raise it in Settings`) | Show the message; do not retry |
 | 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker) | Permanent; show the message |
 | 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits; since 2.0.0-bf also while the server's AI is paused ("AI is paused for now: this month's AI limit is reached. Try again later.") | Show the message; client notes and Ask wait until next month or a higher budget |
+| 403 | `turned_off` | Since 2.0.0-bv: the admin turned the feature off for now (Admin › Settings › Monthly limit › Turn off now); `feature`: `dictation`, `live_translate`, `project_ai` | Show the message; try again later, not in a loop |
 | 403 | `feature_not_in_plan` | Since v1.5: the workspace's plan leaves the feature out (`feature`: `live_translate`, `screen_moments`, `ai_notes`, `connector`) | Hide the feature; show the message once |
 | 403 | `seat_limit_reached` | Since v1.5: an invitation would pass the plan's seats | Show the message |
 | 404 | `not_found` | Unknown route | Permanent |
@@ -191,7 +196,7 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `no_client` | Since v1.4: `POST sessions/{id}/notes` for a recording not filed under a project | File it under a project first |
 | 409 | `ask_in_progress` | Since 2.0.0-bg: the same question (or `Idempotency-Key`) from the same person is still being answered | Wait a moment, then send it again with the same key |
 | 409 | `no_transcript` | Since 2.0.0-o: `POST sessions/{id}/ask` for a recording with no finished transcript, or `POST /api/ask` when none of the person's recordings has one | Say there is nothing to ask about yet; ask again once a transcript is ready |
-| 410 | `restore_expired` | `sessions/{id}/restore` after the 48-hour undo bin ended | Permanent: the recording is gone |
+| 410 | `restore_expired` | `sessions/{id}/restore` after the 48-hour undo bin ended; since 2.0.0-cc also a submission part's restore after its 7 days | Permanent: the recording or part is gone |
 | 413 | `too_large` | Body or declared size above the limit | Permanent |
 | 422 | `validation_failed` | Field errors in `errors` | Permanent for that request |
 | 422 | `session_required` | `stt/token` for `live_captions` without `session_id` | Open a session first (v1.1 clients); v1 clients lose captions only |
@@ -204,6 +209,14 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `list_not_found` | Since 2.0.0-m: no list of the person's has this key | Refresh the lists |
 | 422 | `views_limit` | Since 2.0.0-p: the person already keeps 30 saved views in this workspace (`limit`: 30); nothing was saved | Say "You can keep up to 30 views. Delete one to save another." |
 | 404 | `view_not_found` | Since 2.0.0-p: no saved view of the person's has this id (another person's view answers the same) | Read `GET /api/views` again |
+| 409 | `part_removed` | Since 2.0.0-cc: a move names a submission part that is in Trash | Restore the part first |
+| 422 | `message_too_long` | Since 2.0.0-cc: `POST /r/{token}/submissions` with more characters than the link takes (`limit`, `length`) or more than 1 MB of HTML | Shorten the message |
+| 422 | `empty_submission` | Since 2.0.0-cc: a submission with no text and no files | Add a message or a file |
+| 422 | `uploads_not_ready` | Since 2.0.0-cc: a submission names uploads that are not finished, not this link's or already sent (`upload_ids`) | Finish or drop those uploads, then send again |
+| 422 | `voice_note_too_long` | Since 2.0.0-cc: a voice note longer than the link's `voice_note_max_minutes` (`limit_minutes`) | Record a shorter note |
+| 403 | `send_token_invalid` | Since 2.0.0-cc: a request page call without its send token, or with one of another link or older than 24 hours | Open the page again (a new send) |
+| 409 | `already_sent` | Since 2.0.0-cc: a send that made its submission is used for something else | Start a new send |
+| 422 | `voice_unreadable` | Since 2.0.0-cc on request pages: the server could not read a voice note's length | Record it again |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
 | 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 5 by default since 2.0.0-ba, AssemblyAI's Free plan; 200 for a paid account); one session is counted per channel, and a grant that fails is not counted. Since 2.0.0-ba an app that speaks Soniox (`protocols: ["soniox_rt"]` or `fallback: "soniox"`) gets a Soniox grant instead, unless Soniox has no key, doesn't take the language here or gives no key (then `Retry-After` at most 5). `Retry-After` is the seconds to the next minute, also in the body as `retry_after_ms` (since 2.0.0-ba); also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Starting…" ("Connecting…" before) and ask again after `Retry-After`; never shown as an error, never stops the recording |
 | 429 | `live_sessions_open` | Since 2.0.0-bf: `stt/token` or `live-translate/token` while the person holds the most live sessions with no usage report (6 by default; since 2.0.0-bx a device's first two grants of one kind count as one, each one more as another; Admin › Settings › Storage › Monthly limit › Live sessions open per person), or since 2.0.0-bx has started the most grants in the last hour (20 on a free plan, 60 on a paid one). `Retry-After` (15 to 600; up to 3 600 for the hourly limit) is the seconds until the first of them runs out or the oldest is an hour old, also in the body as `retry_after_ms` | Nothing was granted: keep recording without captions, ask again after `Retry-After`; never stops the recording |
@@ -223,7 +236,7 @@ Every addition below is marked **(since v1.1)**.
 | transcript `kind` / `status` | `live`, `final`, `alternate` (since v1.1), `trial` (since v1.1.2: a Compare engines run, never in the library or search), `previous` (since 2.0.0-ab: the transcript an Improve replaced, kept 30 days) / `pending`, `submitted`, `processing`, `awaiting_device`, `completed`, `failed` |
 | provider | `assemblyai`, `elevenlabs`, `azure_mai`, `whispercpp_local`, `parakeet_local`, `soniox` (since v1.1.2, final transcripts only), `groq` (since v1.2: Whisper large-v3, final transcripts only), `gemini` (since v1.5: Google Gemini, final transcripts only) |
 | use case | `live_captions`, `dictation`, `final_transcript`, `voice_note`, `game_translate`, `watch_translate` |
-| transcript `error_code` (since v1.1, set when `status` is `failed`) | `no_audio`, `budget_exceeded`, `provider_unreachable`, `provider_rejected`, `provider_not_configured`, `provider_timeout`, `interrupted`, `recording_missing`, `needs_transcription_key` (since v1.6: the Free plan without the person's own key), `own_key_rejected` (since 1.8.1-b: the provider refused the person's own key) |
+| transcript `error_code` (since v1.1, set when `status` is `failed`) | `no_audio`, `budget_exceeded`, `provider_unreachable`, `provider_rejected`, `provider_not_configured`, `provider_timeout`, `interrupted`, `recording_missing`, `needs_transcription_key` (since v1.6: the Free plan without the person's own key), `own_key_rejected` (since 1.8.1-b: the provider refused the person's own key), `turned_off` (since 2.0.0-bv: the admin turned transcription off for now) |
 | transcript `backup_reason` / `retry_reason` (since v1.5) | `waited`, `rejected` / `rate_limited`, `unavailable` |
 
 **Segment** (shared transcript shape; channel 1 = "Me" mic/left, channel 2 = "Client" system/right; mono = channel 1 "Speaker"):
@@ -257,6 +270,7 @@ microphone and the audio device for `no_audio`; Android: check Setup → Call ca
 | `recording_missing` | `The audio did not fully reach the server, or it is no longer stored.` |
 | `needs_transcription_key` | `Add your free Groq key in Account → Transcription key.` (the one vendor name people must act on) |
 | `own_key_rejected` | `Groq did not accept your key. Check it in Account → Transcription key, then try again.` |
+| `turned_off` | `Transcription is turned off for now. Your audio is safe: try again later.` |
 | missing or unknown code | `The speech engines could not transcribe it this time. Your audio is safe: try again.` |
 
 The Activity item for a failed transcript (`transcript_failed`) reads `<recording title>: <the sentence above>`.
@@ -386,7 +400,8 @@ account in the console (Profile → Devices → "Sign in a device", the QR of `P
   account" cancels it. The owner of a workspace with other members must hand it over first (`409 owner_of_team`).
   The same is offered without the app on the public page `/account/delete` (sign in, confirm), which Google Play
   links to.
-- `POST /api/account/export` — `library:read` → `202 {"id": "01JF…", "status": "making"}`; `GET
+- `POST /api/account/export` — `library:read`, `{"password"}`, `{"otp"}` or `{"email_code"}` (since 2.0.0-bq; needed
+  while `export_proof` is on, checked whenever sent) → `202 {"id": "01JF…", "status": "making"}`; `GET
   /api/account/export/{id}` → `{"id", "status": "making" | "ready" | "failed", "url": "…" | null, "expires_at"}`:
   one ZIP with every recording's audio, transcripts (all views made), screens, project files and notes, and a
   `manifest.json`; since 2.0.0-c also a `live-assist/` folder (settings, preps, and every Live Assist session with its
@@ -1268,8 +1283,9 @@ device answers `403 not_allowed`.
   Practice's budget has left. Otherwise it is stored as `dictation` (the answer says so), on the
   channels it reports or the device's latest speech token had, whichever is more; a session of theirs that is not a
   practice, or none, too; another person's or an unknown id → `404 session_not_found`, nothing stored. Live Translate reports (since v1.3) use provider `soniox` only, with `streamed_ms` = the
-  time the Soniox stream was open; they count against Live Translate's own budget, not the monthly limit, and the
-  answer carries `live_translate` (same shape as the token answer's `budget`).
+  time the Soniox stream was open; they count against Live Translate's own budget, and since 2.0.0-cb in the server's
+  monthly US$ limit (not its minutes), and the answer carries `live_translate` (same shape as the token answer's
+  `budget`).
 - `provider` ∈ the provider enumeration (the `provider` of the token answer). Since 2.0.0-ba `soniox` for
   `live_captions`, `dictation` or `practice` (the CA-A9 fallback; `streamed_ms` = the time the Soniox stream was
   open) counts in the person's minutes exactly as AssemblyAI's live minutes do (only for the time since the grant),
@@ -2142,6 +2158,156 @@ Share links can now be for a project too, and say who may open them.
   unsupported_type`, `409 upload_finished` and `403 storage_limit_reached`; types are checked by content (the
   console's upload set, so also FLAC, AMR and OGA). `max_files` counts files in progress and finished; `received`
   counts finished ones.
+
+### Request messages (since 2.0.0-cc)
+Behind the interface flag `request_messages`. A request link's page (`/r/{token}`) becomes a message page: the sender
+writes a message (rich text), records voice notes, adds screenshots and files, and sends them together. Each send is
+one **submission**, which the link's maker sees as one item. Everything in "Request links" above still holds.
+
+**The flag.** `ui_flags` (`GET /api/config`, `GET` and `PUT /api/account/ui`) gains `request_messages`: off (the
+admin's lists) or everyone, like the v2.1 flags, and off until the admin turns it on. It is decided for the link's
+maker. While it is off for them, `/r/{token}` is the files page of "Request links", `POST /r/{token}/submissions` and
+every owner call below answer `404 not_found`, and the link settings below are kept but change nothing. The apps
+show the settings and Submissions only while it is `true`.
+
+**Link settings.** Request link objects (`POST /api/request-links`, `GET /api/request-links`) gain:
+- `message_max_chars` (1000 to 50000, default 20000): the most characters a message may have.
+- `voice_note_max_minutes` (1 to 60, default 30): the longest voice note.
+- `name_required` and `email_required` (default `false`): the sender must give a name, an email address.
+- `submissions` (read only): how many submissions the link received.
+
+`POST /api/request-links` takes the first four; a value out of range is `422 validation_failed` with
+`errors.<field>`. `PATCH /api/request-links/{id}` — `sessions:write`: any of the four → `200 {"data": <link>}`;
+`404 not_found` for a link that is not the caller's.
+
+**The message.** The page sends the message as HTML. The server never trusts it: it cleans it with an allow-list
+(symfony/html-sanitizer) and stores only the cleaned HTML and a plain-text copy.
+- Elements kept: `p`, `br`, `strong`, `b`, `em`, `i`, `u`, `s`, `h2`, `h3`, `ul`, `ol`, `li`, `blockquote`, `a`,
+  `span`, `table`, `thead`, `tbody`, `tr`, `th`, `td`. `script`, `style`, `iframe`, `object`, `embed`, `svg`, `math`,
+  `img`, `picture`, `video`, `audio`, `form`, `template` and `noscript` go with everything inside them; any other
+  element goes and keeps its text.
+- Attributes kept: `href` on `a`, only `http:`, `https:` and `mailto:` addresses (a link to anything else keeps its
+  words and loses the link), with `rel="noopener nofollow"` and `target="_blank"` set by the server; `data-size` on
+  `span` (`small` | `large`); `data-color` on `span` (`gray` | `red` | `amber` | `green` | `blue` | `purple`); `dir`
+  on `p`, `h2`, `h3`, `li`, `blockquote`, `td` and `th` (`auto` | `ltr` | `rtl`); `colspan` and `rowspan` on `td` and
+  `th` (1 to 20). Every other attribute goes: `style`, `class`, `id`, `on…`, `src`, `srcset`, other `data-…`.
+- The plain-text copy has one line per paragraph, heading, list item (`- ` or `1. `), quote line and table row (cells
+  separated by a tab), and a link as `words (address)` when its words are not its address. Ask, AI notes, Copy for
+  AI, search, the bell and the email read this copy, never the HTML.
+- Length: at most the link's `message_max_chars` characters, else `422 message_too_long` with `limit` and `length`.
+  The count is the Unicode code points of the text, plus one for each break between blocks (paragraphs, headings,
+  list items, quoted paragraphs, table rows), one for each `br` and one between two cells of a row; an empty
+  paragraph adds one break, nested list items count as flat ones, and list markers, indents and link addresses do
+  not count. Blank lines at the start and the end do not count. The server may count a little less than that (a run
+  of spaces as one, several blank lines in a row as one), never more, so a page that counts this way is never
+  refused for a message its counter allowed.
+- The HTML sent is at most 1 MB, 5,000 elements (a stray `</p>` or `</br>` makes one, as in a browser) and 10,000
+  tags of any kind (comments included), else `422 message_too_long` too, before anything is read.
+
+**Sending (the public page, no account).** While the flag is on for the link's maker, a send starts with a send
+token; the page then uploads each file with the calls of "Request links" (`POST /r/{token}/files`, its chunks,
+`complete`; resumed as before) and sends the submission. Every call under `/r/{token}/files` and `POST
+/r/{token}/submissions` carries the token in a `Send-Token` header; a missing or unknown one, one of another link or
+one older than 24 hours is `403 send_token_invalid` ("Open the page again to send."). An upload belongs to its send.
+- `POST /r/{token}/sends` — throttled (the request page's limiter, and with the submissions' 10 an hour per address):
+  `{"turnstile": "…" | null}` → `201 {"data": {"send_token": "…", "expires_at": "…"}}`. `turnstile` is required
+  while the server's Turnstile keys are set (`422 turnstile_failed`), so no file comes in before the check. "Send
+  more" starts a new send.
+- `POST /r/{token}/files` takes an optional `part`: `voice_note` or `screenshot` (without it, sound and video are a
+  `recording` and anything else a `file`). A screenshot is a PNG, JPEG or WebP image. While the flag is on for the
+  link's maker, documents and images are taken without a project too. `max_files` stays the link's total over all its
+  submissions (finished files and files still coming), as before.
+- Voice notes: the server reads every voice note's length itself at `complete` (ffmpeg, local files only). One longer
+  than the link's `voice_note_max_minutes` (5 seconds of slack) is `422 voice_note_too_long` with `limit_minutes`;
+  one it cannot read is `422 voice_unreadable`. An optional `duration_ms` on `POST /r/{token}/files` only lets the
+  server refuse a note that says it is too long at once; it is never believed otherwise. While the server cannot read
+  voice notes (no ffmpeg), the page offers none.
+- Nothing is filed before its submission is sent: sound, video, documents and images are checked and kept on their
+  upload, and an upload not sent within 24 hours is erased, as an abandoned upload is. Once sent, sound and video
+  become recordings, transcribed like any recording (language Auto, or the project's).
+- `POST /r/{token}/submissions` — throttled (the request page's limiter, plus 10 an hour per address and 100 a day
+  per link, `429 rate_limited`):
+  ```json
+  {"message_html": "<p>Here are the <strong>invoices</strong>.</p>", "sender_name": "Ahmed" | null,
+   "sender_email": "ahmed@example.com" | null, "upload_ids": ["01JF…"]}
+  ```
+  → `201 {"data": {"id": "01JG…", "files": 3, "voice_notes": 1, "owner_name": "Hassam"}}`. `files` counts every
+  upload sent (voice notes and screenshots too); `owner_name` is the maker's name as their account shows it, for
+  "Sent. Hassam has your message and 3 files."
+  - `sender_name` is at most 120 characters and `sender_email` a valid address of at most 255 (`422
+    validation_failed` with `errors.sender_name` or `errors.sender_email`); each is required when the link says so
+    ("Add your name." / "Add your email address.").
+  - `upload_ids` are finished uploads (`status` `ready`) of this send. Any other is `422 uploads_not_ready` with
+    `upload_ids` (the ones that are not).
+  - No text and no uploads is `422 empty_submission`.
+  - A send makes one submission. Sent again with the same `upload_ids` (a retry after a dropped connection), it gets
+    the first answer with `200`; anything else on that send is `409 already_sent`.
+  - Storage: a file the maker's storage cannot hold is refused at `POST /r/{token}/files` (`507 storage_full`, "This
+    link cannot take more files right now."), as before; a message alone is still taken.
+
+**Where the parts go.** With a project: voice notes and other sound and video go to its Recordings; the message (a
+text file named from the sender, holding the plain-text copy), screenshots and documents go to its Files, read like
+any file, so Ask, AI notes, the brief and Copy for AI read them. Without a project (or once its project is gone):
+recordings go to the Inbox, and the message, screenshots and documents stay with the submission, in the Library's
+Submissions. Every part counts in the maker's storage.
+
+The sender's name, email and file names are a stranger's words. In file names (the message's text file, the ZIP and
+its entries) only a safe name is used: no `/`, `\`, control or direction characters, at most 100 characters, and a
+ZIP entry never leaves its folder. The bell, the email's subject and its excerpt show them as plain text, with web
+addresses not made into links.
+
+**A submission** (the owner's calls below):
+```json
+{"id": "01JG…", "request_link_id": "01JA…", "request_link_title": "Send me your files", "client_id": "01JB…" | null,
+ "sender": {"name": "Ahmed" | null, "email": "ahmed@example.com" | null},
+ "message_html": "<p>Here are the <strong>invoices</strong>.</p>", "message_text": "Here are the invoices.",
+ "message_chars": 22, "counts": {"voice_notes": 1, "recordings": 0, "screenshots": 2, "files": 1},
+ "parts": [{"id": "01JF…", "kind": "voice_note", "name": "Voice note 1", "mime": "audio/webm", "size_bytes": 81234,
+            "client_id": "01JB…" | null, "session_id": "01JH…" | null, "file_id": null, "removed_at": null}],
+ "created_at": "…"}
+```
+A part's `kind` is `message` | `voice_note` | `recording` | `screenshot` | `file`. `session_id` is the recording (voice
+notes and recordings), `file_id` the project file (the message, screenshots and documents while they are in a
+project), `client_id` where the part is now (`null`: the Inbox for a recording, the submission for the rest), and
+`removed_at` when it was taken out to Trash. `counts` leaves out removed parts. Only the link's maker sees and
+changes its submissions; anyone else's is `404 not_found`.
+
+- `GET /api/request-submissions?client_id=&request_link_id=&cursor=` — `library:read` → `200 {"data": [<submission>],
+  "next_cursor": "…" | null}`, newest first, 30 a page. `client_id` is a project (its submissions) or `none` (the
+  Library's Submissions: no project); without it, all of them. `422 invalid_cursor`.
+- `GET /api/request-submissions/{id}` — `library:read` → `200 {"data": <submission>}`.
+- `POST /api/request-submissions/{id}/move` — `sessions:write`: `{"client_id": "01JB…" | null, "part_ids":
+  ["01JF…"]}`. `client_id` is one of the caller's own projects in the link's workspace (anything else is `404
+  client_not_found`; an archived one `409 project_archived`, as for recordings). Without `part_ids` the whole submission moves (its `client_id` and every part that is where it is);
+  with them only those parts move, and the submission stays. Recordings change project (`filed_by` `user`); the
+  message, screenshots and documents move to that project's Files, or back to the submission (`null`). → `200
+  {"data": <submission>}`; `404 client_not_found`, `404 not_found` (a part not in this submission), `409
+  part_removed` (a part in Trash: restore it first).
+- `DELETE /api/request-submissions/{id}/parts/{part}` — `sessions:write`: takes one part out to Trash for 7 days. A
+  recording goes as `DELETE /api/sessions/{id}` sends it (and comes back with `POST /api/sessions/{id}/restore`); the
+  message, a screenshot or a document leaves the project's Files and stays with the submission, marked `removed_at`,
+  and is erased after 7 days. → `200 {"data": <submission>}`.
+- `POST /api/request-submissions/{id}/parts/{part}/restore` — `sessions:write`: a removed part back where the
+  submission is (a recording through its own restore). `200 {"data": <submission>}`; a part not removed is `200`
+  unchanged; after 7 days `410 restore_expired`.
+- `DELETE /api/request-submissions/{id}` — `sessions:write`: deletes the submission. Its recordings go to Trash (7
+  days, each restored as any recording); its message, screenshots and documents are erased at once. Parts moved to
+  another project than the submission's stay there and leave the submission. `204`.
+- `GET /api/request-submissions/{id}/zip` — `library:read` → `200 application/zip`, sent as it is made, named
+  `<sender's name, or "Submission"> <YYYY-MM-DD>.zip`: `message.html` (the cleaned message in a plain page),
+  `message.txt`, and the originals in `voice-notes/`, `recordings/`, `screenshots/` and `files/`. Removed parts and
+  audio in Trash or erased are left out. More than 2 GB of parts is `413 too_large`.
+- Copy the message: from `message_text` (or `message_html`); there is no call for it.
+- Library items (`GET /api/library`, `GET /api/sessions/{id}`) and a project's `files` (`GET /api/clients/{id}/workspace`)
+  gain `request_submission_id` (string or `null`). `GET /api/library/views` `folders` gains `submissions`: the
+  submissions with no project.
+
+**The bell and the email.** One Activity item per submission, kind `request_received`, for the link's maker. Its
+title says what came: "New message and 3 files from Ahmed", "New message from Ahmed" or "3 files from Ahmed" ("from
+someone" without a name); its body is the project's name, else the link's title. Activity items gain
+`request_submission_id` (`null` for other kinds); `session_id` is `null` on this kind. The maker also gets one email
+per submission, in the Sharing emails (Settings › Emails), with the first 300 characters of the plain-text copy and
+an Open link, never the HTML; at most 10 an hour per link (later submissions in that hour ring the bell only).
 
 ### Links in the apps (since v1.5)
 `/.well-known/assetlinks.json` lets Android open `/s/…`, `/p/…` and `/r/…` links of this server in the phone app
@@ -3651,9 +3817,16 @@ the usage ledger:
   (`403 ai_budget_reached`), a new Live Assist or Practice session, Ask about a call and Get ready (`402
   budget_exhausted` with `reason: "ai_paused"`), suggestions and Practice's questions (stream error
   `budget_exhausted`), screen descriptions, call reports and automatic titles; a relay token refreshed meanwhile has
-  nothing to spend (`budget.cents_left: 0`, `screen_looks_left: 0`). An answer on its way finishes. Live Translate has
-  its own budget and is not paused. Devices read `usage` from `GET /api/config` (and from the
+  nothing to spend (`budget.cents_left: 0`, `screen_looks_left: 0`). An answer on its way finishes. Since 2.0.0-cb a
+  new Live Translate key too (`403 budget_exceeded` with `reason: "ai_paused"`); a stream already open runs to its
+  end. Devices read `usage` from `GET /api/config` (and from the
   `POST /api/usage` answer) to show the limit on every screen.
+- **Turn off now (since 2.0.0-bv):** Settings → Storage → Monthly limit → Turn off now stops transcription, dictation,
+  Live Translate, project AI, views or automatic titles at once, whatever the limits say: dictation and Live
+  Translate keys and client workspace AI answer `403 turned_off` with `feature`; views `409 views_unavailable`; a
+  final transcript not yet sent fails with `error_code` `turned_off`; titles are the first words. What is on its way
+  finishes; the person's own Groq key is not affected. docs/runbooks/AI_SPEND_SWITCHES.md lists every paid feature
+  with its switch and its budget stop.
 
 ---
 

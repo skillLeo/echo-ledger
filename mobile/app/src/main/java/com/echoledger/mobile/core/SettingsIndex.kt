@@ -121,6 +121,7 @@ object SettingsIndex {
             "Block screenshots of EchoLedger",
             "screenshot screenshots block secure recents capture hide content"
         ),
+        item("privacy.errors", "privacy", "screen-share", "Send error reports", "error errors crash crashes report bug diagnostics khrabi"),
         item(
             "privacy.share",
             "privacy",

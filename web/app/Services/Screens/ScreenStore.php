@@ -13,6 +13,7 @@ use App\Services\ChunkedUploadService;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\PlanLimits;
+use App\Support\PictureMetadata;
 use Closure;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -98,6 +100,11 @@ class ScreenStore
             return [$existing, false];
         }
         $this->assertRoom($session);
+        // Kept as sent (the sha256 is the sender's) without its metadata, and read again: what was checked is what is kept.
+        PictureMetadata::stripFile($plainPath);
+        if (self::sniff($plainPath) !== $picture) {
+            throw ValidationException::withMessages(['image' => 'Send a WebP, PNG or JPEG picture.']);
+        }
         app(PlanLimits::class)->assertStorage($session->workspace_id, (int) filesize($plainPath), $session->user_id);
 
         $id = (string) Str::ulid();

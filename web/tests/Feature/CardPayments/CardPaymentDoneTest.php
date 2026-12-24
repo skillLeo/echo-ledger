@@ -140,9 +140,12 @@ it('accepts the address as APP_URL names it, for a server behind a proxy', funct
     expect(cpdPage($this, (string) preg_replace('#^https://echo\.example\.test#', '', $signed)))->toContain('data-state="pending"');
 });
 
-it('is closed while the flag is off for the person, and asks a visitor to sign in', function () {
+it('is not there while the flag is off for the person, and asks a visitor to sign in', function () {
     app(InterfaceFlags::class)->set(InterfaceFlags::CARD_PAYMENTS, false, 0, [], [], 'off');
-    cpdPage($this, fsxReturnUrl(cpdParams()), 403);
+    // 404 with or without Freemius's signed address, as Pay by card is: a 403 would talk about the person's role.
+    $closed = cpdPage($this, fsxReturnUrl(cpdParams()), 404);
+    cpdPage($this, url('/app/settings/plan/card-payment'), 404);
+    expect($closed)->not->toContain('Payment received')->not->toContain('your role here');
 
     app('auth')->forgetGuards();
     auth()->guard('web')->logout();

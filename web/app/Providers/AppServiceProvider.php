@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\Notice;
+use App\Http\Middleware\EnsureFreshStaffSignIn;
 use App\Http\Middleware\ThrottleCountFirst;
 use App\Http\Requests\BlockEmailChangeRequest;
 use App\Http\Requests\ConfirmEmailChangeRequest;
@@ -301,6 +302,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(JobFailed::class, fn (JobFailed $event) => ErrorAlerts::failedJob($event->job->resolveName(), $event->exception));
         // Since v1.5: a console sign-in from a browser the account has not used before emails the account.
         Event::listen(Login::class, [KnownBrowsers::class, 'handle']);
+        // When and how this session signed in: the admin panel opens on a recent sign-in only.
+        Event::listen(Login::class, [EnsureFreshStaffSignIn::class, 'signedIn']);
         // Since the security review of 2.0.0-l: signing in again after "Put my address back" ends its lock at 24 hours.
         Event::listen(Login::class, fn (Login $event) => $event->user instanceof User ? EmailChange::resetCompleted($event->user) : null);
         // "Forgot password?" is how someone takes an account back (Filament's reset page fires this): whoever else was in
@@ -490,6 +493,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('device-sign-in', fn (Request $request) => Limit::perMinute(30)->by('device-sign-in:'.$request->ip()));
         // The public account pages (since v1.5): /account/delete and the export download.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(30)->by('account:'.$request->ip()));
+        // PARITY 95: each console tab asks every 30 seconds while browser notifications are on; per person, a few tabs' worth.
+        RateLimiter::for('browser-notify', fn (Request $request) => Limit::perMinute(20)->by('browser-notify:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // Every console and admin action is a POST to Livewire's update route: counted per person when signed in, per
         // network for guests (the sign-in pages), so a script cannot run actions at will (echoledger.livewire_*).
         RateLimiter::for('livewire', fn (Request $request) => ($id = $request->user()?->getAuthIdentifier()) !== null

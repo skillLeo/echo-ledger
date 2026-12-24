@@ -1,5 +1,5 @@
 @php
-    $labels = ['viewed' => 'Opened', 'wrong_password' => 'Wrong password', 'audio' => 'Played the recording'];
+    $labels = ['viewed' => __('Opened'), 'preview' => __('Link preview'), 'wrong_password' => __('Wrong password'), 'audio' => __('Played the recording')];
 @endphp
 <div class="el-history">
     <style>
@@ -18,6 +18,6 @@
             @endif
         </div>
     @empty
-        <p class="el-muted">Nobody has opened this link yet.</p>
+        <p class="el-muted">{{ __('Nobody has opened this link yet.') }}</p>
     @endforelse
 </div>

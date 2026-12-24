@@ -689,8 +689,16 @@ starts, never to one already running.
   already on its way finishes. A screen shared during the pause is not described later: it keeps the text the device
   read on it. People see "… is paused for now: this month's AI limit is reached. Try again later."
   (during a call: "Suggestions are paused for now … Captions continue."). Raise the limit or the share to resume at
-  once. 100 stops AI with transcription. Live Translate has its own budget and is not paused. Without a limit in US$
-  nothing pauses.
+  once. 100 stops AI with transcription. Live Translate pauses too: its cost counts in the US$ limit (not in the
+  minutes), on top of each workspace's own Live Translate budget. Without a limit in US$ nothing pauses.
+- **Turn off now** (Settings → Storage → Monthly limit, nothing ticked by default): stops any of transcription,
+  dictation, Live Translate, project AI, views and automatic titles at once for everyone, whatever the limits say. Use
+  it when a cost jumps or a provider has a problem. New work is refused when it starts and what is on its way finishes;
+  recording goes on, and a person's own Groq key is not affected. People see "… is turned off for now. Try again
+  later."; a recording waits in Failed uploads with its audio kept, and Retry sends it once transcription is back on.
+  Turning a feature back on asks **Confirm it's you**, as raising a limit does; turning one off never waits for it.
+  The Call Assistant, screen help, live captions and screen descriptions have their own switches. Every paid feature,
+  with its switch and its budget stops, is listed in docs/runbooks/AI_SPEND_SWITCHES.md.
 - **Screens described per workspace (a month)** (Settings → Recording → Screen moments, empty by default: no limit):
   after this many screen descriptions in a month, a workspace's new screens keep only the text the person's computer
   read on them (still found by search) until the next month. A copy saved with "Save to my library" takes its
@@ -715,6 +723,13 @@ starts, never to one already running.
   app is told "Update EchoLedger to keep using live captions" (or dictation, Live Translate); recording and uploading go
   on as before. This closes the way an old app could stream without ever being counted. Turn it on with **End each live
   session after 15 minutes**, once the new apps are out; turn it off again if many people are still on an older app.
+- **Live sessions given and refused** (same section, since 2.0.0-ca; read-only): how many times the apps asked for live
+  captions, dictation, a practice's speech or Live Translate in the last hour and the last 24 hours. It shows how many
+  were given and how many refused, by reason: **Update needed** (the switch above), **Hourly limit**, **Too many open**,
+  **Monthly limit**, **Busy (app retries)** and **Other**. It also counts the accounts and the paying accounts refused,
+  and shows the last 24 hours by app and version. Counts only, no names; each answer is kept 7 days. A red banner says
+  when more than 5 paying accounts were asked to update within 30 minutes: then turn **Only apps that report every live
+  session** off until the update reaches them (docs/runbooks/RELEASE_DAY_COSTS.md, section 3).
 - **Count a live session that never sends its usage** (same section, on by default since 2.0.0-bx): a live session whose
   app never reported how long it streamed counts, 30 minutes after it ran out, as 10 minutes on each channel (less if it
   could last less; Usage shows it as "unreported session"). Only apps that report every session count this way: they

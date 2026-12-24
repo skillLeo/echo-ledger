@@ -15,6 +15,7 @@ use App\Services\WebSessions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Feature\Admin\Support\AdminTestHelpers;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
@@ -164,8 +165,21 @@ describe('the console security page', function () {
             // The event's name, and under it what it was made for (the page says the name once).
             ->assertSeeInOrder(['Share link made', 'Acme kickoff'])->assertDontSee('Share link made for')->assertDontSee('Someone else');
         $page = $this->panelComponent(EditProfile::class, ['subpage' => 'security'])->assertSee('Firefox on Windows');
-        $page->call('signOutBrowser', 'old-browser')->assertNotified('Browser signed out');
+        $page->call('signOutBrowser', WebSessions::publicId($admin->id, 'old-browser'))->assertNotified('Browser signed out');
 
         expect(DB::table('sessions')->where('id', 'old-browser')->exists())->toBeFalse();
+    });
+
+    it('shows another browser by its public id only, never by its session id, and signs out by the public id only', function () {
+        config(['session.driver' => 'database']);
+        $admin = $this->signInAsAdmin();
+        $session = Str::random(40);
+        DB::table('sessions')->insert(['id' => $session, 'user_id' => $admin->id, 'ip_address' => '198.51.100.4', 'user_agent' => 'Firefox/130.0 (Windows)', 'payload' => '', 'last_activity' => now()->subDay()->timestamp]);
+
+        $page = $this->panelComponent(EditProfile::class, ['subpage' => 'security'])->assertSee('Firefox on Windows');
+        expect($page->html())->not->toContain($session)->toContain(WebSessions::publicId($admin->id, $session));
+        $page->call('signOutBrowser', $session)->assertNotified('That browser was already signed out');
+
+        expect(DB::table('sessions')->where('id', $session)->exists())->toBeTrue();
     });
 });

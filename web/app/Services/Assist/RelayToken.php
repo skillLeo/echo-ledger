@@ -7,6 +7,7 @@ namespace App\Services\Assist;
 use App\Exceptions\ApiError;
 use App\Models\AssistSession;
 use App\Models\User;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
 use Illuminate\Support\Facades\DB;
@@ -149,6 +150,13 @@ final class RelayToken
         // every tier and feature and no counts (the relay counts nothing without them).
         $claims['tiers'] = $tiers;
         $claims['features'] = $this->plans->features($session->workspace_id, $session->user_id);
+        // Since 2.0.0-bv: screen help only while its flag (ca_screen_help) is on for the person, whatever the plan gives:
+        // off, the relay takes no picture. The project memory (project_folder) does not depend on it.
+        $user = User::query()->find($session->user_id);
+        if (! $user instanceof User || ! app(InterfaceFlags::class)->active(InterfaceFlags::CA_SCREEN_HELP, $user, $session->workspace_id)) {
+            $claims['features'] = array_values(array_diff($claims['features'], ['screen_help']));
+            $claims['screen_looks_left'] = 0;
+        }
         if (! $this->plans->hasNoLimit($session->user_id)) {
             $claims['deeper_left'] = (float) $this->plans->deeperLeft($session->workspace_id, $session->user_id);
             $claims['grace_left_secs'] = $this->plans->graceLeft($session->workspace_id, $session->user_id, $session->practice);

@@ -96,12 +96,12 @@ describe('Live Assist time left (PR-C02)', function () {
         expect($overview)->toContain('10 of 15 min left');
     });
 
-    it('shows hours on Pro, and no time left once the month\'s AI budget is spent, with captions still working', function () {
+    it('counts Pro\'s time in minutes, as Transcription does, and no time left once the month\'s AI budget is spent, with captions still working', function () {
         $user = launchConsoleAs($this, assistPerson('pro')->user, 'en');
         launchAssistUsed($user, 50);
 
         $html = launchConsoleWords((string) $this->get(EditProfile::settingsUrl('plan'))->assertOk()->getContent());
-        expect($html)->toContain('250 of 300 min left');
+        expect($html)->toContain('250 of 300 min left')->not->toContain('of 5 hours left');
 
         $budget = (float) AssistPlans::config('pro', Plan::query()->where('key', 'pro')->first())['cents'] / 100;
         launchAssistUsed($user, 1, usd: $budget);

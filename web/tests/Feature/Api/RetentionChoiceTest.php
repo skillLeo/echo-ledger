@@ -1211,7 +1211,9 @@ describe('the warning email', function () {
         $html = str_replace(["\u{2068}", "\u{2069}"], '', $mail->render());
         expect($mail->envelope()->subject)->toBe('1 recording will lose its audio in 3 days')
             ->and($html)->toContain('the audio of 1 recording moves to Trash')->and($html)->toContain('Trash keeps them for 7 days')
-            ->and($html)->toContain('Open recordings')->and($html)->toContain('Change Keep recordings for')
+            ->and($html)->toContain('Open recordings')->and($html)->toContain('Choose how long to keep recordings')
+            // The button says what it does, not a setting's name after "Change".
+            ->and($html)->not->toContain('Change Keep recordings for')
             ->and($html)->toContain(EditProfile::settingsUrl('storage'));
         // The push: the apps turn this Activity item into a notification.
         $kinds = collect($this->asToken($this->token)->getJson('/api/activity')->json('data'))->pluck('kind');
@@ -1251,7 +1253,7 @@ describe('the warning email', function () {
             ->and($html)->toContain('ریکارڈنگز اپنی ٹرانسکرپٹس اور نوٹس سمیت ردی میں چلی جائیں گی۔')
             ->and($html)->toContain('ساتھی کو بھیجی گئی 1 ریکارڈنگ کی صرف آڈیو جائے گی')
             ->and($html)->toContain('ردی انہیں 7 دن رکھتی ہے')
-            ->and($html)->toContain('ریکارڈنگز کھولیں')->and($html)->toContain('ریکارڈنگز کتنے دن رکھیں، بدلیں')
+            ->and($html)->toContain('ریکارڈنگز کھولیں')->and($html)->toContain('ریکارڈنگز کتنی دیر رکھنی ہیں، چنیں')
             ->and($html)->toContain('21 دسمبر')->and($html)->toContain('تقریباً رات 3:00 PKT')
             ->and($html)->not->toContain('Trash keeps them');
     });

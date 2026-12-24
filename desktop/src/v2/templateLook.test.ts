@@ -112,12 +112,19 @@ describe("the template look stays out of v2", () => {
     expect(isPurple("#111113")).toBe(false);
   });
 
-  it("the captions' speaker label for Me is never indigo: the strong text colour of where it shows (the other side stays teal)", () => {
+  it("the speaker label for Me is never indigo: the window's two themes take the new design's speaker blue, the classic captions and pill the strong text colour of where they show (the other side stays teal)", () => {
     const src = join(here, "..");
+    const speakerMe = [...readFileSync(join(src, "tokens.css"), "utf8").matchAll(/--el-role-speaker-me:\s*(#[0-9a-f]{6});/gi)].map((m) => m[1].toLowerCase());
     const declared = ["styles.css", "views/controls.css"].flatMap((file) =>
       [...readFileSync(join(src, file), "utf8").matchAll(/--me:\s*([^;]+);/g)].map((m) => [file, m[1].trim()] as const));
     expect(declared.length, "the window's two themes, the captions and the pill").toBeGreaterThanOrEqual(4);
-    for (const [file, value] of declared) expect(value, file).toMatch(/^var\(--(text|glass-text|ctl-text)\)$/);
+    for (const [file, value] of declared) {
+      if (value.startsWith("#")) {
+        expect(speakerMe, `${file}: ${value} is the speaker blue of tokens.css`).toContain(value.toLowerCase());
+        expect(isPurple(value), `${file}: ${value}`).toBe(false);
+      } else expect(value, file).toMatch(/^var\(--(text|glass-text|ctl-text)\)$/);
+    }
+    expect(declared.filter(([file, value]) => file === "styles.css" && value.startsWith("#")).length, "both themes of the window").toBe(2);
     const preview = /DEFAULT_ME_COLOR = "([^"]+)"/.exec(readFileSync(join(src, "views", "main", "CaptureSettings.tsx"), "utf8"))![1];
     expect(isPurple(preview), `the classic preview's Me ${preview}`).toBe(false);
   });

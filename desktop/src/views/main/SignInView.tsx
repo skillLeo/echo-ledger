@@ -6,13 +6,15 @@
 //
 // The server is built in (lib/server.ts); "Use a different server" sits under Advanced. A build without one asks for
 // the server address under Advanced too, open from the start. An older server (no /api/auth/start) gets the v1.5 sign-in: password and browser.
-import { useEffect, useId, useRef, useState } from "react";
+// Its words are in the window's language: signed out, the window keeps the language it had.
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, listenTo, type AppStatus, type AuthOptions } from "../../lib/ipc";
 import { DEFAULT_SERVER, cleanServer, serverHost } from "../../lib/server";
 import { PairingView } from "./PairingView";
 import { KeyIcon, ShieldIcon } from "../../components/Icons";
 import { GoogleMark, Wordmark } from "../../components/BrandMark";
 import { NO_TARGET, type Notify } from "../../lib/notice";
+import { fieldDir, t, withParts } from "../../i18n";
 
 const PAIRING_ONLY = "This server does not sign in with accounts yet. Sign in with a code from the console instead.";
 const OTP_ASKED = "Your account has two-factor sign-in. Type the code your authenticator app shows, or a recovery code.";
@@ -124,7 +126,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
     const subs = [
       listenTo("signin:done", (status) => {
         setWaiting(false);
-        parent.current.notify(SIGNED_IN, false, NO_TARGET);
+        parent.current.notify(t(SIGNED_IN), false, NO_TARGET);
         parent.current.onSignedIn(status);
       }),
       listenTo("signin:failed", (text) => {
@@ -151,7 +153,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
   };
 
   const signedIn = (status: AppStatus, text = SIGNED_IN) => {
-    notify(text, false, NO_TARGET);
+    notify(t(text), false, NO_TARGET);
     onSignedIn(status);
   };
 
@@ -160,7 +162,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
     setResendAt(Date.now() + Math.max(1, sent.resendAfter) * 1000);
     setCode("");
     setStep({ kind: "code", purpose, methods });
-    if (!sent.sent) setProblem(`A code was sent a moment ago. Check your email, or ask for a new one in ${sent.resendAfter} s.`);
+    if (!sent.sent) setProblem(t("A code was sent a moment ago. Check your email, or ask for a new one in :seconds s.", { seconds: sent.resendAfter }));
   };
 
   const continueWithEmail = () => attempt(async () => {
@@ -169,13 +171,13 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
     if (start.account === "new") return sendCode("sign_up", start.methods);
     if (start.methods.includes("password")) return setStep({ kind: "password", methods: start.methods, older: false });
     if (start.methods.includes("code")) return sendCode("sign_in", start.methods);
-    setProblem(GOOGLE_ONLY);
+    setProblem(t(GOOGLE_ONLY));
   });
 
   const signInWithPassword = (withOtp: string | null) => attempt(async () => {
     const outcome = await api.signInPassword(target, email.trim(), password, withOtp === null ? null : withOtp.trim(), deviceName.trim());
     if (outcome.result === "otp_required") {
-      if (step.kind === "otp") setProblem(OTP_ASKED);
+      if (step.kind === "otp") setProblem(t(OTP_ASKED));
       setStep({ kind: "otp", via: "password" });
     } else if (outcome.result === "pairing_only") {
       setPairing("only");
@@ -187,7 +189,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
   const verify = (withOtp: string | null) => attempt(async () => {
     const outcome = await api.verifyCode(target, email.trim(), code.trim(), withOtp === null ? null : withOtp.trim(), deviceName.trim());
     if (outcome.result === "otp_required") {
-      if (step.kind === "otp") setProblem(OTP_ASKED);
+      if (step.kind === "otp") setProblem(t(OTP_ASKED));
       setStep({ kind: "otp", via: "code" });
     } else if (outcome.result === "profile") {
       setStep({ kind: "profile" });
@@ -245,7 +247,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
 
   if (pairing) {
     return (
-      <PairingView onPaired={onSignedIn} notify={notify} notice={pairing === "only" ? PAIRING_ONLY : null} serverUrl={target} defaultServer={builtIn}
+      <PairingView onPaired={onSignedIn} notify={notify} notice={pairing === "only" ? t(PAIRING_ONLY) : null} serverUrl={target} defaultServer={builtIn}
         onUseAccount={pairing === "chosen" ? () => setPairing(null) : undefined} />
     );
   }
@@ -259,17 +261,24 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
   const google = (withGoogle || withPasskey) && (step.kind === "email"
     || (step.kind === "password" && (step.older || step.methods.includes("google")))
     || (step.kind === "code" && step.purpose === "sign_in" && step.methods.includes("google")));
+  // "Signing in as sam@…": the words around the address are muted, the address bold (its place is the language's).
   const emailLine = (
     <p className="small sign-in-email">
-      <span className="muted">{step.kind === "profile" ? "New account for" : "Signing in as"}</span> <b>{email.trim()}</b>
-      <button type="button" className="btn text compact" onClick={backToEmail}>Use another email</button>
+      <span>{withParts(step.kind === "profile" ? t("New account for :email") : t("Signing in as :email"), { email: <b>{email.trim()}</b> })
+        .map((piece, n) => (typeof piece === "string" ? <span key={`w${n}`} className="muted">{piece}</span> : piece))}</span>
+      <button type="button" className="btn text compact" onClick={backToEmail}>{t("Use another email")}</button>
     </p>
   );
   const primary = (text: string, busyText: string, disabled = false) => (
-    <button className="btn primary sign-in-primary" type="submit" disabled={busy || disabled}>{busy ? busyText : text}</button>
+    <button className="btn primary sign-in-primary" type="submit" disabled={busy || disabled}>{busy ? t(busyText) : t(text)}</button>
   );
 
-  const title = { email: "Sign in to EchoLedger", password: "Welcome back", code: "Check your email", otp: "Two-factor sign-in", profile: "Create your account" }[step.kind];
+  const title = t({ email: "Sign in to EchoLedger", password: "Welcome back", code: "Check your email", otp: "Two-factor sign-in", profile: "Create your account" }[step.kind]);
+  // "I accept the Terms and Privacy": the words toggle the box, Terms and Privacy open their pages.
+  const accept: ReactNode[] = withParts(t("I accept the :terms and :privacy"), {
+    terms: <button type="button" className="btn text compact" onClick={() => openServerPage("terms")}>{t("Terms")}</button>,
+    privacy: <button type="button" className="btn text compact" onClick={() => openServerPage("privacy")}>{t("Privacy")}</button>,
+  }).map((piece, n) => (typeof piece === "string" ? (piece.trim() ? <label key={`w${n}`} htmlFor={ids.accept} className="small">{piece.trim()}</label> : null) : piece));
 
   return (
     <div style={{ display: "grid", placeItems: "center", height: "100%", padding: 24 }}>
@@ -278,16 +287,16 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
         <h1 id="sign-in-title" className="page-title">{title}</h1>
         {waiting ? (
           <div className="sign-in-wait" role="status">
-            <p className="small">{BROWSER_WAIT}</p>
+            <p className="small">{t(BROWSER_WAIT)}</p>
             {problem && <div className="notice error small" role="alert">{problem}</div>}
-            <div className="row"><span className="spacer" /><button type="button" className="btn ghost" onClick={cancel}>Cancel</button></div>
+            <div className="row"><span className="spacer" /><button type="button" className="btn ghost" onClick={cancel}>{t("Cancel")}</button></div>
           </div>
         ) : (
           <>
             {step.kind === "email" && (
               <>
-                <p className="page-sub">Type your email to sign in, or to make a free account. Your recordings and projects are on every computer and phone you sign in on.</p>
-                <label className="field">Email
+                <p className="page-sub">{t("Type your email to sign in, or to make a free account. Your recordings and projects are on every computer and phone you sign in on.")}</p>
+                <label className="field">{t("Email")}
                   <input className="input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
                 </label>
               </>
@@ -295,44 +304,41 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
             {step.kind === "password" && (
               <>
                 {emailLine}
-                <label className="field">Password
+                <label className="field">{t("Password")}
                   <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
                 </label>
                 {options?.resetUrl && (
-                  <button type="button" className="btn text compact sign-in-forgot" onClick={() => openPage(options.resetUrl!)}>Forgot password?</button>
+                  <button type="button" className="btn text compact sign-in-forgot" onClick={() => openPage(options.resetUrl!)}>{t("Forgot password?")}</button>
                 )}
               </>
             )}
             {step.kind === "code" && (
               <>
-                <p className="page-sub">We sent a 6-digit code to <b>{email.trim()}</b>. It works for 10 minutes.</p>
-                <label className="field">Code from the email
+                <p className="page-sub">{withParts(t("We sent a 6-digit code to :email. It works for 10 minutes."), { email: <b>{email.trim()}</b> })}</p>
+                <label className="field">{t("Code from the email")}
                   <input className="input sign-in-code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code}
                     onChange={(e) => setCode(e.target.value.replace(/[^\d -]/g, ""))} placeholder="123456" required autoFocus />
                 </label>
               </>
             )}
             {step.kind === "otp" && (
-              <label className="field">Two-factor code
+              <label className="field">{t("Two-factor code")}
                 <input className="input" inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value)}
                   placeholder="123456" aria-describedby="sign-in-otp-hint" required autoFocus />
-                <span id="sign-in-otp-hint" className="small muted">{OTP_ASKED}</span>
+                <span id="sign-in-otp-hint" className="small muted">{t(OTP_ASKED)}</span>
               </label>
             )}
             {step.kind === "profile" && (
               <>
                 {emailLine}
-                <label className="field">Your name
+                <label className="field">{t("Your name")}
                   <input className="input" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus />
                 </label>
                 <div className="sign-in-accept">
-                  <input id={ids.accept} type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} aria-label="I accept the Terms and Privacy" />
-                  <label htmlFor={ids.accept} className="small">I accept the</label>
-                  <button type="button" className="btn text compact" onClick={() => openServerPage("terms")}>Terms</button>
-                  <span className="small">and</span>
-                  <button type="button" className="btn text compact" onClick={() => openServerPage("privacy")}>Privacy</button>
+                  <input id={ids.accept} type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} aria-label={t("I accept the Terms and Privacy")} />
+                  {accept}
                 </div>
-                <p className="small muted">Your account starts on the Free plan. You can ask for more any time in Settings → Account.</p>
+                <p className="small muted">{t("Your account starts on the Free plan. You can ask for more any time in Settings → Account.")}</p>
               </>
             )}
 
@@ -345,54 +351,54 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
             {step.kind === "profile" && primary("Create account", "Creating your account…", !name.trim() || !accepted)}
 
             {step.kind === "password" && step.methods.includes("code") && (
-              <button type="button" className="btn ghost sign-in-secondary" disabled={busy} onClick={() => void attempt(() => sendCode("sign_in", step.methods))}>Email me a code instead</button>
+              <button type="button" className="btn ghost sign-in-secondary" disabled={busy} onClick={() => void attempt(() => sendCode("sign_in", step.methods))}>{t("Email me a code instead")}</button>
             )}
             {step.kind === "code" && (
               <div className="row sign-in-resend">
                 <button type="button" className="btn ghost compact" disabled={busy || wait > 0} onClick={() => void attempt(() => sendCode(step.purpose, step.methods))}>
-                  {wait > 0 ? `Send a new code in ${wait} s` : "Send a new code"}
+                  {wait > 0 ? t("Send a new code in :seconds s", { seconds: wait }) : t("Send a new code")}
                 </button>
                 <span className="spacer" />
-                <button type="button" className="btn text compact" onClick={backToEmail}>Use another email</button>
+                <button type="button" className="btn text compact" onClick={backToEmail}>{t("Use another email")}</button>
               </div>
             )}
-            {step.kind === "otp" && <button type="button" className="btn text compact sign-in-secondary" onClick={backToEmail}>Start again</button>}
+            {step.kind === "otp" && <button type="button" className="btn text compact sign-in-secondary" onClick={backToEmail}>{t("Start again")}</button>}
 
             {google && (
               <>
-                <div className="sign-in-or" aria-hidden="true"><span>or</span></div>
+                <div className="sign-in-or" aria-hidden="true"><span>{t("or")}</span></div>
                 <div className="sign-in-alt" data-testid="sign-in-alt">
                   {withGoogle && (
                     <button className="btn sign-in-google" type="button" disabled={busy || !usableServer(server)} onClick={() => void browser()}>
-                      <GoogleMark />Continue with Google
+                      <GoogleMark />{t("Continue with Google")}
                     </button>
                   )}
                   {withPasskey && (
-                    <button className="btn sign-in-passkey" type="button" aria-label="Sign in with a passkey" title="Opens the browser, where your passkey works"
+                    <button className="btn sign-in-passkey" type="button" aria-label={t("Sign in with a passkey")} title={t("Opens the browser, where your passkey works")}
                       disabled={busy || !usableServer(server)} onClick={() => void browser()}>
-                      <KeyIcon size={18} />Passkey
+                      <KeyIcon size={18} />{t("Passkey")}
                     </button>
                   )}
                 </div>
               </>
             )}
             {step.kind === "password" && step.older && options?.signUp && options.signUpUrl && (
-              <p className="small sign-in-create">New to EchoLedger? <button type="button" className="btn text compact" onClick={() => openPage(options.signUpUrl!)}>Create account</button></p>
+              <p className="small sign-in-create">{t("New to EchoLedger?")} <button type="button" className="btn text compact" onClick={() => openPage(options.signUpUrl!)}>{t("Create account")}</button></p>
             )}
             {step.kind === "email" && (
-              <button type="button" className="btn text small sign-in-pair" onClick={() => setPairing("chosen")}>Sign in with QR / code</button>
+              <button type="button" className="btn text small sign-in-pair" onClick={() => setPairing("chosen")}>{t("Sign in with QR / code")}</button>
             )}
             {step.kind === "email" && (
               <div className="sign-in-advanced">
-                <button type="button" className="btn text compact" aria-expanded={advanced} aria-controls={ids.advanced} onClick={() => setAdvanced((a) => !a)}>Advanced</button>
+                <button type="button" className="btn text compact" aria-expanded={advanced} aria-controls={ids.advanced} onClick={() => setAdvanced((a) => !a)}>{t("Advanced")}</button>
                 {advanced && (
                   <div id={ids.advanced} className="sign-in-advanced-body">
-                    {serverField(builtIn ? "Use a different server" : "Server address")}
+                    {serverField(builtIn ? t("Use a different server") : t("Server address"))}
                     {builtIn && target !== builtIn && (
-                      <button type="button" className="btn text compact" onClick={() => setServer(builtIn)}>Use {serverHost(builtIn)} again</button>
+                      <button type="button" className="btn text compact" onClick={() => setServer(builtIn)}>{t("Use :host again", { host: serverHost(builtIn) })}</button>
                     )}
-                    <label className="field" htmlFor={ids.device}>Name for this computer (optional)
-                      <input id={ids.device} className="input" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} placeholder="Work laptop" maxLength={64} />
+                    <label className="field" htmlFor={ids.device}>{t("Name for this computer (optional)")}
+                      <input id={ids.device} className="input" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} placeholder={t("Work laptop")} maxLength={64} dir={fieldDir(deviceName, t("Work laptop"))} />
                     </label>
                   </div>
                 )}
@@ -400,7 +406,7 @@ export function SignInView({ onSignedIn, notify, serverUrl, defaultServer = DEFA
             )}
           </>
         )}
-        <p className="small muted row sign-in-safe"><ShieldIcon size={14} />{ENCRYPTED}</p>
+        <p className="small muted row sign-in-safe"><ShieldIcon size={14} />{t(ENCRYPTED)}</p>
       </form>
     </div>
   );

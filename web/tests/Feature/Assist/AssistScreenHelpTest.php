@@ -136,6 +136,8 @@ describe('counting the looks', function () {
 });
 
 describe('the relay token', function () {
+    beforeEach(fn () => screenHelpOn());
+
     it('carries the month\'s looks left per plan: Free 5, Pro 60, Business 200', function (string $plan, int $looks) {
         $device = assistPerson($plan);
         screenUsage(screenSession($device), 2);
@@ -197,6 +199,7 @@ describe('the plans', function () {
             ->and(AuditEvent::query()->where('event', 'plan_changed')->latest('id')->value('meta')['changes']['screen_looks'] ?? null)->toBe(['from' => 60, 'to' => 80]);
 
         auth('web')->logout();
+        screenHelpOn();
         $device = assistPerson('pro');
         $answer = $this->api(Fx::token($device))->postJson('/api/assist/sessions', ['platform' => 'desktop', 'mode' => 'fast'])->assertCreated();
         expect(relayClaims($answer->json('relay.token'))['screen_looks_left'])->toBe(80);
