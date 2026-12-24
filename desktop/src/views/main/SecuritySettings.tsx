@@ -90,7 +90,7 @@ export const NOTIFICATION_CATEGORIES = NOTIFICATION_KINDS as readonly (readonly 
 export const NOT_SHOWN = "The system didn't show it. Allow notifications for EchoLedger in your computer's settings.";
 const isOn = (map: Partial<Record<NotificationCategory, boolean>> | undefined, c: NotificationCategory) => map?.[c] !== false;
 
-/** The value Settings shows for Notifications: "On", "Off" or "Quiet 10 pm–7 am". */
+/** The value Settings shows for Notifications: "On", "Off" or "Quiet 10 PM–7 AM". */
 export function notificationsValue(settings: Pick<Settings, "activityNotifications" | "quietHours" | "quietFrom" | "quietTo">): string {
   if (!settings.activityNotifications) return "Off";
   return settings.quietHours ? `Quiet ${timeRange(settings.quietFrom, settings.quietTo)}` : "On";

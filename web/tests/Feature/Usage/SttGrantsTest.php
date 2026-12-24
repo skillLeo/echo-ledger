@@ -576,7 +576,57 @@ it('lets the admin turn the 15-minute sessions on and off, off on a fresh server
     expect(app(SttGrants::class)->shortGrants())->toBeFalse();
 });
 
-it('lets the admin set the live sessions one person may hold and turn the charge on and off (off by default)', function () {
+describe('apps that report every grant (2.0.0-ca)', function () {
+    it('gives every app its key while the switch is off, as on a fresh server', function () {
+        Setting::query()->where('key', SttGrants::REPORTS_SETTING)->delete();
+        app()->forgetInstance(SettingsRepository::class);
+
+        expect(app(SttGrants::class)->reportsRequired())->toBeFalse();
+        sgDictation($this)->assertOk();
+        sgTranslate($this)->assertOk();
+        $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->openSession()])->assertOk();
+    });
+
+    it('tells an app that does not report every grant to update while the switch is on, and gives it nothing', function () {
+        app(SettingsRepository::class)->set(SttGrants::REPORTS_SETTING, true);
+
+        // not_allowed: a code whose message the desktop apps from before 2.0.0-bx show as it comes (their plain codes);
+        // the phone's say live captions are not available. Never a 401, which would sign the app out.
+        $captions = $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->openSession()]);
+        $captions->assertStatus(403)->assertJsonPath('code', 'not_allowed')->assertJsonPath('message', 'Update EchoLedger to keep using live captions.');
+        sgDictation($this)->assertStatus(403)->assertJsonPath('code', 'not_allowed')->assertJsonPath('message', 'Update EchoLedger to keep using dictation.');
+        sgTranslate($this)->assertStatus(403)->assertJsonPath('code', 'not_allowed')->assertJsonPath('message', 'Update EchoLedger to keep using Live Translate.');
+        // No key was asked of a provider, and nothing is held or counted for the person.
+        Http::assertNotSent(fn (HttpRequest $r): bool => str_contains($r->url(), 'assemblyai.com/v3/token') || str_contains($r->url(), 'temporary-api-key'));
+        expect(sgGrants($this))->toHaveCount(0);
+    });
+
+    it('still gives an app that reports every grant its keys while the switch is on', function () {
+        app(SettingsRepository::class)->set(SttGrants::REPORTS_SETTING, true);
+
+        $this->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $this->openSession(), 'reports_all' => true])->assertOk();
+        sgDictation($this, all: true)->assertOk();
+        sgTranslate($this, all: true)->assertOk();
+        expect(sgGrants($this)->pluck('reports_all')->unique()->all())->toBe([true]);
+    });
+
+    it('lets the admin turn it on and off, off on a fresh server', function () {
+        $this->actingAs(Fx::superAdmin(), 'web');
+        WebProof::remember();
+        Filament::setCurrentPanel('app');
+        Setting::query()->where('key', SttGrants::REPORTS_SETTING)->delete();
+        app()->forgetInstance(SettingsRepository::class);
+
+        Livewire::test(Settings::class)->assertFormSet(['require_reports_all' => false])
+            ->fillForm(['require_reports_all' => true])->call('save')->assertHasNoFormErrors();
+        expect(app(SttGrants::class)->reportsRequired())->toBeTrue()->and(app(SttGrants::class)->shortGrants())->toBeTrue();
+        Livewire::test(Settings::class)->assertFormSet(['require_reports_all' => true])
+            ->fillForm(['require_reports_all' => false])->call('save')->assertHasNoFormErrors();
+        expect(app(SttGrants::class)->reportsRequired())->toBeFalse();
+    });
+});
+
+it('lets the admin set the live sessions one person may hold and turn the charge on and off (on by default)', function () {
     $this->actingAs(Fx::superAdmin(), 'web');
     WebProof::remember(); // spend limits ask Confirm it's you (Security/AdminSpendProofTest)
     Filament::setCurrentPanel('app');

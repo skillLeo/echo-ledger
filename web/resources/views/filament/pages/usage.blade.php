@@ -4,7 +4,8 @@
 @endphp
 @php
     $t = $report['totals'];
-    $min = fn (float $m): string => number_format($m, $m < 10 ? 1 : 0);
+    // Whole minutes from 10 up, one decimal below, and nothing is "0.0".
+    $min = fn (float $m): string => number_format($m, $m > 0 && $m < 10 ? 1 : 0);
     $usd = fn (float $c): string => '$'.number_format($c, 2);
     $bytes = fn (?int $b): string => $b === null ? __('no limit') : \App\Support\Formats::size($b);
     $meter = function (float $used, ?float $limit): array {
@@ -14,7 +15,7 @@
         return [$pct, $color];
     };
     $cell = 'padding:.5rem .75rem;border-top:1px solid var(--border);';
-    $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;';
+    $num = $cell.'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;';
     // Every engine together (since v1.8.1, W-001).
     $all = $report['all'];
     $anyUsage = $all['streaming_minutes'] + $all['final_minutes'] + $all['cost_usd'] > 0 || $all['recordings'] > 0;
@@ -42,7 +43,7 @@
     <x-filament::section :heading="__('Limits this month')" :description="$isCurrentMonth ? null : __('Limits always show the current month.')">
         <div style="display:flex;flex-direction:column;gap:1rem">
             @php
-                $bars = [[__('Plan ":plan": minutes', ['plan' => $plan['plan']]), $plan['minutes']['used'], $plan['minutes']['limit'], ' min']];
+                $bars = [[__(':plan plan minutes', ['plan' => $plan['plan']]), $plan['minutes']['used'], $plan['minutes']['limit'], ' min']];
                 if ($server !== null && $server['limit_minutes'] !== null) {
                     $bars[] = [__('Server cap: minutes (all workspaces)'), (float) $server['minutes'], (float) $server['limit_minutes'], ' min'];
                 }
@@ -56,8 +57,9 @@
                     <div style="display:flex;justify-content:space-between;font-size:.875rem">
                         <span>{{ $label }}</span>
                         @php($amount = fn (float $n, int $places): string => $unit === ' US$' ? number_format($n, $places).' US$' : __(':n min', ['n' => number_format($n, $places)]))
-                        {{-- "88.0 of 100 min": the unit once, after the limit; "0.0 min · no limit" without one. --}}
-                        <span style="font-variant-numeric:tabular-nums">{{ $limit === null ? __(':used · no limit', ['used' => $amount((float) $used, 1)]) : __(':used of :limit', ['used' => number_format((float) $used, 1), 'limit' => $amount((float) $limit, $unit === ' US$' ? 2 : 0)]) }}</span>
+                        {{-- "88 of 100 min": the unit once, after the limit, the minutes as the tiles write them; "0 min · no limit" without one. --}}
+                        @php($usedText = $unit === ' US$' ? number_format((float) $used, 2) : $min((float) $used))
+                        <span style="font-variant-numeric:tabular-nums;white-space:nowrap">{{ $limit === null ? __(':used · no limit', ['used' => $unit === ' US$' ? $usedText.' US$' : __(':n min', ['n' => $usedText])]) : __(':used of :limit', ['used' => $usedText, 'limit' => $amount((float) $limit, $unit === ' US$' ? 2 : 0)]) }}</span>
                     </div>
                     <div role="progressbar" aria-label="{{ $label }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (int) round($pct ?? 0) }}"
                          style="height:.5rem;border-radius:999px;background:var(--surface-3);overflow:hidden;margin-top:.35rem">
@@ -75,12 +77,12 @@
     </x-filament::section>
 
     @if ($people !== null)
-        @include('filament.pages.usage-people', ['people' => $people, 'description' => __('Cost as each use was priced, like the totals above. Never what anyone recorded.'), 'v2' => \App\Filament\Support\ConsoleV2::any()])
+        @include('filament.pages.usage-people', ['people' => $people, 'description' => __('Cost as each use was priced, like the totals above. Never what anyone recorded.'), 'v2' => \App\Filament\Support\ConsoleV2::any(), 'whole' => $min])
     @endif
 
     @livewire(\App\Filament\Widgets\Usage\DailyUsageChart::class, ['month' => $report['month']], key('usage-chart-'.$report['month']))
 
-    @include('filament.pages.usage-trend', ['trend' => $trend])
+    @include('filament.pages.usage-trend', ['trend' => $trend, 'whole' => $min])
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));gap:1rem">
         {{-- Since v1.8.1 (W-001) every engine together: which provider did what is for the admin panel only. --}}

@@ -78,7 +78,7 @@ describe("the library variant", () => {
       <ListRow variant="library" leading={<SourceMark app="whatsapp" device="desktop" label="WhatsApp, on a computer" />} title="Check-in call about the March shipment"
         meta="Hello, can you hear me now?" endTop="15 Nov" endBottom={<span className="el-num">1:19</span>} onClick={() => undefined} {...extra} />
       <ListRow variant="library" leading={<SourceMark app="voice_note" device="phone" label="Voice note, on a phone" />} title="Unclear recording"
-        meta="No speech" endTop="5:09 am" endBottom="0:02" onClick={() => undefined} />
+        meta="No speech" endTop="5:09 AM" endBottom="0:02" onClick={() => undefined} />
     </List>,
   ).container;
 
@@ -90,7 +90,7 @@ describe("the library variant", () => {
     expect(first.querySelector(".el-row__title")).toHaveClass("el-row__title--strong");
     expect(first.querySelector(".el-row__title")).toHaveAttribute("dir", "auto");
     expect(first.querySelector(".el-row__meta-text")).toHaveAttribute("dir", "auto");
-    const plain = render(<ListRow title="Settings row" endTop="9:00 am" leading={<span className="x" />} />).container.querySelector(".el-row")!;
+    const plain = render(<ListRow title="Settings row" endTop="9:00 AM" leading={<span className="x" />} />).container.querySelector(".el-row")!;
     expect(plain).not.toHaveClass("el-row--library");
     expect(plain.querySelector(".el-row__lead")).toBeNull();
     expect(plain.querySelector(".el-row__end-top")).toHaveAttribute("dir", "auto");

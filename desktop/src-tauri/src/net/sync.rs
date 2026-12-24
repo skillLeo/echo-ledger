@@ -214,4 +214,9 @@ pub mod paths {
     pub fn held(data_dir: &std::path::Path) -> PathBuf {
         data_dir.join("held.json")
     }
+
+    /// A sign-in being taken over: there from before its token is kept until its queue is handed over (`owner`).
+    pub fn signing_in(data_dir: &std::path::Path) -> PathBuf {
+        data_dir.join("signing_in.json")
+    }
 }

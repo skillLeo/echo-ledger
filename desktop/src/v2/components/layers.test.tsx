@@ -238,16 +238,16 @@ describe("ListRow", () => {
     const onClick = vi.fn();
     render(
       <List label="Recordings">
-        <ListRow icon={MicIcon} title="Voice note" meta="Call the customs agent" endTop="9:18 am" endBottom="2:14" onClick={onClick} />
+        <ListRow icon={MicIcon} title="Voice note" meta="Call the customs agent" endTop="9:18 AM" endBottom="2:14" onClick={onClick} />
       </List>,
     );
     expect(screen.getByRole("list", { name: "Recordings" })).toBeInTheDocument();
     const row = screen.getByRole("button", { name: "Voice note" });
-    expect(row).toHaveAccessibleDescription("Call the customs agent 9:18 am2:14");
+    expect(row).toHaveAccessibleDescription("Call the customs agent 9:18 AM2:14");
     fireEvent.click(row);
     expect(onClick).toHaveBeenCalledTimes(1);
     // A time and a length keep their own order inside a right-to-left row.
-    expect(screen.getByText("9:18 am")).toHaveAttribute("dir", "auto");
+    expect(screen.getByText("9:18 AM")).toHaveAttribute("dir", "auto");
     expect(screen.getByText("2:14")).toHaveAttribute("dir", "auto");
   });
 

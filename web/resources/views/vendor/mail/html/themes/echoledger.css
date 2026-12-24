@@ -300,6 +300,17 @@ img {
     padding-bottom: 0;
 }
 
+/* The one-time code: large, spaced and in fixed-width figures, so it reads at a glance and copies without spaces. */
+
+.code {
+    color: #1A1A1A;
+    font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: 6px;
+    line-height: 36px;
+}
+
 /* Utilities */
 
 .break-all {

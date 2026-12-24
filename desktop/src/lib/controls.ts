@@ -3,6 +3,7 @@ import { processName } from "./format";
 // controls.test.ts).
 import { SOURCE_APP_LABELS, formatDuration, timestamp } from "./format";
 import type { AskPayload, MissingPermission, PendingItem, PermissionsStatus, RecordingState } from "./ipc";
+import { t } from "../i18n";
 
 /** The button that opens the system's privacy settings, in the platform's words (none where there is no such page). */
 export const SETTINGS_LABEL: Record<PermissionsStatus["platform"], string> = { macos: "Open System Settings", windows: "Open Windows Settings", other: "" };
@@ -143,8 +144,26 @@ export function missingShort(missing: MissingPermission[] | undefined, mode?: Re
   // A note has one side, so without it nothing is being recorded.
   if ((mode === "mic_note" && kinds.includes("microphone")) || (mode === "voice_note" && kinds.includes("system_audio"))) return "Nothing is being recorded: no permission";
   if (kinds.includes("microphone")) return "No microphone: recording the other side";
-  if (kinds.includes("system_audio")) return "No system audio: recording your voice only";
+  if (kinds.includes("system_audio")) return "No system audio: recording your voice";
   return null;
+}
+
+/** The core's line when the recording's microphone changes (audio/devices.rs moved_sentence, English, for its 8 s). */
+const MIC_CHANGED = /^Microphone changed(?: to (.+))?\. Still recording\.$/;
+
+/**
+ * The new microphone's name when `text` is the core's line for a microphone that changed during the recording (pure):
+ * `{ name: null }` when the core had no name for it, null for any other line (the sound output's, a warning's).
+ */
+export function micChanged(text: string): { name: string | null } | null {
+  const found = MIC_CHANGED.exec(text.trim());
+  return found ? { name: found[1]?.trim() || null } : null;
+}
+
+/** The changed microphone's line in the window's language, the name isolated in Urdu (t's values): "Mic", so a
+ * name such as AirPods Pro fits the pill's one row whole (the core's "Microphone changed to …" did not, nor its Urdu). */
+export function micChangedLine(change: { name: string | null }): string {
+  return change.name ? t("Mic changed to :device. Still recording.", { device: change.name }) : t("Mic changed. Still recording.");
 }
 
 /**

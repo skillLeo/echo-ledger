@@ -335,7 +335,7 @@ describe("selection mode", () => {
     await act(flushAsync);
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text).toMatch(/^Note: \[\?word\]/);
-    expect(text).toContain("# Bilal Usmani\n17 November 2026, 11:42 am · WhatsApp · 18:24");
+    expect(text).toContain("# Bilal Usmani\n17 November 2026, 11:42 AM · WhatsApp · 18:24");
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Copied 1 for AI · 1 without a transcript left out");
   });
 });
@@ -1076,6 +1076,6 @@ describe("Trash, Undo and the limits", () => {
 describe("Copy for AI's header", () => {
   it("title, then date · source · length, the people and the language", () => {
     const item = makeItem("x", { title: "Kick-off", source_app: "zoom", source_app_label: "Zoom", started_at: at(16, 16, 30), duration_ms: 60_000, language_chip: "UR+EN" });
-    expect(aiHeader(item, ["Me", "Habib"])).toBe("# Kick-off\n16 November 2026, 4:30 pm · Zoom · 1:00\nPeople: Me, Habib\nLanguage: UR+EN");
+    expect(aiHeader(item, ["Me", "Habib"])).toBe("# Kick-off\n16 November 2026, 4:30 PM · Zoom · 1:00\nPeople: Me, Habib\nLanguage: UR+EN");
   });
 });
