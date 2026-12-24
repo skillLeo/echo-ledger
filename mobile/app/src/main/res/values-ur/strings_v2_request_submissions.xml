@@ -23,4 +23,25 @@
     <string name="v2_sub_kind_screenshot">اسکرین شاٹ</string>
     <string name="v2_sub_kind_file">فائل</string>
     <string name="v2_sub_kind_message">پیغام</string>
+    <string name="v2_sub_list_title">موصول پیغامات</string>
+    <string name="v2_sub_list_empty_title">ابھی کوئی موصول پیغام نہیں</string>
+    <string name="v2_sub_list_empty_body">لوگ آپ کے ریکویسٹ لنکس سے بغیر پروجیکٹ کے جو بھیجیں، وہ یہاں دکھائی دے گا۔</string>
+    <string name="v2_sub_list_empty_project">لوگ اس پروجیکٹ کے ریکویسٹ لنکس سے جو بھیجیں، وہ یہاں دکھائی دے گا۔</string>
+    <string name="v2_sub_more">مزید دکھائیں</string>
+    <plurals name="v2_sub_n_voice">
+        <item quantity="one">%1$d وائس نوٹ</item>
+        <item quantity="other">%1$d وائس نوٹس</item>
+    </plurals>
+    <plurals name="v2_sub_n_recordings">
+        <item quantity="one">%1$d ریکارڈنگ</item>
+        <item quantity="other">%1$d ریکارڈنگز</item>
+    </plurals>
+    <plurals name="v2_sub_n_screenshots">
+        <item quantity="one">%1$d اسکرین شاٹ</item>
+        <item quantity="other">%1$d اسکرین شاٹس</item>
+    </plurals>
+    <plurals name="v2_sub_n_files">
+        <item quantity="one">%1$d فائل</item>
+        <item quantity="other">%1$d فائلیں</item>
+    </plurals>
 </resources>

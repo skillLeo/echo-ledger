@@ -1451,7 +1451,9 @@ data class ActivityItemDto(
      * initials take the kind's icon's place for [com.echoledger.mobile.ui.v2.activity.ActivityPeople.KINDS]. Null for
      * every other item, from an older server (no key) and for one that can't be read, which never costs the item.
      */
-    @Serializable(with = LenientActor::class) val actor: ActorDto? = null
+    @Serializable(with = LenientActor::class) val actor: ActorDto? = null,
+    /** Since 2.0.0-cc, on `request_received` items: the submission it is about (null on every other kind). */
+    @SerialName("request_submission_id") val requestSubmissionId: String? = null
 )
 
 /** The person an Activity item is about (contract 2.0.0-aa), as the API shows people (2.0.0-l and 2.0.0-r §6). */

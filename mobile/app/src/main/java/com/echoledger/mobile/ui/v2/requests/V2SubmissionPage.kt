@@ -122,7 +122,7 @@ fun V2SubmissionPage(vm: MainViewModel, submissionId: String, onBack: () -> Unit
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
     val shown = sub
     Column(Modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(shown?.let { senderName(it) } ?: stringResource(R.string.v2_sub_title), onBack = onBack) {
+        EchoTopBar(shown?.let { senderOf(context.resources, it) } ?: stringResource(R.string.v2_sub_title), onBack = onBack) {
             if (shown != null) {
                 EchoIconButton(EchoIcons.Share, zipTitle, {
                     if (!zipping) {
@@ -280,10 +280,6 @@ private fun PartRow(part: SubmissionPartDto, projects: List<ClientDto>, onOpen: 
         onClick = if (part.recording && part.sessionId != null && part.removedAt == null) onOpen else null
     )
 }
-
-@Composable
-private fun senderName(sub: SubmissionDto): String =
-    sub.sender.name?.takeIf { it.isNotBlank() } ?: sub.sender.email?.takeIf { it.isNotBlank() } ?: stringResource(R.string.v2_sub_someone)
 
 @Composable
 private fun partName(part: SubmissionPartDto): String = part.name?.takeIf { it.isNotBlank() } ?: stringResource(kindWords(part.kind))

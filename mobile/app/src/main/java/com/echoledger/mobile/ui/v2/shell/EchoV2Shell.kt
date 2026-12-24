@@ -129,6 +129,9 @@ sealed interface V2Route {
 
     /** One submission through a request link (flag request_messages); Back goes to [from]. */
     data class Submission(val id: String, val from: V2Route = Tabs) : V2Route
+
+    /** The submissions of project [clientId], or with no project (null: the Library's Submissions); Back goes to [from]. */
+    data class Submissions(val clientId: String? = null, val from: V2Route = Tabs) : V2Route
 }
 
 /**
@@ -439,6 +442,7 @@ private fun ShellBody(
             is V2Route.Folder -> r.from
             is V2Route.Requests -> r.from
             is V2Route.Submission -> r.from
+            is V2Route.Submissions -> r.from
             V2Route.ClassicProjects -> if (flags.isOn(UiFlags.ASK)) V2Route.Tabs else V2Route.Projects
             else -> V2Route.Tabs
         }
@@ -630,6 +634,7 @@ private fun ShellBody(
                             vm,
                             ActivityActions(
                                 onOpenRecording = { id -> if (flags.library) route = V2Route.Recording(id, from = V2Route.Activity) },
+                                onOpenSubmission = { id -> route = V2Route.Submission(id, from = V2Route.Activity) },
                                 onFix = { fix ->
                                     when (fix) {
                                         MissedFix.TEST -> route = V2Route.Setup
@@ -673,7 +678,8 @@ private fun ShellBody(
                             onFolder = { route = V2Route.Folder(it.key, from = V2Route.Projects) },
                             onRequests = { route = V2Route.Requests(from = V2Route.Projects) },
                             onBack = { route = V2Route.Tabs },
-                            onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) }
+                            onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) },
+                            onSubmissions = { route = V2Route.Submissions(from = V2Route.Projects) }
                         )
 
                         V2Route.ClassicProjects -> classic.ask()
@@ -697,6 +703,13 @@ private fun ShellBody(
                             onBack = { route = r.from },
                             startNew = r.startNew,
                             projectId = r.projectId
+                        )
+
+                        is V2Route.Submissions -> com.echoledger.mobile.ui.v2.requests.V2SubmissionsPage(
+                            vm,
+                            r.clientId,
+                            onBack = { route = r.from },
+                            onOpen = { id -> route = V2Route.Submission(id, from = r) }
                         )
 
                         is V2Route.Submission -> com.echoledger.mobile.ui.v2.requests.V2SubmissionPage(
@@ -900,7 +913,8 @@ private fun ShellBody(
                                     onFolder = { route = V2Route.Folder(it.key) },
                                     onRequests = { route = V2Route.Requests() },
                                     onBack = null,
-                                    onRequestNew = { route = V2Route.Requests(startNew = true) }
+                                    onRequestNew = { route = V2Route.Requests(startNew = true) },
+                                    onSubmissions = { route = V2Route.Submissions() }
                                 )
                             } else {
                                 classic.ask()
