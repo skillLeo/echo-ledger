@@ -156,7 +156,7 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call.state?.level, props.choices);
   const around = { name: call.state?.sides.them.name, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, card, around, text, onText: setText };
-  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(". ") : "", places.say && call.say ? lineOf(call.say) : ""];
+  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? lineOf(call.say) : ""];
   return (
     <>
       {as === "row" ? <RowStrip {...all} places={places} /> : (
