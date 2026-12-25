@@ -224,7 +224,7 @@ impl Recording {
         self.ears.watch();
     }
 
-    /// Asked before the ears are held, and only when they want to know it (`ms`): the answer waits for the capture.
+    /// Asked before the ears are held, and only when they want to know it (`said`): the answer waits for the capture.
     fn was_loud(&self, channel: Channel, said: Option<(u64, u64)>) -> bool {
         said.zip(self.other_side.as_ref()).is_some_and(|((from, to), loud)| loud(channel, to.saturating_sub(from)))
     }
