@@ -6,7 +6,7 @@ use std::sync::Arc;
 use assist_relay::config::{ProviderMode, RelayConfig, Settings, Shared};
 use assist_relay::internal::{InternalApi, NoReports, ProviderKeys, ReportSink, Reporter, spawn_provider_refresh};
 use assist_relay::pack::Pack;
-use assist_relay::provider::{Endpoints, MockStats, Providers, Retry};
+use assist_relay::provider::{Endpoints, Providers, Retry};
 use assist_relay::telemetry::LogSink;
 
 fn main() -> ExitCode {
@@ -60,7 +60,7 @@ async fn run(settings: Settings) -> ExitCode {
     let keys = Arc::new(ProviderKeys::default());
     let providers = match settings.providers {
         ProviderMode::Live => Providers::live(keys.clone(), &Endpoints::default(), Retry::default()),
-        ProviderMode::Mock => Providers::mock(&file, Arc::new(MockStats::default())).0,
+        ProviderMode::Mock => Providers::mock_service(&file),
     };
     let reports: Arc<dyn ReportSink> = match &settings.server_url {
         None => Arc::new(NoReports),

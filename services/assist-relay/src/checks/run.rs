@@ -200,7 +200,7 @@ struct Envelope<'m> {
 
 impl CallChecks {
     pub fn new(kit: Arc<Kit>, whose: Whose, money: Money, kinds: Kinds) -> Self {
-        let door = Door::new(kit.asks.clone(), kit.rooms.clone(), money.clone(), kinds.clone());
+        let door = Door::new(kit.asks.clone(), kit.rooms.clone(), &kit.look.books(), money.clone(), kinds.clone());
         CallChecks {
             kit,
             whose,
@@ -708,7 +708,7 @@ mod tests {
         checks.allow_sentences(true);
         assert_eq!(checks.sentences_changed(), Some(true));
         let asker = Asker::new(checks.door.clone(), books, "c-1", now);
-        (checks, asker, Question { kind: Kind::Sentence, model: MODEL, language: "en", most, guess: most, until: now + Duration::from_secs(9) })
+        (checks, asker, Question { kind: Kind::Sentence, model: MODEL, language: "en", most, until: now + Duration::from_secs(9) })
     }
 
     #[tokio::test]
