@@ -33,7 +33,7 @@ import org.junit.Test
 
 /** People & projects under the finger: open, read a proof, hear it, answer, and what a viewer and a phone without a line see. */
 class PeoplePlaceTest : ScreenTest() {
-    private val server = FakePeople()
+    private val people = FakePeople()
     private val heard = mutableListOf<Pair<String, Long>>()
     private val went = mutableListOf<String>()
     private val toasts = EchoToastState()
@@ -55,7 +55,7 @@ class PeoplePlaceTest : ScreenTest() {
                     PeoplePages(
                         PeopleSample.NAMES,
                         PeopleAround(
-                            server,
+                            people,
                             viewer,
                             hears = { it in here },
                             onHear = { id, at -> heard += id to at },
@@ -154,13 +154,13 @@ class PeoplePlaceTest : ScreenTest() {
 
     @Test
     fun `nothing of one person stands on the page of the next`() {
-        server.persons = { if (it == "james") PeopleSample.person() else PeopleSample.quiet("bilal", "بلال ڈویلپر") }
-        server.held["bilal"] = CompletableDeferred()
+        people.persons = { if (it == "james") PeopleSample.person() else PeopleSample.quiet("bilal", "بلال ڈویلپر") }
+        people.held["bilal"] = CompletableDeferred()
         james()
         tap(hasContentDescription("Back"))
         tap(card("bilal"))
         assertTrue("while it loads", !sees("What counts now") && !sees("5,000"))
-        server.held.getValue("bilal").complete(Unit)
+        people.held.getValue("bilal").complete(Unit)
         wait("Madad knows nothing here yet")
         assertTrue(!sees("5,000"))
     }
@@ -168,34 +168,34 @@ class PeoplePlaceTest : ScreenTest() {
     @Test
     fun `Right goes out once, and the page is read again`() {
         james()
-        val before = server.asked
+        val before = people.asked
         val gate = CompletableDeferred<Unit>()
-        server.held["james"] = gate
+        people.held["james"] = gate
         tap(button("Right"))
         compose.onNode(button("Right")).assertIsNotEnabled()
         gate.complete(Unit)
         wait("Waits for your yes")
-        pumpUntil("read again") { server.asked == before + 1 && toasts.current?.message == "Saved" }
-        assertEquals(listOf(Triple("f2", Verdict.Right, null)), server.told)
+        pumpUntil("read again") { people.asked == before + 1 && toasts.current?.message == "Saved" }
+        assertEquals(listOf(Triple("f2", Verdict.Right, null)), people.told)
     }
 
     @Test
     fun `Fix takes one value, and says in the field what is missing`() {
         james()
-        server.refuses = ApiException(422, "words of the server with what was typed", "fix_needs_value")
+        people.refuses = ApiException(422, "words of the server with what was typed", "fix_needs_value")
         tap(button("Fix"))
         compose.onNode(button("Save")).assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput("maybe")
         tap(button("Save"))
         wait("Write one clear value")
         assertTrue("the server's words are not shown", !sees("words of the server"))
-        server.refuses = null
+        people.refuses = null
         compose.onNode(hasSetTextAction()).performTextInput(" 40%")
         pumpUntil("typing takes the mark away") { !sees("Write one clear value") }
         tap(button("Save"))
         pumpUntil("the sheet goes") { !there(button("Save")) }
-        assertEquals(listOf(Verdict.Fix, Verdict.Fix), server.told.map { it.second })
-        assertEquals("f2", server.told.last().first)
+        assertEquals(listOf(Verdict.Fix, Verdict.Fix), people.told.map { it.second })
+        assertEquals("f2", people.told.last().first)
     }
 
     @Test
@@ -203,19 +203,19 @@ class PeoplePlaceTest : ScreenTest() {
         james()
         tap(button("Not important"))
         wait("Madad will not use this any more")
-        assertTrue(server.told.isEmpty())
+        assertTrue(people.told.isEmpty())
         tap(button("Cancel"))
-        assertTrue(server.told.isEmpty())
+        assertTrue(people.told.isEmpty())
         inSheet("Not important")
         wait("Madad will not use this any more")
         inSheet("Not important")
-        pumpUntil("it goes") { server.told == listOf<Triple<String, Verdict, String?>>(Triple("f2", Verdict.NotImportant, null)) }
+        pumpUntil("it goes") { people.told == listOf<Triple<String, Verdict, String?>>(Triple("f2", Verdict.NotImportant, null)) }
     }
 
     @Test
     fun `an answer that did not arrive is said, and the sheet stays`() {
         james()
-        server.refuses = IOException("no route")
+        people.refuses = IOException("no route")
         tap(button("Fix"))
         compose.onNode(hasSetTextAction()).performTextInput("40%")
         tap(button("Save"))
@@ -226,11 +226,11 @@ class PeoplePlaceTest : ScreenTest() {
     @Test
     fun `what changed meanwhile is read again and said`() {
         james()
-        val before = server.asked
-        server.refuses = ApiException(409, "changed", "fact_changed")
+        val before = people.asked
+        people.refuses = ApiException(409, "changed", "fact_changed")
         tap(button("Right"))
         val said = "This changed in the meantime. Here is the newest."
-        pumpUntil("the newest") { server.asked == before + 1 && toasts.current?.message == said }
+        pumpUntil("the newest") { people.asked == before + 1 && toasts.current?.message == said }
     }
 
     @Test
@@ -276,13 +276,13 @@ class PeoplePlaceTest : ScreenTest() {
 
     @Test
     fun `without a line only the names are there, and nothing that was said`() {
-        server.fails = IOException("no route")
+        people.fails = IOException("no route")
         open()
         wait("You are offline. Only the names are here.")
         assertTrue(there(card("james")) && !sees("5,000"))
         tap(card("james"))
         wait("What was said and agreed is not kept on this phone")
-        server.fails = null
+        people.fails = null
         tap(button("Try again"))
         wait("What counts now")
     }
@@ -290,7 +290,7 @@ class PeoplePlaceTest : ScreenTest() {
     @Test
     fun `a person that was deleted leaves the page empty with a way back`() {
         james()
-        server.fails = ApiException(404, "gone")
+        people.fails = ApiException(404, "gone")
         tap(button("Right"))
         wait("This is not here any more")
         assertTrue(!sees("5,000") && !sees("Calls, files and more"))
@@ -298,7 +298,7 @@ class PeoplePlaceTest : ScreenTest() {
 
     @Test
     fun `nobody yet has one thing to do`() {
-        server.list = PeopleSample.list("""{"projects": []}""")
+        people.list = PeopleSample.list("""{"projects": []}""")
         open()
         wait("Nobody here yet")
         tap(button("Add a person or project"))
