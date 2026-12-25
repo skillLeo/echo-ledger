@@ -42,7 +42,7 @@
         .el-beside .el-b-note svg { width: 1rem; height: 1rem; flex: none; }
         .el-beside .el-b-note.el-is-fact { color: var(--danger); font-weight: 500; }
         .el-beside .el-b-check { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-        .el-beside .el-b-check h2 { margin: 0; font-size: 1.125rem; line-height: 1.5; font-weight: 600; color: var(--text); }
+        .el-beside .el-b-check h2 { margin: 0; font-size: 1.25rem; line-height: 1.5; font-weight: 600; color: var(--text); }
         .el-beside .el-b-check ol { border: 0; border-radius: 0; display: flex; flex-direction: column; gap: var(--space-4); overflow: visible; }
         .el-beside .el-b-point { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-2) var(--space-5); align-items: start; padding-top: var(--space-4); border-top: 1px solid var(--border); }
         .el-beside .el-b-kind { margin-bottom: var(--space-2); font-weight: 500; color: var(--text); }
@@ -50,7 +50,7 @@
         .el-beside .el-b-choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); flex: 1 1 12rem; min-width: 0; min-height: 2.75rem; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
         @media (hover: hover) { .el-beside .el-b-choice:hover { border-color: var(--accent); background: var(--accent-soft); } }
         .el-beside .el-b-choice.el-is-neither { flex: 0 0 auto; justify-content: center; color: var(--text-muted); }
-        .el-beside .el-b-choice b { font-size: 1.125rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; }
+        .el-beside .el-b-choice b { font-size: 1.25rem; line-height: 1.6; font-weight: 600; overflow-wrap: anywhere; }
         .el-beside .el-b-choice b:lang(ar) { font-family: "Noto Naskh Arabic", var(--font-sans-stack); }
         .el-beside .el-b-choice b:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans-stack); line-height: 2.2; }
         .el-beside .el-b-choice[disabled] { opacity: .6; cursor: default; }
