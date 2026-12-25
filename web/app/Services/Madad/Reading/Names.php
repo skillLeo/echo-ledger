@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Madad\Reading;
 
 use App\Services\Madad\Facts\Line;
+use App\Services\Madad\Facts\Nearby;
 use App\Services\Madad\Facts\Words;
 use App\Services\Madad\KeyFacts\Text;
 
@@ -53,8 +54,11 @@ final class Names
         foreach ($this->topics as $key => $topic) {
             foreach ($topic->all() as $name) {
                 $words = array_map(static fn ($token): string => $token->word, Text::tokens($name, $lang));
+                while (count($words) > 1 && Nearby::isOnly(['before_thing'], $words[0], $lang)) {
+                    array_shift($words); // "The app" is meant by "an app" and "your app" too.
+                }
+                $names[$key][] = implode(' ', $words);
                 $last = array_pop($words);
-                $names[$key][] = $name;
                 foreach ($last === null ? [] : Words::oneAndMany($last, $lang) as $other) {
                     $names[$key][] = implode(' ', [...$words, $other]);
                 }

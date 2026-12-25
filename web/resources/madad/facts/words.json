@@ -1424,24 +1424,24 @@
   "with_thing_behind": {
    "en": [],
    "ar": ["معاه", "معاها", "معه", "معها"],
-   "ur": ["سمیت", "کے ساتھ", "کو ملا کر", "کو ملا کے", "ملا کر", "ملا کے", "پر", "پہ"],
-   "ur-Latn": ["samet", "sameit", "ke saath", "ke sath", "ko mila kar", "ko mila ke", "mila kar", "mila ke", "par", "pe", "pah"]
+   "ur": ["سمیت", "کے ساتھ", "کو ملا کر", "کو ملا کے", "ملا کر", "ملا کے", "پر", "پہ", "سے", "کے اوپر", "کے نیچے", "کے پاس", "کے پیچھے", "کے آگے"],
+   "ur-Latn": ["samet", "sameit", "ke saath", "ke sath", "ko mila kar", "ko mila ke", "mila kar", "mila ke", "par", "pe", "pah", "se", "ke oopar", "ke upar", "ke neeche", "ke paas", "ke peeche"]
   },
   "not_thing": {
-   "en": ["not", "no", "without", "except", "except for", "apart from", "other than", "instead of", "rather than", "than", "like", "unlike", "compared to", "compared with", "versus", "vs", "forget", "forget about", "drop", "skip", "cancel", "remove", "leave out"],
-   "ar": ["مو", "مب", "مش", "مهو", "ماهو", "بدون", "بلا", "من غير", "من دون", "غير", "إلا", "ما عدا", "عدا", "باستثناء", "بدل", "بدال", "بدلا من", "مثل", "زي", "متل", "أقل من", "أكثر من", "أرخص من", "أغلى من", "مقارنة", "انس", "انسى", "نلغي", "نشيل", "شيل"],
+   "en": ["not", "no", "without", "except", "except for", "apart from", "other than", "instead of", "rather than", "than", "like", "unlike", "compared to", "compared with", "versus", "vs", "forget", "forget about", "drop", "skip", "cancel", "remove", "leave out", "as", "doesn't need", "don't need", "no need for", "needs no", "won't need"],
+   "ar": ["مو", "مب", "مش", "مهو", "ماهو", "بدون", "بلا", "من غير", "من دون", "غير", "إلا", "ما عدا", "عدا", "باستثناء", "بدل", "بدال", "بدلا من", "مثل", "زي", "متل", "أقل من", "أكثر من", "أرخص من", "أغلى من", "مقارنة", "انس", "انسى", "نلغي", "نشيل", "شيل", "ما يحتاج", "ما تحتاج", "ما يبغى", "ما يبي"],
    "ur": ["سوائے", "ماسوائے"],
    "ur-Latn": ["siwaye", "siwae"]
   },
   "not_thing_behind": {
-   "en": ["not included", "excluded", "aside", "is out", "is off"],
+   "en": ["not included", "excluded", "aside", "is out", "is off", "aren't in", "isn't in", "are not in", "is not in", "isn't part of", "aren't part of"],
    "ar": ["ما يدخل", "ما تدخل", "مو داخل", "مو داخلة", "مش داخل", "مش داخلة"],
-   "ur": ["کے بغیر", "بغیر", "کے علاوہ", "کے سوا", "کی بجائے", "کے بجائے", "کی جگہ", "جیسا", "جیسی", "جیسے", "کی طرح", "نہیں", "سے کم", "سے زیادہ", "سے سستا", "سے سستی", "سے مہنگا", "سے مہنگی", "چھوڑ کر", "چھوڑ کے", "چھوڑیں", "ہٹا دیں"],
-   "ur-Latn": ["ke baghair", "baghair", "ke bagair", "ke bina", "ke ilawa", "ke siwa", "ki bajaye", "ke bajaye", "ki jagah", "jaisa", "jaisi", "jaise", "ki tarah", "nahi", "nahin", "se kam", "se zyada", "se sasta", "se sasti", "se mehnga", "se mehngi", "chhor kar", "chhor ke", "chor kar", "chor ke", "chorein", "hata dein"]
+   "ur": ["کے بغیر", "بغیر", "کے علاوہ", "کے سوا", "کی بجائے", "کے بجائے", "کی جگہ", "جیسا", "جیسی", "جیسے", "کی طرح", "نہیں", "سے کم", "سے زیادہ", "سے سستا", "سے سستی", "سے مہنگا", "سے مہنگی", "چھوڑ کر", "چھوڑ کے", "چھوڑیں", "ہٹا دیں", "نہیں چاہیے", "کی ضرورت نہیں"],
+   "ur-Latn": ["ke baghair", "baghair", "ke bagair", "ke bina", "ke ilawa", "ke siwa", "ki bajaye", "ke bajaye", "ki jagah", "jaisa", "jaisi", "jaise", "ki tarah", "nahi", "nahin", "se kam", "se zyada", "se sasta", "se sasti", "se mehnga", "se mehngi", "chhor kar", "chhor ke", "chor kar", "chor ke", "chorein", "hata dein", "nahi chahiye", "ki zaroorat nahi"]
   },
   "when_thing": {
-   "en": ["after", "before", "until", "till", "since", "once", "when", "as soon as", "by the time", "during", "if"],
-   "ar": ["بعد", "بعد ما", "قبل", "قبل ما", "لين", "لما", "عند", "عقب", "وقت", "أثناء", "إذا", "لو"],
+   "en": ["after", "before", "until", "till", "since", "once", "when", "as soon as", "by the time", "during", "if", "depends on", "depending on"],
+   "ar": ["بعد", "بعد ما", "قبل", "قبل ما", "لين", "لما", "عند", "عقب", "وقت", "أثناء", "إذا", "لو", "على ما", "يعتمد على"],
    "ur": ["جب", "اگر"],
    "ur-Latn": ["jab", "agar"]
   },
@@ -1492,6 +1492,24 @@
    "ar": [],
    "ur": ["کے لیے", "کے لئے", "کیلئے", "کیلیے"],
    "ur-Latn": ["ke liye", "ke liay", "ke lie"]
+  },
+  "is_free": {
+   "en": ["free", "is free", "are free", "for free", "comes free", "thrown in", "is thrown in", "on the house", "no charge", "free of charge"],
+   "ar": ["مجاني", "مجانا", "مجانية", "ببلاش", "بلاش", "علينا"],
+   "ur": ["مفت", "فری", "free ہے"],
+   "ur-Latn": ["muft", "free hai", "free"]
+  },
+  "spent_on": {
+   "en": [],
+   "ar": [],
+   "ur": ["پر", "پہ"],
+   "ur-Latn": ["par", "pe", "pah"]
+  },
+  "was_words": {
+   "en": ["was", "were"],
+   "ar": ["كان", "كانت"],
+   "ur": ["تھا", "تھی", "تھے"],
+   "ur-Latn": ["tha", "thi", "thay"]
   }
  }
 }
