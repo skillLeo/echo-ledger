@@ -182,6 +182,53 @@
   --el-layout-titlebar-macos: 40px;
   --el-tint-returned-light: 0.06;
   --el-tint-returned-dark: 0.09;
+  --el-call-caption-big: 30px;
+  --el-call-caption-big-urdu: 26px;
+  --el-call-caption-min: 22px;
+  --el-call-caption-max: 44px;
+  --el-call-caption-big-line: 1.42;
+  --el-call-caption-urdu-line: 2.15;
+  --el-call-caption-urdu-rise: 0.91;
+  --el-call-caption-original: 15px;
+  --el-call-caption-original-line: 22px;
+  --el-call-caption-older: 18px;
+  --el-call-caption-older-line: 1.6;
+  --el-call-caption-older-strength: 0.78;
+  --el-call-caption-older-original: 13px;
+  --el-call-caption-older-original-line: 19px;
+  --el-call-caption-mine: 0.72;
+  --el-call-caption-older-mine: 17px;
+  --el-call-caption-rows-them: 7px;
+  --el-call-caption-rows-me: 5px;
+  --el-call-caption-gap-them: 20px;
+  --el-call-caption-gap-me: 18px;
+  --el-call-caption-note: 14px;
+  --el-call-caption-note-line: 20px;
+  --el-call-caption-note-line-urdu: 28px;
+  --el-call-caption-note-gap: 6px;
+  --el-call-caption-note-room: 34px;
+  --el-call-mark-wave: 2px;
+  --el-call-mark-wave-offset: 9px;
+  --el-call-mark-wave-offset-small: 5px;
+  --el-call-mark-line: 3px;
+  --el-call-mark-line-small: 2px;
+  --el-call-window-top-bar: 56px;
+  --el-call-window-strip-head: 46px;
+  --el-call-window-strip: 232px;
+  --el-call-window-strip-urdu: 250px;
+  --el-call-window-strip-before: 150px;
+  --el-call-window-strip-after: 192px;
+  --el-call-window-side-panel: 324px;
+  --el-call-window-bottom-bar: 78px;
+  --el-call-window-split: 0.36;
+  --el-call-window-side-panel-from: 1180px;
+  --el-call-window-stack-below: 860px;
+  --el-call-motion-card-in: 260ms;
+  --el-call-motion-card-rise: 8px;
+  --el-call-motion-settle: 150ms;
+  --el-call-motion-corrected: 1200ms;
+  --el-call-motion-clear-note: 1500ms;
+  --el-call-motion-paint: 83ms;
   --el-component-button-radius: 4px;
   --el-component-button-height: 36px;
   --el-component-button-padding-x: 12px;
@@ -442,6 +489,11 @@
   --el-role-hud-warning: #FDB022;
   --el-role-hud-success: #4ADE80;
   --el-role-hud-danger: #FF8A80;
+  --el-role-call-line-warn: #B5650866;
+  --el-role-call-line-doubt: #B4231859;
+  --el-role-call-line-agreed: #14693A4D;
+  --el-role-call-word-changed: #E9E9E6;
+  --el-call-mark-wave-picture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='8'%3E%3Cpath d='M-11 3.5c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0' fill='none' stroke='%23B42318' stroke-width='2'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
@@ -543,6 +595,11 @@
     --el-role-hud-warning: #FDB022;
     --el-role-hud-success: #4ADE80;
     --el-role-hud-danger: #FF8A80;
+    --el-role-call-line-warn: #FDB02261;
+    --el-role-call-line-doubt: #F9706666;
+    --el-role-call-line-agreed: #4ADE8052;
+    --el-role-call-word-changed: #252528;
+    --el-call-mark-wave-picture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='8'%3E%3Cpath d='M-11 3.5c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0' fill='none' stroke='%23F97066' stroke-width='2'/%3E%3C/svg%3E");
   }
 }
 
@@ -644,6 +701,11 @@
   --el-role-hud-warning: #FDB022;
   --el-role-hud-success: #4ADE80;
   --el-role-hud-danger: #FF8A80;
+  --el-role-call-line-warn: #FDB02261;
+  --el-role-call-line-doubt: #F9706666;
+  --el-role-call-line-agreed: #4ADE8052;
+  --el-role-call-word-changed: #252528;
+  --el-call-mark-wave-picture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='8'%3E%3Cpath d='M-11 3.5c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0c5.5 7.5 5.5-7.5 11 0' fill='none' stroke='%23F97066' stroke-width='2'/%3E%3C/svg%3E");
 }
 
 @theme inline {
@@ -744,6 +806,10 @@
   --color-el-hud-warning: var(--el-role-hud-warning);
   --color-el-hud-success: var(--el-role-hud-success);
   --color-el-hud-danger: var(--el-role-hud-danger);
+  --color-el-call-line-warn: var(--el-role-call-line-warn);
+  --color-el-call-line-doubt: var(--el-role-call-line-doubt);
+  --color-el-call-line-agreed: var(--el-role-call-line-agreed);
+  --color-el-call-word-changed: var(--el-role-call-word-changed);
   --radius-el-sm: var(--el-radius-sm);
   --radius-el-md: var(--el-radius-md);
   --radius-el-lg: var(--el-radius-lg);
