@@ -129,14 +129,14 @@ async fn whatever_happens_no_word_of_a_call_is_in_a_log_or_in_its_numbers() {
         }
         let mut app = App::new(&relay, AGAIN).await;
         let names = json!([{"id": "p1", "kind": "person", "forms": [NAME]}]);
-        app.send(&json!({"type": "names", "call": app.call, "at_ms": 1, "data": {"names": names}}))
+        app.send(&json!({"type": "names", "call": app.record, "at_ms": 1, "data": {"names": names}}))
             .await;
         for _ in 0..3 {
             app.line(HEARD, "en", "riyals").await;
             app.pass(8_000).await;
         }
         assert!(!relay.stage.asked().is_empty(), "{fault:?}");
-        let state = json!({"type": "call.state", "call": app.call, "at_ms": app.at_ms(), "data": {"state": "ended", "checks": "on"}});
+        let state = json!({"type": "call.state", "call": app.record, "at_ms": app.at_ms(), "data": {"state": "ended", "checks": "on"}});
         app.send(&state).await;
         sleep(Duration::from_secs(1)).await;
         let server = Server(answers[n % answers.len()], &sent);
