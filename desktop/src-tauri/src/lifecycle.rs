@@ -36,9 +36,9 @@ pub const LABELS: [&str; 7] = [MAIN, OVERLAY, DICTATION, PILL, REVIEW, overlay::
 pub const HIDE_GRACE: Duration = Duration::from_secs(30);
 
 /// The same for the "Record?" prompt's window on Windows. A Mac takes that window off the screen with nothing in it
-/// (`overlay::regions_drawn`); on Windows it stood there empty for [`HIDE_GRACE`] after every prompt, in front of the
-/// other windows and in every list of windows to share. Closed, not hidden: a window is kept off the taskbar once, as it
-/// is built. A prompt that comes later than this builds it again, as the first one does.
+/// (`overlay::regions_drawn`); on Windows it stood there empty for [`HIDE_GRACE`] after every prompt, clear and in front
+/// of the other windows, where a list of windows to share can still name it. Closed, not hidden: a window is kept off the
+/// taskbar once, as it is built. A prompt that comes later than this builds it again, as the first one does.
 pub const PROMPT_GRACE: Duration = Duration::from_secs(1);
 
 /// How long `label` stays built once nothing needs it (pure).
