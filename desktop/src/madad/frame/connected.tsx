@@ -52,7 +52,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
   const assistant = word("brand.assistant", lang);
   return (
     <LiveCall>
-      {({ call: whole, fact, lineStart, captionLang, actions, onLevel, send, ...live }) => {
+      {({ call: whole, fact, whose, lineStart, captionLang, actions, onLevel, send, ...live }) => {
         const call = callFor(whole, forCards);
         return (
         <FileOf lang={lang} assistant={assistant} state={call.state} runs={live.moment === "live" || live.moment === "paused"}>{(who) => (
@@ -66,7 +66,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           stripHead={after ? after.head : live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           // Before the first word nothing is checked, so nothing is called right either: its places say what will stand there.
           stripOpen={live.moment === "before" || (after ? after.hasStrip : stripOpen(call, choices))}
-          strip={live.moment === "before" ? undefined : after ? after.strip : ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={forCards}
+          strip={live.moment === "before" ? undefined : after ? after.strip : ((as) => <Guard of={call} instead={null}><CallStrip key={whose} lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={forCards}
             actions={{ ...actions, onHear: side.hear, onHearAgain: side.again, onOpen: side.open, onAsk: side.ask }} /></Guard>)}
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>

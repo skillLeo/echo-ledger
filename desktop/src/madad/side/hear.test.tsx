@@ -263,10 +263,10 @@ describe("a device that only the person can name", () => {
 
   it("a headset, but nobody pressed Hear it: it can be heard now, and does not start by itself", async () => {
     kept(true);
-    const { result } = opened(old(1));
-    await act(flushAsync);
     // Another proof was wanted before this one was opened.
     await press(old(2));
+    const { result } = opened(old(1));
+    await act(flushAsync);
     await act(async () => { result.current!.ask!.onAnswer(true); await flushAsync(); });
     expect(result.current).toMatchObject({ cannot: null, ask: null, playing: null });
     expect(callsOf("madad_hear")).toEqual([]);

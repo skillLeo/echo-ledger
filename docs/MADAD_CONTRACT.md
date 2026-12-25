@@ -1,7 +1,7 @@
-# Madad contract · one line, one record · version 1.5.0
+# Madad contract · one line, one record · version 1.6.0
 
 Status: **frozen**. It changes only with a new version number and one line "why" in the change list at the end. An addition that old
-readers can ignore raises the middle number (1.5.0). Anything an old reader would misread raises the first number (2.0.0).
+readers can ignore raises the middle number (1.6.0). Anything an old reader would misread raises the first number (2.0.0).
 
 This is the single shape for a spoken line while a call runs: what the hearing engines produce, what the call window, the phone and
 the web page paint, what the checks, the sentence to say and the agreement read, and what a test call holds. There is no second record.
@@ -418,7 +418,8 @@ the other times and says in a note when a call misses them, all but the first ro
 
 - A sentence comes **whole and already checked by code**. It never changes on the screen, because our user may be reading it aloud. Another
   sentence has another `id` and takes its place.
-- `purpose`: `reply`, `read_back`, `answer`, `missed`. `sources?`: proof entries of an answer (`web`, `document`, `call`).
+- `purpose`: `reply`, `read_back`, `answer`, `missed`. `sources?`: proof entries of an answer (`web`, `document`, `call`,
+  `voice_note`). A voice note says whose words they are and when, as an earlier call does, and it is shown the same way.
 - `note?`: `{"lang", "text"}`, a short hint only for our user ("James agrees. You can go on."). At least one of `text` and `note` is there.
 - **`command_id?`** names the command that this sentence answers: `say.ask`, `say.another`, `say.missed` or `card.day` (section 7). Missing means that
   nobody asked for it. A corrected answer has a new `id` and may carry the same `command_id`; the wrong one is taken back first.
@@ -469,7 +470,7 @@ the other times and says in a note when a call misses them, all but the first ro
 ### 6.4 The state of the call
 
 ```json
-{"contract": "1.5.0", "state": "live", "captions": "on", "checks": "on", "sentences": "on", "wall": "2026-12-25T11:02:10+03:00", "level": "needed",
+{"contract": "1.6.0", "state": "live", "captions": "on", "checks": "on", "sentences": "on", "wall": "2026-12-25T11:02:10+03:00", "level": "needed",
  "sides": {"me": {"lang": "ar", "tz": "Asia/Riyadh", "country": "SA", "city": "riyadh"},
            "them": {"lang": "en", "name": "James", "tz": "Europe/London", "country": "GB", "city": "london"}},
  "file_id": "p_james", "pack": {"state": "ready", "read": 7, "of": 7}, "app": "Zoom"}
@@ -534,7 +535,7 @@ A reader that opens late, loses a message or reconnects asks the recording app (
 The answer is **a replay** (every message from there on) when the app still has them, about the last 2 minutes, otherwise **a snapshot**:
 
 ```json
-{"part": 1, "last": true, "older": 0, "call": {"contract": "1.5.0", "state": "live", "captions": "on", "checks": "on",
+{"part": 1, "last": true, "older": 0, "call": {"contract": "1.6.0", "state": "live", "captions": "on", "checks": "on",
  "wall": "2026-12-25T11:02:10+03:00", "level": "needed", "sides": {"me": {"lang": "ar"}, "them": {"lang": "en"}}},
  "agreed": {"state": "none", "items": []}, "lines": []}
 ```
@@ -599,6 +600,7 @@ A test call is a text file with one message in each row (JSON Lines), in the ord
 
 | Version | Date | Why |
 |---|---|---|
+| 1.6.0 | 2026-12-25 | `voice_note` in the `sources` of an answer: what stood only in a voice note of the person's file was answered with "I am not sure" |
 | 1.5.0 | 2026-12-25 | The `text` of `say.ask` may be empty: "Help me" with an empty field did nothing |
 | 1.5.0 | 2026-12-25 | `sentences` in `call.state`: a question went out although nobody could write a sentence, and no answer ever came |
 | 1.5.0 | 2026-12-25 | `recording_id` of a proof is named exactly: with the id of a sound file "Open" finds nothing |
