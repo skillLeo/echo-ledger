@@ -1344,6 +1344,7 @@ async fn a_long_call_that_is_quiet_now_gives_its_oldest_lines_for_the_others() {
     for n in 0..25 {
         seen.extend(talks(&mut other, n * 10..n * 10 + 10).await);
         seen.extend(quiet.stay(SECOND).await);
+        assert!(relay.held() <= ALL, "{n}: {}", relay.held());
         let is_over = relay.held() > ALL / 10 * 9;
         waits = if is_over { waits + 1 } else { 0 };
         assert!(waits <= 20, "{n}: {}", relay.held());

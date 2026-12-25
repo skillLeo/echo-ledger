@@ -47,11 +47,11 @@ async fn the_pretend_call_shows_exactly_the_planned_cards() {
         assert_eq!(played.private().iter().map(about).collect::<Vec<_>>(), [json!([6, "them-5", 4_000, 5_000, "r-1"])], "{lang}");
         let others: Vec<Value> = played.came(4..=9).into_iter().filter(Value::is_object).collect();
         let planned = played.planned(4..=9);
-        let is_planned = |card: &Value| planned.iter().any(|planned| story::is_the_planned(card, planned));
+        let is_planned = |card: &Value| planned.iter().any(|planned| played.is_the_planned(card, planned));
         assert!(others.iter().all(is_planned), "{lang}: a card the story does not have: {others:?}");
         // Planned, and not of this relay: the app makes the red card itself (7), and the green one (9) needs a second ear, which nobody
         // plays here (`agreed.rs`).
-        let not_here: Vec<&Value> = planned.iter().filter(|card| card.is_object() && !others.iter().any(|other| story::is_the_planned(other, card))).map(|card| &card["check"]).collect();
+        let not_here: Vec<&Value> = planned.iter().filter(|card| card.is_object() && !others.iter().any(|other| played.is_the_planned(other, card))).map(|card| &card["check"]).collect();
         assert_eq!(not_here, [7, 9], "{lang}: planned, and it did not come");
         assert_eq!(played.world.files.asked.lock().unwrap()[0], json!({"call": "c-1", "file_id": "p_james"}));
         assert!(played.world.model.times() >= 9, "{lang}: {} questions", played.world.model.times());

@@ -215,10 +215,12 @@ fn a_price_of_this_call_is_told_with_its_line_and_goes_with_it() {
 fn a_price_they_refused_is_not_told_as_their_offer() {
     let mut talk = Talk::new();
     talk.names_a_price("them-1", "4,000 is too little for us.", 4_000, "refuse");
-    talk.asks(PRICE);
-    let say = talk.answer();
-    assert!(!say.to_string().contains("They said"), "{say:#}");
-    assert!(!note(&say).contains("4,000"), "{say:#}");
+    for text in [PRICE, "What did they say for the website?"] {
+        talk.asks(text);
+        let say = talk.answer();
+        assert!(!say.to_string().contains("They said"), "{text}: {say:#}");
+        assert!(!note(&say).contains("4,000"), "{text}: {say:#}");
+    }
 }
 
 /// The file says that the app has a price of its own. After a line of this call put it inside, that is old.
@@ -426,7 +428,6 @@ fn a_price_from_the_beginning_of_a_long_call_is_still_known() {
     assert_eq!(say["made_from"], line);
 }
 
-/// The call goes on without memory for it. An answer then says that it does not know, never half of it.
 /// The relay is nearly full: the talk goes, and the price stays with its proof.
 #[test]
 fn what_no_answer_needs_makes_room_for_the_others() {
@@ -452,6 +453,7 @@ fn what_no_answer_needs_makes_room_for_the_others() {
     assert_eq!(say["item"]["why"]["line_id"], "them-1");
 }
 
+/// The call goes on without memory for it. An answer then says that it does not know, never half of it.
 #[test]
 fn without_memory_an_answer_knows_nothing_of_the_call() {
     for (most, knows) in [(0, false), (LINE_COST, false), (20 * LINE_COST, true)] {
