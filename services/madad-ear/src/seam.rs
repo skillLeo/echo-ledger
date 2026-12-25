@@ -8,15 +8,22 @@
 //! The old stream's finals that come after its sound moved are its words up to the switch: the last of them is the cut
 //! half (one before it had ended before the switch, and is kept as it is).
 //!
+//! When the sound moves because the call goes on in another language, both sides stay apart ([`Seam::moved_apart`]): the
+//! old stream ends its sentence as a turn of its own, and what the new one hears waits until the change is known
+//! everywhere ([`Seam::settle`]), so no line stands before the one that was said first or in the wrong language.
+//!
 //! A final carries what the engine sent about each of its words and its own translation ([`Part`]): a turn joined from
 //! two halves keeps both, in the order said.
 
 use crate::heard::Part;
-use crate::turns::Caption;
+use crate::turns::{AsCaption, Caption};
 
 /// How long a cut half waits for the rest of its turn after the last new words (and how long after a switch the next
 /// run's words wait for the old run's last final), in ms.
 pub const QUIET: u64 = 1_500;
+
+/// The longest the next run's words wait at a seam that stays apart, should nobody release it, in ms.
+pub const APART: u64 = 6_000;
 
 /// A final turn's words on the recording's timeline (ms).
 #[derive(Clone, Debug, PartialEq)]
@@ -53,12 +60,12 @@ pub enum Said {
 }
 
 impl Said {
-    /// The words of a caption.
-    pub fn of(caption: &Caption) -> Self {
-        match caption {
-            Caption::Partial { text } => Self::Partial(text.clone()),
-            Caption::Final { text, start_ms, end_ms } => Self::Final(Words { text: text.clone(), start_ms: *start_ms, end_ms: *end_ms, parts: vec![] }),
-        }
+    /// The words of a caption (none for anything else).
+    pub fn of(caption: &impl AsCaption) -> Option<Self> {
+        Some(match caption.as_caption()? {
+            Caption::Partial { text } => Self::Partial(text),
+            Caption::Final { text, start_ms, end_ms } => Self::Final(Words { text, start_ms, end_ms, parts: vec![] }),
+        })
     }
 
     /// The same with what the engine sent about its words (a final's; an in-progress line is only its text here).
@@ -103,9 +110,9 @@ pub enum Treat {
 impl Treat {
     /// What is kept of `caption` (pure): itself, the in-progress line with the cut half in front, the joined turn, or
     /// nothing yet.
-    pub fn kept(&self, caption: &Caption) -> Option<Said> {
+    pub fn kept(&self, caption: &impl AsCaption) -> Option<Said> {
         match self {
-            Self::Whole => Some(Said::of(caption)),
+            Self::Whole => Said::of(caption),
             Self::ShownOnly => None,
             Self::Partial { heard } => Some(Said::Partial(heard.clone())),
             Self::Joined { kept, .. } => Some(Said::Final(kept.clone())),
@@ -131,12 +138,23 @@ pub struct Seam {
     settled: bool,
     /// When the words that keep `held` or `early` waiting last came.
     last: u64,
+    /// Another language from here on: nothing is joined, and the new run's finals wait here to be released.
+    apart: Option<Vec<Words>>,
 }
 
 impl Seam {
     /// The seam of a channel whose audio moved from run `old` to run `new` at `at`.
     pub fn moved(old: u64, new: u64, at: u64) -> Self {
-        Self { old, new, moved_at: at, held: None, early: None, old_ended: false, new_ended: false, settled: false, last: at }
+        Self { old, new, moved_at: at, held: None, early: None, old_ended: false, new_ended: false, settled: false, last: at, apart: None }
+    }
+
+    /// The same where the new run hears another language: both sides stay apart.
+    pub fn moved_apart(old: u64, new: u64, at: u64) -> Self {
+        Self { apart: Some(vec![]), ..Self::moved(old, new, at) }
+    }
+
+    pub fn is_apart(&self) -> bool {
+        self.apart.is_some()
     }
 
     /// Which side of the seam run `serial` is (none: another run).
@@ -158,6 +176,17 @@ impl Seam {
     pub fn said(&mut self, side: Side, said: &Said, now: u64) -> (Vec<Words>, Treat) {
         if self.settled {
             return (vec![], Treat::Whole);
+        }
+        if let Some(waiting) = &mut self.apart {
+            return match (side, said) {
+                (Side::Old, _) => (vec![], Treat::Whole),
+                _ if now >= self.moved_at + APART => (self.settle(), Treat::Whole),
+                (Side::New, Said::Partial(_)) => (vec![], Treat::ShownOnly),
+                (Side::New, Said::Final(words)) => {
+                    waiting.push(words.clone());
+                    (vec![], Treat::ShownOnly)
+                }
+            };
         }
         match (side, said) {
             // The windows no longer show the old run's in-progress words; nothing else waits on them.
@@ -209,6 +238,14 @@ impl Seam {
 
     /// `side`'s socket ended: what waited for it, kept on its own.
     pub fn ended(&mut self, side: Side) -> Vec<Words> {
+        if self.is_apart() {
+            match side {
+                Side::Old => self.old_ended = true,
+                Side::New => self.new_ended = true,
+            }
+            // Both are over (a stop in the middle of the change): nobody has to wait for the other any more.
+            return if self.old_ended && self.new_ended { self.settle() } else { vec![] };
+        }
         match side {
             Side::Old => {
                 self.old_ended = true;
@@ -230,6 +267,9 @@ impl Seam {
 
     /// When what waits is kept on its own if no new words come (none: nothing waits).
     pub fn due(&self) -> Option<u64> {
+        if let Some(waiting) = &self.apart {
+            return (!waiting.is_empty()).then_some(self.moved_at + APART);
+        }
         (self.held.is_some() || self.early.is_some()).then_some(self.last + QUIET)
     }
 
@@ -244,7 +284,8 @@ impl Seam {
     /// Everything that waits, kept on its own (in the order said); from here everything is kept as it comes.
     pub fn settle(&mut self) -> Vec<Words> {
         self.settled = true;
-        self.held.take().into_iter().chain(self.early.take()).collect()
+        let apart = self.apart.as_mut().map(std::mem::take).unwrap_or_default();
+        self.held.take().into_iter().chain(self.early.take()).chain(apart).collect()
     }
 }
 
@@ -356,5 +397,37 @@ mod tests {
         assert_eq!(Treat::Partial { heard: "So what is your".into() }.kept(&partial_caption), Some(part("So what is your")));
         let kept = words("So what is your notice?", 61_000, 63_200);
         assert_eq!(Treat::Joined { kept: kept.clone(), shown_before: "So what is".into() }.kept(&final_caption), Some(Said::Final(kept)));
+    }
+
+    #[test]
+    fn at_a_change_of_language_nothing_is_joined_and_the_new_words_wait_for_their_release_in_the_order_said() {
+        let t0 = 0;
+        let mut seam = Seam::moved_apart(0, 1, t0);
+        // The new run is faster than the old one's last sentence: shown, and it waits.
+        assert_eq!(seam.said(Side::New, &part("مرحبا"), t0 + ms(200)), (vec![], Treat::ShownOnly));
+        assert_eq!(seam.said(Side::New, &fin("مرحبا.", 62_000, 62_400), t0 + ms(500)), (vec![], Treat::ShownOnly));
+        // The old run ends its sentence: a turn of its own at once, whole, and so is a second one.
+        assert_eq!(seam.said(Side::Old, &fin("We can start.", 60_000, 61_200), t0 + ms(600)), (vec![], Treat::Whole));
+        assert_eq!(seam.said(Side::Old, &fin("On Monday.", 61_300, 61_900), t0 + ms(700)), (vec![], Treat::Whole));
+        assert!(seam.ended(Side::Old).is_empty(), "the change is not known everywhere yet");
+        assert_eq!(seam.said(Side::New, &fin("كيف حالك؟", 62_600, 63_100), t0 + ms(900)).1, Treat::ShownOnly);
+        assert_eq!(seam.settle(), [words("مرحبا.", 62_000, 62_400), words("كيف حالك؟", 62_600, 63_100)], "both, in the order said");
+        assert_eq!(seam.said(Side::New, &part("نعم"), t0 + ms(1_500)), (vec![], Treat::Whole));
+        assert!(seam.settle().is_empty() && seam.due().is_none(), "each once");
+
+        // Nobody releases it: the words go by themselves, with the timer or with the next word.
+        let mut seam = Seam::moved_apart(0, 1, t0);
+        assert_eq!(seam.due(), None, "nothing waits");
+        seam.said(Side::New, &fin("مرحبا.", 62_000, 62_400), t0 + ms(500));
+        assert_eq!(seam.due(), Some(t0 + APART));
+        assert!(seam.tick(t0 + APART - ms(1)).is_empty());
+        assert_eq!(seam.said(Side::New, &part("كيف"), t0 + APART), (vec![words("مرحبا.", 62_000, 62_400)], Treat::Whole));
+
+        // A stop in the middle of the change: both runs end, the new one first, and nothing is lost or out of order.
+        let mut seam = Seam::moved_apart(0, 1, t0);
+        seam.said(Side::New, &fin("مرحبا.", 62_000, 62_400), t0 + ms(500));
+        assert!(seam.ended(Side::New).is_empty(), "the old run's last sentence may still come");
+        assert_eq!(seam.said(Side::Old, &fin("We can start.", 60_000, 61_200), t0 + ms(600)).1, Treat::Whole);
+        assert_eq!(seam.ended(Side::Old), [words("مرحبا.", 62_000, 62_400)]);
     }
 }

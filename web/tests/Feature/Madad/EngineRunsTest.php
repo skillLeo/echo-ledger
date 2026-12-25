@@ -589,7 +589,8 @@ describe('the words of a kept run', function () {
 });
 
 it('only adds its own table, and takes only that away again', function () {
-    $columns = fn (): array => collect(Schema::getTableListing(schemaQualified: false))->diff(['engine_runs'])
+    // Of this database alone: on a server with several, another test run may be making its tables at the same moment.
+    $columns = fn (): array => collect(Schema::getTableListing(Schema::getCurrentSchemaName(), schemaQualified: false))->diff(['engine_runs'])
         ->mapWithKeys(fn (string $t): array => [$t => Schema::getColumnListing($t)])->all();
     $before = $columns();
     $migration = require database_path('migrations/2027_03_11_000001_create_engine_runs.php');

@@ -17,8 +17,8 @@
 //! No clock, no thread, no network, no logging: the app says what time it is and what came. What people said never has a
 //! `Debug` that prints it where a log or a panic message could take it by accident ([`protocol::HeardLine`]).
 //!
-//! The parts but `speaks` were copied from `desktop/src-tauri/src/stt/{protocol,seam,echo,captions,cut,heard}.rs` and
-//! `audio/levels.rs`. Until the computer uses this crate itself, a change to one of them belongs into both.
+//! The phone feeds [`FirstEar`]. The computer uses the parts on the way of its own captions (`desktop/src-tauri/src/stt`):
+//! what has a clock, a timer, a window or a setting stands there.
 
 pub mod cut;
 pub mod echo;
@@ -31,4 +31,4 @@ pub mod speaks;
 pub mod turns;
 
 pub use first_ear::{Engine, FirstEar};
-pub use turns::Channel;
+pub use turns::{AsCaption, Channel};
