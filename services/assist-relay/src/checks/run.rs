@@ -33,7 +33,7 @@ use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
-use super::used::{Asks, COMPANY, Door, Kind, Kinds};
+use super::used::{Asks, COMPANY, Door, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -42,8 +42,6 @@ use crate::provider::anthropic;
 
 /// The newest ends of cards that a new connection is told again.
 const MOST_GONE: usize = 64;
-/// The kinds of question that write something our user can say, or answer what they ask.
-const WRITERS: [Kind; 3] = [Kind::Sentence, Kind::ShortReply, Kind::Answer];
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
@@ -143,7 +141,6 @@ pub(crate) struct CallChecks {
     whose: Whose,
     door: Door,
     money: Money,
-    kinds: Kinds,
     /// The ticket allows them.
     allowed: bool,
     /// The ticket allows sentences.
@@ -200,13 +197,12 @@ struct Envelope<'m> {
 
 impl CallChecks {
     pub fn new(kit: Arc<Kit>, whose: Whose, money: Money, kinds: Kinds) -> Self {
-        let door = Door::new(kit.asks.clone(), kit.rooms.clone(), money.clone(), kinds.clone());
+        let door = Door::new(kit.asks.clone(), kit.rooms.clone(), &kit.look.books(), money.clone(), kinds.clone());
         CallChecks {
             kit,
             whose,
             door,
             money,
-            kinds,
             allowed: false,
             may_write: false,
             told_can_write: true,
@@ -474,9 +470,7 @@ impl CallChecks {
         }
         let asks = self.kit.asks.get();
         WRITERS.into_iter().any(|kind| {
-            let Some(row) = asks.get(kind.name()) else { return false };
-            let (sent, _) = self.kinds.used(kind);
-            sent < row.most_asks && row.models.iter().any(|model| self.door.closed(kind, model).is_none())
+            asks.get(kind.name()).is_some_and(|row| row.models.iter().any(|model| self.door.closed(kind, model).is_none()))
         })
     }
 
@@ -708,7 +702,7 @@ mod tests {
         checks.allow_sentences(true);
         assert_eq!(checks.sentences_changed(), Some(true));
         let asker = Asker::new(checks.door.clone(), books, "c-1", now);
-        (checks, asker, Question { kind: Kind::Sentence, model: MODEL, language: "en", most, guess: most, until: now + Duration::from_secs(9) })
+        (checks, asker, Question { kind: Kind::Sentence, model: MODEL, language: "en", most, until: now + Duration::from_secs(9) })
     }
 
     #[tokio::test]

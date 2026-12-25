@@ -160,7 +160,9 @@ async fn a_name_that_only_the_app_says_opens_no_file() {
 async fn a_card_that_waited_for_the_next_connection_goes_with_its_person() {
     for deleted in [false, true] {
         let world = World::simple().await;
-        world.files.has(&pack("p_sara", 8_000));
+        let mut sara = pack("p_sara", 8_000);
+        sara["topics"][0]["deal"]["proof"][0]["quote"] = json!("Eight thousand for the website");
+        world.files.has(&sara);
         world.model.takes_ms.store(200, Ordering::SeqCst);
         let claims = |n: u64, file_id: &str| with_file(n, file_id, ticket("31", "12", "c-1"));
         let mut app = world.call(&claims(1, "p_james")).await;
