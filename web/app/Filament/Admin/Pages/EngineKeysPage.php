@@ -77,7 +77,7 @@ class EngineKeysPage extends Page
         $unknown = app(EngineKeys::class)->unknownNames();
         if ($unknown === []) {
             return 'Each company needs a key of its own for calls, from another project or account than the keys in API Credentials.'
-                .(self::anyInUse() ? '' : ' Not used yet: no company may get anything of a call for now.');
+                .(self::anyInUse() ? '' : ' Not used yet: for now no company may check a call.');
         }
 
         return 'No key is used now: the list of companies that may not be used names "'.implode('", "', $unknown).'", and no company here has that name. Correct it in config/madad.php.';

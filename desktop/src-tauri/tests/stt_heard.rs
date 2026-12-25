@@ -1181,6 +1181,33 @@ async fn the_app_forgets_a_line_by_itself() {
     panic!("it is still there");
 }
 
+/// "Read only" has no relay, and the call before it may end after it began: that one says "none any more" for its own streams.
+#[test]
+fn a_call_with_languages_of_its_own_keeps_them_whatever_the_call_before_or_after_it_says() {
+    let side = |language: Option<&str>, into: &str| EarSide { language: language.map(str::to_string), chosen: false, into: into.into() };
+    let (ears, now, both) = (Arc::new(Ears::default()), Instant::now(), [Channel::Mic, Channel::System]);
+    let recorded = ears.start("rec", false);
+    ears.translate(Some(Languages { me: side(None, "ur"), them: side(Some("ur"), "ar") }));
+
+    let own = Languages { me: side(None, "ar"), them: side(Some("ar"), "en") };
+    let read = ears.start("read-only:1", false).with_languages(Some(own));
+    let asked = Some(vec![("me", side(None, "ar")), ("client", side(Some("ar"), "en"))]);
+    assert_eq!(read.translated(&both, now), asked);
+    ears.translate(None);
+    assert_eq!(read.translated(&both, now), asked, "the call before it ended late");
+    assert_eq!(read.clone().translated(&both, now), asked, "every run after the first one asks as it did");
+    assert_eq!(recorded.translated(&both, now), None);
+
+    // The engine cannot write one of the two languages: never those of another call.
+    let plain = ears.start("read-only:2", false).with_languages(None);
+    ears.translate(Some(Languages { me: side(None, "ur"), them: side(Some("ur"), "ar") }));
+    assert_eq!(plain.translated(&both, now), None);
+    // What the server said about asking again holds for it too.
+    read.not_translated(&AppError::Server { status: 503, message: String::new(), code: None, retry_after_secs: Some(30) }, now);
+    assert_eq!(read.translated(&both, now + Duration::from_secs(29)), None);
+    assert_eq!(read.translated(&both, now + Duration::from_secs(30)), asked);
+}
+
 #[test]
 fn the_translated_streams_are_asked_for_with_each_side_s_languages_and_not_before_the_server_said() {
     let side = |language: Option<&str>, chosen: bool, into: &str| EarSide { language: language.map(str::to_string), chosen, into: into.into() };

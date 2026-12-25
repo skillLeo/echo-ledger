@@ -83,5 +83,6 @@ internal class CallActions(
     val person: (() -> Unit)? = null
 ) {
     /** The same, and [person] asks who the call is with. */
-    fun asking(person: (() -> Unit)?) = CallActions(send, back, adjust, languages, mark, pause, resume, stop, openAndCall, hear, person)
+    fun asking(person: (() -> Unit)?) =
+        CallActions(send, back, adjust, languages, mark, pause, resume, stop, openAndCall, sendCard, card, hear, person)
 }

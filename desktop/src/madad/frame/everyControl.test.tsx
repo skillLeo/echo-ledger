@@ -26,7 +26,7 @@ const hear = (messages: readonly unknown[]) => act(async () => { messages.forEac
 
 const facts = (side: boolean): CallFacts => ({ side, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate: true });
 const BOTH_ON = { me: false, them: false };
-const read = (now: Partial<ReadOnlyFacts> = {}): ReadOnlyFacts => ({ moment: "off", run: 1, says: null, asks: false, back: false, refused: false, yesAt: 1_798_000_000_000, elapsedMs: 0, offered: true, ...now });
+const read = (now: Partial<ReadOnlyFacts> = {}): ReadOnlyFacts => ({ moment: "off", run: 1, says: null, asks: false, back: false, untranslated: false, refused: false, yesAt: 1_798_000_000_000, elapsedMs: 0, offered: true, ...now });
 const file = { id: "f1", name: "James · Harbor Foods", kind: "client" };
 beforeEach(() => {
   resetTauriMock();

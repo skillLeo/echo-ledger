@@ -10,7 +10,7 @@ import { useReadOnly } from "./useReadOnly";
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
 
-const facts = (now: Partial<ReadOnlyFacts> = {}): ReadOnlyFacts => ({ moment: "off", run: 0, says: null, asks: false, back: false, refused: false, yesAt: null, elapsedMs: 0, offered: true, ...now });
+const facts = (now: Partial<ReadOnlyFacts> = {}): ReadOnlyFacts => ({ moment: "off", run: 0, says: null, asks: false, back: false, untranslated: false, refused: false, yesAt: null, elapsedMs: 0, offered: true, ...now });
 const asked = () => callsOf("read_only").map((a) => [a?.does, a?.run].filter((v) => v !== undefined));
 
 async function open() {

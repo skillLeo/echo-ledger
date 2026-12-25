@@ -32,7 +32,9 @@ import com.echoledger.mobile.madad.CallNow
 import com.echoledger.mobile.madad.CallPerson
 import com.echoledger.mobile.madad.CallState
 import com.echoledger.mobile.madad.CallTheme
+import com.echoledger.mobile.madad.Proof
 import com.echoledger.mobile.madad.SavedCall
+import com.echoledger.mobile.madad.agreed.CardNow
 import com.echoledger.mobile.ui.v2.components.ShareCapture
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
@@ -41,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -143,6 +146,17 @@ class CallBubbleTest {
             node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text in it.text }
         }
     ).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `asking who the call is with takes no other button away`() {
+        val (send, person) = Pair({}, {})
+        val hear = { _: Proof -> }
+        val all = CallActions(sendCard = send, card = CardNow(canGo = true), hear = hear).asking(person)
+        assertSame(send, all.sendCard)
+        assertEquals(CardNow(canGo = true), all.card)
+        assertSame(hear, all.hear)
+        assertSame(person, all.person)
+    }
 
     @Test
     fun `the small window never moves by itself, whatever is said in it`() {
