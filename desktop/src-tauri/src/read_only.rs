@@ -112,9 +112,22 @@ pub enum Record {
     StayQuiet,
 }
 
-/// How long no app may use the microphone before a call that was read only is over: an app lets it go for a moment too
-/// (muted, another headset). Until then nothing records that call by itself.
+/// How long no app may use the microphone before a call is over: an app lets it go for a moment too (muted, another
+/// headset). Until then nothing records a call by itself that was read only.
 pub const OVER_AFTER_MS: u64 = 15_000;
+
+/// Whether it has been so for [`OVER_AFTER_MS`]; `since`: from when on.
+fn long_enough(since: &mut Option<u64>, now_ms: u64) -> bool {
+    now_ms.saturating_sub(*since.get_or_insert(now_ms)) >= OVER_AFTER_MS
+}
+
+/// The apps that used the microphone when the call that is read was seen first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+struct Apps {
+    theirs: Vec<u32>,
+    /// Since when none of them uses it.
+    free_since_ms: Option<u64>,
+}
 
 /// The call that was read only and may still go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -129,6 +142,7 @@ pub struct ReadOnly {
     run: u64,
     /// The server's id of the call that is open now.
     call: Option<String>,
+    apps: Apps,
     before: Option<Before>,
     pausing: bool,
 }
@@ -198,7 +212,13 @@ impl ReadOnly {
             return Vec::new();
         }
         self.state = State::Opening(Opening::Call);
+        self.apps = Apps::default();
         vec![Step::OpenCall { run }]
+    }
+
+    /// Somebody said no. Before the yes nothing runs, and the question stays; after it nobody is heard any more.
+    pub fn no(&mut self) -> Vec<Step> {
+        if self.state == State::WaitingForYes { Vec::new() } else { self.end() }
     }
 
     /// The server opened `call`; `keeps_nothing`: its answer says so (`keep: "nothing"`). A server that does not know
@@ -346,21 +366,33 @@ impl ReadOnly {
         }
     }
 
-    /// "Stop reading and record?": yes. The steps first, then the recording.
-    pub fn stop_and_record(&mut self) -> Vec<Step> {
-        let steps = self.end();
-        self.before = None;
-        steps
-    }
-
-    /// Whether an app uses the microphone for a call, each time the app looks (`now_ms`: any clock that only goes on).
-    pub fn calls_seen(&mut self, any: bool, now_ms: u64) {
-        let Some(before) = self.before.as_mut() else { return };
-        if any {
-            before.free_since_ms = None;
-        } else if now_ms.saturating_sub(*before.free_since_ms.get_or_insert(now_ms)) >= OVER_AFTER_MS {
-            self.before = None;
+    /// The apps that use the microphone for a call, each time the app looks (`now_ms`: any clock that only goes on). A yes
+    /// is for one call: when the apps of the call that is read have let the microphone go, it ends, whatever another app
+    /// does by then. Where no app was ever seen, only the person ends it.
+    pub fn calls_seen(&mut self, apps: &[u32], now_ms: u64) -> Vec<Step> {
+        if let Some(before) = self.before.as_mut() {
+            if !apps.is_empty() {
+                before.free_since_ms = None;
+            } else if long_enough(&mut before.free_since_ms, now_ms) {
+                self.before = None;
+            }
         }
+        if matches!(self.state, State::Off | State::WaitingForYes) {
+            return Vec::new();
+        }
+        if self.apps.theirs.is_empty() {
+            self.apps.theirs = apps.to_vec();
+        } else if apps.iter().any(|app| self.apps.theirs.contains(app)) {
+            self.apps.free_since_ms = None;
+        } else if long_enough(&mut self.apps.free_since_ms, now_ms) {
+            let steps = self.end();
+            if apps.is_empty() {
+                // There is no rest of it that could be recorded by itself.
+                self.before = None;
+            }
+            return steps;
+        }
+        Vec::new()
     }
 }
 
@@ -525,21 +557,83 @@ mod tests {
         it.end();
         assert_eq!((it.record(StartedBy::Auto), it.record(StartedBy::Backup)), (Record::StayQuiet, Record::StayQuiet));
         // The call app lets the microphone go for a moment, and takes it again.
-        it.calls_seen(false, 1_000);
-        it.calls_seen(false, 1_000 + OVER_AFTER_MS - 1);
-        it.calls_seen(true, 1_000 + OVER_AFTER_MS);
-        it.calls_seen(false, 90_000);
+        it.calls_seen(&[], 1_000);
+        it.calls_seen(&[], 1_000 + OVER_AFTER_MS - 1);
+        it.calls_seen(&[7], 1_000 + OVER_AFTER_MS);
+        it.calls_seen(&[], 90_000);
         assert_eq!(it.record(StartedBy::Backup), Record::StayQuiet);
-        it.calls_seen(false, 90_000 + OVER_AFTER_MS);
+        it.calls_seen(&[], 90_000 + OVER_AFTER_MS);
         assert_eq!(it.record(StartedBy::Auto), Record::Go, "that call is over");
         // A person who records the rest wants it: also what starts by itself later.
         let mut it = reading();
         it.end();
         assert_eq!(it.record(StartedBy::Menu), Record::Go);
         assert_eq!(it.record(StartedBy::Backup), Record::Go);
+        // "Stop and ask them": everybody is asked first, so what starts by itself waits for the person too.
         let mut it = reading();
-        assert_eq!(it.stop_and_record().last(), Some(&Step::EndCall { call: "c1".into() }));
-        assert_eq!(it.record(StartedBy::Press), Record::Go);
+        assert_eq!(it.end().last(), Some(&Step::EndCall { call: "c1".into() }));
+        assert_eq!((it.record(StartedBy::Auto), it.record(StartedBy::Backup)), (Record::StayQuiet, Record::StayQuiet));
+        assert_eq!((it.record(StartedBy::Press), it.quiet()), (Record::Go, false));
+    }
+
+    #[test]
+    fn a_no_ends_it_wherever_it_is_and_before_the_yes_the_question_stays() {
+        let mut waiting = ReadOnly::default();
+        waiting.choose(Running::default());
+        let asked = waiting.clone();
+        assert!(waiting.no().is_empty() && waiting == asked);
+        assert_eq!(waiting.yes(1), [Step::OpenCall { run: 1 }], "asked again, they said yes");
+        // The server opens the call after the no: it goes again, and nothing opens.
+        let mut call = waiting.clone();
+        assert!(call.no().is_empty() && !call.is_on());
+        assert_eq!(call.call_opened(1, "c1".into(), true), [Step::NoteCall { call: "c1".into() }, Step::EndCall { call: "c1".into() }]);
+        let mut captions = waiting.clone();
+        captions.call_opened(1, "c1".into(), true);
+        let mut sound = captions.clone();
+        sound.captions_open(1);
+        let mut paused = reading();
+        paused.pause();
+        for mut it in [captions, sound, reading(), paused] {
+            let mut ended = it.clone();
+            assert_eq!(it.no(), ended.end());
+            assert_eq!((it.state(), it.clone().record(StartedBy::Auto)), (State::Off, Record::StayQuiet));
+            assert!(it.captions_open(1).is_empty() && it.sound_open(1) == [Step::CloseSound { run: 1 }], "what still comes is closed");
+        }
+        assert!(ReadOnly::default().no().is_empty());
+    }
+
+    #[test]
+    fn a_yes_is_for_one_call_and_ends_with_it() {
+        let ends = reading().end();
+        // The call's app lets the microphone go for a moment, and then for good.
+        let mut it = reading();
+        let looks: [(&[u32], u64); 6] = [(&[7, 8], 0), (&[8], 1_000), (&[], 2_000), (&[], 1_999 + OVER_AFTER_MS), (&[7], 40_000), (&[], 41_000)];
+        for (apps, now_ms) in looks {
+            assert!(it.calls_seen(apps, now_ms).is_empty(), "{apps:?} at {now_ms}");
+        }
+        assert_eq!(it.calls_seen(&[], 41_000 + OVER_AFTER_MS), ends);
+        assert_eq!((it.is_on(), it.record(StartedBy::Auto)), (false, Record::Go), "the next call: as always");
+        // Another app has the microphone by then: that is another call, and nobody on it was asked.
+        let mut other = reading();
+        other.calls_seen(&[7], 0);
+        assert!(other.calls_seen(&[9], 1_000).is_empty());
+        assert_eq!(other.calls_seen(&[9], 1_000 + OVER_AFTER_MS), ends);
+        assert_eq!(other.record(StartedBy::Auto), Record::StayQuiet);
+        // Paused, or still opening: the same.
+        let mut paused = reading();
+        paused.calls_seen(&[7], 0);
+        paused.pause();
+        paused.calls_seen(&[], 1_000);
+        assert!(!paused.calls_seen(&[], 1_000 + OVER_AFTER_MS).is_empty() && !paused.is_on());
+        // No app was ever seen: a meeting this computer knows nothing of goes on.
+        let mut unseen = reading();
+        assert!(unseen.calls_seen(&[], 0).is_empty() && unseen.calls_seen(&[], 600_000).is_empty());
+        assert_eq!(unseen.state(), State::Reading);
+        // What the last call's apps did says nothing about the next one.
+        it.choose(Running::default());
+        assert!(it.calls_seen(&[], 200_000).is_empty());
+        it.yes(2);
+        assert!(it.calls_seen(&[], 300_000).is_empty() && it.is_on());
     }
 
     #[test]
@@ -554,18 +648,19 @@ mod tests {
             assert!(!next.is_on(), "nothing is read after a start");
             assert_eq!((next.record(StartedBy::Auto), next.record(StartedBy::Backup)), (Record::StayQuiet, Record::StayQuiet));
             assert_eq!(next.clone().record(StartedBy::Press), Record::Go, "a person can");
-            next.calls_seen(true, 0);
-            next.calls_seen(false, 5_000);
-            next.calls_seen(false, 5_000 + OVER_AFTER_MS - 1);
+            next.calls_seen(&[7], 0);
+            next.calls_seen(&[], 5_000);
+            next.calls_seen(&[], 5_000 + OVER_AFTER_MS - 1);
             assert_eq!(next.record(StartedBy::Auto), Record::StayQuiet, "the call goes on");
-            next.calls_seen(false, 5_000 + OVER_AFTER_MS);
+            next.calls_seen(&[], 5_000 + OVER_AFTER_MS);
             assert_eq!((next.record(StartedBy::Auto), next.quiet()), (Record::Go, false), "the next call: as always");
         }
         assert!(!ReadOnly::default().quiet());
         assert_eq!(ReadOnly::started(false), ReadOnly::default());
         let mut recorded = reading();
-        recorded.stop_and_record();
-        assert!(!recorded.quiet(), "the person chose to record");
+        recorded.end();
+        recorded.record(StartedBy::Press);
+        assert!(!recorded.quiet(), "the person records it");
     }
 
     // Every order of events. A small world carries the steps out as the app does; each answer can come at any time, or
@@ -679,8 +774,19 @@ mod tests {
                 let steps = w.it.end();
                 w.carry_out(steps);
             });
-            then("record instead".into(), &|w| {
-                let steps = w.it.stop_and_record();
+            then("somebody says no".into(), &|w| {
+                let steps = w.it.no();
+                w.carry_out(steps);
+            });
+            // Its app has the microphone, or nobody has it for longer than a moment. Counted from 0 each time, so that the
+            // time itself makes no new worlds.
+            then("the call is seen".into(), &|w| {
+                let steps = w.it.calls_seen(&[7], 0);
+                w.carry_out(steps);
+            });
+            then("the call is over".into(), &|w| {
+                let mut steps = w.it.calls_seen(&[], 0);
+                steps.extend(w.it.calls_seen(&[], OVER_AFTER_MS));
                 w.carry_out(steps);
             });
             for run in 1..=self.it.run() {

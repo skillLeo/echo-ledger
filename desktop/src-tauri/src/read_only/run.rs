@@ -154,8 +154,8 @@ mod tests {
         assert_eq!(it.act(|r| (r.record(StartedBy::Backup), Vec::new())), Record::StayQuiet);
         assert!(did(&it).is_empty(), "and nobody hears of it");
         // The call is over: the next one is recorded as always, and a start after that knows nothing of it.
-        it.does(|r| { r.calls_seen(false, 0); Vec::new() });
-        it.does(|r| { r.calls_seen(false, super::super::OVER_AFTER_MS); Vec::new() });
+        it.does(|r| r.calls_seen(&[], 0));
+        it.does(|r| r.calls_seen(&[], super::super::OVER_AFTER_MS));
         assert_eq!(did(&it), ["quiet false"]);
         assert_eq!(app(&dir).act(|r| (r.record(StartedBy::Auto), Vec::new())), Record::Go);
     }

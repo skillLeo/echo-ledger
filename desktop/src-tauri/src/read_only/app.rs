@@ -444,13 +444,10 @@ pub fn follow_flag(app: &AppHandle, on: bool) {
     }
 }
 
-/// Each time the app looks for calls: whether an app uses the microphone for one.
-pub fn calls_seen(app: &AppHandle, any: bool, now_ms: u64) {
+/// Each time the app looks for calls: the apps that use the microphone for one. A call that is read ends with its own.
+pub fn calls_seen(app: &AppHandle, apps: &[u32], now_ms: u64) {
     if let Some(runner) = runner(app) {
-        runner.act(|rules| {
-            rules.calls_seen(any, now_ms);
-            ((), Vec::new())
-        });
+        runner.does(|rules| rules.calls_seen(apps, now_ms));
     }
 }
 
@@ -492,30 +489,31 @@ pub async fn read_only(window: WebviewWindow, does: Does, run: Option<u64>) -> A
         Does::Look => {}
         Does::Choose => choose(&app, runner),
         Does::Yes => {
-            let yes = {
+            // Inside the rules' lock, as the no: of two presses the later one counts.
+            runner.does(|rules| {
+                // The number is the one the page showed: a yes to an earlier question, or a second one, does nothing.
+                let Some(run) = run.filter(|run| *run == rules.run() && rules.state() == State::WaitingForYes) else { return Vec::new() };
                 let mut agreed = lock(&hand.agreed);
                 let at_ms = now_ms();
                 agreed.step.everybody_said_yes(Question::Translate, at_ms);
                 let yes = agreed.step.take_yes();
-                if yes.is_some() {
-                    agreed.at_ms = Some(at_ms);
+                if !said_yes::may_start(true, Kind::ReadOnly, yes.as_ref()) {
+                    return Vec::new();
                 }
-                yes
-            };
-            // The number is the one the page showed: a yes to an earlier question starts nothing.
-            if said_yes::may_start(true, Kind::ReadOnly, yes.as_ref())
-                && let Some(run) = run
-            {
-                runner.does(|rules| rules.yes(run));
-            }
+                agreed.at_ms = Some(at_ms);
+                rules.yes(run)
+            });
         }
-        Does::No => lock(&hand.agreed).step.someone_said_no(),
+        Does::No => runner.does(|rules| {
+            lock(&hand.agreed).step.someone_said_no();
+            rules.no()
+        }),
         Does::AskAgain => lock(&hand.agreed).step.ask_again(),
         Does::Pause => runner.does(super::ReadOnly::pause),
         Does::GoOn => runner.does(super::ReadOnly::go_on),
-        Does::End => runner.does(super::ReadOnly::end),
+        // Nothing records by itself after it either: the window asks everybody first.
+        Does::End | Does::StopAndRecord => runner.does(super::ReadOnly::end),
         Does::KeepReading => lock(&hand.shown).ask(false),
-        Does::StopAndRecord => runner.does(super::ReadOnly::stop_and_record),
     }
     Ok(hand.facts())
 }
