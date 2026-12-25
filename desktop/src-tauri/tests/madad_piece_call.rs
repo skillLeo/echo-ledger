@@ -220,8 +220,8 @@ async fn an_older_line_goes_between_the_sound_that_runs_and_ends_with_a_press_on
     let mut answers = 0;
     while let desktop_lib::madad::door::Next::Order(order) = orders.next(Some(Duration::from_millis(1))) {
         if let desktop_lib::madad::door::Order::Relay { says: desktop_lib::madad::door::FromRelay::Result(text), .. } = order {
-            // Every `ready` also says that sentences can be written.
-            if text.contains(r#""in":"sentences""#) {
+            // Every `ready` also says that sentences can be written, that a model looks at the lines, and which file the checks have.
+            if [r#""in":"sentences""#, r#""in":"looks""#, r#""in":"pack""#].iter().any(|what| text.contains(what)) {
                 continue;
             }
             assert!(text.contains("not_heard_again") && text.contains(r#""why":"gap""#), "{text}");

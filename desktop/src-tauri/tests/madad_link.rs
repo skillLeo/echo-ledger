@@ -1214,9 +1214,11 @@ fn taken(way: &Way) -> Vec<Value> {
 }
 
 const READY: &str = r#"{"type":"ready","call":"c_1","resumed":false,"rights":["ear2"],"sound":true}"#;
-/// Every `ready` also says that sentences can be written, unless it says that nobody can.
-fn answers_come() -> Value {
-    json!({"in": "sentences", "data": {"state": "on"}})
+/// What the record is told by [`READY`]: how the relay is there, that sentences can be written (unless it says that nobody
+/// can), that a model looks at the lines, and which file the checks have: none.
+fn told_by_ready(is: &str) -> [Value; 4] {
+    let state = |what: &str, state: &str| json!({"in": what, "data": {"state": state}});
+    [json!(is), state("sentences", "on"), state("looks", "on"), state("pack", "none")]
 }
 
 #[test]
@@ -1226,7 +1228,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     assert!(!way.give(at(0), &state("c_1", "live", "on")) && !way.give(at(0), &translate));
     assert_eq!((way.sound(), way.next()), (Sound::Waits, Next::Nothing), "the sound waits for the relay, the messages do not");
     way.ready(READY);
-    assert_eq!(told(&orders), [json!("new"), answers_come()]);
+    assert_eq!(told(&orders), told_by_ready("new"));
     // The record has not heard of it yet, and still says so.
     assert!(way.give(at(10), &said("line.words", json!({"call": "c_1"}))) && way.give(at(10), &state("c_1", "live", "paused")) && way.give(at(10), &translate));
     assert_eq!((way.next(), way.sound()), (Next::Nothing, Sound::Waits));
@@ -1241,7 +1243,7 @@ fn the_first_thing_a_relay_hears_is_that_the_call_is_recorded() {
     way.lost();
     assert_eq!((told(&orders), way.next(), way.sound()), (vec![json!("away")], Next::Nothing, Sound::Waits));
     way.ready(&READY.replace("false", "true"));
-    assert_eq!(told(&orders), [json!("on"), answers_come()]);
+    assert_eq!(told(&orders), told_by_ready("on"));
     let counts = way.counts();
     assert_eq!((counts.sent, counts.dropped), (2, 4), "what could not go is counted: {counts:?}");
 }
