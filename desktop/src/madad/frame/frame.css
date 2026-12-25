@@ -1,0 +1,198 @@
+/* The frame of the call window: top bar, strip, side panel, bottom bar and the small bar. Every colour, size and time is a
+   token (frame.test.ts holds it to that). Which places there are at a size comes from size.ts, as data-strip, data-panel
+   and data-stacked: a style cannot read a token inside a media query. */
+
+.mdf, .mdf-small {
+  --mdf-line: var(--el-border-hairline) solid var(--el-role-border-default);
+  --mdf-edge-width: calc(var(--el-border-hairline) * 1.5);
+  --mdf-control: var(--el-desktop-control-height);
+  --mdf-press: var(--el-space-40);
+  box-sizing: border-box;
+  font-size: var(--el-text-body-size);
+  line-height: var(--el-text-body-line);
+}
+/* The window's own words: Arabic and Urdu in one face (menuText.ts). */
+.mdf[data-face="ar"], .mdf-small[data-face="ar"] { font-family: var(--mdw-face-ar); }
+:where(.mdf, .mdf-small) :where(*) { box-sizing: border-box; }
+:where(.mdf, .mdf-small) :where(button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.mdf button:focus-visible, .mdf-small button:focus-visible, .mdf-popup:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+/* Inside a bar that touches the window's edge a ring outside the button would be cut. */
+.mdf-top button:focus-visible, .mdf-tabs button:focus-visible { outline-offset: 0; }
+.mdf-strip-cards:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
+.mdf-only-heard { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.mdf-icon { inline-size: var(--el-icon-md); block-size: var(--el-icon-md); flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+[dir="rtl"] .mdf-icon--turns { transform: scaleX(-1); }
+
+/* The window. The middle takes what the fixed rows leave, and nothing here ever scrolls the page. */
+.mdf { position: relative; display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; overflow: hidden; background: var(--el-role-bg-canvas); }
+.mdf-page { position: relative; display: flex; flex: 1; min-block-size: 0; }
+.mdf-main { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.mdf-middle { position: relative; display: flex; flex: 1; flex-direction: column; min-block-size: 0; overflow: hidden; }
+.mdf-notice { position: absolute; inset-inline: 0; inset-block-end: var(--el-space-24); margin: 0; padding-inline: var(--el-space-24); color: var(--el-role-text-secondary); text-align: center; }
+/* The window's edge says the same as the privacy sign: broken green only when it is proven private. */
+.mdf-edge { position: absolute; inset: 0; z-index: 10; pointer-events: none; border: var(--mdf-edge-width) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); }
+[data-edge="private"] > .mdf-edge { border-style: dashed; border-color: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); }
+
+/* Top bar */
+.mdf-top { position: relative; z-index: 3; display: flex; flex: none; align-items: center; gap: var(--el-space-8); block-size: var(--el-call-window-top-bar); padding-inline: var(--el-space-8); background: var(--el-role-bg-surface); border-block-end: var(--mdf-line); }
+.mdf-gap { flex: 1; }
+.mdf-rule { flex: none; inline-size: var(--el-border-hairline); block-size: var(--el-space-24); background: var(--el-role-border-default); }
+.mdf-file-place { display: flex; min-inline-size: 0; max-inline-size: 100%; }
+.mdf-file { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; block-size: var(--el-space-48); padding-inline: var(--el-space-8); border-radius: var(--el-radius-lg); }
+.mdf-file-icon { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-md); background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
+.mdf-file-words { display: flex; flex-direction: column; min-inline-size: 0; }
+.mdf-file-name, .mdf-file-about { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
+.mdf-file-name { display: flex; font-weight: 600; }
+.mdf-file-part { display: flex; flex: none; max-inline-size: 100%; }
+.mdf-file-part:last-child { flex: 0 1 auto; min-inline-size: 0; }
+.mdf-file-part > bdi { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
+.mdf-file-dot { flex: none; white-space: pre; }
+.mdf-file-about { color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.mdf-file > .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); color: var(--el-role-text-secondary); }
+.mdf-state { display: flex; flex: none; align-items: center; gap: var(--el-space-8); padding-inline: var(--el-space-4); white-space: nowrap; }
+.mdf-state-word { font-weight: 500; }
+.mdf-dot { flex: none; inline-size: var(--el-component-status-dot-size); block-size: var(--el-component-status-dot-size); border-radius: var(--el-radius-full); background: var(--el-role-text-secondary); }
+[data-moment="live"] .mdf-dot { background: var(--el-role-record-default); }
+[data-moment="paused"] .mdf-dot { background: var(--el-role-warning-default); }
+[data-moment="after"] .mdf-dot { background: var(--el-role-success-default); }
+.mdf-time { color: var(--el-role-text-secondary); font-variant-numeric: tabular-nums; }
+.mdf-app { color: var(--el-role-text-secondary); }
+
+.mdf-layouts, .mdf-tabs { display: flex; gap: var(--el-space-2); }
+.mdf-layouts { flex: none; padding: var(--el-space-2); border: var(--mdf-line); border-radius: var(--el-radius-lg); background: var(--el-role-bg-canvas); }
+.mdf-layout { display: grid; place-items: center; inline-size: var(--el-space-40); block-size: var(--mdf-control); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); }
+.mdf-layout[aria-pressed="true"], .mdf-tab[aria-pressed="true"] { background: var(--el-role-state-selected); color: var(--el-role-text-primary); font-weight: 600; }
+.mdf-adjust { display: flex; flex: none; align-items: center; gap: var(--el-space-8); block-size: var(--mdf-press); padding-inline: var(--el-space-12); border-radius: var(--el-radius-lg); font-weight: 500; white-space: nowrap; }
+
+.mdf-sign-place { position: relative; display: flex; flex: none; }
+.mdf-sign { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: var(--mdf-control); block-size: var(--mdf-control); padding-inline: var(--el-space-8); border: var(--mdf-edge-width) solid color-mix(in srgb, var(--el-role-warning-default) 40%, transparent); border-radius: var(--el-radius-md); color: var(--el-role-warning-default); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); font-weight: 500; white-space: nowrap; }
+.mdf-sign[data-tone="private"] { border-style: dashed; border-color: color-mix(in srgb, var(--el-role-success-default) 40%, transparent); color: var(--el-role-success-default); }
+.mdf-sign .mdf-icon { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
+.mdf-window-buttons { display: flex; flex: none; }
+.mdf-icon-button { display: grid; place-items: center; inline-size: var(--mdf-press); block-size: var(--mdf-press); border-radius: var(--el-radius-lg); color: var(--el-role-text-secondary); }
+
+/* The heads of the two sides (the caption box puts each above its lines). */
+.mdf-side-head { display: flex; flex: none; align-items: center; gap: var(--el-space-12); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-24) var(--el-space-8); white-space: nowrap; }
+.mdf-side-face { display: grid; flex: none; place-items: center; inline-size: var(--el-space-32); block-size: var(--el-space-32); border-radius: var(--el-radius-full); background: var(--el-role-bg-subtle); color: var(--el-role-speaker-them); font-size: var(--el-desktop-text-secondary-size); font-weight: 600; }
+.mdf-side-head[data-side="me"] > .mdf-side-face { color: var(--el-role-speaker-me); }
+/* A ring round the one who speaks, drawn outside so nothing moves. */
+.mdf-side-head[data-talking] > .mdf-side-face { outline: var(--el-focus-width) solid currentColor; outline-offset: var(--el-space-2); }
+.mdf-side-head > h2 { flex: 0 1 auto; min-inline-size: 0; margin: 0; overflow-x: clip; overflow-y: visible; font: inherit; font-weight: 600; text-overflow: ellipsis; }
+.mdf-side-speaks { flex: 0 2 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; }
+.mdf-side-head > .mdf-bars { margin-inline-start: auto; }
+.mdf-side-head:not([data-talking]) > .mdf-bars { visibility: hidden; }
+
+/* The strip: its height is the same empty and full, so a card that comes moves no caption. */
+.mdf-strip { flex: none; border-block-start: var(--mdf-line); background: var(--el-role-bg-canvas); }
+.mdf-strip-head { display: flex; align-items: center; gap: var(--el-space-12); block-size: var(--el-call-window-strip-head); padding-inline: var(--el-space-16); }
+.mdf-assistant { display: flex; flex: none; align-items: center; gap: var(--el-space-8); font-weight: 600; white-space: nowrap; }
+.mdf-mark { display: grid; flex: none; place-items: center; inline-size: var(--el-icon-lg); block-size: var(--el-icon-lg); border-radius: var(--el-radius-md); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); }
+.mdf-mark svg { inline-size: 100%; block-size: 100%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.mdf-strip-note { min-inline-size: 0; overflow-x: clip; overflow-y: visible; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-overflow: ellipsis; white-space: nowrap; }
+.mdf-strip-cards { display: flex; gap: var(--el-space-12); block-size: var(--el-call-window-strip); padding: 0 var(--el-space-16) var(--el-space-16); overflow: hidden; }
+.mdf:lang(ur) .mdf-strip-cards { block-size: var(--el-call-window-strip-urdu); }
+.mdf[data-moment="before"] .mdf-strip-cards { block-size: var(--el-call-window-strip-before); }
+.mdf[data-moment="after"] .mdf-strip-cards { block-size: var(--el-call-window-strip-after); }
+.mdf-hold { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: var(--el-space-8); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) dashed var(--el-role-border-strong); border-radius: var(--el-radius-sheet); color: var(--el-role-text-secondary); }
+.mdf-hold-title { display: flex; align-items: center; gap: var(--el-space-8); font-weight: 600; }
+.mdf-hold-about { margin: 0; color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); }
+/* The switches stand here only where there is room for all four; narrower they are in Adjust. */
+.mdf[data-panel="over"] .mda-strip-switches, .mdf[data-strip="row"] .mdf-strip-head > .mdf-holder:has(.mda-pick), .mdf[data-strip="row"] .mdf-strip-head > .mda-pick { display: none; }
+/* Low windows: the head and one line of the strip in one row. */
+.mdf[data-strip="row"] .mdf-strip { display: flex; block-size: var(--el-call-window-strip-head); }
+.mdf[data-strip="row"] .mdf-strip-head { flex: none; max-inline-size: 60%; padding-inline-end: var(--el-space-12); }
+.mdf[data-strip="row"] .mdf-strip-cards { flex: 1; align-items: center; min-inline-size: 0; block-size: auto; padding: 0 0 0 0; padding-inline-end: var(--el-space-16); }
+.mdf[data-strip="row"] .mdf-hold { flex-direction: row; align-items: center; padding: 0; border: 0; }
+.mdf[data-strip="row"] .mdf-hold-title { display: none; }
+.mdf[data-strip="row"] .mdf-hold-about { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The side panel */
+.mdf-panel { display: flex; flex: none; flex-direction: column; inline-size: var(--el-call-window-side-panel); border-inline-start: var(--mdf-line); background: var(--el-role-bg-surface); }
+.mdf-tabs { flex: none; gap: var(--el-space-4); padding: var(--el-space-8) var(--el-space-12); border-block-end: var(--mdf-line); }
+.mdf-tab { flex: 1; block-size: var(--mdf-control); border-radius: var(--el-radius-md); color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); text-align: center; }
+.mdf-panel-body { flex: 1; min-block-size: 0; padding: var(--el-space-16); overflow: hidden auto; }
+
+/* The bottom bar */
+.mdf-bottom { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; gap: var(--el-space-4); block-size: var(--el-call-window-bottom-bar); padding-inline: var(--el-space-8); background: var(--el-role-bg-surface); border-block-start: var(--mdf-line); }
+.mdf-bottom > .mdf-rule { block-size: var(--el-space-32); margin-inline: var(--el-space-4); }
+.mdf-holder, .mdf-more-place { position: relative; display: flex; }
+.mdf-bar-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--el-space-4); min-inline-size: calc(var(--el-space-64) + var(--el-space-12)); block-size: calc(var(--el-call-window-bottom-bar) - var(--el-space-16)); padding-inline: var(--el-space-8); border-radius: var(--el-radius-lg); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); white-space: nowrap; }
+.mdf-bar-icon { display: flex; align-items: center; gap: var(--el-space-8); }
+.mdf-bar-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
+.mdf-bar-button[aria-pressed="false"], .mdf-bar-button[aria-disabled="true"] { color: var(--el-role-text-secondary); }
+.mdf-bar-button[aria-disabled="true"] { cursor: default; }
+.mdf-bar-button--main { background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); font-weight: 600; }
+.mdf-bar-button--record { background: var(--el-role-danger-soft); color: var(--el-role-danger-default); font-weight: 600; }
+.mdf-bar-button--outlined { border: var(--el-border-hairline) solid var(--el-role-border-strong); }
+.mdf-bars { display: flex; align-items: flex-end; gap: var(--el-space-2); direction: ltr; color: var(--el-role-speaker-them); }
+.mdf-bars[data-side="me"] { color: var(--el-role-speaker-me); }
+.mdf-bars i { inline-size: var(--el-space-2); block-size: var(--el-space-12); border-radius: var(--el-radius-full); background: currentColor; transform: scaleY(0.3); transform-origin: bottom; }
+/* Still, as with reduced motion, they show three heights: more than silence. */
+.mdf-bars[data-on] i { transform: scaleY(0.6); }
+.mdf-bars[data-on] i:nth-child(2) { transform: none; }
+.mdf-bars[data-on] i:nth-child(3) { transform: scaleY(0.75); }
+.mdf-bars[data-on] i { animation: mdf-bar var(--el-motion-pulse) ease-in-out infinite; }
+.mdf-bars[data-on] i:nth-child(2) { animation-delay: calc(var(--el-motion-pulse) * -0.33); }
+.mdf-bars[data-on] i:nth-child(3) { animation-delay: calc(var(--el-motion-pulse) * -0.66); }
+@keyframes mdf-bar { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+
+button.mdf-file:hover, .mdf-adjust:hover, .mdf-icon-button:hover, .mdf-layout:hover, .mdf-tab:hover, .mdf-sign:hover, .mdf-bar-button--plain:not([aria-disabled="true"], [aria-pressed="true"]):hover, .mdf-bar-button--outlined:hover { background: var(--el-role-state-hover); }
+.mdf-bar-button--main:hover, .mdf-small-open:hover { background: var(--el-role-accent-hover); }
+
+/* What is drawn over the page: pop-ups and tips, always in the page itself (a system tip could show in a screen share). */
+.mdf-popup { position: absolute; z-index: 5; border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-3); }
+.mdf-about { inset-block-start: calc(100% + var(--el-space-8)); inset-inline-end: 0; display: flex; flex-direction: column; gap: var(--el-space-8); inline-size: calc(var(--el-space-64) * 5); padding: var(--el-space-16); }
+.mdf-about strong { font-weight: 600; }
+.mdf-about span { color: var(--el-role-text-secondary); }
+.mdf-panel--over { inset-block: var(--el-space-8); inset-inline-end: var(--el-space-8); max-inline-size: calc(100% - var(--el-space-16)); overflow: hidden; }
+.mdf-more { inset-block-end: calc(100% + var(--el-space-12)); inset-inline-end: 0; display: grid; grid-template-columns: repeat(3, auto); gap: var(--el-space-4); padding: var(--el-space-8); }
+
+.mdf-tip { position: absolute; z-index: 6; inset-inline-start: 50%; translate: -50% 0; visibility: hidden; inline-size: max-content; max-inline-size: calc(var(--el-space-64) * 4); padding: var(--el-space-4) var(--el-space-8); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-md); background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-1); color: var(--el-role-text-primary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); font-weight: 400; pointer-events: none; }
+[dir="rtl"] .mdf-tip { translate: 50% 0; }
+.mdf-tip--above { inset-block-end: calc(100% + var(--el-space-8)); }
+.mdf-tip--below { inset-block-start: calc(100% + var(--el-space-8)); }
+.mdf-holder:hover > .mdf-tip { visibility: visible; transition: visibility 0s var(--el-motion-slow); }
+.mdf-holder:has(:focus-visible) > .mdf-tip { visibility: visible; }
+/* The last buttons of the top bar: their tips end at the window's edge. */
+.mdf-window-buttons .mdf-tip { inset-inline: auto 0; translate: none; }
+/* Esc hides a tip until the pointer or the focus moves on. */
+.mdf[data-tips="off"] .mdf-tip { visibility: hidden; }
+.mdf-icon-button[aria-expanded="true"] + .mdf-tip { visibility: hidden; }
+
+/* One column: small windows, and a common window at 200% text. */
+.mdf[data-stacked] .mdf-file-icon, .mdf[data-stacked] .mdf-file-about, .mdf[data-stacked] .mdf-top > .mdf-rule { display: none; }
+.mdf[data-stacked] .mdf-top { gap: var(--el-space-4); }
+.mdf[data-stacked] .mdf-bottom { block-size: var(--el-call-window-top-bar); }
+.mdf[data-stacked] .mdf-bottom > * > .mdf-bar-button, .mdf[data-stacked] .mdf-more-place > .mdf-holder > .mdf-bar-button { flex-direction: row; gap: var(--el-space-8); block-size: var(--mdf-press); padding-inline: var(--el-space-16); font-size: var(--el-text-body-size); }
+
+/* The side view: a narrow window next to the call, one column, the cards one under the other. The strip has a fixed share of the height, so
+   a card that comes moves no caption here either. */
+.mdf-side-words { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.mdf-side-words .mdf-file { align-self: flex-start; max-inline-size: 100%; block-size: auto; border-radius: var(--el-radius-sm); padding-inline: var(--el-space-4); }
+.mdf-side-words .mdf-state { flex: 0 1 auto; min-inline-size: 0; gap: var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.mdf[data-side] .mdf-state-word { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; font-weight: 400; }
+.mdf[data-side] .mdf-top { padding-inline: var(--el-space-12) var(--el-space-8); }
+.mdf[data-side] .mdf-top > .mdf-mark { inline-size: var(--el-space-32); block-size: var(--el-space-32); }
+.mdf[data-side] .mdf-strip { flex: 0 0 42%; min-block-size: 0; }
+.mdf[data-side] .mdf-strip-cards { flex-direction: column; gap: var(--el-space-8); block-size: 100%; padding: var(--el-space-12); overflow: hidden auto; }
+.mdf[data-side] .mdf-hold { flex: 1 0 auto; }
+.mdf[data-side] .mdf-strip-note { flex: none; white-space: normal; }
+.mdf[data-side] .mdf-bottom > .mdf-holder, .mdf[data-side] .mdf-bottom > .mdf-holder > .mdf-holder { flex: 1; min-inline-size: 0; }
+.mdf[data-side] .mdf-bar-button { inline-size: 100%; min-inline-size: 0; padding-inline: var(--el-space-2); }
+.mdf[data-side="icons"] .mdf-bar-label { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
+
+/* Adjust: under its button, never over the bottom bar, so Pause and Stop can always be pressed. In a small window it takes the rest of the page. */
+.mdf-adjust-panel { inset-block-start: calc(var(--el-call-window-top-bar) + var(--el-space-4)); inset-inline-end: var(--el-space-16); inline-size: calc(var(--el-space-64) * 6 - var(--el-space-4)); max-block-size: calc(100% - var(--el-call-window-top-bar) - var(--el-call-window-bottom-bar) - var(--el-space-8)); overflow: hidden auto; }
+.mdf[data-stacked] .mdf-over, .mdf[data-side] .mdf-over { inset: 0 0 var(--el-call-window-bottom-bar); inline-size: auto; max-block-size: none; border: 0; border-radius: 0; box-shadow: none; }
+.mdf[data-stacked] .mdf-over { inset-block-end: var(--el-call-window-top-bar); }
+/* The choice of the person stands under the name; in a small window the name stays in sight above it. */
+.mdf-picker { inset-block-start: calc(var(--el-call-window-top-bar) + var(--el-space-4)); inset-inline-start: var(--el-space-12); display: flex; inline-size: calc(var(--el-space-64) * 6.5); max-block-size: calc(100% - var(--el-call-window-top-bar) - var(--el-call-window-bottom-bar) - var(--el-space-8)); overflow: hidden; }
+.mdf[data-stacked] .mdf-picker, .mdf[data-side] .mdf-picker { inset-block-start: var(--el-call-window-top-bar); }
+.mdf-file[aria-expanded="true"], .mdf-adjust[aria-expanded="true"], .mdf-bar-button[aria-expanded="true"] { background: var(--el-role-state-selected); }
+
+/* The small bar that stays after closing the window: alone in a small window of its own, with room for its shadow. */
+.mdf-small { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-block-size: 100%; padding-inline: var(--el-space-8); }
+.mdf-small-bar { display: flex; align-items: center; gap: var(--el-space-12); inline-size: max-content; max-inline-size: 100%; padding: var(--el-space-8); padding-inline-start: var(--el-space-16); border: var(--el-border-hairline) solid var(--el-role-border-strong); border-radius: var(--el-radius-lg); background: var(--el-role-bg-overlay); box-shadow: var(--el-shadow-1); }
+.mdf-small-words { min-inline-size: 0; font-weight: 500; }
+.mdf-small-open { flex: none; block-size: var(--el-component-button-height); padding-inline: var(--el-space-16); border-radius: var(--el-radius-md); background: var(--el-role-accent-default); color: var(--el-role-text-on-accent); font-weight: 600; white-space: nowrap; }

@@ -1,0 +1,32 @@
+// The strip on the pages before and after a call: its places keep their size, only what stands in them is different.
+import { EmptyStrip } from "../frame/FrameView";
+import type { FrameSize } from "../frame/size";
+import { word, type WindowLang } from "../words";
+import { Act } from "./Act";
+import type { AfterData } from "./data";
+import { LearnedCards, type LearnedCardsProps } from "./LearnedCards";
+
+/** Before: where the checks and the answers will come, and a call to practise with. */
+export function BeforeStrip({ lang, as, onPractice }: { lang: WindowLang; as: FrameSize["strip"]; onPractice: (() => void) | null }) {
+  return (
+    <>
+      <EmptyStrip lang={lang} as={as} />
+      <div className="mdp-practice"><Act look="main" reason={onPractice ? null : word("after.notYet", lang)} onPress={() => onPractice?.()}>{word("L.practice", lang)}</Act>{as !== "row" && <p className="mdp-quiet">{word("L.wake", lang)}</p>}</div>
+    </>
+  );
+}
+
+const learnedText = (lang: WindowLang, assistant: string, data: AfterData) => {
+  const left = data.learned.slice(0, 5).filter((l) => !l.answer).length;
+  if (data.reading && data.learned.length === 0) return word("before.notReadYet", lang);
+  return left === 0 ? word("after.nothingToCheck", lang) : left === 1 ? word("after.learnedOne", lang, { assistant }) : word("X.learned", lang, { assistant, count: left });
+};
+
+/** After: what the strip's head says beside the assistant's name. */
+export const AfterStripHead = ({ lang, assistant, data }: { lang: WindowLang; assistant: string; data: AfterData }) => <span className="mdf-strip-note" role="status">{learnedText(lang, assistant, data)}</span>;
+
+/** After: what was learned. In a low window the cards stand in the page; the side view has no head, so the question stands above them. */
+export function AfterStrip({ lang, as, assistant, data, onAnswer }: { as: FrameSize["strip"]; assistant: string; data: AfterData } & Omit<LearnedCardsProps, "learned">) {
+  if (as === "row") return null;
+  return <>{as === "stack" && <AfterStripHead lang={lang} assistant={assistant} data={data} />}<LearnedCards lang={lang} learned={data.learned} onAnswer={onAnswer} /></>;
+}

@@ -1,0 +1,213 @@
+// Pictures and measures of the call window's frame (MC-03) and its Adjust panel, sizes and drag line (MC-07): scripts/screens/madadFrame.html in the Mac engine (WebKit) and
+// the Windows engine (Chromium, as WebView2). For every picture: page errors, sideways or page scrolling, buttons that
+// leave their bar or lie on each other, words cut off, and the height the captions keep. "moves" compares the places of
+// everything with the strip and the panel empty and full: it must be 0. With --axe, axe-core runs on each window too.
+//   node scripts/madadFrameShots.mjs <outdir> [--only=name,name*] [--engines=chromium,webkit] [--langs=en,ar,ur] [--themes=dark,light] [--axe] [--jobs=4]
+//     [--story=<saved pretend call> --at=<ms>]  only the window with that call's lines at that moment
+import { build, preview } from "vite";
+import { chromium, webkit } from "playwright";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = process.argv[2];
+if (!out || out.startsWith("--")) throw new Error("give an output folder");
+const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? dflt).split(",").filter(Boolean);
+const only = arg("only", "");
+const wanted = (name) => only.length === 0 || only.some((o) => (o.endsWith("*") ? name.startsWith(o.slice(0, -1)) : o === name));
+const engines = arg("engines", "chromium,webkit");
+const langs = arg("langs", "en,ar,ur");
+const themes = arg("themes", "dark,light");
+const axe = process.argv.includes("--axe");
+const jobs = Number(arg("jobs", "4")[0]);
+const [storyFile] = arg("story", "");
+await mkdir(out, { recursive: true });
+
+/** The newest record of each line at a moment of a saved call, in the order they were said. */
+async function readStory(file, at) {
+  const lines = new Map();
+  let state = null;
+  for (const text of (await readFile(file, "utf8")).split("\n").filter(Boolean)) {
+    const { type, at_ms, data } = JSON.parse(text);
+    if (type === undefined || at_ms > at) continue;
+    if (type === "call.state") state = data;
+    else if (type === "line.gone") lines.delete(data.line_id);
+    else if (data.line) lines.set(data.line.id, data.line);
+  }
+  const all = [...lines.values()].sort((a, b) => a.start_ms - b.start_ms);
+  const me = all.filter((l) => l.side === "them").flatMap((l) => l.facts).find((f) => f.kind === "name")?.value ?? "";
+  return { at_ms: at, state, me, lines: all };
+}
+const story = storyFile ? await readStory(storyFile, Number(arg("at", "0")[0])) : null;
+
+/** name, query, the window's size, how many times bigger its text is (a 1024 x 700 window at 200% has 512 x 350 to use),
+ *  what to press before the picture. */
+const SHOTS = storyFile ? [["story", "moment=live&story=1", 1440, 900], ["story-1024", "moment=live&story=1", 1024, 700], ["story-side", "moment=live&story=1", 418, 860]] : [
+  ["live", "moment=live", 1440, 900],
+  ["before", "moment=before", 1440, 900],
+  ["paused", "moment=paused", 1440, 900],
+  ["after", "moment=after", 1440, 900],
+  ["others-see", "moment=live&privacy=visible", 1440, 900, 1, ".mdf-sign"],
+  ["1024", "moment=live", 1024, 700],
+  ["1024-black-box", "moment=live&privacy=black_box", 1024, 700],
+  ["1024-panel", "moment=live&full=1", 1024, 700, 1, ".mdf-top .mdf-icon-button[aria-expanded]"],
+  ["1024-at-200", "moment=live", 1024, 700, 2],
+  ["1024-at-200-more", "moment=live", 1024, 700, 2, ".mdf-more-place button"],
+  ["1440-at-200", "moment=live", 1440, 900, 2],
+  ["smallest", "moment=live&privacy=black_box", 860, 620],
+  ["smallest-before", "moment=before", 860, 620],
+  ["small-bar", "board=small", 520, 252],
+  // MC-07: Adjust in every size, the hard case first; then the sizes and the side view.
+  ["adjust-1024-at-200", "moment=live", 1024, 700, 2, [".mdf-more-place button", ".mdf-more button >> nth=-1"]],
+  ["adjust-1024-at-150", "moment=live", 1024, 700, 1.5, [".mdf-more-place button", ".mdf-more button >> nth=-1"]],
+  ["adjust-1024", "moment=live&core=1", 1024, 700, 1, ".mdf-adjust"],
+  ["adjust", "moment=live&core=1", 1440, 900, 1, ".mdf-adjust"],
+  ["adjust-not-yet", "moment=live", 1440, 900, 1, ".mdf-adjust"],
+  ["column", "moment=live&layout=column", 1440, 900],
+  ["focus", "moment=live&layout=focus", 1440, 900],
+  ["big-letters", "moment=live&letters=44", 1024, 700],
+  ["big-letters-at-200", "moment=live&letters=44", 1024, 700, 2],
+  ["panel-away", "moment=live&panel=0", 1440, 900],
+  ["side", "moment=live&privacy=private", 418, 860],
+  ["side-paused", "moment=paused&privacy=may_show", 418, 860],
+  ["side-before", "moment=before&file=none", 418, 860],
+  ["side-adjust", "moment=live&core=1", 418, 860, 1, ".mdf-bottom button[aria-expanded]"],
+  ["side-at-200", "moment=live", 512, 1000, 2],
+  // MC-08: the pages before and after a call, and the choice of the person.
+  ["page-before", "moment=before&page=ready", 1440, 900],
+  ["page-before-reading", "moment=before&page=reading", 1440, 900],
+  ["page-before-nobody", "moment=before&page=nobody&file=none", 1440, 900],
+  ["page-before-no-sound", "moment=before&page=no-sound", 1440, 900],
+  ["page-before-1024", "moment=before&page=ready", 1024, 700],
+  ["page-before-1024-at-200", "moment=before&page=ready", 1024, 700, 2],
+  ["page-before-side", "moment=before&page=ready", 418, 860],
+  ["page-after", "moment=after&page=agreed", 1440, 900],
+  ["page-after-said", "moment=after&page=said", 1440, 900],
+  ["page-after-reading", "moment=after&page=reading", 1440, 900],
+  ["page-after-nothing", "moment=after&page=nothing", 1440, 900],
+  ["page-after-fix", "moment=after&page=agreed", 1440, 900, 1, ".mdp-learned .mdp-act--outlined"],
+  ["page-after-1024", "moment=after&page=agreed", 1024, 700],
+  ["page-after-1024-at-200", "moment=after&page=agreed", 1024, 700, 2],
+  ["page-after-side", "moment=after&page=agreed", 418, 860],
+  ["picker", "moment=live", 1440, 900, 1, ".mdf-file"],
+  ["picker-1024-at-200", "moment=live", 1024, 700, 2, ".mdf-file"],
+  ["signs", "board=signs", 1000, 480],
+  ["signs-looks", "board=looks", 640, 500],
+];
+
+/** Runs in the page. */
+function measure() {
+  const root = document.scrollingElement;
+  const problems = [];
+  if (root.scrollWidth > root.clientWidth) problems.push(`page wider than the window by ${root.scrollWidth - root.clientWidth}`);
+  if (root.scrollHeight > root.clientHeight) problems.push(`page higher than the window by ${root.scrollHeight - root.clientHeight}`);
+  const seen = (el) => { const s = getComputedStyle(el); const b = el.getBoundingClientRect(); return s.visibility !== "hidden" && b.width > 1 && b.height > 1; };
+  for (const bar of document.querySelectorAll(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar")) {
+    const b = bar.getBoundingClientRect();
+    if (b.left < -0.5 || b.right > innerWidth + 0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5) problems.push(`${bar.className} leaves the window`);
+    // What a pop-up scrolls out of sight is not lost: only its width counts there.
+    const scrolls = bar.scrollHeight > bar.clientHeight + 1;
+    const buttons = [...bar.querySelectorAll("button, .mdf-state, .mda-row > span[aria-hidden], .mda-size > input")].filter((el) => seen(el) && el.closest(".mdf-top, .mdf-bottom, .mdf-strip-head, .mdf-popup, .mdf-small-bar") === bar);
+    const boxes = buttons.map((el) => [el.textContent.trim() || el.getAttribute("aria-label"), el.getBoundingClientRect()]);
+    for (const [name, r] of boxes) if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || (!scrolls && (r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5))) problems.push(`"${name}" leaves its bar`);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const [a, c] = [boxes[i][1], boxes[j][1]];
+      if (Math.min(a.right, c.right) - Math.max(a.left, c.left) > 0.5 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 0.5) problems.push(`"${boxes[i][0]}" lies on "${boxes[j][0]}"`);
+    }
+  }
+  for (const own of document.querySelectorAll(".bar-window")) {
+    const [w, b] = [own.getBoundingClientRect(), own.querySelector(".mdf-small-bar").getBoundingClientRect()];
+    if (b.left - w.left < 4 || w.right - b.right < 4 || b.top - w.top < 4 || w.bottom - b.bottom < 8) problems.push(`the small bar (${Math.round(b.width)} x ${Math.round(b.height)}) has no room for its shadow in 520 x 84`);
+  }
+  // Words that leave their own card, or a card its column.
+  for (const card of document.querySelectorAll(".mdp-check, .mdp-brief, .mdp-sentence, .mdp-step, .mdp-open, .mdp-card, .mdp-message, .mdp-learned, .mdp-person, .mdp-practice")) {
+    if (card.scrollWidth > card.clientWidth + 1) problems.push(`${card.className}: words wider than it by ${card.scrollWidth - card.clientWidth}`);
+    if (card.matches(".mdp-learned") && card.scrollHeight > card.clientHeight + 1) problems.push(`${card.className}: higher than its place by ${card.scrollHeight - card.clientHeight}`);
+  }
+  const cut = [...document.querySelectorAll(".mdf *, .mdf-small *")].filter((el) => el.childElementCount === 0 && seen(el) && !el.closest(".mdf-only-heard, .plain-middle") && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map((el) => el.textContent.trim());
+  const adjust = document.querySelector(".mdf-adjust-panel")?.getBoundingClientRect();
+  if (adjust) for (const b of document.querySelectorAll(".mdf-bottom .mdf-bar-button--record")) if (b.getBoundingClientRect().top < adjust.bottom && b.getBoundingClientRect().right > adjust.left && b.getBoundingClientRect().left < adjust.right) problems.push("Adjust covers Stop");
+  const middle = document.querySelector("[data-testid=middle]")?.getBoundingClientRect();
+  return { problems, cut, captions: middle ? Math.round(middle.height) : null };
+}
+
+const places = () => [...document.querySelectorAll(".mdf-top, .mdf-top button, .mdf-middle, .mdf-strip, .mdf-strip-head, .mdf-strip-cards, .mdf-panel, .mdf-bottom, .mdf-bottom button, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [el.className, b.x, b.y, b.width, b.height]; });
+
+// Built once, so a page loads a few files and not hundreds; and a file changed meanwhile does not change the pictures half way. Built for
+// development, because only then a word without its place and React's own warnings are errors.
+process.env.NODE_ENV = "development";
+const built = await mkdtemp(join(tmpdir(), "madad-frame-"));
+await build({ root: desktop, base: "./", mode: "development", logLevel: "error", build: { outDir: built, emptyOutDir: true, minify: false, reportCompressedSize: false, rollupOptions: { input: join(desktop, "scripts/screens/madadFrame.html") } } });
+const server = await preview({ root: desktop, base: "/", logLevel: "error", build: { outDir: built }, preview: { port: 5236, strictPort: false } });
+const base = server.resolvedUrls.local[0];
+const report = [];
+
+async function open(browser, engine, theme, query, width, height, zoom = 1) {
+  const page = await browser.newPage({ viewport: { width: Math.round(width / zoom), height: Math.round(height / zoom) }, deviceScaleFactor: 1.5 * zoom, colorScheme: theme, reducedMotion: "reduce" });
+  if (story) await page.addInitScript((given) => { window.__story = given; }, story);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await page.goto(`${base}scripts/screens/madadFrame.html?${query}&theme=${theme}&platform=${engine === "webkit" ? "macos" : "windows"}`);
+  await page.waitForSelector(".mdf, .mdf-small", { timeout: 30000 });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(120);
+  return { page, errors };
+}
+
+async function shoot(browser, engine, theme, lang, [name, query, width, height, zoom, press]) {
+  const { page, errors } = await open(browser, engine, theme, `${query}&lang=${lang}`, width, height, zoom);
+  try {
+    for (const what of [press ?? []].flat()) await page.locator(what).first().click();
+    if (press) await page.mouse.move(2, height / (zoom ?? 1) / 2);
+    const picture = `${name}-${lang}-${theme}-${engine}.png`;
+    await page.screenshot({ path: join(out, picture) });
+    const row = { picture, errors, ...(await page.evaluate(measure)) };
+    if (query.includes("moment=") && !/full=1|page=/.test(query) && !press) {
+      const empty = JSON.stringify(await page.evaluate(places));
+      const full = await open(browser, engine, theme, `${query}&full=1&lang=${lang}`, width, height, zoom);
+      row.moves = empty === JSON.stringify(await full.page.evaluate(places)) ? 0 : "something moved";
+      await full.page.close();
+    }
+    if (axe && engine === "chromium") {
+      await page.addScriptTag({ path: join(desktop, "node_modules/axe-core/axe.min.js") });
+      // The boards are no pages of the app: only the rules about what stands on them.
+      const rules = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", ...(query.startsWith("board=") ? [] : ["best-practice"])];
+      row.axe = await page.evaluate(async (runOnly) => (await window.axe.run(document, { runOnly })).violations.map((v) => `${v.impact} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`), rules);
+    }
+    report.push(row);
+  } finally {
+    await page.close();
+  }
+}
+
+/** Every picture of one engine, a few pages at a time. */
+async function run(engine) {
+  const browser = await (engine === "webkit" ? webkit : chromium).launch();
+  const waiting = themes.flatMap((theme) => langs.flatMap((lang) => SHOTS.filter(([name]) => wanted(name)).map((shot) => [theme, lang, shot])));
+  const worker = async () => { for (let next = waiting.shift(); next; next = waiting.shift()) await shoot(browser, engine, ...next); };
+  try {
+    await Promise.all(Array.from({ length: jobs }, worker));
+  } finally {
+    await browser.close();
+  }
+}
+
+try {
+  await Promise.all(engines.map(run));
+} finally {
+  await server.close();
+  await rm(built, { recursive: true, force: true });
+}
+report.sort((a, b) => a.picture.localeCompare(b.picture));
+await writeFile(join(out, "measures.json"), JSON.stringify(report, null, 2));
+let bad = 0;
+for (const r of report) {
+  const wrong = [...r.errors, ...r.problems, ...(r.axe ?? []), ...(r.moves ? [r.moves] : [])];
+  if (wrong.length > 0) bad++;
+  console.log(`${wrong.length ? "WRONG" : "ok   "} ${r.picture}: captions ${r.captions ?? "-"} px${r.moves === undefined ? "" : `, moves ${r.moves}`}${r.cut.length ? `, shortened with …: ${r.cut.join(" · ")}` : ""}${wrong.length ? `\n      ${wrong.join("\n      ")}` : ""}`);
+}
+console.log(`${report.length} pictures, ${bad} with something wrong`);
+process.exitCode = bad > 0 ? 1 : 0;
