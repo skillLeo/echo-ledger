@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -196,7 +195,7 @@ private fun IconChoice(key: String?, words: String, selected: Boolean, colour: S
     Box(
         Modifier
             .minimumInteractiveComponentSize()
-            .background(if (selected) c.accentSoft else Color.Transparent, RoundedCornerShape(EchoTokens.Radius.md))
+            .background(if (selected) c.accentSoft else c.clear, RoundedCornerShape(EchoTokens.Radius.md))
             .selectable(selected, role = Role.RadioButton, onClick = onPick)
             .semantics { contentDescription = words }
             .testTag(LABEL_ICON_TAG + (key ?: "none")),
