@@ -4,6 +4,7 @@ import type { CheckCard, HiddenCard, Proof, Say } from "../store/events";
 import { word, type WindowLang } from "../words";
 import { CheckCardView, isHidden, SayCard, sentenceOf, titleKeyOf, titleOf, type AnyCard, type Missed } from ".";
 import { countryText, proofText } from "./cardText";
+import { Said } from "./Said";
 
 afterEach(cleanup);
 const LANGS: readonly WindowLang[] = ["en", "ar", "ur"];
@@ -64,7 +65,7 @@ describe("what a card says", () => {
   });
 
   it("only expects a day that the moon decides", () => {
-    const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as unknown as CheckCard;
+    const eid = { ...card("4-day-off"), vars: { date: "2027-03-10", country: "SA", reason: "holiday", holiday: { en: "Eid al-Fitr", ar: "عيد الفطر", ur: "عید الفطر" }, expected: true } } as CheckCard;
     expect([titleOf(eid, "en"), said(eid)]).toEqual(["That day may be a day off", "Eid al-Fitr in Saudi Arabia is expected on Wednesday 10 March."]);
     for (const lang of ["ar", "ur"] as const) expect(titleOf(eid, lang)).not.toBe(titleOf(card("4-day-off"), lang));
   });
@@ -160,8 +161,9 @@ describe("a card on the screen", () => {
     const chosen: string[] = [];
     render(<CheckCardView card={card("4-day-off")} lang="en" actions={{ day: (date) => chosen.push(date) }} />);
     const buttons = screen.getAllByRole("button");
-    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Choose Tuesday 23 February", "Choose Wednesday 24 February", "Choose Thursday 25 February"]);
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Tue 23 good, Choose Tuesday 23 February", "Wed 24, Choose Wednesday 24 February", "Thu 25, Choose Thursday 25 February"]);
     expect(buttons.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    for (const button of buttons) expect(button.getAttribute("aria-label")).toContain([...button.children].map((part) => part.textContent?.trim()).filter(Boolean).join(" "));
     buttons[2].click();
     expect(chosen).toEqual(["2027-02-25"]);
   });
@@ -170,6 +172,20 @@ describe("a card on the screen", () => {
     const { container } = render(<CheckCardView card={card("2-changed-in-call")} lang="ar" digits="local" />);
     expect([...container.querySelectorAll(".mdc-value")].map((v) => v.textContent)).toEqual(["٥٠٪", "٣٠٪"]);
     expect(container.querySelector(".mdc-quote")).toHaveTextContent("50%");
+  });
+});
+
+describe("words of another language inside a sentence", () => {
+  it("keeps words joined by a hyphen on one line, in both directions, but no endless chain", () => {
+    const { container } = render(<><Said text="Just to be sure: fifteen, one-five, or fifty, five-zero?" lang="en" /><Said text="الموعد 2026-12-25 مناسب" lang="ar" /><Said text="a-very-long-chain-of-words-here" lang="en" /></>);
+    expect([...container.querySelectorAll(".mdc-whole")].map((words) => words.textContent)).toEqual(["one-five", "five-zero", "2026-12-25"]);
+    expect(container.textContent).toBe("Just to be sure: fifteen, one-five, or fifty, five-zero?الموعد 2026-12-25 مناسبa-very-long-chain-of-words-here");
+  });
+
+  it("have the face of their own letters in a row of Latin ones", () => {
+    const { container } = render(<><Said text="“بعد المغرب” is 5:10 PM" lang="en" /><Said text="“کل ملتے ہیں” is tomorrow" lang="en" /><Said text="Five thousand." lang="en" /></>);
+    expect([...container.querySelectorAll("bdi")].map((words) => [words.textContent, words.dataset.face])).toEqual([["بعد المغرب", "ar"], ["کل ملتے ہیں", "ur"]]);
+    expect(container.textContent).toBe("“بعد المغرب” is 5:10 PM“کل ملتے ہیں” is tomorrowFive thousand.");
   });
 });
 
@@ -190,7 +206,7 @@ describe("where it is from", () => {
   });
 
   it("says whose yes was given by hand, in its own words and not in quotes", () => {
-    const yes = (said_by: string | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by } as Proof, lang);
+    const yes = (said_by: "me" | "them" | undefined, lang: WindowLang = "en") => proofText({ kind: "user", text: "I said it", at: "2026-12-25T11:11:40+03:00", said_by }, lang);
     expect([yes("me")?.quote?.text, yes("them")?.quote?.text, yes(undefined)?.quote?.text]).toEqual(["You read it aloud", "You heard the yes", "“I said it”"]);
     expect(yes("me", "ur")?.quote).toEqual({ text: "آپ نے پڑھ کر سنایا", lang: "ur" });
     expect(yes("them")?.source).toBe("Fri 25 Dec 2026, 11:11 AM");
@@ -218,7 +234,7 @@ describe("a sentence to say", () => {
 });
 
 describe("what did I miss", () => {
-  const missed = says.find(({ purpose }) => (purpose as string) === "missed") as unknown as Missed;
+  const missed = says.find((say): say is Missed => say.purpose === "missed")!;
 
   it("has the points of the last minute, each with whose line it is and when", () => {
     render(<SayCard say={missed} lang="ar" name="James" lineStart={(id) => (id === "them-233" ? 521_000 : undefined)} actions={{ source: (n) => <button>Open {n}</button> }} />);

@@ -89,7 +89,7 @@ function Call({ lang, assistant, file, links, filePanel, agreedPanel, status, ti
       lang={lang} moment={moment} time={time} assistant={assistant} file={file} fileFixed them={them} app={state?.app}
       privacy="web" ownButtons={false} captionsOn layout={choices.layout} onLayout={(layout) => change({ layout })} onAction={() => undefined}
       tabs={agreedPanel ? ["file", "agreed"] : ["file"]} panelShown={choices.panel}
-      signs={<span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
+      signs={moment !== "after" && <span className="mdww-follows"><FrameIcon name="screen" /><span>{word("web.follows", lang)}</span></span>}
       stripHead={<Shown lang={lang} level={state?.level} choices={choices} onChange={change} />}
       strip={(as) => {
         const cards = [

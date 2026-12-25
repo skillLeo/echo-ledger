@@ -19,7 +19,34 @@ export interface SaidProps {
 const RTL_LETTERS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
 /** Letters that only Urdu writes, of the two languages the window knows. */
 const URDU_LETTERS = /[ٹڈڑںھہےگپچژکی]/;
+/** Words in such letters with what stands between them: “بعد المغرب” inside an English sentence. */
+const RTL_WORDS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]+(?:[\s\u200C\u200D]+[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]+)*/g;
 const guess = (text: string) => (URDU_LETTERS.test(text) ? "ur" : RTL_LETTERS.test(text) ? "ar" : "en");
+
+/** "one-five" is read aloud as one: it stays on one line. A longer chain may break, or it would leave the card. */
+const JOINED = /[\p{L}\p{N}]+(?:[-\u2010\u2013][\p{L}\p{N}]+)+/gu;
+const LONGEST_JOINED = 24;
+function together(text: string, from = 0): ReactNode[] {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const { 0: words, index } of text.matchAll(JOINED)) {
+    if (words.length > LONGEST_JOINED) continue;
+    out.push(text.slice(at, index), <span key={`w${from + index}`} className="mdc-whole">{words}</span>);
+    at = index + words.length;
+  }
+  return [...out, text.slice(at)];
+}
+
+/** A row in Latin letters: words in others get their own face, or the system takes any font that has them. */
+function latinRow(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const { 0: words, index } of text.matchAll(RTL_WORDS)) {
+    out.push(...together(text.slice(at, index), at), <bdi key={index} data-face={guess(words)}>{words}</bdi>);
+    at = index + words.length;
+  }
+  return [...out, ...together(text.slice(at), at)];
+}
 
 export function Said({ text, lang, digits = "latin", as: Tag = "span", className, before, after }: SaidProps) {
   const props = langProps(lang || guess(text));
@@ -27,7 +54,7 @@ export function Said({ text, lang, digits = "latin", as: Tag = "span", className
   return (
     <Tag className={className} {...props} lang={lang || undefined}>
       {before}
-      {bidiRuns(shown, props.dir === "rtl").map((run, i) => (run.isolate ? <bdi key={i}>{run.text}</bdi> : run.text))}
+      {props.dir === "ltr" ? latinRow(shown) : bidiRuns(shown, true).map((run, i) => (run.isolate ? <bdi key={i}>{together(run.text)}</bdi> : run.text))}
       {after}
     </Tag>
   );
