@@ -22,7 +22,9 @@ fn the_desktop_s_screen_help_message_is_the_committed_fixture() {
         std::fs::write(&path, &written).unwrap();
     }
     let committed = std::fs::read_to_string(&path).expect("docs/v2/fixtures/screen-frame-desktop.json (UPDATE_FIXTURES=1 writes it)");
-    assert_eq!(committed, written, "the encoder or the message changed: run with UPDATE_FIXTURES=1 and commit the file");
+    // Compared as what they say: in which order a build writes the fields depends on the features of its JSON library.
+    let committed: serde_json::Value = serde_json::from_str(&committed).expect("the fixture is JSON");
+    assert!(committed == value, "the encoder or the message changed: run with UPDATE_FIXTURES=1 and commit the file");
     assert_eq!(value["frame"]["media_type"], "image/jpeg");
     assert!(value["frame"]["width"].as_u64().is_some_and(|w| w <= 1280), "1,280 px wide at most");
     assert_eq!(value["trigger"], "tap");
