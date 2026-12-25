@@ -3,41 +3,49 @@
 // accounts with Copy, since 2.0.0-bw a JazzCash account next to the bank, the exact amount, the reference) → Send
 // receipt (up to 3 screenshots or PDFs per round: choose, drop or paste; the transaction ID and the payer) → the
 // request's status (a timeline, the details, the receipts, Cancel request). While a request is open the sheet opens on
-// it: there is never a second request or an "Upgrade".
+// it: there is never a second request or an "Upgrade". Its words are in the window's language (t, tc); what staff or the
+// server wrote is shown as it came, in its own direction, and numbers people copy stay left to right (<bdi dir="ltr">).
 import { createPortal } from "react-dom";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, listenForFileDrops, type Entitlements, type OfferedPlan, type PaymentAccount, type PromoCheck, type Proof, type UpgradeRequest } from "../../lib/ipc";
 import {
-  closeUpgradeSheet, featureWords, isLocked, lowestPlan, noteUpgradeRequest, openRequest, planName, plansAbove, priceText, promoCodesMissing, notePromoCodesMissing,
+  closeUpgradeSheet, featureWords, isLocked, lowestPlan, monthlyPrice, noteUpgradeRequest, openRequest, planName, plansAbove, promoCodesMissing, notePromoCodesMissing,
   refreshEntitlements, refreshUpgradeRequest, requestStage, useEntitlements, useUpgradeSheet, type SheetStep,
 } from "../../lib/entitlements";
 import { claimFileDrops } from "../../lib/dropTarget";
-import { fileSize, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../lib/format";
+import { count, fileSize, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../lib/format";
 import { reducedMotion } from "../../lib/motion";
+import { NO_PROOF, receiptProblem, REFERENCE_SHAPE, referenceFine, ROUND_FULL, ROUND_MAX, TOO_LARGE, WRONG_TYPE } from "../../lib/receipts";
 import { CheckIcon } from "../../components/ControlIcons";
 import { LucideCopyIcon, LucideCheckIcon, LucideFileTextIcon, LucideXIcon, LucideUploadIcon } from "../../components/Icons";
 import { ConfirmDialog, useCopied } from "./SettingsControls";
 import { RequestCard } from "./Upgrade";
 import { confirmAction, isConfirmOpen } from "../../lib/confirm";
+import { fieldDir, isolate, isRtl, lineDir, t, tc, useLanguage, wordsIn } from "../../i18n";
 
-/** The most files one round sends (a round is the first send, then each new receipt staff ask for). */
-export const ROUND_MAX = 3;
-export const MAX_BYTES = 5 * 1024 * 1024;
-const ACCEPTS = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
-const EXTENSIONS = /\.(jpe?g|png|webp|pdf)$/i;
-export const TOO_LARGE = "This file is over 5 MB. Try a screenshot instead.";
-export const WRONG_TYPE = "Send a screenshot or photo (JPEG, PNG or WebP) or a PDF.";
-export const ROUND_FULL = "You can add up to 3 files at a time. Remove one to add another.";
-export const NO_PROOF = "Add a screenshot, or type the transaction ID.";
-const REFERENCE = /^[A-Za-z0-9 ._/#-]{4,64}$/;
+export { receiptProblem, ROUND_FULL, TOO_LARGE, WRONG_TYPE } from "../../lib/receipts";
 
 /** The one upgrade sheet, held by MainApp and opened by a tag, a button or a row anywhere. */
 export function UpgradeSheet() {
+  // The whole sheet is drawn again when the language changes.
+  useLanguage();
   const request = useUpgradeSheet();
   const e = useEntitlements();
   if (!request || !e) return null;
   return <UpgradeFlow key={request.seq} e={e} feature={request.feature} plan={request.plan} step={request.step} />;
 }
+
+/**
+ * What went wrong: a sentence the catalogue knows (this sheet's, the core's) in the window's language, any other as the
+ * server wrote it, in its own direction.
+ */
+function Problem({ text, className = "" }: { text: string; className?: string }) {
+  const line = t(text);
+  return <p className={`${className} error-text`.trim()} role="alert" dir={lineDir(line)}>{line}</p>;
+}
+
+/** Words that may be the server's or staff's, inside a line: in Urdu in an isolate, so they keep their own direction. */
+const ownRun = (text: string): string => (isRtl() ? isolate(text) : text);
 
 /** The sheet's frame: a header with the title and ×, the body that scrolls, a footer that stays. */
 function FlowSheet({ title, onClose, guard, footer, children }: { title: string; onClose: () => void; guard: () => Promise<boolean>; footer?: ReactNode; children: ReactNode }) {
@@ -59,7 +67,7 @@ function FlowSheet({ title, onClose, guard, footer, children }: { title: string;
       <div className="sheet card upgrade-sheet flow-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="flow-head">
           <h2 id={titleId} className="sheet-title">{title}</h2>
-          <button type="button" className="btn ghost icon-only" aria-label="Close" onClick={close}><LucideXIcon size={18} /></button>
+          <button type="button" className="btn ghost icon-only" aria-label={t("Close")} onClick={close}><LucideXIcon size={18} /></button>
         </div>
         <div className="flow-body">{children}</div>
         {footer && <div className="flow-foot">{footer}</div>}
@@ -90,7 +98,7 @@ export const isJazzCash = (a: PaymentAccount): boolean => a.method === "jazzcash
  */
 export function payAccounts(list: readonly PaymentAccount[]) {
   const accounts = list.filter((a) => !isJazzCash(a) || !!a.account_number?.trim());
-  const heading = (a: PaymentAccount) => (accounts.length > 1 ? (isJazzCash(a) ? "Pay by JazzCash" : "Pay by bank transfer") : "Pay to");
+  const heading = (a: PaymentAccount) => (accounts.length > 1 ? (isJazzCash(a) ? t("Pay by JazzCash") : t("Pay by bank transfer")) : t("Pay to"));
   const bankTitle = accounts.find((a) => !isJazzCash(a) && a.title)?.title ?? null;
   const jazzCashName = accounts.find((a) => isJazzCash(a) && a.title)?.title ?? null;
   return {
@@ -100,6 +108,12 @@ export function payAccounts(list: readonly PaymentAccount[]) {
     bankTitle,
     jazzCashName: jazzCashName && jazzCashName.toLowerCase() !== bankTitle?.toLowerCase() ? jazzCashName : null,
   };
+}
+
+/** The note under the accounts: the server's own sentence about the reference in the window's language, staff's as written. */
+function paymentNote(note: string | null | undefined, reference: string | null | undefined): string | null {
+  if (!note || !reference || note !== wordsIn("en").t("Put :reference in the transfer's note.", { reference })) return note || null;
+  return t("Put :reference in the transfer's note.", { reference });
 }
 
 /** The amount to pay in rupees: the request's, else the plan's price. */
@@ -128,7 +142,7 @@ function UpgradeFlow({ e, feature, plan, step }: { e: Entitlements; feature: str
     if (request && requestStage(request) !== "approved") void refreshUpgradeRequest();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.id]);
-  const guard = async () => !dirty || confirmAction({ title: "Close without sending?", body: "What you typed here is not kept.", confirm: "Close", tone: "danger" });
+  const guard = async () => !dirty || confirmAction({ title: t("Close without sending?"), body: t("What you typed here is not kept."), confirm: t("Close"), tone: "danger" });
   const update = (r: UpgradeRequest) => {
     setRequest(r);
     noteUpgradeRequest(r);
@@ -176,7 +190,7 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
   const [promoGone, setPromoGone] = useState(promoCodesMissing());
   const noteId = useId();
   const promoId = useId();
-  const current = e.plan ? planName(e.plan) : "your plan";
+  const current = e.plan ? planName(e.plan) : null;
   const chosenPlan = plans.find((p) => p.key === chosen) ?? null;
   const chosenName = chosenPlan ? planName(chosenPlan) : "";
   const codeFits = !!promo && promo.plan === chosen;
@@ -194,9 +208,9 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
         setPromoOpen(false);
         if (answer.check.plan !== chosen && plans.some((p) => p.key === answer.check.plan)) setChosen(answer.check.plan);
       } else if (answer.result === "other_plan") {
-        setPromoProblem(`This code is for ${planName(plans.find((p) => p.key === answer.plan) ?? { key: answer.plan, name: "" })}.`);
+        setPromoProblem(otherPlanCode(planName(plans.find((p) => p.key === answer.plan) ?? { key: answer.plan, name: "" })));
       } else if (answer.result === "invalid") {
-        setPromoProblem("We don't know this code, or it can't be used any more. Check the spelling.");
+        setPromoProblem(t("We don't know this code, or it can't be used any more. Check the spelling."));
       } else {
         notePromoCodesMissing();
         setPromoGone(true);
@@ -223,47 +237,56 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
   const full = chosenPlan?.price_pkr ?? null;
   const discounted = codeFits && promo?.final_price ? Number(promo.final_price.replace(/[^\d]/g, "")) : null;
   const free = codeFits && promo?.free;
-  const words = feature ? featureWords(e, feature, "en") : null;
+  const words = feature ? featureWords(e, feature) : null;
+  const here = current ? t("You're on :plan.", { plan: current }) : t("You're on your plan.");
   const proToBusiness = e.plan && e.plan.key !== "free" && e.plan.expires_at;
+  const codePlan = codeFits ? planName(plans.find((p) => p.key === promo!.plan) ?? { key: promo!.plan, name: promo!.plan_name ?? "" }) : "";
+  const noteHint = t("For example, an invoice in my company's name");
   const footer = (
     <div className="flow-actions">
       <div className="flow-pay">
-        <span className="small muted">To pay</span>
+        <span className="small muted">{t("To pay")}</span>
         <span className="flow-amount tabular"><bdi dir="ltr">
-          {free ? "Rs 0" : discounted !== null && !Number.isNaN(discounted) ? <>{rupees(discounted)} {full ? <s className="muted">{rupees(full)}</s> : null}</> : full ? rupees(full) : priceText(chosenPlan ?? { price: null }) ?? ""}
+          {free ? rupees(0) : discounted !== null && !Number.isNaN(discounted) ? <>{rupees(discounted)} {full ? <s className="muted">{rupees(full)}</s> : null}</> : full ? rupees(full) : monthlyPrice(chosenPlan ?? { price: null }) ?? ""}
         </bdi></span>
-        {codeFits && !free && <span className="small muted">for the first month</span>}
+        {codeFits && !free && <span className="small muted">{t("for the first month")}</span>}
       </div>
       <div className="flow-go">
         <button type="button" className="btn primary" disabled={busy || !chosen} onClick={() => void send()}>
-          {busy ? "Sending…" : free ? `Switch on ${chosenName}` : `Request ${chosenName}`}
+          {busy ? t("Sending…") : free ? t("Switch on :plan", { plan: chosenName }) : t("Request :plan", { plan: chosenName })}
         </button>
       </div>
-      {!free && <p className="small muted flow-under">You'll see our payment details on the next screen.</p>}
-      {problem && <p className="small error-text flow-under" role="alert">{problem}</p>}
+      {!free && <p className="small muted flow-under">{t("You'll see our payment details on the next screen.")}</p>}
+      {problem && <Problem text={problem} className="small flow-under" />}
     </div>
   );
   return (
-    <FlowSheet title="Upgrade" onClose={closeUpgradeSheet} guard={guard} footer={plans.length > 0 ? footer : undefined}>
+    <FlowSheet title={t("upgrade_context.page_title")} onClose={closeUpgradeSheet} guard={guard} footer={plans.length > 0 ? footer : undefined}>
       {words && lowest
-        ? <p>{words.name} is in {planName(lowest)}. You're on {current}.</p>
-        : <p>You're on {current}.</p>}
-      {proToBusiness && <p className="muted">{chosenName || "The new plan"} starts when we approve your payment. Days left on {current} aren't refunded.</p>}
-      {plans.length === 0 && <p className="muted">There's no plan above yours to choose.</p>}
-      <div className="plan-radios" role="radiogroup" aria-label="Plans">
+        ? <p>{t(":feature is in :plan.", { feature: words.name, plan: planName(lowest) })} {here}</p>
+        : <p>{here}</p>}
+      {proToBusiness && (
+        <p className="muted">{chosenName
+          ? t(":plan starts when we approve your payment. Days left on :current aren't refunded.", { plan: chosenName, current })
+          : t("The new plan starts when we approve your payment. Days left on :current aren't refunded.", { current })}</p>
+      )}
+      {plans.length === 0 && <p className="muted">{t("There's no plan above yours to choose.")}</p>}
+      <div className="plan-radios" role="radiogroup" aria-label={t("Plans")}>
         {plans.map((p, i) => {
           const selected = chosen === p.key;
+          const price = monthlyPrice(p);
+          const said = { plan: planName(p), price: price ?? t("price not set") };
           return (
             <button key={p.key} type="button" role="radio" aria-checked={selected} className={`plan-radio ${selected ? "chosen" : ""}`}
-              aria-label={`${planName(p)}, ${priceText(p) ?? "price not set"}${selected ? ", selected" : ""}`}
-              onClick={() => { setChosen(p.key); setPromoProblem(promo && promo.plan !== p.key ? `This code is for ${planName(plans.find((x) => x.key === promo.plan) ?? { key: promo.plan, name: "" })}.` : null); }}>
+              aria-label={selected ? t(":plan, :price, selected", said) : t(":plan, :price", said)}
+              onClick={() => { setChosen(p.key); setPromoProblem(promo && promo.plan !== p.key ? otherPlanCode(planName(plans.find((x) => x.key === promo.plan) ?? { key: promo.plan, name: "" })) : null); }}>
               <span className="radio-dot" aria-hidden="true" />
               <span className="plan-radio-main">
                 <span className="plan-card-name">{planName(p)}</span>
-                {priceText(p) && <span className="muted tabular">{priceText(p)}</span>}
+                {price && <span className="muted tabular">{price}</span>}
                 <span className="plan-lines">
-                  {i > 0 && <span className="muted">Everything in {planName(plans[i - 1])}, plus:</span>}
-                  {highlightsFor(e, p, i > 0 ? plans[i - 1] : null).map((l) => <span key={l}>{l}</span>)}
+                  {i > 0 && <span className="muted">{t("Everything in :plan, plus:", { plan: planName(plans[i - 1]) })}</span>}
+                  {highlightsFor(e, p, i > 0 ? plans[i - 1] : null).map((l) => <span key={l} dir={isRtl() ? lineDir(l) : undefined}>{l}</span>)}
                 </span>
               </span>
             </button>
@@ -274,50 +297,62 @@ function ChooseStep({ e, feature, plan, guard, onDirty, onMade }: {
         <div className="set-group flow-group">
           {promoOpen ? (
             <form className="set-row set-form" onSubmit={(ev) => { ev.preventDefault(); void apply(); }} data-testid="promo-field">
-              <label htmlFor={promoId} className="set-title">Code</label>
+              <label htmlFor={promoId} className="set-title">{t("Code")}</label>
               <input id={promoId} className="input" dir="ltr" value={promoText} maxLength={24} spellCheck={false} autoComplete="off" autoFocus
                 onChange={(ev) => setPromoText(ev.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} />
-              <button type="button" className="btn ghost compact" onClick={() => { setPromoOpen(false); setPromoProblem(null); }}>Cancel</button>
-              <button type="submit" className="btn compact" disabled={checking || promoText.trim().length < 6}>{checking ? "Checking…" : "Apply"}</button>
+              <button type="button" className="btn ghost compact" onClick={() => { setPromoOpen(false); setPromoProblem(null); }}>{t("Cancel")}</button>
+              <button type="submit" className="btn compact" disabled={checking || promoText.trim().length < 6}>{checking ? t("Checking…") : t("Apply")}</button>
             </form>
           ) : (
             <button type="button" className="set-row set-link" onClick={() => setPromoOpen(true)}>
-              <span className="set-title">Promo code</span><span className="set-end"><span className="set-value">{promo ? promo.code : "Add"}</span></span>
+              <span className="set-title">{t("Promo code")}</span><span className="set-end"><span className="set-value">{promo ? <bdi dir="ltr">{promo.code}</bdi> : t("Add")}</span></span>
             </button>
           )}
-          {codeFits && <p className="set-sub success-text promo-applied" role="status">{promo!.code}: {promo!.percent ?? 0}% off {planName(plans.find((p) => p.key === promo!.plan) ?? { key: promo!.plan, name: promo!.plan_name ?? "" })} for {promo!.months && promo!.months > 1 ? `${promo!.months} months` : "1 month"}</p>}
-          {promoProblem && <p className="set-sub error-text" role="alert">{promoProblem}</p>}
+          {codeFits && <p className="set-sub success-text promo-applied" role="status">{tc(":code: :percent% off :plan for :count month|:code: :percent% off :plan for :count months", promo!.months && promo!.months > 1 ? promo!.months : 1, { code: promo!.code, percent: promo!.percent ?? 0, plan: codePlan })}</p>}
+          {promoProblem && <Problem text={promoProblem} className="set-sub" />}
         </div>
       )}
       {plans.length > 0 && (
-        <label className="field" htmlFor={noteId}>Note for our team (optional)
-          <textarea id={noteId} className="input" rows={2} maxLength={500} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="For example, an invoice in my company's name" />
+        <label className="field" htmlFor={noteId}>{t("Note for our team (optional)")}
+          <textarea id={noteId} className="input" rows={2} maxLength={500} value={note} dir={fieldDir(note, noteHint)} onChange={(ev) => setNote(ev.target.value)} placeholder={noteHint} />
         </label>
       )}
     </FlowSheet>
   );
 }
 
-/** A plan card's lines, the same as on Plan & usage. */
+/** A promo code for another plan than the one chosen. */
+const otherPlanCode = (plan: string) => t("This code is for :plan.", { plan });
+
+/** A plan card's lines, the same as on Plan & usage: the server's highlights as they came, else the app's own words. */
 function highlightsFor(e: Entitlements, p: OfferedPlan, below: OfferedPlan | null): string[] {
   const own = (p.highlights ?? []).filter((h) => h.trim());
   if (own.length > 0) return own.slice(0, 5);
   const lines: string[] = [];
   const minutes = p.limits.monthly_minutes;
-  if (typeof minutes === "number" && minutes > 0) lines.push(`${minutes.toLocaleString("en-US")} transcription minutes a month`);
+  if (typeof minutes === "number" && minutes > 0) lines.push(tc(":count transcription minutes a month", minutes, { count: count(minutes) }));
   const seats = p.limits.seats;
-  if (typeof seats === "number" && seats > 1) lines.push(`A team of up to ${seats} people`);
+  if (typeof seats === "number" && seats > 1) lines.push(tc("A team of up to :count people", seats));
   const before = new Set(below?.features ?? Object.keys(e.features).filter((k) => !isLocked(e, k)));
   for (const key of p.features) {
     if (lines.length >= 5) break;
-    if (!before.has(key) && key !== "platform_transcription" && key !== "team") lines.push(featureWords(e, key, "en").name);
+    if (!before.has(key) && key !== "platform_transcription" && key !== "team") lines.push(featureWords(e, key).name);
   }
   return lines;
 }
 
 // ---- Step 2: Pay for {plan} -----------------------------------------------------------------------------------------
 
-function CopyRow({ label, value, copyText, copied, onCopy, mono = false, copyName = label.toLowerCase() }: { label: string; value: string; copyText: string; copied: boolean; onCopy: () => void; mono?: boolean; copyName?: string }) {
+function CopyRow({ label, copyLabel, value, copyText, copied, onCopy, mono = false }: {
+  label: string;
+  /** The copy button's name ("Copy account number"). */
+  copyLabel: string;
+  value: string;
+  copyText: string;
+  copied: boolean;
+  onCopy: () => void;
+  mono?: boolean;
+}) {
   return (
     <div className="set-row pay-row">
       <span className="set-main">
@@ -327,11 +362,11 @@ function CopyRow({ label, value, copyText, copied, onCopy, mono = false, copyNam
             its brackets the right way round), each isolated inside the row so it still lines up with its label. */}
         <span className={`pay-value ${mono ? "mono" : ""}`.trim()}>{mono ? <bdi dir="ltr">{value}</bdi> : <bdi>{value}</bdi>}</span>
       </span>
-      <button type="button" className="btn ghost icon-only" aria-label={`Copy ${copyName}`} title={copied ? "Copied" : `Copy ${copyName}`} onClick={onCopy}
+      <button type="button" className="btn ghost icon-only" aria-label={copyLabel} title={copied ? t("Copied") : copyLabel} onClick={onCopy}
         data-copied={copied || undefined}>
         {copied ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}
       </button>
-      {copyText && <span className="sr-only" aria-live="polite">{copied ? "Copied" : ""}</span>}
+      {copyText && <span className="sr-only" aria-live="polite">{copied ? t("Copied") : ""}</span>}
     </div>
   );
 }
@@ -340,32 +375,33 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
   const [copied, copy] = useCopied();
   const amount = amountOf(request, e.plans.find((p) => p.key === request.plan) ?? null);
   const payment = request.payment;
+  const note = paymentNote(payment?.note, request.reference_code);
   const { accounts, heading, onlyJazzCash, bankTitle, jazzCashName } = payAccounts(payment?.accounts ?? []);
   const open = ["awaiting_payment", "needs_receipt"].includes(requestStage(request) ?? "");
   const footer = (
     <div className="flow-actions">
-      {open && <p className="small muted flow-caption">Paid? Add a screenshot of the receipt so we can check it.</p>}
+      {open && <p className="small muted flow-caption">{t("Paid? Add a screenshot of the receipt so we can check it.")}</p>}
       <div className="flow-go">
-        {open && <button type="button" className="btn text" onClick={() => closeUpgradeSheet()}>I'll pay later</button>}
-        {!open && <button type="button" className="btn text" onClick={onBack}>Back</button>}
-        {open && <button type="button" className="btn primary" onClick={onReceipt}>Add payment receipt</button>}
+        {open && <button type="button" className="btn text" onClick={() => closeUpgradeSheet()}>{t("I'll pay later")}</button>}
+        {!open && <button type="button" className="btn text" onClick={onBack}>{t("Back")}</button>}
+        {open && <button type="button" className="btn primary" onClick={onReceipt}>{t("Add payment receipt")}</button>}
       </div>
     </div>
   );
   return (
-    <FlowSheet title={`Pay for ${name}`} onClose={closeUpgradeSheet} guard={guard} footer={footer}>
+    <FlowSheet title={t("Pay for :plan", { plan: name })} onClose={closeUpgradeSheet} guard={guard} footer={footer}>
       {amount !== null && (
         <div className="set-group flow-group pay-amount">
           <div className="set-row pay-row">
             <span className="set-main">
-              <span className="set-sub">Amount</span>
+              <span className="set-sub">{t("Amount")}</span>
               <span className="flow-amount tabular"><bdi dir="ltr">{rupees(amount)}</bdi></span>
             </span>
-            <button type="button" className="btn ghost icon-only" aria-label="Copy amount" onClick={() => void copy("amount", String(Math.round(amount)))}>
+            <button type="button" className="btn ghost icon-only" aria-label={t("Copy amount")} onClick={() => void copy("amount", String(Math.round(amount)))}>
               {copied === "amount" ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}
             </button>
           </div>
-          <p className="set-sub pay-line">Send exactly this amount. A different amount can slow down your upgrade.</p>
+          <p className="set-sub pay-line">{t("Send exactly this amount. A different amount can slow down your upgrade.")}</p>
         </div>
       )}
       {accounts.length > 0 ? (
@@ -375,36 +411,36 @@ function PayStep({ e, request, name, guard, onReceipt, onBack }: { e: Entitlemen
             {isJazzCash(a) ? (
               // Since 2.0.0-bw: a JazzCash account is its name and its number (no bank, branch or IBAN).
               <div className="set-group">
-                {a.title && <CopyRow label="Account name" value={a.title} copyText={a.title} copied={copied === `name-${i}`} onCopy={() => void copy(`name-${i}`, a.title!)} />}
-                <CopyRow label="JazzCash number" copyName="JazzCash number" value={jazzCashGroups(a.account_number!.trim())} copyText={a.account_number!} mono copied={copied === `jazzcash-${i}`}
+                {a.title && <CopyRow label={t("Account name")} copyLabel={t("Copy account name")} value={a.title} copyText={a.title} copied={copied === `name-${i}`} onCopy={() => void copy(`name-${i}`, a.title!)} />}
+                <CopyRow label={t("JazzCash number")} copyLabel={t("Copy JazzCash number")} value={jazzCashGroups(a.account_number!.trim())} copyText={a.account_number!} mono copied={copied === `jazzcash-${i}`}
                   onCopy={() => void copy(`jazzcash-${i}`, a.account_number!.replace(/\D/g, ""))} />
               </div>
             ) : (
               <div className="set-group">
-                {a.title && <CopyRow label="Account title" value={a.title} copyText={a.title} copied={copied === `title-${i}`} onCopy={() => void copy(`title-${i}`, a.title!)} />}
-                {a.account_number && <CopyRow label="Account number" value={a.account_number} copyText={a.account_number} mono copied={copied === `number-${i}`} onCopy={() => void copy(`number-${i}`, a.account_number!.replace(/\D/g, ""))} />}
-                {a.iban && <CopyRow label="IBAN" value={ibanGroups(a.iban)} copyText={a.iban} mono copied={copied === `iban-${i}`} onCopy={() => void copy(`iban-${i}`, a.iban!.replace(/\s+/g, ""))} />}
-                {a.bank && <CopyRow label="Bank" value={a.branch ? `${a.bank}, ${a.branch}` : a.bank} copyText={a.bank} copied={copied === `bank-${i}`} onCopy={() => void copy(`bank-${i}`, a.bank!)} />}
+                {a.title && <CopyRow label={t("Account title")} copyLabel={t("Copy account title")} value={a.title} copyText={a.title} copied={copied === `title-${i}`} onCopy={() => void copy(`title-${i}`, a.title!)} />}
+                {a.account_number && <CopyRow label={t("Account number")} copyLabel={t("Copy account number")} value={a.account_number} copyText={a.account_number} mono copied={copied === `number-${i}`} onCopy={() => void copy(`number-${i}`, a.account_number!.replace(/\D/g, ""))} />}
+                {a.iban && <CopyRow label={t("IBAN")} copyLabel={t("Copy iban")} value={ibanGroups(a.iban)} copyText={a.iban} mono copied={copied === `iban-${i}`} onCopy={() => void copy(`iban-${i}`, a.iban!.replace(/\s+/g, ""))} />}
+                {a.bank && <CopyRow label={t("Bank")} copyLabel={t("Copy bank")} value={a.branch ? `${a.bank}, ${a.branch}` : a.bank} copyText={a.bank} copied={copied === `bank-${i}`} onCopy={() => void copy(`bank-${i}`, a.bank!)} />}
               </div>
             )}
           </section>
         ))
       ) : (
-        <div className="set-group flow-group"><p className="pre-line set-block" data-testid="payment-note" dir="auto">{payment?.note || request.payment_instructions || "We'll email you our bank details."}</p></div>
+        <div className="set-group flow-group"><p className="pre-line set-block" data-testid="payment-note" dir="auto">{note || request.payment_instructions || t("We'll email you our bank details.")}</p></div>
       )}
       {request.reference_code && (
-        <section className="set-section" aria-label="Reference">
-          <h3 className="set-head">Reference</h3>
+        <section className="set-section" aria-label={t("Reference")}>
+          <h3 className="set-head">{t("Reference")}</h3>
           <div className="set-group">
-            <CopyRow label="Reference" value={request.reference_code} copyText={request.reference_code} mono copied={copied === "reference"} onCopy={() => void copy("reference", request.reference_code!)} />
+            <CopyRow label={t("Reference")} copyLabel={t("Copy reference")} value={request.reference_code} copyText={request.reference_code} mono copied={copied === "reference"} onCopy={() => void copy("reference", request.reference_code!)} />
           </div>
-          <div className="set-foot"><p>If your payment app has a note or remarks box, write this. If you forget, that's fine. Your receipt is enough.</p></div>
+          <div className="set-foot"><p>{t("If your payment app has a note or remarks box, write this. If you forget, that's fine. Your receipt is enough.")}</p></div>
         </section>
       )}
-      <p>{onlyJazzCash ? "Send to this JazzCash number from JazzCash or any app that sends to JazzCash." : "Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay."}</p>
-      {bankTitle && <p>Your app shows the account title before you confirm. It should say {bankTitle}. If it doesn't, stop and contact us.</p>}
-      {jazzCashName && <p>Your app shows the account name before you confirm. It should say {jazzCashName}. If it doesn't, stop and contact us.</p>}
-      {accounts.length > 0 && payment?.note && <p className="pre-line muted" data-testid="payment-note" dir="auto">{payment.note}</p>}
+      <p>{onlyJazzCash ? t("Send to this JazzCash number from JazzCash or any app that sends to JazzCash.") : t("Pay from any bank app, JazzCash, Easypaisa, NayaPay or SadaPay.")}</p>
+      {bankTitle && <p>{t("Your app shows the account title before you confirm. It should say :title. If it doesn't, stop and contact us.", { title: bankTitle })}</p>}
+      {jazzCashName && <p>{t("Your app shows the account name before you confirm. It should say :name. If it doesn't, stop and contact us.", { name: jazzCashName })}</p>}
+      {accounts.length > 0 && note && <p className="pre-line muted" data-testid="payment-note" dir="auto">{note}</p>}
     </FlowSheet>
   );
 }
@@ -418,15 +454,9 @@ interface LocalReceipt {
   /** What to send again on "Try again". */
   source: { path: string } | { file: File };
   state: "uploading" | "failed";
+  /** Why it wasn't taken, as lib/receipts or the core says it (in English; the tile says it in the window's language). */
   error?: string;
   preview?: string;
-}
-
-/** Whether a picked or pasted file can be a receipt; the reason when it can't (the core checks the bytes again). */
-export function receiptProblem(file: { name: string; type?: string; size?: number }): string | null {
-  if (typeof file.size === "number" && file.size > MAX_BYTES) return TOO_LARGE;
-  if (file.type ? !ACCEPTS.includes(file.type) : !EXTENSIONS.test(file.name)) return WRONG_TYPE;
-  return null;
 }
 
 /** Base64 of a file's bytes, for the core. */
@@ -469,26 +499,30 @@ function ReceiptTile({ requestId, proof, local, index, total, onRemove, onRetry 
 }) {
   const picture = useReceiptPicture(requestId, proof ?? null);
   const pdf = proof ? proof.kind === "pdf" : !!local && /\.pdf$/i.test(local.name);
-  const name = proof?.name ?? local?.name ?? "Receipt";
+  const name = proof?.name ?? local?.name ?? t("Receipt");
   const sent = proof?.locked;
-  const label = `Receipt ${index + 1} of ${total}, ${pdf ? "PDF" : "image"}${onRemove ? ", remove" : ""}`;
+  const place = { number: index + 1, total };
+  const label = pdf
+    ? (onRemove ? t("Receipt :number of :total, PDF, remove", place) : t("Receipt :number of :total, PDF", place))
+    : (onRemove ? t("Receipt :number of :total, image, remove", place) : t("Receipt :number of :total, image", place));
+  const why = t(local?.error ?? "");
   return (
     <li className={`receipt-tile ${local?.state ?? ""}`.trim()} data-testid="receipt-tile" aria-label={label}>
       <span className="receipt-face">
-        {local?.state === "failed" ? <span className="receipt-error small">Couldn't upload</span>
-          : pdf ? <span className="receipt-pdf"><LucideFileTextIcon size={22} /><span className="small receipt-name">{name}</span>{proof?.bytes ? <span className="small muted">{fileSize(proof.bytes)}</span> : null}</span>
-            : picture || local?.preview ? <img src={picture ?? local?.preview} alt="" /> : <span className="small muted receipt-name">{name}</span>}
+        {local?.state === "failed" ? <span className="receipt-error small">{t("Couldn't upload")}</span>
+          : pdf ? <span className="receipt-pdf"><LucideFileTextIcon size={22} /><span className="small receipt-name" dir="auto">{name}</span>{proof?.bytes ? <span className="small muted"><bdi dir="ltr">{fileSize(proof.bytes)}</bdi></span> : null}</span>
+            : picture || local?.preview ? <img src={picture ?? local?.preview} alt="" /> : <span className="small muted receipt-name" dir="auto">{name}</span>}
         {local?.state === "uploading" && <span className="receipt-progress" aria-hidden="true" />}
         {onRemove && (
-          <button type="button" className="receipt-remove" aria-label={`Remove receipt ${index + 1}`} onClick={onRemove}><LucideXIcon size={14} /></button>
+          <button type="button" className="receipt-remove" aria-label={t("Remove receipt :number", { number: index + 1 })} onClick={onRemove}><LucideXIcon size={14} /></button>
         )}
       </span>
-      {sent && proof?.created_at && <span className="small muted">Sent {rowDate(proof.created_at)}</span>}
-      {local?.state === "uploading" && <span className="small muted">Sending…</span>}
+      {sent && proof?.created_at && <span className="small muted">{t("Sent :date", { date: rowDate(proof.created_at) })}</span>}
+      {local?.state === "uploading" && <span className="small muted">{t("Sending…")}</span>}
       {local?.state === "failed" && (
         <span className="receipt-why small">
-          <span className="error-text">{local.error}</span>
-          {onRetry && <button type="button" className="btn text compact" onClick={onRetry}>Try again</button>}
+          <span className="error-text" dir={lineDir(why)}>{why}</span>
+          {onRetry && <button type="button" className="btn text compact" onClick={onRetry}>{t("Try again")}</button>}
         </span>
       )}
     </li>
@@ -567,7 +601,7 @@ function ReceiptStep({ request, guard, onDirty, onUpdate, onSent }: {
       const files = [...(ev.clipboardData?.files ?? [])];
       if (files.length === 0) return;
       ev.preventDefault();
-      addRef.current(files.map((file) => ({ name: file.name || "Pasted receipt.png", type: file.type, size: file.size, source: { file } })));
+      addRef.current(files.map((file) => ({ name: file.name || `${t("Pasted receipt")}.png`, type: file.type, size: file.size, source: { file } })));
     };
     document.addEventListener("paste", onPaste);
     return () => {
@@ -595,11 +629,11 @@ function ReceiptStep({ request, guard, onDirty, onUpdate, onSent }: {
     }
   };
   const ref = reference.trim();
-  const refFine = ref === "" || REFERENCE.test(ref);
+  const refFine = referenceFine(ref);
   const ready = (round.length > 0 || (ref !== "" && refFine)) && refFine && !local.some((l) => l.state === "uploading");
   const submit = async () => {
     if (!ready) {
-      setProblem(refFine ? NO_PROOF : "A transaction ID is 4 to 64 letters or numbers. Spaces and . _ / # - are fine too.");
+      setProblem(refFine ? NO_PROOF : REFERENCE_SHAPE);
       return;
     }
     setSending(true);
@@ -618,18 +652,18 @@ function ReceiptStep({ request, guard, onDirty, onUpdate, onSent }: {
   const tiles: Tile[] = [...sentProofs.map((p) => ({ proof: p })), ...round.map((p) => ({ proof: p, removable: true })), ...local.map((l) => ({ local: l }))];
   const footer = (
     <div className="flow-actions">
-      {problem && <p className="small error-text flow-under" role="alert">{problem}</p>}
-      <div className="flow-go"><button type="button" className="btn primary" disabled={sending || !ready} onClick={() => void submit()}>{sending ? "Sending…" : "Send receipt"}</button></div>
+      {problem && <Problem text={problem} className="small flow-under" />}
+      <div className="flow-go"><button type="button" className="btn primary" disabled={sending || !ready} onClick={() => void submit()}>{sending ? t("Sending…") : t("Send receipt")}</button></div>
     </div>
   );
   return (
-    <FlowSheet title="Send receipt" onClose={closeUpgradeSheet} guard={guard} footer={footer}>
+    <FlowSheet title={t("Send receipt")} onClose={closeUpgradeSheet} guard={guard} footer={footer}>
       {stage === "needs_receipt" && request.payment?.proof_request?.note && (
-        <div className="set-group flow-group"><p className="set-block pre-line">{request.payment.proof_request.note}</p></div>
+        <div className="set-group flow-group"><p className="set-block pre-line" dir="auto">{request.payment.proof_request.note}</p></div>
       )}
-      <p>A screenshot or PDF of your receipt. It should show the amount, date and time, and the transaction ID. You can cover your balance.</p>
+      <p>{t("A screenshot or PDF of your receipt. It should show the amount, date and time, and the transaction ID. You can cover your balance.")}</p>
       {tiles.length > 0 && (
-        <ul className="receipt-tiles" aria-label="Receipts">
+        <ul className="receipt-tiles" aria-label={t("Receipts")}>
           {tiles.map((t, i) => (
             <ReceiptTile key={t.proof?.id ?? t.local?.key} requestId={request.id} proof={t.proof} local={t.local} index={i} total={tiles.length}
               onRemove={t.removable && t.proof ? () => void remove(t.proof!) : t.local?.state === "failed" ? () => setLocal((list) => list.filter((l) => l.key !== t.local!.key)) : undefined}
@@ -639,20 +673,20 @@ function ReceiptStep({ request, guard, onDirty, onUpdate, onSent }: {
       )}
       <div className={`file-drop receipt-drop ${over ? "over" : ""}`.trim()} data-testid="receipt-drop">
         <LucideUploadIcon size={20} />
-        <span>Drop a screenshot here or paste it</span>
-        <button type="button" className="btn compact" disabled={roomLeft <= 0} onClick={() => void pick()}>Choose file…</button>
-        <span className="small muted">JPEG, PNG, WebP or PDF, up to 5 MB. Up to 3 at a time.</span>
+        <span>{t("Drop a screenshot here or paste it")}</span>
+        <button type="button" className="btn compact" disabled={roomLeft <= 0} onClick={() => void pick()}>{t("Choose file…")}</button>
+        <span className="small muted">{t("JPEG, PNG, WebP or PDF, up to 5 MB. Up to 3 at a time.")}</span>
       </div>
-      <label className="field" htmlFor={refId}>Transaction ID (optional)
+      <label className="field" htmlFor={refId}>{t("Transaction ID (optional)")}
         <input id={refId} className="input" dir="ltr" value={reference} maxLength={64} spellCheck={false} autoComplete="off" onChange={(ev) => setReference(ev.target.value)}
           aria-invalid={!refFine || undefined} aria-describedby={`${refId}-help`} />
-        <span id={`${refId}-help`} className="small muted">On your receipt as Transaction ID, TID or Reference no.</span>
+        <span id={`${refId}-help`} className="small muted">{t("On your receipt as Transaction ID, TID or Reference no.")}</span>
       </label>
-      <label className="field" htmlFor={payerId}>Paid from (optional)
-        <input id={payerId} className="input" dir="auto" value={payer} maxLength={120} onChange={(ev) => setPayer(ev.target.value)} aria-describedby={`${payerId}-help`} />
-        <span id={`${payerId}-help`} className="small muted">The name on the account you paid from, if it isn't yours.</span>
+      <label className="field" htmlFor={payerId}>{t("Paid from (optional)")}
+        <input id={payerId} className="input" dir={fieldDir(payer, undefined)} value={payer} maxLength={120} onChange={(ev) => setPayer(ev.target.value)} aria-describedby={`${payerId}-help`} />
+        <span id={`${payerId}-help`} className="small muted">{t("The name on the account you paid from, if it isn't yours.")}</span>
       </label>
-      <p className="small muted">Only our payments team sees your receipt. We delete it 90 days after we decide.</p>
+      <p className="small muted">{t("Only our payments team sees your receipt. We delete it 90 days after we decide.")}</p>
     </FlowSheet>
   );
 }
@@ -669,24 +703,37 @@ export function timelineSteps(request: UpgradeRequest, name: string): { label: s
   const sent = at("receipt_sent") ?? request.payment?.paid_at ?? null;
   const asked = at("receipt_requested") ?? request.payment?.proof_request?.at ?? null;
   const decided = at("decided") ?? request.decided_at;
-  const steps: { label: string; state: StepState; at: string | null; note?: string | null }[] = [{ label: "Requested", state: "done", at: requested ?? null }];
-  steps.push({ label: "Receipt sent", state: sent ? "done" : stage === "awaiting_payment" ? "current" : "todo", at: sent });
-  if (stage === "needs_receipt") steps.push({ label: "New receipt asked for", state: "current", at: asked, note: request.payment?.proof_request?.note ?? null });
+  const steps: { label: string; state: StepState; at: string | null; note?: string | null }[] = [{ label: t("upgrade_context.step_requested"), state: "done", at: requested ?? null }];
+  steps.push({ label: t("Receipt sent"), state: sent ? "done" : stage === "awaiting_payment" ? "current" : "todo", at: sent });
+  if (stage === "needs_receipt") steps.push({ label: t("New receipt asked for"), state: "current", at: asked, note: request.payment?.proof_request?.note ?? null });
   if (stage === "declined" || stage === "cancelled") {
-    steps.push({ label: stage === "declined" ? "Not approved" : "Cancelled by you", state: "done", at: at("cancelled") ?? decided ?? null });
+    steps.push({ label: stage === "declined" ? t("upgrade_context.step_not_approved") : t("Cancelled by you"), state: "done", at: at("cancelled") ?? decided ?? null });
     return steps;
   }
-  steps.push({ label: "Checked by our team", state: stage === "approved" ? "done" : stage === "in_review" ? "current" : "todo", at: stage === "approved" ? decided ?? null : null });
+  steps.push({ label: t("Checked by our team"), state: stage === "approved" ? "done" : stage === "in_review" ? "current" : "todo", at: stage === "approved" ? decided ?? null : null });
   const until = request.approved_until ?? null;
-  steps.push({ label: `${name} on`, state: stage === "approved" ? "done" : "todo", at: null, note: stage === "approved" && until ? `until ${rowDateWithYear(until)}` : null });
+  steps.push({ label: t(":plan on", { plan: name }), state: stage === "approved" ? "done" : "todo", at: null, note: stage === "approved" && until ? t("until :date", { date: rowDateWithYear(until) }) : null });
   return steps;
 }
 
 function when(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : `${rowDate(iso)}, ${formatTime(d, "en")}`;
+  return Number.isNaN(d.getTime()) ? "" : t(":date, :time", { date: rowDate(iso), time: formatTime(d) });
 }
+
+/** A step as a screen reader says it: "Receipt sent, done, 9 Nov, 9:40 PM", "Pro on, not yet". */
+function stepName({ label, state, at }: { label: string; state: StepState; at: string | null }): string {
+  const date = when(at);
+  switch (state) {
+    case "done": return date ? t(":step, done, :date", { step: label, date }) : t(":step, done", { step: label });
+    case "current": return date ? t(":step, current, :date", { step: label, date }) : t(":step, current", { step: label });
+    case "todo": return t(":step, not yet", { step: label });
+  }
+}
+
+/** A step's own line: when, then its note (staff's words, or "until 9 Dec 2026"). */
+const stepLine = (at: string | null, note: string | null | undefined): string => [when(at), note && ownRun(note)].filter(Boolean).join(" · ");
 
 function StatusStep({ e, request, name, onPay, onReceipt, onUpdate, onAgain }: {
   e: Entitlements;
@@ -702,7 +749,7 @@ function StatusStep({ e, request, name, onPay, onReceipt, onUpdate, onAgain }: {
   const [copied, copy] = useCopied();
   const stage = requestStage(request);
   const open = stage === "awaiting_payment" || stage === "in_review" || stage === "needs_receipt";
-  const steps = useMemo(() => timelineSteps(request, name), [request, name]);
+  const steps = timelineSteps(request, name);
   const amount = amountOf(request, e.plans.find((p) => p.key === request.plan) ?? null);
   const proofs = request.payment?.proofs ?? [];
   const cancel = async () => {
@@ -720,57 +767,57 @@ function StatusStep({ e, request, name, onPay, onReceipt, onUpdate, onAgain }: {
   };
   const reduced = reducedMotion();
   return (
-    <FlowSheet title={`${name} request`} onClose={closeUpgradeSheet} guard={async () => true}
+    <FlowSheet title={t(":plan request", { plan: name })} onClose={closeUpgradeSheet} guard={async () => true}
       footer={<div className="flow-actions"><div className="flow-go">
-        {open && <button type="button" className="btn text danger" onClick={() => setCancelling("ask")}>Cancel request</button>}
-        <button type="button" className="btn ghost" onClick={() => closeUpgradeSheet()}>Done</button>
+        {open && <button type="button" className="btn text danger" onClick={() => setCancelling("ask")}>{t("Cancel request")}</button>}
+        <button type="button" className="btn ghost" onClick={() => closeUpgradeSheet()}>{t("Done")}</button>
       </div></div>}>
-      <div aria-live="polite" className="sr-only">{stage === "in_review" ? "Receipt sent. We'll check your payment." : ""}</div>
+      <div aria-live="polite" className="sr-only">{stage === "in_review" ? t("Receipt sent. We'll check your payment.") : ""}</div>
       <RequestCard e={e} request={request} inFlow onPay={open ? onPay : undefined} onReceipt={stage === "awaiting_payment" || stage === "needs_receipt" ? onReceipt : undefined}
         onAgain={stage === "declined" ? onAgain : undefined} />
-      <ol className={`timeline ${reduced ? "still" : ""}`.trim()} aria-label="Progress">
+      <ol className={`timeline ${reduced ? "still" : ""}`.trim()} aria-label={t("Progress")}>
         {steps.map((s) => (
-          <li key={s.label} className={`timeline-step ${s.state}`} aria-label={`${s.label}, ${s.state === "done" ? "done" : s.state === "current" ? "current" : "not yet"}${s.at ? `, ${when(s.at)}` : ""}`}>
+          <li key={s.label} className={`timeline-step ${s.state}`} aria-label={stepName(s)}>
             <span className="timeline-mark" aria-hidden="true">{s.state === "done" && <CheckIcon size={13} />}</span>
             <span className="timeline-text">
               <span className="timeline-label">{s.label}</span>
-              {(s.at || s.note) && <span className="small muted">{[when(s.at), s.note].filter(Boolean).join(" · ")}</span>}
+              {(s.at || s.note) && <span className="small muted">{stepLine(s.at, s.note)}</span>}
             </span>
           </li>
         ))}
       </ol>
-      <section className="set-section" aria-label="Details">
-        <h3 className="set-head">Details</h3>
+      <section className="set-section" aria-label={t("Details")}>
+        <h3 className="set-head">{t("Details")}</h3>
         <div className="set-group">
-          <div className="set-row"><span className="set-title">Plan</span><span className="set-end"><span className="set-value">{name}, 1 month</span></span></div>
-          {amount !== null && <div className="set-row"><span className="set-title">Amount</span><span className="set-end"><span className="set-value tabular"><bdi dir="ltr">{rupees(amount)}</bdi></span></span></div>}
-          {request.promo_code && <div className="set-row"><span className="set-title">Promo code</span><span className="set-end"><span className="set-value">{request.promo_code}</span></span></div>}
+          <div className="set-row"><span className="set-title">{t("Plan")}</span><span className="set-end"><span className="set-value">{t(":plan, 1 month", { plan: name })}</span></span></div>
+          {amount !== null && <div className="set-row"><span className="set-title">{t("Amount")}</span><span className="set-end"><span className="set-value tabular"><bdi dir="ltr">{rupees(amount)}</bdi></span></span></div>}
+          {request.promo_code && <div className="set-row"><span className="set-title">{t("Promo code")}</span><span className="set-end"><span className="set-value"><bdi dir="ltr">{request.promo_code}</bdi></span></span></div>}
           {request.reference_code && (
-            <div className="set-row"><span className="set-title">Reference</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.reference_code}</bdi></span>
-              <button type="button" className="btn ghost icon-only" aria-label="Copy reference" onClick={() => void copy("ref", request.reference_code!)}>{copied === "ref" ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}</button>
+            <div className="set-row"><span className="set-title">{t("Reference")}</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.reference_code}</bdi></span>
+              <button type="button" className="btn ghost icon-only" aria-label={t("Copy reference")} onClick={() => void copy("ref", request.reference_code!)}>{copied === "ref" ? <LucideCheckIcon size={18} /> : <LucideCopyIcon size={18} />}</button>
             </span></div>
           )}
-          {request.created_at && <div className="set-row"><span className="set-title">Requested</span><span className="set-end"><span className="set-value">{rowDateWithYear(request.created_at)}</span></span></div>}
-          {request.payment?.reference && <div className="set-row"><span className="set-title">Transaction ID</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.payment.reference}</bdi></span></span></div>}
+          {request.created_at && <div className="set-row"><span className="set-title">{t("upgrade_context.requested_on")}</span><span className="set-end"><span className="set-value">{rowDateWithYear(request.created_at)}</span></span></div>}
+          {request.payment?.reference && <div className="set-row"><span className="set-title">{t("Transaction ID")}</span><span className="set-end"><span className="set-value mono"><bdi dir="ltr">{request.payment.reference}</bdi></span></span></div>}
         </div>
       </section>
       {proofs.length > 0 && (
-        <section className="set-section" aria-label="Receipts">
-          <h3 className="set-head">Receipts</h3>
-          <ul className="receipt-tiles" aria-label="Receipts">
+        <section className="set-section" aria-label={t("Receipts")}>
+          <h3 className="set-head">{t("Receipts")}</h3>
+          <ul className="receipt-tiles" aria-label={t("Receipts")}>
             {proofs.map((p, i) => <ReceiptTile key={p.id} requestId={request.id} proof={{ ...p, locked: true }} index={i} total={proofs.length} />)}
           </ul>
         </section>
       )}
       {open && (
         <div className="flow-links">
-          <button type="button" className="btn text" onClick={onPay}>Payment details</button>
-          {(stage === "awaiting_payment" || stage === "needs_receipt") && <button type="button" className="btn text" onClick={onReceipt}>Add receipt</button>}
+          <button type="button" className="btn text" onClick={onPay}>{t("Payment details")}</button>
+          {(stage === "awaiting_payment" || stage === "needs_receipt") && <button type="button" className="btn text" onClick={onReceipt}>{t("Add receipt")}</button>}
         </div>
       )}
       {cancelling && (
-        <ConfirmDialog title="Cancel this request?" body="If you've already paid, add your receipt instead. Cancelling doesn't refund a payment."
-          cancel="Keep request" confirm="Cancel request" busy={cancelling === "busy"} error={error} onConfirm={() => void cancel()}
+        <ConfirmDialog title={t("Cancel this request?")} body={t("If you've already paid, add your receipt instead. Cancelling doesn't refund a payment.")}
+          cancel={t("Keep request")} confirm={t("Cancel request")} busy={cancelling === "busy"} error={error && ownRun(t(error))} onConfirm={() => void cancel()}
           onClose={() => { setCancelling(null); setError(null); }} />
       )}
     </FlowSheet>
@@ -781,11 +828,11 @@ function ApprovedStep({ e, request }: { e: Entitlements; request: UpgradeRequest
   const on = planName(e.plans.find((p) => p.key === (request.approved_plan || request.plan)) ?? { key: request.approved_plan || request.plan, name: "" });
   const until = request.approved_until ?? null;
   return (
-    <FlowSheet title={`You're on ${on}`} onClose={closeUpgradeSheet} guard={async () => true}
-      footer={<div className="flow-actions"><div className="flow-go"><button type="button" className="btn primary" onClick={() => closeUpgradeSheet()}>Done</button></div></div>}>
+    <FlowSheet title={t("You're on :plan", { plan: on })} onClose={closeUpgradeSheet} guard={async () => true}
+      footer={<div className="flow-actions"><div className="flow-go"><button type="button" className="btn primary" onClick={() => closeUpgradeSheet()}>{t("Done")}</button></div></div>}>
       <div className="approved" role="status" data-testid="upgrade-approved">
         <span className="approved-mark" aria-hidden="true"><CheckIcon size={22} /></span>
-        <p>Thank you. {on} is on{until ? ` until ${sentenceDate(until)}` : ""}.</p>
+        <p>{until ? t("Thank you. :plan is on until :date.", { plan: on, date: sentenceDate(until) }) : t("Thank you. :plan is on.", { plan: on })}</p>
       </div>
     </FlowSheet>
   );
