@@ -1126,6 +1126,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.shares(sessionId)?.data.orEmpty() }.getOrDefault(emptyList())
     }
 
+    /** Shared › My links: every link the person made; null when it could not be read (the page offers Retry). */
+    suspend fun myLinks(): List<ShareLinkDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.allShares()?.data }.getOrNull()
+    }
+
     suspend fun revokeShare(id: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.revokeShare(id) }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The link could not be revoked.") }.isSuccess
@@ -1632,6 +1637,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun filingRules(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto> =
         workspaceCall("The filing rules could not be loaded.") { it.filingRules(clientId) }.orEmpty()
+
+    /**
+     * The project's filing rules for a recording's Details ("Filed by"), with no message when they can't be read (a
+     * teammate's project, offline): null then, and Details says only that a rule filed it.
+     */
+    suspend fun filingRulesQuietly(clientId: String): List<com.echoledger.mobile.data.FilingRuleDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.filingRules(clientId) }.getOrNull() }
 
     suspend fun addFilingRule(clientId: String, kind: String, value: String): com.echoledger.mobile.data.FilingRuleDto? =
         workspaceCall("The rule could not be added.") { it.addFilingRule(clientId, kind, value.trim()) }
