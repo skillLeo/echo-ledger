@@ -162,7 +162,6 @@ impl Times {
 struct Reader {
     file: File,
     side: Side,
-    format: Format,
     encoder: Encoder,
     span: Span,
     /// The sound that is not read yet, in samples.
@@ -189,7 +188,7 @@ impl Reader {
         let span = Span { end_ms: span.end_ms.min(written), ..span };
         file.seek(SeekFrom::Start(begins + span.start_ms * SAMPLES_PER_MS as u64 * 2)).map_err(error)?;
         let encoder = Encoder::new(format).map_err(|e| e.to_string())?;
-        Ok(Self { file, side, format, encoder, span, left: (span.end_ms - span.start_ms) * SAMPLES_PER_MS as u64, made: 0 })
+        Ok(Self { file, side, encoder, span, left: (span.end_ms - span.start_ms) * SAMPLES_PER_MS as u64, made: 0 })
     }
 
     /// The next message; none after the last one.

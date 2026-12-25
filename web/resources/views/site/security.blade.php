@@ -40,7 +40,7 @@
         <h2>{{ __('Encryption') }}</h2>
         <ul>
             <li>{{ __('On your phone, a recording is stored encrypted until it has been uploaded.') }}</li>
-            <li>{{ __('The apps and the website talk to our server only over encrypted connections (TLS). The apps also check that it really is our server (certificate pinning).') }}</li>
+            <li>{{ __('The apps and the website talk to our server only over encrypted connections (TLS).') }}</li>
             <li>{{ __('On the server, the audio is encrypted with a key kept apart from the server\'s own login details.') }}</li>
         </ul>
 

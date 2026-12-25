@@ -182,7 +182,7 @@ impl CallSound {
 
     /// Takes [`PIECE_BYTES`]; `there` says which side is in them. One that is not (I am muted) is missing, not silent.
     pub fn push(&mut self, now_ms: u64, place: Place, there: [bool; 2], bytes: &[u8]) {
-        let sides = self.sides.iter_mut().zip(bytes.chunks_exact(SIDE_BYTES)).zip(there);
+        let sides = self.sides.iter_mut().zip(bytes.as_chunks::<SIDE_BYTES>().0).zip(there);
         for ((side, bytes), there) in sides {
             if there {
                 side.push(now_ms, place, bytes);

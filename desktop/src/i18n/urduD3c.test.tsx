@@ -19,7 +19,7 @@ import { ROLE_LABEL } from "../lib/plan";
 import * as PrivacySettings from "../views/main/PrivacySettings";
 import { CUSTOM_RANGE } from "../components/ShareVisibility";
 import { MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN } from "../views/main/ScreenSettings";
-import { NOT_SHOWN } from "../views/main/SecuritySettings";
+import { NOT_SHOWN, SHOWN_AFTER_SHARE } from "../views/main/SecuritySettings";
 import { CAPTIONS_SHARE_LINE, CAPTIONS_SHARE_LINE_V2 } from "../views/main/CaptureSettings";
 import { CAPTURE_HELP_V2 } from "../views/main/HelpDialog";
 import { BADGE_LABEL } from "../lib/privacy";
@@ -53,7 +53,7 @@ const SHOWN_CONSTANTS = [
   PrivacySettings.SHARE_PRIVACY_LEAD, PrivacySettings.SHARE_PRIVACY_MAIN, ...Object.values(PrivacySettings.HONEST_LINE), PrivacySettings.ALWAYS_SHOWN_VALUE,
   ...Object.values(PrivacySettings.ALWAYS_SHOWN).map((r) => r.subtitle), ...Object.values(PrivacySettings.LIVE_TRANSLATE_SUBTITLE), PrivacySettings.ZOOM_SETTING,
   PrivacySettings.HIDDEN_WHILE_SHARING, PrivacySettings.ONE_WINDOW_TIP, PrivacySettings.LIMITS, PrivacySettings.GUIDED_ALONE, ...Object.values(PrivacySettings.LINE_FIX_LABEL),
-  PrivacySettings.OPEN_SYSTEM_SETTINGS, MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN.trim(), CUSTOM_RANGE, NOT_SHOWN, CAPTIONS_SHARE_LINE, ...Object.values(ROLE_LABEL),
+  PrivacySettings.OPEN_SYSTEM_SETTINGS, MONTHLY_NOTE, WINDOWS_WHOLE_SCREEN.trim(), CUSTOM_RANGE, NOT_SHOWN, SHOWN_AFTER_SHARE, CAPTIONS_SHARE_LINE, ...Object.values(ROLE_LABEL),
   ...Object.values(BADGE_LABEL), ...navKeys("windows").map(([, what]) => what),
   // ca_privacy_v2 (CA-A4): the switches' rows, the Mac's line, the captions' line, the help.
   PrivacySettings.SHARE_PRIVACY_MAIN_V2, PrivacySettings.SHARE_PRIVACY_INTRO_V2, PrivacySettings.MAC_STEP_AWAY_LINE, PrivacySettings.MAIN_DURING_CALLS,

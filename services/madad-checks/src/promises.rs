@@ -236,11 +236,15 @@ fn table() -> &'static Value {
     TABLE.get_or_init(|| serde_json::from_str(include_str!("../data/promise_words.json")).unwrap_or_default())
 }
 
-/// Where words of this kind stand. English words count in every language. Of two phrases, one inside the other, the longer one
-/// counts: "کب ملے گا" is "when will it come", and "کب ملے" alone "when did it come".
-fn find(seen: &Seen, word: Word) -> Vec<Range<usize>> {
+pub(crate) fn ready() {
+    NameWords::of("en");
+    phrases();
+}
+
+/// For lines in English, Arabic, Urdu and Urdu in Latin letters. English words count in every language.
+fn phrases() -> &'static [Phrases<Word>; 4] {
     static WORDS: OnceLock<[Phrases<Word>; 4]> = OnceLock::new();
-    let all = WORDS.get_or_init(|| {
+    WORDS.get_or_init(|| {
         let table = table();
         WRITINGS.map(|lang| {
             let mut phrases = Phrases::default();
@@ -251,9 +255,14 @@ fn find(seen: &Seen, word: Word) -> Vec<Range<usize>> {
             }
             phrases
         })
-    });
+    })
+}
+
+/// Where words of this kind stand. Of two phrases, one inside the other, the longer one counts: "کب ملے گا" is "when will it
+/// come", and "کب ملے" alone "when did it come".
+fn find(seen: &Seen, word: Word) -> Vec<Range<usize>> {
     let lang = WRITINGS.iter().position(|known| *known == seen.lang).unwrap_or(0);
-    let found = all[lang].find(&seen.words);
+    let found = phrases()[lang].find(&seen.words);
     let is_inside = |at: &Range<usize>| found.iter().any(|(other, _)| other.start <= at.start && at.end <= other.end && other.len() > at.len());
     found.iter().filter(|(at, is)| *is == word && !is_inside(at)).map(|(at, _)| at.clone()).collect()
 }

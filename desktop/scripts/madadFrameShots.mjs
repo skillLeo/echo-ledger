@@ -175,6 +175,11 @@ function measure() {
     if ([...strip.querySelectorAll("*")].some((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
     for (const el of strip.querySelectorAll("button")) if (seen(el)) { const r = el.getBoundingClientRect(); if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${el.textContent.trim().slice(0, 40)}" stands out of the strip`); }
   }
+  // Nor is anything in the side view wider than its place: it scrolls only up and down.
+  for (const place of document.querySelectorAll(".mdf[data-side] .mds-place")) for (const part of place.children) {
+    const over = part.getBoundingClientRect().width - place.getBoundingClientRect().width;
+    if (over > 1) problems.push(`"${part.textContent.trim().slice(0, 40)}" is wider than the side view by ${Math.round(over)}`);
+  }
   // The one line of a low window: nothing higher than it.
   for (const row of document.querySelectorAll(".mds-row")) {
     const [r, own] = [row.getBoundingClientRect(), row.closest(".mdf-strip").getBoundingClientRect()];

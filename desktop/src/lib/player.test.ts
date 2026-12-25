@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLAYER_HINT, PLAYER_KEYS, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, markParts, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, suggestionSpan, timelinePercent, UNCERTAIN_BELOW, uncertainWord, waveformBars } from "./player";
+import { setNumbersKept } from "./hintWords.ts";
 
 const segments = [
   { speaker: "Me", start_ms: 0, end_ms: 4_000 },
@@ -64,10 +65,16 @@ describe("transcript player helpers (B6)", () => {
     expect(snippetParts("abc", [[10, 2]])).toEqual([{ text: "abc", hit: false }]);
   });
 
-  it("suggests the names an edit added for the vocabulary, never a number", () => {
+  it("suggests the names an edit added for the vocabulary, never a number while numbers are kept from the engines", () => {
+    setNumbersKept(true);
     expect(newTerms("hello acme limited", "Hello Acme Ltd, see Farah at Q3.")).toEqual(["Ltd", "Farah"]);
     expect(newTerms("the price is 4,000 for you", "the price is 5,000 for Farah")).toEqual(["Farah"]);
     expect(newTerms("قیمت ٤٠٠٠", "قیمت ٥٠٠٠")).toEqual([]);
+    setNumbersKept(false);
+  });
+
+  it("suggests the names and numbers an edit added for the vocabulary", () => {
+    expect(newTerms("hello acme limited", "Hello Acme Ltd, see Farah at Q3.")).toEqual(["Ltd", "Farah", "Q3"]);
     expect(newTerms("same words", "same words")).toEqual([]);
     expect(newTerms("x", "A B C D E")).toEqual([]); // single letters are not terms
   });

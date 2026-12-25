@@ -215,7 +215,7 @@ it('says the same as before in English', function () {
     $visitor = accountPageWords($this->get('/account/delete')->assertOk());
     expect($visitor)->toBe('Delete your account Deleting your EchoLedger account erases, after 7 days, everything only it owns: your recordings with their audio, transcripts and screens, your projects with '
         .'their files and notes, and your devices. Recordings you sent to teammates stay in their libraries. Until then you can change your mind: sign in and choose "Keep my account". '
-        .'To keep a copy first, use Account → Privacy & data → Export my data in the console. Sign in to continue');
+        .'To keep a copy first, use Settings → Privacy & data → Export my data in the console. Sign in to continue');
 
     $user = accountPagesReader('en', ['email' => 'leaving@example.test', 'password' => 'right-password-1']);
     $this->actingAs($user, 'web');
