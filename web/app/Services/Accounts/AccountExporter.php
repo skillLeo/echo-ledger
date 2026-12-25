@@ -63,8 +63,8 @@ use ZipArchive;
 
 /**
  * "Export my data" (since v1.5, docs/API.md "Your account"): one ZIP with every recording of the account (its
- * decrypted audio, its transcripts as .txt and .json in the original and every view that was made, with what they said
- * before each edit, its labels and bookmarks, its screens and call notes), every project of it (notes, brief, memory,
+ * decrypted audio, its transcripts as .txt and .json in the original and every view that was made, with every
+ * version they had, its labels and bookmarks, its screens and call notes), every project of it (notes, brief, memory,
  * contacts, words, filing rules and files), since v1.9 its Live Assist (settings, preps with their documents, and every
  * session with its lines, suggestions, facts, summary, report and usage, in every workspace) and since 2.0.0-p its lists
  * and saved Library views (library.json, every workspace), with a manifest.json listing it all. The ZIP is built in a
@@ -216,11 +216,8 @@ final class AccountExporter
                     }
                 }
             }
-            // What it said before each edit, as the recording's history has it.
-            $earlier = $transcript->revisions()->orderBy('id')->get()
-                ->map(fn (TranscriptRevision $r): array => ['source' => $r->source, 'author' => $r->author, 'saved_at' => $r->created_at->toAtomString(), 'text' => $r->text, 'segments' => $r->segments])->all();
-            if ($earlier !== []) {
-                $this->addText($files[] = "{$folder}/{$base}-history.json", (string) json_encode($earlier, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            if ($this->history($transcript, "{$folder}/{$base}-history.json")) {
+                $files[] = "{$folder}/{$base}-history.json";
             }
             foreach ($views as $view) {
                 foreach (['txt', 'json'] as $format) {
@@ -318,6 +315,49 @@ final class AccountExporter
         }
 
         return $entries;
+    }
+
+    /**
+     * Every version of an edited transcript, from the words as they were first heard to the last change. One at a time: a long
+     * call has up to 50 of them, each with every word, and all at once they would not fit in the worker's memory.
+     *
+     * @return bool false when nobody ever edited it: there is no file
+     */
+    private function history(Transcript $transcript, string $name): bool
+    {
+        if (! $transcript->revisions()->exists()) {
+            return false;
+        }
+        $plain = $this->part();
+        $file = fopen($plain, 'wb');
+        if ($file === false) {
+            throw new RuntimeException('Could not write the export file.');
+        }
+        $bytes = 0;
+        try {
+            foreach ($transcript->revisions()->reorder()->lazyById(1) as $n => $version) {
+                /** @var TranscriptRevision $version */
+                $text = json_encode(['source' => $version->source, 'author' => $version->author, 'saved_at' => $version->created_at->toAtomString(), 'text' => $version->text, 'segments' => $version->segments],
+                    JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+                $bytes += $this->write($file, ($n === 0 ? "[\n" : ",\n").$text);
+            }
+            $bytes += $this->write($file, "\n]\n");
+        } finally {
+            fclose($file);
+        }
+        $this->addPlain($plain, $name, $bytes);
+
+        return true;
+    }
+
+    /** @param  resource  $file */
+    private function write($file, string $text): int
+    {
+        if (fwrite($file, $text) !== strlen($text)) {
+            throw new RuntimeException('Could not write the export file.');
+        }
+
+        return strlen($text);
     }
 
     /**
