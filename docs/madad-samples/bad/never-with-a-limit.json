@@ -1,0 +1,26 @@
+{
+  "wrong": "data.card.vars.limit: never has no limit",
+  "v": 1,
+  "seq": 1500,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 330400,
+  "data": {
+    "card": {
+      "id": "card-9",
+      "check": 6,
+      "level": "amber",
+      "title_key": "check.your_rule",
+      "private": true,
+      "vars": {
+        "op": "never",
+        "now": {"kind": "duration", "value": 3, "unit": "installment"},
+        "limit": {"kind": "duration", "value": 2, "unit": "installment"}
+      },
+      "proof": [{"kind": "rule", "rule_id": "rule-5", "text": "No installments."}],
+      "file_id": "p_james",
+      "why": {"line_id": "them-191", "fact_id": "them-191/f1"},
+      "since_ms": 330400
+    }
+  }
+}

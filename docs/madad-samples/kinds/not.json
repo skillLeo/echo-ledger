@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-74",
+      "side": "them",
+      "n": 74,
+      "rev": 4,
+      "state": "checking",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 2,
+      "ear2": {"ms": 700, "agrees": false},
+      "heard": {"text": "We can deliver on Sunday."},
+      "shown": {"text": "We can deliver on Sunday.", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "نستطيع التسليم يوم الأحد.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-74/f1",
+          "kind": "not",
+          "value": "not",
+          "state": "checking",
+          "ears": 1,
+          "tries": 0,
+          "in_heard": [3, 6],
+          "in_shown": [3, 6],
+          "in_translation": [0, 6],
+          "missing": ["heard", "shown"],
+          "sound": [40400, 40900],
+          "readings": [{"value": null, "text": "can", "ears": 1}, {"value": "not", "text": "can't", "ears": 1}]
+        },
+        {
+          "id": "them-74/f2",
+          "kind": "weekday",
+          "value": "sunday",
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [18, 24],
+          "in_shown": [18, 24],
+          "in_translation": [19, 24],
+          "sound": [41100, 41600],
+          "readings": [{"value": "sunday", "text": "Sunday", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}
