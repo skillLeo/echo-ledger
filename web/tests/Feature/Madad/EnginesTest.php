@@ -196,6 +196,7 @@ it('knows nothing of an engine that is not in the list, whatever is saved for it
 it('takes a right out of the next ticket when the only engine it stood on is not open any more', function (string $alone, array $others, array $rights): void {
     $device = Fx::device();
     callChecksFor($device);
+    madadFlag('gt_captions', true);
     foreach ($others as $other) {
         switchEngine($other, false);
     }
@@ -210,7 +211,7 @@ it('takes a right out of the next ticket when the only engine it stood on is not
     'the second ear' => ['pretend-ear', ['pretend-whisper'], ['ear2']],
     'listen again, by an engine' => ['pretend-whisper', ['pretend-ear', 'pretend-judge'], ['again']],
     'listen again, by a judge' => ['pretend-judge', ['pretend-ear', 'pretend-whisper'], ['again']],
-    'what a model reads' => ['claude-sonnet-5-6', ['claude-haiku-5-5', 'claude-opus-5-5'], ['checks', 'sentences', 'web', 'agreed']],
+    'what a model reads' => ['claude-sonnet-5-6', ['claude-haiku-5-5', 'claude-opus-5-5'], ['checks', 'sentences', 'web', 'agreed', 'translate']],
 ]);
 
 it('does not let a judge or a model stand for an ear', function (): void {

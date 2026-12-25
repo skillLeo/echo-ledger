@@ -16,6 +16,7 @@ use App\Services\Accounts\AccountEraser;
 use App\Services\Assist\RelayHealth;
 use App\Services\CredentialVault;
 use App\Services\Madad\CallKeys;
+use App\Services\Madad\CallRights;
 use App\Services\Madad\CallTicket;
 use App\Services\SettingsRepository;
 use App\Services\Usage\AiPause;
@@ -145,6 +146,32 @@ describe('what a ticket says', function (): void {
         }, ['agreed']],
         'agreed, its feature written wrong' => [fn () => config(['madad.MA-04d.rights.agreed.feature' => 'call_translation']), ['agreed']],
         'web, its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.web' => null]), ['web']],
+    ]);
+
+    it('lets a model translate a line for whoever has the translated captions, also without a single check', function (): void {
+        madadFlag('gt_captions', true);
+        $every = ['ear2', 'again', 'checks', 'sentences', 'web', 'agreed', 'translate'];
+        expect(CallRights::ALL)->toBe($every)
+            ->and(askTicket($this->device, runningCall($this->device))->assertOk()->json('rights'))->toBe($every);
+
+        callChecksFor($this->device, []);
+        $answer = askTicket($this->device, runningCall($this->device))->assertOk();
+        expect($answer->json('rights'))->toBe(['translate'])
+            ->and(callClaims($answer->json('token')))->toMatchArray(['rights' => ['translate'], 'cents' => 50]);
+    });
+
+    it('lets no model translate a line when one thing for it is missing', function (Closure $without, int $status, string $code): void {
+        madadFlag('gt_captions', true);
+        callChecksFor($this->device, []);
+        $without($this->device);
+
+        askTicket($this->device->fresh(), runningCall($this->device))->assertStatus($status)->assertJsonPath('code', $code)->assertJsonMissingPath('token');
+    })->with([
+        'its flag off' => [fn () => madadFlag('gt_captions', false), 403, 'turned_off'],
+        'its line left out of the settings' => [fn () => config(['madad.MA-04d.rights.translate' => null]), 403, 'turned_off'],
+        'a plan without translated captions' => [fn (Device $d) => callChecksFor($d, [], 'free'), 403, 'feature_not_in_plan'],
+        'taken from this person' => [fn (Device $d) => $d->user->forceFill(['entitlement_overrides' => ['features' => ['call_translate' => false]]])->save(), 403, 'feature_not_in_plan'],
+        'no model may get words of a call' => [fn () => config(['madad.MA-04d.engines_not_allowed' => ['anthropic']]), 503, 'provider_not_configured'],
     ]);
 
     it('keeps the file chosen for the call, with a new number for each other choice', function (): void {
