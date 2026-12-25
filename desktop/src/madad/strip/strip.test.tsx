@@ -7,7 +7,7 @@ import { FrameView } from "../frame";
 import { PRIVACY, type PrivacyKind } from "../frame/privacy";
 import type { AgreedItem, CallState, CheckCard, Fact, FinishedLine, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
 import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
 import { answersOf, cardFor } from "./shown";
@@ -95,16 +95,46 @@ describe("a rule of the user", () => {
 });
 
 describe("while no card is open", () => {
-  const good = () => screen.queryByText(word("L.okQuiet", "en")) !== null;
+  const CASES: [Partial<CallState> | null, WordKey][] = [
+    [{}, "L.okQuiet"],
+    [{ looks: "on" }, "L.okQuiet"],
+    // Nobody writes a sentence, and the lines are looked at as before.
+    [{ sentences: "off" }, "L.okQuiet"],
+    [{ sentences: "off", sentences_why: "used_up" }, "L.okQuiet"],
+    [null, "strip.emptyCheck"],
+    [{ checks: "paused" }, "strip.noChecks"],
+    [{ checks: "off", pack: undefined, looks: "off" }, "strip.noChecks"],
+    [{ file_id: undefined, pack: undefined }, "strip.noFile"],
+    [{ pack: undefined }, "strip.fileNotRead"],
+    [{ pack: { state: "none" } }, "strip.fileNotRead"],
+    [{ pack: { state: "reading", read: 3, of: 10 } }, "strip.fileNotRead"],
+    [{ looks: "off" }, "strip.notAll"],
+    [{ looks: "off", pack: undefined }, "strip.fileNotRead"],
+  ];
+  const calm = [...new Set(CASES.map(([, key]) => key))];
 
-  it("says that nothing is wrong only when the file is read and the checks run", () => {
-    const says = (change: Partial<CallState> | null) => {
-      draw({ call: { state: change ? { ...state, ...change } : undefined } });
-      const is = [good(), text().includes(word("strip.emptyCheck", "en")), text().includes(word("strip.noChecks", "en"))];
-      cleanup();
-      return is.indexOf(true);
-    };
-    expect([says({}), says(null), says({ pack: undefined }), says({ pack: { state: "reading", read: 3, of: 10 } }), says({ checks: "paused" }), says({ checks: "off" })]).toEqual([0, 1, 1, 1, 2, 2]);
+  it("says that nothing is wrong only when all of it is checked, and else what is not", () => {
+    for (const lang of LANGS) {
+      for (const [change, key] of CASES) {
+        draw({ lang, call: { state: change ? { ...state, ...change } : undefined } });
+        expect(calm.filter((other) => text().includes(word(other, lang))), `${lang} ${JSON.stringify(change)}`).toEqual([key]);
+        cleanup();
+      }
+    }
+  });
+
+  it("says the same in a low window, where the tick is the sign for it", () => {
+    for (const lang of LANGS) {
+      for (const [change, key] of CASES) {
+        draw({ lang, as: "row", call: { state: change ? { ...state, ...change } : undefined } });
+        const line = document.querySelector(".mds-row .mds-line")!;
+        const isGood = key === "L.okQuiet";
+        expect([line.hasAttribute("data-good"), line.textContent], `${lang} ${JSON.stringify(change)}`).toEqual([isGood, word(isGood ? key : "switch.check", lang)]);
+        fireEvent.click(document.querySelector(".mds-row button")!);
+        expect(document.querySelector(".mds-over")!.textContent).toContain(word(key, lang));
+        cleanup();
+      }
+    }
   });
 
   it("shows the deal so far: what both agreed, what one side said, and what nobody said yet", () => {
