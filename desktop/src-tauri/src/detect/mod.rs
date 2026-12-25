@@ -356,16 +356,10 @@ fn show_target(app: &AppHandle, payload: crate::commands::AskPayload) {
     if payload.v2 { crate::overlay::show_prompt(app, payload) } else { crate::overlay::show_ask(app, payload) }
 }
 
-/// Hides the prompt that showed for `target` (both when it is no longer known: it went meanwhile).
-fn hide_target(app: &AppHandle, target: Option<&AskTarget>) {
-    match target.map(|t| t.v2) {
-        Some(true) => crate::overlay::hide_prompt(app),
-        Some(false) => crate::overlay::hide_ask(app),
-        None => {
-            crate::overlay::hide_prompt(app);
-            crate::overlay::hide_ask(app);
-        }
-    }
+/// The prompt `id` is over, in whichever look it showed: each window goes only while it is still that prompt's.
+fn hide_target(app: &AppHandle, id: &str) {
+    crate::overlay::hide_prompt(app, id);
+    crate::overlay::hide_ask(app, id);
 }
 
 /// The name the system gives a tree's app: its bundle's display name on a Mac, its file's description on Windows. A Mac
@@ -413,7 +407,8 @@ fn address_bars(root_pid: u32) -> Option<Vec<String>> {
 }
 
 /// Goes once its clock says so; looks again often enough to follow what holds it. In the second look, going counts as
-/// Not now (the tree isn't offered again until it lets go of the microphone).
+/// Not now (the tree isn't offered again until it lets go of the microphone), also for a prompt another has replaced on
+/// the screen by then: that one stays, with its own time.
 fn expire_ask_later(app: &AppHandle, id: String) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -434,7 +429,7 @@ fn expire_ask_later(app: &AppHandle, id: String) {
                         if target.v2 {
                             lock(&app.state::<crate::AppState>().detect.ask).suppress(target.root_pid);
                         }
-                        hide_target(&app, Some(&target));
+                        hide_target(&app, &id);
                     }
                     return;
                 }
@@ -459,8 +454,9 @@ pub fn pointer_over_prompt<R: tauri::Runtime>(app: &tauri::AppHandle<R>, over: b
     }
 }
 
-/// `why` holds the prompt `id` (`on`), or no longer does. Its page is told whether anything holds it (`ask:held`): it
-/// goes only when the core says so (`ask:hide`), and its line stands still while it is held.
+/// `why` holds the prompt `id` (`on`), or no longer does. Its page is told whether anything holds it (`ask:held`, which
+/// names it: a page showing another one leaves it): it goes only when the core says so (`ask:hide`), and its line stands
+/// still while it is held.
 fn set_hold<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &crate::AppState, id: &str, why: Hold, on: bool) {
     let held = {
         let mut asks = lock(&state.detect.asks);
@@ -471,7 +467,7 @@ fn set_hold<R: tauri::Runtime>(app: &tauri::AppHandle<R>, state: &crate::AppStat
         (target.v2 && now != before).then_some(now)
     };
     if let Some(held) = held {
-        let _ = app.emit_to(crate::overlay::MIC_PROMPT, "ask:held", held);
+        let _ = app.emit_to(crate::overlay::MIC_PROMPT, "ask:held", serde_json::json!({ "id": id, "held": held }));
     }
 }
 
@@ -519,7 +515,7 @@ fn ask_automation_later(app: &AppHandle, id: String, bundle: String) {
                 target.chip = chip_subject(&target.tree, target.system.as_deref(), &web_calls::now());
                 target_payload(&id, target, assist)
             };
-            crate::overlay::show_prompt(&app, payload);
+            crate::overlay::put_prompt(&app, payload);
             set_hold(&app, &state, &id, Hold::Dialog, false);
         })
         .ok();
@@ -722,7 +718,7 @@ pub async fn answer_ask(app: &AppHandle, id: &str, answer: &str) -> AppResult<()
     // Never for … in the second look: the prompt says so for 5 s, with Undo ([`undo_never`]), then goes.
     let confirms = answer == "never" && target.as_ref().is_some_and(|t| t.v2);
     if !confirms {
-        hide_target(app, target.as_ref());
+        hide_target(app, id);
     }
     let keep = |rule: Option<SiteRule>| -> AppResult<Option<(Vec<SiteRule>, Vec<SiteRule>)>> {
         let Some(rule) = rule else { return Ok(None) };
@@ -870,7 +866,7 @@ fn hide_after_undo_time(app: &AppHandle, id: String) {
             if undo.as_ref().is_some_and(|(u, _)| u.id == id) { undo.take() } else { None }
         };
         if mine.is_some() {
-            crate::overlay::hide_prompt(&app);
+            crate::overlay::hide_prompt(&app, &id);
         }
     });
 }
@@ -884,7 +880,7 @@ pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
         if kept.as_ref().is_some_and(|(u, _)| u.id == id) { kept.take() } else { None }
     };
     let Some((undo, Some(target))) = undo else {
-        crate::overlay::hide_prompt(app);
+        crate::overlay::hide_prompt(app, id);
         return Ok(());
     };
     let settings = match state.update_settings(|s| s.site_rules = undone_rules(&s.site_rules, &undo)) {
@@ -908,7 +904,7 @@ pub fn undo_never(app: &AppHandle, id: &str) -> AppResult<()> {
         holding
     };
     if !holding {
-        crate::overlay::hide_prompt(app);
+        crate::overlay::hide_prompt(app, id);
         return Ok(());
     }
     let again = target.again(steady_ms());
@@ -1246,6 +1242,29 @@ mod tests {
         let mut later = after.clone();
         later.push(rule("x", "example.org", "never"));
         assert_eq!(undone_rules(&later, &undo), vec![rule("x", "example.org", "never"), rule("a", "slack.com", "other")]);
+    }
+
+    #[test]
+    fn a_prompt_s_end_names_it_and_a_late_word_for_it_never_reaches_the_next_one() {
+        let code = include_str!("mod.rs");
+        let body = |at: &str| {
+            let from = &code[code.find(at).unwrap_or_else(|| panic!("{at}"))..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        // Every end says which prompt it means; the windows decide whether it still has them (`overlay::AskedFor`).
+        assert!(body("fn expire_ask_later(").contains("hide_target(&app, &id);"));
+        assert!(body("pub async fn answer_ask(").contains("hide_target(app, id);"));
+        assert!(body("fn hide_after_undo_time(").contains("crate::overlay::hide_prompt(&app, &id);"));
+        assert_eq!(body("pub fn undo_never(").matches("crate::overlay::hide_prompt(app, id);").count(), 2);
+        let hide = body("fn hide_target(");
+        assert!(hide.contains("crate::overlay::hide_prompt(app, id);") && hide.contains("crate::overlay::hide_ask(app, id);"), "{hide}");
+        // A replaced prompt still counts as Not now when its time is over.
+        let over = body("fn expire_ask_later(");
+        assert!(over.find(".suppress(target.root_pid);").unwrap() < over.find("hide_target(&app, &id);").unwrap(), "{over}");
+        // Its site named late (the Automation permission) and what holds it are its own too.
+        let named = body("fn ask_automation_later(");
+        assert!(named.contains("crate::overlay::put_prompt(&app, payload);") && !named.contains("show_prompt("), "{named}");
+        assert!(body("fn set_hold<").contains("\"ask:held\", serde_json::json!({ \"id\": id, \"held\": held }));"));
     }
 
     #[test]

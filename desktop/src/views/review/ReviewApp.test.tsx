@@ -394,10 +394,14 @@ describe("ask chip, its first look (ca_mic_prompt_v2 off)", () => {
     expect(askChip()).toBeInTheDocument();
   });
 
-  it("goes away on ask:hide", async () => {
+  it("goes away on its own ask:hide, not on that of a chip it replaced", async () => {
     await renderWindow();
-    await emitEvent("ask:show", makeAskPayload());
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:show", makeAskPayload({ id: "ask-first" }));
+    await emitEvent("ask:show", makeAskPayload({ id: "ask-second", name: "Softphone.exe", app: null, browser: false, site: null }));
+    // The first one's 8 s are over: the second stays for its own.
+    await emitEvent("ask:hide", "ask-first");
+    expect(screen.getByTestId("ask-text")).toHaveTextContent("Softphone is using the microphone");
+    await emitEvent("ask:hide", "ask-second");
     expect(askChip()).not.toBeInTheDocument();
   });
 
@@ -417,10 +421,10 @@ describe("ask chip, its first look (ca_mic_prompt_v2 off)", () => {
 
   it("shows in front of the after-call chip, which comes back when it goes", async () => {
     await renderWindow(makeAfterCallState({ ask: makeChipItem("p1") }));
-    await emitEvent("ask:show", makeAskPayload());
+    await emitEvent("ask:show", makeAskPayload({ id: "ask-front" }));
     expect(askChip()).toBeInTheDocument();
     expect(chip()).not.toBeInTheDocument();
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:hide", "ask-front");
     expect(chip()).toBeInTheDocument();
   });
 });

@@ -2611,9 +2611,10 @@ export interface EventPayloads {
   "recovered:changed": null;
   "aftercall:state": AfterCallState;
   "ask:show": AskPayload;
-  "ask:hide": null;
-  /** Whether anything holds the "Record?" prompt now (the pointer over it, its menu, the Automation dialog): the core's. */
-  "ask:held": boolean;
+  /** The "Record?" prompt that is over, by its id: a page that shows another one by then keeps it. */
+  "ask:hide": string;
+  /** Whether anything holds that prompt now (the pointer over it, its menu, the Automation dialog): the core's. */
+  "ask:held": { id: string; held: boolean };
   "uploads:changed": UploadItem[];
   "main:navigate": NavigatePayload;
   "recording:marked": MarkPayload;

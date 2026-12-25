@@ -172,12 +172,12 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     await renderPrompt();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     await emitEvent("ask:show", v2({ id: "ask-d" }));
-    await emitEvent("ask:held", true);
+    await emitEvent("ask:held", { id: "ask-d", held: true });
     expect(prompt()).toHaveClass("el-mic-chip--held");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
-    await emitEvent("ask:held", false);
+    await emitEvent("ask:held", { id: "ask-d", held: false });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
@@ -185,14 +185,34 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     expect(prompt()).not.toHaveClass("el-mic-chip--held");
     expect(callsOf("ask_answer")).toHaveLength(0);
     // The core says it went (its 12 s, counted as Not now): only then.
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:hide", "ask-d");
+    expect(prompt()).not.toBeInTheDocument();
+  });
+
+  it("the end of a prompt another has replaced leaves the new one alone, and what held the old one doesn't hold it", async () => {
+    await renderPrompt();
+    await emitEvent("ask:show", v2({ id: "ask-first", site: "meet.google.com", product: "Google Meet" }));
+    await emitEvent("ask:held", { id: "ask-first", held: true });
+    // A second app takes the microphone: its prompt takes the first one's place.
+    await emitEvent("ask:show", v2({ id: "ask-second", name: "net.whatsapp.WhatsApp", app: "WhatsApp", browser: false, site: null }));
+    expect(title()).toHaveTextContent("WhatsApp is using your microphone");
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    // The first one's 12 s are over, and its hold with it.
+    await emitEvent("ask:held", { id: "ask-first", held: true });
+    await emitEvent("ask:hide", "ask-first");
+    expect(title()).toHaveTextContent("WhatsApp is using your microphone");
+    expect(prompt()).not.toHaveClass("el-mic-chip--held");
+    // Its own hold and its own end count.
+    await emitEvent("ask:held", { id: "ask-second", held: true });
+    expect(prompt()).toHaveClass("el-mic-chip--held");
+    await emitEvent("ask:hide", "ask-second");
     expect(prompt()).not.toBeInTheDocument();
   });
 
   it("the pointer is the core's to hold; its menu is told to the core", async () => {
     await renderPrompt();
     await emitEvent("ask:show", v2({ id: "ask-m" }));
-    await emitEvent("ask:held", true);
+    await emitEvent("ask:held", { id: "ask-m", held: true });
     expect(callsOf("ask_hold")).toEqual([]);
     fireEvent.click(more());
     expect(callsOf("ask_hold")).toEqual([{ id: "ask-m", over: true }]);
@@ -229,7 +249,7 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     fireEvent.click(more());
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Never for WhatsApp" }));
     expect(await screen.findByTestId("mic-chip-never")).toHaveTextContent("WhatsApp won't be asked about again.");
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:hide", "ask-o");
     expect(screen.queryByTestId("mic-chip-never")).toBeNull();
   });
 
@@ -241,7 +261,7 @@ describe("the Record? prompt's own window (CA-A6)", () => {
     const line = await screen.findByTestId("mic-chip-never");
     expect(line).toHaveTextContent("Couldn't save that. claude.ai may be asked about again.");
     expect(within(line).queryByRole("button", { name: "Undo" })).toBeNull();
-    await emitEvent("ask:hide", null);
+    await emitEvent("ask:hide", "ask-x");
     expect(screen.queryByTestId("mic-chip-never")).toBeNull();
   });
 

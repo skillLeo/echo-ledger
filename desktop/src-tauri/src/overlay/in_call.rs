@@ -35,9 +35,11 @@ type Show = Box<dyn FnOnce() + Send>;
 static WAITING: Mutex<VecDeque<(&'static str, &'static str, Show)>> = Mutex::new(VecDeque::new());
 
 /// Whether `label` waits (pure): in a call with the flag on, it is one of the panels and another of them is on the
-/// screen. The same window asked for again (the after-call window's chip over its card) never waits for itself.
+/// screen. The same window asked for again (the after-call window's chip over its card, a prompt in the place of another)
+/// never waits, for itself or for the other panel: it is on the screen already (both came before the call), and what it
+/// shows changes in place.
 pub fn must_wait(label: &str, in_call: bool, on_screen: &[&str]) -> bool {
-    in_call && PANELS.contains(&label) && on_screen.iter().any(|other| *other != label && PANELS.contains(other))
+    in_call && PANELS.contains(&label) && !on_screen.contains(&label) && on_screen.iter().any(|other| PANELS.contains(other))
 }
 
 /// The queue with `label`'s show for `reason` added (pure on the queue): at the end, or in the place of the one it waits

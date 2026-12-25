@@ -44,6 +44,8 @@ export default function ReviewApp() {
   const lang = useKeptLanguage();
   const [state, setState] = useState<AfterCallState>(EMPTY);
   const [ask, setAsk] = useState<AskPayload | null>(null);
+  // The ask chip `id` is over (answered or timed out here, or as the core says): another one in its place stays.
+  const closeAsk = useCallback((id: string) => setAsk((current) => (current?.id === id ? null : current)), []);
 
   useEffect(() => {
     let alive = true;
@@ -57,16 +59,15 @@ export default function ReviewApp() {
         setState(s ? { ...EMPTY, ...s } : EMPTY);
       }),
       listenTo("ask:show", setAsk),
-      listenTo("ask:hide", () => setAsk(null)),
+      listenTo("ask:hide", closeAsk),
     ];
     announceReady(subscriptions, () => alive);
     return () => {
       alive = false;
       subscriptions.forEach((p) => p.then((unlisten) => unlisten()).catch(() => undefined));
     };
-  }, []);
+  }, [closeAsk]);
 
-  const closeAsk = useCallback((id: string) => setAsk((current) => (current?.id === id ? null : current)), []);
   const drop = useCallback((part: "ask" | "done" | "group" | "refused") => setState((s) => ({ ...s, [part]: null })), []);
   const dropRefused = useCallback(() => drop("refused"), [drop]);
 
