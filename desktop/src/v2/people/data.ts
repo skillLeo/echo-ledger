@@ -215,7 +215,8 @@ export interface PeopleSource {
 }
 
 /** What went wrong, in the server's own codes; each has its words (words.ts, "why.…"). Anything else is `failed`. */
-export const WHYS = ["not_allowed", "fact_changed", "fix_needs_value", "fix_needs_day", "fix_needs_included", "rule_needs_number", "rule_one_number", "rule_needs_money", "rules_full", "rule_changed"] as const;
+export const WHYS = ["not_allowed", "fact_changed", "fix_needs_value", "fix_needs_day", "fix_needs_included", "rule_needs_number", "rule_one_number", "rule_needs_money", "rules_full", "rule_changed",
+  "not_checked", "rate_limited", "turned_off", "feature_not_in_plan", "budget_exhausted"] as const;
 export type Why = "offline" | "failed" | (typeof WHYS)[number];
 
 /** What went wrong, without any of the person's words. */

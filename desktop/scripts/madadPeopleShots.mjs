@@ -42,6 +42,13 @@ for (const lang of ["en", "ar", "ur"]) {
   SHOTS.push([`23-rule-asks-${lang}-dark`, `page=person&tab=rules&lang=${lang}`, 1440, 900, [["write", rule, silent], ["key", "Enter"]]]);
   SHOTS.push([`22-calls-only-${lang}-dark`, `page=list&only=calls&lang=${lang}`, 1440, 900], [`24-server-${lang}-dark`, `page=teach&only=server&lang=${lang}`, 1440, 900]);
 }
+// A sentence that was tried, with the cards of a call: a price, a rule behind its press and open, a day off, nothing, and nobody could look.
+const TRIED = [["price", "4,000 SAR?"], ["rule", "4,200 SAR?"], ["day", "1/1?"], ["quiet", "OK."], ["later", "OK, later."]];
+for (const lang of ["en", "ar", "ur"]) for (const [what, said] of TRIED) {
+  const steps = [["fill", "#el-people-could-say", said], ["key", "Enter"]];
+  SHOTS.push([`24-try-${what}-${lang}-dark`, `page=teach&only=try&lang=${lang}`, 1440, 900, steps]);
+  if (what === "rule") SHOTS.push([`24-try-shown-${lang}-light`, `page=teach&only=try&lang=${lang}&theme=light`, 1100, 800, [...steps, ["press", { en: "Show", ar: "إظهار", ur: "دکھائیں" }[lang]]]]);
+}
 for (const state of ["loading", "failed", "offline"]) SHOTS.push([`22-${state}-en-dark`, `page=list&state=${state}`, 1440, 900]);
 
 /** Every element whose own text or controls stand past its box, or past the page. */
@@ -87,6 +94,7 @@ try {
         for (const [what, on, text] of steps) {
           if (what === "press") await page.getByRole("button", { name: on, exact: true }).click();
           else if (what === "write") await page.getByRole("textbox", { name: on, exact: true }).fill(text);
+          else if (what === "fill") await page.fill(on, text);
           else if (what === "type") await page.getByRole("combobox", { name: on }).first().fill(text);
           else await page.keyboard.press(on);
         }

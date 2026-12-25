@@ -87,6 +87,27 @@ describe("People & projects in the app", () => {
     await waitFor(() => expect(document.querySelector(".el-people-today")).toBeNull());
   }, 120_000);
 
+  it("has a place to try a sentence only where the checks of a call are on", async () => {
+    for (const on of [true, false]) {
+      app({ md_people: true, md_check: on });
+      respond("person_try", { answer: "quiet", card: null });
+      await openPlace("People & projects");
+      fireEvent.click(within(await list()).getByRole("button", { name: "Omar Trading" }));
+      await settle();
+      fireEvent.click((await screen.findAllByRole("button", { name: /^Teach / }, WAIT))[0]);
+      await settle();
+      const field = document.querySelector<HTMLInputElement>("#el-people-could-say");
+      expect(field !== null, String(on)).toBe(on);
+      if (field) {
+        fireEvent.change(field, { target: { value: " We can start on Sunday. " } });
+        fireEvent.submit(field.form!);
+        expect(await screen.findByText("Nothing to fix")).toBeInTheDocument();
+        expect(callsOf("person_try")).toEqual([{ id: "c0", text: "We can start on Sunday." }]);
+      }
+      cleanup();
+    }
+  }, 120_000);
+
   it("changes nothing while the flag is off, and asks the server for nothing new", async () => {
     app({});
     await openPlace("Projects");

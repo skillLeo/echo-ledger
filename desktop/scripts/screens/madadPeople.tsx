@@ -2,6 +2,7 @@
 //   madadPeople.html?page=list|person|teach|first&tab=facts|calls|documents|rules&lang=en|ar|ur&theme=dark|light
 //     &platform=macos|windows&state=loading|failed|offline
 //     &only=calls (there are calls, and nobody yet) &only=server (what the server cannot do yet is missing, as in the app)
+//     &only=try (as in the app, where a sentence can be tried: 4,000 a card, 4,200 a rule, 1 January a day off, "later" nobody could look)
 // The side bar is only the app's place around the page: nothing in it does anything here.
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -13,6 +14,8 @@ import { Icons, NavItem, Sidebar } from "../../src/v2/components";
 import { People, type PeopleView } from "../../src/v2/people/People";
 import type { PersonTab } from "../../src/v2/people/PersonPage";
 import { SAMPLE_NOW, sampleSource } from "../../src/v2/people/sample";
+import { PeopleError } from "../../src/v2/people/data";
+import { triedFrom, type Tried } from "../../src/v2/people/tried";
 import { wordsOf, type PeopleLang } from "../../src/v2/people/words";
 
 const params = new URLSearchParams(location.search);
@@ -47,7 +50,7 @@ const NAV: Record<PeopleLang, string[]> = {
 };
 const ICONS = [Icons.RecordIcon, Icons.LibraryIcon, Icons.UsersIcon, Icons.CaptionsIcon, Icons.HeadsetIcon, Icons.AskIcon, Icons.BellIcon];
 const source = sampleSource(lang, { empty: page === "first", wait: state === "loading", fail: state === "failed" || state === "offline" ? state : null });
-const only = one("only", ["all", "calls", "server"], "all");
+const only = one("only", ["all", "calls", "server", "try"], "all");
 if (only === "calls") {
   const all = await source.list();
   source.list = async () => ({ people: [], loose: all.loose, suggestion: null });
@@ -55,6 +58,26 @@ if (only === "calls") {
 if (only === "server") {
   delete source.tryIt;
   delete source.addText;
+}
+if (only === "try") {
+  const { person, teaching } = source;
+  source.person = async (id) => ({ ...(await person(id)), tries: [] });
+  source.teaching = async (id) => ({ ...(await teaching(id)), examples: [] });
+  delete source.addText;
+  delete source.rateTry;
+  // Cards as the relay sends them.
+  const sar = (value: number) => ({ kind: "amount" as const, value, unit: "SAR" });
+  const card = { id: "card-them-1-1", why: { line_id: "them-1" }, since_ms: 0, level: "amber" as const };
+  const call = { kind: "call" as const, recording_id: "rec-12-1", at: "2026-12-01T15:12:00+03:00", playable: true, start_ms: 872_000, end_ms: 875_000, said_by: "them" as const, quote: "Five thousand for the website is fine.", quote_lang: "en" };
+  const cards: [string, Tried][] = [
+    ["4,000", { answer: "card", card: { ...card, check: 1, title_key: "check.price_changed", proof: [call], vars: { agreed: sar(5000), now: sar(4000), difference: sar(1000) } } }],
+    ["4,200", { answer: "card", card: { ...card, check: 6, title_key: "check.your_rule", proof: [{ kind: "rule", rule_id: "1", text: "Do not go below 4,500 SAR." }], vars: { op: "at_least", limit: sar(4500), now: sar(4200) } } }],
+    ["1", { answer: "card", card: { ...card, check: 4, title_key: "check.day_off", proof: [{ kind: "calendar", country: "SA", date: "2027-01-01", source: "Calendar" }], vars: { date: "2027-01-01", country: "SA", reason: "weekend", better: "2027-01-03" } } }],
+  ];
+  source.tryIt = async (_, said) => {
+    if (said.includes("later")) throw new PeopleError("not_checked");
+    return triedFrom(cards.find(([words]) => said.includes(words))?.[1] ?? { answer: "quiet", card: null }, { name: "James", rules: ["1"] }, wordsOf(lang));
+  };
 }
 const start: PeopleView = page === "person" || page === "teach" ? { page, id: params.get("id") ?? "james" } : { page: "list" };
 const said = (what: string) => console.info(`people: ${what}`);

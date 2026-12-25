@@ -1282,6 +1282,7 @@ pub fn run() {
             people::person_rule_read,
             people::person_rule_save,
             people::person_rule_delete,
+            people::person_try,
             people::fact_answer,
             people::topic_answer,
             commands::client_files_pick,

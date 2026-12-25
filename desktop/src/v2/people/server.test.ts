@@ -149,6 +149,28 @@ describe("what a press sends", () => {
     expect(callsOf("person_get")).toHaveLength(2);
   });
 
+  it("offers to try a sentence only where the checks are on, and sends its words and no other", async () => {
+    expect(source().tryIt).toBeUndefined();
+    const card = { id: "card-them-1-1", check: 6, level: "amber", title_key: "check.your_rule", why: { line_id: "them-1" }, since_ms: 0, proof: [{ kind: "rule", rule_id: "r2", text: "x" }], vars: { op: "at_least", limit: sar(4500), now: sar(4000) } };
+    respondWith("person_rules", () => ({ data: ["r1", "r2"].map((id) => ({ id, topic_id: null, text: "x", private: true, op: null, kind: null, value: null, updated_at: "v1" })) }));
+    respondWith("person_try", () => ({ answer: "card", card }));
+    const one = serverSource("en", { tries: true });
+    await one.person("p1");
+    expect(await one.tryIt!("p1", "Four thousand, right?")).toMatchObject({ kind: "rule", private: true, ruleNumber: 2 });
+    expect(callsOf("person_try")).toEqual([{ id: "p1", text: "Four thousand, right?" }]);
+  });
+
+  it("says why a sentence was not looked at, and never that there is nothing", async () => {
+    const one = serverSource("en", { tries: true });
+    const why = async () => (await failed(one.tryIt!("p1", "Four thousand, right?")))?.why;
+    for (const [given, expected] of [["relay_unavailable", "not_checked"], ["rate_limited", "rate_limited"], ["turned_off", "turned_off"], ["feature_not_in_plan", "feature_not_in_plan"], ["budget_exhausted", "budget_exhausted"], ["offline", "offline"], ["not_found", "failed"]]) {
+      respondWith("person_try", code(given));
+      expect(await why(), given).toBe(expected);
+    }
+    respondWith("person_try", () => ({ answer: "not_checked", card: null }));
+    expect(await why()).toBe("not_checked");
+  });
+
   it("sends a place, or that nobody is to be asked again, and what is right about a fact", async () => {
     await source().setWhere("p1", "SA/riyadh");
     await source().setWhere("p1", null);
