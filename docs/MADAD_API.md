@@ -525,8 +525,10 @@ Body, each part may be missing: `{"name": "Ali Hassan", "number": "+966 50 123 4
 
 - **It is a question, never an answer.** Anybody can take any name for a meeting. The app opens no file, asks for no ticket and
   shows nothing of a file until our user picked it (`file.pick`), also when only one is suggested.
-- `last` comes only when the screen says nothing about who it is. A name or a number that no file has is a new person, and gets
-  no suggestion.
+- `last` comes only when the screen says nothing about who it is: nothing was read, or a title that holds only what the app
+  writes itself ("Zoom Meeting", "WhatsApp voice call 0:12", a meeting's code). A name, a number or any other word that no
+  file has can be a new person, and gets no suggestion. The page says it in words of its own ("your last call here"), never
+  with the look of a match.
 - The same name counts in other Arabic letters (علي, علی), with emoji, and with what a meeting adds ("(Guest)", "(Host)").
   A name that is only similar, or the same one in another script, is not suggested: they may be two people.
 - A teammate's file, one of another workspace and a deleted one are never suggested, and nothing tells that they are there.
