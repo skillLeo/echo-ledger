@@ -82,25 +82,45 @@ impl Row {
 
     /// Who may hear `question` now, the best first.
     fn who(&self, question: &Question) -> VecDeque<&(Seat, u32)> {
-        let code = Language::new(&question.language, question.english_inside).code;
-        let mixed = question.english_inside.then(|| format!("{code}+en"));
+        let who = self.who_hears(&question.language, question.english_inside);
+        who.filter(|(seat, _)| question.not_family.as_deref() != Some(seat.engine.info().family))
+            .collect()
+    }
+
+    /// The engines that may listen to a line in this language again, the best first. One of the live engine's family is among
+    /// them: who asks knows whose vote counts already.
+    pub fn for_again(&self, language: &str, english_inside: bool) -> Vec<Arc<dyn ClipEngine>> {
+        self.who_hears(language, english_inside)
+            .map(|(seat, _)| Arc::clone(&seat.engine))
+            .collect()
+    }
+
+    fn who_hears(
+        &self,
+        language: &str,
+        english_inside: bool,
+    ) -> impl Iterator<Item = &(Seat, u32)> {
+        let code = Language::new(language, english_inside).code;
+        let mixed = english_inside.then(|| format!("{code}+en"));
         let order = mixed
             .iter()
             .map(String::as_str)
             .chain([code.as_str(), OTHER])
             .find_map(|key| self.order.get(key));
-        let may = |(seat, _): &&(Seat, u32)| {
+        let may = move |(seat, _): &&(Seat, u32)| {
             let info = seat.engine.info();
-            info.languages.contains(&code.as_str())
-                && question.not_family.as_deref() != Some(info.family)
-                && !self.rests.rests(info.vendor)
+            info.languages.contains(&code.as_str()) && !self.rests.rests(info.vendor)
         };
         order
             .into_iter()
             .flatten()
             .filter_map(|id| self.seats.get(id.as_str()))
             .filter(may)
-            .collect()
+    }
+
+    /// No engine has a key.
+    pub fn is_empty(&self) -> bool {
+        self.seats.is_empty()
     }
 
     /// Whether anybody may hear `question` now. When not, the app need not wait.
@@ -514,7 +534,7 @@ mod tests {
             "ar".to_owned(),
             vec!["soniox-async-v6".to_owned(), "sada".to_owned()],
         )]);
-        let seats = vec![stage.row.seats["sada"].clone()];
+        let seats = vec![stage.row.seats["sada"].0.clone()];
         assert_eq!(
             Row::new(seats, order, Arc::default())
                 .who(&line("ar"))
@@ -607,7 +627,12 @@ mod tests {
         for (patience_ms, second_after) in [(300, 900), (5_000, 1_500)] {
             let stage = stage();
             stage.answers_after("mai-2.5", NEVER);
-            let mut seats: Vec<Seat> = stage.row.seats.values().cloned().collect();
+            let mut seats: Vec<Seat> = stage
+                .row
+                .seats
+                .values()
+                .map(|(seat, _)| seat.clone())
+                .collect();
             for seat in &mut seats {
                 seat.patience = Duration::from_millis(patience_ms);
             }

@@ -11,13 +11,14 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use madad_engines::info::Kind;
-use madad_engines::{ClipEngine, Key, Settings, SetupError, Sound, registry};
+use madad_engines::{ClipEngine, Judge, Key, Settings, SetupError, Sound, registry};
 use serde::Deserialize;
 
+use super::again::{AgainConfig, Listeners};
 use super::row::{LONGEST_PATIENCE, Rests, Row, Seat};
 
 /// The server's name for each company, and the one the engines have.
-const COMPANIES: [(&str, &str); 8] = [
+const COMPANIES: [(&str, &str); 9] = [
     ("soniox", "Soniox"),
     ("groq", "Groq"),
     ("elevenlabs", "ElevenLabs"),
@@ -26,14 +27,21 @@ const COMPANIES: [(&str, &str); 8] = [
     ("openai", "OpenAI"),
     ("echonova", "EchoNova"),
     ("munsit", "Munsit"),
+    ("gemini", "Google"),
 ];
 
 /// relay.toml, `[ears]`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EarsConfig {
+    /// Start at a short pause of the other side, before the live engine has finished the line ([`super::early`]).
+    pub early: bool,
+    /// Whose voices this relay hears. `test`: invented ones only, and then an engine may hear them that is closed for real
+    /// calls. Only a relay whose tickets come from no server may say it ([`crate::config`]).
+    pub sound: Sound,
     /// Ids of engines by language, the best first: `ar`, `ar+en` (Arabic with English in it), `ur`, ... and `other`.
     pub row: HashMap<String, Vec<String>>,
+    /// Also those of the judges.
     pub engines: HashMap<String, EngineConfig>,
 }
 
@@ -53,14 +61,15 @@ pub struct EngineConfig {
 impl EarsConfig {
     /// What is wrong in the file, said before the relay starts.
     pub fn check(&self) -> Result<(), String> {
+        for id in self.row.values().flatten() {
+            if registry::info(id).is_some_and(|info| info.kind != Kind::Engine) {
+                return Err(format!("ears: {id} is a judge, no engine"));
+            }
+        }
         let named = self.row.values().flatten().chain(self.engines.keys());
         for id in named {
-            match registry::info(id) {
-                None => return Err(format!("ears: no engine {id:?}")),
-                Some(info) if info.kind != Kind::Engine => {
-                    return Err(format!("ears: {id} is a judge, no engine"));
-                }
-                Some(_) => {}
+            if registry::info(id).is_none() {
+                return Err(format!("ears: no engine {id:?}"));
             }
         }
         for (id, engine) in &self.engines {
@@ -108,13 +117,25 @@ impl fmt::Debug for Given {
 pub type Make =
     dyn Fn(&str, &Key, &Settings) -> Result<Arc<dyn ClipEngine>, SetupError> + Send + Sync;
 
-/// The row as it is now. One for the relay, for all calls together.
+/// The same for a judge: [`registry::judge`].
+pub type MakeJudge =
+    dyn Fn(&str, &Key, &Settings) -> Result<Arc<dyn Judge>, SetupError> + Send + Sync;
+
+/// The engines and the judges as they are now. One for the relay, for all calls together.
 pub struct Engines {
     config: EarsConfig,
+    again: AgainConfig,
     make: Box<Make>,
+    make_judge: Box<MakeJudge>,
     rests: Arc<Rests>,
     keys: Mutex<BTreeMap<String, CompanyKey>>,
-    row: RwLock<Arc<Row>>,
+    now: RwLock<Arc<Now>>,
+}
+
+#[derive(Debug)]
+struct Now {
+    row: Arc<Row>,
+    judges: Vec<Arc<dyn Judge>>,
 }
 
 impl fmt::Debug for Engines {
@@ -127,24 +148,56 @@ impl fmt::Debug for Engines {
 
 impl Engines {
     /// Nobody hears anything until there are keys.
-    pub fn new(config: EarsConfig) -> Self {
-        Self::made_by(config, Box::new(registry::engine))
+    pub fn new(config: EarsConfig, again: AgainConfig) -> Self {
+        Self::made_by(
+            config,
+            again,
+            Box::new(registry::engine),
+            Box::new(registry::judge),
+        )
     }
 
-    pub fn made_by(config: EarsConfig, make: Box<Make>) -> Self {
+    pub fn made_by(
+        config: EarsConfig,
+        again: AgainConfig,
+        make: Box<Make>,
+        make_judge: Box<MakeJudge>,
+    ) -> Self {
         let rests = Arc::<Rests>::default();
         let row = Arc::new(Row::new(Vec::new(), HashMap::new(), Arc::clone(&rests)));
+        let judges = Vec::new();
         Engines {
             config,
+            again,
             make,
+            make_judge,
             rests,
             keys: Mutex::default(),
-            row: RwLock::new(row),
+            now: RwLock::new(Arc::new(Now { row, judges })),
         }
     }
 
+    fn now(&self) -> Arc<Now> {
+        Arc::clone(&self.now.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
     pub fn row(&self) -> Arc<Row> {
-        Arc::clone(&self.row.read().unwrap_or_else(PoisonError::into_inner))
+        Arc::clone(&self.now().row)
+    }
+
+    /// Who may listen to a line in this language again. `None`: nobody, or it is switched off.
+    pub fn listeners(&self, language: &str, english_inside: bool) -> Option<Listeners> {
+        if !self.again.enabled {
+            return None;
+        }
+        let now = self.now();
+        let engines = now.row.for_again(language, english_inside);
+        // A judge alone settles nothing.
+        (!engines.is_empty()).then(|| Listeners {
+            engines,
+            judges: now.judges.clone(),
+            show_words: self.again.show_words,
+        })
     }
 
     /// The keys the server gave just now. A line that is being heard is heard to its end with the engines it began with.
@@ -165,17 +218,24 @@ impl Engines {
             .into_iter()
             .filter_map(|id| self.seat(id, &given.keys))
             .collect();
+        let judges: Vec<Arc<dyn Judge>> = self
+            .again
+            .judges
+            .iter()
+            .filter_map(|id| self.made(id, &given.keys, &self.make_judge))
+            .collect();
         tracing::info!(
             event = "ears_changed",
             companies = given.keys.len(),
-            engines = seats.len()
+            engines = seats.len(),
+            judges = judges.len()
         );
         let row = Arc::new(Row::new(
             seats,
             self.config.row.clone(),
             Arc::clone(&self.rests),
         ));
-        *self.row.write().unwrap_or_else(PoisonError::into_inner) = row;
+        *self.now.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(Now { row, judges });
         *keys = given.keys;
     }
 
@@ -194,39 +254,47 @@ impl Engines {
     }
 
     fn seat(&self, id: &str, keys: &BTreeMap<String, CompanyKey>) -> Option<Seat> {
+        let patience = self
+            .config
+            .engines
+            .get(id)
+            .and_then(|own| own.patience_ms)
+            .map_or(LONGEST_PATIENCE, Duration::from_millis);
+        self.made(id, keys, &self.make)
+            .map(|engine| Seat { engine, patience })
+    }
+
+    /// The engine or judge with this id, when its company has given a key.
+    fn made<T>(
+        &self,
+        id: &str,
+        keys: &BTreeMap<String, CompanyKey>,
+        make: &dyn Fn(&str, &Key, &Settings) -> Result<T, SetupError>,
+    ) -> Option<T> {
         let info = registry::info(id)?;
         let (company, _) = COMPANIES
             .iter()
             .find(|(_, vendor)| *vendor == info.vendor)?;
         let given = keys.get(*company)?;
         let own = self.config.engines.get(id).cloned().unwrap_or_default();
-        let settings = for_calls(own.model, given.region.clone(), own.opted_out);
-        match (self.make)(id, &Key::new(&given.key), &settings) {
-            Ok(engine) => Some(Seat {
-                engine,
-                patience: own
-                    .patience_ms
-                    .map_or(LONGEST_PATIENCE, Duration::from_millis),
-            }),
+        let settings = Settings {
+            enabled: true,
+            model: own.model,
+            region: given.region.clone(),
+            // Real calls, unless this relay hears none: an engine whose company keeps or learns from a clip in a way nobody
+            // has settled yet then hears nothing, whatever else relay.toml says.
+            sound: self.config.sound,
+            opted_out: own.opted_out,
+            ..Settings::default()
+        };
+        match make(id, &Key::new(&given.key), &settings) {
+            Ok(made) => Some(made),
             Err(error) => {
                 // A place this engine does not have, for example. No setup error holds a key.
                 tracing::warn!(event = "ear_left_out", engine = info.id, reason = %error);
                 None
             }
         }
-    }
-}
-
-/// Real calls: an engine whose company keeps or learns from a clip in a way nobody has settled yet then hears nothing,
-/// whatever relay.toml says.
-fn for_calls(model: Option<String>, region: Option<String>, opted_out: bool) -> Settings {
-    Settings {
-        enabled: true,
-        model,
-        region,
-        sound: Sound::Customers,
-        opted_out,
-        ..Settings::default()
     }
 }
 
@@ -264,6 +332,16 @@ mod tests {
         serde_json::from_str(&format!(r#"{{"keys": {keys}}}"#)).unwrap()
     }
 
+    fn engines(ears: EarsConfig) -> Engines {
+        let again = AgainConfig {
+            enabled: true,
+            judges: vec!["gemini-3.8-flash".to_owned(), "gpt-6.3-astra".to_owned()],
+            ..AgainConfig::default()
+        };
+        assert_eq!(again.check(), Ok(()));
+        Engines::new(ears, again)
+    }
+
     fn anybody(engines: &Engines, language: &str) -> bool {
         engines.row().anybody(&Question {
             clip: Clip::new(vec![1_i16; 16_000]),
@@ -276,7 +354,7 @@ mod tests {
 
     #[test]
     fn an_engine_is_there_as_long_as_the_server_names_its_company() {
-        let engines = Engines::new(ears());
+        let engines = engines(ears());
         assert!(!anybody(&engines, "ar"), "no key yet");
         engines.take(given(r#"{"munsit": {"key": "marker-1", "region": "sa"}}"#));
         assert!(anybody(&engines, "ar"));
@@ -294,20 +372,77 @@ mod tests {
 
     #[test]
     fn an_engine_gets_the_sound_of_real_calls_and_never_passes_as_a_test() {
-        for opted_out in [false, true] {
-            let settings = for_calls(None, None, opted_out);
-            assert_eq!(
-                (settings.enabled, settings.sound, settings.opted_out),
-                (true, Sound::Customers, opted_out)
-            );
+        for (says, wanted) in [("", Sound::Customers), ("sound = \"test\"", Sound::Test)] {
+            for opted_out in [false, true] {
+                let mut ears: EarsConfig = toml::from_str(&format!("{says}\n{EARS}")).unwrap();
+                for id in ["munsit", "gpt-6.3-astra"] {
+                    let own = ears.engines.entry(id.to_owned()).or_default();
+                    own.opted_out = opted_out;
+                }
+                let is_right = move |settings: &Settings| {
+                    assert_eq!(
+                        (settings.enabled, settings.sound, settings.opted_out),
+                        (true, wanted, opted_out)
+                    );
+                };
+                let engines = Engines::made_by(
+                    ears,
+                    engines(EarsConfig::default()).again,
+                    Box::new(move |id, key, settings| {
+                        is_right(settings);
+                        registry::engine(id, key, settings)
+                    }),
+                    Box::new(move |id, key, settings| {
+                        is_right(settings);
+                        registry::judge(id, key, settings)
+                    }),
+                );
+                let row = r#"{"munsit": {"key": "marker-1"}}"#;
+                engines.take(given(row));
+                assert!(anybody(&engines, "ar"));
+            }
         }
+    }
+
+    #[test]
+    fn who_listens_again_is_the_row_of_the_language_and_the_judges_with_a_key() {
+        let engines = engines(ears());
+        assert!(engines.listeners("ar", false).is_none(), "no key yet");
+        engines.take(given(r#"{"gemini": {"key": "marker-9"}}"#));
+        assert!(
+            engines.listeners("ar", false).is_none(),
+            "a judge alone settles nothing"
+        );
+        engines.take(given(
+            r#"{"gemini": {"key": "marker-9"}, "munsit": {"key": "marker-1"}, "openai": {"key": "marker-2"}}"#,
+        ));
+        let who = |language: &str, english: bool| {
+            let listeners = engines.listeners(language, english).unwrap();
+            let engines: Vec<&str> = listeners.engines.iter().map(|one| one.info().id).collect();
+            let judges: Vec<&str> = listeners.judges.iter().map(|one| one.info().id).collect();
+            assert_eq!(
+                judges,
+                ["gemini-3.8-flash", "gpt-6.3-astra"],
+                "in the order of the file"
+            );
+            engines
+        };
+        assert_eq!(who("ar", false), ["munsit"]);
+        assert_eq!(who("ar", true), ["munsit-en-ar"]);
+        assert_eq!(who("en", false), ["gpt-transcribe"]);
+        let off = Engines::new(ears(), AgainConfig::default());
+        off.take(given(r#"{"munsit": {"key": "marker-1"}}"#));
+        assert!(
+            off.listeners("ar", false).is_none(),
+            "off, unless the file says otherwise"
+        );
     }
 
     /// Munsit is closed for real calls (nobody has settled what it keeps). A key in Admin does not open it.
     #[tokio::test]
     async fn an_engine_that_is_closed_for_real_calls_hears_nothing_although_it_has_a_key() {
         use futures_util::StreamExt;
-        let engines = Engines::new(ears());
+        let engines = engines(ears());
         engines.take(given(r#"{"munsit": {"key": "marker-1", "region": "sa"}}"#));
         let question = Question {
             clip: Clip::new(vec![1_i16; 16_000]),
@@ -322,7 +457,7 @@ mod tests {
 
     #[test]
     fn a_place_that_an_engine_does_not_have_leaves_it_out() {
-        let engines = Engines::new(ears());
+        let engines = engines(ears());
         engines.take(given(
             r#"{"munsit": {"key": "marker-1", "region": "the-moon"}}"#,
         ));
@@ -333,16 +468,11 @@ mod tests {
     fn every_company_the_server_names_is_one_of_the_engines() {
         for (company, vendor) in COMPANIES {
             assert!(
-                registry::ALL
-                    .iter()
-                    .any(|info| info.vendor == vendor && info.kind == Kind::Engine),
+                registry::ALL.iter().any(|info| info.vendor == vendor),
                 "{company}"
             );
         }
-        for info in registry::ALL
-            .iter()
-            .filter(|info| info.kind == Kind::Engine)
-        {
+        for info in registry::ALL {
             assert!(
                 COMPANIES.iter().any(|(_, vendor)| *vendor == info.vendor),
                 "{}",
@@ -353,7 +483,7 @@ mod tests {
 
     #[test]
     fn the_same_answer_again_changes_nothing() {
-        let engines = Engines::new(ears());
+        let engines = engines(ears());
         let answer = r#"{"openai": {"key": "marker-2"}}"#;
         engines.take(given(answer));
         let before = engines.row();
@@ -363,7 +493,7 @@ mod tests {
 
     #[test]
     fn no_key_is_ever_printed() {
-        let engines = Engines::new(ears());
+        let engines = engines(ears());
         let answer = given(
             r#"{"openai": {"key": "marker-2"}, "munsit": {"key": "marker-1", "region": "ae"}}"#,
         );
