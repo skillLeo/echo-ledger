@@ -86,8 +86,8 @@ function showsBoth(fact, text) {
   return fact.readings.length - others.length + countSaid(others.filter(isNumber), rest) > 1;
 }
 
-/** Everything that one record says wrongly by itself. */
-export function checkRecord(line, refuse) {
+/** Everything that one record says wrongly by itself. `unseen`: fact id → ears that listened again and are not in `tries`. */
+export function checkRecord(line, refuse, unseen = new Map()) {
   const { id, side, n, state, start_ms, end_ms, ears, ear2, echo, heard, shown, translation, facts } = line;
   if (id !== `${side}-${n}`) refuse('line-id', `${id} is not the id of line ${n} of ${side}`);
   if (end_ms < start_ms) refuse('times', `${id} ends at ${end_ms} ms, before its start at ${start_ms} ms`);
@@ -128,6 +128,10 @@ export function checkRecord(line, refuse) {
     if (!fact.id.startsWith(`${id}/f`)) refuse('fact-list', `${fact.id} is a fact of another line than ${id}`);
     if (seen.has(fact.id)) refuse('fact-list', `${fact.id} stands twice in its line`);
     seen.add(fact.id);
+    // Every engine counts once. A record does not say which ones listened again, but there were not more of them than tries.
+    const most = ears + (fact.tries ?? 0) + (unseen.get(fact.id) ?? 0);
+    const counted = Math.max(...[fact, ...(fact.readings ?? [])].map((one) => one.ears ?? 1));
+    if (counted > most) refuse('ears', `${fact.id} has ears ${counted}, and ${most} engines at most can have heard it`);
     const right = ['heard', 'shown', 'translation'].map((name) => !fact[`in_${name}`] || placeIsRight(name, `${fact.id}: in_${name}`, fact[`in_${name}`]));
     if (right[1] && fact.in_shown[0] < end) refuse('fact-list', `${fact.id} does not stand behind the fact before it in shown.text`);
     end = Math.max(end, fact.in_shown[1]);
