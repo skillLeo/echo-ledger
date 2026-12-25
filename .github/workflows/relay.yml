@@ -1,9 +1,10 @@
 # The Call Assistant relay (services/assist-relay/) on Linux, as it runs on its server, whenever the relay, its deploy
-# files (deploy/relay/), Madad's core crate (services/madad-core/) or this file changed: every Rust test, clippy with
-# warnings as errors, the two eval sets on their mocked models (assist-relay-eval --ci and assist-relay-screen-eval
-# --ci, EVAL_RUN.md) and the systemd unit's check (deploy/relay/tests/check-unit.sh). sqlite3 is installed first: the
-# screen eval runs its SQL cases in `sqlite3 -safe` and skips them without it. Each step after the tests runs even when
-# one before it failed, so one run shows every result. No secrets: nothing here reaches a real model.
+# files (deploy/relay/), Madad's crates (services/madad-core/, services/madad-engines/) or this file changed: every Rust
+# test, clippy with warnings as errors, the two eval sets on their mocked models (assist-relay-eval --ci and
+# assist-relay-screen-eval --ci, EVAL_RUN.md) and the systemd unit's check (deploy/relay/tests/check-unit.sh). sqlite3 is
+# installed first: the screen eval runs its SQL cases in `sqlite3 -safe` and skips them without it. Each step after the
+# tests runs even when one before it failed, so one run shows every result. No secrets: nothing here reaches a real
+# model or speech engine.
 name: Relay
 
 on:
@@ -13,6 +14,7 @@ on:
     paths:
       - 'services/assist-relay/**'
       - 'services/madad-core/**'
+      - 'services/madad-engines/**'
       - 'deploy/relay/**'
       - '.github/workflows/relay.yml'
   workflow_dispatch:
@@ -50,6 +52,7 @@ jobs:
           workspaces: |
             services/assist-relay -> target
             services/madad-core -> target
+            services/madad-engines -> target
 
       - name: Install sqlite3
         run: |
@@ -81,6 +84,19 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: services/madad-core
         run: cargo clippy --locked --all-targets -- -D warnings
+
+      # The speech engines that check a caption, each against a pretend vendor on 127.0.0.1.
+      - name: Madad engines tests
+        if: ${{ !cancelled() }}
+        working-directory: services/madad-engines
+        run: cargo test --locked --no-fail-fast
+
+      - name: Madad engines clippy
+        if: ${{ !cancelled() }}
+        working-directory: services/madad-engines
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked -- -D warnings # as it is shipped, without the pretend vendor
 
       - name: Eval set (mocked models)
         if: ${{ !cancelled() }}

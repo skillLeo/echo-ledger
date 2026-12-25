@@ -31,6 +31,9 @@
     <string name="v2_ws_include_folders">اس کے فولڈرز بھی شامل کریں</string>
     <string name="v2_ws_rec_empty_title">ابھی کوئی ریکارڈنگ نہیں</string>
     <string name="v2_ws_rec_empty_body">جو کالز اور نوٹس آپ %1$s میں منتقل کریں وہ یہاں نظر آئیں گے۔</string>
+    <string name="v2_ws_search">%1$s میں تلاش کریں</string>
+    <string name="v2_ws_search_none">کوئی ریکارڈنگ نہیں ملی</string>
+    <string name="v2_ws_search_none_body">کوئی اور لفظ آزمائیں۔</string>
     <string name="v2_ws_rules">فائلنگ کے قواعد</string>
     <string name="v2_ws_rules_help">جو نئی ریکارڈنگز کسی قاعدے سے ملیں وہ یہاں رکھی جاتی ہیں۔</string>
     <string name="v2_ws_rules_none">ابھی کوئی قاعدہ نہیں۔</string>
