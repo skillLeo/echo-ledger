@@ -26,7 +26,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("the step before a call", () => {
   it("says that nothing is recorded yet, and one press says that everybody agreed", () => {
     const { onYes, onNo } = step(one);
-    expect(screen.getByRole("status", { name: "" }).textContent).toContain("Nothing is recorded yet");
+    expect(screen.getByRole("heading", { name: "Nothing is recorded yet" }).closest("[role=status]")).not.toBeNull();
     press("Everybody said yes");
     expect(onYes).toHaveBeenCalledExactlyOnceWith("record_and_translate");
     press("Someone said no");
