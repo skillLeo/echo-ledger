@@ -1,7 +1,9 @@
 package com.echoledger.mobile.madad
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -42,12 +44,13 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
 
     /** The lines in sight, the oldest first. */
     fun places(call: CallNow): Map<String, Place> {
-        val texts = texts()
+        // A row that has left the list may wait beside it for a while, where it stood last: nobody sees it.
+        val texts = texts().filter { !it.boundsInRoot.isEmpty }
         return call.lines.filter { !it.gone }.mapNotNull { (line) ->
             val both = listOfNotNull(line.shown.text, line.translation?.text).map { it.bare() }.filter { it.isNotEmpty() }
             val nodes = both.mapNotNull { words -> texts.lastOrNull { it.words() == words } }
             val whole = nodes.firstOrNull()?.parent ?: return@mapNotNull null
-            line.id to Place(whole.size.height, nodes.associate { it.words() to it.positionInRoot })
+            line.id to Place(whole.size.height, nodes.associate { it.words() to it.box().topLeft })
         }.toMap()
     }
 
@@ -98,18 +101,28 @@ internal class LookMeasure(private val compose: ComposeTestRule) {
     }
 
     private fun place(node: SemanticsNode, root: IntSize): String? {
-        val at = node.positionInRoot
+        val at = node.box()
         val around = generateSequence(node) { it.parent }.toList()
         val aside = around.none { SemanticsProperties.HorizontalScrollAxisRange in it.config }
         val below = around.none { SemanticsProperties.VerticalScrollAxisRange in it.config }
         return when {
-            aside && (at.x < -1 || at.x + node.size.width > root.width + 1) ->
-                "BESIDE THE SCREEN, at ${at.x}, ${node.size.width} wide: ${node.reads()}"
+            aside && (at.left < -1 || at.right > root.width + 1) ->
+                "BESIDE THE SCREEN, at ${at.left}, ${node.size.width} wide: ${node.reads()}"
 
-            below && (at.y < -1 || at.y + node.size.height > root.height + 1) -> "UNDER THE EDGE: ${node.reads()}"
+            below && (at.top < -1 || at.bottom > root.height + 1) -> "UNDER THE EDGE: ${node.reads()}"
 
             else -> null
         }
+    }
+
+    /**
+     * Where it is drawn, on the screen or beside it. Not `positionInRoot`: a row that a list uses again for another line may
+     * still name the place of the line before.
+     */
+    private fun SemanticsNode.box(): Rect {
+        val all = layoutInfo.getModifierInfo().map { it.coordinates } + layoutInfo.coordinates
+        val own = all.lastOrNull { it.size == size } ?: layoutInfo.coordinates
+        return own.findRootCoordinates().localBoundingBoxOf(own, clipBounds = false)
     }
 
     private fun tap(node: SemanticsNode): List<String> {

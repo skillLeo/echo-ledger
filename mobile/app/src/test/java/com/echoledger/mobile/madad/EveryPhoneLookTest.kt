@@ -132,7 +132,7 @@ class EveryPhoneLookTest {
         built = what
         compose.waitForIdle()
         val all = LookMeasure(compose).findings()
-        assertEquals("$all", kinds.toSet(), all.map { it.substringBefore(':').substringBefore(" 4") }.toSet())
+        assertEquals("$all", kinds.toSet(), all.map { it.substringBefore(':').substringBefore(", at").substringBefore(" 4") }.toSet())
     }
 
     /** A measure that finds nothing would be green too: each kind of mistake is built once and must be found. */

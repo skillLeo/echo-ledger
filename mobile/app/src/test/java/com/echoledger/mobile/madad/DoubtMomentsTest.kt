@@ -33,6 +33,9 @@ class DoubtMomentsTest {
     private class Step(val doubt: Int, val end: FactState?, val name: String, val line: String, val was: CallNow, val call: CallNow) {
         /** Where the call has been since the step before: a screen that never saw that would show another page. */
         var since = emptyList<CallNow>()
+
+        /** The red facts that are clear since a moment ago: the line still says so. */
+        var cleared = emptySet<String>()
     }
 
     private fun CallNow.states(): Map<String, Pair<String, FactState>> =
@@ -45,8 +48,10 @@ class DoubtMomentsTest {
         val out = mutableListOf<Step>()
         var later: Pair<Long, Step>? = null
         val since = mutableListOf<CallNow>()
+        val clearAt = HashMap<String, Long>()
         fun add(step: Step) {
             step.since = since.toList()
+            step.cleared = clearAt.filterValues { clock - it < SAYS_CLEAR_MS }.keys.toSet()
             since.clear()
             out += step
         }
@@ -63,6 +68,8 @@ class DoubtMomentsTest {
             since += was
             reader.take(message)
             val now = reader.now()
+            now.states().filter { (fact, place) -> place.second == FactState.CLEAR && was.states()[fact]?.second in OPEN }
+                .keys.forEach { clearAt[it] = at }
             for ((fact, place) in now.states()) {
                 val (line, state) = place
                 val before = was.states()[fact]?.second
@@ -115,9 +122,8 @@ class DoubtMomentsTest {
         val line = moment.call.lines.last()
         if (line.line.id != moment.line || moment.name == "before") return emptyList()
         fun word(key: String) = SavedCall.words(language).word(key, "value" to "\u0000").substringBefore('\u0000').trim()
-        val was = moment.was.states()
-        // Two facts of one line can end in one message: "nine" is clear now, and the word "partner" is not.
-        val cleared = line.line.facts.filter { it.look == FactState.CLEAR && was[it.id]?.second in OPEN }
+        // Two facts of one line can end together: "nine" is clear now, and a moment later the word "partner" is not.
+        val cleared = line.line.facts.filter { it.look == FactState.CLEAR && it.id in moment.cleared }
         // New words are named only where the reader finds them: not while their translation is still being written.
         val reads = line.line.translation?.takeIf { line.line.side != "me" && it.lang == language }
         val named = cleared.isNotEmpty() && cleared.all { it.missing.isEmpty() } &&
@@ -185,5 +191,8 @@ class DoubtMomentsTest {
 
     private companion object {
         val OPEN = setOf(FactState.CHECKING, FactState.ASK, FactState.UNSURE)
+
+        /** So long a line says that a red fact is clear now (design, moments of a doubt). */
+        const val SAYS_CLEAR_MS = 1_500L
     }
 }
