@@ -246,7 +246,7 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
 
 /// They name their lines themselves, so the message has none.
 #[test]
-fn cards_sentences_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
+fn cards_and_the_agreement_reach_the_record_as_the_checks_wrote_them() {
     let mut way = rig();
     way.ready(READY);
     way.told();
@@ -256,8 +256,6 @@ fn cards_sentences_and_the_agreement_reach_the_record_as_the_checks_wrote_them()
         ("card", json!({"made_from": made_from, "item": {"id": "card-1", "check": 1}})),
         ("card_gone", json!({"id": "card-1", "reason": "answered"})),
         ("agreed", json!({"made_from": made_from, "item": {"state": "open", "items": []}, "keeps": ["a-1"]})),
-        ("say", json!({"made_from": made_from, "item": {"id": "say-1", "purpose": "reply", "lang": "en", "text": "Is that for all of it?"}})),
-        ("say_gone", json!({"id": "say-1", "reason": "fact_changed"})),
     ];
     for (of, data) in &all {
         way.heard(&result("c_1", of, data));
@@ -267,7 +265,7 @@ fn cards_sentences_and_the_agreement_reach_the_record_as_the_checks_wrote_them()
         assert_eq!(way.told(), [] as [Value; 0], "{of}");
     }
     let counts = way.counts();
-    assert_eq!((counts.results, counts.unheard, counts.unread), (5, 0, 10), "{counts:?}");
+    assert_eq!((counts.results, counts.unheard, counts.unread), (3, 0, 6), "{counts:?}");
 }
 
 #[test]

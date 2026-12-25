@@ -547,7 +547,7 @@ enum Read {
 fn result(said: Said) -> Read {
     let input = |input: &str, data: Value| json!({"in": input, "data": data}).to_string();
     // What the checks say can stand on more than one line. It names them itself, each with the words it was made from.
-    if let (Some(of @ ("card" | "card_gone" | "agreed" | "say" | "say_gone")), Some(data @ Value::Object(_))) = (said.of.as_deref(), &said.data) {
+    if let (Some(of @ ("card" | "card_gone" | "agreed")), Some(data @ Value::Object(_))) = (said.of.as_deref(), &said.data) {
         return Read::Result(input(of, data.clone()));
     }
     let Some(line_id) = said.line_id else { return Read::Unread };
