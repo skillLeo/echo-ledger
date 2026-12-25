@@ -308,7 +308,7 @@ class TranslateTextView(context: Context, private val subtitles: Boolean) : View
 
     /** Unlocked (its only touchable state), a tap that came through another app's window is dropped, and says why. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        DroppedTapNotice.onTouch(context, event)
+        DroppedTapNotice.onWindowTouch(context, event)
         return super.dispatchTouchEvent(event)
     }
 

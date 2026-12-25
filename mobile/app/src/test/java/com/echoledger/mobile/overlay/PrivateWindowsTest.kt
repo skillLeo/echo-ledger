@@ -231,7 +231,7 @@ class PrivateWindowsTest : AppTest() {
         val before = ShadowToast.shownToastCount()
         root.dispatchTouchEvent(fingerDown(MotionEvent.FLAG_WINDOW_IS_OBSCURED))
         assertEquals("${window.title} says one thing", before + 1, ShadowToast.shownToastCount())
-        assertEquals(window.title, app.getString(com.echoledger.mobile.R.string.v2_tap_covered), ShadowToast.getTextOfLatestToast())
+        assertEquals(window.title, app.getString(com.echoledger.mobile.R.string.v2_tap_covered_window), ShadowToast.getTextOfLatestToast())
     }
 
     @Test
@@ -246,6 +246,29 @@ class PrivateWindowsTest : AppTest() {
             FloatingWindow.LIVE_TRANSLATE_DOT,
             checkNotNull(windowRoots()[FloatingWindow.LIVE_TRANSLATE_DOT]) { "the grey dot is on screen" }
         )
+    }
+
+    @Test
+    fun `a floating window's line leaves the app's name out, in English and Urdu`() {
+        for (language in listOf("en", "ur")) {
+            val config = android.content.res.Configuration(app.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(language))
+            val words = app.createConfigurationContext(config).getString(com.echoledger.mobile.R.string.v2_tap_covered_window)
+            assertFalse("$language: $words", words.contains("EchoLedger", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun `while a screen share is reported a dropped tap says nothing, and says why again after it`() {
+        captions()
+        val root = onScreenView(FloatingWindow.CAPTIONS)
+        DroppedTapNotice.reset()
+        ShareGuard.setShared(true)
+        val before = ShadowToast.shownToastCount()
+        root.dispatchTouchEvent(fingerDown(MotionEvent.FLAG_WINDOW_IS_OBSCURED))
+        assertEquals("the app's icon would show in the share", before, ShadowToast.shownToastCount())
+        ShareGuard.setShared(false)
+        assertSaysWhy(FloatingWindow.CAPTIONS, root)
     }
 
     @Test

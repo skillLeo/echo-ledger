@@ -110,7 +110,7 @@ private val GLASS = Color(0xFF1E1F23)
 private abstract class OverlayWindow(protected val context: Context, kind: FloatingWindow) {
     protected val wm: WindowManager = context.getSystemService(WindowManager::class.java)
 
-    /** The window's root: the ComposeView itself, or the [PillHost] around it. */
+    /** The window's root: a [WindowHost] around the ComposeView, or the [PillHost]. */
     protected var view: View? = null
     private var owner: OverlayOwner? = null
     protected val density = context.resources.displayMetrics.density

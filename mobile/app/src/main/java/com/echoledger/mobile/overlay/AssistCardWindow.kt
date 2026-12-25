@@ -333,7 +333,7 @@ internal class ReportKeys(context: Context, private val onClose: () -> Unit) : a
             return true
         }
         // Before the window's own check, which drops a tap that came through another app's window without a word.
-        com.echoledger.mobile.ui.DroppedTapNotice.onTouch(context, ev)
+        com.echoledger.mobile.ui.DroppedTapNotice.onWindowTouch(context, ev)
         return super.dispatchTouchEvent(ev)
     }
 

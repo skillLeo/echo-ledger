@@ -32,7 +32,7 @@ internal class WindowHost(compose: ComposeView, owner: OverlayOwner, private val
             onOutside()
             return true
         }
-        DroppedTapNotice.onTouch(context, ev)
+        DroppedTapNotice.onWindowTouch(context, ev)
         return super.dispatchTouchEvent(ev)
     }
 }

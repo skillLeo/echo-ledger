@@ -57,7 +57,7 @@ internal class PillHost(
             return true
         }
         // Before the window's own check, which drops a tap that came through another app's window without a word.
-        DroppedTapNotice.onTouch(context, ev)
+        DroppedTapNotice.onWindowTouch(context, ev)
         return super.dispatchTouchEvent(ev)
     }
 
