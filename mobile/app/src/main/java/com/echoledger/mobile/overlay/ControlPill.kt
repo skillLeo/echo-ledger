@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -154,7 +153,7 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
     }
 
     /**
-     * Opens the window with [content]. Without a [host] the ComposeView is the window and hears a touch outside it
+     * Opens the window with [content]. Without a [host] a [WindowHost] is the window and hears a touch outside it
      * ([onOutside]); with one, the view [host] wraps around the ComposeView is the window and handles its own touches.
      */
     protected fun attach(content: @Composable () -> Unit, onOutside: () -> Unit = {}, host: ((ComposeView) -> View)? = null): Boolean {
@@ -166,12 +165,7 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent(content)
         }
-        val root = host?.invoke(compose) ?: compose.apply {
-            setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) onOutside()
-                false
-            }
-        }
+        val root = host?.invoke(compose) ?: WindowHost(compose, lifecycleOwner, onOutside)
         // Compose looks for its owners from the window's root, so a host around the ComposeView carries them too.
         root.setViewTreeLifecycleOwner(lifecycleOwner)
         root.setViewTreeSavedStateRegistryOwner(lifecycleOwner)

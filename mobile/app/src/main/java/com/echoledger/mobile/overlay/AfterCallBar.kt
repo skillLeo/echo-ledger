@@ -58,7 +58,7 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
  */
 object AfterCallBar {
     private val handler = Handler(Looper.getMainLooper())
-    private var view: ComposeView? = null
+    private var view: WindowHost? = null
     private var owner: OverlayOwner? = null
     private var windowManager: WindowManager? = null
     private var timeout: Runnable? = null
@@ -112,11 +112,12 @@ object AfterCallBar {
             y = StartBanner.topInsetPx(app, wm)
             title = FloatingWindow.AFTER_CALL_BAR.title
         }
-        if (!PrivateWindows.add(wm, compose, params)) {
+        val root = WindowHost(compose, lifecycleOwner)
+        if (!PrivateWindows.add(wm, root, params)) {
             lifecycleOwner.stop()
             return false
         }
-        view = compose
+        view = root
         owner = lifecycleOwner
         windowManager = wm
         showingFor = rec.id

@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import com.echoledger.mobile.ui.DroppedTapNotice
 
 /**
  * The root of the pill's windows (PILL-08). A touch that stays within the touch slop goes to the content as before (a
@@ -55,6 +56,8 @@ internal class PillHost(
             onOutside(ev.rawX, ev.rawY)
             return true
         }
+        // Before the window's own check, which drops a tap that came through another app's window without a word.
+        DroppedTapNotice.onTouch(context, ev)
         return super.dispatchTouchEvent(ev)
     }
 
