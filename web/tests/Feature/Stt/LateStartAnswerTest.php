@@ -8,6 +8,7 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\EngineFallbackJob;
 use App\Jobs\TranscribeFinalJob;
+use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\ProviderCopyEraser;
 use App\Stt\Drivers\ElevenLabsSignature;
@@ -96,6 +97,8 @@ it('leaves a recording with the next engine when the callback said first that th
     });
 
     expect($this->transcript->provider)->toBe('soniox')->and($this->transcript->status)->toBe(TranscriptStatus::Pending)->and($this->transcript->provider_job_id)->toBeNull();
+    // It costs nothing, and nothing is counted.
+    expect(UsageLedgerEntry::query()->count())->toBe(0);
     // The answer named a copy: it is asked for.
     $this->travel(ProviderCopyEraser::FIRST_RETRY_MINUTES)->minutes();
     app(ProviderCopyEraser::class)->retryDue();
@@ -134,4 +137,7 @@ it('leaves a later run of the same engine alone, whatever the first start is tol
 
     expect($this->transcript->status)->toBe(TranscriptStatus::Processing)->and($this->transcript->provider_job_id)->toBeNull();
     Queue::assertNotPushed(EngineFallbackJob::class);
+    // The company works on the job it named, and nobody waits for it: its cost is counted, with no minutes of the plan.
+    expect(UsageLedgerEntry::query()->get()->map(fn (UsageLedgerEntry $r): array => [$r->report_id, $r->billed_ms, $r->cost_usd > 0])->all())
+        ->toBe($answer === null ? [["final/{$this->transcript->id}/job_1", 0, true]] : []);
 })->with(['an answer' => [null], 'none' => [fn () => throw new ConnectionException('cURL error 28: Operation timed out')]]);
