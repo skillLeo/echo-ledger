@@ -3621,7 +3621,7 @@ export interface CallCommand {
 
 /** Where a proof was said. Its words are not sent. */
 export type HearProof =
-  | { kind: "this_call"; said_by: "me" | "them" | "both"; start_ms: number; end_ms: number }
+  | { kind: "this_call"; call: string; said_by: "me" | "them" | "both"; start_ms: number; end_ms: number }
   | { kind: "call" | "voice_note"; recording_id: string; start_ms: number; end_ms: number; playable: boolean };
 
 /** Why a proof can only be read (madad/hear.rs). `off`: this app does not play yet. `later`: it may come when it is asked again. */

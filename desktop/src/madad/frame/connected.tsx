@@ -61,7 +61,7 @@ export function CallFrame({ onClose, onEnlarge }: CallFrameProps) {
           stripHead={live.moment !== "after" && <StripChoices lang={lang} level={call.state?.level ?? null} onLevel={onLevel} choices={choices} onChange={change} />}
           stripOpen={!call.state || stripOpen(call, choices)}
           strip={call.state && ((as) => <Guard of={call} instead={null}><CallStrip lang={lang} as={as} call={call} fact={fact} lineStart={lineStart} choices={choices} privacy={privacyOfCards(facts)}
-            actions={{ ...actions, onOpen: side.open, onAsk: side.ask }} /></Guard>)}
+            actions={{ ...actions, onOpen: side.open, onHear: side.hear, onHearAgain: side.again, onAsk: side.ask }} /></Guard>)}
           adjust={(as) => <AdjustPanel {...as} lang={lang} captionLang={captionLang ?? lang} choices={choices} onChange={change} onSideView={facts && core.sideView}
             hidden={facts && { on: !facts.shown, set: core.hide }} onTop={facts && { on: facts.onTop, set: core.keepOnTop }} level={onLevel && { now: call.state?.level ?? null, set: onLevel }} />}>
           {/* After the call its lines stay until the server has read it: a page that says "no next steps" before would not be true. */}

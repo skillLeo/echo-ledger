@@ -1,6 +1,7 @@
 // "Hear it": the page asks, the core plays into the headphones (src-tauri/src/madad/hear.rs). The page itself never plays, and it tells
-// the core only where the words were said, never the words.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// the core only where the words were said, never the words. The core plays one proof at a time, so there is one of it here too: the
+// strip, the tab Ask and the open proof show the same.
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, type HearCannot, type HearProof, type HearReady } from "../../lib/ipc";
 import type { Proof } from "../store/events";
 import type { StoredLine } from "../store/lineStore";
@@ -13,116 +14,135 @@ const STEP_MS = 100;
 /** With these, asking again can help. */
 const MAY_CHANGE = new Set<HearCannot>(["headphones", "computer", "later"]);
 
+interface Hearing {
+  /** What plays, since when. */
+  playing: { id: string; since: number } | null;
+  /** The core's last answer about a proof. */
+  answer: ({ id: string } & HearReady) | null;
+}
+let hearing: Hearing = { playing: null, answer: null };
+const watchers = new Set<() => void>();
+const now = () => hearing;
+function change(next: Partial<Hearing>) {
+  hearing = { ...hearing, ...next };
+  watchers.forEach((tell) => tell());
+}
+function watch(tell: () => void) {
+  watchers.add(tell);
+  return () => { watchers.delete(tell); };
+}
+/** The last press, until its sound has ended. An earlier one is not waited for any more. */
+let waited: { id: string } | null = null;
+
 /** What the core is asked. Null: nobody said it aloud, or the server has no sound of it. */
-function askFor(proof: Proof | null): HearProof | null {
+function askFor(proof: Proof | null, call: string | undefined): HearProof | null {
   if (!proof || !isSpoken(proof)) return null;
   const { start_ms, end_ms } = proof;
-  if (proof.kind === "this_call") return { kind: proof.kind, said_by: proof.said_by, start_ms, end_ms };
+  // The next call comes into the same window: the words of one call are never looked for in another one.
+  if (proof.kind === "this_call") return call === undefined ? null : { kind: proof.kind, call, said_by: proof.said_by, start_ms, end_ms };
   return proof.playable ? { kind: proof.kind, recording_id: proof.recording_id, start_ms, end_ms, playable: true } : null;
 }
 
-/** The core's answer. An error of the way there is no answer yet. */
+/** Two proofs with the same words are two proofs, and so are the same words in two calls. */
+const idOf = (proof: Proof, call: string | undefined) => `${proof.kind === "this_call" ? call : ""} ${proofId(proof)}`;
+
+/** The core's answer. An error on the way there is no answer yet. */
 const ready = (ask: HearProof): Promise<HearReady> => api.madadHearReady(ask).catch(() => ({ cannot: "later", levels: [] }));
 
-export interface HearOf {
-  /** The proof that stands open. */
-  open: Proof | null;
-  /** The proofs of the cards on the page: old recordings among them are fetched before anybody presses. */
-  ahead?: readonly Proof[];
-  /** This one can only be read now: it is opened, and says why. */
-  onText: (proof: Proof) => void;
-}
-export interface Hear {
-  /** For the open proof. Null: this app does not play yet, or the proof has no sound. */
-  sound: ProofSound | null;
-  /** Plays it, and stops the one before. */
-  hear: (proof: Proof) => void;
+/** Plays a proof and stops the one before. `onText`: it can only be read now, and where it stands open it says why. */
+export async function hear(proof: Proof, call: string | undefined, onText: (proof: Proof) => void = () => {}): Promise<void> {
+  // The one before ends at the press, not when this one is there.
+  const stopped = stopHearing();
+  const ask = askFor(proof, call);
+  if (!ask) return onText(proof);
+  const id = idOf(proof, call);
+  const mine = (waited = { id });
+  const [said] = await Promise.all([ready(ask), stopped]);
+  if (mine !== waited) return;
+  let { cannot } = said;
+  if (!cannot) {
+    change({ playing: { id, since: Date.now() } });
+    cannot = await api.madadHear(ask).catch(() => "no_sound" as const);
+    if (mine !== waited) return;
+    change({ playing: null });
+  }
+  waited = null;
+  if (cannot) {
+    change({ answer: { id, ...said, cannot } });
+    onText(proof);
+  }
 }
 
-export function useHear({ open, ahead = [], onText }: HearOf): Hear {
-  const [answer, setAnswer] = useState<{ id: string } & HearReady | null>(null);
-  const [playing, setPlaying] = useState<{ id: string; since: number } | null>(null);
-  const [now, setNow] = useState(0);
-  const text = useRef(onText);
-  text.current = onText;
-  /** Counts the presses: only the last one is still waited for. */
-  const press = useRef(0);
+export async function stopHearing(): Promise<void> {
+  if (!waited) return;
+  waited = null;
+  change({ playing: null });
+  await api.madadHearStop().catch(() => {});
+}
 
-  const ask = useMemo(() => askFor(open), [open]);
-  const id = open && ask ? proofId(open) : null;
+/** What was closed is not heard any longer, and nothing of a call goes on into the next one or after its window. */
+export function useStopWith(proof: Proof | null, call: string | undefined): void {
+  const id = proof && idOf(proof, call);
+  useEffect(() => () => { if (id && waited?.id === id) void stopHearing(); }, [id]);
+  useEffect(() => () => void stopHearing(), [call]);
+}
+
+/** The sound of the open proof. Null: this app does not play yet, or the proof has no sound. */
+export function useSound(proof: Proof | null, call: string | undefined): ProofSound | null {
+  const { playing, answer } = useSyncExternalStore(watch, now);
+  const [at, setAt] = useState(0);
+  const ask = askFor(proof, call);
+  const id = proof && ask ? idOf(proof, call) : null;
+
   useEffect(() => {
     if (!ask || !id) return;
     let [gone, timer] = [false, 0];
     const look = async () => {
       const said = await ready(ask);
       if (gone) return;
-      setAnswer({ id, ...said });
+      change({ answer: { id, ...said } });
       if (said.cannot && MAY_CHANGE.has(said.cannot)) timer = window.setTimeout(look, ASK_AGAIN_MS);
     };
     void look();
-    return () => { gone = true; window.clearTimeout(timer); };
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
     // `ask` is made anew with every drawing of the same proof.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const fetched = useRef(new Set<string>());
+  const plays = id !== null && playing?.id === id;
   useEffect(() => {
-    for (const proof of ahead) {
-      const early = askFor(proof);
-      if (!early || early.kind === "this_call" || fetched.current.has(proofId(proof))) continue;
-      fetched.current.add(proofId(proof));
-      void ready(early);
-    }
-  }, [ahead]);
-
-  const stop = useCallback(() => {
-    press.current += 1;
-    setPlaying(null);
-    void api.madadHearStop().catch(() => {});
-  }, []);
-  const hear = useCallback(async (proof: Proof) => {
-    const [mine, wanted, of] = [++press.current, askFor(proof), proofId(proof)];
-    if (!wanted) return text.current(proof);
-    setPlaying(null);
-    const before = await ready(wanted);
-    if (mine !== press.current) return;
-    let { cannot } = before;
-    if (!cannot) {
-      setPlaying({ id: of, since: Date.now() });
-      setNow(Date.now());
-      cannot = await api.madadHear(wanted).catch(() => "no_sound" as const);
-      if (mine !== press.current) return;
-      setPlaying(null);
-    }
-    if (cannot) {
-      setAnswer({ id: of, ...before, cannot });
-      text.current(proof);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!playing) return;
-    const step = setInterval(() => setNow(Date.now()), STEP_MS);
+    if (!plays) return;
+    setAt(Date.now());
+    const step = setInterval(() => setAt(Date.now()), STEP_MS);
     return () => clearInterval(step);
-  }, [playing]);
-  // The core stops it too when the window goes; this is for a page that goes on without it.
-  const plays = useRef(false);
-  plays.current = playing !== null;
-  useEffect(() => () => { if (plays.current) stop(); }, [stop]);
+  }, [plays]);
 
-  if (!open || !id) return { sound: null, hear };
+  if (!proof || !id) return null;
   const said = answer?.id === id ? answer : null;
-  if (said?.cannot === "off") return { sound: null, hear };
+  if (said?.cannot === "off") return null;
   return {
-    hear,
-    sound: {
-      onPlay: () => void hear(open),
-      onStop: stop,
-      playing: playing?.id === id ? Math.max(0, now - playing.since) : null,
-      cannot: !said || said.cannot === "later" ? "coming" : said.cannot,
-      levels: said?.levels.length ? said.levels : undefined,
-    },
+    onPlay: () => void hear(proof, call),
+    onStop: () => void stopHearing(),
+    playing: plays ? Math.max(0, at - playing.since) : null,
+    cannot: !said || said.cannot === "later" ? "coming" : said.cannot,
+    levels: said?.levels.length ? said.levels : undefined,
   };
+}
+
+/** The proofs on the page: old recordings among them are fetched before anybody presses. */
+export function useAhead(proofs: readonly Proof[] | undefined): void {
+  const [asked] = useState(() => new Set<string>());
+  useEffect(() => {
+    for (const proof of proofs ?? []) {
+      const ask = askFor(proof, undefined);
+      if (!ask || asked.has(proofId(proof))) continue;
+      asked.add(proofId(proof));
+      void ready(ask);
+    }
+  }, [proofs, asked]);
 }
 
 /** "Hear it again": the words of a finished line of this call, or of one fact in it. */
