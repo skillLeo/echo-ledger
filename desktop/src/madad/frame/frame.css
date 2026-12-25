@@ -176,7 +176,7 @@ button.mdf-file:not([aria-disabled="true"]):hover, .mdf-adjust:hover, .mdf-icon-
 .mdf[data-side] .mdf-state-word { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; font-weight: 400; }
 .mdf[data-side] .mdf-top { padding-inline: var(--el-space-12) var(--el-space-8); }
 .mdf[data-side] .mdf-top > .mdf-mark { inline-size: var(--el-space-32); block-size: var(--el-space-32); }
-.mdf[data-side] .mdf-strip { flex: 0 0 42%; min-block-size: 0; }
+.mdf[data-side] .mdf-strip { flex: 0 0 46%; min-block-size: 0; }
 .mdf[data-side] .mdf-strip-cards { flex-direction: column; gap: var(--el-space-8); block-size: 100%; padding: var(--el-space-12); overflow: hidden auto; }
 .mdf[data-side] .mdf-hold { flex: 1 0 auto; }
 .mdf[data-side] .mdf-strip-note { flex: none; white-space: normal; }

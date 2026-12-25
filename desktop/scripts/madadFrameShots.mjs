@@ -125,12 +125,18 @@ function measure() {
     const under = [...place.querySelectorAll("*")].filter((el) => seen(el) && !el.closest(".mdf-tip") && el.getBoundingClientRect().bottom > bottom + 0.5);
     if (under.length > 0) problems.push(`the strip cuts "${under[0].textContent.trim().slice(0, 40)}" by ${Math.round(Math.max(...under.map((el) => el.getBoundingClientRect().bottom)) - bottom)}`);
   }
+  // The one line of a low window: nothing higher than it.
+  for (const row of document.querySelectorAll(".mds-row")) {
+    const [r, own] = [row.getBoundingClientRect(), row.closest(".mdf-strip").getBoundingClientRect()];
+    if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${row.textContent.trim().slice(0, 40)}" is higher than the strip`);
+  }
+  const scrolls = [...document.querySelectorAll(".mdf-strip-cards, .mds-in[data-fit=scroll] .mdc")].map((el) => el.scrollHeight - el.clientHeight).filter((by) => by > 1);
   const strip = document.querySelector(".mdf-strip")?.getBoundingClientRect().height ?? null;
   const cut = [...document.querySelectorAll(".mdf *, .mdf-small *")].filter((el) => el.childElementCount === 0 && seen(el) && !el.closest(".mdf-only-heard, .plain-middle") && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map((el) => el.textContent.trim());
   const adjust = document.querySelector(".mdf-adjust-panel")?.getBoundingClientRect();
   if (adjust) for (const b of document.querySelectorAll(".mdf-bottom .mdf-bar-button--record")) if (b.getBoundingClientRect().top < adjust.bottom && b.getBoundingClientRect().right > adjust.left && b.getBoundingClientRect().left < adjust.right) problems.push("Adjust covers Stop");
   const middle = document.querySelector("[data-testid=middle]")?.getBoundingClientRect();
-  return { problems, cut, captions: middle ? Math.round(middle.height) : null, strip };
+  return { problems, cut, scrolls, captions: middle ? Math.round(middle.height) : null, strip };
 }
 
 const places = () => [...document.querySelectorAll(".mdf-top, .mdf-top button, .mdf-middle, .mdf-strip, .mdf-strip-head, .mdf-strip-cards, .mdf-panel, .mdf-bottom, .mdf-bottom button, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [el.className, b.x, b.y, b.width, b.height]; });
@@ -253,7 +259,7 @@ let bad = 0;
 for (const r of report) {
   const wrong = [...r.errors, ...r.problems, ...(r.axe ?? []), ...(r.keys ?? []), ...(r.moves ? [r.moves] : [])];
   if (wrong.length > 0) bad++;
-  console.log(`${wrong.length ? "WRONG" : "ok   "} ${r.picture}: captions ${r.captions ?? "-"} px${r.moves === undefined ? "" : `, moves ${r.moves}`}${r.cut.length ? `, shortened with …: ${r.cut.join(" · ")}` : ""}${wrong.length ? `\n      ${wrong.join("\n      ")}` : ""}`);
+  console.log(`${wrong.length ? "WRONG" : "ok   "} ${r.picture}: captions ${r.captions ?? "-"} px${r.moves === undefined ? "" : `, moves ${r.moves}`}${r.scrolls?.length ? `, the strip scrolls by ${r.scrolls.join(" and ")}` : ""}${r.cut.length ? `, shortened with …: ${r.cut.join(" · ")}` : ""}${wrong.length ? `\n      ${wrong.join("\n      ")}` : ""}`);
 }
 console.log(`${report.length} pictures, ${bad} with something wrong`);
 process.exitCode = bad > 0 ? 1 : 0;

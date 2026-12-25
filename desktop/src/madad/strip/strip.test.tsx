@@ -123,6 +123,46 @@ describe("while no card is open", () => {
   });
 });
 
+it("writes a day in a tile short enough to be read whole, without its year", () => {
+  const items: AgreedItem[] = [{ id: "1", version: 1, topic: { id: "live", names: { en: "Go live", ar: "الإطلاق", ur: "آغاز" } }, offer: { value: { kind: "date", value: { day: 14, month: 1, year: 2027 } }, by: "me", state: "proposed", proof: [] } }];
+  const says = LANGS.map((lang) => { draw({ lang, call: { state, agreed: { state: "draft", items } } }); const day = document.querySelector(".mds-tile-value")!.textContent; cleanup(); return day; });
+  expect(says).toEqual(["Thu 14 Jan", "14 يناير", "14 جنوری"]);
+});
+
+it("leaves the place as it is for a sentence it cannot read", () => {
+  const points = { id: "say-19", purpose: "missed", lang: "ar", why: { line_id: "them-236" }, points: [{ line_id: "them-233", text: "يسأل متى يبدأ العمل." }] } as unknown as Say;
+  for (const as of ["cards", "row", "stack"] as const) {
+    draw({ as, call: { state, say: points } });
+    expect(document.querySelector(".mds-in, .mds-row:nth-of-type(2)[data-full]"), as).toBeNull();
+    expect(text()).toContain(word("L.whatT", "en"));
+    cleanup();
+  }
+});
+
+describe("words that need more room than their place has", () => {
+  const needs = (heights: Record<string, number>) => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return this.matches(".mdc-main") ? heights[this.closest<HTMLElement>(".mds-in")!.dataset.fit!] : 100; });
+  };
+  const step = () => document.querySelector<HTMLElement>(".mds-in")!.dataset.fit;
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("get smaller letters, scroll only when that is not enough, and are large again for a shorter sentence", () => {
+    needs({ "": 100 });
+    const { rerender } = draw({ call: { state, say } });
+    expect(step()).toBe("");
+    needs({ "": 130, small: 101 });
+    rerender(strip({ call: { state, say: { ...say } } }));
+    expect(step()).toBe("small");
+    needs({ "": 180, small: 140, scroll: 140 });
+    rerender(strip({ call: { state, say: { ...say } } }));
+    expect(step()).toBe("scroll");
+    needs({ "": 90 });
+    rerender(strip({ call: { state, say: { ...say } } }));
+    expect(step()).toBe("");
+  });
+});
+
 it("shows under the green card the points that both said yes to, and no other", () => {
   const point = (id: string): AgreedItem => ({ id, version: 2, topic: { id, names: { en: `Point ${id}`, ar: id, ur: id } }, deal: { value: { kind: "percent", value: 50 }, proof: [] } });
   draw({ call: { state, card: { ...cardOf(9), vars: { item_ids: ["a", "c"] } } as CheckCard, agreed: { state: "agreed", items: ["a", "b", "c"].map(point) } } });

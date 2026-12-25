@@ -46,9 +46,28 @@ interface Around {
 }
 type Place = CallStripProps & { card: Card | undefined; around: Around };
 
+/** Its place keeps its height, so many words get smaller letters; only what does not fit even then can be scrolled. Nothing is cut off. */
+const FITS = ["", "small", "scroll"] as const;
+function fit(box: HTMLElement) {
+  for (const step of FITS) {
+    box.dataset.fit = step;
+    if (![...box.querySelectorAll(".mdc, .mdc-main, .mdc-pair")].some((el) => el.scrollHeight > el.clientHeight + 1)) return;
+  }
+}
+
 /** A card or a sentence as it comes. When it goes while the keyboard is on one of its buttons, the keyboard stays at its place. */
 function Coming({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { fit(box.current!); });
+  useEffect(() => {
+    const own = box.current!;
+    let here = true;
+    // A font that is read for the first time comes after the first drawing, and is higher or wider than the one in its place.
+    void document.fonts?.ready.then(() => { if (here) fit(own); });
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => fit(own));
+    watch?.observe(own);
+    return () => { here = false; watch?.disconnect(); };
+  }, []);
   useLayoutEffect(() => {
     const own = box.current!;
     const place = own.parentElement;

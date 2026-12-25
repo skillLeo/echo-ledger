@@ -19,8 +19,12 @@ export function cardFor(card: Card | undefined, privacy: PrivacyKind): Card | un
   return { id, check, level, title_key, private: true };
 }
 
-/** A sentence is never about a rule of the user, so a rule among its sources is a mistake somewhere: no window shows it. */
-export const sayFor = (say: Say | undefined): Say | undefined => (say?.sources?.some((proof) => proof.kind === "rule") ? { ...say, sources: say.sources.filter((proof) => proof.kind !== "rule") } : say);
+/** A sentence is never about a rule of the user, so a rule among its sources is a mistake somewhere: no window shows it. One without words
+ *  that can be read here (a purpose of a newer contract) leaves its place as it is instead of an empty card. */
+export function sayFor(say: Say | undefined): Say | undefined {
+  if (!(say?.text === undefined ? say?.note : say)?.text) return undefined;
+  return say?.sources?.some((proof) => proof.kind === "rule") ? { ...say, sources: say.sources.filter((proof) => proof.kind !== "rule") } : say;
+}
 
 /** The places the user wants. With "Captions only" there is none. */
 export const placesFor = (level: Level | undefined, { check, say }: Pick<CallChoices, "check" | "say">) => (level === "captions" ? { check: false, say: false } : { check, say });
