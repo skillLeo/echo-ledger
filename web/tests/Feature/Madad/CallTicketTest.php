@@ -66,9 +66,7 @@ function askTicket(Device $device, CaptureSession|string $call, array $asked = [
 
 function signedKeysCall(string $secret = ASSIST_SECRET): TestResponse
 {
-    $uri = '/api/internal/madad/call-keys';
-
-    return test()->call('GET', $uri, [], [], [], madadServer(relayHeaders('GET', $uri, '', $secret)));
+    return callQuestion('GET', '/api/internal/madad/call-keys', secret: $secret);
 }
 
 /** The name of the key [$ticket] was signed with. */
@@ -565,6 +563,7 @@ describe('the key', function (): void {
 describe('Admin › API Credentials', function (): void {
     it('shows the button only while the door is open', function (): void {
         $this->provesOnSignIn = true;
+        config(['madad.open' => false]);
         $this->signInAsAdmin();
         $this->panelComponent(ApiCredentials::class)->assertActionHidden('newCallKey');
         config(['madad.open' => true]);

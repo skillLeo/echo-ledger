@@ -10,6 +10,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\CallKeys;
 use App\Services\Madad\CallTicket;
+use Illuminate\Testing\TestResponse;
 
 /*
 | For the tests of the calls' tickets: a relay that takes them, a key, and a person with every flag and the Pro plan.
@@ -24,6 +25,17 @@ function callTicketsSetUp(): void
     if (! app(CallKeys::class)->ready()) {
         app(CallKeys::class)->rotate();
     }
+}
+
+/** A question of the relay to [$uri], signed with [$secret]. */
+function callQuestion(string $method, string $uri, string $body = '', string $secret = ASSIST_SECRET): TestResponse
+{
+    $server = [];
+    foreach (relayHeaders($method, $uri, $body, $secret) as $header => $value) {
+        $server[$header === 'Content-Type' ? 'CONTENT_TYPE' : 'HTTP_'.strtoupper(str_replace('-', '_', $header))] = $value;
+    }
+
+    return test()->call($method, $uri, [], [], [], $server, $body);
 }
 
 /** [$device]'s person gets [$flags] on (added to who has them already) and [$plan]. */
