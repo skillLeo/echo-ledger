@@ -322,15 +322,16 @@ final class CallNumbers
         ksort($companies);
         $paid = array_filter($companies, fn (array $c): bool => $c['cost'] > 0)
             ?: (array_slice($companies, 0, 1) ?: ['soniox' => ['cost' => 0, 'sound' => 0, 'engines' => []]]);
-        $deviceId = CaptureSession::acrossPeople()->withTrashed()->whereKey($callId)->value('device_id');
+        // Erased for good meanwhile: the money is booked all the same, without the recording and its device.
+        $recording = CaptureSession::acrossPeople()->withTrashed()->find($callId, ['id', 'device_id']);
         $id = self::reportId($callId, $part);
         $n = 0;
         foreach ($paid as $company => $spent) {
             UsageLedgerEntry::query()->create([
                 'workspace_id' => $call->workspace_id,
                 'user_id' => $call->user_id,
-                'device_id' => $deviceId,
-                'capture_session_id' => $callId,
+                'device_id' => $recording?->device_id,
+                'capture_session_id' => $recording?->id,
                 'report_id' => ++$n === 1 ? $id : "{$id}/{$n}",
                 'source' => UsageLedgerEntry::SOURCE_SERVER,
                 'use_case' => CallTicket::USE_CASE,

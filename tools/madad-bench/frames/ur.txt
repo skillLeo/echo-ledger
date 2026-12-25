@@ -34,6 +34,12 @@
 فلائٹ {date} کو ہے۔ | फ़्लाइट {date} को है। | The flight is on {date}.
 ہم {amount} {date} کو دیں گے۔ | हम {amount} {date} को देंगे। | We will pay {amount} on {date}.
 اس سے کم {percent} بھی [نہیں|not] ہوگا۔ | इससे कम {percent} भी [नहीं|not] होगा। | Even {percent} less will [not|not] be possible.
+لوگو {amount} کا ہے اور چھپائی {amount2} کی۔ | लोगो {amount} का है और छपाई {amount2} की। | The logo is {amount} and the printing is {amount2}.
+ہم ڈرائیور کو {amount} دیتے ہیں اور مترجم کو {amount2}۔ | हम ड्राइवर को {amount} देते हैं और मुतर्जिम को {amount2}। | We pay the driver {amount} and the translator {amount2}.
+ٹکٹ {amount} کا ہے اور ہوٹل {amount2} کا۔ | टिकट {amount} का है और होटल {amount2} का। | The ticket costs {amount} and the hotel {amount2}.
+آپ کا حصہ {amount} ہے اور ہمارا کمیشن {amount2}۔ | आपका हिस्सा {amount} है और हमारा कमीशन {amount2}। | Your share is {amount} and our commission is {amount2}.
+چھوٹی مشین {amount} کی ہے، بڑی {amount2} کی۔ | छोटी मशीन {amount} की है, बड़ी {amount2} की। | The small machine is {amount}, the big one is {amount2}.
+اس نے فون کے {amount} دیے اور مرمت کے {amount2}۔ | उसने फ़ोन के {amount} दिए और मरम्मत के {amount2}। | He paid {amount} for the phone and {amount2} for the repair.
 # ordinary
 آپ کے فون کا بہت شکریہ۔ | आपके फ़ोन का बहुत शुक्रिया। | Thank you very much for your call.
 ڈیزائن بہت اچھا لگ رہا ہے۔ | डिज़ाइन बहुत अच्छा लग रहा है। | The design looks very good.
