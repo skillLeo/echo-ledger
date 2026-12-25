@@ -743,7 +743,7 @@ fn a_line_with_normal_sound_is_treated_as_one_whose_sound_nobody_knows() {
 /// One ear is enough for a value that sounds like no other one, but not when it was hard to hear.
 #[test]
 fn one_ear_is_not_enough_for_bad_sound() {
-    let line = "We can pay 2,000 riyals first";
+    let line = "We can pay 3,000 riyals first";
     for sound in [None, Some("normal")].into_iter().chain(HARD_TO_HEAR.map(Some)) {
         let is_bad = sound.is_some_and(|sound| sound != "normal");
         // Nobody can hear it again.

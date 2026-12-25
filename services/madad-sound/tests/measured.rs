@@ -2,11 +2,16 @@
 
 mod common;
 
-use common::{Numbers, one_side, voice};
+use common::{Numbers, one_side};
 use madad_sound::{Format, Heard, Measured, SAMPLES_PER_MS, Side};
 
 fn at(ms: usize) -> usize {
     ms * SAMPLES_PER_MS
+}
+
+/// The invented voice at half its loudness: some of its vowels are clipped as they are.
+fn voice(seed: u64, ms: usize) -> Vec<i16> {
+    louder(&common::voice(seed, ms), 0.5)
 }
 
 /// `ms` of a voice that comes and goes softly, as at a real pause.
@@ -50,7 +55,7 @@ const GOOD: (Option<Heard>, bool) = (Some(Heard::Normal), false);
 #[test]
 fn a_line_is_quiet_or_clipped_by_the_rule_of_a_clip() {
     let said = voice(1, 4_000);
-    for (by, heard) in [(1.0, Heard::Normal), (0.3, Heard::Normal), (0.02, Heard::TooQuiet), (12.0, Heard::Clipped)] {
+    for (by, heard) in [(1.0, Heard::Normal), (0.3, Heard::Normal), (0.04, Heard::TooQuiet), (24.0, Heard::Clipped)] {
         let sound = louder(&said, by);
         assert_eq!(measured(&sound).heard(1_000, 3_000), Some(heard), "{by} times as loud");
         let ring = one_side(Side::Them, Format::Plain, &sound);
