@@ -14,6 +14,7 @@ use crate::record::{Agreed, Card, Ear2, Fact, Say, Shown, Side, Sound};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "in", content = "data", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant, reason = "each one is used once and is gone, nobody keeps many of them")]
 pub enum Input {
     // ---- the app
     /// Something about the call changed (section 6.4): only the fields that changed, `null` takes one away. `wall` comes with every
@@ -45,6 +46,11 @@ pub enum Input {
     Fact(FactNews),
     /// A model's translation of a finished line. The answer to `Job::Translate`.
     Translation(Translated),
+    /// Nobody could hear a line, or one fact of it, again. The answer to `Job::SecondEar` or `Job::ListenAgain` when there is
+    /// no better one: nothing waits for it any longer.
+    NotHeardAgain(NotHeardAgain),
+    /// Nobody translates it: ear 1's own translation has to do. The other answer to `Job::Translate`.
+    NotTranslated(NotTranslated),
 
     // ---- the checks of the relay
     /// A card that is right, new or changed (the same `id`). When it is shown is decided here: in the order 7, 1, 2, 3, 4,
@@ -251,6 +257,42 @@ pub struct Translated {
     /// The exact text it was made from: the one of the job.
     pub made_from: String,
     pub text: String,
+}
+
+/// What one ear is enough for is clear, as when ear 2 is late, and the rest is `not_checked`: grey, never red, and never clear
+/// by itself.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NotHeardAgain {
+    pub line_id: String,
+    /// One fact that our user wanted heard again, with the `round` of that job: it is again what it was. Without it: the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
+    pub why: WhyNot,
+}
+
+/// Why nobody could hear it again, in the relay's words. For the log only: a reader sees the same for each of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNot {
+    TooOld,
+    Gap,
+    NotYet,
+    Empty,
+    TooLong,
+    Busy,
+    /// No engine for this language.
+    NoEar,
+    /// The relay has no part that does it.
+    NotHere,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct NotTranslated {
+    pub line_id: String,
 }
 
 /// A card, a sentence or the deal, as in sections 6.1 to 6.3.

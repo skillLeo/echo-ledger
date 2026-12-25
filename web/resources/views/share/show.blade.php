@@ -28,7 +28,7 @@
                 <p class="muted">{{ $viewLabel }} view, written by AI from the transcript. The transcript itself is unchanged.</p>
             @endif
             @foreach ($lines as $line)
-                <p class="line" dir="auto"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span><span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span><span>{!! \App\Services\Views\CheckMarks::html($line, $spokenCode ?? null) !!}</span></p>
+                <p class="line" dir="{{ ($rtlLines ?? false) && \App\Services\TranscriptExporter::isArabicViewLine($line['text']) ? 'rtl' : 'auto' }}"><span class="at">{{ \App\Services\TranscriptExporter::clock($line['start_ms']) }}</span><span class="who spk-{{ $line['channel'] === 2 ? 2 : 1 }}">{{ $line['speaker'] }}</span><span>{!! \App\Services\Views\CheckMarks::html($line, $spokenCode ?? null) !!}</span></p>
             @endforeach
         @endif
     </div>

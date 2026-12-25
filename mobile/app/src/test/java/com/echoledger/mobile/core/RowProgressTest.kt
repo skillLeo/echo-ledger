@@ -39,6 +39,7 @@ class RowProgressTest {
             RowProgress.of(item("completed", views = making))
         )
         assertEquals("Converting to English…", RowProgress.of(item("completed", views = RowViewsDto("making", "english")))!!.text)
+        assertEquals("Converting to Arabic…", RowProgress.of(item("completed", views = RowViewsDto("making", "arabic")))!!.text)
         assertNull(RowProgress.of(item("completed", views = RowViewsDto("ready", "roman"))))
         assertNull(RowProgress.of(item("completed")))
         assertNull(RowProgress.of(item("failed")))

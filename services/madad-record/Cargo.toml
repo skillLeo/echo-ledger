@@ -12,4 +12,4 @@ path = "src/lib.rs"
 [dependencies]
 madad-core = { path = "../madad-core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_json = { version = "1", features = ["raw_value"] }

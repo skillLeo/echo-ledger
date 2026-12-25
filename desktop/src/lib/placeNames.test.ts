@@ -100,11 +100,10 @@ function oldNamesIn(file: string, code: string): string[] {
  * file changed to ask placeNames.ts leaves it, and nothing new can join it. It must be empty before `md_people` opens.
  */
 const WAITING: Readonly<Record<string, readonly string[]>> = {
-  "v2/projects/ProjectSettings.tsx": [PLACE_LINES.restores.off, PLACE_LINES.archives.off],
-  "v2/workspace/WorkspaceV2.tsx": ["Projects", "Projects"],
-  "views/main/MainApp.tsx": ["Projects", PLACE_LINES.restored.off, "Projects", "Projects"],
-  "views/main/ProjectsView.tsx": ["Projects", "Projects", "Projects"],
 };
+
+/** Not the place's name: the plural of the label "Project", on its chip over the list of People & projects. It stays. */
+const LABELS: Readonly<Record<string, readonly string[]>> = { "v2/people/words.ts": ["Projects"] };
 
 describe("no screen writes the old name itself", () => {
   it("every text in the app's source asks placeNames.ts, except the files that wait", () => {
@@ -117,7 +116,7 @@ describe("no screen writes the old name itself", () => {
       const texts = OLD_NAME.test(code) ? oldNamesIn(file, code) : [];
       if (texts.length > 0) found[file] = texts;
     }
-    expect(found).toEqual(WAITING);
+    expect(found).toEqual({ ...WAITING, ...LABELS });
   });
 
   it("the menus' commands say it in one label only, Go › Projects, which waits too", () => {
@@ -298,8 +297,8 @@ describe("the screens as they are drawn", () => {
   });
 
   it("the whole app in the new design: the rail's item opens the page, both by the new name", async () => {
-    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.ask": true, projects_v2: true }, ui_classic: false });
-    setPeopleNames(true);
+    // The app itself puts the name on, from the flag the server sends.
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.ask": true, projects_v2: true, md_people: true }, ui_classic: false });
     render(h(MainApp));
     await act(flushAsync);
     await act(flushAsync);

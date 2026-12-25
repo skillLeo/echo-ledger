@@ -286,6 +286,20 @@ describe("people who listen to the screen", () => {
     expect(it.told()).toEqual(["نعم.", "تصحيح، James: يكلف 50%."]);
   });
 
+  it("hear the next call from its first words, and nothing of the last one stays in the page", () => {
+    const it = open({}, talk);
+    it.lines(moving("them-5", "It costs 15%", "يكلف 15%"));
+    it.lines(priced("them-5", 15));
+    expect(it.told()).toEqual(["يكلف 15%."]);
+    const next = (seq: number, type: string, data: unknown) => ({ v: 1, seq, type, call: "call-2", at_ms: seq, data }) as CallEvent;
+    it.messages([next(1, "call.state", call)]);
+    expect([it.told(), it.container.textContent!.includes("يكلف")]).toEqual([[], false]);
+    // The same ids, earlier than the last line of the call before.
+    it.messages([next(2, "line.words", { line: moving("me-1", "أهلًا", "Hello") })]);
+    it.messages([next(3, "line.settled", { line: finished("me-1", "أهلًا.", "Hello."), changed: false }), next(4, "line.settled", { line: finished("them-2", "Hello.", "مرحبًا."), changed: false })]);
+    expect(it.told()).toEqual(["أهلًا.", "مرحبًا."]);
+  });
+
   it("hear nothing of a line that was taken back", () => {
     const it = open({}, talk);
     it.lines(moving("me-5", "صدى", "Echo"));
