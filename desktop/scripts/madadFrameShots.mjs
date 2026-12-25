@@ -2,7 +2,8 @@
 // the Windows engine (Chromium, as WebView2). For every picture: page errors, sideways or page scrolling, buttons that
 // leave their bar or lie on each other, words cut off, and the height the captions keep. "moves" compares the places of
 // everything with the strip and the panel empty and full: it must be 0. With --axe, axe-core runs on each window too.
-//   node scripts/madadFrameShots.mjs <outdir> [--only=name,name*] [--engines=chromium,webkit] [--langs=en,ar,ur] [--themes=dark,light] [--axe] [--jobs=4]
+// With --keys the Tab key walks through each window (Chromium): it must reach everything that can be pressed, once, and show where it is.
+//   node scripts/madadFrameShots.mjs <outdir> [--only=name,name*] [--engines=chromium,webkit] [--langs=en,ar,ur] [--themes=dark,light] [--axe] [--keys] [--jobs=4]
 //     [--built=<folder>]  the built page is kept there and used again, so several runs of one state build it once.
 //     [--story=<saved pretend call> --at=<ms>,<ms>]  only that call at these moments, with its lines and its strip. The strip must be as high
 //     at each of them.
@@ -24,6 +25,7 @@ const engines = arg("engines", "chromium,webkit");
 const langs = arg("langs", "en,ar,ur");
 const themes = arg("themes", "dark,light");
 const axe = process.argv.includes("--axe");
+const keys = process.argv.includes("--keys");
 const jobs = Number(arg("jobs", "4")[0]);
 const [storyFile] = arg("story", "");
 const [kept] = arg("built", "");
@@ -133,6 +135,46 @@ function measure() {
 
 const places = () => [...document.querySelectorAll(".mdf-top, .mdf-top button, .mdf-middle, .mdf-strip, .mdf-strip-head, .mdf-strip-cards, .mdf-panel, .mdf-bottom, .mdf-bottom button, .mdw-line")].map((el) => { const b = el.getBoundingClientRect(); return [el.className, b.x, b.y, b.width, b.height]; });
 
+/** Everything the Tab key has to stop at: of a group of choices only the chosen one. Each gets a number. */
+const stops = () => {
+  const group = (el) => (el.type === "radio" ? [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(el.name)}"]`)] : [el]);
+  return [...document.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")]
+    .filter((el) => el.tabIndex >= 0 && !el.disabled && !el.closest("[inert]") && el.checkVisibility({ visibilityProperty: true }))
+    .filter((el) => { const all = group(el); return el === (all.find((one) => one.checked) ?? all[0]); })
+    .map((el, n) => { el.dataset.stop = n; return el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.className; });
+};
+
+/** Where the keyboard is now, and what is wrong there. A choice shows it on its label. */
+const stopped = () => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const shown = [el, el.closest("label"), el.nextElementSibling].filter(Boolean);
+  const marked = shown.some((one) => { const own = getComputedStyle(one); return (own.outlineStyle !== "none" && parseFloat(own.outlineWidth) > 0) || own.boxShadow !== "none"; });
+  const b = (el.closest("label") ?? el).getBoundingClientRect();
+  const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+  const top = document.elementFromPoint(x, y);
+  const seen = top && shown.some((one) => one.contains(top) || top.contains(one));
+  return { n: Number(el.dataset.stop ?? -1), name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.className, marked, seen };
+};
+
+async function walk(page) {
+  const names = await page.evaluate(stops);
+  await page.evaluate(() => document.activeElement?.blur());
+  const reached = new Set();
+  const wrong = [];
+  for (let i = 0; i < names.length + 2; i++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(stopped);
+    if (!at || reached.has(at.n)) break;
+    reached.add(at.n);
+    if (at.n < 0) wrong.push(`the keyboard stops at "${at.name}", which nobody can press`);
+    if (!at.marked) wrong.push(`nothing shows that the keyboard is on "${at.name}"`);
+    if (!at.seen) wrong.push(`the keyboard is on "${at.name}", but it lies under something or outside the window`);
+  }
+  names.forEach((name, n) => { if (!reached.has(n)) wrong.push(`the keyboard does not reach "${name}"`); });
+  return wrong;
+}
+
 // Built once, so a page loads a few files and not hundreds; and a file changed meanwhile does not change the pictures half way. Built for
 // development, because only then a word without its place and React's own warnings are errors.
 process.env.NODE_ENV = "development";
@@ -175,6 +217,8 @@ async function shoot(browser, engine, theme, lang, [name, query, width, height, 
       const rules = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", ...(query.startsWith("board=") ? [] : ["best-practice"])];
       row.axe = await page.evaluate(async (runOnly) => (await window.axe.run(document, { runOnly })).violations.map((v) => `${v.impact} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`), rules);
     }
+    // Last, because it moves the page.
+    if (keys && engine === "chromium") row.keys = await walk(page);
     report.push(row);
   } finally {
     await page.close();
@@ -207,7 +251,7 @@ if (story) for (const r of report) {
 await writeFile(join(out, "measures.json"), JSON.stringify(report, null, 2));
 let bad = 0;
 for (const r of report) {
-  const wrong = [...r.errors, ...r.problems, ...(r.axe ?? []), ...(r.moves ? [r.moves] : [])];
+  const wrong = [...r.errors, ...r.problems, ...(r.axe ?? []), ...(r.keys ?? []), ...(r.moves ? [r.moves] : [])];
   if (wrong.length > 0) bad++;
   console.log(`${wrong.length ? "WRONG" : "ok   "} ${r.picture}: captions ${r.captions ?? "-"} px${r.moves === undefined ? "" : `, moves ${r.moves}`}${r.cut.length ? `, shortened with …: ${r.cut.join(" · ")}` : ""}${wrong.length ? `\n      ${wrong.join("\n      ")}` : ""}`);
 }
