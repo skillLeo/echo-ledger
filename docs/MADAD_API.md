@@ -427,3 +427,32 @@ No address yet.
 ## MM-16
 
 No address yet.
+
+## MM-16b
+
+### `POST /api/madad/calls/who`
+
+Who may be on the call: what stands first in the list our user picks from, before they typed anything. Flag `md_window`, right
+`sessions:write`; a viewer of the workspace gets `403 not_allowed`, because only who can record needs it. It is a POST so that a
+name or a number stands in no address, and so in no log. It keeps nothing and changes nothing.
+
+Body, each part may be missing: `{"name": "Ali Hassan", "number": "+966 50 123 4567", "title": "Weekly call | Zoom", "app": "zoom"}`.
+`app` is the app of the call as in a recording's `source_app`.
+
+```json
+{"files": [{"id": "01…", "name": "Harbor Foods", "kind": "client", "why": "name"}, {"id": "01…", "name": "Ali Hassan", "kind": null, "why": "name"}], "more": true}
+```
+
+| Field | Rule |
+|---|---|
+| `files` | at most two of our user's own files, or none. Two equal ones are both there |
+| `why` | `number`: the last ten digits are the same. `email`: the address is. `name`: the whole name is. `title`: the name stands in the title as whole words. `last`: the one they last spoke to in this app. In this order; among equal ones the file they spoke to last comes first, then the newest |
+| `more` | more files fit than the two that are shown: the page offers the search |
+
+- **It is a question, never an answer.** Anybody can take any name for a meeting. The app opens no file, asks for no ticket and
+  shows nothing of a file until our user picked it (`file.pick`), also when only one is suggested.
+- `last` comes only when the screen says nothing about who it is. A name or a number that no file has is a new person, and gets
+  no suggestion.
+- The same name counts in other Arabic letters (علي, علی), with emoji, and with what a meeting adds ("(Guest)", "(Host)").
+  A name that is only similar, or the same one in another script, is not suggested: they may be two people.
+- A teammate's file, one of another workspace and a deleted one are never suggested, and nothing tells that they are there.
