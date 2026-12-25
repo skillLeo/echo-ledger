@@ -960,6 +960,7 @@ pub fn run() {
             madad::after::madad_before,
             madad::after::madad_where,
             madad::after::madad_where_set,
+            madad::after::madad_which,
             madad::after::madad_who,
             madad::after::madad_people,
             madad::after::madad_person_new,

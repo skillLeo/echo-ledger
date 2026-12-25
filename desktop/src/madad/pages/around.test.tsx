@@ -229,6 +229,30 @@ describe("the page before a call, from the picked file", () => {
     expect(callsOf("madad_before")).toHaveLength(looks + 1);
   });
 
+  it("asks which of two prices is right before anything else, and it goes with the answer; it comes back when that was not kept", async () => {
+    const price = (id: string, value: number) => ({ id, topic: topic("Website"), value: { kind: "amount", value, unit: "SAR" }, proof });
+    const which = { topic_id: "t-1", topic: topic("Website"), facts: [price("f-9", 4500), price("f-1", 5000)] };
+    const asks = () => main().includes("Two prices. Which one is right?");
+    respondAll({ madad_before: { ...BEFORE, which }, madad_which: () => refusal("offline") });
+    await picked();
+    expect([asks(), screen.queryByRole("button", { name: /^Right: / })]).toEqual([true, null]);
+    await pass(1000);
+    await press(/^4,500 SAR/);
+    expect(callsOf("madad_which")).toEqual([{ topic: "t-1", fact: "f-9" }]);
+    expect(asks(), "it was not kept").toBe(true);
+    respondAll({ madad_which: undefined });
+    await pass(1000);
+    await press("Later");
+    expect(callsOf("madad_which")[1]).toEqual({ topic: "t-1", fact: null });
+    expect(asks(), "also while the page still has the look from before").toBe(false);
+    expect(screen.getByRole("button", { name: /^Right: / })).toBeTruthy();
+    const other = { ...which, facts: [price("f-8", 4000), which.facts[1]] };
+    respondAll({ madad_before: { ...BEFORE, which: other } });
+    await pass(1000);
+    await press(/^Right: /);
+    expect(asks(), "two other values are another question").toBe(true);
+  });
+
   it("asks where the person is, and the question goes with the answer; it comes back when that was not kept", async () => {
     respondAll({ madad_before: { ...BEFORE, open: [], where_guess: { country: "PK", city: "karachi", country_names: { en: "Pakistan", ar: "باكستان", ur: "پاکستان" }, city_names: { en: "Karachi", ar: "كراتشي", ur: "کراچی" } } } });
     await picked();

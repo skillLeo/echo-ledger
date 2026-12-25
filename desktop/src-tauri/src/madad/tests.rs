@@ -22,6 +22,23 @@ fn root() -> &'static Path {
 // ---- the commands
 
 #[test]
+fn their_voice_stays_off_until_it_is_on_again_or_the_recording_is_over() {
+    let one = || Some("one".to_string());
+    assert!(is_off(one(), one));
+    assert!(!is_off(None, || unreachable!("nobody switched it off")), "the recording is not asked for each piece of sound");
+    assert!(!is_off(one(), || None) && !is_off(one(), || Some("two".into())), "over, and the next one starts with both voices");
+    // It is written with the press, and asked without the window's switch: a call goes on when that goes off.
+    let code = include_str!("mod.rs");
+    let body = |head: &str| {
+        let from = &code[code.find(head).unwrap_or_else(|| panic!("{head}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    };
+    let press = body("pub fn madad_voice(");
+    assert!(press.find("calls.mute(side, off)").unwrap() < press.find("*theirs_off() = recording_now(").unwrap(), "{press}");
+    assert!(!body("pub fn their_voice_off(").contains("runs()"));
+}
+
+#[test]
 fn every_command_of_the_contract_goes_to_the_worker_as_it_came() {
     let mut count = 0;
     let samples = root().join("../../docs/madad-samples/commands");

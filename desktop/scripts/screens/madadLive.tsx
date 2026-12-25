@@ -69,6 +69,7 @@ const commands: Record<string, (args: Record<string, unknown>) => unknown> = {
   privacy_concealed: () => false,
   window_appearance: () => ({ platform, material: "none" }),
   ui_flags: () => ({ ui_flags: {} }),
+  call_yes: () => ({ step: null, given: null }),
   call_goal: () => goal,
   call_goal_set: ({ text }) => void (goal = text as string),
   // The recording is not played here: the script reads what was asked for, and says itself how the call goes on.

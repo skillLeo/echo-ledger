@@ -330,13 +330,14 @@ async fn a_call_s_translated_streams_are_asked_for_at_their_own_address_and_answ
 #[tokio::test]
 async fn the_pages_around_a_call_ask_at_fixed_addresses_and_keep_what_is_private_out_of_them() {
     let after = "/api/madad/calls/S1/after";
-    let fact = "/api/madad/facts/F1/answer";
+    let (fact, topic) = ("/api/madad/facts/F1/answer", "/api/madad/topics/T1/answer");
     let (before, place, who) = ("/api/madad/projects/P1/before", "/api/madad/projects/P1/where", "/api/madad/calls/who");
     let ok = |name: &str| Reply::json(200, json!({ "from": name }));
     let router = Router::new().fixed("GET", after, ok("after")).fixed("POST", fact, ok("fact"));
     let router = router.fixed("GET", before, ok("before")).fixed("GET", place, ok("where")).fixed("PUT", place, ok("set")).fixed("POST", who, ok("who"));
-    let server = MockServer::start(router);
+    let server = MockServer::start(router.fixed("POST", topic, ok("topic")));
     let api = client(&server);
+    let this = json!({"fact_id": "F2"});
     let fix = json!({"answer": "fix", "text": "4,500"});
     let (skip, known) = (json!({"country": null}), json!({"app": "zoom", "name": "Ali Hassan"}));
     let answers = [
@@ -346,15 +347,16 @@ async fn the_pages_around_a_call_ask_at_fixed_addresses_and_keep_what_is_private
         api.file_where("P1").await,
         api.set_file_where("P1", &skip).await,
         api.who_may_be_on_the_call(&known).await,
+        api.answer_topic("T1", &this).await,
     ];
     let from: Vec<Value> = answers.into_iter().map(|answer| answer.unwrap()["from"].clone()).collect();
-    assert_eq!(from, ["after", "fact", "before", "where", "set", "who"]);
+    assert_eq!(from, ["after", "fact", "before", "where", "set", "who", "topic"]);
     let asked = server.requests();
     for request in &asked {
         assert_eq!(request.header("Authorization"), Some(format!("Bearer {TOKEN}").as_str()));
         assert_eq!(request.query(), None, "what was typed, a name or a number stands in no address");
     }
-    assert_eq!([1, 4, 5].map(|n: usize| asked[n].json()), [fix, skip, known]);
+    assert_eq!([1, 4, 5, 6].map(|n: usize| asked[n].json()), [fix, skip, known, this]);
     // Without a sign-in nothing goes out.
     let nobody = anonymous(&server);
     assert!(matches!(nobody.call_after("S1").await, Err(AppError::NotPaired)));

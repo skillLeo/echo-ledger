@@ -477,6 +477,24 @@ describe("a question of the user", () => {
   });
 });
 
+describe("a card that is waved away", () => {
+  it("is wrong or not important, one press for both, and only a warning can be", () => {
+    const actions = all();
+    const { rerender } = render(<CallStrip {...base} call={{ state, card: cardOf(1), say }} actions={actions} />);
+    fireEvent.click(button("Wrong"));
+    fireEvent.click(button("Not important"));
+    fireEvent.click(button("Wrong"));
+    expect([actions.onWrong.mock.calls, actions.onNotImportant.mock.calls.length]).toEqual([[[cardOf(1)]], 0]);
+    expect([button("Wrong"), button("Not important")].map((b) => b.getAttribute("aria-busy"))).toEqual(["true", "true"]);
+    // Nobody took it: after a moment it can be pressed again.
+    act(() => { vi.advanceTimersByTime(PRESS_AGAIN_MS); });
+    fireEvent.click(button("Not important"));
+    expect(actions.onNotImportant).toHaveBeenCalledTimes(1);
+    rerender(<CallStrip {...base} call={{ state, card: cardOf(9), say }} actions={actions} />);
+    expect(screen.queryByRole("button", { name: "Wrong" })).toBeNull();
+  });
+});
+
 describe("in a low window", () => {
   const dialog = () => screen.queryByRole("dialog");
 

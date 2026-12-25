@@ -53,6 +53,7 @@ describe("api wrappers", () => {
     ["madadWhere", () => api.madadWhere("p_1"), "madad_where", { file: "p_1" }],
     ["madadWhereSet", () => api.madadWhereSet("p_1", "PK", "karachi"), "madad_where_set", { file: "p_1", country: "PK", city: "karachi" }],
     ["madadWho", () => api.madadWho(), "madad_who", undefined],
+    ["madadWhich", () => api.madadWhich("t_1", null), "madad_which", { topic: "t_1", fact: null }],
     ["madadFiling", () => api.madadFiling("c_1"), "madad_filing", { call: "c_1" }],
     ["madadFileNow", () => api.madadFileNow("c_1", 7), "madad_file_now", { call: "c_1", ask: 7 }],
     ["madadOpenRecording", () => api.madadOpenRecording("c_1"), "madad_open_recording", { call: "c_1" }],

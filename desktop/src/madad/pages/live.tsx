@@ -113,10 +113,17 @@ function useFile(id: string | null, lang: WindowLang) {
     setTold(answer);
     void api.madadWhereSet(id!, country, city ?? null).catch(() => setTold(null)).then(again);
   };
+  /** The two that were chosen from, by their ids: a look at the page that was on its way meanwhile does not bring them back. */
+  const [chose, setChose] = useState<string | null>(null);
+  const two = answer?.which?.facts.map((one) => one.id).join() ?? null;
+  const onWhich = (topic: string, given: { fact: string } | "later") => {
+    setChose(two);
+    void api.madadWhich(topic, given === "later" ? null : given.fact).catch(() => setChose(null)).then(again);
+  };
   const known = answer && beforeFrom(answer, lang);
   return {
-    gone, find, onWhere, onAnswer,
-    known: known && { ...known, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm) },
+    gone, find, onWhere, onWhich, onAnswer,
+    known: known && { ...known, where: told === answer ? undefined : known.where, confirm: known.confirm && answered(known.confirm), which: chose !== null && chose === two ? [] : known.which },
   };
 }
 
@@ -126,13 +133,13 @@ function BeforeNow({ call, file = null, onPick, onGone, privacy = "not_checked",
   // Without a state there is no call yet, whatever call this window showed before.
   const of = (call.state && store.callId()) ?? null;
   const { goal, onGoal, keep } = useGoal(of, useMemo(() => goalOf(of), [of]));
-  const { known, gone, find, onWhere, onAnswer } = useFile(call.state ? null : file?.id ?? null, page.lang);
+  const { known, gone, find, onWhere, onWhich, onAnswer } = useFile(call.state ? null : file?.id ?? null, page.lang);
   useEffect(() => { if (gone) onGone?.(); }, [gone]);
   const said = beforeLive(callFor(call, privacy), page.lang);
   const name = file?.called;
   const data = known ? { ...said, ...known } : name && !call.state ? { ...said, them: { id: file!.id, name, initial: initial(name) } } : said;
   return (
     <Before {...page} data={data} goal={goal} onGoal={onGoal} onGoalLeft={() => void keep()} goalCovered={privacy !== "private"} onCheck={null} onPick={onPick ?? null} onHear={null}
-      onWhere={onWhere} findPlaces={find} onConfirm={(id, answer) => void onAnswer(id, answer)} />
+      onWhere={onWhere} findPlaces={find} onWhich={onWhich} onConfirm={(id, answer) => void onAnswer(id, answer)} />
   );
 }
