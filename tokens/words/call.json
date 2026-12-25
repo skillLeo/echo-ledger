@@ -1969,11 +1969,17 @@
       "ur": "جو سنا گیا وہ بدل گیا، اس لیے یہ بات اب پکی نہیں۔",
       "note": "New text, not in the design"
     },
+    "agreed.pageReady": {
+      "en": "The link is ready. No answer yet.",
+      "ar": "الرابط جاهز. لا رد بعد.",
+      "ur": "لنک تیار ہے۔ ابھی جواب نہیں آیا۔",
+      "note": "New text, not in the design. Nobody knows whether the message with it was sent"
+    },
     "agreed.pageSent": {
       "en": "The card is sent. No answer yet.",
       "ar": "أُرسلت البطاقة. لا رد بعد.",
       "ur": "کارڈ بھیج دیا گیا۔ ابھی جواب نہیں آیا۔",
-      "note": "New text, not in the design"
+      "note": "New text, not in the design. Only when the system said that it was shared"
     },
     "agreed.pageYes": {
       "en": "Confirmed on the page by someone with the link",

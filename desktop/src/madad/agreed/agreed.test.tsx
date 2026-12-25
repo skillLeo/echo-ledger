@@ -270,7 +270,7 @@ describe("a whole call", () => {
 
 describe("what came back from the client's page", () => {
   const at = "2027-01-05T08:14:00+03:00";
-  const answers: PageAnswer[] = [{ state: "sent", version: 1, at }, { state: "yes", version: 2, at }, { state: "different", version: 1, at, words: "The price was 4,500" }, { state: "taken_back" }, { state: "ended" }];
+  const answers: PageAnswer[] = [{ state: "sent", version: 1, at }, { state: "yes", version: 2, at }, { state: "different", version: 1, at, words: "The price was 4,500" }, { state: "taken_back" }, { state: "ended" }, { state: "ready", version: 1, at }];
 
   it("says that someone with the link confirmed it, with the version and the time", () => {
     const { container } = render(<ClientAnswer answer={answers[1]} lang="en" />);
