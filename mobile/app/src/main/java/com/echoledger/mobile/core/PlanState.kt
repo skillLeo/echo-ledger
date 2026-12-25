@@ -34,6 +34,8 @@ data class PlanState(
     val next: com.echoledger.mobile.data.PlanNextDto? = null,
     /** Since 2.2 (`plan.trial`): the free Pro trial's days left while it runs, else null. */
     val trialDaysLeft: Int? = null,
+    /** Since v1.6 (`plan.trial_minutes_left`): minutes of the server's transcription left to try on a plan without it; 0 when none. */
+    val trialMinutesLeft: Long = 0,
     /** Since 2.0.0-bt (`plan.trial_offer`): the free trial this account may still start, else null. */
     val trialOffer: TrialOffer? = null,
     /** Since 1.9.0-v (V23-15): Call Assistant's tiers and features on this plan; null before the server said. */
@@ -153,7 +155,8 @@ data class PlanState(
             role = workspace?.role,
             monthlyMinutes = plan?.limits?.monthlyMinutes,
             usedMinutes = plan?.used?.minutes,
-            trialDaysLeft = keep?.trialDaysLeft
+            trialDaysLeft = keep?.trialDaysLeft,
+            trialMinutesLeft = keep?.trialMinutesLeft ?: 0
         )
 
         /**
@@ -200,6 +203,7 @@ data class PlanState(
                 color = e.plan.color,
                 expiresAt = e.plan.expiresAt,
                 trialDaysLeft = e.plan.trial?.daysLeft?.coerceAtLeast(0),
+                trialMinutesLeft = e.plan.trialMinutesLeft.coerceAtLeast(0),
                 trialOffer = trialOfferOf(e),
                 liveTranslate = on("live_translate", base.liveTranslate),
                 aiNotes = on("ai_notes", base.aiNotes),
