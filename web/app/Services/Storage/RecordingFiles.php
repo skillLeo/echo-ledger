@@ -80,6 +80,9 @@ final class RecordingFiles
         try {
             $this->cipher()->encryptFile($plainPath, $encrypted, $aad);
             $this->upload($encrypted, $relative);
+            // A delete the bucket refused for an earlier file under this key may still wait for its retry (erase()):
+            // it would take this one. It is forgotten once this one is in.
+            StorageDeletion::query()->where('path', $relative)->delete();
 
             return (int) filesize($encrypted);
         } finally {
@@ -351,6 +354,10 @@ final class RecordingFiles
         $erased = 0;
         StorageDeletion::query()->where('next_attempt_at', '<=', now())->orderBy('next_attempt_at')->limit(self::RETRIES_PER_RUN)->get()
             ->each(function (StorageDeletion $deletion) use (&$erased): void {
+                // Its key written again since this run read the list (encryptInto forgets the delete then): that file stays.
+                if (! StorageDeletion::query()->whereKey($deletion->id)->exists()) {
+                    return;
+                }
                 try {
                     $this->disk()->delete($deletion->path);
                     $deletion->delete();

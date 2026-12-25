@@ -122,11 +122,12 @@ final class TempFileSweeper
             }
         }
         // A held file no upload row points to any more (its link went some other way): the row is written just after
-        // the file, so only files older than the cut-off go.
+        // the file, so only files older than the cut-off go. Matched on the stored path alone: a part moved back to its
+        // submission is held under a key of its own (RequestSubmissionChanges), not under its upload's id.
         if ($disk->directoryExists('request-held')) {
             foreach ($disk->directories('request-held') as $folder) {
                 foreach ($disk->files($folder) as $relative) {
-                    $kept = RequestUpload::query()->whereKey(basename($relative, '.elr'))->where('path', $relative)->exists();
+                    $kept = RequestUpload::query()->where('request_link_id', basename($folder))->where('path', $relative)->exists();
                     if (! $kept && $disk->lastModified($relative) < $cutoff->getTimestamp()) {
                         $files->erase($relative);
                         $removed++;

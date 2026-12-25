@@ -290,7 +290,7 @@ final class RequestSubmissionChanges
      */
     private function rehold(RequestUpload $upload, ClientFile $file, bool $removed): ?string
     {
-        $held = 'request-held/'.$upload->request_link_id.'/'.$upload->id.'.elr';
+        $held = self::freshKey('request-held/'.$upload->request_link_id, $upload->id);
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile((string) $file->path, $plain, $file->id);
@@ -310,7 +310,7 @@ final class RequestSubmissionChanges
      */
     private function rekey(ClientFile $file, Client $to): ?string
     {
-        $path = 'client-files/'.$to->id.'/'.$file->id.'.elr';
+        $path = self::freshKey('client-files/'.$to->id, $file->id);
         $plain = RecordingFiles::tempPath('request');
         try {
             $this->files->decryptToFile((string) $file->path, $plain, $file->id);
@@ -322,6 +322,15 @@ final class RequestSubmissionChanges
         $file->forceFill(['client_id' => $to->id, 'path' => $path])->save();
 
         return $old;
+    }
+
+    /**
+     * A key of its own for each copy, in [$folder]: `<id>.<random>.elr`. The key an earlier copy had may still have a
+     * delete the bucket refused waiting for its retry (RecordingFiles::erase), and that delete must never find this one.
+     */
+    private static function freshKey(string $folder, string $id): string
+    {
+        return $folder.'/'.$id.'.'.bin2hex(random_bytes(8)).'.elr';
     }
 
     /** [$submission] read again under its lock (RequestSubmissionFiling::held), or `404 not_found` once it is deleted. */
