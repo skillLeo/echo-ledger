@@ -65,7 +65,6 @@ async fn the_request_is_the_one_the_page_describes() {
 #[tokio::test]
 async fn english_inside_names_both_languages_and_no_names_send_no_list() {
     let vendor = PretendVendor::start().await;
-    vendor.always(ROUTE, Reply::json(GOOD));
     let engine = vendor.engine(ENGINE);
     for (ask, codes) in [
         (Ask::new("ur", &[]).with_english(true), vec!["ur", "en"]),
@@ -74,6 +73,7 @@ async fn english_inside_names_both_languages_and_no_names_send_no_list() {
         (Ask::new("ur-Latn", &[]), vec!["ur"]),
         (Ask::new("en", &[]).with_english(true), vec!["en"]),
     ] {
+        vendor.on(ROUTE, Reply::json(&GOOD.replace(r#""code": "ur""#, &format!(r#""code": "{}""#, codes[0]))));
         engine.hear(&clip(500), &ask).await.unwrap();
         let request = vendor.requests().pop().unwrap();
         assert_eq!(request.texts("languages[]"), codes);
@@ -88,7 +88,7 @@ async fn the_text_its_confidence_and_the_cost_come_back() {
     vendor.on(ROUTE, Reply::json(GOOD));
     let heard = vendor.engine(ENGINE).hear(&clip(1_200), &Ask::new("ur", &[])).await.unwrap();
     let sure = heard.confidence.unwrap();
-    assert!((sure - 0.670_320).abs() < 0.000_001, "exp(-2.0 / 5), not {sure}");
+    assert!((sure - 0.272_532).abs() < 0.000_001, "exp(-1.3), not {sure}");
     let ms = heard.ms;
     assert_eq!(
         heard,
@@ -112,6 +112,103 @@ async fn heard(answer: &str) -> Heard {
     vendor.engine(ENGINE).hear(&clip(1_200), &Ask::new("ar", &[])).await.unwrap()
 }
 
+const SURE: f64 = -0.01; // 0.99
+const WEAK: f64 = -1.204; // 0.30
+
+/// How sure the clip is with these pieces, in hundredths.
+async fn sure(pieces: &[(&[u8], f64)]) -> Option<f64> {
+    let piece = |(bytes, logprob): &(&[u8], f64)| {
+        format!(r#"{{"token": "{}", "bytes": {bytes:?}, "logprob": {logprob}}}"#, String::from_utf8_lossy(bytes))
+    };
+    let pieces: Vec<_> = pieces.iter().map(piece).collect();
+    let heard = heard(&format!(r#"{{"text": "نعم", "logprobs": [{}]}}"#, pieces.join(","))).await;
+    heard.confidence.map(|sure| (sure * 100.0).round() / 100.0)
+}
+
+#[tokio::test]
+async fn one_weak_piece_does_not_hide_behind_nine_sure_ones() {
+    // The mean would be 0.88.
+    for weak in 0..10 {
+        let mut pieces = [(" نعم".as_bytes(), SURE); 10];
+        pieces[weak].1 = WEAK;
+        assert_eq!(sure(&pieces).await, Some(0.3), "the weak one at {weak}");
+    }
+}
+
+#[tokio::test]
+async fn a_weak_mark_changes_nothing() {
+    for mark in [".", ",", "?", "!", " ", "...", " -", "،", "؛", "؟", "۔"] {
+        let (word, mark) = ((" ہاں".as_bytes(), SURE), (mark.as_bytes(), WEAK));
+        assert_eq!(sure(&[word, mark]).await, Some(0.99), "{mark:?} at the end");
+        assert_eq!(sure(&[word, mark, word]).await, Some(0.99), "{mark:?} in the middle");
+    }
+    // Behind a number, and with a space between two of them.
+    for (before, mark, after) in [("15", ".", ""), ("15", ".", " 7"), ("15", ". ", "7"), ("7", " ", "8"), ("۱۵", "۔", " ۷")] {
+        let pieces = [(before.as_bytes(), SURE), (mark.as_bytes(), WEAK), (after.as_bytes(), SURE)];
+        assert_eq!(sure(&pieces).await, Some(0.99), "{before}{mark}{after}");
+    }
+}
+
+#[tokio::test]
+async fn a_weak_mark_inside_a_number_counts() {
+    for (before, mark, after) in [
+        ("1", ".", "5"),
+        (" 1", ",", "200"),
+        ("10", ":", "30"),
+        ("٣", "٫", "٥"),
+        ("١", "٬", "٢٠٠"),
+        ("۱۰", ":", "۳۰"),
+        ("15", "/", "1"),
+    ] {
+        let pieces = [(before.as_bytes(), SURE), (mark.as_bytes(), WEAK), (after.as_bytes(), SURE)];
+        assert_eq!(sure(&pieces).await, Some(0.3), "{before}{mark}{after}");
+    }
+    assert_eq!(sure(&[("1.5".as_bytes(), WEAK), (" ریال".as_bytes(), SURE)]).await, Some(0.3), "the whole number in one piece");
+}
+
+#[tokio::test]
+async fn with_nothing_but_marks_there_is_no_confidence() {
+    for marks in [&["۔"][..], &[" ", "؟"], &["...", "!"]] {
+        let marks: Vec<_> = marks.iter().map(|mark| (mark.as_bytes(), SURE)).collect();
+        assert_eq!(sure(&marks).await, None, "{marks:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_character_that_is_cut_in_two_is_what_it_is_as_a_whole() {
+    let halves = |c: &'static str| c.as_bytes().split_at(1);
+    let word = ("ہاں".as_bytes(), SURE);
+    let (one, two) = halves("۔");
+    assert_eq!(sure(&[word, (one, WEAK), (two, WEAK)]).await, Some(0.99), "a full stop");
+    let (one, two) = halves("ہ");
+    assert_eq!(sure(&[word, (one, SURE), (two, WEAK)]).await, Some(0.3), "a letter");
+    let (one, two) = halves("٫");
+    assert_eq!(
+        sure(&[("٣".as_bytes(), SURE), (one, WEAK), (two, SURE), ("٥".as_bytes(), SURE)]).await,
+        Some(0.3),
+        "a point in a number"
+    );
+    assert_eq!(sure(&[word, (one, WEAK)]).await, Some(0.3), "nobody knows what it is");
+}
+
+#[tokio::test]
+async fn a_text_in_another_language_is_no_answer() {
+    let vendor = PretendVendor::start().await;
+    let engine = vendor.engine(ENGINE);
+    for (languages, mixed, error) in [
+        (r#"[{"code": "hi"}]"#, false, Some(EngineError::BadAnswer)),
+        (r#"[{"code": "en"}]"#, false, Some(EngineError::BadAnswer)),
+        (r#"[{"code": "en"}]"#, true, None),
+        (r#"[{"code": "hi"}, {"code": "ur"}]"#, false, None),
+        ("[]", false, None),
+        ("null", false, None),
+    ] {
+        vendor.on(ROUTE, Reply::json(&GOOD.replace(r#"[{"code": "ur"}]"#, languages)));
+        let heard = engine.hear(&clip(500), &Ask::new("ur", &[]).with_english(mixed)).await;
+        assert_eq!(heard.err(), error, "{languages}, English inside: {mixed}");
+    }
+}
+
 #[tokio::test]
 async fn silence_is_an_answer_too() {
     for answer in [r#"{"text": "", "languages": [], "logprobs": []}"#, r#"{"text": "\n", "logprobs": null}"#, r#"{"text": ""}"#] {
@@ -126,13 +223,20 @@ async fn nothing_is_made_up_when_the_vendor_leaves_it_out() {
         "",
         r#", "logprobs": null"#,
         r#", "logprobs": []"#,
-        // One piece without a probability: the mean of the others would say too much.
-        r#", "logprobs": [{"token": "نعم", "logprob": -0.1}, {"token": "."}]"#,
-        r#", "logprobs": [{"token": "نعم", "logprob": -2.0}, {"token": ".", "logprob": 0.5}]"#,
+        // One piece without a probability: the others alone would say too much.
+        r#", "logprobs": [{"token": "نعم", "logprob": -0.1}, {"token": " حاضر"}]"#,
+        r#", "logprobs": [{"token": "نعم", "logprob": -2.0}, {"token": " حاضر", "logprob": 0.5}]"#,
+        r#", "logprobs": [{"token": "نعم", "logprob": -0.1}, {}]"#,
     ] {
-        let answer = heard(&format!(r#"{{"text": " نعم."{logprobs}}}"#)).await;
-        assert_eq!((answer.text.as_str(), answer.words.len(), answer.confidence), ("نعم.", 0, None), "{logprobs}");
+        let answer = heard(&format!(r#"{{"text": " نعم حاضر"{logprobs}}}"#)).await;
+        assert_eq!((answer.text.as_str(), answer.words.len(), answer.confidence), ("نعم حاضر", 0, None), "{logprobs}");
     }
+    // Without the bytes the token says what it is.
+    let mark = heard(
+        r#"{"text": "نعم.", "logprobs": [{"token": "نعم", "logprob": 0.0}, {"token": ".", "bytes": null, "logprob": -2.0}]}"#,
+    )
+    .await;
+    assert_eq!(mark.confidence, Some(1.0));
     let hopeless = heard(r#"{"text": "نعم", "logprobs": [{"token": "نعم", "logprob": -9999.0}]}"#).await;
     assert_eq!(hopeless.confidence, Some(0.0), "very unsure is an answer, not a missing one");
 }

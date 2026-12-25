@@ -121,11 +121,6 @@ impl<'s, T: Eq + Hash + Clone> SequenceMatcher<'s, T> {
         SequenceMatcher { a, b, b2j_at, b2j, a_in_b, matching_blocks: OnceCell::new(), opcodes: OnceCell::new() }
     }
 
-    /// `bjunk.__contains__`: with `isjunk=None` nothing is junk.
-    fn is_bjunk(&self, _elt: &T) -> bool {
-        false
-    }
-
     /// Python's `find_longest_match(alo, ahi, blo, bhi)`: the longest matching block in `a[alo:ahi]` and `b[blo:bhi]`;
     /// of the longest, the one that starts first in `a`, then first in `b`. `(alo, blo, 0)` when nothing matches.
     pub fn find_longest_match(&self, alo: usize, ahi: usize, blo: usize, bhi: usize) -> Match {
@@ -159,26 +154,11 @@ impl<'s, T: Eq + Hash + Clone> SequenceMatcher<'s, T> {
             len.next_row();
         }
         len.clear();
-        // Extend the best by non-junk elements on each end.
-        while besti > alo && bestj > blo && !self.is_bjunk(&b[bestj - 1]) && a[besti - 1] == b[bestj - 1] {
+        // Extend the best on each end. Python has a second pass for junk; nothing is junk here.
+        while besti > alo && bestj > blo && a[besti - 1] == b[bestj - 1] {
             (besti, bestj, bestsize) = (besti - 1, bestj - 1, bestsize + 1);
         }
-        while besti + bestsize < ahi
-            && bestj + bestsize < bhi
-            && !self.is_bjunk(&b[bestj + bestsize])
-            && a[besti + bestsize] == b[bestj + bestsize]
-        {
-            bestsize += 1;
-        }
-        // Suck up the matching junk on each side (there is none without a junk function).
-        while besti > alo && bestj > blo && self.is_bjunk(&b[bestj - 1]) && a[besti - 1] == b[bestj - 1] {
-            (besti, bestj, bestsize) = (besti - 1, bestj - 1, bestsize + 1);
-        }
-        while besti + bestsize < ahi
-            && bestj + bestsize < bhi
-            && self.is_bjunk(&b[bestj + bestsize])
-            && a[besti + bestsize] == b[bestj + bestsize]
-        {
+        while besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] == b[bestj + bestsize] {
             bestsize += 1;
         }
         Match { a: besti, b: bestj, size: bestsize }
