@@ -854,8 +854,11 @@ class Settings extends Page
         }
         $this->form->fill([...$state, ...self::planState(), 'settings_search' => null]);
         try {
-            $this->persist($settings);
+            $saved = $this->persist($settings);
         } catch (ValidationException) {
+            $saved = false;
+        }
+        if (! $saved) {
             $this->form->fill($previous);
             $this->resetErrorBag();
             Notification::make()->title('Nothing was imported')->body('The file has values this server does not accept.')->danger()->send();
@@ -956,8 +959,6 @@ class Settings extends Page
     private const PLAIN_SMTP_REFUSED = 'Without encryption only for a server on this machine or a private network: localhost, a private IP address such as 10.0.0.5, or a name without dots.';
 
     /** What a save that changes the mail server answers without a recent "Confirm it's you". */
-    private const SPEND_PROOF_NEEDED = 'Confirm it\'s you, then save again: changing a spend limit needs it.';
-
     private const MAIL_PROOF_NEEDED = 'Press "Confirm it\'s you" under the email settings, then save again: changing the mail server, its password or the From address needs it.';
 
     /**
@@ -1082,11 +1083,11 @@ class Settings extends Page
         }
     }
 
-    /** "Confirm it's you" before a spend limit changes (save()): after the proof, the page saves. */
+    /** "Confirm it's you" before a save that needs it (needsProof()): after the proof, the page saves. */
     public function confirmItsYouAction(): Action
     {
         return Action::make('confirmItsYou')->modalHeading('Confirm it\'s you')
-            ->modalDescription(fn (): string => 'Needed to change a spend limit, for 10 minutes. '.ConfirmItsYou::line())
+            ->modalDescription(fn (): string => 'Needed to change these settings, for 10 minutes. '.ConfirmItsYou::line())
             ->modalSubmitActionLabel('Save')->modalWidth('md')
             ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
             ->schema([ConfirmItsYou::field()])
@@ -1159,43 +1160,60 @@ class Settings extends Page
         return null;
     }
 
+    /**
+     * The settings that change without "Confirm it's you": the wording (the sender's name, the bookmark tags, how unsure
+     * words are marked), and the features turned off, as a stop never waits (spendChange() asks for one turned back on).
+     * Every other setting asks, one added later too until it is named here.
+     */
+    private const NO_PROOF = ['mail.from_name', 'markers.tags', 'unsure.style', 'unsure.threshold', 'unsure.note', AiOff::SETTING];
+
+    /**
+     * Whether saving [$state] needs a "Confirm it's you" from the last 10 minutes: it changes a spend limit
+     * (spendChange()) or a setting that is not in NO_PROOF. The settings are compared as they are saved, so a value an
+     * older version stored in another form is no change.
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $before
+     */
+    private function needsProof(array $state, array $before): bool
+    {
+        if ($this->spendChange($state, $before) !== null) {
+            return true;
+        }
+        $now = $this->values(self::formState($before), $before);
+        foreach ($this->values($state, $before) as $key => $value) {
+            if (! in_array($key, self::NO_PROOF, true) && json_encode($value) !== json_encode($now[$key])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function save(SettingsRepository $settings): void
     {
-        // A spend limit changes only after "Confirm it's you" (spendLimits()): the window asks for it, then saves.
-        if (! ConfirmItsYou::done() && $this->spendChange($this->form->getState(), $settings->all()) !== null) {
+        // Nothing is saved yet when the change needs "Confirm it's you": the window asks for it, then saves.
+        if (! $this->persist($settings)) {
             $this->mountAction('confirmItsYou');
 
             return;
         }
-        $this->persist($settings);
 
         Notification::make()->title('Settings saved')->success()->send();
     }
 
-    private function persist(SettingsRepository $settings): void
+    /**
+     * The settings as [$state] saves them, by their keys (the mail server's own: mailServerChange()).
+     *
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $before
+     * @return array<string, mixed>
+     */
+    private function values(array $state, array $before): array
     {
-        $state = $this->form->getState();
-        $before = $settings->all();
         $spend = self::spendLimits($state);
-        $changed = $this->spendChange($state, $before);
-        if ($changed !== null && ! WebProof::fresh()) {
-            throw ValidationException::withMessages(['data.'.$changed => self::SPEND_PROOF_NEEDED]);
-        }
-        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
-        // too, so the email goes with the server and sender as they were.
-        $mail = $this->mailServerChange($state, $before);
-        if ($mail !== null && $mail['changed']) {
-            $this->tellSuperAdmins($before, $mail);
-        }
-        // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server
-        // that still stores one has been reading it as Universal-3.6 Pro; this save writes that down, and says so.
-        $oldModel = $before['assemblyai.streaming_model'] ?? null;
-        if (is_string($oldModel) && $oldModel !== AssemblyAiDriver::STREAMING_MODEL) {
-            app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null,
-                Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
-                ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
-        }
-        $settings->setMany([
+
+        return [
             'retention_days' => (int) $state['retention_days'],
             'trash.keep_hours' => (int) $state['trash_keep_hours'],
             'retention.dry_run' => (bool) ($state['retention_dry_run'] ?? true),
@@ -1280,7 +1298,36 @@ class Settings extends Page
             'relay.url' => filled($state['relay_url'] ?? null) && RelayToken::url((string) $state['relay_url']) !== null
                 ? (string) parse_url((string) RelayToken::url((string) $state['relay_url']), PHP_URL_HOST)
                 : null,
-        ]);
+        ];
+    }
+
+    /**
+     * Saves the page, or an imported file put in it. False when the change needs "Confirm it's you" first (needsProof()):
+     * then nothing is saved, emailed or logged.
+     */
+    private function persist(SettingsRepository $settings): bool
+    {
+        $state = $this->form->getState();
+        $before = $settings->all();
+        if (! WebProof::fresh() && $this->needsProof($state, $before)) {
+            return false;
+        }
+        $spend = self::spendLimits($state);
+        // Checked before anything is saved: a change of the mail server may be refused. Told before anything is saved
+        // too, so the email goes with the server and sender as they were.
+        $mail = $this->mailServerChange($state, $before);
+        if ($mail !== null && $mail['changed']) {
+            $this->tellSuperAdmins($before, $mail);
+        }
+        // Since 2026-11-18 the Universal-Streaming models are no longer offered (gone from AssemblyAI's docs): a server
+        // that still stores one has been reading it as Universal-3.6 Pro; this save writes that down, and says so.
+        $oldModel = $before['assemblyai.streaming_model'] ?? null;
+        if (is_string($oldModel) && $oldModel !== AssemblyAiDriver::STREAMING_MODEL) {
+            app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null,
+                Str::limit("AssemblyAI streaming model {$oldModel} is no longer offered: read as Universal-3.6 Pro", 250, '…'),
+                ['keys' => ['assemblyai.streaming_model'], 'from' => $oldModel, 'to' => AssemblyAiDriver::STREAMING_MODEL]);
+        }
+        $settings->setMany($this->values($state, $before));
         $this->saveMailServer($settings, $mail);
         $this->data['mail_password'] = null;
         $this->data['mail_password_forget'] = false;
@@ -1315,6 +1362,8 @@ class Settings extends Page
         if ($changed !== []) {
             app(AuditLog::class)->record('settings_changed', (int) auth()->id(), null, Str::limit('Settings changed: '.implode(', ', $changed), 250, '…'), ['keys' => $changed]);
         }
+
+        return true;
     }
 
     /** @return array{plan_monthly_minutes: int|null, plan_storage_gb: int|null, plan_max_devices: int|null} */
