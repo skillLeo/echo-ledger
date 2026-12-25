@@ -216,6 +216,7 @@ fn the_place_in_the_recording_stands_still_in_a_sleep_and_every_limit_runs_on() 
         })
     };
     let recorded = |paused, elapsed_ms| Recorded {
+        keeps_nothing: false,
         recording: "r1".into(),
         paused,
         elapsed_ms,
@@ -257,7 +258,7 @@ async fn ear_1_is_passed_on_in_its_order_for_as_long_as_both_are_there() {
     }
     drop(tells);
     // It ends with ear 1.
-    pass_on(heard, door.clone()).await;
+    pass_on(heard, door.clone(), |_| {}).await;
     for recording in ["r1", "r2", "r3"] {
         let Next::Order(Order::Heard(got)) = orders.next(Some(Duration::from_secs(5))) else {
             panic!("{recording} did not come");
@@ -268,17 +269,17 @@ async fn ear_1_is_passed_on_in_its_order_for_as_long_as_both_are_there() {
     drop(orders);
     let (tells, heard) = unbounded_channel();
     assert!(tells.send(told("r4")).is_ok());
-    let ends = tokio::time::timeout(Duration::from_secs(30), pass_on(heard, door)).await;
+    let ends = tokio::time::timeout(Duration::from_secs(30), pass_on(heard, door, |_| {})).await;
     assert!(ends.is_ok());
 }
 
 #[test]
 fn what_this_computer_hears_goes_to_the_worker_that_is_there_now() {
     let (before, forgotten) = queue();
-    hears(&before);
+    hears(&before, |_| {});
     // The switch went off and on again.
     let (door, orders) = queue();
-    hears(&door);
+    hears(&door, |_| {});
     let ear = ears()
         .start("r5", false)
         .ear(crate::audio::types::Channel::System, 1);

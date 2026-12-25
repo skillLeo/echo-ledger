@@ -98,6 +98,11 @@ impl Ears {
         self.lock().ears.names(names);
     }
 
+    /// Every word of `recording` goes now, and those that still come are nobody's ("Read only": the call is over).
+    pub fn forget(&self, recording: &str) {
+        self.lock().ears.leave(recording);
+    }
+
     /// The streams of `recording` start (or start again after a break). `everybody`: its one microphone hears everybody.
     pub fn start(self: &Arc<Self>, recording: &str, everybody: bool) -> Recording {
         let of = self.lock().ears.start(recording, everybody);
@@ -199,12 +204,17 @@ impl Recording {
     pub fn translated(&self, channels: &[Channel], now: Instant) -> Option<Vec<(&'static str, EarSide)>> {
         let state = self.ears.lock();
         let languages = state.languages.as_ref().filter(|_| state.ask_after.is_none_or(|at| at <= now))?;
+        Some(self.sides(languages, channels))
+    }
+
+    /// The same with `languages`, whatever the call has now.
+    pub fn sides(&self, languages: &Languages, channels: &[Channel]) -> Vec<(&'static str, EarSide)> {
         let side = |channel: &Channel| match channel {
             _ if self.everybody => EarSide { language: None, chosen: false, into: languages.them.into.clone() },
             Channel::Mic => languages.me.clone(),
             Channel::System => languages.them.clone(),
         };
-        Some(channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect())
+        channels.iter().map(|channel| (channel.grant_name(), side(channel))).collect()
     }
 
     /// The translated streams were refused with `error`.

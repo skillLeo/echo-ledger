@@ -558,9 +558,7 @@ fn heard_the_same(job: &Value) -> Value {
 // ---- The app around the call, its record and its window
 
 fn time() -> Time {
-    static BEGAN: LazyLock<Instant> = LazyLock::new(Instant::now);
-    let at = Instant::now();
-    Time { steady_ms: 1_000_000 + at.saturating_duration_since(*BEGAN).as_millis() as u64, at }
+    Time::of(SystemClock.read())
 }
 
 /// What the second hearing needs of the app, as `hearing::app` gives it.
@@ -593,6 +591,10 @@ impl Here for App {
 
     fn listen(&self, recording: &str, side: Channel, sink: Option<recorder::CheckSink>) {
         self.capture.set_check_sink(recording, side, sink);
+    }
+
+    fn quiet(&self, recording: &str, side: Channel, quiet: bool) {
+        self.capture.set_quiet(recording, side, quiet);
     }
 
     fn translate(&self, recording: Option<&str>) {
@@ -703,7 +705,7 @@ impl Record {
                 let _ = told.send(one);
             }
         });
-        RUNTIME.spawn(pass_on(on, door.clone()));
+        RUNTIME.spawn(pass_on(on, door.clone(), |_| {}));
         Self { calls, door, is_open: Arc::default() }
     }
 
@@ -719,6 +721,7 @@ impl Record {
 fn recorded(capture: &CaptureController, captions: bool) -> Option<Recorded> {
     let now = capture.moment()?;
     Some(Recorded {
+        keeps_nothing: false,
         recording: now.recording.into(),
         paused: capture.is_paused(),
         elapsed_ms: now.elapsed_ms,
@@ -763,12 +766,15 @@ struct Left {
     seen: String,
 }
 
+/// The app's captions with their sound kept, and the line each side's sound goes into.
+type KeptSound = (Arc<Kept>, [UnboundedSender<Vec<u8>>; 2]);
+
 struct Stage<'a> {
     with: &'a With,
     capture: Arc<CaptureController>,
     recording: String,
     ears: Arc<Ears>,
-    kept: Option<(Arc<Kept>, [UnboundedSender<Vec<u8>>; 2])>,
+    kept: Option<KeptSound>,
     port: u16,
     captions: Option<watch::Sender<bool>>,
     /// Somebody switched them off.
@@ -872,8 +878,12 @@ impl Stage<'_> {
         match at {
             4_600 | 9_500 if self.with.page == Page::ComesAndGoes => record.is_open.store(false, Ordering::SeqCst),
             6_500 if self.with.page == Page::ComesAndGoes => record.opens(Page::ComesAndGoes, &seen),
-            2_200 | 4_200 if self.with.mutes => record.calls.mute(Channel::Mic, at == 2_200),
-            9_200 | 12_200 if self.with.mutes => record.calls.mute(Channel::System, at == 9_200),
+            2_200 | 4_200 if self.with.mutes => {
+                record.calls.mute(Channel::Mic, at == 2_200);
+            }
+            9_200 | 12_200 if self.with.mutes => {
+                record.calls.mute(Channel::System, at == 9_200);
+            }
             6_400 if self.with.ends == Some(Ends::Switch) => {
                 record.door.put(Order::Stop);
                 record.calls.end_all();

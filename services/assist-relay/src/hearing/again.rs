@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::ears::Names;
+use super::ears::{Names, Speech};
 use super::limits::Hold;
 use super::lines::{Answer, MAX_ID_BYTES};
 use super::money::Money;
@@ -1043,7 +1043,7 @@ impl Again {
         self.number += 1;
         let number = self.number;
         let (limit, tell) = (self.limit.clone(), self.tell.clone());
-        let listen_for = names.to_listen_for(super::compare::is_latin_text(&place.ear1.text));
+        let listen_for = names.to_listen_for(&Speech::of(Some(&place.language), &place.ear1.text, None));
         let listening: Loop = Box::pin(async move {
             let again = engines_again::Again::new(listeners.engines, listeners.judges)
                 .show_words(listeners.show_words);

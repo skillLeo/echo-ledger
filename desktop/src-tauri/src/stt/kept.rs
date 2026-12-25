@@ -8,6 +8,7 @@
 //! sound it gets.
 
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -135,14 +136,20 @@ impl Kept {
     /// later than it was asked for: the recorder says where, before the first sound.
     pub fn sink(self: &Arc<Self>, channel: Channel, input: UnboundedSender<Vec<u8>>) -> LiveSink {
         let kept = self.clone();
-        LiveSink { to: input, begins: Some(Arc::new(move |ms| kept.begins_at(channel, ms))) }
+        LiveSink {
+            to: input,
+            begins: Some(Arc::new(move |ms, behind| kept.begins_at(channel, ms, behind))),
+            since: None,
+            // What a next stream needs is kept here: the capture keeps nothing beside it.
+            listens: Some(Arc::new(AtomicBool::new(false))),
+        }
     }
 
-    fn begins_at(&self, channel: Channel, ms: u64) {
+    fn begins_at(&self, channel: Channel, ms: u64, behind_ms: u64) {
         let side = &mut self.sides()[channel.index()];
         side.from = bytes_of(Duration::from_millis(ms));
         if let Some(clock) = &side.clock {
-            clock.begins_at(ms);
+            clock.begins_at(ms, behind_ms);
         }
     }
 

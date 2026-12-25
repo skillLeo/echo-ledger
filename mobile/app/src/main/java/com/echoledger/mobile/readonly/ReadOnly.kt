@@ -260,6 +260,19 @@ data class ReadOnly(
         return Next(over, steps)
     }
 
+    /**
+     * [step] threw: no answer to it will come. One that belongs to a start ends that start, so nobody waits for it and nothing
+     * stays half open; after one that closes something there is nothing more to do.
+     */
+    fun couldNot(step: Step): Next = when (step) {
+        is Step.AskForYes -> if (step.run == run && (state == State.WAITING_FOR_YES || asks)) endFor(Why.REFUSED) else Next(this)
+        is Step.OpenCall -> callRefused(step.run, Why.REFUSED)
+        is Step.NoteCall -> if (step.call == call) endFor(Why.REFUSED) else Next(this)
+        is Step.OpenCaptions -> captionsRefused(step.run)
+        is Step.OpenSound -> soundFailed(step.run)
+        else -> Next(this)
+    }
+
     private fun endFor(why: Why): Next = end().let { it.copy(steps = it.steps + Step.Say(why)) }
 
     /**

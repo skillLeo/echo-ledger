@@ -13,6 +13,7 @@ use App\Services\Titles\ClaudeTitleWriter;
 use App\Services\Titles\TitleWriter;
 use App\Services\Views\ClaudeTranscriptConverter;
 use App\Services\Views\TranscriptConverter;
+use App\Stt\Audio\AudioPrep;
 use GuzzleHttp\Psr7\Response as PsrResponse;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -21,10 +22,13 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
+use Mockery\MockInterface;
 use Psr\Http\Message\RequestInterface;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
+
+use function Pest\Laravel\partialMock;
 
 /*
 | What NothingChangesTest writes down of the server while every switch of Madad is off. Only classes that the server had
@@ -251,6 +255,8 @@ function oneCallOfToday(object $test, Device $device, string $token): array
     $step('copy for AI', 'GET', "/api/clients/{$project}/bundle?notes=5");
     $step('the library', 'GET', '/api/library?limit=100');
     $step('the badge', 'GET', '/api/badge');
+    // A server has ffmpeg, and then this answer also looks for a key of each engine that hears a clip: the same on every machine.
+    partialMock(AudioPrep::class, static fn (MockInterface $audio) => $audio->shouldReceive('ffmpeg')->andReturn('/usr/bin/ffmpeg'));
     $step('what I may do', 'GET', '/api/me/entitlements');
     $rows = rowsOfTables();
     $step('it is deleted', 'DELETE', "/api/sessions/{$call}");

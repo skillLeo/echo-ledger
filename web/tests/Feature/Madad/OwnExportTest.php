@@ -9,6 +9,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\ClientAgreementLink;
 use App\Models\ClientBrief;
+use App\Models\ClientSentences;
 use App\Models\ClientTopic;
 use App\Models\User;
 use App\Services\Accounts\AccountExporter;
@@ -78,6 +79,25 @@ it('has the facts, the own rules, the agreements and the answers of every projec
     }
     expect($all)->toContain('MARKFACTA1X', 'MARKRULEA2Y', 'MARKDEALA2X', 'MARKTOPICA1Y')
         ->not->toMatch('/MARK[A-Z]+B[12][XY]/');
+});
+
+it('has nothing that somebody else keeps about the same project', function (): void {
+    $w = factsWorld();
+    factsFill($w, 'OTHER');
+    app(AgreementLinks::class)->make(factsAgreement($w, ['status' => 'sent', 'sent_at' => now()])->id, $w['client']->id, (int) $w['client']->workspace_id, $w['user']->id);
+    $other = User::factory()->create();
+    foreach (['client_topics', 'client_facts', 'client_rules', 'client_agreements', 'client_agreement_links', 'client_sentences'] as $table) {
+        expect(DB::table($table)->where('client_id', $w['client']->id)->update(['user_id' => $other->id]))->toBeGreaterThan(0, $table);
+    }
+    $own = factsDocumentFact($w, ['quote' => 'MARKOWN on paper']);
+
+    $files = ownExport($w['user']);
+    $folder = ownExportEntry($files, $w['client'])['folder'];
+    $facts = json_decode($files[$folder.'/facts.json'], true);
+
+    expect([$facts['topics'], array_column($facts['facts'], 'id')])->toBe([[], [$own->id]])
+        ->and($files)->not->toHaveKey($folder.'/rules.json')->not->toHaveKey($folder.'/agreements.json')
+        ->and(implode("\n", $files))->toContain('MARKOWN')->not->toMatch('/MARK[A-Z]+OTHER/');
 });
 
 it('shows each of them as the person knows it: the words, the value, where it is from and what came of it', function (): void {
@@ -160,6 +180,7 @@ const OWN_EXPORT_HAS = [
     'client_memory_items' => ['projects/*/memory.json', 'Launch in May'],
     'client_briefs' => ['projects/*/brief.json', 'Pays on Fridays'],
     'client_places' => ['manifest.json', '"country": "AE"'],
+    'client_sentences' => ['manifest.json', 'Shall we begin with the invoice?'],
     'client_topics' => ['projects/*/facts.json', 'ویب سائٹ'],
     'client_topic_covers' => ['projects/*/facts.json', 'HOLDS'],
     'client_facts' => ['projects/*/facts.json', 'five thousand riyals'],
@@ -217,6 +238,8 @@ it('holds every table with a person\'s or a client\'s data, or says why not', fu
     $holder = factsTopic(['client' => $w->project], 'everything', 'scope', 'HOLDS');
     $holder->cover(ClientTopic::acrossPeople()->findOrFail($w->topic->id));
     ClientBrief::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'client_id' => $w->project->id, 'sections' => ['habits' => ['Pays on Fridays']], 'status' => 'ready']);
+    ClientSentences::query()->forceCreate(['workspace_id' => $w->project->workspace_id, 'user_id' => $w->person->id, 'client_id' => $w->project->id, 'mark' => hash('sha256', 'one'), 'state' => 'written',
+        'items' => [['n' => 0, 'en' => 'Shall we begin with the invoice?', 'ar' => 'x', 'ur' => 'x']]]);
     $w->prep->forceFill(['client_id' => $w->project->id])->save();
     $w->prep->documents()->attach($w->file->id);
     AssistSuggestion::query()->create(['assist_session_id' => $w->callAssistant->id, 'suggestion_id' => 'one', 'kind' => 'answer', 'mode' => 'fast', 'model' => 'a-model', 'text' => 'Say yes to May']);

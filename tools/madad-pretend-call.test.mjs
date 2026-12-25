@@ -1489,8 +1489,11 @@ describe('time and place', () => {
   };
 
   test('messages come at their moment, or as many times faster as asked', async () => {
-    // From the first message on, not from 0: a call that is joined late does not wait for its past.
-    assert.ok((await lasts(at(9_000_000, 9_000_030, 9_000_060), 1)) >= 59, 'real time');
+    // From the first message on, not from 0: a call that is joined late does not wait for its past. Never too early.
+    for (let i = 0; i < 20; i++) {
+      const real = await lasts(at(9_000_000, 9_000_003, 9_000_006 + i / 10), 1);
+      assert.ok(real >= 6 + i / 10, `real time: ${6 + i / 10} ms took ${real} ms`);
+    }
     const fast = await lasts(at(0, 2_500, 5_000), 100);
     assert.ok(fast >= 45 && fast < 5_000, `100 times faster took ${fast} ms`);
     assert.ok((await lasts(at(0, 36_000_000), Infinity)) < 5_000, 'max does not wait');

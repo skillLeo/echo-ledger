@@ -258,7 +258,7 @@ fn what_the_relay_says_reaches_the_record_as_it_reads_it() {
     let mut other = result("ear2", json!({"ears": 2, "facts": []}));
     other["call"] = json!("c_2");
     let mixed = result("fact", json!({"line_id": "them-3", "made_from": "It is 15."}));
-    for message in [other, mixed, result("weather", json!({})), json!({"type": "result", "call": "c_1"}), json!({"type": "error", "call": "c_1", "code": "bad_message"}), json!({"type": "later"})] {
+    for message in [other, mixed, result("weather", json!({})), result("translation", json!({"lang": "ar"})), json!({"type": "result", "call": "c_1"}), json!({"type": "error", "call": "c_1", "code": "bad_message"}), json!({"type": "later"})] {
         assert_eq!(heard(message.clone()), [] as [Value; 0], "{message}");
     }
     way.heard("no JSON");

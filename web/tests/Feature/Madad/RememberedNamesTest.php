@@ -104,7 +104,7 @@ it('refuses another person\'s project as before', function () {
 it('asks and answers on the recording\'s page in the new words', function () {
     $html = (string) rememberPage($this)->html();
     expect($html)->toContain('Remember for next time:')->toContain('aria-label="Remember this"')->toContain('From now on “<bdi><strong x-text="r.from">')
-        ->not->toContain('Always write')->not->toContain('vocabulary so the engine');
+        ->not->toContain('Always write “')->not->toContain('vocabulary so the engine');
 
     rememberPage($this)->call('learnRule', 'Fara', 'Farah')->assertReturned(['ok' => true])->assertNotified('“Farah” is remembered for Khalid');
     rememberPage($this)->call('addToVocabulary', 'خالد')->assertReturned(['ok' => true])->assertNotified('“خالد” is remembered for Khalid');

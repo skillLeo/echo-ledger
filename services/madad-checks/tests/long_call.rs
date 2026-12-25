@@ -6,7 +6,7 @@ mod talk;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use madad_checks::{Checks, Step};
+use madad_checks::{Checks, Step, ready};
 use madad_record::record::{Fact, Line, State};
 use serde_json::{Value, json};
 use talk::{answer, json as sent, later, line, open_call, say};
@@ -50,6 +50,8 @@ const EMPTY: isize = 100_000;
 
 /// Says these lines and gives the most that was held at one time. Whoever has many calls counts on what the checks say of it.
 fn most_held(checks: &mut Checks, lines: impl Iterator<Item = Line>) -> isize {
+    // The lists of words belong to the program, not to a call: whoever has calls has read them before the first one.
+    ready();
     let before = HELD.get();
     let mut most = 0;
     let mut said = 0;

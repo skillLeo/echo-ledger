@@ -63,6 +63,10 @@ impl Known {
         is_other
     }
 
+    pub fn begins_ms(&self) -> u64 {
+        self.since_ms
+    }
+
     pub fn not_before(&mut self, at_ms: u64) {
         self.since_ms = self.since_ms.max(at_ms);
     }

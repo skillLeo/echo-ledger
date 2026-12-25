@@ -88,8 +88,15 @@ pub fn sound_only(claims: CallClaims) -> CallClaims {
     CallClaims { rights, ..claims }
 }
 
-/// What a short line of a call with the checks counts for, as long as they look back at it.
-pub const LINE: usize = 2_600;
+/// What a short line of a call with the checks counts for, as long as they look back at it: 2,600 bytes there, and 400 for the
+/// sentences that may be made from it.
+pub const LINE: usize = 3_000;
+
+/// What this [`line`] of such a call counts for in all: an answer to our user may be in it too, and for that its words are kept
+/// once more, with its id and its language.
+pub fn kept(id: &str) -> usize {
+    LINE + 400 + 3 * (words(id).len() + id.len() + "en".len())
+}
 
 /// The same ticket with a person's file: our user's choice number `file_v`.
 pub fn with_file(file_v: u64, claims: CallClaims) -> CallClaims {

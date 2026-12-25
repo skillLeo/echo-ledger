@@ -31,6 +31,8 @@ export interface SidePanelOf {
   them: string;
   /** The call runs, also while it is paused. */
   live: boolean;
+  /** The call is read only: nothing of it is saved or read by the assistant. */
+  keepsNothing?: boolean;
   /** What only our user may see goes by this one (privacyOfCards), not by the sign. */
   privacy: PrivacyKind;
   /** The number of the last snapshot (contract, section 8). */
@@ -56,7 +58,7 @@ interface SidePanel extends Required<Pick<FrameViewProps, "panel" | "proof">> {
   card: AgreedPage["card"];
 }
 
-export function useSidePanel({ lang, digits, assistant, call, them, live, privacy, whole, ask: onAsk, send }: SidePanelOf): SidePanel {
+export function useSidePanel({ lang, digits, assistant, call, them, live, keepsNothing, privacy, whole, ask: onAsk, send }: SidePanelOf): SidePanel {
   // The next call comes into the same store, maybe with the same person: the questions, what is being written and the open proof of this
   // one go by its id.
   const store = useLineStore();
@@ -75,7 +77,7 @@ export function useSidePanel({ lang, digits, assistant, call, them, live, privac
   const name = them || word("before.they", lang);
   const panel = (tab: Parameters<FrameViewProps["panel"]>[0]): ReactNode => {
     if (!call.state) return null;
-    if (tab === "file") return <FilePanel lang={lang} digits={digits} assistant={assistant} name={name} live={live} pack={call.state.pack} items={call.agreed?.items} privacy={privacy} onOpenFile={file_id ? () => void api.madadOpenFile(file_id).catch(() => undefined) : null} />;
+    if (tab === "file") return <FilePanel lang={lang} digits={digits} assistant={assistant} name={name} live={live} isRead={!keepsNothing} pack={call.state.pack} items={call.agreed?.items} privacy={privacy} onOpenFile={file_id ? () => void api.madadOpenFile(file_id).catch(() => undefined) : null} />;
     if (tab === "ask") return <AskPanel lang={lang} digits={digits} assistant={assistant} questions={questions} privacy={privacy} text={draft.of === of ? draft.text : ""} onText={(text) => setDraft({ of, text })} onAsk={ask} why={used ? usedUpWords(call.state, lang) : word(whyNoAsk(call.state), lang)} onHear={play} onOpen={open} />;
     if (tab === "agreed") return deal.tab;
     return null;

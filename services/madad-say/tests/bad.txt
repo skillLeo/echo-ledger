@@ -765,7 +765,7 @@ ar|الجمعة 15 يناير إجازة عندنا، والخميس 14 يناي
 ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے۔ جمعرات 14 جنوری کو بھی۔ آپ کے لیے کون سا دن ٹھیک ہے؟
 ur|جمعہ 15 جنوری کو ہمارے ہاں چھٹی ہے، اور جمعرات 14 جنوری کو بھی۔
 # What is not in the price is said to be in it.
-@ extra not
+@ extra place
 ur|موبائل ایپ 2,000 ریال میں آپ کو ویب سائٹ کے ساتھ نہیں ملتی۔
 @ extra discount
 en|The mobile app comes to you with the website. Shall I write it down?

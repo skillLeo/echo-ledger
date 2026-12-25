@@ -101,7 +101,7 @@ function deletedByThePerson(): array
         'own_rule' => fn (DeletionWorld $w) => ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, $w->person->id)->removeRule($w->ownRule->id),
         'topic' => fn (DeletionWorld $w) => $w->topic->delete(),
         'fact' => fn (DeletionWorld $w) => $w->fact->delete(),
-        'agreement' => fn (DeletionWorld $w) => $w->agreement->update(['status' => 'withdrawn', 'withdrawn_at' => now()]),
+        'agreement' => fn (DeletionWorld $w) => ProjectFacts::of($w->project->id, (int) $w->project->workspace_id, $w->person->id)->takeBack($w->agreement->id),
         'place' => fn (DeletionWorld $w) => Where::say($w->project, null),
         'agreement_deleted' => fn (DeletionWorld $w) => $w->agreement->delete(),
         'filing_rule' => fn (DeletionWorld $w) => $change(FilingRules::class)->remove($w->filingRule),
@@ -168,7 +168,8 @@ function rowsThatDiffer(array $site, array $copy, DeletedKind $kind): array
     $copy['settings'] = array_values(array_filter($copy['settings'], static fn (array $row): bool => $row['key'] !== RestoredAccounts::SETTING));
     $same = static function (string $column, mixed $there, mixed $here) use ($kind): bool {
         // In Trash the time counts on from the first time. What is gone for good only has to be gone.
-        if ($kind->back === null && str_ends_with($column, '_at')) {
+        // Done again, a deletion is noted for the packs of the calls that run at that moment.
+        if (($kind->back === null && str_ends_with($column, '_at')) || $column === 'facts_saved_ms') {
             return ($there === null) === ($here === null);
         }
 

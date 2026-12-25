@@ -5,6 +5,7 @@
 //! indicator turns off; the recorder thread stays alive through a keep-alive sender. Resume starts a new backend on
 //! the same channel and the recorder re-anchors its timeline, so the paused span leaves no gap in the file.
 
+pub mod both_sides;
 pub mod clock;
 pub mod devices;
 pub mod dsp;
@@ -559,6 +560,26 @@ impl CaptureController {
     pub fn set_live_sink(&self, channel: Channel, sink: Option<LiveSink>) {
         if let Some(active) = self.lock().as_ref() {
             active.link.live.lock().unwrap_or_else(|p| p.into_inner())[channel.index()] = sink;
+            active.link.live_version.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The caption streams broke and new ones are on their way: what is said meanwhile is kept for them
+    /// ([`live_feed::KEPT`]).
+    pub fn keep_live_sound(&self) {
+        self.change_live(|sink| Some(sink.broken()));
+    }
+
+    /// No new ones are on their way any more: what was kept for them goes. A stream that is open goes on.
+    pub fn forget_live_sound(&self) {
+        self.change_live(LiveSink::unless_broken);
+    }
+
+    fn change_live(&self, change: impl Fn(LiveSink) -> Option<LiveSink>) {
+        if let Some(active) = self.lock().as_ref() {
+            for sink in active.link.live.lock().unwrap_or_else(|p| p.into_inner()).iter_mut() {
+                *sink = sink.take().and_then(&change);
+            }
             active.link.live_version.fetch_add(1, Ordering::SeqCst);
         }
     }

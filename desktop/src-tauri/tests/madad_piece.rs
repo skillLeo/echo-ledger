@@ -612,6 +612,8 @@ fn a_relay_that_came_back_after_a_sleep_has_what_is_said_from_then_on() {
     clocks.sleep(60);
     stage.way.lost();
     stage.way.ready(&READY.replace(r#""resumed":true"#, r#""resumed":false"#));
+    // The record says first that the call is live: before that no job goes to a new relay.
+    stage.give(NOW, state("live", "on", "on"));
     stage.give(NOW + 5_000, line("them-1", NOW + 1_000, NOW + 2_000));
     stage.texts();
     stage.give(NOW + 5_000, again("them-1", 1, 1));
@@ -679,8 +681,34 @@ fn it_ends_with_the_checks_the_captions_the_call_and_the_connection() {
     stage.way.ready(READY);
     stage.give(NOW, state("live", "on", "on"));
     assert_eq!((stage.texts().len(), stage.goes().len()), (1, 0), "nothing of it on the next connection");
-    // Every `ready` also says that sentences can be written.
-    assert_eq!(stage.told(), [json!("away"), json!("there"), json!({"in": "sentences", "data": {"state": "on"}})]);
+    // Every `ready` also says that sentences can be written, that a model looks at the lines, and which file the checks have.
+    let is = |what: &str, state: &str| json!({"in": what, "data": {"state": state}});
+    assert_eq!(stage.told(), [json!("away"), json!("there"), is("sentences", "on"), is("looks", "on"), is("pack", "none")]);
+}
+
+#[test]
+fn a_line_that_is_gone_is_forgotten_and_with_the_call_all_of_them() {
+    let gone = |id: &str| said("line.gone", json!({"line_id": id, "reason": "echo"}));
+    let stage = Stage::asked_for();
+    stage.give(NOW, line("them-2", 100_000, 101_000));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    stage.goes_until(|gone| gone.len() == 4);
+    stage.give(NOW, gone("them-2"));
+    assert_eq!(frames(&stage.goes_until(|gone| frames(gone).len() == 2)).len(), 2, "another line is gone: this one goes on");
+    stage.give(NOW, gone("them-1"));
+    assert_is_over(&stage, "its line is gone");
+    for id in ["them-1", "them-2"] {
+        stage.give(NOW, again(id, 1, 2));
+        assert_as_it_is(&stage, id);
+    }
+
+    let stage = Stage::asked_for();
+    stage.give(NOW, state("ended", "on", "on"));
+    stage.give(NOW, state("live", "on", "on"));
+    stage.texts();
+    stage.give(NOW, again("them-1", 1, 1));
+    assert_as_it_is(&stage, "the call was over");
 }
 
 #[test]

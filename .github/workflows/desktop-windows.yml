@@ -92,6 +92,77 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # The front end's tests in their three modes, on a machine of their own beside the build. Inside it they took the first 24
+  # to 30 minutes, and what the core's tests say was known only after them. The build does not wait for them, a release does.
+  front:
+    name: Front end, ${{ matrix.label }}
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ${{ matrix.runner }}
+    # Each mode takes 8 to 10 minutes, on Intel up to 15. Each one runs, whatever the one before it found.
+    timeout-minutes: 70
+    env:
+      # From no cache on a v* tag, as the build (SN-06).
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The chips the build job builds for.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"target":"x86_64-pc-windows-msvc","runner":"windows-latest","label":"Windows x64","arch":"x64","artifact":"EchoLedger-windows-x64"}',
+          (!startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v1.1'))
+          && ',{"target":"aarch64-pc-windows-msvc","runner":"windows-11-arm","label":"Windows Arm64","arch":"arm64","artifact":"EchoLedger-windows-arm64"}' || '')) }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The job token stays out of .git/config: nothing here pushes, and the build runs npm and build scripts.
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: ${{ env.RELEASE_TAG != 'true' && 'npm' || '' }}
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install the packages
+        id: packages
+        run: npm ci
+
+      # In UTC, as the build's tests (below).
+      - name: The time zone of the tests
+        shell: pwsh
+        run: |
+          tzutil /s "UTC"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # PowerShell (the default shell here) goes on after a command that fails and the step takes the last one's exit
+      # code: each command's is checked, both run, and the step fails if either failed.
+      - name: Front end tests and types
+        shell: pwsh
+        run: |
+          $failed = $false
+          npx vitest run --maxWorkers=2 --testTimeout=30000
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { exit 1 }
+
+      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
+      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
+      - name: Front end tests with every Call Assistant flag on
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
+
+      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
+      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
+      - name: Front end tests with the launch's Call Assistant flags
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
+
   build:
     name: ${{ matrix.label }}
     needs: changes
@@ -179,28 +250,6 @@ jobs:
             if (-not (Test-Path (Join-Path $llvm 'clang.exe'))) { throw 'No clang on this runner: ring needs it to build for Arm64.' }
             $llvm >> $env:GITHUB_PATH
           }
-
-      # PowerShell (the default shell here) goes on after a command that fails and the step takes the last one's exit
-      # code: each command's is checked, both run, and the step fails if either failed.
-      - name: Front end tests and types
-        shell: pwsh
-        run: |
-          $failed = $false
-          npx vitest run --maxWorkers=2 --testTimeout=30000
-          if ($LASTEXITCODE -ne 0) { $failed = $true }
-          npx tsc --noEmit
-          if ($LASTEXITCODE -ne 0) { $failed = $true }
-          if ($failed) { exit 1 }
-
-      # The same tests with every Call Assistant flag (ca_*) on in every window, as the owner turns them on together
-      # (npm run test:ca-flags-on, vitest.ca-flags-on.config.ts): a screen that breaks only with the others on fails here.
-      - name: Front end tests with every Call Assistant flag on
-        run: npx vitest run --config vitest.ca-flags-on.config.ts --maxWorkers=2 --testTimeout=30000
-
-      # And with exactly the launch's Call Assistant flags, the mix that ships (npm run test:launch-flags,
-      # src/v2/caFlagsSwitch.ts LAUNCH_CA_FLAGS).
-      - name: Front end tests with the launch's Call Assistant flags
-        run: npx vitest run --config vitest.launch-flags.config.ts --maxWorkers=2 --testTimeout=30000
 
       # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
       # never hidden by a clean clippy.
@@ -583,7 +632,7 @@ jobs:
   # can write to the repository.
   release:
     name: Attach the installer to the release
-    needs: [build, smoke]
+    needs: [front, build, smoke]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

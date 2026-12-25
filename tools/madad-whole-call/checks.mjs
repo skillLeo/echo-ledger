@@ -226,13 +226,14 @@ function endOf({ line: { n, ends }, row }) {
 
 /** Every check of a finished run with one of FAULTS: `{ name, state, says }`. `holding` counts the requests with a text in them. */
 export function checksOf({ call, bytes, late: after_call, report, server, page, kept, requests, holding, file, folder, secrets, fault = {} }) {
-  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], happens = [], starts = 1 } = fault;
+  const { ends_as = {}, one_ear: by_one = [], late: may_be_late = [], lost = [], open: were_open = [], mutes = [], stays = [], happens = [], starts = 1 } = fault;
   const one_ear = [...by_one, ...call.lines.map(({ n }) => n).filter((n) => n >= (call.ears_away_from ?? Infinity))];
   const times = timesOf(call, bytes);
   const { checks, add, ledger } = everywhere({ call, bytes, report, server, folder, secrets, starts });
   const { said, rows } = times;
 
   const faultsOfLines = said.flatMap(({ line, row }) => {
+    if (stays.includes(line.n)) return row ? [`line ${line.n} was heard while our user was muted`] : [];
     if (!row) return lost.includes(line.n) ? [] : [`line ${line.n} is not there`];
     const heard = row.final?.heard?.text;
     return [

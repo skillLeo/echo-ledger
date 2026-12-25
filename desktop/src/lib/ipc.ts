@@ -1,5 +1,6 @@
 // Typed wrappers around the Rust commands (src-tauri/src/commands.rs). Tokens never reach the webview.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { ReadOnlySays } from "../madad/readonly/said";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /** `translate_lock` and `translate_hide` (v1.3, Live Translate) are bound only while their feature runs and never shown in Settings; `help_now` and `look_at_screen` are chosen in Settings and held only during a call with screen help on; `small_window`, `medium_window` and `large_window` (RD-1) are held only while the captions or the card small by default are on the screen. */
@@ -2604,6 +2605,29 @@ export interface CallBarNews {
   why: "closed" | "failed";
 }
 
+/** "Read only, keep nothing" (read_only/shown.rs `Facts`). No word of the call and nothing about who it is with. */
+export interface ReadOnlyFacts {
+  /** off: not chosen, or over. before: chosen, and nobody was heard yet. */
+  moment: "off" | "before" | "live" | "paused";
+  /** The number of this start: "Everybody said yes" is said for one start alone. */
+  run: number;
+  says: ReadOnlySays | null;
+  /** Somebody pressed Record: "Record this call instead?" stands there until it is answered. */
+  asks: boolean;
+  /** The captions connect again. */
+  back: boolean;
+  /** Somebody said no; it can be asked again. */
+  refused: boolean;
+  /** When the person pressed that everybody said yes (Unix time in ms). */
+  yesAt: number | null;
+  elapsedMs: number;
+  /** It can be chosen: the switch is on for this person. */
+  offered: boolean;
+}
+
+/** read_only/app.rs `Does`. */
+export type ReadOnlyDoes = "look" | "choose" | "yes" | "no" | "ask_again" | "pause" | "go_on" | "end" | "keep_reading" | "stop_and_record";
+
 /** "Everybody said yes" in the call window, as the core keeps it (said_yes/gate.rs): the step while a start waits for it, the
  *  sign while the recording it began runs, or neither. */
 export interface CallYes {
@@ -2635,6 +2659,8 @@ export interface EventPayloads {
   "madad:older": boolean;
   /** Something in CallFacts may have changed: read them again. */
   "call:changed": null;
+  /** Only to the call window: "Read only, keep nothing" stands otherwise now. */
+  "read-only:changed": ReadOnlyFacts;
   "call:yes": CallYes;
   "app:status": AppStatus;
   /** Small by default (ui_compact_floating): the captions' or the card's size changed (a shortcut, a dragged corner: null). */
@@ -3587,6 +3613,8 @@ export const api = {
    */
   callWindow: (does: CallWindowDoes, zoom?: number) => invoke<void>("call_window", { does, zoom }),
   callFacts: () => invoke<CallFacts>("call_facts"),
+  /** "Read only, keep nothing": the call window's buttons for it, and how it stands after one. `run` goes with "yes". */
+  readOnly: (does: ReadOnlyDoes, run?: number) => invoke<ReadOnlyFacts>("read_only", { does, run }),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
   /** How "Everybody said yes" stands, after `press` when something was pressed. The call window alone may ask. */
@@ -3622,6 +3650,10 @@ export const api = {
   madadFileNow: (call: string, ask: number) => invoke<boolean>("madad_file_now", { call, ask }),
   /** "Open recording" on the page after a call: the main window comes to the front with it, also while it still waits on this computer. */
   madadOpenRecording: (call: string) => invoke<void>("madad_open_recording", { call }),
+  /** The two languages of the call that runs. Null: another call runs, or none, so nothing can be changed. */
+  madadLanguages: (call: string) => invoke<CallLanguages | null>("madad_languages", { call }),
+  /** Other languages for it, while it goes on. Answers once the captions go on in them; refused, the ones before go on. */
+  madadLanguagesSet: (call: string, me: string, them: string | null) => invoke<void>("madad_languages_set", { call, me, them }),
   /** "Open the full file": the main window comes to the front with that person or project. */
   madadOpenFile: (file: string) => invoke<void>("madad_open_file", { file }),
   /** Which voices of the call that runs are switched off: recorded, and neither written nor checked. With a `voice` that one goes off or on first. */
@@ -3777,6 +3809,9 @@ export interface HearReady {
   device?: string;
 }
 
+/** The languages of a call: what our user speaks and reads, what the other side speaks (null: nobody has said it), and what each can be
+ * changed to. `heard`: nobody has said what they speak, it was heard. */
+export interface CallLanguages { me: string; them: string | null; choices: string[]; heard?: boolean }
 export interface HeadsetAnswer {
   device: string;
   headset: boolean;

@@ -78,6 +78,15 @@ final class ScopeGate
         if (array_filter($mine, static fn (array $words): bool => self::isOfAnotherWord($quote->line, $words, $topicWords)) !== []) {
             return Refusal::Doubt;
         }
+        // "It can be included" is an offer, as a question is one: it counts when the other side says yes. "It cannot be included",
+        // "شامل نہیں ہو سکتی", is no offer: it is not included.
+        $isPossible = array_filter($mine, static fn (array $words): bool => self::isOnlyPossible($quote, $words)) !== [];
+        if (! in_array($says[0], ['cancelled', 'not_included'], true) && $isPossible && ! $answered) {
+            return Refusal::Question;
+        }
+        if ($says[0] === 'cancelled' && ($isPossible || array_filter($mine, static fn (array $words): bool => self::isOnlyNamed($quote->line, $words, $topicWords)) !== [])) {
+            return Refusal::Doubt;
+        }
         $thing = self::thing($quote, $topicWords, $mine, $said);
         if ($thing === null) {
             return Refusal::NoValue;
@@ -184,6 +193,94 @@ final class ScopeGate
         }
 
         return $names;
+    }
+
+    /**
+     * What one may do is not done: "orders can be cancelled within 14 days", "hosting can be included", "کینسل کر سکتے ہیں".
+     * "As you can see, it is included" says that it is.
+     *
+     * @param  array{0: string|null, 1: int, 2: int, 3: string}  $words
+     */
+    private static function isOnlyPossible(Span $quote, array $words): bool
+    {
+        [$line, $clause, $lang] = [$quote->line, (new Span($quote->line, $words[1], $words[2]))->clause(), $quote->line->lang()];
+        $isBeside = static fn (int $from, int $to): bool => Nearby::isOnly(['may_between'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang);
+        foreach (['may_do' => true, 'may_do_behind' => false] as $list => $isInFront) {
+            foreach (Words::spans($list, $line->text, $lang) as [$from, $to]) {
+                if ($clause->holds($from, $to) && ($isInFront ? $to <= $words[1] && $isBeside($to, $words[1]) : $from >= $words[2] && $isBeside($words[2], $from))) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * "Cancelling", "the cancellation", "إلغاء" is only a name in "cancelling the visit costs 50" and "to request the cancellation,
+     * write to us". Something is cancelled where somebody is doing it ("we are cancelling the logo"), wants or confirms it right
+     * in front of the name, says behind the thing that it is done and nothing after that, or asks for it and for nothing else
+     * ("إلغاء الشعار لو سمحت").
+     *
+     * @param  list<string>  $topicWords
+     */
+    private static function isDoneByName(Span $clause, int $from, int $to, array $topicWords): bool
+    {
+        [$line, $lang] = [$clause->line, $clause->line->lang()];
+        $text = static fn (int $start, int $end): string => mb_substr($line->text, $start, max(0, $end - $start), 'UTF-8');
+        $isOnly = static fn (array $lists, int $start, int $end): bool => Nearby::isOnly($lists, $text($start, $end), $lang);
+        $spans = static fn (string $list): array => array_filter(Words::spans($list, $line->text, $lang), static fn (array $one): bool => $clause->holds($one[0], $one[1]));
+        if (array_any($spans('am_doing'), static fn (array $one): bool => $one[1] <= $from && $isOnly(['may_between'], $one[1], $from)) && ! Words::has('whoever', $text($clause->from, $from), $lang)) {
+            return true;
+        }
+        // "For cancelling": "لإلغاء".
+        if ($lang === 'ar' && $text($from, $from + 1) === 'ل') {
+            return false;
+        }
+        $ends = array_map(static fn (array $one): int => $one[1], array_filter(Thing::places($topicWords, $line), static fn (array $one): bool => $clause->holds($one[0], $one[1])));
+        $behind = max([$to, ...$ends]); // The thing can stand in another clause: "About the logo. Cancellation confirmed."
+        $isHowTo = static fn (string $front): bool => Words::has('how_to', $front, $lang) && Nearby::isOnly(['how_to'], $front, $lang);
+        $isDone = static fn (array $one): bool => $one[1] <= $from
+            ? $isOnly(['name_between', 'may_between'], $one[1], $from) && ! $isHowTo($text($clause->from, $one[0]))
+            : $one[0] >= $behind && $isOnly(['name_is'], $behind, $one[0]) && $isOnly(['asks_nicely', 'tags'], $one[1], $clause->to);
+        $rest = $text($clause->from, $from).' '.$text($behind, $clause->to);
+
+        return array_any($spans('cancel_is_done'), $isDone) || (Words::has('asks_nicely', $rest, $lang) && Nearby::isOnly(['asks_nicely'], $rest, $lang));
+    }
+
+    /**
+     * A paper says how cancelling works, and nothing is cancelled: "cancellation fee", "cancelled visits are charged", "visits
+     * cancelled on the same day are charged", "to cancel the visit, call us", "رسوم إلغاء الزيارة".
+     *
+     * @param  array{0: string|null, 1: int, 2: int, 3: string}  $words
+     * @param  list<string>  $topicWords
+     */
+    private static function isOnlyNamed(Line $line, array $words, array $topicWords): bool
+    {
+        [, $from, $to] = $words;
+        [$clause, $lang] = [(new Span($line, $from, $to))->clause(), $line->lang()];
+        $text = static fn (int $start, int $end): string => mb_substr($line->text, $start, max(0, $end - $start), 'UTF-8');
+        $front = $text($clause->from, $from);
+        if (Words::has('cancel_as_name', $text($from, $to), $lang)) {
+            return ! self::isDoneByName($clause, $from, $to, $topicWords);
+        }
+        if ($front !== '' && Words::has('how_to', $front, $lang) && Nearby::isOnly(['how_to'], $front, $lang)) {
+            return true;
+        }
+        if (! Words::has('cancel_attribute', $text($from, $to), $lang)) {
+            return false;
+        }
+        [$before, $after] = [Nearby::wordBefore($clause, $from), Nearby::wordAfter($clause, $to)];
+        foreach (Thing::places($topicWords, $line) as [$start, $end]) {
+            if ($after !== null && $start === $after[0] && ($before === null || $lang !== 'en' || Words::has('before_a_name', $text($before[0], $before[1]), $lang))) {
+                return true;
+            }
+            if ($before !== null && $end === $before[1] && Words::has('is_now', $text($to, $clause->to), $lang)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Something in the sentence leaves it open, whatever the words say. */
