@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "seq": 700,
+  "type": "line.settled",
+  "call": "c_7f3k",
+  "at_ms": 43400,
+  "data": {
+    "line": {
+      "id": "them-61",
+      "side": "them",
+      "n": 61,
+      "rev": 4,
+      "state": "clear",
+      "start_ms": 40000,
+      "end_ms": 42600,
+      "lang": "en",
+      "ears": 2,
+      "heard": {"text": "The app is 4 to 5 thousand riyals."},
+      "shown": {"text": "The app is 4 to 5 thousand riyals.", "from": "ear1"},
+      "translation": {"lang": "ar", "text": "التطبيق من 4 إلى 5 آلاف ريال.", "state": "settled"},
+      "facts": [
+        {
+          "id": "them-61/f1",
+          "kind": "amount",
+          "value": 4000,
+          "unit": "riyal",
+          "range": {"with": "them-61/f2", "end": "low"},
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [11, 12],
+          "in_shown": [11, 12],
+          "in_translation": [11, 12],
+          "sound": [40400, 40900],
+          "readings": [{"value": 4000, "unit": "riyal", "text": "4", "ears": 2}]
+        },
+        {
+          "id": "them-61/f2",
+          "kind": "amount",
+          "value": 5000,
+          "unit": "riyal",
+          "range": {"with": "them-61/f1", "end": "high"},
+          "state": "clear",
+          "ears": 2,
+          "tries": 0,
+          "in_heard": [16, 33],
+          "in_shown": [16, 33],
+          "in_translation": [17, 28],
+          "sound": [41100, 41600],
+          "readings": [{"value": 5000, "unit": "riyal", "text": "5 thousand riyals", "ears": 2}]
+        }
+      ]
+    },
+    "changed": false
+  }
+}
