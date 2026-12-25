@@ -27,6 +27,8 @@ const ONE_DOOR_FILES = ['app/Models/ClientTopic.php', 'app/Models/ClientFact.php
 
 /** Who may open the door. Add a new caller here with the reason; staff pages, exports for others and public pages never. */
 const ONE_DOOR_CALLERS = [
+    // Takes the door's list of what can be deleted, and no row: a restored backup repeats those deletions.
+    'app/Services/Deletions/DeletedKinds.php',
     // What the relay gets for a call that runs, and the person's own page before one.
     'app/Services/Madad/Pack/BeforeCall.php', 'app/Services/Madad/Pack/CallPack.php', 'app/Services/Madad/Pack/Known.php',
     'app/Services/Madad/ProjectFacts.php',

@@ -77,8 +77,8 @@ it('picks the new names an edit brought in, as the apps do, at most 3, and never
         // Words already there (in any case), short ones and plain lower-case words are not offered.
         ->and(TranscriptEditor::newTerms('Bilal sent it', 'bilal sent it to me'))->toBe([])
         ->and(TranscriptEditor::newTerms('call', 'call A'))->toBe([])
-        // A bare number, date or time never: the engine would hear it where another one was said.
-        ->and(TranscriptEditor::newTerms('he paid 4,000 in May at 3pm', 'he paid 5,000 in March at 4pm for Q3'))->toBe(['Q3']);
+        // A number, a date or a time never, not in a word either: no engine is given one, so the offer would promise too much.
+        ->and(TranscriptEditor::newTerms('he paid 4,000 in May at 3pm', 'he paid 5,000 in March at 4pm for Q3'))->toBe([]);
 });
 
 it('offers the words an edit brought in for the project\'s vocabulary, and one click adds each once', function () {

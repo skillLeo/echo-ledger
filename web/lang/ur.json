@@ -4184,5 +4184,8 @@
     "share link": "شیئر لنک",
     "share links": "شیئر لنکس",
     "request link": "درخواست کا لنک",
-    "request links": "درخواست کے لنکس"
+    "request links": "درخواست کے لنکس",
+    "This recording is saved. Delete it from your Library.": "یہ ریکارڈنگ محفوظ ہو چکی ہے۔ اسے اپنی لائبریری سے حذف کریں۔",
+    "Pick one model of :engine: a recording keeps one run per engine.": ":engine کا ایک ہی ماڈل چنیں: ایک ریکارڈنگ پر ہر انجن کا ایک ہی رن رہتا ہے۔",
+    ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔"
 }

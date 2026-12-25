@@ -75,10 +75,10 @@ final class EngineComparison
             }
             $other = $picks[$pick->engine->value] ?? $pick;
             if ($other->key() !== $pick->key()) {
-                throw new RuntimeException('Pick one model of '.$pick->engine->getLabel().': a recording keeps one run per engine.');
+                throw new RuntimeException(__('Pick one model of :engine: a recording keeps one run per engine.', ['engine' => $pick->engine->getLabel()]));
             }
             if (! $this->hears($pick, $session)) {
-                throw new RuntimeException($pick->modelLabel().' hears one side at a time: it needs this stereo recording as WAV or as one file per side.');
+                throw new RuntimeException(__(':engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.', ['engine' => $pick->modelLabel() ?? $pick->engine->getLabel()]));
             }
             $picks[$pick->engine->value] = $pick;
         }

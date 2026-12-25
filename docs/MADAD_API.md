@@ -647,7 +647,8 @@ $links->takeBack($agreementId, $workspaceId, $userId); // every link to the agre
 ```
 
 - A link ends 90 days after it was last sent or answered, never later than 365 days after it was made. Opening it does not
-  count. A link that ended or was taken back never opens again.
+  count. A link that ended or was taken back never opens again, not from a restored backup either: `takeBack` tells the
+  list of deletions (below).
 - It is also shut while its person only watches in the workspace, is deleting their account, or does not have `md_agreed`;
   when they leave the workspace it is taken back.
 - `client_agreement_links` keeps the SHA-256 of the secret. `client_agreement_answers` is only ever added to: the version,
@@ -728,6 +729,17 @@ how often this call was asked and what that has cost. It reads the switch again 
 
 A row that is missing, broken or out of range is off, never "without a limit": 0.5 to 10 seconds (`before_call` up to 60,
 `after_call` up to 600), 1 to 5,000 questions, 1 to 1,000 US cents.
+
+## MM-01b
+
+After a restore from a backup the site stays closed until the list of deletions has run (docs/runbooks/BACKUP_RESTORE.md).
+The list holds a kind, an id and two times, never a word. These kinds are a project's memory: `own_rule`, `topic`, `fact`,
+`agreement` (taken back) and `agreement_link` (taken back). What goes with its project, its call, its file or its person
+needs no line: it goes with them again.
+
+- Delete a row, or set `withdrawn_at`, through its model (`$rule->delete()`, `$link->update([…])`): the model tells the list.
+  A query that deletes or changes many rows at once tells nobody, and `EveryDeletionIsListedTest` goes red for it.
+- A new table behind the door: add its kind to `ProjectFacts::deletions()`, or its reason to `modelsWithoutAKind()` in that test.
 
 ## MM-15
 
