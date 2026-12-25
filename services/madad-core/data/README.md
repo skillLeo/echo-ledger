@@ -11,6 +11,7 @@ This folder is the one copy of the word lists and test tables. The Rust crate (`
 | `settle.json` | cases for the moment a line settles (ear 1 and ear 2) |
 | `listen_again.json` | cases for the listen-again loop |
 | `caption_lines.json` | cases for a calm caption line |
+| `hint_terms.json` | what of a word hint may go to a speech engine (read by `madad-engines` and by web) |
 
 Rules: never change a word list by hand in another place. Every new mistake becomes a new case here first, then every
 reader is fixed until all cases pass. All sentences are invented; never add words from a real call.
