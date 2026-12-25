@@ -14,7 +14,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
@@ -22,7 +26,10 @@ import com.echoledger.mobile.madad.CallTexts
 import com.echoledger.mobile.madad.ValueText
 import com.echoledger.mobile.madad.drawnRow
 import com.echoledger.mobile.madad.own
+import com.echoledger.mobile.madad.shortPartsWhole
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.Script
+import com.echoledger.mobile.ui.v2.theme.scriptOf
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
@@ -58,7 +65,8 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     }
 
     private fun value(said: com.echoledger.mobile.madad.CallValue?, tax: String?): String? {
-        val text = said?.let { if (it.kind == "count") counted(it) else values.of(it, language) } ?: return null
+        // "3,200 SAR" and "11:00 AM" stay on one line, also where the letters are at their largest.
+        val text = said?.let { if (it.kind == "count") counted(it) else values.of(it, language) }?.shortPartsWhole() ?: return null
         return when (tax) {
             "plus" -> of(R.string.md_pe_tax_plus, text)
             "included" -> of(R.string.md_pe_tax_included, text)
@@ -77,7 +85,7 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
     /** The line under a proof: "Call · Tue 1 Dec 2026, 3:12 PM · minute 14:32". */
     fun proof(proof: com.echoledger.mobile.madad.Proof): String? = when (proof.kind) {
         "user" -> listOfNotNull(of(R.string.md_pe_noted), proof.at?.let(::day)).joinToString(" · ")
-        else -> values.proof(proof, language)
+        else -> values.proof(proof, language)?.shortPartsWhole()
     }
 
     /** A day of the calendar: "Sunday 27 December". */
@@ -92,7 +100,7 @@ internal class PeopleWords(val language: String, private val res: Resources, pri
         } catch (_: DateTimeParseException) {
             return null
         }
-        val time = values.timeOf(at, language).orEmpty()
+        val time = values.timeOf(at, language).orEmpty().shortPartsWhole()
         val days = ChronoUnit.DAYS.between(now.withOffsetSameInstant(then.offset).toLocalDate(), then.toLocalDate())
         return when {
             days == 0L -> of(R.string.md_pe_today_at, time)
@@ -150,7 +158,22 @@ internal fun PeopleTheme(language: String, content: @Composable () -> Unit) {
     )
 }
 
-/** A line of these pages: in the letters of its own script, with prices and Latin names in their places. */
+private fun AnnotatedString.spokenIn(language: String): AnnotatedString = buildAnnotatedString {
+    append(this@spokenIn)
+    addStyle(SpanStyle(localeList = LocaleList(language)), 0, length)
+}
+
+/** The language the letters of [text] show, for a paper whose language nobody named. */
+internal fun shownLanguage(text: String): String = when (scriptOf(text)) {
+    Script.Latin -> "en"
+    Script.Urdu -> "ur"
+    Script.Arabic -> "ar"
+}
+
+/**
+ * A line of these pages: in the letters of its own script, with prices and Latin names in their places. What a person said
+ * or wrote has its language in [saidIn]: it keeps its own direction, and a screen reader takes that language's voice.
+ */
 @Composable
 internal fun Line(
     text: String,
@@ -158,16 +181,16 @@ internal fun Line(
     modifier: Modifier = Modifier,
     color: Color = EchoV2.colors.textPrimary,
     maxLines: Int = Int.MAX_VALUE,
-    ownDirection: Boolean = false
+    saidIn: String? = null
 ) {
     val words = LocalPeopleWords.current
     val type = EchoV2.type
     // What a person said keeps its own direction and side; the page's own lines keep the page's.
-    val drawn = if (ownDirection) text else drawnRow(text, words.rtl).text
+    val drawn = type.latinRuns(if (saidIn != null) text else drawnRow(text, words.rtl).text)
     val letters = type.content(text, style)
     Text(
-        type.latinRuns(drawn),
-        style = if (ownDirection) letters else letters.copy(textDirection = TextStyle.Default.textDirection),
+        if (saidIn == null) drawn else drawn.spokenIn(saidIn),
+        style = if (saidIn != null) letters else letters.copy(textDirection = TextStyle.Default.textDirection),
         color = color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,

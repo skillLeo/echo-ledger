@@ -275,6 +275,18 @@ class PeoplePlaceTest : ScreenTest() {
     }
 
     @Test
+    fun `a screen reader hears of each quote in which language it was said`() {
+        james()
+        fun voices(quote: String) = compose.onAllNodes(says(quote), useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
+            .map { text -> text.spanStyles.mapNotNull { it.item.localeList }.flatten().joinToString { it.toLanguageTag() } }
+        val quotes = PeopleSample.person().topics.flatMap { it.proof }.mapNotNull { it.quote }
+        val shown = quotes.associateWith(::voices).filterValues { it.isNotEmpty() }
+        assertTrue("quotes on the page: $shown", shown.isNotEmpty())
+        for ((quote, voices) in shown) for (voice in voices) assertEquals(quote, shownLanguage(quote), voice)
+    }
+
+    @Test
     fun `no button for a sound that is gone, not on this phone, or never was`() {
         open(here = setOf("r2"))
         wait("Waits for your yes")

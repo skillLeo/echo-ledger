@@ -128,7 +128,8 @@ internal fun ProofWords(proof: Proof, short: Boolean = false) {
     val c = EchoV2.colors
     Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
         proof.quote?.takeIf { it.isNotBlank() }?.let {
-            Line("“$it”", EchoV2.type.body, Modifier.fillMaxWidth(), maxLines = if (short) 2 else Int.MAX_VALUE, ownDirection = true)
+            val language = proof.quoteLang?.ifBlank { null } ?: shownLanguage(it)
+            Line("“$it”", EchoV2.type.body, Modifier.fillMaxWidth(), maxLines = if (short) 2 else Int.MAX_VALUE, saidIn = language)
         }
         words.proof(proof)?.let { Line(it, EchoV2.type.meta, color = c.textSecondary) }
     }

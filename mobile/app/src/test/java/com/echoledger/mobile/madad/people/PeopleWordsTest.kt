@@ -29,6 +29,9 @@ class PeopleWordsTest {
         return PeopleWords(language, context.createConfigurationContext(config).resources, CallTexts.of(context).values)
     }
 
+    /** As it stands where no line may end inside it. */
+    private fun whole(text: String) = text.replace(' ', '\u00A0')
+
     private fun ids(kind: Class<*>): Map<String, Int> =
         kind.fields.filter { it.name.startsWith("md_pe_") }.associate { it.name to it.getInt(null) }
 
@@ -68,13 +71,13 @@ class PeopleWordsTest {
     @Test
     fun `a value has its unit and its tax`() {
         val (website, pages) = PeopleSample.person().topics
-        assertEquals("5,000 SAR plus tax", words("en").value(website))
-        assertEquals("8 pages", words("en").value(pages))
+        assertEquals(whole("5,000 SAR") + " plus tax", words("en").value(website))
+        assertEquals(whole("8 pages"), words("en").value(pages))
         assertEquals("Website", words("en").topic(website))
         assertEquals("ویب سائٹ", words("ur").topic(website))
         assertEquals("الموقع", words("ar").topic(website))
         val before = words("en").before(pages).orEmpty()
-        assertTrue(before, before.startsWith("Before: 6 pages, on ") && "24" in before && "Nov" in before)
+        assertTrue(before, before.startsWith("Before: ${whole("6 pages")}, on ") && "24" in before && "Nov" in before)
     }
 
     @Test
@@ -87,10 +90,10 @@ class PeopleWordsTest {
         }
 
         fun pages(lang: String, vararg n: String) = n.map { said(it, "page", lang) }
-        assertEquals(listOf("1 page", "2 pages", "2.5 pages", "1,200 pages"), pages("en", "1", "2", "2.5", "1200"))
-        assertEquals(listOf("صفحة واحدة", "صفحتان", "3 صفحات", "11 صفحة"), pages("ar", "1", "2", "3", "11"))
-        assertEquals(listOf("1 صفحہ", "8 صفحے"), pages("ur", "1", "8"))
-        assertEquals("3 floor", said("3", "floor", "en"))
+        assertEquals(listOf("1 page", "2 pages", "2.5 pages", "1,200 pages").map(::whole), pages("en", "1", "2", "2.5", "1200"))
+        assertEquals(listOf("صفحة واحدة", "صفحتان", "3 صفحات", "11 صفحة").map(::whole), pages("ar", "1", "2", "3", "11"))
+        assertEquals(listOf("1 صفحہ", "8 صفحے").map(::whole), pages("ur", "1", "8"))
+        assertEquals(whole("3 floor"), said("3", "floor", "en"))
     }
 
     @Test
@@ -102,6 +105,18 @@ class PeopleWordsTest {
         assertEquals("yesterday", en.around("2026-12-14T23:59:00+03:00", now))
         assertTrue(en.around("2026-12-01T10:00:00+03:00", now).orEmpty().contains("1 Dec"))
         assertEquals(null, en.around("soon", now))
+    }
+
+    @Test
+    fun `no line ends inside a time or a minute`() {
+        val now = OffsetDateTime.parse("2026-12-15T12:00:00+03:00")
+        val proof = PeopleSample.person().topics.first().proof.first()
+        for (language in listOf("en", "ur", "ar")) {
+            val coming = words(language).around("2026-12-15T15:00:00+03:00", now).orEmpty()
+            assertTrue(coming, "3:00\u00A0" in coming)
+            val minute = words(language).proof(proof).orEmpty().substringAfterLast(" · ")
+            assertTrue(minute, "14:32" in minute && ' ' !in minute)
+        }
     }
 
     @Test

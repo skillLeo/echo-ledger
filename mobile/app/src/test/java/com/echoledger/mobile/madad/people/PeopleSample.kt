@@ -84,7 +84,7 @@ internal object PeopleSample {
     val NAMES = listOf(ClientDto("james", "James · Harbor Foods"), ClientDto("noor", "مطبعة النور"), ClientDto("bilal", "بلال ڈویلپر"))
 }
 
-/** Text or a spoken name with [text] in it, or exactly that; the marks that keep a name in its direction do not count. */
+/** Text or a spoken name with [text] in it, or exactly that; marks of direction and spaces that do not break do not count. */
 internal fun says(text: String, whole: Boolean = false): SemanticsMatcher {
     val looked = unmarked(text)
     return SemanticsMatcher("says \"$text\"") { node ->
@@ -94,7 +94,7 @@ internal fun says(text: String, whole: Boolean = false): SemanticsMatcher {
     }
 }
 
-private fun unmarked(text: String) = text.replace(MARKS, "")
+private fun unmarked(text: String) = text.replace(MARKS, "").replace('\u00A0', ' ')
 
 private val MARKS = Regex("[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]")
 
