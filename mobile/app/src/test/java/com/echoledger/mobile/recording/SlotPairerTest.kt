@@ -96,6 +96,76 @@ class SlotPairerTest {
         assertArrayEquals(ramp(101, 10), right(rest).copyOfRange(0, 10))
     }
 
+    /** What both sides hear at [at] ms: the same number in both, so the test sees whether they lie beside each other. */
+    private fun heard(at: Int) = (at / 10 % 90 + 1).toShort()
+
+    /**
+     * A call of 9 s in reads of 10 ms in which [away] gives nothing from 1 s to 4 s, and its clock is [clockMs] wrong when
+     * it is back. Both sides as they were written.
+     */
+    private fun callWithSideAway(away: Int, clockMs: Long = 0): Pair<ShortArray, ShortArray> {
+        val p = SlotPairer(rate)
+        val out = mutableListOf<Short>()
+        for (at in 0 until 9_000 step 10) {
+            for (side in 0..1) {
+                if (side == away && at in 1_000 until 4_000) continue
+                val clock = if (side == away && at >= 4_000) clockMs else 0
+                p.push(side, (at + clock) * ms, ShortArray(10) { heard(at) })
+            }
+            out += p.drain().toList()
+        }
+        out += p.flush().toList()
+        assertEquals("nothing is thrown away as late", 0, p.lateMs(away))
+        return left(out.toShortArray()) to right(out.toShortArray())
+    }
+
+    @Test
+    fun `a side that gave nothing for more than 2 s is heard again, at its own time`() {
+        for (away in 0..1) {
+            val (l, r) = callWithSideAway(away)
+            val (back, other) = if (away == 0) l to r else r to l
+            assertEquals(9_000, back.size)
+            assertTrue(back.copyOfRange(1_000, 4_000).all { it.toInt() == 0 })
+            assertArrayEquals(other.copyOfRange(4_000, 9_000), back.copyOfRange(4_000, 9_000))
+            assertArrayEquals(ShortArray(9_000) { heard(it) }, other)
+        }
+    }
+
+    @Test
+    fun `a side that was away and comes back with a wrong clock goes on beside the other one`() {
+        val (l, r) = callWithSideAway(away = 1, clockMs = 3_600_000)
+        assertTrue("an hour of silence is not written", l.size <= 9_010)
+        assertEquals("all of it is kept", 6_000, r.count { it.toInt() != 0 })
+        assertArrayEquals(l.copyOfRange(4_100, 8_900), r.copyOfRange(4_110, 8_910))
+    }
+
+    @Test
+    fun `a microphone whose read stands still for 3 s, and the whole loop with it, is heard again`() {
+        for (kept in listOf(0, 500, 1_000, 2_500)) {
+            val p = SlotPairer(rate)
+            val out = mutableListOf<Short>()
+            fun both(from: Int, to: Int) {
+                for (at in from until to step 10) {
+                    for (side in 0..1) p.push(side, at * ms, ShortArray(10) { heard(at) })
+                    out += p.drain().toList()
+                }
+            }
+            both(0, 1_000)
+            p.push(0, 4_000 * ms, ShortArray(10) { heard(4_000) })
+            // The other side's recorder kept so much of the three seconds.
+            p.push(1, 1_000 * ms, ShortArray(kept) { heard(1_000 + it) })
+            out += p.drain().toList()
+            both(4_010, 9_000)
+            out += p.flush().toList()
+            val l = left(out.toShortArray())
+            val r = right(out.toShortArray())
+            val end = l.size - 100
+            assertEquals("kept $kept: nothing of mine is thrown away", 6_000, l.count { it.toInt() != 0 })
+            val apart = if (kept == 0) 10 else 0
+            assertArrayEquals("kept $kept", l.copyOfRange(end - 3_000, end), r.copyOfRange(end - 3_000 - apart, end - apart))
+        }
+    }
+
     @Test
     fun `a side that started earlier than the first one seen moves the start back`() {
         val p = SlotPairer(rate)
