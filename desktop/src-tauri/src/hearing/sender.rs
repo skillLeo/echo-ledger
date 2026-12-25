@@ -31,6 +31,8 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
+pub use madad_record::way::{Next, Sound};
+
 use super::line::{Line, Ready};
 use crate::assist::client::{self, AfterClose, ConnectError, EndReason, Ended, RelayGrant, Socket, after_close};
 use crate::audio::recorder::{CheckSink, Piece};
@@ -60,25 +62,6 @@ pub enum NoTicket {
 
 /// Fetches a ticket for this call.
 pub type Tickets = Arc<dyn Fn() -> BoxFuture<'static, Result<RelayGrant, NoTicket>> + Send + Sync>;
-
-/// What may happen to the sound now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sound {
-    Goes,
-    /// Not yet: the relay has not heard on this connection that the call is being recorded.
-    Waits,
-    /// Nobody may have it: what waits is thrown away, and what comes too.
-    Unwanted,
-}
-
-/// The text that goes next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Next {
-    Nothing,
-    Text,
-    /// It says that the recording stands still or is over: the sound from before that goes first.
-    AfterSound,
-}
 
 /// The text beside the sound, both ways. Everything here is called in the sender's task and must not wait.
 pub trait Talk: Send + Sync {
