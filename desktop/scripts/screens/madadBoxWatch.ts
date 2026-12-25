@@ -1,13 +1,9 @@
-// Looks at the caption box in every frame and writes down each movement a reader would call a jump: a line that comes
-// down, a line that is suddenly elsewhere, and a word that moves although only words after it changed.
+// Looks at the caption box in every frame and writes down each movement a reader would call a jump: a row that comes
+// down, a row that is suddenly elsewhere, and a word that moves although only words after it changed. And each time the box
+// is no longer at the newest words, though nobody touched it.
 import type { BoxPage } from "./madadBox";
 
 type Seen = BoxPage["seen"];
-interface Row {
-  top: number;
-  small: Element | null;
-}
-
 /** Rounding of the screen. */
 const NOTHING = 0.75;
 
@@ -55,7 +51,9 @@ function wordsOf(row: Element, bigDir?: string): Word[] {
 export function watchBox(seen: Seen): () => void {
   let isOn = true;
   let before = 0;
-  const columns = new Map<Element, Map<string, Row>>();
+  /** Where the rows of each box stood, by line and row. */
+  const columns = new Map<Element, Map<string, number>>();
+  const off = new Set<Element>();
   const words = new Map<string, ReturnType<typeof wordsOf>>();
   const step = (now: number) => {
     if (!isOn) return;
@@ -65,23 +63,31 @@ export function watchBox(seen: Seen): () => void {
     for (const box of document.querySelectorAll(".mdb-box")) {
       const { top: boxTop, bottom: boxBottom } = box.getBoundingClientRect();
       const page = box.querySelector(".mdw-lines, .mdb-last")!;
-      const isMoving = [page, ...page.querySelectorAll(".mdw-line")].some((el) => (el as HTMLElement).style.transform || el.parentElement?.style.transform);
-      const rows = new Map<string, Row>();
+      const isMoving = [page, ...page.querySelectorAll("*")].some((el) => (el as HTMLElement).style.transform);
+      const isOff = box.scrollHeight - box.clientHeight - box.scrollTop > 1.5 || box.parentElement!.querySelector(".mdb-newest") !== null;
+      if (isOff && !off.has(box)) seen.off.push(`${Math.round(now)} ${(box.closest("[data-list]") as HTMLElement).dataset.list}, ${Math.round(box.scrollHeight - box.clientHeight - box.scrollTop)} px from the end`);
+      if (isOff) off.add(box);
+      else off.delete(box);
+      const rows = new Map<string, number>();
       const last = columns.get(box);
       let gone = false;
       for (const line of box.querySelectorAll(".mdw-line")) {
         const rect = line.getBoundingClientRect();
         if (rect.bottom < boxTop || rect.top > boxBottom) continue;
         const id = keyOf(line);
-        // Its first words, not its box: there may be free room above them.
-        const first = line.querySelector(".mdw-small, .mdw-big")!.getBoundingClientRect();
-        rows.set(id, { top: first.top - boxTop, small: line.querySelector(".mdw-small") });
-        const was = last?.get(id);
-        if (!was) continue;
-        const by = rows.get(id)!.top - was.top;
-        if (by > NOTHING) seen.down.push(`${Math.round(now)} ${id} ${by.toFixed(1)} px`);
-        if (by < -NOTHING) gone = true;
-        if (by < -3 && !isMoving) seen.jumps.push(`${Math.round(now)} ${id} ${by.toFixed(1)} px`);
+        // Every row by itself, also the note: one may stand while the other goes.
+        for (const row of line.querySelectorAll(".mdw-small, .mdw-big, .mdw-note")) {
+          const key = `${id} ${row.className.split(" ")[0]}`;
+          const top = row.getBoundingClientRect().top - boxTop;
+          rows.set(key, top);
+          const was = last?.get(key);
+          if (was === undefined) continue;
+          const by = top - was;
+          if (by > NOTHING) seen.down.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
+          if (by < -NOTHING) gone = true;
+          if (by < -3 && !isMoving) seen.jumps.push(`${Math.round(now)} ${key} ${by.toFixed(1)} px`);
+        }
+        if (!last?.has(`${id} mdw-big`)) continue;
         for (const row of line.querySelectorAll(".mdw-big, .mdw-small")) {
           const key = `${id} ${row.className}`;
           const here = wordsOf(row, (line as HTMLElement).dataset.bigDir);

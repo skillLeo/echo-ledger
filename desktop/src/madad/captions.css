@@ -35,8 +35,8 @@
    words big above, what they hear small below. Both rows keep their place from the first word, so a translation
    fills in and nothing below it moves. */
 /* Layout containment only: paint containment would clip the red wave and the amber line, which sit under the last
-   row's box. */
-.mdw-line { --mdw-small: var(--el-call-caption-original); --mdw-small-line: var(--el-call-caption-original-line); position: relative; display: flex; flex-direction: column; gap: var(--el-call-caption-rows-them); contain: layout style; }
+   row's box. A link or an address that is longer than a row goes on in the next one: nothing is cut at the side. */
+.mdw-line { --mdw-small: var(--el-call-caption-original); --mdw-small-line: var(--el-call-caption-original-line); position: relative; display: flex; flex-direction: column; gap: var(--el-call-caption-rows-them); contain: layout style; overflow-wrap: anywhere; }
 .mdw-line--old, .mdw-line--me { --mdw-small: var(--el-call-caption-older-original); --mdw-small-line: var(--el-call-caption-older-original-line); }
 .mdw-line--me { gap: var(--el-call-caption-rows-me); }
 /* Who said it, above the small row. */
