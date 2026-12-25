@@ -139,7 +139,8 @@ final class SttTokenController extends Controller
         }
 
         $channels = $useCase === SttUseCase::Dictation ? ['me'] : array_values(array_unique($data['channels'] ?? ['me', 'client']));
-        if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'client_only') {
+        // "Client only" halves a call's cost. A note on the microphone has no client's side, so it keeps the side it asked for.
+        if ($useCase === SttUseCase::LiveCaptions && $settings->captionChannels() === 'client_only' && in_array('client', $channels, true)) {
             $channels = ['client'];
         }
 
