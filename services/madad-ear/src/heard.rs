@@ -56,6 +56,15 @@ pub struct Part {
     start_ms: u64,
     end_ms: u64,
     line: HeardLine,
+    /// A half whose rest nobody heard.
+    cut: bool,
+}
+
+impl Part {
+    /// It is a turn of its own now, and only a part of what was said.
+    pub(crate) fn cut_off(&mut self) {
+        self.cut = true;
+    }
 }
 
 /// What became of a caption on its way to the screen.
@@ -305,8 +314,8 @@ impl Turn {
         Some(Input::Words(LineSoFar { ear_line: *self.ear_line.get_or_insert_with(|| next(numbers)), ..words }))
     }
 
-    /// The line being spoken ends before the turn's word `to`.
-    fn ends(&mut self, to: usize, numbers: &mut u64, echo: bool, now: u64) -> Input {
+    /// The line being spoken ends before the turn's word `to`. `cut`: nobody heard how it goes on.
+    fn ends(&mut self, to: usize, numbers: &mut u64, echo: bool, cut: bool, now: u64) -> Input {
         let from = self.begins();
         let ear_line = self.ear_line.take().unwrap_or_else(|| next(numbers));
         let (start_ms, end_ms) = self.times(from, to);
@@ -326,6 +335,7 @@ impl Turn {
             dialect: None,
             speaker: speaker(line.iter().copied()),
             echo: echo && line.len() < 3,
+            cut,
             sound: None,
             translation: Some(translation).filter(|text| whole && !text.is_empty()),
         };
@@ -575,7 +585,7 @@ impl Ear {
         });
         let start = line.words.iter().find_map(|word| word.start_ms).unwrap_or(rec_ms);
         let (start_ms, end_ms) = times.unwrap_or((start, start));
-        Some(Part { key: self.key(line.n), text: text.clone(), start_ms, end_ms, line })
+        Some(Part { key: self.key(line.n), text: text.clone(), start_ms, end_ms, line, cut: false })
     }
 
     /// The caption of `part` went its way: `treat` is what the hand-over made of it, `became` what the echo filter did.
@@ -705,7 +715,7 @@ impl Ears {
         let Some(turn) = open.get_mut(&at) else { return };
         let mut told = Vec::new();
         while let Some(to) = turn.cut(false, names.as_ref()) {
-            told.push(turn.ends(to, ear_lines, false, now));
+            told.push(turn.ends(to, ear_lines, false, false, now));
         }
         told.extend(turn.late(now));
         told.extend(turn.so_far(ear_lines));
@@ -837,11 +847,11 @@ impl Ears {
         let Self { ear_lines, names, .. } = self;
         let mut told = Vec::new();
         while let Some(to) = turn.cut(true, names.as_ref()) {
-            told.push(turn.ends(to, ear_lines, false, now));
+            told.push(turn.ends(to, ear_lines, false, false, now));
         }
         let all = turn.closed_words();
         if turn.begins() < all {
-            told.push(turn.ends(all, ear_lines, echo, now));
+            told.push(turn.ends(all, ear_lines, echo, words.parts.last().is_some_and(|part| part.cut), now));
         } else {
             told.extend(turn.gone(usize::MAX, GoneReason::Empty));
         }

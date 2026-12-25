@@ -1017,6 +1017,35 @@ fn a_stream_that_breaks_with_nothing_kept_takes_no_line_back() {
     assert!(Record::of(&call.told()).gone.is_empty(), "its words never come again, so they stay");
 }
 
+/// "Yes we agree" is said when the sound moves to the next stream. What comes then decides whether that was all of it.
+#[test]
+fn a_half_that_nobody_heard_the_rest_of_says_that_it_was_cut() {
+    type Then = fn(&mut Call, &Socket);
+    let ways: [(&str, Then, &str, bool); 6] = [
+        ("the next stream hears its rest", |call, new| call.hear(new, 2_900, &json!({"tokens": [final_word("to", 200), final_word("that.", 500), {"text": "<end>", "is_final": true}]}).to_string()), "Yes we agree to that.", false),
+        ("the next stream hears that nothing more is said", |_, _| (), "Yes we agree", false),
+        ("the next stream ends as well", |call, new| call.ended(new, 2_900, true), "Yes we agree", true),
+        ("the streams start again", |call, _| { let told = call.ear.start(at(2_900)); call.told.extend(told) }, "Yes we agree", true),
+        ("the sound moves once more", |call, new| { let third = call.socket(Channel::System, 2, 2_900); call.moved(new, &third, 2_900) }, "Yes we agree", true),
+        ("the next stream never finishes its rest", |call, new| call.hear(new, 2_900, r#"{"tokens": [{"text": "but", "is_final": false}]}"#), "Yes we agree", true),
+    ];
+    let mut wrong = Vec::new();
+    for (name, then, text, cut) in ways {
+        let mut call = Call::new();
+        let (old, new) = (call.socket(Channel::System, 0, 0), call.socket(Channel::System, 1, 2_000));
+        call.moved(&old, &new, 2_000);
+        call.hear(&old, 2_100, &json!({"tokens": [final_word("Yes", 500), final_word("we", 800), final_word("agree", 1_100)], "finished": true}).to_string());
+        call.ended(&old, 2_150, false);
+        then(&mut call, &new);
+        call.tick(60_000);
+        let ends: Vec<_> = Record::of(&call.told()).ends.iter().map(|end| (end.text.clone(), end.cut)).collect();
+        if ends != [(text.to_string(), cut)] {
+            wrong.push(format!("{name}: {ends:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 // ---- what stays in memory ---------------------------------------------------------------------------------------------
 
 #[test]

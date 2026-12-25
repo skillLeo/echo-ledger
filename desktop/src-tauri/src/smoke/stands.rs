@@ -96,6 +96,7 @@ pub fn line(n: u64) -> (Input, Input) {
         dialect: None,
         speaker: None,
         echo: false,
+        cut: false,
         sound: None,
         translation: None,
     };

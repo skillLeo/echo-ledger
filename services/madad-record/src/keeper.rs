@@ -129,6 +129,9 @@ struct Entry {
     /// Somebody heard a "not" or a yes in it, or that nobody said one, and it could not come into the record. So nothing is used of
     /// this line any more (section 2, rule 5).
     is_unsure: bool,
+    /// The ear never finished it. Whoever hears it again hears the same half, so a value in it is clear only when our user taps it. This
+    /// stays when `line.cut` goes with his first tap.
+    was_cut: bool,
     /// The translation without the open questions in it, while there is one.
     plain: Option<String>,
     /// How good the settled translation is.
@@ -428,7 +431,7 @@ impl Keeper {
         line.rev = entry.line.rev + 1;
         line.state = match kind {
             "line.words" => State::Moving,
-            _ => line::state_of(&line.facts, kind != "line.final"),
+            _ => line::state_of(&line, kind != "line.final"),
         };
         if entry.phase == Phase::Settled {
             self.take_back(i, &line, about.by);

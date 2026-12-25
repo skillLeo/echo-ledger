@@ -226,6 +226,23 @@ const BENDS: &[(&str, Bend)] = &[
     ("times", |c| c.set(3, "/data/line/start_ms", json!(1_800))),
     ("length", |c| c.set(9, "/data/line/heard/text", json!("a".repeat(2_001)))),
     ("echo", |c| c.add(9, "/data/line", "echo", json!(true))),
+    ("cut", |c| c.add(9, "/data/line", "cut", json!(true))),
+    ("cut", |c| c.add(14, "/data/line", "cut", json!(true))),
+    ("cut", |c| {
+        // The next line of the same side makes one of its values clear.
+        for seq in 9..31 {
+            if c.at(seq)["data"]["line"]["id"] == "them-1" {
+                c.add(seq, "/data/line", "cut", json!(true));
+            }
+        }
+    }),
+    ("used", |c| {
+        for seq in 9..=52 {
+            if c.at(seq)["data"]["line"]["id"] == "them-2" {
+                c.add(seq, "/data/line", "cut", json!(true));
+            }
+        }
+    }),
     ("heard", |c| c.set(12, "/data/line/heard/text", json!("I can pay fifteen percent now."))),
     ("words", |c| c.set(12, "/data/line/shown/text", json!("I will pay fifteen percent first."))),
     ("words", |c| c.set(14, "/data/line/shown/text", json!("I can do 15% or 50%? first."))),
@@ -572,6 +589,11 @@ impl Record for Toy {
         }
         if let (Input::Card(_), "strange") = (&input, self.fault) {
             return self.send(now, json!({"contract": STRANGE}));
+        }
+        if let (Input::Words(_), "whole") = (&input, self.fault) {
+            // Ear 1 is still in the middle of it.
+            let last = little().sent.into_iter().filter_map(|sent| sent.message).find(|message| message.kind == "line.final");
+            return self.send_as("line.final", now, last.expect("a line that ends").data);
         }
         if let (Input::End(_), "nobody") = (&input, self.fault) {
             // It ends a line, and then waits for ear 2 whatever happens.

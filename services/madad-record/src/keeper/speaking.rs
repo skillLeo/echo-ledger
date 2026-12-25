@@ -259,6 +259,7 @@ impl Keeper {
             dialect: None,
             speaker: None,
             echo: false,
+            cut: false,
             sound: None,
             ears: 1,
             ear2: None,
@@ -283,6 +284,7 @@ impl Keeper {
             picked: Vec::new(),
             waiting: Vec::new(),
             is_unsure: false,
+            was_cut: false,
             plain: None,
             trust: Trust::default(),
             work: None,
@@ -322,6 +324,8 @@ impl Keeper {
             end.translation = end.translation.map(|text| text.split_whitespace().skip(speaking.skip.live).collect::<Vec<_>>().join(" "));
         }
         self.close(&speaking, end.end_ms, None);
+        // What stands before the rest of a line is in another one, so this is no whole sentence either.
+        end.cut |= speaking.skip.words > 0;
         self.finish(speaking, end);
     }
 
@@ -346,6 +350,7 @@ impl Keeper {
             dialect: None,
             speaker: None,
             echo: false,
+            cut: true,
             sound: None,
             translation: None,
         };
@@ -376,6 +381,7 @@ impl Keeper {
         line.dialect = end.dialect.or(speaking.dialect);
         line.speaker = end.speaker.filter(|name| is_speaker(name)).or(speaking.speaker);
         line.echo = end.echo && text.split(' ').count() < 3;
+        line.cut = end.cut;
         line.sound = end.sound;
 
         let words = in_line(end.words, line.start_ms, end_ms);
@@ -406,6 +412,7 @@ impl Keeper {
         let work = Work { ended_at, held_since: Vec::new(), ear2: false, words, agreed: Vec::new(), doubts: Vec::new(), translating };
         let entry = &mut self.lines[i];
         entry.phase = Phase::Final;
+        entry.was_cut = end.cut;
         entry.sounds = sounds;
         entry.work = Some(Box::new(work));
         self.open.push(i);
@@ -674,6 +681,103 @@ mod tests {
         assert_eq!(call.keeper.counts().late, 1);
     }
 
+    /// The lines as the readers have them now: their words, whether they were cut off, and their state.
+    fn lines(call: &Call) -> Vec<(String, bool, String)> {
+        let mut all: Vec<&Value> = Vec::new();
+        for line in call.sent.iter().map(|message| &message["data"]["line"]).filter(|line| line.is_object()) {
+            match all.iter_mut().find(|old| old["id"] == line["id"]) {
+                Some(old) => *old = line,
+                None => all.push(line),
+            }
+        }
+        let text = |value: &Value| value.as_str().expect("a text").to_string();
+        all.into_iter().map(|line| (text(&line["shown"]["text"]), line["cut"] == true, text(&line["state"]))).collect()
+    }
+
+    fn row(text: &str, is_cut: bool, state: &str) -> (String, bool, String) {
+        (text.to_string(), is_cut, state.to_string())
+    }
+
+    #[test]
+    fn a_line_that_its_ear_never_finished_is_cut_and_nobody_is_sure_of_it() {
+        let causes = [
+            ("break", json!({"side": "them"})),
+            ("call", json!({"state": "paused"})),
+            ("call", json!({"captions": "off"})),
+            ("call", json!({"state": "after"})),
+            ("call", json!({"state": "ended"})),
+            ("words", json!({"side": "them", "ear_line": 2, "start_ms": 1_950, "fixed": ["The", "next"], "lang": "en"})),
+        ];
+        let mut wrong = Vec::new();
+        for (name, data) in causes {
+            let mut call = Call::new();
+            words(&mut call, 1_800, 1, 1_000, "Let us begin");
+            call.put(2_000, name, data.clone());
+            if data["state"].is_string() {
+                call.stands = Some(2_000);
+            }
+            call.until(8_000);
+            let first = lines(&call).swap_remove(0);
+            if first != row("Let us begin", true, "not_checked") {
+                wrong.push(format!("{data}: {first:?}"));
+            }
+            // It comes with the end of the line, not before it.
+            let of = |kind: &str| call.sent.iter().find(|message| message["type"] == kind).map(|message| message["data"]["line"].clone()).expect("the line");
+            let (moving, last) = (of("line.words"), of("line.final"));
+            if moving.get("cut").is_some() || (&last["cut"], &last["state"]) != (&json!(true), &json!("held")) {
+                wrong.push(format!("{data}: {} and then {}", moving["cut"], last["cut"]));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn a_line_that_its_ear_finished_in_time_is_not_cut() {
+        for cause in [None, Some(("break", json!({"side": "them"}))), Some(("call", json!({"state": "paused"})))] {
+            let mut call = Call::new();
+            words(&mut call, 1_800, 1, 1_000, "Let us");
+            if let Some((name, data)) = &cause {
+                call.put(2_000, name, data.clone());
+                call.stands = data["state"].is_string().then_some(2_000);
+            }
+            end(&mut call, 3_000, 1, [1_000, 1_900], "Let us begin now.");
+            call.until(8_000);
+            assert_eq!(lines(&call), [row("Let us begin now.", false, "clear")], "{cause:?}");
+            // Only a line that was cut has the field.
+            assert!(call.sent.iter().all(|message| message["data"]["line"].get("cut").is_none()), "{cause:?}");
+        }
+    }
+
+    /// "We do not agree to this price.", cut behind "not": the second part alone would be a yes.
+    #[test]
+    fn the_rest_of_a_line_that_was_cut_is_no_whole_sentence_either() {
+        for by_ear in [true, false] {
+            let mut call = Call::new();
+            words(&mut call, 1_800, 1, 1_000, "We do not");
+            call.put(2_000, "break", json!({"side": "them"}));
+            // It was ended here in the meantime, and ear 1 goes on with it.
+            words(&mut call, 5_000, 1, 1_000, "We do not agree to this price");
+            if by_ear {
+                end(&mut call, 5_500, 1, [1_000, 5_400], "We do not agree to this price.");
+            }
+            end(&mut call, 7_000, 2, [6_000, 6_900], "That is all.");
+            call.until(20_000);
+            let rest = if by_ear { "agree to this price." } else { "agree to this price" };
+            assert_eq!(lines(&call), [row("We do not", true, "not_checked"), row(rest, true, "not_checked"), row("That is all.", false, "clear")], "{by_ear}");
+        }
+    }
+
+    #[test]
+    fn a_half_that_its_ear_ended_as_one_is_cut() {
+        for is_cut in [false, true] {
+            let mut call = Call::new();
+            words(&mut call, 1_800, 1, 1_000, "Let us begin");
+            call.put(2_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 1_900, "text": "Let us begin", "lang": "en", "cut": is_cut}));
+            call.until(8_000);
+            assert_eq!(lines(&call), [row("Let us begin", is_cut, if is_cut { "not_checked" } else { "clear" })]);
+        }
+    }
+
     #[test]
     fn a_start_that_moves_a_little_is_no_new_line() {
         let mut call = Call::new();
@@ -710,6 +814,25 @@ mod tests {
         let gone: Vec<&Value> = call.sent.iter().filter(|message| message["type"] == "line.gone").map(|message| &message["data"]["line_id"]).collect();
         assert_eq!(gone, ["them-1", "them-3", "them-2"]);
         assert_eq!(call.keeper.counts().late, 1);
+    }
+
+    /// The words of the rest come from the ear itself, with how sure it was of each.
+    #[test]
+    fn a_price_in_the_rest_of_a_cut_line_is_never_clear_by_one_ear() {
+        for is_cut in [false, true] {
+            let mut call = Call::new();
+            call.put(1_000, "relay", json!("away"));
+            if is_cut {
+                words(&mut call, 1_800, 1, 1_000, "It is not");
+                call.put(2_000, "break", json!({"side": "them"}));
+                call.until(4_500);
+            }
+            let words: Vec<Value> = ["It", "is", "not", "4,000", "riyals."].iter().map(|text| json!({"text": text, "conf": 0.99})).collect();
+            call.put(5_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 4_900, "text": "It is not 4,000 riyals.", "lang": "en", "words": words}));
+            let line = &call.newest("line.settled")["line"];
+            let price = line["facts"].as_array().expect("facts").iter().find(|fact| fact["kind"] == "amount").expect("the price");
+            assert_eq!((&line["cut"] == true, &price["state"]), (is_cut, &json!(if is_cut { "not_checked" } else { "clear" })), "{}", line["shown"]["text"]);
+        }
     }
 
     #[test]
