@@ -552,7 +552,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::look::MODEL;
-    use super::super::used::{Asker, Question};
+    use super::super::used::{Asker, Kind, Question};
     use super::*;
     use crate::provider::Usage;
 
