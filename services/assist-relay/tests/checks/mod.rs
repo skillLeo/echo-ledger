@@ -251,7 +251,8 @@ impl World {
         let may = |name: &str| claims.rights.iter().flatten().any(|right| right == name);
         let packs = self.files.packs.lock().unwrap();
         // The file of somebody else is not used, and without the checks nobody asks for one.
-        let is_theirs = |pack: &&Value| pack["user_id"].to_string() == claims.sub && pack["workspace_id"].to_string() == claims.ws;
+        let is = |sent: &Value, claimed: &str| sent.as_u64().is_some_and(|id| claimed.parse() == Ok(id));
+        let is_theirs = |pack: &&Value| is(&pack["user_id"], &claims.sub) && is(&pack["workspace_id"], &claims.ws);
         let topics = packs.get(file_id).filter(is_theirs).and_then(|pack| pack["topics"].as_array());
         may("agreed") && may("checks") && topics.is_some_and(|topics| topics.iter().any(|topic| topic["deal"].is_object()))
     }
