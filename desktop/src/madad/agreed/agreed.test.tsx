@@ -1,5 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import file from "../../../../tokens/words/call.json";
 import type { CheckCard } from "../store/events";
 import type { Agreed, AgreedItem, CallEvent, CardValue, FinishedLine, Proof, Say } from "../store/events";
@@ -13,8 +16,8 @@ const LANGS: readonly WindowLang[] = ["en", "ar", "ur"];
 const plain = (text: string | null | undefined) => text?.replace(/[\u2068\u2069]/g, "").replace(/\s+/g, " ").trim();
 const samples = import.meta.glob<{ data: Agreed }>("../../../../docs/madad-samples/agreed.changed*.json", { eager: true, import: "default" });
 const sample = (name: string) => samples[`../../../../docs/madad-samples/${name}.json`].data;
-const calls = import.meta.glob<string>("../../../../tools/madad-pretend-call/calls/story-*.jsonl", { eager: true, query: "?raw", import: "default" });
-const story = (lang: WindowLang) => calls[`../../../../tools/madad-pretend-call/calls/story-${lang}.jsonl`].split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).filter(({ type }) => type !== undefined);
+const calls = join(dirname(fileURLToPath(import.meta.url)), "../../../../tools/madad-pretend-call/calls");
+const story = (lang: WindowLang) => readFileSync(join(calls, `story-${lang}.jsonl`), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).filter(({ type }) => type !== undefined);
 
 const sar = (value: number): CardValue => ({ kind: "amount", value, unit: "SAR" });
 const names = (text: string) => ({ en: text, ar: text, ur: text });
@@ -34,13 +37,30 @@ describe("the deal so far", () => {
     expect(plain(app.textContent)).toBe("Mobile appNot said yet");
   });
 
+  it("lets no name and no topic turn the value beside it round", () => {
+    const turned = (text: string) => `\u2069\u202E${text}\u2066`;
+    const { container } = render(<Deal agreed={{ ...sample("agreed.changed"), items: [item({ offer: offer(sar(4000), "them") }, turned("Website"))] }} lang="en" name={turned("James")} />);
+    expect(container.textContent).toContain("Website");
+    // What stays are our own two marks, one pair round the name.
+    expect([...container.textContent!.matchAll(/[\u202A-\u202E\u2066-\u2069]/g)].map(([sign]) => sign.codePointAt(0)!.toString(16))).toEqual(["2068", "2069"]);
+  });
+
+  it("says a whole date shortly, with its weekday, and a part of one as it was said", () => {
+    const day = (value: object) => (lang: WindowLang) => plain(pointOf(item({ deal: { value: { kind: "date", value } as CardValue, proof: [heard("them", "Yes.")] } }), lang).parts[0].value);
+    expect(LANGS.map(day({ day: 14, month: 1, year: 2027 }))).toEqual(["Thu 14 Jan", "الخميس 14 يناير", "جمعرات 14 جنوری"]);
+    expect(day({ day: 14, month: 1 })("en")).toBe("14 January");
+    // No such day: as it was said, never moved to another one.
+    expect(day({ day: 31, month: 2, year: 2027 })("en")).toBe("31 February 2027");
+  });
+
   it("says both said yes, when, and where it is saved", () => {
     const { container, rerender } = render(<Deal agreed={sample("agreed.changed-agreed")} lang="en" name="James" file="James" />);
     expect(plain(container.querySelector(".mdg-part")?.textContent)).toBe("Website4,500 SARAgreed");
-    expect(plain(screen.getByRole("status").textContent)).toBe("Both sides said yes at 11:11 AM. Saved in the file of James.");
+    const saved = () => plain(container.querySelector(".mdg-saved")?.textContent);
+    expect(saved()).toBe("Both sides said yes at 11:11 AM. Saved in the file of James.");
     // Without a file it is saved nowhere, and nothing says it is.
     rerender(<Deal agreed={sample("agreed.changed-agreed")} lang="en" name="James" />);
-    expect(plain(screen.getByRole("status").textContent)).toBe("Both sides said yes at 11:11 AM.");
+    expect(saved()).toBe("Both sides said yes at 11:11 AM.");
   });
 
   it("says so when the user heard the yes and not Madad, and not when only the reading was given by hand", () => {
@@ -48,8 +68,8 @@ describe("the deal so far", () => {
     const byHand = (said_by?: "me" | "them") => ({ kind: "user", text: "The other side said yes.", at, said_by }) as Proof;
     const said = (...proof: Proof[]) => {
       cleanup();
-      render(<Deal agreed={{ state: "agreed", agreed_at: at, items: [item({ deal: { value: sar(4500), proof } })] }} lang="en" name="James" />);
-      return plain(screen.getByRole("status").textContent)!;
+      const { container } = render(<Deal agreed={{ state: "agreed", agreed_at: at, items: [item({ deal: { value: sar(4500), proof } })] }} lang="en" name="James" />);
+      return plain(container.querySelector(".mdg-saved")!.textContent)!;
     };
     expect(said(heard("them", "4,500"), byHand("me"), byHand("them"))).toContain("You heard the yes");
     expect(said(heard("them", "4,500"), byHand())).toContain("You heard the yes");
@@ -120,8 +140,6 @@ describe("the read back", () => {
   it("waits for their yes, and lets the user say it came only while Madad cannot hear it", () => {
     const on = press();
     const { rerender } = render(<ReadBack agreed={agreed("waiting_them")} say={say} lang="en" name="James" assistant="Madad" {...on} />);
-    expect(plain(screen.getByRole("status").textContent)).toBe("Waiting for James’s yes");
-    // Told when it changes, and a screen reader still finds it among the headings.
     expect(plain(screen.getByRole("heading", { level: 2 }).textContent)).toBe("Waiting for James’s yes");
     expect(screen.queryByRole("button", { name: "I said it" })).toBeNull();
     expect(screen.queryByRole("button", { name: "I heard the yes" })).toBeNull();
@@ -131,10 +149,31 @@ describe("the read back", () => {
     expect(on.onHeardYes).toHaveBeenCalledOnce();
   });
 
+  it("tells a screen reader each change of the deal in one place that stays, from the read back to both yeses", () => {
+    const at = "2026-12-25T11:11:43+03:00";
+    const steps: [Partial<Parameters<typeof AgreedPanel>[0]> & { agreed: Agreed }, string][] = [
+      [{ agreed: agreed("draft") }, ""],
+      [{ agreed: agreed("reading_back"), say }, "Reading it back"],
+      [{ agreed: agreed("waiting_them"), say }, "Waiting for James’s yes"],
+      [{ agreed: agreed("draft"), notAgreed: { why: "no" } }, plain(notAgreedText({ why: "no" }, "en", "James"))!],
+      [{ agreed: agreed("waiting_me"), say }, "Your yes is missing"],
+      [{ agreed: { ...agreed("agreed"), agreed_at: at } }, "Both sides said yes at 11:11 AM. Saved in the file of James."],
+    ];
+    const page = (more: (typeof steps)[number][0]) => <AgreedPanel lang="en" name="James" file="James" assistant="Madad" {...more} />;
+    const { rerender } = render(page(steps[0][0]));
+    // What comes already filled is not said by every screen reader: the place must be there before its words.
+    const place = screen.getByRole("status");
+    for (const [more, said] of steps) {
+      rerender(page(more));
+      expect(screen.getAllByRole("status")).toEqual([place]);
+      expect(plain(place.textContent)).toBe(said);
+    }
+  });
+
   it("says that your own yes is missing when they read it back, with nothing to press for it", () => {
     for (const [lang, said] of [["en", "Your yes is missing"], ["ar", "بقيت موافقتك"], ["ur", "آپ کی ہاں باقی ہے"]] as const) {
       render(<ReadBack agreed={agreed("waiting_me")} say={say} lang={lang} name="James" assistant="Madad" onSaidIt={vi.fn()} />);
-      expect(screen.getByRole("status").textContent).toBe(said);
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(said);
       expect(screen.queryByRole("button")).toBeNull();
       cleanup();
     }
@@ -195,6 +234,20 @@ describe("a whole call", () => {
     const { container } = render(<BothYes card={{ ...card, proof: [card.proof![0], byHand] }} agreed={sample("agreed.changed-agreed")} lang="en" name="James" />);
     expect(container.textContent!.split("You heard the yes")).toHaveLength(2);
     expect(container.textContent).not.toContain("The other side said yes.");
+  });
+
+  it("has one row of points: four, or three and how many more", () => {
+    const card = story("en").flatMap((e) => (e.type === "check.card" && e.data.card.check === 9 ? [e.data.card as CheckCard] : []))[0];
+    const deal = { value: sar(4500), proof: [heard("them", "Yes, that's right.")] };
+    const agreed = (n: number): Agreed => ({ ...sample("agreed.changed-agreed"), items: Array.from({ length: n }, (_, i) => ({ ...item({ deal }, `Point ${i + 1}`), id: `ag-${i + 1}` })) });
+    const green = (n: number) => ({ ...card, vars: { item_ids: agreed(n).items.map(({ id }) => id) } }) as CheckCard;
+    const { container, rerender } = render(<BothYes card={green(4)} agreed={agreed(4)} lang="en" />);
+    const row = () => [...container.querySelectorAll(".mdg-tile:not([data-over])")].map((tile) => plain((tile.querySelector(".mdg-topic") ?? tile).textContent));
+    expect(row()).toEqual(["Point 1", "Point 2", "Point 3", "Point 4"]);
+    rerender(<BothYes card={green(6)} agreed={agreed(6)} lang="en" />);
+    expect(row()).toEqual(["Point 1", "Point 2", "Point 3", "+3"]);
+    // Where the card may grow, the style sheet shows the others in place of the number.
+    expect(container.querySelectorAll(".mdg-tile[data-over]")).toHaveLength(3);
   });
 
   it("draws no green card while the deal is open again", () => {

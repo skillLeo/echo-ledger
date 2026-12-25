@@ -78,7 +78,8 @@ async function shoot(browser, engine, theme, lang, [name, board, width, height, 
     await page.addInitScript(({ saved, whole }) => Object.assign(window, { __saved: saved, __whole: whole }), given);
     await page.goto(`${base}scripts/screens/madadAgreed.html?board=${board}&lang=${lang}&theme=${theme}`);
     await page.waitForSelector(board === "picture" ? "[data-ready] img" : ".mdg, .mdc, .mdf", { timeout: 20000 });
-    if (board === "window") {
+    // The side view has no panel: there the deal is the green card.
+    if (board === "window" && !name.startsWith("side")) {
       // In a narrow window the panel opens over the page.
       const tab = page.locator(".mdf-tab").nth(1);
       if (!(await tab.isVisible().catch(() => false))) await page.locator("[data-icon=panel]").first().click({ timeout: 3000 }).catch(() => {});

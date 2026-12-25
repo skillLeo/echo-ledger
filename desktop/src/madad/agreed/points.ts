@@ -5,8 +5,11 @@ import { proofText, type ProofText } from "../cards/cardText";
 import type { Agreed, AgreedItem, CardValue, FinishedLine, Proof } from "../store/events";
 import { word, type WindowLang } from "../words";
 
+/** Without the signs that turn the text behind them round. In a name or a topic from outside, one of them would show the price beside it
+ *  backwards, also in the message the client gets. */
+export const plainWords = (text: string) => text.replace(/[\u202A-\u202E\u2066-\u2069]/g, "");
 /** Words that come from outside (a name, a value) keep their own direction inside a sentence. */
-export const own = (text: string) => `\u2068${text}\u2069`;
+export const own = (text: string) => `\u2068${plainWords(text)}\u2069`;
 export const nameOf = (name: string | undefined, lang: WindowLang) => (name ? own(name) : word("before.they", lang));
 
 export interface PartOfPoint {
@@ -36,12 +39,26 @@ function dealDay(proofs: readonly Proof[], lang: WindowLang): string | undefined
   return at && dayText(at.slice(0, 10), lang, { short: true, weekday: false });
 }
 
+/** As in the lists of the window: a whole date with its weekday and without its year, "Thu 14 Jan". What goes to the client has both in
+ *  full (handover.ts). */
+export function shortValue(value: CardValue, lang: WindowLang): string | undefined {
+  if (value.kind === "date" && typeof value.value === "object" && value.value !== null) {
+    const { day, month, year } = value.value as { day?: unknown; month?: unknown; year?: unknown };
+    if (typeof day === "number" && typeof month === "number" && typeof year === "number") {
+      const two = (n: number) => String(n).padStart(2, "0");
+      const text = dayText(`${year}-${two(month)}-${two(day)}`, lang, { short: true });
+      if (text) return text;
+    }
+  }
+  return valueText(value, lang);
+}
+
 export function pointOf(item: AgreedItem, lang: WindowLang, name?: string): Point {
-  const topic = item.topic.names[lang] || item.topic.names.en;
+  const topic = plainWords(item.topic.names[lang] || item.topic.names.en);
   const part = (tone: PartOfPoint["tone"], state: string, given: { value: CardValue; proof: Proof[] }): PartOfPoint => ({
     tone,
     state,
-    value: valueText(given.value, lang),
+    value: shortValue(given.value, lang),
     proof: given.proof[0] && proofText(given.proof[0], lang),
   });
   const parts: PartOfPoint[] = [];

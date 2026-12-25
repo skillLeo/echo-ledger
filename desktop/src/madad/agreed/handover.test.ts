@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Agreed, AgreedItem, CallEvent, CardValue } from "../store/events";
 import { cardOf, drawCard, makeHandover, messageText } from ".";
 import { placeCard } from "./drawCard";
 
 afterEach(() => vi.restoreAllMocks());
-const calls = import.meta.glob<string>("../../../../tools/madad-pretend-call/calls/story-en.jsonl", { eager: true, query: "?raw", import: "default" });
-const deals = Object.values(calls)[0].split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).flatMap((e) => (e.type === "agreed.changed" ? [e.data] : []));
+const call = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../tools/madad-pretend-call/calls/story-en.jsonl"), "utf8");
+const deals = call.split("\n").filter(Boolean).map((line) => JSON.parse(line) as CallEvent).flatMap((e) => (e.type === "agreed.changed" ? [e.data] : []));
 const agreed = deals[deals.length - 1];
 const reading = deals.find(({ state }) => state === "reading_back")!;
 const link = "https://transcript.example/a/abc";
@@ -25,6 +28,14 @@ describe("the card that goes to the client", () => {
   it("is one half when both speak the same language, and English for a language it cannot write", () => {
     expect(cardOf(agreed, "ur", "ur-PK")!.sides.map(({ lang }) => lang)).toEqual(["ur"]);
     expect(cardOf(agreed, "ar-SA", "de")!.sides.map(({ lang }) => lang)).toEqual(["en", "ar"]);
+  });
+
+  it("holds no sign that turns the words behind it round, whoever wrote the topic or the name", () => {
+    const turned = (text: string) => `\u2069\u202E${text}\u2066`;
+    const items = agreed.items.map((item) => ({ ...item, topic: { ...item.topic, names: Object.fromEntries(Object.entries(item.topic.names).map(([lang, text]) => [lang, turned(text)])) as typeof item.topic.names } }));
+    const card = cardOf({ ...agreed, items }, "ar", "en")!;
+    expect(card).toEqual(cardOf(agreed, "ar", "en"));
+    expect(messageText(card, { theirs: "en", name: turned("James"), link })).toBe(messageText(card, { theirs: "en", name: "James", link }));
   });
 
   it("is not called agreed before both said yes", () => {
