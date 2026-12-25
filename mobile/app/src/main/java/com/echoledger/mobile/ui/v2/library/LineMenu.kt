@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.LearnOfferDto
 import com.echoledger.mobile.data.SegmentDto
+import com.echoledger.mobile.ui.v2.components.EchoBanner
+import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
@@ -63,13 +65,16 @@ fun SpeakerNameSheet(current: String, onSave: (String) -> Unit, onDismiss: () ->
 
 /**
  * Speakers (the computer's dialog): every speaker of the recording named at once, a blank field for the label itself,
- * and, for a recording in a project, its names kept for the project's next recordings.
+ * and, for a recording in a project, its names kept for the project's next recordings. The sheet stays, with the names as
+ * typed, while they are [saving] and when the save [failed]; the caller closes it once they are saved.
  */
 @Composable
 fun SpeakersSheet(
     labels: List<String>,
     names: Map<String, String>,
     inProject: Boolean,
+    saving: Boolean,
+    failed: Boolean,
     onSave: (names: Map<String, String>, rememberForProject: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -82,10 +87,17 @@ fun SpeakersSheet(
         ) {
             Text(stringResource(R.string.v2_rec_speakers_help), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
             labels.forEach { label ->
-                EchoTextField(draft[label].orEmpty(), { draft = draft + (label to it.take(SPEAKER_NAME_MAX)) }, label, placeholder = label)
+                EchoTextField(
+                    draft[label].orEmpty(),
+                    { draft = draft + (label to it.take(SPEAKER_NAME_MAX)) },
+                    label,
+                    placeholder = label,
+                    enabled = !saving
+                )
             }
-            if (inProject) EchoSwitch(keep, { keep = it }, stringResource(R.string.v2_rec_speakers_remember))
-            EchoButton(stringResource(R.string.v2_rec_save), { onSave(draft, keep) }, Modifier.fillMaxWidth())
+            if (inProject) EchoSwitch(keep, { keep = it }, stringResource(R.string.v2_rec_speakers_remember), enabled = !saving)
+            if (failed) EchoBanner(stringResource(R.string.v2_rec_speakers_failed), EchoBannerKind.Error)
+            EchoButton(stringResource(R.string.v2_rec_save), { onSave(draft, keep) }, Modifier.fillMaxWidth(), loading = saving)
         }
     }
 }

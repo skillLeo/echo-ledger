@@ -1,6 +1,8 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -116,5 +118,32 @@ class SpeakersSheetTest : ScreenTest() {
         press("Save")
         pumpUntil("saved") { server.requestsTo("PUT", speakers).isNotEmpty() }
         assertEquals("""{"names":{"Me":null,"Client":"Omar"}}""", server.requestsTo("PUT", speakers).single().bodyText())
+    }
+
+    @Test
+    fun aRefusedSaveKeepsTheSheetAndTheNamesUntilTheyAreSaved() {
+        page()
+        val gate = server.hold()
+        server.on("PUT", "/api/sessions/.+/speakers") {
+            gate.await()
+            FakeServer.json(503, """{"message":"Try again."}""")
+        }
+        press("Speakers")
+        awaitText("Names shown instead of the speaker labels")
+        field("Me").performTextReplacement("Sana Qureshi")
+        press("Save")
+        // While they save: the names stay in the sheet and Save waits.
+        compose.onNode(hasText("Sana Qureshi")).assertIsNotEnabled()
+        assertTrue(compose.onAllNodes(hasText("Save") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+        gate.open()
+        awaitText("The names weren't saved. Try again.")
+        compose.onNode(hasText("Sana Qureshi")).assertIsEnabled()
+
+        server.on("PUT", "/api/sessions/.+/speakers", FakeServer.json(200, """{"speaker_names":{"Me":"Sana Qureshi","Client":"Omar"}}"""))
+        press("Save")
+        awaitText("Speakers renamed")
+        assertTrue("the sheet closes once saved", compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
+        val sent = """{"names":{"Me":"Sana Qureshi","Client":"Omar"}}"""
+        assertEquals(listOf(sent, sent), server.requestsTo("PUT", speakers).map { it.bodyText() })
     }
 }

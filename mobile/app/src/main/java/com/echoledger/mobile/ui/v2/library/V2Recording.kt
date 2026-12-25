@@ -540,12 +540,23 @@ private fun V2RecordingPage(
     var namingAll by remember(item.id) { mutableStateOf(false) }
     val speakerLabels = remember(segments) { segments.map { it.speaker }.filter { it.isNotBlank() }.distinct().take(SPEAKERS_MAX) }
     if (namingAll) {
-        SpeakersSheet(speakerLabels, page.speakerNames, inProject = item.client != null, onSave = { names, keep ->
-            namingAll = false
+        var saving by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        SpeakersSheet(speakerLabels, page.speakerNames, inProject = item.client != null, saving, failed, onSave = { names, keep ->
+            saving = true
+            failed = false
             scope.launch {
                 val now = vm.renameSpeakers(item.id, names, keep)
-                if (now != null) page.speakerNames = now
-                say(res.getString(if (now != null) R.string.v2_rec_speakers_saved else R.string.v2_rec_speakers_failed))
+                saving = false
+                if (now != null) {
+                    namingAll = false
+                    page.speakerNames = now
+                    say(res.getString(R.string.v2_rec_speakers_saved))
+                } else {
+                    failed = true
+                    // Closed while it was saving: the sheet can't say it any more.
+                    if (!namingAll) say(res.getString(R.string.v2_rec_speakers_failed))
+                }
             }
         }, onDismiss = { namingAll = false })
     }
