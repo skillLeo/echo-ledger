@@ -3175,8 +3175,11 @@ export const api = {
   /** The call notes of a recording, or null when none were written. */
   sessionNotes: (id: string) => invoke<{ data: CallNotes } | null>("session_notes", { id }),
   writeSessionNotes: (id: string, language: AnswerLanguage | null = null) => invoke<{ data: CallNotes }>("session_notes_write", { id, language }),
-  /** "Always write `from` as `to`" (for the client, or every recording when null). */
-  addReplacement: (from: string, to: string, clientId: string | null) => invoke<{ replacements: unknown[] }>("vocabulary_replace_add", { from, to, clientId }),
+  /**
+   * "Always write `from` as `to`" (for the client, or every recording when null). `remembered` comes while md_people is on:
+   * the name is also among the person's own words, or those are full; null: it is no name.
+   */
+  addReplacement: (from: string, to: string, clientId: string | null) => invoke<{ replacements: unknown[]; remembered?: "listed" | "full" | null }>("vocabulary_replace_add", { from, to, clientId }),
   /** Accepts or dismisses a suggested fix; the answer is the transcript. */
   decideSuggestion: (id: string, suggestion: number, accept: boolean) => invoke<TranscriptDetail>("transcript_suggestion", { id, suggestion, accept }),
   /** The window's interactive parts in physical pixels, and the device pixel ratio they were measured at (the core

@@ -1362,6 +1362,30 @@ twice, for at most 3 cents each time. The language is taken from the words. `401
 nginx in front of the relay needs a place for this address (services/assist-relay/DEPLOY.md); without it every try is
 `relay_unavailable`.
 
+## MA-10d
+
+"Remember this for Khalid?": a corrected name is heard right in that person's next call. No address of its own.
+
+### `remembered` in `POST /api/vocabulary/replacements` ([API.md](API.md), "Vocabulary")
+
+Such a rule only rewrites the text of later transcripts. While `md_people` is on for the person who sends it, a rule with a
+`client_id` also puts its `to` among that person's own words (`keyterms`), which a live call listens for, and the answer says so:
+
+```json
+{"replacements": [{"from": "Fara", "to": "Farah", "match_case": false, "whole_word": true}], "remembered": "listed"}
+```
+
+| `remembered` | What it means | What the app says |
+|---|---|---|
+| `"listed"` | The name is among the person's words now, or was already (in any capitals) | "“Farah” is remembered for Khalid" |
+| `"full"` | The person has 200 words. The rule is saved, nothing is pushed out | "“Farah” is written from now on. The word list of Khalid is full, so a live call may still get it wrong." |
+| `null` | It is no name for a list: no capital letter (except in a script without them), a number in digits or words, or longer than a word may be | "“Farah” is remembered for Khalid" |
+
+While `md_people` is off, and for a rule without a `client_id`, the key is not there and nothing is put on a list. An app that
+doesn't know the key misses only the sentence of the full list. The words are in no log and no error.
+
+After an edit the apps offer new words without a digit while `md_people` is on: no engine is ever given one.
+
 ## MM-16
 
 No address yet.

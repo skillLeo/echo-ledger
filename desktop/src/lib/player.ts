@@ -217,15 +217,15 @@ export function suggestionSpan(line: string, from: string): [number, number] | n
 /**
  * Words an edit added that were not in the line before (candidates for "Add to vocabulary"): capitalised or
  * containing a digit, at most three, punctuation stripped. While `gt_numbers` is on none with a number: no engine is given
- * one, so it would not be heard right next time.
+ * one, so it would not be heard right next time. "Remember for Khalid:" (md_people) never has one either.
  */
-export function newTerms(before: string, after: string): string[] {
+export function newTerms(before: string, after: string, neverNumbers = numbersKept()): string[] {
   const clean = (w: string) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
   const old = new Set(before.split(/\s+/).map((w) => clean(w).toLowerCase()));
   const terms: string[] = [];
   for (const word of after.split(/\s+/).map(clean)) {
     if (word.length < 2 || old.has(word.toLowerCase()) || terms.includes(word)) continue;
-    if (numbersKept() ? /^\p{Lu}/u.test(word) && !carriesNumber(word) : /^\p{Lu}/u.test(word) || /\d/.test(word)) terms.push(word);
+    if (neverNumbers ? /^\p{Lu}/u.test(word) && !carriesNumber(word) : /^\p{Lu}/u.test(word) || /\d/.test(word)) terms.push(word);
   }
   return terms.slice(0, 3);
 }

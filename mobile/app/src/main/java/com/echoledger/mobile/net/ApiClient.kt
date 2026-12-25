@@ -2067,7 +2067,7 @@ class ApiClient(
     }
 
     /** `POST /api/vocabulary/replacements` (since v1.1): "Always write [from] as [to]" as whole words, for the project. */
-    suspend fun addReplacement(from: String, to: String, clientId: String?) {
+    suspend fun addReplacement(from: String, to: String, clientId: String?): com.echoledger.mobile.data.ReplacementSavedDto {
         val body = buildJsonObject {
             put("from", from)
             put("to", to)
@@ -2075,7 +2075,7 @@ class ApiClient(
             put("whole_word", true)
             clientId?.let { put("client_id", it) }
         }.toString().toRequestBody(jsonType)
-        call(request("vocabulary/replacements").post(body).build(), null as KSerializer<Unit>?)
+        return call(request("vocabulary/replacements").post(body).build(), com.echoledger.mobile.data.ReplacementSavedDto.serializer())!!
     }
 
     // ---- Account and security from the apps (contract 2.0.0-l) -------------------------------------------------

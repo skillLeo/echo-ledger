@@ -305,9 +305,11 @@ final class TranscriptEditor
      * time: an engine leans towards its vocabulary and would hear 5,000 where 4,000 was said. While no engine is given a
      * word with a number (KeytermPolicy::toSend), none is offered: "it gets it right next time" would not be true.
      *
+     * @param  bool  $neverNumbers  Madad ("Remember for Khalid:"): no word with a number, whatever the server's switch says
+     *
      * @return list<string>
      */
-    public static function newTerms(string $before, string $after): array
+    public static function newTerms(string $before, string $after, bool $neverNumbers = false): array
     {
         $clean = static fn (string $word): string => (string) preg_replace('/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/u', '', $word);
         $old = array_map(fn (string $word): string => mb_strtolower($clean($word)), preg_split('/\s+/u', $before) ?: []);
@@ -316,7 +318,7 @@ final class TranscriptEditor
             if (mb_strlen($word) < 2 || in_array(mb_strtolower($word), $old, true) || in_array($word, $terms, true) || NumberWords::only($word)) {
                 continue;
             }
-            if (preg_match('/^\p{Lu}|\d/u', $word) === 1 && KeytermPolicy::toSend([$word]) === KeytermPolicy::sanitize([$word])) {
+            if (preg_match('/^\p{Lu}|\d/u', $word) === 1 && ($neverNumbers ? ! KeytermPolicy::carriesNumber($word) : KeytermPolicy::toSend([$word]) === KeytermPolicy::sanitize([$word]))) {
                 $terms[] = $word;
             }
         }

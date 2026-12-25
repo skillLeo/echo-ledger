@@ -1219,6 +1219,13 @@ data class LearnOfferDto(
     @SerialName("client_name") val clientName: String? = null
 )
 
+/**
+ * What a new "Always write X as Y" did besides. [remembered] comes while md_people is on: "listed", the name is also among
+ * the person's own words, which a live call listens for; "full", those are full; null, it is no name.
+ */
+@Serializable
+data class ReplacementSavedDto(val remembered: String? = null)
+
 @Serializable
 data class SuggestionDto(val id: Int, val index: Int, val from: String, val to: String, val reason: String = "")
 

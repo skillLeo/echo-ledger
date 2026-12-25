@@ -52,6 +52,7 @@ use App\Services\EngineWait;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\ReadyNotices;
 use App\Services\LibraryOrganiser;
+use App\Services\Madad\RememberedNames;
 use App\Services\RetentionPolicy;
 use App\Services\Retranscriber;
 use App\Services\Screens\ScreenStore;
@@ -72,6 +73,7 @@ use App\Stt\LanguageRouter;
 use App\Stt\ScriptCheck;
 use App\Support\Limits;
 use App\Support\NumberWords;
+use App\Support\PlaceNames;
 use App\Support\Translation\IsolatingTranslator;
 use App\Support\UnsureMarkers;
 use Filament\Actions\Action;
@@ -314,7 +316,7 @@ class ViewCaptureSession extends ViewRecord
 
         // Otherwise, as the apps: the new names and numbers the edit brought in, offered for the vocabulary it can go to.
         $vocab = ConsoleV2::library() && $learn === [] && $this->vocabularyTarget() !== false
-            ? TranscriptEditor::newTerms($before[$index], TranscriptEditor::cleanText($text)) : [];
+            ? TranscriptEditor::newTerms($before[$index], TranscriptEditor::cleanText($text), PlaceNames::isNew()) : [];
 
         return TranscriptPlayerEntry::payload($this->session()->refresh()) + ['learn' => $learn, 'vocab' => $vocab,
             'vocab_project' => $vocab !== [] && $this->vocabularyTarget() instanceof Client ? $this->vocabularyTarget()->name : null];
@@ -363,7 +365,11 @@ class ViewCaptureSession extends ViewRecord
             $target instanceof Client ? $target->keyterms()->create(['term' => $term])
                 : app(SettingsRepository::class)->set('vocabulary.keyterms', [...$known, $term]);
         }
-        Notification::make()->title(__('Added “:term” to the vocabulary', ['term' => $term]))->success()->send();
+        Notification::make()->title(match (true) {
+            ! PlaceNames::isNew() => __('Added “:term” to the vocabulary', ['term' => $term]),
+            $target instanceof Client => __('“:term” is remembered for :project', ['term' => $term, 'project' => $target->name]),
+            default => __('“:term” is remembered', ['term' => $term]),
+        })->success()->send();
 
         return ['ok' => true];
     }
@@ -389,6 +395,15 @@ class ViewCaptureSession extends ViewRecord
             return ['error' => __('A number, a date or a time is right in that line only, so it cannot be a rule.')];
         }
         $client->update(['replacements' => TextReplacements::rules([...$rule, ...TextReplacements::rules($client->replacements)])]);
+        if (PlaceNames::isNew()) {
+            // Madad: the name also goes to the person's own words, so the next call hears it right.
+            $isFull = $this->vocabularyTarget() instanceof Client && app(RememberedNames::class)->put($client, $rule[0]['to']) === RememberedNames::FULL;
+            $said = Notification::make()->url(ClientResource::getUrl('edit', ['record' => $client]));
+            ($isFull ? $said->title(__('“:to” is written from now on. The word list of :project is full, so a live call may still get it wrong.', ['to' => $rule[0]['to'], 'project' => $client->name]))->warning()
+                : $said->title(__('“:term” is remembered for :project', ['term' => $rule[0]['to'], 'project' => $client->name]))->success())->send();
+
+            return ['ok' => true];
+        }
         // The project's corrections are in its settings.
         Notification::make()->title(__('“:from” is now written “:to” for :name', ['from' => $rule[0]['from'], 'to' => $rule[0]['to'], 'name' => $client->name]))
             ->url(ClientResource::getUrl('edit', ['record' => $client]))->success()->send();
