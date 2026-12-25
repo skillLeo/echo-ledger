@@ -105,7 +105,12 @@
 .mdf[data-strip="stack"] .mds-place--check:has(+ .mds-place--say > .mds-in) > .mds-good > :not(h2), .mdf[data-strip="stack"] .mds-ask > .mds-quiet { display: none; }
 /* The heading of the green card says it for every tile that agrees. */
 .mdf[data-strip="stack"] .mds-in .mdc[data-tone="green"] .mds-tile[data-tone="good"] > .mds-tile-state { display: none; }
-.mdf[data-strip="stack"] .mds-in .mds-tiles, .mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mdf[data-stacked] .mds-over .mds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Its points are a short list here, so what to say next stands under it in the same window. */
+.mdf[data-strip="stack"] .mds-in .mds-tiles { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.mdf[data-strip="stack"] .mds-in .mds-tile { flex-direction: row; align-items: baseline; gap: var(--el-space-8); padding: 0; border: 0; border-radius: 0; background: none; }
+.mdf[data-strip="stack"] .mds-in .mds-tile > * { align-self: baseline; }
+.mdf[data-strip="stack"] .mds-in .mds-tile-about { flex: 1 1 0; font-size: var(--el-desktop-text-secondary-size); }
 .mdf[data-strip="stack"] .mds-ask-row, .mdf[data-stacked] .mds-ask-row { flex-wrap: wrap; }
 /* The field keeps the room its hint needs; the button goes under it where both do not fit. */
 .mdf[data-strip="stack"] .mds-ask-row > input, .mdf[data-stacked] .mds-ask-row > input { flex-basis: calc(4 * var(--el-space-64)); min-inline-size: min(100%, calc(4 * var(--el-space-64))); }
