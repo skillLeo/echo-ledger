@@ -14,6 +14,7 @@ use crate::record::{Agreed, Card, Ear2, Fact, Say, Shown, Side, Sound};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "in", content = "data", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant, reason = "each one is used once and is gone, nobody keeps many of them")]
 pub enum Input {
     // ---- the app
     /// Something about the call changed (section 6.4): only the fields that changed, `null` takes one away. `wall` comes with every
