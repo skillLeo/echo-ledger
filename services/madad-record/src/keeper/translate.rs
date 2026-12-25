@@ -8,7 +8,7 @@ use super::line::{is_said, put_words, standing, with_reading};
 use super::places::{at, ends_word, fits, overlap, put, tidy, units};
 use super::{About, Entry, Keeper, Phase, limit};
 use crate::facts;
-use crate::input::{Relay, Translated, Translator};
+use crate::input::{OwnTranslation, Relay, Translated};
 use crate::output::{Job, Translate};
 use crate::record::{Fact, Line, Place, Side, State, Translation, TranslationDoubt, TranslationState};
 
@@ -19,6 +19,13 @@ const ANSWER_MS: u64 = 6000;
 
 /// Asks about a model's answer: the line, ear 1's own translation of it, the answer, from and to which language, the names.
 pub type Trusts = fn(&str, Option<&str>, &str, &str, &str, &NameList) -> bool;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Translator {
+    /// The engine that hears.
+    Ear1,
+    Model,
+}
 
 /// What is known about a settled translation.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -141,7 +148,7 @@ impl Keeper {
     pub(super) fn needs_translation(&self, side: Side, lang: Option<&str>) -> Option<String> {
         let target = match side {
             Side::Me => &self.state.sides.them.lang,
-            Side::Them | Side::Both => &self.state.sides.me.lang,
+            Side::Them | Side::Both | Side::Unknown => &self.state.sides.me.lang,
         };
         let differs = !is_same_language(self.side_lang(side), target) || lang.is_some_and(|lang| !is_same_language(lang, target));
         differs.then(|| target.clone())
@@ -370,13 +377,29 @@ impl Keeper {
         (text, fit)
     }
 
-    /// A finished translation came.
-    pub(super) fn translation(&mut self, translated: Translated) {
-        let Some(&i) = self.by_id.get(&translated.line_id) else {
-            self.counts.late += 1;
-            return;
+    /// Ear 1's own translation came after the end of its line. When the line was cut here, it is about all the parts together, so
+    /// it fits none of them.
+    pub(super) fn own_translation(&mut self, own: &OwnTranslation) {
+        let heard = match self.parts(own.side, own.ear_line)[..] {
+            [i] => self.lines[i].line.heard.as_ref().map(|heard| (i, heard.text.clone())),
+            _ => None,
         };
-        let text = tidy(&translated.text);
+        match heard {
+            Some((i, heard)) => self.finished_translation(i, &own.text, &heard, Translator::Ear1),
+            None => self.counts.late += 1,
+        }
+    }
+
+    /// The answer of a model came.
+    pub(super) fn translation(&mut self, translated: &Translated) {
+        match self.by_id.get(&translated.line_id) {
+            Some(&i) => self.finished_translation(i, &translated.text, &translated.made_from, Translator::Model),
+            None => self.counts.late += 1,
+        }
+    }
+
+    fn finished_translation(&mut self, i: usize, text: &str, made_from: &str, by: Translator) {
+        let text = tidy(text);
         let entry = &self.lines[i];
         if matches!(entry.phase, Phase::Speaking | Phase::Gone) || entry.line.translation.is_none() {
             self.counts.late += 1;
@@ -386,12 +409,12 @@ impl Keeper {
             self.counts.unreadable += 1;
             return;
         }
-        let made_from = tidy(&translated.made_from);
+        let made_from = tidy(made_from);
         // A settled translation that is right stays: nobody wants words to change that he has read.
         let is_done = entry.trust == Trust::Right && entry.line.translation.as_ref().is_some_and(|now| now.state == TranslationState::Settled && !now.text.is_empty());
         let pending = entry.work.as_ref().and_then(|work| work.translating.pending.as_ref());
         if pending.is_some_and(|pending| pending.made_from == made_from) {
-            self.release(i, Some((text, translated.by)));
+            self.release(i, Some((text, by)));
             return;
         }
         if is_done && pending.is_none() {
@@ -410,10 +433,10 @@ impl Keeper {
             work.translating.asked = None;
         }
         if self.lines[i].phase == Phase::Final {
-            self.lines[i].work_from(ended_at).translating.ready = Some((text, translated.by));
+            self.lines[i].work_from(ended_at).translating.ready = Some((text, by));
             return;
         }
-        self.take_translation(i, &text, translated.by, plain.shown.text);
+        self.take_translation(i, &text, by, plain.shown.text);
     }
 
     fn take_translation(&mut self, i: usize, text: &str, by: Translator, made_from: String) {
@@ -602,7 +625,7 @@ mod tests {
         let of = |answer: bool| if answer { yes } else { no };
         call.keeper.trust_with(of(certain), of(believable));
         let live = json!({"fixed": LIVE.split(' ').collect::<Vec<_>>()});
-        call.put(1_500, "words", json!({"side": "them", "start_ms": 1_000, "fixed": ["Good"], "lang": "en", "translation": live}));
+        call.put(1_500, "words", json!({"side": "them", "ear_line": 1_000, "start_ms": 1_000, "fixed": ["Good"], "lang": "en", "translation": live}));
         call.line(1_000, TEXT, json!([]));
         assert_eq!(call.newest("line.settled")["line"]["translation"]["state"], "moving");
         if is_away {
@@ -662,10 +685,25 @@ mod tests {
         }
     }
 
+    fn own(call: &mut Call, at: u64) {
+        call.put(at, "own_translation", json!({"side": "them", "ear_line": 1_000, "text": SECOND}));
+    }
+
     #[test]
     fn what_the_engine_that_hears_wrote_is_not_asked_about() {
         let mut call = first_answer(false, false, false);
-        call.put(3_100, "translation", json!({"line_id": "them-1", "made_from": TEXT, "text": SECOND, "by": "ear1"}));
+        own(&mut call, 3_100);
         assert_eq!(shown(&call), (SECOND.to_string(), false));
+    }
+
+    #[test]
+    fn its_translation_goes_when_ear_2_heard_other_words() {
+        let mut call = Call::new();
+        call.put(2_100, "end", json!({"side": "them", "ear_line": 1_000, "start_ms": 1_000, "end_ms": 2_000, "text": "Good morning, let us bargain.", "lang": "en"}));
+        let shown = json!({"text": TEXT, "from": "ear2"});
+        let ear2 = json!({"ms": 900, "agrees": false});
+        call.put(2_900, "settled", json!({"line_id": "them-1", "made_from": "Good morning, let us bargain.", "shown": shown, "ears": 1, "ear2": ear2, "facts": []}));
+        own(&mut call, 3_000);
+        assert_eq!((call.keeper.counts().old_text, call.kinds(0).contains(&"line.translation")), (1, false));
     }
 }

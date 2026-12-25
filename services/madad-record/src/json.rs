@@ -24,6 +24,11 @@ pub fn write<T: Serialize + ?Sized>(value: &T) -> String {
     }
 }
 
+/// Whether the value can be written at all: a word that is `Unknown` cannot.
+pub fn is_known<T: Serialize + ?Sized>(value: &T) -> bool {
+    value.serialize(&mut Serializer::new(io::sink())).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

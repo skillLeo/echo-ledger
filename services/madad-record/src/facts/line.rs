@@ -87,7 +87,7 @@ impl Sounds {
     /// The sound of a place: from its words, otherwise its share of the line. Always a part of the line.
     pub fn of(&self, span: Span) -> [u64; 2] {
         let (first, last) = (self.start_ms, self.end_ms.max(self.start_ms + 1));
-        let mut said = self.words.iter().filter(|(at, _)| overlap(*at, span)).map(|(_, w)| (w.start_ms, w.end_ms));
+        let mut said = self.words.iter().filter(|(at, _)| overlap(*at, span)).filter_map(|(_, w)| w.start_ms.zip(w.end_ms));
         if let Some((mut from, mut to)) = said.next() {
             for (start, end) in said {
                 (from, to) = (from.min(start), to.max(end));
@@ -104,7 +104,16 @@ impl Sounds {
 
     /// Whether ear 1 was not sure of a word at this place.
     pub fn unsure(&self, span: Span) -> bool {
-        self.words.iter().any(|(at, w)| w.conf < NOT_SURE && overlap(*at, span))
+        self.at(span).any(|w| w.conf.is_some_and(|conf| conf < NOT_SURE))
+    }
+
+    /// Whether ear 1 was sure of every word at this place. Without its confidence nobody knows.
+    pub fn sure(&self, span: Span) -> bool {
+        self.at(span).next().is_some() && self.at(span).all(|w| w.conf.is_some_and(|conf| conf >= NOT_SURE))
+    }
+
+    fn at(&self, span: Span) -> impl Iterator<Item = &HeardWord> {
+        self.words.iter().filter(move |(at, _)| overlap(*at, span)).map(|(_, w)| w)
     }
 }
 
@@ -187,7 +196,7 @@ pub(super) fn alone(line: &HeardLine, mut facts: Vec<Fact>) -> Vec<Fact> {
     let sounds = Sounds::new(&text, line.words, line.start_ms, line.end_ms);
     for fact in facts.iter_mut().filter(|f| f.state == State::Held) {
         let at = fact.in_heard.and_then(|p| text.span(p));
-        if at.is_some_and(|at| !sounds.unsure(at)) && enough_alone(fact, text.lang) {
+        if at.is_some_and(|at| sounds.sure(at)) && enough_alone(fact, text.lang) {
             fact.state = State::Clear;
         }
     }

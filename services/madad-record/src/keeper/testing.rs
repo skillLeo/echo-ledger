@@ -60,10 +60,10 @@ impl Call {
         }
     }
 
-    /// A finished line of the other side that both ears heard in the same way.
+    /// A finished line of the other side that both ears heard in the same way. Its number is its start.
     pub fn line(&mut self, start: u64, text: &str, facts: Value) {
         let end = start + 1_000;
-        self.put(end + 100, "end", json!({"side": "them", "start_ms": start, "end_ms": end, "text": text, "lang": "en"}));
+        self.put(end + 100, "end", json!({"side": "them", "ear_line": start, "start_ms": start, "end_ms": end, "text": text, "lang": "en"}));
         let id = self.newest("line.final")["line"]["id"].clone();
         let shown = json!({"text": text, "from": "ear1"});
         self.put(end + 900, "settled", json!({"line_id": id, "made_from": text, "shown": shown, "ears": 2, "ear2": {"ms": 900, "agrees": true}, "facts": facts}));

@@ -12,7 +12,7 @@ use super::places::{at, overlap, units};
 use super::{Keeper, Phase};
 use crate::facts;
 use crate::input::{Away, By, FromChecks, MadeFrom, Reason};
-use crate::record::{Agreed, AgreedState, Card, CardLevel, Fact, Level, Line, Moment, OfferState, Proof, Purpose, Say, State, Why, Worth};
+use crate::record::{Agreed, AgreedState, Card, CardLevel, Fact, Level, Line, Moment, Names, OfferState, Proof, Purpose, Say, State, Why, Worth};
 
 /// Between two new cards, and as long as a card may wait for its turn. A question and a changed price never wait.
 const BETWEEN_MS: u64 = 20_000;
@@ -191,22 +191,17 @@ fn is_rule(proof: &Proof) -> bool {
     matches!(proof, Proof::Rule { .. })
 }
 
-/// The deal is for both sides, so nothing in it stands on one of our user's own rules. What has no other proof is not taken.
-fn without_rules(deal: &mut Agreed) {
-    let has_none_left = |proof: &mut Vec<Proof>| {
-        let count = proof.len();
-        proof.retain(|proof| !is_rule(proof));
-        proof.is_empty() && count > 0
-    };
-    let mut is_less = false;
-    deal.items.retain_mut(|item| {
-        let goes = item.deal.take_if(|deal| has_none_left(&mut deal.proof)).is_some() | item.offer.take_if(|offer| has_none_left(&mut offer.proof)).is_some();
-        is_less |= goes;
-        !goes || item.deal.is_some() || item.offer.is_some()
-    });
-    if is_less && deal.state == AgreedState::Agreed {
-        (deal.state, deal.agreed_at) = (AgreedState::Draft, None);
+/// The words that prove a value to both sides: what was said, and what stands in a document. Not what our user wrote alone.
+fn quote_of(proof: &Proof) -> Option<(&str, &str)> {
+    match proof {
+        Proof::ThisCall { quote, quote_lang, .. } | Proof::Document { quote, quote_lang, .. } => Some((quote, quote_lang)),
+        Proof::Call(call) | Proof::VoiceNote(call) => Some((&call.quote, &call.quote_lang)),
+        _ => None,
     }
+}
+
+fn texts_of(names: &Names) -> [(&str, &str); 3] {
+    [(&names.en, "en"), (&names.ar, "ar"), (&names.ur, "ur")]
 }
 
 impl Keeper {
@@ -455,7 +450,8 @@ impl Keeper {
         is_there
     }
 
-    /// The limit of a rule, its text and every number in the text. An open sentence that holds one of them goes at once.
+    /// The limit of a rule, its text and every number in the text. An open sentence that holds one of them goes at once, and so
+    /// does a value of the deal.
     fn remember_secrets(&mut self, card: &Card) {
         if !card.private {
             return;
@@ -477,22 +473,28 @@ impl Keeper {
         if let Some(id) = self.help.sentence().filter(|say| self.tells_secret(say)).map(|say| say.id.clone()) {
             self.close_say(&id, Reason::Expired);
         }
+        let mut deal = self.help.deal.clone();
+        self.keep_for_both(&mut deal);
+        self.set_deal(deal);
     }
 
-    /// Whether a sentence holds something from our user's own rules that nobody has said in this call.
-    fn tells_secret(&self, say: &Say) -> bool {
-        let texts = [
-            (say.text.as_deref(), say.lang.as_deref()),
-            (say.meaning.as_ref().map(|words| words.text.as_str()), say.meaning.as_ref().map(|words| words.lang.as_str())),
-            (say.note.as_ref().map(|words| words.text.as_str()), say.note.as_ref().map(|words| words.lang.as_str())),
-        ];
-        let was_said = |number: f64| self.lines.iter().flat_map(|entry| &entry.line.facts).any(|fact| fact.value.as_ref().and_then(Value::as_f64) == Some(number));
-        texts.into_iter().filter_map(|(text, lang)| Some((text?, lang))).any(|(text, lang)| {
-            self.help.secrets.iter().any(|secret| match secret {
-                Secret::Words(words) => text.contains(words.as_str()),
-                Secret::Number(number) => said_numbers(text, lang).contains(number) && !was_said(*number),
-            })
+    /// Whether these words hold something from our user's own rules. A number may stand there when the other side knows it.
+    fn is_secret(&self, text: &str, lang: Option<&str>, is_known: impl Fn(f64) -> bool) -> bool {
+        self.help.secrets.iter().any(|secret| match secret {
+            Secret::Words(words) => text.contains(words.as_str()),
+            Secret::Number(number) => said_numbers(text, lang).contains(number) && !is_known(*number),
         })
+    }
+
+    /// Whether somebody said this number in this call.
+    fn was_said(&self, number: f64) -> bool {
+        self.lines.iter().flat_map(|entry| &entry.line.facts).any(|fact| fact.value.as_ref().and_then(Value::as_f64) == Some(number))
+    }
+
+    fn tells_secret(&self, say: &Say) -> bool {
+        let more = say.meaning.iter().chain(&say.note).map(|words| (words.text.as_str(), Some(words.lang.as_str())));
+        let mut texts = say.text.iter().map(|text| (text.as_str(), say.lang.as_deref())).chain(more);
+        texts.any(|(text, lang)| self.is_secret(text, lang, |number| self.was_said(number)))
     }
 
     // ---- the deal
@@ -502,7 +504,7 @@ impl Keeper {
         if !self.is_of_this_file(deal.file_id.as_ref()) {
             return;
         }
-        without_rules(&mut deal);
+        self.keep_for_both(&mut deal);
         let proofs = || deal.items.iter().flat_map(|item| item.deal.iter().flat_map(|deal| &deal.proof).chain(item.offer.iter().flat_map(|offer| &offer.proof)));
         let grounds: Vec<Ground> = proofs().filter_map(in_this_call).collect();
         if !proofs().all(|proof| self.is_proof(proof)) || !self.is_about(&made_from, &grounds) {
@@ -510,6 +512,35 @@ impl Keeper {
             return;
         }
         self.set_deal(deal);
+    }
+
+    /// The deal is for both sides. A value is not taken when nothing proves it, and when it stands on one of our user's own rules
+    /// or tells one.
+    fn keep_for_both(&self, deal: &mut Agreed) {
+        let mut is_less = false;
+        deal.items.retain_mut(|item| {
+            let is_named = !texts_of(&item.topic.names).iter().any(|(text, lang)| self.is_secret(text, Some(lang), |number| self.was_said(number)));
+            let goes = item.deal.take_if(|deal| !is_named || !self.is_for_both(&deal.value, &deal.proof)).is_some()
+                | item.offer.take_if(|offer| !is_named || !self.is_for_both(&offer.value, &offer.proof)).is_some();
+            is_less |= goes;
+            is_named && (!goes || item.deal.is_some() || item.offer.is_some())
+        });
+        if is_less && deal.state == AgreedState::Agreed {
+            (deal.state, deal.agreed_at) = (AgreedState::Draft, None);
+        }
+    }
+
+    fn is_for_both(&self, value: &Worth, proof: &[Proof]) -> bool {
+        let quoted: Vec<f64> = proof.iter().filter_map(quote_of).flat_map(|(text, lang)| said_numbers(text, Some(lang))).collect();
+        let is_known = |number: f64| self.was_said(number) || quoted.contains(&number);
+        let number = value.value.as_ref().and_then(Value::as_f64);
+        let is_limit = number.is_some_and(|number| self.help.secrets.contains(&Secret::Number(number)) && !is_known(number));
+        let names = value.names.iter().flat_map(texts_of).map(|(text, lang)| (text, Some(lang)));
+        let notes = proof.iter().filter_map(|proof| match proof {
+            Proof::User { text, .. } => Some((text.as_str(), None)),
+            _ => None,
+        });
+        !proof.is_empty() && !proof.iter().any(is_rule) && !is_limit && !names.chain(notes).any(|(text, lang)| self.is_secret(text, lang, is_known))
     }
 
     fn set_deal(&mut self, deal: Agreed) {
@@ -741,16 +772,55 @@ mod tests {
         let topic = |k: u64| json!({"id": format!("t-{k}"), "names": {"en": "Point", "ar": "نقطة", "ur": "نکتہ"}});
         let items = json!([
             {"id": "ag-1", "version": 1, "topic": topic(1), "offer": offer(json!([rule(), quote(2, 3_000, "Now it is 4,000 riyals.")]))},
-            {"id": "ag-2", "version": 1, "topic": topic(2), "offer": offer(json!([rule()]))},
+            {"id": "ag-2", "version": 1, "topic": topic(2), "offer": offer(json!([]))},
             {"id": "ag-3", "version": 1, "topic": topic(3), "deal": {"value": value, "proof": [rule()]}, "offer": offer(json!([quote(2, 3_000, "Now it is 4,000 riyals.")]))},
             {"id": "ag-4", "version": 0, "topic": topic(4)},
         ]);
         call.put(6_100, "agreed", json!({"made_from": [], "item": {"state": "draft", "items": items}}));
         let deal = call.newest("agreed.changed");
         let ids: Vec<&str> = deal["items"].as_array().expect("items").iter().filter_map(|item| item["id"].as_str()).collect();
-        assert_eq!(ids, ["ag-1", "ag-3", "ag-4"], "a point with nothing but a rule behind it is not taken");
-        assert!(deal["items"][1].get("deal").is_none());
+        assert_eq!(ids, ["ag-3", "ag-4"], "a value with a rule behind it, or with nothing, is not taken");
+        assert!(deal["items"][0].get("deal").is_none());
         let all = call.sent.iter().map(Value::to_string).chain(call.web.iter().cloned());
         assert!(all.into_iter().all(|message| !message.contains(RULE)));
+    }
+
+    #[test]
+    fn a_limit_of_our_user_never_stands_in_the_deal() {
+        let value = |number: u64| json!({"kind": "amount", "value": number, "unit": "SAR"});
+        let said = |text: &str| json!([quote(2, 3_000, text)]);
+        let before = |text: &str| json!([{"kind": "call", "recording_id": "r_1", "start_ms": 1_000, "end_ms": 2_000, "said_by": "them", "quote": text, "quote_lang": "en",
+            "at": "2026-12-01T15:12:00+03:00", "playable": true}]);
+        let note = json!([{"kind": "user", "text": RULE, "at": "2026-12-01T15:12:00+03:00"}]);
+        // The value, what proves it, and whether both sides may see it once the rule is known.
+        let all = [
+            (value(4_300), said("Now it is 4,000 riyals."), false),
+            (value(4_000), said("Now it is 4,000 riyals."), true),
+            (value(4_300), before("4,300 riyals is fine."), true),
+            (value(4_300), before("We talked about the price."), false),
+            (value(4_000), note, false),
+        ];
+        for (k, (value, proof, is_shown)) in all.into_iter().enumerate() {
+            let topic = json!({"id": "t-1", "names": {"en": "Price", "ar": "السعر", "ur": "قیمت"}});
+            let item = json!({"id": "ag-1", "version": 1, "topic": topic, "deal": {"value": value, "proof": proof}});
+            let deal = json!({"made_from": [], "item": {"state": "agreed", "agreed_at": "2026-12-22T11:00:00+03:00", "items": [item]}});
+            // The rule is known before the deal comes, or only after it.
+            for is_first in [true, false] {
+                let mut call = call();
+                let points = |message: &Value| message["data"]["items"].as_array().map_or(0, Vec::len);
+                let shown = |call: &Call| call.sent.iter().rev().find(|message| message["type"] == "agreed.changed").map_or(0, points);
+                if is_first {
+                    private(&mut call, 6_000, true);
+                }
+                call.put(6_100, "agreed", deal.clone());
+                if !is_first {
+                    assert_eq!(shown(&call), 1, "{k}: nobody knows the rule yet");
+                    private(&mut call, 6_200, true);
+                }
+                assert_eq!(shown(&call), usize::from(is_shown), "{k}, the rule first: {is_first}");
+                let was_ever_shown = call.sent.iter().any(|message| message["type"] == "agreed.changed" && points(message) > 0);
+                assert_eq!(was_ever_shown, is_shown || !is_first, "{k}");
+            }
+        }
     }
 }

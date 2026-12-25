@@ -90,7 +90,7 @@ pub struct Keeper {
     newest: [u32; 3],
     speaking: [Option<speaking::Speaking>; 3],
     /// The last line of each side that ended here and not by ear 1.
-    cut: [Option<speaking::Cut>; 3],
+    over: [Option<speaking::Over>; 3],
     /// The finished lines in which something is still open.
     open: Vec<usize>,
 
@@ -105,6 +105,8 @@ pub struct Keeper {
 struct Entry {
     /// Exactly as the readers have it.
     line: Line,
+    /// Ear 1's own number of it.
+    ear_line: u64,
     phase: Phase,
     /// The highest number a fact of this line has had.
     highest: u32,
@@ -208,7 +210,7 @@ impl Keeper {
             by_id: HashMap::new(),
             newest: [0; 3],
             speaking: [None, None, None],
-            cut: [None, None, None],
+            over: [None, None, None],
             open: Vec::new(),
             help: cards::Help::default(),
             kept: VecDeque::new(),
@@ -230,6 +232,10 @@ impl Keeper {
             self.counts.late += 1;
             return std::mem::take(&mut self.out);
         }
+        if !input.is_known() {
+            self.counts.unreadable += 1;
+            return std::mem::take(&mut self.out);
+        }
         match input {
             Input::Call(change) => self.change_call(change),
             Input::Names(names) => {
@@ -241,9 +247,10 @@ impl Keeper {
             Input::End(end) => self.end(end),
             Input::Gone(gone) => self.gone(&gone),
             Input::Break(at) => self.broken(at.side),
+            Input::OwnTranslation(own) => self.own_translation(&own),
             Input::Settled(settled) => self.ear2(settled),
             Input::Fact(news) => self.news(news),
-            Input::Translation(translated) => self.translation(translated),
+            Input::Translation(translated) => self.translation(&translated),
             Input::Card(card) => self.card(card),
             Input::CardGone(away) => self.card_gone(&away),
             Input::Say(say) => self.say(say),
@@ -413,7 +420,7 @@ impl Keeper {
     fn side_lang(&self, side: Side) -> &str {
         match side {
             Side::Me => &self.state.sides.me.lang,
-            Side::Them | Side::Both => &self.state.sides.them.lang,
+            Side::Them | Side::Both | Side::Unknown => &self.state.sides.them.lang,
         }
     }
 }
@@ -428,7 +435,7 @@ fn place_of(side: Side) -> usize {
     match side {
         Side::Me => 0,
         Side::Them => 1,
-        Side::Both => 2,
+        Side::Both | Side::Unknown => 2,
     }
 }
 
@@ -494,7 +501,7 @@ mod tests {
     }
 
     fn words(text: &str) -> Value {
-        json!({"side": "them", "start_ms": 1_000, "fixed": text.split(' ').collect::<Vec<_>>(), "lang": "en"})
+        json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "fixed": text.split(' ').collect::<Vec<_>>(), "lang": "en"})
     }
 
     #[test]
@@ -523,7 +530,7 @@ mod tests {
             let shown = json!({"text": text, "from": "ear1"});
             json!({"line_id": "them-1", "made_from": text, "shown": shown, "ears": 2, "ear2": {"ms": 900, "agrees": false}, "facts": price})
         };
-        let end = || json!({"side": "them", "start_ms": 1_000, "end_ms": 2_000, "text": text, "lang": "en"});
+        let end = || json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 2_000, "text": text, "lang": "en"});
         // It wakes up at 2,000 of the recording. What comes first: the time, the end of the line, more words of somebody, or ear 2.
         for first in ["tick", "end", "words", "settled"] {
             let mut call = Call::new();
@@ -540,7 +547,7 @@ mod tests {
                     assert!(call.keeper.tick(now).is_empty());
                 }
                 "words" => {
-                    let mine = json!({"side": "me", "start_ms": 2_050, "fixed": ["Yes"], "lang": "en"});
+                    let mine = json!({"side": "me", "ear_line": 1, "start_ms": 2_050, "fixed": ["Yes"], "lang": "en"});
                     let (at, stands) = slept(2_300);
                     call.stands = stands;
                     call.put(at, "words", mine);
@@ -565,8 +572,51 @@ mod tests {
         let mut call = Call::new();
         call.put(1_700, "words", words("One"));
         call.stands = Some(1_800);
-        call.put(2_000, "end", json!({"side": "them", "start_ms": 1_000, "end_ms": 1_750, "text": "One", "lang": "en"}));
+        call.put(2_000, "end", json!({"side": "them", "ear_line": 1, "start_ms": 1_000, "end_ms": 1_750, "text": "One", "lang": "en"}));
         assert!(call.keeper.pauses.is_empty());
         assert_eq!(call.keeper.passed(1_750), START + 1_950);
+    }
+
+    #[test]
+    fn a_word_nobody_knows_is_never_passed_on() {
+        let mut call = Call::new();
+        let text = "Good morning, let us begin.";
+        call.line(1_000, text, json!([]));
+        let shown = |from: &str| json!({"line_id": "them-1", "made_from": text, "shown": {"text": text, "from": from}, "ears": 2, "facts": []});
+        let card = |level: &str, kind: &str| {
+            let item = json!({"id": "c1", "check": 5, "level": level, "title_key": "check.promise", "why": {"line_id": "them-1"}, "proof": [{"kind": kind, "text": "x", "at": "2026-12-01"}]});
+            json!({"made_from": [{"line_id": "them-1", "text": text}], "item": item})
+        };
+        let words = json!({"side": "nobody", "ear_line": 9, "start_ms": 3_000, "fixed": ["Hello"]});
+        let all = [
+            ("words", words),
+            ("settled", shown("ear9")),
+            ("card", card("purple", "user")),
+            ("card", card("amber", "dream")),
+            ("call", json!({"state": "asleep"})),
+            ("call", json!({"level": "all"})),
+            ("command", json!({"command": "level.set", "command_id": "1", "call": "c_1", "data": {"level": "all"}})),
+        ];
+        assert_eq!(call.keeper.counts().unreadable, 0, "before");
+        let before = call.sent.len();
+        for (k, (name, data)) in all.into_iter().enumerate() {
+            call.put(3_500, name, data);
+            assert_eq!((call.sent.len(), call.keeper.counts().unreadable), (before, k as u64 + 1), "{name}");
+        }
+        call.put(3_600, "card", card("amber", "user"));
+        assert_eq!(call.kinds(before), ["check.card"]);
+    }
+
+    #[test]
+    fn the_relay_brings_results_and_nothing_else() {
+        let mut call = Call::new();
+        let now = super::Now { steady_ms: START + 2_000, rec_ms: 2_000 };
+        let own = json!({"side": "them", "ear_line": 1, "text": "x"});
+        let command = json!({"command": "card.close", "command_id": "1", "call": "c_1"});
+        for (name, data) in [("words", words("One")), ("own_translation", own), ("call", json!({"state": "ended"})), ("command", command), ("names", json!([]))] {
+            let unread = call.keeper.counts().unreadable;
+            assert!(call.keeper.take_json(now, &json!({"in": name, "data": data}).to_string()).is_empty());
+            assert_eq!(call.keeper.counts().unreadable, unread + 1, "{name}");
+        }
     }
 }

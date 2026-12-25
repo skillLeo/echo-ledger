@@ -5,9 +5,10 @@ use super::line::{as_it_stands, is_changed, is_used, may_be_clear, mend, note_mi
 use super::places::{at, fits, overlap, tidy, units, word_places};
 use super::row::MOST_UNITS;
 use super::speaking::{name_facts, named};
+use super::translate::Translator;
 use super::{About, Entry, Keeper, Phase, Work, limit};
 use crate::facts::{self, HeardLine};
-use crate::input::{By, FactNews, GoneReason, Relay, Settled, Translator};
+use crate::input::{By, FactNews, GoneReason, Relay, Settled};
 use crate::output::{Job, ListenAgain};
 use crate::record::{Checks, Ear, Ear2, Fact, Line, Place, Question, Reading, Shown, State};
 

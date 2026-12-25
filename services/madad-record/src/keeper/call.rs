@@ -4,6 +4,7 @@ use serde_json::{Map, Value};
 
 use super::{Keeper, Phase};
 use crate::input::{By, Command, Reason, Relay};
+use crate::json;
 use crate::output::Job;
 use crate::record::{CallState, Checks, Level, Moment};
 
@@ -20,7 +21,7 @@ impl Keeper {
                 state.insert(name, value);
             }
         }
-        let Ok(mut next) = serde_json::from_value::<CallState>(Value::Object(state)) else {
+        let Some(mut next) = serde_json::from_value::<CallState>(Value::Object(state)).ok().filter(json::is_known) else {
             self.counts.unreadable += 1;
             return;
         };
@@ -154,11 +155,11 @@ impl Keeper {
             "card.close" => self.close_card(&text("card_id"), Reason::Closed),
             "say.close" => self.close_say(&text("id"), Reason::Closed),
             "level.set" => match serde_json::from_value::<Level>(text("level").into()) {
-                Ok(level) => {
+                Ok(level) if level != Level::Unknown => {
                     self.go_on(CallState { level, ..self.state.clone() }, false);
                     true
                 }
-                Err(_) => {
+                _ => {
                     self.counts.unreadable += 1;
                     false
                 }
@@ -188,7 +189,7 @@ fn may_follow(from: Moment, to: Moment) -> bool {
         Moment::Before => true,
         Moment::Live | Moment::Paused => to != Moment::Before,
         Moment::After => matches!(to, Moment::After | Moment::Ended),
-        Moment::Ended => false,
+        Moment::Ended | Moment::Unknown => false,
     }
 }
 

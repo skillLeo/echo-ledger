@@ -52,9 +52,9 @@ pub(super) struct Heard {
 }
 
 pub(super) fn two_ears(ear1: &str, ear2: &str, lang: &str, words: &[HeardWord], names: &NameList) -> Heard {
-    let sure: Vec<(String, f64)> =
-        words.iter().filter(|w| w.conf < NOT_SURE).flat_map(|w| tokens(&w.text, lang).into_iter().map(|t| (t.text, w.conf))).collect();
-    let settled = settle::settle(ear1, Some(ear2), lang, &sure, None, Some(names));
+    let unsure = words.iter().filter_map(|w| Some((&w.text, w.conf.filter(|conf| *conf < NOT_SURE)?)));
+    let unsure: Vec<(String, f64)> = unsure.flat_map(|(word, conf)| tokens(word, lang).into_iter().map(move |t| (t.text, conf))).collect();
+    let settled = settle::settle(ear1, Some(ear2), lang, &unsure, None, Some(names));
     let first_lost = key_facts::wrong_script(ear1, lang);
     Heard {
         show_second: settled.came_from == "ear2",

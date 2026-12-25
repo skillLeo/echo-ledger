@@ -2,6 +2,9 @@
 //! the deal, the state of the call. Only shapes, no rules, and nothing here needs the rest of this crate: the checks, the
 //! relay and the windows use this module alone.
 //!
+//! `Unknown` stands for a word of a later version. It can be read, so that the rest of the message still counts, and it is never
+//! written: whoever passes a message on passes on its text.
+//!
 //! No type here has `Debug`: all of them hold what people said.
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -28,6 +31,8 @@ pub enum Side {
     Them,
     /// One microphone hears everybody: captions only.
     Both,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// The state of a fact, and of a finished line (the worst of its facts). `Moving` is only for a line.
@@ -41,6 +46,9 @@ pub enum State {
     Ask,
     Unsure,
     NotChecked,
+    /// Painted like `Held` and never used.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +58,8 @@ pub enum Sound {
     Quiet,
     Clipped,
     Gaps,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +119,8 @@ pub struct Ear2 {
 pub enum Ear {
     Ear1,
     Ear2,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -141,6 +153,8 @@ pub struct Translation {
 pub enum TranslationState {
     Moving,
     Settled,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -212,6 +226,8 @@ pub struct Range {
 pub enum RangeEnd {
     Low,
     High,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -284,6 +300,8 @@ pub enum CardLevel {
     Red,
     Teal,
     Green,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// The line and the fact it came from. Without `fact_id` the whole line is the reason.
@@ -371,6 +389,8 @@ pub enum Proof {
         text: String,
         at: String,
     },
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// An older call or a voice note.
@@ -416,6 +436,8 @@ pub enum Purpose {
     Reply,
     ReadBack,
     Answer,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 // ---- 6.3 the deal of this call
@@ -439,6 +461,8 @@ pub enum AgreedState {
     WaitingThem,
     WaitingMe,
     Agreed,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -475,6 +499,8 @@ pub enum OfferState {
     ReadBack,
     YesMe,
     YesThem,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 // ---- 6.4 the state of the call
@@ -515,6 +541,8 @@ pub enum Moment {
     After,
     /// The last message of the call.
     Ended,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -523,6 +551,8 @@ pub enum Captions {
     On,
     Reconnecting,
     Off,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -531,6 +561,8 @@ pub enum Checks {
     On,
     Paused,
     Off,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 /// How often help comes.
@@ -540,6 +572,8 @@ pub enum Level {
     Captions,
     Needed,
     EveryLine,
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -574,4 +608,39 @@ pub enum PackState {
     None,
     Reading,
     Ready,
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::de::DeserializeOwned;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_word_of_a_later_version_can_be_read_and_never_written() {
+        fn check<T: DeserializeOwned + Serialize + PartialEq>(unknown: T, word: Value) {
+            let read: T = serde_json::from_value(word).expect("it can be read");
+            assert!(read == unknown && serde_json::to_string(&read).is_err());
+        }
+        let word = || json!("made_up");
+        check(Side::Unknown, word());
+        check(State::Unknown, word());
+        check(Sound::Unknown, word());
+        check(Ear::Unknown, word());
+        check(TranslationState::Unknown, word());
+        check(RangeEnd::Unknown, word());
+        check(CardLevel::Unknown, word());
+        check(Purpose::Unknown, word());
+        check(AgreedState::Unknown, word());
+        check(OfferState::Unknown, word());
+        check(Moment::Unknown, word());
+        check(Captions::Unknown, word());
+        check(Checks::Unknown, word());
+        check(Level::Unknown, word());
+        check(PackState::Unknown, word());
+        check(Proof::Unknown, json!({"kind": "made_up", "text": "x"}));
+    }
 }
