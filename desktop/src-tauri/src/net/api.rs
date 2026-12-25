@@ -79,6 +79,20 @@ pub fn budget_sentence(needed: u64, left: u64) -> String {
     }
 }
 
+/// A `403` from `POST /api/stt/token` (pure). `feature_not_in_plan` (API 2.0.0-ch: live captions or dictation are not in
+/// the person's plan) comes back as that code with the app's sentence, its `feature` and its `lowest_plan` key, so the
+/// windows can offer the plan that has it; anything else as the server's error.
+pub fn stt_token_refusal(body: &serde_json::Value) -> AppError {
+    if body["code"].as_str() != Some("feature_not_in_plan") {
+        return ApiClient::error_of(403, None, body);
+    }
+    let text = |key: &str| body[key].as_str().map(str::trim).filter(|v| !v.is_empty() && v.len() <= 64).map(str::to_string);
+    let feature = text("feature");
+    let lowest = text("lowest_plan").filter(|p| crate::plan::is_plan_key(p));
+    let detail = json!({"text": crate::plan::feature_text_with(feature.as_deref(), lowest.as_deref()), "feature": feature, "lowest_plan": lowest});
+    AppError::coded("feature_not_in_plan", detail)
+}
+
 impl ApiClient {
     pub fn new(base_url: &str, pins: &[String], token: Option<String>) -> AppResult<Self> {
         let base = base_url.trim().trim_end_matches('/').to_string();
@@ -1168,6 +1182,10 @@ impl ApiClient {
     ) -> AppResult<SttTokenResponse> {
         let body = stt_token_body(use_case, channels, client_id, session_id, language, fallback);
         let resp = self.authed(self.http.post(self.url("stt/token")))?.json(&body).send().await?;
+        if resp.status().as_u16() == 403 {
+            let body: serde_json::Value = resp.json().await.unwrap_or_default();
+            return Err(stt_token_refusal(&body));
+        }
         Self::parse(resp).await
     }
 
@@ -1818,10 +1836,67 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `PATCH /api/request-links/{id}` (since 2.0.0-cc): changes a link's message settings; `200 {"data": link}`.
+    pub async fn update_request_link(&self, id: &str, body: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.patch(self.url(&format!("request-links/{id}"))))?.json(body).send().await?;
+        Self::parse(resp).await
+    }
+
     /// `DELETE /api/request-links/{id}` (since v1.5): the upload page stops working.
     pub async fn revoke_request_link(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("request-links/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
+    }
+
+    /// `GET /api/request-submissions` (since 2.0.0-cc): a page of submissions, newest first (`data`, `next_cursor`).
+    pub async fn request_submissions(&self, query: &[(&str, String)]) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url("request-submissions")).query(query))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/request-submissions/{id}` (since 2.0.0-cc).
+    pub async fn request_submission(&self, id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("request-submissions/{id}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/request-submissions/{id}/move` (since 2.0.0-cc): the whole submission, or some of its parts.
+    pub async fn move_request_submission(&self, id: &str, body: &serde_json::Value) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("request-submissions/{id}/move"))))?.json(body).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/request-submissions/{id}/parts/{part}` (since 2.0.0-cc): one part out to Trash for 7 days.
+    pub async fn remove_submission_part(&self, id: &str, part: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.delete(self.url(&format!("request-submissions/{id}/parts/{part}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/request-submissions/{id}/parts/{part}/restore` (since 2.0.0-cc): a removed part back.
+    pub async fn restore_submission_part(&self, id: &str, part: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("request-submissions/{id}/parts/{part}/restore"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/request-submissions/{id}` (since 2.0.0-cc): its recordings to Trash, the rest erased.
+    pub async fn delete_request_submission(&self, id: &str) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url(&format!("request-submissions/{id}"))))?.send().await?;
+        Self::ok_empty(resp).await
+    }
+
+    /// `GET /api/request-submissions/{id}/zip` (since 2.0.0-cc): the submission's ZIP, streamed into `path` (the place
+    /// the save dialog gave) through `<name>.part` beside it, renamed once complete. Through the client that follows no
+    /// redirect and has no total timeout (a large ZIP is made as it is sent): an answer that points anywhere else is a
+    /// refusal, and nothing is written.
+    pub async fn save_request_submission_zip(&self, id: &str, path: &std::path::Path) -> AppResult<u64> {
+        let resp = self.authed(self.live.get(self.url(&format!("request-submissions/{id}/zip"))))?.send().await?;
+        if resp.status().is_redirection() {
+            return Err(AppError::msg("The server sent the download somewhere else, so nothing was saved."));
+        }
+        if !resp.status().is_success() {
+            return Err(Self::error(resp).await);
+        }
+        stream_to_file(resp, path).await
     }
 
     /// `GET /api/links/resolve?url=` (since v1.5): what a share, project or request link of this server is for the
