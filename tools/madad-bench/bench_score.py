@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 from collections import Counter, defaultdict
 from functools import lru_cache
@@ -86,12 +87,23 @@ def text(value) -> str:
 
 
 # ---------------------------------------------------------------- one line
+GLUED = re.compile("[وف]?(?:[بلك]|ال|لل)?")       # what Arabic writes onto the word behind it
+
+
+def place_of(words: str, truth: str, at: int) -> int:
+    """Where these words themselves stand, alone or with glued letters in front ("وما", "بخمسة"), never inside another word: "ما" is not in "تمام"."""
+    for m in re.finditer(re.escape(words), truth[at:]):
+        if GLUED.fullmatch(re.search(r"\w*$", truth[:at + m.start()])[0]) and not re.match(r"\w", truth[at + m.end():]):
+            return at + m.start()
+    return truth.index(words, at)
+
+
 def said_facts(r: dict) -> list:
     """The facts of the truth as somebody wrote them down, each with its place: "words" says where, or the reader finds it."""
     truth, lang, out, at = r["truth"], r["lang"], [], 0
     if r.get("words") is not None:
         for (kind, value, unit), w in zip(r["truth_facts"], r["words"]):
-            at = truth.index(w, at)
+            at = place_of(w, truth, at)
             out.append(key_facts.Fact(kind, value, unit, w, at, at + len(w)))
             at += len(w)
         return out

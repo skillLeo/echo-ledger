@@ -10,6 +10,8 @@ Which engines there are stands in ears.json in the work folder: {"<name>": {"cmd
 nominal_ms is for engines on this computer only: how fast it is while it is busy with other work says nothing about the product, and would
 change the result. jobs: so many processes at a time, for engines that are not on this computer. together: so many questions in one go, for a
 local model that can hear clips side by side; every question but the last then says "more": true, and the answers come in the same order.
+An engine that is not on this computer also needs "company": "Soniox", who gets the sound: layer3.py sends the sound of real people only to
+companies that the call's file names, and an engine that says neither nominal_ms nor company gets none of it.
 
 An Ear does not answer at once. hear() gives an answer it has, or writes the question down and raises Wanted; answer_all() then starts
 the process, works off the list and ends it. So only one large model is in memory at a time, and nobody pays for a question nobody needs.

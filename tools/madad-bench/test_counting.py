@@ -57,6 +57,13 @@ class Lines(unittest.TestCase):
         self.assertEqual(self.verdicts("en", "we can't come and we can't pay", [NOT(), NOT()], "we can't come and we can pay"), [("not", "right"), ("not", "wrong")])
         self.assertEqual(self.verdicts("ar", "ما نقدر نجي وما نقدر ندفع", [NOT("ما"), NOT("ما")], "ما نقدر نجي ونقدر ندفع"), [("not", "right"), ("not", "wrong")])
 
+    def test_a_not_is_never_found_inside_another_word(self):
+        """"ما" stands inside "تمام": when the ear lost the "not", that word must not save it."""
+        for truth, heard, verdict in (("تمام، ما نقدر ندفع", "تمام، نقدر ندفع", "wrong"), ("تمام، وما نقدر ندفع", "تمام، ونقدر ندفع", "wrong"), ("تمام، وما نقدر ندفع", "تمام، وما نقدر ندفع", "right")):
+            self.assertEqual(self.verdicts("ar", truth, [NOT("ما")], heard), [("not", verdict)], heard)
+        said = bench_score.said_facts({"lang": "ar", "truth": "تمام، والسعر بخمسة آلاف ريال وما نقدر", "truth_facts": [["amount", 5000, "riyal"], ["not", "not", None]], "words": ["خمسة آلاف ريال", "ما"]})
+        self.assertEqual([(f.start, f.end) for f in said], [(14, 28), (30, 32)])
+
     def test_two_prices_that_changed_places_are_two_wrong_prices(self):
         facts = [("amount", 500, "dollar", "500 dollars"), ("amount", 300, "dollar", "300 dollars")]
         self.assertEqual(self.verdicts("en", "500 dollars now and 300 dollars later", facts, "300 dollars now and 500 dollars later"), [("amount", "wrong"), ("amount", "wrong")])
