@@ -470,9 +470,9 @@ impl CallChecks {
     fn on_state(&mut self, state: CallState, at_ms: u64) {
         let is_on = state.checks == record::Checks::On;
         let before = self.state.replace((state, at_ms));
-        // The app says that more of the file is read now.
-        let pack = |state: &Option<(CallState, u64)>| state.as_ref().and_then(|(state, _)| state.pack.clone());
-        if self.file_id.is_some() && pack(&before) != pack(&self.state) {
+        // The app says that more of the file is read now. `none`, `reading` and `ready` are this relay's own word on its way back.
+        let read = |state: &Option<(CallState, u64)>| state.as_ref().and_then(|(state, _)| state.pack.as_ref()).map_or((None, None), |pack| (pack.read, pack.of));
+        if self.file_id.is_some() && read(&before) != read(&self.state) {
             self.pack.wanted = true;
         }
         self.tell_state(Reason::FactChanged);
@@ -1164,6 +1164,25 @@ mod tests {
         assert_eq!((checks.file_changed(), checks.file_changed()), (of("p_james", "ready"), None));
         checks.file(None);
         assert_eq!((checks.file_changed(), checks.file_changed(), checks.file_now()), (Some(FileState { file_id: None, state: NO_FILE }), None, None));
+    }
+
+    /// The app puts the word of this relay into its next `call.state`. That is no news, and the server is not asked again for it.
+    #[test]
+    fn the_word_of_this_relay_that_comes_back_asks_for_no_file() {
+        let mut checks = with_james();
+        checks.kit.packs_from(Arc::new(InternalApi::new("http://127.0.0.1:9", vec![Secret::new("made-up")]).expect("a server")));
+        (checks.pack.wanted, checks.pack.on_its_way) = (false, false);
+        let mut tell = |pack: Value| {
+            let state = json!({"type": "call.state", "data": {"contract": "1.8.0", "state": "live", "captions": "on", "checks": "on", "pack": pack,
+                               "wall": "2026-12-22T11:00:00+03:00", "level": "needed", "sides": {"me": {"lang": "en"}, "them": {"lang": "en"}}}});
+            checks.message(state.to_string().as_bytes(), 1_000, Instant::now());
+            checks.wants_pack(Instant::now()).is_some()
+        };
+        for word in ["none", "reading", "ready"] {
+            assert!(!tell(json!({"state": word})), "{word}");
+        }
+        // More of the papers was read: the file has more now.
+        assert!(tell(json!({"state": "ready", "read": 3, "of": 7})));
     }
 
     #[test]
