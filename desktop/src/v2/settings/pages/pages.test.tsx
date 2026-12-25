@@ -1299,8 +1299,8 @@ describe("parity with today's Settings pages, in every state", () => {
     "Paid until", "No end date", "There is nothing to cancel.", "Minutes reset on the 1st of each month. Unused minutes don't carry over.",
     "Every plan can record, organise, search, share links and export.", "Your Groq key", "Key added", "Not added",
     "No monthly limit", "You've used 85% of your minutes.", "New recordings can't upload until you free up space", "Sign out a device to add another.", "You've used 95% of your",
-    "Everything in Pro, plus:", "Payments are by bank transfer. We switch your plan on after we see the money in our account.",
-    "Waiting for payment", "In review", "Action needed", "Not approved", "Approved", "to our bank account, then add a screenshot of the receipt.",
+    "Everything in Pro, plus:", "Payments are by bank transfer or JazzCash. We switch your plan on after we see the money in our account.",
+    "Waiting for payment", "In review", "Action needed", "Not approved", "Approved", "to the account shown in Payment details (bank transfer or JazzCash), then add a screenshot of the receipt.",
     "Your request is still open. You don't need to pay again.", "If you've paid, reply to our email with your transaction ID and we'll look again.",
     "Cancelled by you", "If you've already paid, add your receipt instead. Cancelling doesn't refund a payment.", "Uploads in the last 24 hours", "(yours)", "Shown below",
   ];
