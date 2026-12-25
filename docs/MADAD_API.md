@@ -381,7 +381,41 @@ After the call the server adds `final_checked` and `final_same` (what the best e
 
 ## MC-13
 
-No address yet.
+The page that follows a running call in the browser, for the person whose call it is and nobody else. It only reads.
+
+### `GET /madad/calls/{session}`
+
+`{session}` is the recording's id. The page itself holds no word of the call, no name in its title or address, and no ticket;
+its script asks for one. It may reach the relay and nothing else outside the website (`connect-src`). When the call is over, or
+older than 4 hours, the answer leads to the recording's own page.
+
+The script is not one of the website's own: it is built from the computer app's sources, which hold the page
+(`node scripts/callPage.mjs ../web/public/call-page` in `desktop/`), and copied into `web/public/call-page/` at a deploy. The
+folder's `manifest.json` names each file with its SHA-384; the deploy checks them (`--check`), and the browser does too
+(`integrity`). Without the folder the page says that it is not ready yet.
+
+### `POST /madad/calls/{session}/ticket`
+
+With the page's session and its CSRF token, sent nothing else. At most 30 a minute for one person. `200`, never kept by a cache:
+
+```json
+{"url": "https://relay.example.com/v1/call/view", "token": "…", "expires_at": "2026-12-25T12:15:00+00:00"}
+```
+
+The ticket is the one that can only read (MA-04d, "What a ticket says"). The page sends it in the `Authorization` header, never in
+an address, and asks for the next one 2 minutes before its end.
+
+| Answer | When (in this order) |
+|---|---|
+| `429 rate_limited` | More than 30 in a minute (`Retry-After`) |
+| `404 session_not_found` | Not this person's own recording in the workspace they are in |
+| `409 session_not_recording` | The call is over, or older than 4 hours |
+| `403 turned_off`, `403 feature_not_in_plan` | Every part of the checks is off for this person, or not in the plan |
+| `503 provider_not_configured`, `503 relay_unavailable` | No relay or no key, or the relay does not answer |
+
+**What the relay must do** (`viewers.rs`): take this kind of ticket at this one address only, refuse every other
+website (`Origin`), send and never read, take `vars`, `proof` and the numbers of rules out of what it passes on, and end the
+stream with the ticket.
 
 ## MM-06c
 
