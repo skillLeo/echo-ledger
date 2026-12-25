@@ -135,7 +135,7 @@ Two values are compared only when all of this holds. Otherwise the check stays q
    of the kind `quantity`. Weeks and months are the same when they are less than 12 percent apart (four weeks and one month).
 2. **Same money.** Both units are turned into codes with `money`; equal codes, or the same plain name when there is no code. Riyals and dollars are never compared.
 3. **A bare number** ("so it's four thousand", "fifty") takes kind and money from the topic's deal, or from its newest value in this call; also when it reaches the topic only through `covers`. It counts when
-   it is at least a tenth and at most ten times that value ("four" is not 5,000 made cheaper). Never a bare 1990 to 2100, never beside a phone number, never in the code-only way.
+   it is at least a tenth and at most ten times that value ("four" is not 5,000 made cheaper). Never a bare 1990 to 2099 (2000 is a price), never beside a phone number, never in the code-only way.
 4. **Same time.** `per` is equal. Said only for the deal, not in the line: compared when the smaller value is more than half of the larger one. Said only in the line: not compared.
 5. **Not a range, not soft, only one meaning.** "Four to five thousand", "around four thousand" and "nine fifty" are not compared.
 6. **Tax.** A line with a tax word (VAT, tax, ضريبة, ٹیکس) and a higher value than the deal is not compared.

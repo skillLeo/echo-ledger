@@ -152,7 +152,7 @@ final class SitePricing
         $row(__('Recordings kept'), fn (Plan $plan): string => $plan->limit('retention_days') === null
             ? __('For good') : __(':count days', ['count' => number_format((int) $plan->limit('retention_days'))]));
         $row(__('Longest recording'), fn (Plan $plan): string => $plan->limit('max_file_minutes') === null ? __('No limit') : self::duration((int) $plan->limit('max_file_minutes')));
-        foreach (array_keys(Features::ALL) as $key) {
+        foreach (Features::keys() as $key) {
             $row(self::featureName($key), fn (Plan $plan): bool => $plan->allows($key));
         }
 
@@ -375,7 +375,7 @@ final class SitePricing
     private static function freeLines(Plan $plan): array
     {
         return array_values(array_map(fn (string $f): string => self::featureName($f),
-            array_filter(array_keys(Features::ALL), fn (string $f): bool => $plan->allows($f))));
+            array_filter(Features::keys(), fn (string $f): bool => $plan->allows($f))));
     }
 
     /** A feature's name in the page's language, with the product's name where it has one. */

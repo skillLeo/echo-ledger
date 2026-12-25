@@ -33,6 +33,7 @@ final class SettingsTransfer
         'routing.final',
         'routing.urdu_wait_hours',
         'routing.in_person_speakers',
+        'routing.open_premium_for',
         'captions.channels',
         'default_language',
         'languages.auto_more',
@@ -151,6 +152,10 @@ final class SettingsTransfer
         if (array_key_exists('assemblyai.streaming_mode', $settings)
             && (! is_string($settings['assemblyai.streaming_mode']) || ! array_key_exists($settings['assemblyai.streaming_mode'], AssemblyAiDriver::STREAMING_MODES))) {
             unset($settings['assemblyai.streaming_mode']);
+        }
+        // The languages opened for ElevenLabs are a list, or dropped (a text or a number would read as none: off).
+        if (array_key_exists('routing.open_premium_for', $settings) && ! is_array($settings['routing.open_premium_for'])) {
+            unset($settings['routing.open_premium_for']);
         }
         // New live sessions per minute is a whole number from 1 to the ceiling, or dropped.
         $starts = $settings[StreamingStarts::SETTING] ?? null;

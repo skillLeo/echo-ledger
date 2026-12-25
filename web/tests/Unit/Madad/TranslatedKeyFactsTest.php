@@ -223,8 +223,7 @@ it('reads no date where a part is not a whole number', function () {
     expect(KeyFacts::read('on 15/3/2026', 'en')[0]->value)->toBe('15-3');
 });
 
-it('gives the page something to check only when there is', function () {
-    $check = ['english' => (object) [0 => [['kind' => 'amount']]]];
-    expect(TranscriptPlayerEntry::views(['status' => 'ready', 'model' => 'x', 'check' => (object) []]))->toBe(['status' => 'ready'])
-        ->and(TranscriptPlayerEntry::views(['status' => 'ready', 'model' => 'x', 'check' => $check]))->toBe(['status' => 'ready', 'check' => $check]);
+// With something to check: tests/Feature/Madad/CheckAmountTest.php, for the page gets it in the reader's words.
+it('gives the page nothing to check when there is nothing', function () {
+    expect(TranscriptPlayerEntry::views(['status' => 'ready', 'model' => 'x', 'check' => (object) []]))->toBe(['status' => 'ready']);
 });
