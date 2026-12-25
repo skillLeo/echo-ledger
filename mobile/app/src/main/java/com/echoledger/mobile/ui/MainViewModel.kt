@@ -1773,7 +1773,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { _message.value = workspaceProblem(it, failed) }.getOrNull()
         }
 
+    /** Whether the server has AI set up, as a project's workspace says; null when that could not be read (said nowhere). */
+    suspend fun aiConfigured(clientId: String): Boolean? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.workspace(clientId)?.ai?.configured }.getOrNull()
+    }
+
     suspend fun workspace(clientId: String) = workspaceCall("The project's workspace could not be loaded.") { it.workspace(clientId) }
+
+    /**
+     * A project's Overview (projects_v2), or null when it cannot be read: the page then shows the newest items and the
+     * Ask box, as while its AI is off, and says nothing (a project sent by a teammate has no Overview: 404).
+     */
+    suspend fun projectOverview(clientId: String): com.echoledger.mobile.data.ProjectOverviewDto? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.projectOverview(clientId) }.getOrNull()
+    }
 
     suspend fun setAiNotes(clientId: String, on: Boolean) = workspaceCall("The setting could not be saved.") {
         it.setClientAiNotes(clientId, on)
