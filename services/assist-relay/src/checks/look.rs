@@ -145,7 +145,6 @@ fn body(file: &str, call: &str, most_tokens: u32) -> Bytes {
     let block = |name: &str, json: &str| format!("<{name}>\n{}\n</{name}>", json.replace('<', "\\u003c"));
     json!({
         "model": MODEL,
-        "max_tokens": most_tokens,
         "thinking": {"type": "disabled"},
         "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": form()}},
         "system": [{"type": "text", "text": INSTRUCTION}],
@@ -153,6 +152,7 @@ fn body(file: &str, call: &str, most_tokens: u32) -> Bytes {
             {"type": "text", "text": block("file", file), "cache_control": {"type": "ephemeral"}},
             {"type": "text", "text": format!("{}\n\n{TASK}", block("call", call))},
         ]}],
+        "max_tokens": most_tokens,
     })
     .to_string()
     .into()
@@ -758,7 +758,7 @@ impl Looks {
             } else {
                 let file = kept.file.clone();
                 let asking = self.request("keep_warm", &file, NOTHING_NEW, 1);
-                let asking = Box::pin(async move { timeout(KEEP_WAITS, asking).await.unwrap_or(Err(WhyNot::Late)) });
+                let asking: Asking = Box::pin(async move { timeout(KEEP_WAITS, asking).await.unwrap_or(Err(WhyNot::Late)) });
                 if let Some(kept) = &mut self.kept {
                     (kept.since, kept.times, kept.asking) = (Instant::now(), kept.times + 1, Some(asking));
                 }
@@ -844,8 +844,7 @@ mod tests {
         let (_, examples) = INSTRUCTION.split_once("\nExamples").expect("the examples");
         let lines: Vec<&str> = examples.lines().skip(1).collect();
         assert_eq!(lines.len(), 8, "four lines with their answers");
-        for pair in lines.chunks(2) {
-            let (said, answer) = (pair[0], pair[1]);
+        for [said, answer] in lines.as_chunks::<2>().0 {
             assert!(is_good(answer), "{answer}");
             let answer: Value = serde_json::from_str(answer).expect("JSON");
             let new: Vec<&Value> = answer["new_topics"].as_array().into_iter().flatten().map(|topic| &topic["key"]).collect();
