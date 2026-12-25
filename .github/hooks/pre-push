@@ -7,4 +7,15 @@
 # The design tokens' colours, which differ between the apps today, are left to the workflow's own step (it says why).
 set -eu
 cd "$(git rev-parse --show-toplevel)"
+# Only what this push brings is read (tools/repo-policy.test.mjs, CHECK_SINCE): the workflow reads every file of a main line,
+# and of this branch too. No main line here, or CHECK_ALL=1: every file is read here as well.
+if [ "${CHECK_ALL:-}" != 1 ]; then
+  least=""
+  for line in $(git for-each-ref --format='%(refname)' refs/remotes/origin/main refs/remotes/origin/v1.1 refs/remotes/origin/madad/main); do
+    base=$(git merge-base HEAD "$line" 2>/dev/null) || continue
+    own=$(git rev-list --count "$base..HEAD")
+    if [ -z "$least" ] || [ "$own" -lt "$least" ]; then least=$own; CHECK_SINCE=$base; fi
+  done
+  export CHECK_SINCE="${CHECK_SINCE:-}"
+fi
 exec node --test --test-skip-pattern="colours: desktop and (web|phone) match" "tools/*.test.mjs"
