@@ -20,7 +20,7 @@ final readonly class Offer
     private const DAYS = ['date', 'weekday', 'day', 'month', 'time'];
 
     /** People who haggle stay within this many times the price. */
-    private const HAGGLED = 4;
+    public const HAGGLED = 4;
 
     /** A shorter word tells too little about what an answer is for. */
     private const LETTERS = 3;

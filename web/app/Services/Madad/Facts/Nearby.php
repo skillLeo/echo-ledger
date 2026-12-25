@@ -27,13 +27,14 @@ final class Nearby
      * riyals and at least three pages".
      *
      * @param  string|array{0: int|null, 1: int|null}  $where
+     * @param  list<array{0: int, 1: int}>  $not  places that do not count
      */
-    public static function stands(string $list, Span $here, string|array $where): bool
+    public static function stands(string $list, Span $here, string|array $where, array $not = []): bool
     {
         $line = $here->line;
         $area = in_array($where, ['clause', 'before'], true) ? $here->clause() : $here->sentence(PHP_INT_MAX);
         foreach (self::free($list, $line) as [$from, $to]) {
-            if (! $area->holds($from, $to)) {
+            if (! $area->holds($from, $to) || self::isInside($from, $to, $not)) {
                 continue;
             }
             $stands = match (true) {

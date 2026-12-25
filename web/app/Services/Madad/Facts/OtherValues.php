@@ -24,7 +24,10 @@ final class OtherValues
     {
         $isDay = in_array($fact->kind, self::DAYS, true);
         $family = $isDay ? self::DAYS : ['amount', 'number', 'percent', 'duration'];
-        $all = array_values(array_filter($line->facts(), static fn (Fact $f): bool => in_array($f->kind, $family, true)));
+        // "Eight five" for 8,500 is one price in two numbers.
+        $all = array_values(array_filter($line->facts(), static fn (Fact $f): bool => in_array($f->kind, $family, true) && ($f->start < $fact->start || $f->end > $fact->end)));
+        $all[] = $fact;
+        usort($all, static fn (Fact $a, Fact $b): int => $a->start <=> $b->start);
         foreach ($all as $n => $one) {
             $next = $all[$n + 1] ?? null;
             if ($next !== null && in_array($fact->start, [$one->start, $next->start], true) && self::isLinked($line, $one, $next, $isDay)) {

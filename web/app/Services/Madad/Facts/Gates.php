@@ -49,14 +49,19 @@ final class Gates
             $byRef[$line->ref] ??= $line;
         }
         $ordered = Orders::among($lines);
-        $facts = $dropped = [];
+        $facts = $dropped = $prices = [];
+        foreach ($claims as $claim) {
+            if ($claim->kind === 'price' && $claim->topic !== null) {
+                $prices[$claim->ref][] = $claim->topic;
+            }
+        }
         $wordsOnly = 0;
         $drop = static function (Refusal $why) use (&$dropped): void {
             $dropped[$why->value] = ($dropped[$why->value] ?? 0) + 1;
         };
         foreach ($claims as $claim) {
             $yes = null;
-            $found = self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $on, $yes);
+            $found = self::one($source, $lines, $byRef[$claim->ref] ?? null, $claim, $ordered, $prices, $on, $yes);
             if ($yes instanceof Refusal) {
                 $drop($yes);
             }
@@ -116,18 +121,42 @@ final class Gates
         if ($fact->value === null) {
             return false;
         }
-        foreach (array_slice(array_filter(array_slice($lines, $at + 1, self::CORRECTS_WITHIN), $isSame), 0, self::CORRECTS) as $other) {
-            if (! $isWords && self::isOtherValue($other, $fact->value)) {
+        $between = [];
+        $own = 0;
+        foreach (array_slice($lines, $at + 1, self::CORRECTS_WITHIN) as $other) {
+            if (! $isSame($other)) {
+                $between[] = $other;
+
+                continue;
+            }
+            $later = array_filter($facts, static fn (Found $later): bool => $later->quote->line === $other && $later->topic !== null
+                && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]);
+            // "The design is 15,000." – "Put it into the price." – "No, but make it 10,000.": a new offer, no slip of the tongue. The
+            // old one was made, and the new one is there to follow it.
+            if ($later !== [] && self::isHaggled($fact, $between, $other)) {
+                return false;
+            }
+            if ($later !== [] || (! $isWords && self::isOtherValue($other, $fact, isAnswer: $between !== []))) {
                 return true;
             }
-            foreach ($facts as $later) {
-                if ($later->quote->line === $other && $later->topic !== null && [$later->kind, $later->topic, $later->value?->kind, $later->value?->per] === [$fact->kind, $fact->topic, $fact->value->kind, $fact->value->per]) {
-                    return true;
-                }
+            if (++$own === self::CORRECTS) {
+                break;
             }
         }
 
         return false;
+    }
+
+    /**
+     * The other side answered the offer in between, with more than "hmm", and the next offer does not begin with a "sorry".
+     *
+     * @param  list<Line>  $between
+     */
+    private static function isHaggled(Found $fact, array $between, Line $next): bool
+    {
+        $says = array_filter($between, static fn (Line $line): bool => ! Nearby::isOnly(['filler', 'with_yes', 'yes_weak', 'yes_strong', 'links', 'thanks', 'friends'], $line->text, $line->lang()));
+
+        return $fact->kind === 'price' && $says !== [] && ! self::isSlip($next, $fact->value);
     }
 
     /** "It is included. No wait, it is not.", "I will send it." – "Actually, forget that.": said next by the same side. */
@@ -148,24 +177,47 @@ final class Gates
 
     /**
      * "Sorry, six thousand.", "But for you, 4,500 riyals.": the line gives another value in place of the last one. "No
-     * problem, you pay 1,000 first" and "no, the advance is 1,000" do not.
+     * problem, you pay 1,000 first" and "no, the advance is 1,000" do not, nor does a mere "no" with a number that is no such
+     * price: "no no, I want all eight", or "no, only once" to "every year?" and then what something else costs.
+     *
+     * @param  bool  $isAnswer  the other side said something in between
      */
-    private static function isOtherValue(Line $line, Value $value): bool
+    private static function isOtherValue(Line $line, Found $fact, bool $isAnswer): bool
     {
+        $value = $fact->value;
         $new = array_values(array_filter($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, [$value->kind, 'amount'], true)));
         if ($new === [] || Nearby::stands('part', new Span($line, $new[0]->start, $new[0]->end), 'clause')) {
             return false;
         }
+        $isBack = Nearby::startsAt('take_back', $line, Nearby::start($line));
+        if ($isBack && $isAnswer && in_array($value->kind, ['amount', 'number'], true) && ! self::isSlip($line, $value)) {
+            return self::isNear($new[0], $value) || ShortPrice::find(new Span($line, $new[0]->start, $new[0]->end), [$fact->quote->line, $line]) !== null;
+        }
 
-        return Nearby::startsAt('take_back', $line, Nearby::start($line)) || OtherValues::givesWay(mb_substr($line->text, 0, $new[0]->start, 'UTF-8'), $line->lang());
+        return $isBack || OtherValues::givesWay(mb_substr($line->text, 0, $new[0]->start, 'UTF-8'), $line->lang());
+    }
+
+    /** "No, sorry, 500.", "قصدي خمسة آلاف": in front of the new value they say that the last one was wrong. */
+    private static function isSlip(Line $line, ?Value $value): bool
+    {
+        $new = array_find($line->facts(), static fn (Fact $fact): bool => in_array($fact->kind, [$value?->kind, 'amount', 'number'], true));
+
+        return Words::has('slip', mb_substr($line->text, 0, $new === null ? null : $new->start, 'UTF-8'), $line->lang());
+    }
+
+    /** A price and the next one for the same thing lie within four times each other. */
+    private static function isNear(Fact $fact, Value $value): bool
+    {
+        return is_numeric($fact->value) && is_numeric($value->value) && $fact->value >= $value->value / Offer::HAGGLED && $fact->value <= $value->value * Offer::HAGGLED;
     }
 
     /**
      * @param  list<Line>  $lines
      * @param  array<string, true>  $ordered
+     * @param  array<string, list<string>>  $prices  the topics of the prices that were claimed, by their line
      * @param  Span|Refusal|null  $yes  what became of the yes that was claimed with it
      */
-    private static function one(string $source, array $lines, ?Line $line, Claim $claim, array $ordered, ?Carbon $on, Span|Refusal|null &$yes): Found|Refusal
+    private static function one(string $source, array $lines, ?Line $line, Claim $claim, array $ordered, array $prices, ?Carbon $on, Span|Refusal|null &$yes): Found|Refusal
     {
         if (! in_array($source, self::SOURCES, true) || ! in_array($claim->kind, self::KINDS, true) || ! in_array($claim->status, ['said', 'offered'], true)) {
             return Refusal::Source;
@@ -187,10 +239,11 @@ final class Gates
             return $quote;
         }
         $hasYes = $claim->yesRef !== null && $claim->yesQuote !== null;
-        $value = ValueGate::find($quote, $claim->kind, $claim->topicWords, on: $on);
+        $short = $source === 'call' && $claim->kind === 'price' ? ShortPrice::find($quote, $lines, $claim->topic, $prices) : null;
+        $value = ValueGate::find($quote, $claim->kind, $claim->topicWords, on: $on, short: $short);
         // "Shall we say five thousand?" is only a question, unless the other side says yes to it.
         $isQuestion = $value === Refusal::Question && $hasYes && $source === 'call';
-        $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on) : $value;
+        $value = $isQuestion ? ValueGate::find($quote, $claim->kind, $claim->topicWords, answered: true, on: $on, short: $short) : $value;
         $value = $value instanceof Value && $source === 'call' ? Belongs::withNextLines($value, $line, $lines) : $value;
         if ($value instanceof Refusal) {
             return $value;

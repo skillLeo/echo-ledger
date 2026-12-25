@@ -113,9 +113,10 @@ final class ValueGate
      * @param  list<string>  $topicWords  what the source calls the topic: "included" says something only about what it names
      * @param  bool  $answered  the other side's yes is there, so the offer may be a question
      * @param  Carbon|null  $on  the day it was said, to compare a weekday with its date
+     * @param  Fact|null  $short  the whole price, where the quote says only "twenty-five" for it
      * @return Value|Refusal|null null: the kind has no value of its own (a person, a place, a condition)
      */
-    public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null): Value|Refusal|null
+    public static function find(Span $quote, string $kind, array $topicWords = [], bool $answered = false, ?Carbon $on = null, ?Fact $short = null): Value|Refusal|null
     {
         if (! $answered && (self::isAsked($quote) || (isset(self::WANTED[$kind]) && Nearby::asks($quote)))) {
             return Refusal::Question;
@@ -126,12 +127,11 @@ final class ValueGate
         if (! isset(self::WANTED[$kind])) {
             return $kind === 'promise' ? self::promise($quote, $answered, $on) : self::words($quote, $kind);
         }
-        $fact = self::only($quote, self::WANTED[$kind], $on);
-
+        $fact = $short ?? self::only($quote, self::WANTED[$kind], $on);
         if ($fact instanceof Refusal) {
             return $fact;
         }
-        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind);
+        $value = self::around($quote, self::asInstalments($fact, $kind, $quote->line), $kind, $topicWords);
 
         return $kind !== 'date' || $value instanceof Refusal || Days::counts(new Span($quote->line, $fact->start, $fact->end), $fact, $topicWords) ? $value : Refusal::Use;
     }
@@ -242,8 +242,12 @@ final class ValueGate
         return array_filter(KeyFacts::read($last, $lang), static fn (Fact $fact): bool => $fact->kind === 'weekday') !== [];
     }
 
-    /** What stands around the fact: does it hold, and for what? */
-    private static function around(Span $quote, Fact $fact, string $kind): Value|Refusal
+    /**
+     * What stands around the fact: does it hold, and for what?
+     *
+     * @param  list<string>  $topicWords
+     */
+    private static function around(Span $quote, Fact $fact, string $kind, array $topicWords = []): Value|Refusal
     {
         $line = $quote->line;
         $lang = $line->lang();
@@ -257,8 +261,9 @@ final class ValueGate
         if (OtherValues::isGone($line, $fact)) {
             return Refusal::Use;
         }
+        $free = self::harmlessHere($here, $topicWords);
         foreach (self::AGAINST as [$list, $where, $why, $kinds, $values]) {
-            if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where) && ! ($list === 'past' && self::isCounted($here))
+            if (self::isFor($kind, $kinds) && self::isFor($fact->kind, $values) && Nearby::stands($list, $here, $where, $free[$list] ?? []) && ! ($list === 'past' && self::isCounted($here))
                 && ! ($list === 'condition' && $kind === 'payment' && self::isDue($here))) {
                 return $why;
             }
@@ -289,7 +294,7 @@ final class ValueGate
 
         $value = new Value(
             kind: $fact->kind, value: $fact->value ?? '', fact: $fact, per: $per,
-            soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0]) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
+            soft: $fact->soft || Nearby::stands('roughly', $here, [1, 0], $free['change']) || Nearby::stands('roughly_in_clause', $here, 'clause'), tax: $tax, time: $time, check: self::isNotOnPage($line, $fact),
         );
         $next = $money && $fact->kind !== 'percent' ? Belongs::nextSentence($here->sentence(PHP_INT_MAX)) : null;
 
@@ -297,6 +302,30 @@ final class ValueGate
     }
 
     // ---- Words that take a value back ------------------------------------------------------------------------------
+
+    /**
+     * What takes back no value in this place, by its list: "more than that" in front of a price says what the price is for
+     * ("any wire above that is 45 a metre"), an insurance is a price where the insurance is what is sold, and "I told them
+     * 6,000" is an offer, where "I gave them 6,000" is money that is gone.
+     *
+     * @param  list<string>  $topicWords
+     * @return array<string, list<array{0: int, 1: int}>>
+     */
+    private static function harmlessHere(Span $here, array $topicWords): array
+    {
+        [$text, $lang] = [$here->line->text, $here->line->lang()];
+        $clause = $here->clause()->text();
+        $topics = Words::places($topicWords, $text, $lang);
+        $more = array_values(array_filter(Words::spans('than_this', $text, $lang), static fn (array $span): bool => $span[1] <= $here->from));
+        $isTold = Words::has('told', $clause, $lang) || (Words::has('rate_words', $clause, $lang) && Words::has('gave_rate', $clause, $lang));
+
+        return [
+            'change' => $more,
+            'limit_before' => $more,
+            'no_price' => array_values(array_filter(Words::spans('sold_too', $text, $lang), static fn (array $span): bool => Nearby::isInside($span[0], $span[1], $topics))),
+            'has_done' => $isTold ? Words::spans('i_did', $text, $lang) : [],
+        ];
+    }
 
     /**
      * A row of the table is for these kinds only, or for every one (null).
@@ -354,7 +383,7 @@ final class ValueGate
      * something ("5,000 customers"): only words of our list may follow a price. In Arabic what is counted never has "the"
      * on it, so "خمسة آلاف والاستضافة" is a price too.
      */
-    private static function isBare(Span $here, Fact $fact): bool
+    public static function isBare(Span $here, Fact $fact): bool
     {
         $value = $fact->value;
         if (! is_int($value) && ! is_float($value)) {
