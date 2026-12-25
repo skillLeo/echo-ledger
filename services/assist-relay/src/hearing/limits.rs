@@ -114,6 +114,14 @@ impl Meter {
         Ok(())
     }
 
+    /// It is in the memory already, whether it fits or not.
+    fn must_take(&self, bytes: usize) {
+        self.held.fetch_add(bytes, Ordering::AcqRel);
+        if let Some(all) = &self.all {
+            all.held.fetch_add(bytes, Ordering::AcqRel);
+        }
+    }
+
     fn give_back(&self, bytes: usize) {
         self.held.fetch_sub(bytes, Ordering::AcqRel);
         if let Some(all) = &self.all {
@@ -158,6 +166,15 @@ impl Hold {
         self.grow(bytes.saturating_sub(self.bytes))?;
         self.shrink_to(bytes);
         Ok(())
+    }
+
+    /// So much is there and nothing of it can go. It counts also above the limit: then the others get no more, and the relay
+    /// never holds more than it knows of.
+    pub(super) fn is_now(&mut self, bytes: usize) {
+        let more = bytes.saturating_sub(self.bytes);
+        self.meter.must_take(more);
+        self.bytes += more;
+        self.shrink_to(bytes);
     }
 
     /// Some of it is gone: `bytes` are left.
@@ -222,6 +239,15 @@ mod tests {
         assert_eq!((one.held(), all.held()), (30, 70), "it stays as it was");
         first.set(5).unwrap();
         assert_eq!((one.held(), all.held()), (5, 45));
+        first.is_now(70);
+        assert_eq!(
+            (one.held(), all.held()),
+            (70, 110),
+            "it is there, so it counts"
+        );
+        assert_eq!(Hold::of(&two, 1).map(|_| ()), Err(Full::Relay));
+        first.is_now(20);
+        assert_eq!((one.held(), all.held()), (20, 60));
         drop((first, second));
         assert_eq!((one.held(), two.held(), all.held()), (0, 0, 0));
     }

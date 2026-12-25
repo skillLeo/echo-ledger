@@ -404,10 +404,10 @@ impl Facts {
                 counts: Counts::of(line, is_settled),
             }),
         }
-        let mut bytes: usize = self.lines.iter().map(|line| line.text.len()).sum();
+        let mut bytes: usize = self.lines.iter().map(|line| line.id.len() + line.text.len()).sum();
         while self.lines.len() > MOST_HEARD || bytes > MOST_HEARD_BYTES {
             let Some(oldest) = self.lines.pop_front() else { break };
-            bytes -= oldest.text.len();
+            bytes -= oldest.id.len() + oldest.text.len();
             self.said.retain(|said| said.line_id != oldest.id);
             self.no_day.retain(|id| *id != oldest.id);
         }
@@ -431,7 +431,8 @@ impl Facts {
     /// The checks have forgotten the lines that ended before this moment of the recording. Here they go too, with the cards that
     /// left because of them.
     pub fn forget_before(&mut self, at_ms: u64) {
-        if self.lines.front().is_none_or(|line| line.end_ms >= at_ms) {
+        // They stand here as they came, so the oldest one need not be the first.
+        if self.lines.iter().all(|line| line.end_ms >= at_ms) {
             return;
         }
         self.known.take();
@@ -2040,6 +2041,11 @@ mod tests {
         // A long one counts for its words.
         facts.line(&line(4, &"seven thousand ".repeat(100)), true);
         assert!(facts.bytes() > all / 3 + 1_500);
+        // One that comes late stands behind newer ones, and goes all the same.
+        facts.line(&line(2, "It is five thousand."), true);
+        facts.forget_before(3_000);
+        assert!(facts.line_text("them-2").is_none());
+        assert_eq!(facts.lines.len(), 2);
     }
 
     /// Also when the server has given a new price list, or one without this model: its list never has the price of the fast way.
