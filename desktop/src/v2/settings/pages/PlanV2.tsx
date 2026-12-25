@@ -50,16 +50,23 @@ function planPrice(plan: Parameters<typeof priceText>[0]): string | null {
   return monthlyPrice(plan);
 }
 
+/** The month's minutes left, never below zero; none without a monthly limit (that row says the minutes used). */
+function minutesLeft(limitKey: string, limit: LimitEntitlement): number | null {
+  return limitKey === "monthly_minutes" && limit.limit ? Math.max(0, limit.limit - (limit.used ?? 0)) : null;
+}
+
 /**
- * The meter's value said in full for a screen reader: "230 of 600 minutes", "230 minutes" (the row shows "min"); the
- * others as the row shows them.
+ * The meter's value said in full for a screen reader, the row's minutes as "minutes" (it shows "min"): "370 of 600 minutes
+ * left", "230 minutes used"; the others as the row shows them, "120 MB of 1 GB used".
  */
-function spokenUsage(limitKey: string, limit: LimitEntitlement, shown: string): string {
-  if (limitKey !== "monthly_minutes") return shown;
-  const used = limit.used ?? 0;
-  return limit.limit
-    ? tc(":used of :limit minutes", limit.limit, { used: count(used), limit: count(limit.limit) })
-    : tc(":used minutes", used, { used: count(used) });
+function spokenUsage(label: string, limitKey: string, limit: LimitEntitlement, shown: string, date: string | null): string {
+  const left = minutesLeft(limitKey, limit);
+  if (left !== null) {
+    const value = tc(":left of :limit minutes left", left, { left: count(left), limit: count(limit.limit!) });
+    return date ? t(":label, :value, resets :date.", { label, value, date }) : t(":label, :value.", { label, value });
+  }
+  const value = limitKey === "monthly_minutes" ? tc(":used minutes", limit.used ?? 0, { used: count(limit.used ?? 0) }) : shown;
+  return date ? t(":label, :value used, resets :date.", { label, value, date }) : t(":label, :value used.", { label, value });
 }
 
 /** "1 December" for a sentence: English as it always was (the sentence date without its year); in Urdu its own. */
@@ -81,7 +88,7 @@ function Line({ text, className }: { text: string; className?: string }) {
   return <p dir={lineDir(text)} className={className}>{text}</p>;
 }
 
-/** One meter: "230 of 600 min", the bar (amber from 80 %, red when full) and its line, as today's Meter says them. */
+/** One meter: "370 of 600 min left" or "120 MB of 1 GB", the bar of what is used (amber from 80 %, red when full) and its line. */
 function MeterRow({ id, label, limitKey, limit, quiet, onUpgrade }: {
   id: string; label: string; limitKey: string; limit: LimitEntitlement; quiet: boolean; onUpgrade?: () => void;
 }) {
@@ -89,7 +96,8 @@ function MeterRow({ id, label, limitKey, limit, quiet, onUpgrade }: {
   const percent = share ?? 0;
   const blocks = limitKey !== "seats";
   const tone = percent >= 100 && blocks ? "full" : percent >= 80 ? "warn" : "";
-  const text = usageText(limitKey, limit);
+  const left = minutesLeft(limitKey, limit);
+  const text = left === null ? usageText(limitKey, limit) : t(":left of :limit min left", { left: count(left), limit: count(limit.limit!) });
   const resets = limitKey === "monthly_minutes" && limit.resets_at ? limit.resets_at : null;
   // The line's words (its direction is theirs: lineDir), and the line, with the word Upgrade as a button in it.
   let words: string | null = share === null ? (limitKey === "monthly_minutes" ? t("No monthly limit") : null) : resets ? t("Resets :date", { date: rowDate(resets) }) : null;
@@ -104,15 +112,12 @@ function MeterRow({ id, label, limitKey, limit, quiet, onUpgrade }: {
     if (!quiet && onUpgrade) action = <InlineAction onClick={onUpgrade}>{t("plan_context.upgrade")}</InlineAction>;
   }
   const line: ReactNode = words !== null && action ? withParts(words, { upgrade: action }) : words;
-  const value = spokenUsage(limitKey, limit, text);
-  const spoken = resets && share !== null
-    ? t(":label, :value used, resets :date.", { label, value, date: dayAndMonth(resets) })
-    : t(":label, :value used.", { label, value });
+  const spoken = spokenUsage(label, limitKey, limit, text, resets && share !== null ? dayAndMonth(resets) : null);
   return (
     <li className="el-row el-row--compact el-meter-row" id={`setting-${id}`} data-setting={id} tabIndex={-1} data-testid={`meter-${limitKey}`}>
       <span className="el-meter-row__line">
         <span className="el-row__title">{label}</span>
-        {/* "230 of 600 min" left to right in English; in Urdu its own words' direction (":limit میں سے :used"). */}
+        {/* "370 of 600 min left" left to right in English; in Urdu its own words' direction (":limit میں سے :left"). */}
         <span className={`el-meter-row__value${tone ? ` el-storage-value--${tone}` : ""}`} dir={isRtl() ? lineDir(text) : "ltr"}>{text}</span>
       </span>
       {share !== null
