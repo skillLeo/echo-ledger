@@ -114,6 +114,8 @@
 .mds-row > button > .mdc { overflow: visible; }
 .mds-row .mdc-line[data-face="ur"] { font-size: var(--el-desktop-text-secondary-size); }
 .mds-row > button:hover > .mdc { border-color: var(--mdc-tone); }
+/* A shortened line never ends inside of a number: "5…" would be another price than 5,000. In one piece it is there or it is not. */
+.mds-row :is(.mdc-line, .mdc-title) :is(bdi, .mdc-whole) { display: inline-block; }
 .mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mds-line { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; white-space: nowrap; }
 /* Narrow as well: what the check is called and what to say, and no word beside a picture that says the same. A screen reader hears them all. */

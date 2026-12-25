@@ -163,6 +163,21 @@ function measure() {
     const out = Math.max(row.left - own.left, own.right - row.right);
     if (out > 1) problems.push(`"${el.textContent.replace(/^[ ·]+/, "")}" leaves its row by ${Math.round(out)}`);
   }
+  // "5…" is another price than 5,000: a shortened line shows a number whole or not at all.
+  for (const el of document.querySelectorAll(".mdf *")) {
+    const own = getComputedStyle(el);
+    if (own.textOverflow !== "ellipsis" || !seen(el) || el.scrollWidth <= el.clientWidth + 1) continue;
+    const box = el.getBoundingClientRect(), dots = parseFloat(own.fontSize);
+    for (const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); texts.nextNode();) for (const number of texts.currentNode.data.matchAll(/\p{N}+(?:[.,:٫٬]\p{N}+)*/gu)) {
+      const inBox = texts.currentNode.parentElement;
+      if (inBox !== el && getComputedStyle(inBox).display === "inline-block") continue;
+      const range = document.createRange();
+      range.setStart(texts.currentNode, number.index);
+      range.setEnd(texts.currentNode, number.index + number[0].length);
+      const at = range.getBoundingClientRect();
+      if (own.direction === "rtl" ? at.left < box.left + dots && at.right > box.left + 1 : at.right > box.right - dots && at.left < box.right - 1) problems.push(`the number ${number[0]} can be cut in half in "${el.textContent.trim().slice(0, 60)}"`);
+    }
+  }
   const cut = [...document.querySelectorAll(".mdf *, .mdf-small *")].filter((el) => el.childElementCount === 0 && seen(el) && !el.closest(".mdf-only-heard, .plain-middle, .mdb") && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map((el) => el.textContent.trim());
   const adjust = document.querySelector(".mdf-adjust-panel")?.getBoundingClientRect();
   if (adjust) for (const b of document.querySelectorAll(".mdf-bottom .mdf-bar-button--record")) if (b.getBoundingClientRect().top < adjust.bottom && b.getBoundingClientRect().right > adjust.left && b.getBoundingClientRect().left < adjust.right) problems.push("Adjust covers Stop");
