@@ -25,20 +25,11 @@ const jobs = Number(arg("jobs", "4")[0]);
 const [storyFile] = arg("story", "");
 await mkdir(out, { recursive: true });
 
-/** The newest record of each line at a moment of a saved call, in the order they were said. */
+/** Every message of a saved call up to a moment, for the window's own store. */
 async function readStory(file, at) {
-  const lines = new Map();
-  let state = null;
-  for (const text of (await readFile(file, "utf8")).split("\n").filter(Boolean)) {
-    const { type, at_ms, data } = JSON.parse(text);
-    if (type === undefined || at_ms > at) continue;
-    if (type === "call.state") state = data;
-    else if (type === "line.gone") lines.delete(data.line_id);
-    else if (data.line) lines.set(data.line.id, data.line);
-  }
-  const all = [...lines.values()].sort((a, b) => a.start_ms - b.start_ms);
-  const me = all.filter((l) => l.side === "them").flatMap((l) => l.facts).find((f) => f.kind === "name")?.value ?? "";
-  return { at_ms: at, state, me, lines: all };
+  const events = (await readFile(file, "utf8")).split("\n").filter(Boolean).map((text) => JSON.parse(text)).filter(({ type, at_ms }) => type !== undefined && at_ms <= at);
+  const me = events.filter(({ data }) => data.line?.side === "them").flatMap(({ data }) => data.line.facts).find((f) => f.kind === "name")?.value ?? "";
+  return { at_ms: at, me, events };
 }
 const story = storyFile ? await readStory(storyFile, Number(arg("at", "0")[0])) : null;
 
