@@ -13,6 +13,7 @@ use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\Madad\AgreementLinks;
+use App\Services\Workspaces\Workspaces;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
@@ -184,6 +185,7 @@ it('makes and takes back nothing for somebody who may only watch, whose links do
     $w = linkWorld();
     $token = linkMade($w, 'press-1');
     DB::table('workspace_user')->where('user_id', $w['user']->id)->where('workspace_id', $w['device']->workspace_id)->update(['role' => 'viewer']);
+    app()->forgetInstance(Workspaces::class); // Every request of an app reads the role anew.
 
     linkCall($w, 'POST', ['request_id' => 'press-2'])->assertForbidden();
     linkCall($w, 'DELETE')->assertForbidden();
@@ -220,7 +222,7 @@ it('gives both answers, a yes and later something different, and the first yes k
     $now = linkCall($w, 'GET')->json('data');
     expect($now['sent']['version'])->toBe(2)->and($now['first_yes'])->toBeNull()->and(array_column($now['answers'], 'version'))->toBe([1, 1]);
 
-    $this->travel(AgreementLinks::MOST_DAYS + 1)->days();
+    $this->travel(AgreementLinks::DAYS + 1)->days();
     expect(linkCall($w, 'GET')->json('data'))->toMatchArray(['state' => 'ended', 'open' => 0, 'ends_at' => null]);
 });
 
