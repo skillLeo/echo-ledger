@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Models\User;
+use App\Services\Accounts\WebProof;
 use Filament\Auth\Pages\Login;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Auth;
@@ -313,6 +314,7 @@ it('rejects plain http, ftp and gopher for every outbound provider URL in the se
 it('accepts https provider URLs on the provider\'s own hosts in the settings', function (string $field, string $url) {
     $admin = Fx::superAdmin();
     $this->actingAs($admin);
+    WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
     Filament::setCurrentPanel('app');
 
     Livewire::test(Settings::class)->fillForm([$field => $url])->call('save')->assertHasNoFormErrors();
@@ -366,6 +368,7 @@ it('rejects an Azure region that is not a plain region name, because it is place
 it('accepts ordinary Azure region names', function (string $region) {
     $admin = Fx::superAdmin();
     $this->actingAs($admin);
+    WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
     Filament::setCurrentPanel('app');
 
     Livewire::test(Settings::class)->fillForm(['azure_region' => $region])->call('save')->assertHasNoFormErrors();
