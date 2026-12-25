@@ -1,6 +1,7 @@
 // The call in the window: the core's messages go into the store of lines, and what the frame shows of the call comes out of
 // it. The window decides nothing: what is missing is asked for again (web/follow.ts), and what nobody said is not shown.
 import { Component, memo, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AgainProvider, type Again } from "../again";
 import type { CallTime } from "../frame/clock";
 import type { FrameViewProps, Moment } from "../frame/FrameView";
 import type { CallState, Fact, Level } from "../store/events";
@@ -67,7 +68,12 @@ function Live({ time, children }: { time: CallTime; children: (live: LiveView) =
   const send = useMemo(() => (id === undefined ? null : sender(id)), [id]);
   const said = useSyncExternalStore(store.subscribeLines, store.said);
   const strip = useMemo(() => ({ actions: stripActions(state, send, said), onLevel: levelOf(state, send) }), [state, send, said]);
-  return children({
+  // Another time only when the shown one was wrong by a second: between two of them it goes on by the steady clock.
+  const again = useMemo((): Again | null => {
+    const from = performance.now();
+    return send && { ask: (line_id, at) => void send("line.listen_again", at ? { line_id, at } : { line_id }), now: () => time.ms + (time.running ? performance.now() - from : 0) };
+  }, [send, time]);
+  return <AgainProvider value={again}>{children({
     moment, time, call, fact, send, ...strip,
     them: state?.sides.them.name ?? "",
     app: state?.app,
@@ -76,7 +82,7 @@ function Live({ time, children }: { time: CallTime; children: (live: LiveView) =
     talking: they ? "them" : me ? "me" : null,
     catchingUp: late || (moment === "live" && state?.captions === "reconnecting"),
     lineStart: (id) => store.line(id)?.record.start_ms,
-  });
+  })}</AgainProvider>;
 }
 
 /** The parts of a whole call come directly one after another. Only when they take longer than this does the window say that it
