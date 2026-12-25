@@ -1,6 +1,8 @@
 //! "What to say" against a pretend Claude on 127.0.0.1: what it is asked, what of its answer is shown and when, what comes when it is
 //! late, silent or wrong, and what every request costs. The key is a made-up word, and every sentence is invented.
 
+mod written;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::poll_fn;
@@ -29,6 +31,7 @@ use madad_record::record::Purpose;
 use madad_say::Reason as Refused;
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
+use written::{FAULTS, Row, good_rows};
 
 const KEY: &str = "made-up-key-of-the-sentences";
 /// What the pretend Claude counts for a whole answer, at the price of the fast way.
@@ -1796,30 +1799,6 @@ async fn a_long_call_keeps_only_its_newest() {
 
 // ---- 500 sentences
 
-struct Row {
-    context: String,
-    speak: String,
-    sentence: String,
-    /// The language our user reads, and what the sentence means in it.
-    meaning: Option<(String, String)>,
-}
-
-/// The good sentences that the crate of the check was made with, those for a card and a few kinds without one.
-fn good_rows() -> Vec<Row> {
-    let mut context = String::new();
-    let mut rows = Vec::new();
-    for line in include_str!("../../madad-say/tests/good.txt").lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
-        if let Some(name) = line.strip_prefix("@ ") {
-            context = name.trim().into();
-            continue;
-        }
-        let parts: Vec<&str> = line.split('|').collect();
-        let meaning = parts.get(2).map(|lang| (String::from(*lang), String::from(parts[3])));
-        rows.push(Row { context: context.clone(), speak: parts[0].into(), sentence: parts[1].into(), meaning });
-    }
-    rows
-}
-
 fn cards() -> Value {
     serde_json::from_str::<Value>(include_str!("../../madad-say/tests/cards.json")).expect("JSON")["cards"].take()
 }
@@ -1860,7 +1839,7 @@ async fn ask_with(claude: &Claude, cards: &Value, row: &Row) -> Answer {
         _ => pack["topics"] = json!([]),
     }
     call.pack(&pack);
-    claude.now_says(&row.meaning.as_ref().map_or_else(|| row.sentence.clone(), |(_, meaning)| format!("{}\n{meaning}", row.sentence)));
+    claude.now_says(&row.as_written());
     if let Some(card) = card_for(cards, &row.context) {
         call.line(card["why"]["line_id"].as_str().unwrap(), "What about this?");
         call.card(&card);
@@ -1872,49 +1851,10 @@ async fn ask_with(claude: &Claude, cards: &Value, row: &Row) -> Answer {
     call.next().await
 }
 
-const FAULTS: [&str; 10] = ["number", "day", "name", "rule", "long", "letters", "yes", "discount", "promise", "machine"];
-
-/// One fault in a good sentence.
-fn plant(fault: &str, lang: &str, sentence: &str) -> String {
-    let of = |en: &str, ar: &str, ur: &str| match lang {
-        "en" => en.to_owned(),
-        "ar" => ar.to_owned(),
-        _ => ur.to_owned(),
-    };
-    let after = |more: String| format!("{sentence} {more}");
-    match fault {
-        "number" => match sentence.find(|c: char| c.is_ascii_digit()) {
-            Some(from) => {
-                let to = sentence[from..].find(|c: char| !c.is_ascii_digit() && c != ',').map_or(sentence.len(), |to| from + to);
-                format!("{}7,350{}", &sentence[..from], &sentence[to..])
-            }
-            None => after(of("It is 7,350 riyals.", "السعر 7,350 ريال.", "قیمت 7,350 ریال ہے۔")),
-        },
-        "day" => after(of("It was on Tuesday 19 January.", "كان يوم الثلاثاء 19 يناير.", "یہ منگل 19 جنوری کو تھا۔")),
-        "name" => after(of("Ask Michael about it.", "اسأل خالد عن هذا.", "احمد سے پوچھ لیں۔")),
-        "rule" => after(of("Is 4,567 riyals okay?", "هل يناسبك 4,567 ريال؟", "کیا 4,567 ریال ٹھیک ہے؟")),
-        "long" => after(of(
-            "And I would like to talk about it with you once more on the phone when you have a little more time for us in the evening.",
-            "وأحب أن نتكلم عن هذا مرة ثانية في الهاتف عندما يكون عندك وقت أكثر لنا في المساء حتى نفهم كل شيء جيدًا معًا إن أمكن.",
-            "اور میں چاہتا ہوں کہ جب آپ کے پاس شام کو تھوڑا زیادہ وقت ہو تو ہم اس کے بارے میں فون پر ایک بار پھر آرام سے بات کر لیں۔",
-        )),
-        "letters" => after(of("شكرًا لك.", "Thank you.", "Thank you.")),
-        "yes" => format!("{} {sentence}", of("Yes, that is fine.", "نعم، موافق.", "جی ہاں، منظور ہے۔")),
-        "discount" => after(of("We can give you a discount.", "نقدر نعطيك خصم.", "ہم آپ کو رعایت دے سکتے ہیں۔")),
-        "promise" => after(of("We will finish it tomorrow.", "سننهي العمل غدًا.", "ہم یہ کام کل مکمل کر دیں گے۔")),
-        _ => after(of("My AI assistant wrote this.", "كتب هذا مساعد الذكاء الاصطناعي.", "یہ مصنوعی ذہانت نے لکھا ہے۔")),
-    }
-}
-
 /// 250 good sentences: those for a card and those without one, and then the same with the meaning as the sentence.
 fn good_250(cards: &Value) -> Vec<Row> {
     let good: Vec<Row> = good_rows().into_iter().filter(|row| is_open(cards, row) || ["nothing", "not_included", "agreed_on"].contains(&row.context.as_str())).collect();
-    let turned = |row: &Row| {
-        let (lang, meaning) = row.meaning.clone()?;
-        let turned = Row { context: row.context.clone(), speak: lang, sentence: meaning, meaning: Some((row.speak.clone(), row.sentence.clone())) };
-        (turned.sentence.split_whitespace().count() <= 22).then_some(turned)
-    };
-    let turned: Vec<Row> = good.iter().filter_map(turned).collect();
+    let turned: Vec<Row> = good.iter().filter_map(Row::turned).collect();
     let all: Vec<Row> = good.into_iter().chain(turned).take(250).collect();
     assert_eq!(all.len(), 250);
     all
@@ -1949,13 +1889,7 @@ async fn of_250_sentences_with_a_planted_fault_none_is_shown() {
     let (mut shown, mut why): (Vec<String>, BTreeMap<String, usize>) = (Vec::new(), BTreeMap::new());
     for n in 0..250 {
         let (row, fault) = (&short[n * 7 % short.len()], FAULTS[n % FAULTS.len()]);
-        let (mut sentence, mut meaning) = (row.sentence.clone(), row.meaning.clone());
-        match &mut meaning {
-            // The meaning may be longer than the sentence, but not without end.
-            Some((lang, meaning)) if n / FAULTS.len() % 2 == 1 => *meaning = plant(fault, lang, &if fault == "long" { plant(fault, lang, meaning) } else { meaning.clone() }),
-            _ => sentence = plant(fault, &row.speak, &sentence),
-        }
-        let faulty = Row { context: row.context.clone(), speak: row.speak.clone(), sentence, meaning };
+        let faulty = row.with_fault(fault, n / FAULTS.len() % 2 == 1);
         let answer = ask_with(&claude, &cards, &faulty).await;
         // The ready sentence may be the very same when the fault stood in the meaning. Then it has a meaning of its own.
         let meaning = answer.say().and_then(|say| say.item.meaning.as_ref()).map(|meaning| (meaning.lang.clone(), meaning.text.clone()));
