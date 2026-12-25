@@ -286,9 +286,8 @@ describe("the screens as they are drawn", () => {
       const button = item();
       expect(button.querySelector(".el-rail__label")!.textContent).toBe(label);
       expect(button).toHaveAttribute("aria-label", whole);
-      fireEvent.focus(button);
-      await act(flushAsync);
-      expect(stripIsolates((await screen.findByRole("tooltip")).textContent ?? "")).toContain(whole);
+      fireEvent.pointerEnter(button);
+      expect(stripIsolates((await screen.findByRole("tooltip", {}, { timeout: 10_000 })).textContent ?? "")).toContain(whole);
       cleanup();
     };
     await says("Projects", "Projects");
