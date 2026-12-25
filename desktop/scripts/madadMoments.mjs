@@ -1,10 +1,11 @@
 // Every moment of every doubt of a saved call in the whole call window (MC-05a): nothing may move but the words themselves.
 //   node scripts/madadMoments.mjs <outdir> [--calls=story-en,story-ar,story-ur | --calls=<file>] [--engines=chromium,webkit] [--themes=dark,light]
-//     [--sizes=1440,1024] [--built=<folder>] [--no-pictures]
+//     [--sizes=1440,1024] [--built=<folder>] [--no-frames]
 // The call goes on in one window (scripts/screens/madadFrame.html, window.madadTo). At each message about a doubt the places of all
 // lines, of their rows and of the strip are read just before it and just after it; the same with the lines scrolled up, and when the
 // button that asks for a line again comes and goes. The window speaks the language in the call's name. One table: moment, picture, what moved.
-// The pictures of the same moments with every other check are made by madadFrameShots.mjs, which this script starts at the end.
+// The pictures of the same moments with every other check are made by madadFrameShots.mjs, which this script starts at the end
+// (--no-frames: not now; the pictures of the button are made always).
 import { build, preview } from "vite";
 import { chromium, webkit } from "playwright";
 import { spawn } from "node:child_process";
@@ -23,7 +24,7 @@ const engines = arg("engines", "chromium,webkit");
 const themes = arg("themes", "dark,light");
 const sizes = arg("sizes", "1440,1024").map((width) => [Number(width), Number(width) > 1200 ? 900 : 700]);
 const [kept] = arg("built", "");
-const pictures = !process.argv.includes("--no-pictures");
+const frames = !process.argv.includes("--no-frames");
 await mkdir(out, { recursive: true });
 
 const calls = [];
@@ -112,7 +113,7 @@ async function button(page, name, moment, say, side) {
     return problems;
   });
   const picture = `${name}-button.png`;
-  if (pictures) await page.screenshot({ path: join(out, picture) });
+  await page.screenshot({ path: join(out, picture) });
   await page.mouse.move(2, 2);
   await line.locator(".mdg-again").focus();
   const marked = await line.locator(".mdg-again").evaluate((el) => { const own = getComputedStyle(el); return own.opacity === "1" && own.outlineStyle !== "none"; });
@@ -121,7 +122,7 @@ async function button(page, name, moment, say, side) {
   const asked = await page.evaluate(() => window.madadAsked?.splice(0) ?? []);
   if (asked.length !== 1) wrong.push(`Enter asked ${asked.length} times`);
   await page.evaluate(() => document.activeElement?.blur());
-  say(moment, wrong, pictures ? picture : "");
+  say(moment, wrong, picture);
 }
 
 const run = async (engine) => {
@@ -135,7 +136,7 @@ const run = async (engine) => {
 let shots = 0;
 try {
   await Promise.all(engines.map(run));
-  if (pictures) for (const call of calls) {
+  if (frames) for (const call of calls) {
     const at = [...new Map(call.moments.map(({ ms }) => [Math.floor(ms / 1000), ms])).values()];
     const frame = [join(desktop, "scripts/madadFrameShots.mjs"), join(out, call.name), `--story=${call.file}`, `--at=${at}`, `--built=${built}`, `--langs=${call.lang}`, `--engines=${engines}`, `--themes=${themes}`, "--axe"];
     shots += await new Promise((done) => spawn(process.execPath, frame, { stdio: "inherit" }).on("close", done));
