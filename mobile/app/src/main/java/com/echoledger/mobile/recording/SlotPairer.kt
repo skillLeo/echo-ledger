@@ -11,7 +11,17 @@ package com.echoledger.mobile.recording
  * time fits what is written by now. So the sides stay in sync however unevenly the two recorders deliver, and memory
  * stays bounded.
  */
-class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, maxLagMs: Int = 400, maxGapMs: Int = 2_000) {
+class SlotPairer(
+    private val rate: Int,
+    slotMs: Int = 20,
+    jitterMs: Int = 30,
+    maxLagMs: Int = 400,
+    maxGapMs: Int = 2_000,
+    // What the recording held already when this pairer began: a call that was held goes on with a new one.
+    private val before: Long = 0,
+    // Told of every hole before [drain] or [flush] returns the block that holds it ([holeWord]).
+    private val onHole: (side: Int, from: Long, to: Long) -> Unit = { _, _, _ -> }
+) {
     val slotFrames = rate * slotMs / 1000
     private val jitter = rate.toLong() * jitterMs / 1000
     private val maxLag = rate * maxLagMs / 1000
@@ -26,7 +36,13 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
         var filled = 0
         var gapFrames = 0L
         var lateFrames = 0L
+
+        /** The holes that are not over and done with, in their order (frames of this pairer). */
+        val holes = ArrayList<Hole>()
     }
+
+    /** Silence put in from [from] to before [to]; [said] is the end it was given out with. */
+    private class Hole(var from: Long, var to: Long, var said: Long = UNSAID)
 
     private val lanes = arrayOf(Lane(), Lane())
     private var originNs = Long.MIN_VALUE
@@ -34,6 +50,12 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
 
     /** Frames released so far (both sides). */
     val releasedFrames: Long get() = released
+
+    /** Frames of the whole recording so far, with what it held before this pairer. */
+    val writtenFrames: Long get() = before + released
+
+    /** Holes still kept: only those the next blocks may change or end. */
+    internal val holesHeld: Int get() = lanes.sumOf { it.holes.size }
 
     /** Silence put in for a side's gaps, in ms (diagnostics). */
     fun gapMs(side: Int): Long = lanes[side].gapFrames * 1000 / rate
@@ -85,7 +107,7 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
     /** Everything still held (the end of a recording), the shorter side padded with silence. */
     fun flush(): ShortArray {
         val frames = maxOf(lanes[0].filled, lanes[1].filled)
-        return if (frames > 0) release(frames) else EMPTY
+        return release(frames, last = true)
     }
 
     private fun frameAt(timeNs: Long): Long = Math.floorDiv((timeNs - originNs) * rate + HALF_SECOND_NS, NS_PER_SECOND)
@@ -100,6 +122,12 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
             java.util.Arrays.fill(lane.data, 0, n, 0)
             lane.filled += n
             lane.cursor += frames
+            for (hole in lane.holes) {
+                hole.from += frames
+                hole.to += frames
+            }
+            val first = lane.holes.firstOrNull()
+            if (first != null && first.from == frames) first.from = 0 else lane.holes.add(0, Hole(0, frames))
         }
     }
 
@@ -117,9 +145,49 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
         if (n <= 0) return
         val offset = (at - released).toInt()
         ensure(lane, offset + n)
-        if (offset > lane.filled) java.util.Arrays.fill(lane.data, lane.filled, offset, 0)
+        if (offset > lane.filled) {
+            java.util.Arrays.fill(lane.data, lane.filled, offset, 0)
+            missing(lane, released + lane.filled, at)
+        } else {
+            heard(lane, at, at + n)
+        }
         System.arraycopy(samples, from, lane.data, offset, n)
         lane.filled = maxOf(lane.filled, offset + n)
+    }
+
+    /** Silence was put in behind all a side has so far: a new hole, or more of the one that ends there. */
+    private fun missing(lane: Lane, from: Long, to: Long) {
+        val last = lane.holes.lastOrNull()
+        if (last != null && last.to == from) last.to = to else lane.holes += Hole(from, to)
+    }
+
+    /** Real samples were laid over what a side has (an overlap): what they cover is no hole any more. */
+    private fun heard(lane: Lane, from: Long, to: Long) {
+        var i = 0
+        while (i < lane.holes.size) {
+            val hole = lane.holes[i++]
+            if (hole.to <= from || hole.from >= to) continue
+            if (hole.to > to) lane.holes.add(i, Hole(to, hole.to))
+            if (hole.from < from) hole.to = from else lane.holes.removeAt(--i)
+        }
+    }
+
+    /** Gives out the holes that begin in what is released by now; [last]: nothing follows, so all of them end here. */
+    private fun tell(side: Int, lane: Lane, last: Boolean) {
+        val holes = lane.holes.iterator()
+        while (holes.hasNext()) {
+            val hole = holes.next()
+            if (hole.from >= released) return
+            // Nothing real lies behind it: the side is still away.
+            val open = !last && hole.to >= released + lane.filled
+            val end = if (open) STILL_OPEN else hole.to
+            val worthIt = open || hole.said != UNSAID || hole.to - hole.from >= slotFrames
+            if (worthIt && end != hole.said) {
+                hole.said = end
+                onHole(side, before + hole.from, if (open) STILL_OPEN else before + end)
+            }
+            if (!open && end <= released) holes.remove()
+        }
     }
 
     private fun ensure(lane: Lane, size: Int) {
@@ -127,9 +195,10 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
         lane.data = lane.data.copyOf(maxOf(size, lane.data.size * 2))
     }
 
-    private fun release(frames: Int): ShortArray {
+    private fun release(frames: Int, last: Boolean = false): ShortArray {
         val out = ShortArray(frames * 2)
         for ((index, lane) in lanes.withIndex()) {
+            if (lane.filled < frames) missing(lane, released + lane.filled, released + frames)
             val have = minOf(lane.filled, frames)
             for (i in 0 until have) out[2 * i + index] = lane.data[i]
             if (lane.filled > frames) {
@@ -140,13 +209,28 @@ class SlotPairer(private val rate: Int, slotMs: Int = 20, jitterMs: Int = 30, ma
             }
         }
         released += frames
+        for ((side, lane) in lanes.withIndex()) tell(side, lane, last)
         return out
     }
 
-    private companion object {
-        val EMPTY = ShortArray(0)
-        const val NS_PER_SECOND = 1_000_000_000L
-        const val HALF_SECOND_NS = NS_PER_SECOND / 2
+    companion object {
+        /** The end of a hole whose side is not back yet. */
+        const val STILL_OPEN = Long.MAX_VALUE
+
+        /**
+         * The helper's word for a hole, `hole <side> <from> <to>`: silence put in where a side gave no sound, which nobody
+         * can tell from silence that was heard once it is written. [from] is its first frame and [to] the frame after its
+         * last, counted from the recording's start. While the side is still away nobody knows the end: it is `open`, and
+         * the hole is told once more, with its end, before the block in which the side is back (or by [flush]). The same
+         * side and first frame again always mean the same hole with a new end. A hole shorter than a slot is not told: the
+         * two sides never begin on the same frame.
+         */
+        fun holeWord(side: Int, from: Long, to: Long): String = "hole $side $from ${if (to == STILL_OPEN) "open" else to}"
+
+        private const val UNSAID = -1L
+        private val EMPTY = ShortArray(0)
+        private const val NS_PER_SECOND = 1_000_000_000L
+        private const val HALF_SECOND_NS = NS_PER_SECOND / 2
     }
 }
 
