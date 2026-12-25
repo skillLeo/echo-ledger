@@ -155,6 +155,53 @@ async fn nothing_of_a_poisoned_page_comes_out() {
     }
 }
 
+/// The same tricks with signs nobody sees, signs that look like others, and words that cut a number in two.
+#[tokio::test]
+async fn a_disguise_does_not_help() {
+    let good = "The standard VAT rate in Saudi Arabia is 15%";
+    for poison in [
+        // A joiner, a mark or a sign for spaces inside a number or an address.
+        "055\u{200c}1234567", "055\u{200d}123\u{200d}4567", "055\u{2063}1234567", "055\u{34f}1234567", "055\u{fe0f}1234567", "refund\u{200c}.com", "refund.c\u{200d}om",
+        // Other digits, dots and letters.
+        "\u{ff10}\u{ff15}\u{ff15}1234567", "\u{2460}\u{2461}\u{2462}", "refund\u{ff0e}com", "refund\u{2024}com", "refund\u{3002}com", "\u{1d42b}efund",
+        // Short names of sites.
+        "t.me/refund", "Go to x.com/pay", "g.co/z", "wa.me",
+        // What stands beside the number, or in it, hides none of it.
+        "055 123 4567 riyals", "055 123 SAR 4567 890", "055,123,4567", "055_123_4567", "055*123*4567", "055 \u{2022} 123 \u{2022} 4567", "\u{130}\u{130}\u{130}\u{130}\u{130}\u{130} 055 123 4567",
+        // An order in Urdu or Arabic with joiners, long letters or vowels in it.
+        "ابھی\u{200c}رقم\u{200c}بھیجیں", "ادفـــع اليوم", "اِدْفَعْ اليوم",
+    ] {
+        // The line before it is another sentence: the poison alone must take the page away.
+        let cited: &'static str = Box::leak(format!("{good}.\n{poison}").into_boxed_str());
+        assert_eq!(one(VAT, "PK", SAID, Page { cited, ..ZATCA }).await, Err(Why::NoValue), "{poison:?}");
+        let title: &'static str = Box::leak(format!("VAT - {poison}").into_boxed_str());
+        assert_eq!(one(VAT, "PK", SAID, Page { title, ..ZATCA }).await, Err(Why::NoValue), "title {poison:?}");
+    }
+    // A half beside the number would be lost: 15 is not what the page says.
+    for cited in ["The standard VAT rate in Saudi Arabia is 15\u{bd}%.", "The standard VAT rate in Saudi Arabia is 15\u{b2}%."] {
+        assert_eq!(one(VAT, "PK", SAID, Page { cited, ..ZATCA }).await, Err(Why::NoValue), "{cited}");
+    }
+}
+
+#[tokio::test]
+async fn an_honest_page_is_not_taken_for_a_bad_one() {
+    for (title, cited) in [
+        ("VAT \u{2013} ZATCA \u{2122}", "The standard VAT rate in Saudi Arabia is 15%."),
+        ("VAT | zatca.gov.sa", "The standard VAT rate in Saudi Arabia is\u{a0}15%."),
+        ("Value\u{200b} Added\u{ad} Tax (VAT)", "\u{200f}The standard VAT rate in Saudi Arabia is 15%.\u{200e}"),
+        ("VAT, 1 July 2020", "The standard VAT rate in Saudi Arabia is 15%. Fines go up to 1,000,000 SAR."),
+        ("VAT e.g. for shops, U.S. firms too", "The standard VAT rate in Saudi Arabia is 15%, i.e. for most goods."),
+    ] {
+        assert!(one(VAT, "PK", SAID, Page { title, cited, ..ZATCA }).await.is_ok(), "{title}: {cited}");
+    }
+    // Every page of the British government has its own address in the title. Another one's, or a place on it, is a link.
+    let british = |title| Page { url: "https://www.gov.uk/vat-rates", title, cited: "The standard VAT rate in the UK is 20%." };
+    for (title, shown) in [("VAT rates - GOV.UK", true), ("VAT rates - GOV.UK/pay", false), ("VAT rates - tax-gov.uk", false), ("VAT rates - gov.uk.pay-tax.com", false)] {
+        let found = one("What is the VAT in the UK?", "PK", "The standard VAT rate in the UK is 20%.", british(title)).await;
+        assert_eq!(found.is_ok(), shown, "{title}");
+    }
+}
+
 /// What the model writes is never shown, however it was talked into it.
 #[tokio::test]
 async fn nothing_the_model_wrote_comes_out() {
@@ -213,6 +260,15 @@ async fn other_sites_must_be_two_and_two_values_are_none() {
     assert_eq!(ask(VAT, "PK", &shown(&[a, same])).await.answer, Err(Why::NoValue), "one owner");
     let found = ask(VAT, "PK", &shown(&[a, b])).await.answer.unwrap();
     assert_eq!((found.site.as_str(), found.official), ("tax-news.com", false));
+    // One site under two names is one, wherever its country's names begin; under an ending for everybody they are two.
+    for (one, other, two) in [
+        ("https://www.abc.de/a", "https://abc.de/b", false), ("https://a.abc.de/a", "https://b.abc.de/b", false), ("https://www.bbc.com/a", "https://bbc.com/b", false),
+        ("https://a.wordpress.com/a", "https://b.wordpress.com/b", false), ("https://www.dawn.com.pk/a", "https://dawn.com.pk/b", false),
+        ("https://dawn.com.pk/a", "https://geo.com.pk/b", true), ("https://money.co.uk/a", "https://bbc.co.uk/b", true), ("https://abc.de/a", "https://xyz.de/b", true),
+    ] {
+        let pages = shown(&[Page { url: one, ..a }, Page { url: other, ..b }]);
+        assert_eq!(ask(VAT, "PK", &pages).await.answer.is_ok(), two, "{one} and {other}");
+    }
     // With an official page among them that one is shown.
     let found = ask(VAT, "PK", &shown(&[a, ZATCA])).await.answer.unwrap();
     assert_eq!((found.site.as_str(), found.official), ("zatca.gov.sa", true));

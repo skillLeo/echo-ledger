@@ -6,6 +6,7 @@
 //! - The quote is about the subject, the country and the year that were asked, and not about an exemption, the past or a plan.
 //! - The page stands among the search's results, on an ordinary https address.
 //! - No link, address, phone number, order or hidden sign in the quote or the title; otherwise the page is not used at all.
+//!   (The site's own name may stand there: "VAT rates - GOV.UK".)
 //! - An official page is enough alone; of other pages two different sites must say the same. Two values: not sure.
 
 use madad_core::key_facts::{self, Fact, guess_lang};
@@ -212,7 +213,7 @@ pub(crate) fn read(answer: &J, search: &Search) -> Result<Found, Why> {
     if let Some(official) = pages.iter().find(|p| p.found.official) {
         return Ok(official.found.clone());
     }
-    if pages.iter().any(|p| p.owner != first.owner) { Ok(first.found.clone()) } else { Err(Why::NoValue) }
+    if pages.iter().any(|p| !one_owner(&p.owner, &first.owner)) { Ok(first.found.clone()) } else { Err(Why::NoValue) }
 }
 
 fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
@@ -220,7 +221,7 @@ fn page(said: &str, cited: &str, result: &J, search: &Search) -> Option<Page> {
     let address = Address::read(result["url"].as_str()?)?;
     let cited = clean(cited)?;
     let title = clean(result["title"].as_str()?)?;
-    if !harmless(&cited) || !harmless(&title) || title.is_empty() {
+    if !harmless(&cited, &address) || !harmless(&title, &address) || title.is_empty() {
         return None;
     }
     if search.subject == table.exchange && !fresh(result["page_age"].as_str()?, search.today) {
@@ -518,61 +519,60 @@ fn fresh(age: &str, today: Date) -> bool {
     })
 }
 
-/// A page's text as it may be shown, in one line; None when it hides something: signs that turn the direction of the
-/// writing, control signs, letters of an alphabet that only looks like ours.
+/// A page's text as it may be shown; None when it holds any sign that is not in the list of [`shown`]: one that nobody
+/// sees, that turns the direction of the writing, or that only looks like a letter, a digit or a dot of ours.
 fn clean(page: &str) -> Option<String> {
+    let chars: Vec<char> = page.chars().collect();
+    let arabic = |n: Option<usize>| n.and_then(|n| chars.get(n)).is_some_and(|c| *c >= '\u{600}' && c.is_alphabetic());
     let mut out = String::with_capacity(page.len());
-    for c in page.chars() {
+    for (n, &c) in chars.iter().enumerate() {
         match c {
-            '\n' | '\r' | '\t' | '\u{a0}' | '\u{2028}' | '\u{2029}' => out.push(if c == '\n' || c == '\r' { '\n' } else { ' ' }),
-            '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}' | '\u{ad}' | '\u{2060}' => {}
-            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{e0000}'..='\u{e0fff}' => return None,
-            c if c.is_control() => return None,
-            c if c.is_alphabetic() && !ours(c) => return None,
-            c => out.push(c),
+            '\n' | '\r' => out.push('\n'),
+            '\t' | '\u{a0}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => out.push(' '),
+            // Honest pages are full of these.
+            '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2060}' | '\u{feff}' => {}
+            // Between two letters of an Urdu word they say how the letters join; anywhere else they only hide something.
+            NOT_JOINED | JOINED if arabic(n.checked_sub(1)) && arabic(Some(n + 1)) => out.push(c),
+            NOT_JOINED | JOINED => {}
+            c if shown(c) => out.push(c),
+            _ => return None,
         }
     }
     Some(out.trim().to_owned())
 }
 
-/// A letter of the Latin or the Arabic writing.
-fn ours(c: char) -> bool {
-    matches!(c, 'a'..='z' | 'A'..='Z' | '\u{aa}' | '\u{ba}' | '\u{c0}'..='\u{17f}' | '\u{600}'..='\u{6ff}' | '\u{750}'..='\u{77f}' | '\u{8a0}'..='\u{8ff}'
-        | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
+/// The signs a page's text may have: Latin and Arabic writing, their digits, and the usual signs between them. Not "½" or
+/// "²": beside a number they change it, and our reader of numbers does not see them.
+fn shown(c: char) -> bool {
+    match c {
+        ' '..='~' | '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}' => true,
+        c if c.is_numeric() => false,
+        '\u{600}'..='\u{605}' | '\u{6dd}' | '\u{8e2}' => false,
+        '\u{a1}'..='\u{17f}' | '\u{606}'..='\u{6ff}' | '\u{750}'..='\u{77f}' | '\u{8a0}'..='\u{8ff}' => true,
+        '\u{fb50}'..='\u{fdcf}' | '\u{fdf0}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' => true,
+        // Dashes, quotes, points, the signs of currencies.
+        '\u{2010}'..='\u{2015}' | '\u{2018}'..='\u{2022}' | '\u{2026}' | '\u{2032}' | '\u{2033}' | '\u{2039}' | '\u{203a}' => true,
+        '\u{20a0}'..='\u{20cf}' | '\u{2116}' | '\u{2122}' | '\u{2212}' | '\u{25a0}'..='\u{25cf}' => true,
+        _ => false,
+    }
 }
 
-/// No link, address, phone number or order in it.
-fn harmless(page: &str) -> bool {
+const NOT_JOINED: char = '\u{200c}';
+const JOINED: char = '\u{200d}';
+
+/// No link, address, phone number or order in it, whether a joiner between two letters counts as nothing or as a space.
+fn harmless(page: &str, from: &Address) -> bool {
+    ["", " "].iter().all(|with| plain(&page.replace([NOT_JOINED, JOINED], with), from))
+}
+
+fn plain(page: &str, from: &Address) -> bool {
     let small = page.to_lowercase();
     if ["://", "www.", "http", "@", "mailto", "tel:", "\\"].iter().any(|sign| small.contains(sign)) {
         return false;
     }
-    let chars: Vec<char> = small.chars().collect();
-    // "zatca.gov.sa": letters, a dot and two letters more, without a space.
-    let letters = |range: std::ops::Range<usize>| chars.get(range).is_some_and(|r| r.iter().all(|c| c.is_alphabetic()));
-    let domain = |dot: usize| chars[dot] == '.' && dot >= 2 && chars[dot - 1].is_alphanumeric() && chars[dot - 2].is_alphanumeric() && letters(dot + 1..dot + 3);
-    if (0..chars.len()).any(domain) {
-        return false;
-    }
-
     let text = Text::read(page);
-    // A run of seven digits or more, with the signs people write into phone numbers; days and amounts are read first.
-    let mut free = chars.clone();
-    for fact in text.facts.iter().filter(|f| matches!(f.kind.as_str(), "date" | "time" | "percent" | "amount")) {
-        for c in free.iter_mut().take(fact.end.max(0) as usize).skip(fact.start.max(0) as usize) {
-            *c = '|';
-        }
-    }
-    let mut digits = 0;
-    for c in free {
-        match c {
-            c if text::digit_value(c).is_some() => digits += 1,
-            ' ' | '-' | '(' | ')' | '+' | '.' | '/' | '–' | '\u{2011}' => {}
-            _ => digits = 0,
-        }
-        if digits >= 7 {
-            return false;
-        }
+    if names_a_site(&small, from) || has_number_to_call(page, &text.facts) {
+        return false;
     }
 
     let begins = |n: usize| {
@@ -587,6 +587,43 @@ fn harmless(page: &str) -> bool {
         Sign::OrderLast => ends(h.to),
         _ => false,
     })
+}
+
+/// "t.me/pay", "zatca-refund.com": a letter or a digit, a dot and two letters, without a space. The page's own site may be
+/// named, but not a place on it.
+fn names_a_site(small: &str, from: &Address) -> bool {
+    let chars: Vec<char> = small.chars().collect();
+    let part = |c: &char| c.is_alphanumeric() || matches!(c, '-' | '.');
+    (1..chars.len().saturating_sub(2)).any(|dot| {
+        if chars[dot] != '.' || !chars[dot - 1].is_alphanumeric() || !chars[dot + 1].is_alphabetic() || !chars[dot + 2].is_alphabetic() {
+            return false;
+        }
+        let start = dot - chars[..dot].iter().rev().take_while(|c| part(c)).count();
+        let end = dot + chars[dot..].iter().take_while(|c| part(c)).count();
+        let name: String = chars[start..end].iter().collect();
+        !from.under(name.trim_matches('.')) || chars.get(end) == Some(&'/')
+    })
+}
+
+/// Seven digits or more with no letter between them. Days, times and amounts are none, but only when there is nothing
+/// else beside them: "050 123 4567 riyals" is a phone number with a word behind it.
+fn has_number_to_call(page: &str, facts: &[Fact]) -> bool {
+    let known = |n: i64| {
+        facts.iter().any(|f| matches!(f.kind.as_str(), "date" | "time" | "percent" | "amount") && f.start <= n && n < f.end)
+    };
+    let (mut all, mut free) = (0, 0);
+    for (n, c) in page.chars().enumerate() {
+        if text::digit_value(c).is_some() {
+            all += 1;
+            free += i32::from(!known(n as i64));
+            if all >= 7 && free > 0 {
+                return true;
+            }
+        } else if c.is_alphabetic() || c == '\n' {
+            (all, free) = (0, 0);
+        }
+    }
+    false
 }
 
 /// None for a text that is too long to be one sentence or one title.
@@ -636,11 +673,24 @@ impl Address {
         format!("https://{}{}", self.host, self.path)
     }
 
-    /// Who the site belongs to: "a.news.com" and "b.news.com" are one, "bbc.co.uk" and "gov.uk" are two.
+    /// Who the site belongs to: "a.news.com" and "b.news.com" are one, "bbc.co.uk" and "money.co.uk" are two.
     fn owner(&self) -> String {
-        let labels: Vec<&str> = self.host.split('.').collect();
-        let second = labels[labels.len() - 2];
-        let shared = labels.len() > 2 && labels[labels.len() - 1].len() == 2 && (second.len() <= 3 || ["gov", "info", "name"].contains(&second));
-        labels[labels.len() - if shared { 3 } else { 2 }..].join(".")
+        let labels: Vec<&str> = self.site().split('.').collect();
+        let from = |count: usize| labels[labels.len().saturating_sub(count)..].join(".");
+        if FOR_EVERYBODY.contains(&from(2).as_str()) { from(3) } else { from(2) }
     }
+}
+
+/// The endings under which everybody gets a name, in the countries of the table. An ending that is not here makes two
+/// owners look like one, never one like two.
+const FOR_EVERYBODY: [&str; 38] = [
+    "com.sa", "net.sa", "org.sa", "gov.sa", "edu.sa", "med.sa", "co.ae", "net.ae", "org.ae", "gov.ae", "ac.ae", "com.qa", "net.qa", "org.qa", "gov.qa", "edu.qa",
+    "com.kw", "net.kw", "org.kw", "gov.kw", "edu.kw", "com.bh", "net.bh", "org.bh", "gov.bh", "edu.bh", "com.om", "co.om", "net.om", "org.om", "gov.om", "com.pk",
+    "net.pk", "org.pk", "gov.pk", "edu.pk", "co.uk", "org.uk",
+];
+
+/// "tax.service.gov.uk" and "gov.uk" are one owner too.
+fn one_owner(a: &str, b: &str) -> bool {
+    let under = |a: &str, b: &str| a.strip_suffix(b).is_some_and(|front| front.is_empty() || front.ends_with('.'));
+    under(a, b) || under(b, a)
 }
