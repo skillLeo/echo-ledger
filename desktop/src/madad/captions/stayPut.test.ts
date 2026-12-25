@@ -211,7 +211,9 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     if (moves) box.scrollTop = was - moves;
     stay.holds(next);
   }
-  const leave = stay.attach(box, page);
+  /** The faces of the letters, on their way. */
+  const come: (() => void)[] = [];
+  const leave = stay.attach(box, page, [0, 1].map((n) => new Promise<void>((there) => (come[n] = there))));
 
   return {
     stay, list, box, leave,
@@ -252,6 +254,8 @@ function column({ height = 500, width = 400, notes = false, webkit = false, fits
     /** What stands under the newest line goes down by so much, and the line is drawn again. */
     async under(by: number) { noteDown = by; version++; commit(); await drawn(); },
     async letters(by: number) { size = by; version++; stay.resized(); await drawn(); },
+    /** This face has come, and every row has another height with it. The browser says nothing. */
+    async face(n: number, by: number) { size = by; version++; come[n](); await drawn(); },
     /** The window gets higher or lower, and the box with it. */
     async tall(to: number) { vi.stubGlobal("innerHeight", window.innerHeight + to - height); await this.onlyBox(to); },
     /** What stands under the box got lower or higher. The window is as it was. */
@@ -491,6 +495,25 @@ describe("the captions go on with the talk", () => {
       expect(it.end()).toBeCloseTo(it.box.clientHeight, 0);
       expect(it.look()).toEqual({});
     }
+  });
+
+  it("the faces of the letters come late, one after the other: the newest words are whole each time, and nothing keeps its old height", async () => {
+    const it = await filled();
+    for (const [n, by] of [1.4, 0.8].entries()) {
+      await it.face(n, by);
+      const at = rounded(it.seen());
+      expect([it.end(), it.height("l8"), it.look()]).toEqual([expect.closeTo(500, 6), expect.closeTo(80 * OLDER * by, 1), {}]);
+      it.frames(REST);
+      expect(rounded(it.seen())).toEqual(at);
+    }
+  });
+
+  it("a face comes while the reader looks at older lines: the first row they see stays", async () => {
+    const it = await filled();
+    await it.scroll(it.box.scrollTop - 200);
+    const [first, top] = [...it.seen()].find(([, at]) => at >= 0)!;
+    await it.face(0, 1.4);
+    expect([it.seen().get(first), it.look().big]).toEqual([expect.closeTo(top, 0), "l9"]);
   });
 
   it("what stands under the box gets lower, as when a call ends: no row comes down, and the next words use the free room first", async () => {

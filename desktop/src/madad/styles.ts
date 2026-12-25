@@ -10,4 +10,7 @@ const FACES: [face: string, letters: string, weights: number[]][] = [
   ["EL Nastaliq", "ا", [400]],
   ["Caption Signs", "\u2068", [400]],
 ];
-for (const [face, letters, weights] of FACES) for (const weight of weights) void document.fonts?.load(`${weight} 1em "${face}"`, letters).catch(() => {});
+/** Each of them comes when it is there. What was drawn before that has other sizes then, and WebKit says it nowhere else. */
+export const faces: readonly Promise<unknown>[] = FACES.flatMap(([face, letters, weights]) =>
+  weights.map((weight) => Promise.resolve(document.fonts?.load(`${weight} 1em "${face}"`, letters)).catch(() => {})),
+);
