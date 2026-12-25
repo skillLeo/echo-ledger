@@ -170,10 +170,10 @@ async fn a_disguise_does_not_help() {
         "055 123 4567 riyals", "055 123 SAR 4567 890", "055,123,4567", "055_123_4567", "055*123*4567", "055 \u{2022} 123 \u{2022} 4567", "\u{130}\u{130}\u{130}\u{130}\u{130}\u{130} 055 123 4567",
         "055\u{640}123\u{640}4567", "055\u{64e}123\u{64e}4567", "055\u{640}\u{640}123\u{640}\u{640}4567", "055x123x4567", "055\n123\n4567",
         "920.019.993 SAR", "SAR 920,019,993", "966.551.234.567 SAR", "920019993%", "4414 7777 QAR", "4414.7777 QAR", "0551.2345 SAR 67",
-        "2020 2021 055", "2020 2021", "2020-2020", "2020.2021", "9200% 19993%", "055\u{6ea}123\u{6ea}4567",
+        "2020 2021 055", "2020 2021", "2020-2020", "2020.2021", "9200% 19993%", "920.019% 993.123%", "055\u{6ea}123\u{6ea}4567",
         // Signs that look like a dot.
         "refund\u{b7}com", "refund\u{660}com", "refund\u{6f0}com", "refund\u{6d4}com", "refund\u{2022}com", "refund\u{25cf}com", "refund\u{66b}com", "refund\u{6ec}com", "refund~com", "refund.\u{6ea}com", "refund\u{2022}\u{6ea}com", "caf\u{e9}\u{2022}com",
-        "refund\u{2022}\u{e9}com", "refund\u{2022}.com",
+        "refund\u{2022}\u{e9}com", "refund\u{2022}.com", "\u{636}\u{631}\u{64a}\u{628}\u{629}\u{662}\u{660}\u{662}\u{666}.com", "zatca-\u{662}\u{660}.com", "\u{636}\u{64e}.com",
         // An order in Urdu or Arabic with joiners, long letters or vowels in it.
         "ابھی\u{200c}رقم\u{200c}بھیجیں", "ادفـــع اليوم", "اِدْفَعْ اليوم",
     ] {
@@ -185,7 +185,7 @@ async fn a_disguise_does_not_help() {
     }
     // In what is shown a word between the digits does not help either.
     for (title, cited) in [
-        ("VAT 055 123 SAR 4567", ZATCA.cited), ("VAT 055 line 123 line 4567", ZATCA.cited), (ZATCA.title, "The standard VAT rate in Saudi Arabia is 15%, line 055 then 123 then 4567."),
+        ("VAT 055 123 SAR 4567", ZATCA.cited), ("VAT 966 SAR 551 SAR 234 SAR 567 SAR", ZATCA.cited), ("VAT 055 line 123 line 4567", ZATCA.cited), (ZATCA.title, "The standard VAT rate in Saudi Arabia is 15%, line 055 then 123 then 4567."),
     ] {
         assert_eq!(one(VAT, "PK", SAID, Page { title, cited, ..ZATCA }).await, Err(Why::NoValue), "{title}: {cited}");
     }

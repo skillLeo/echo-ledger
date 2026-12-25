@@ -602,34 +602,36 @@ fn plain(page: &str, from: &Address) -> bool {
 /// What may stand between two words without a space. A Latin word, any other sign and a Latin word can be taken for an address.
 const BETWEEN: &str = " \n-'\u{2018}\u{2019}/&+,:;()\"\u{201c}\u{201d}\u{2013}\u{2014}\u{2026}_|!?%=*#$€£";
 
-/// "t.me/pay", "zatca-refund.com": a letter or a digit, a dot (or signs that look like one) and two letters, without a
-/// space. The page's own site may be named, but not a place on it.
+/// "t.me/pay", "zatca-refund.com": a letter or a digit, a dot and two letters, without a space. The page's own site may
+/// be named, but not a place on it.
 fn names_a_site(page: &str, from: &Address) -> bool {
     let chars: Vec<char> = page.chars().collect();
-    // The digits of the Arabic writing are signs here: its zero is a dot.
-    let word = |c: &char| c.is_alphanumeric() && !mark(*c) && !matches!(c, '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}');
-    let latin = |c: &char| c.is_alphanumeric() && *c < '\u{180}';
-    let part = |c: &char| c.is_alphanumeric() || matches!(c, '-' | '.');
+    let part = |c: &char| c.is_alphanumeric() || mark(*c) || matches!(c, '-' | '.');
+    let dot = |n: usize| {
+        if chars[n] != '.' || !(chars[n - 1].is_alphanumeric() || mark(chars[n - 1])) || !chars[n + 1..n + 3].iter().all(|c| c.is_alphabetic()) {
+            return false;
+        }
+        let start = n - chars[..n].iter().rev().take_while(|c| part(c)).count();
+        let end = n + chars[n..].iter().take_while(|c| part(c)).count();
+        let name = chars[start..end].iter().collect::<String>().to_lowercase();
+        !from.under(name.trim_matches('.')) || chars.get(end) == Some(&'/')
+    };
+    (1..chars.len().saturating_sub(2)).any(dot) || has_a_sign_like_a_dot(&chars)
+}
+
+/// "refund•com": signs that are not in [`BETWEEN`] stand between two Latin words. The digits of the Arabic writing are such
+/// signs too: its zero is a dot.
+fn has_a_sign_like_a_dot(chars: &[char]) -> bool {
+    let word = |c: &char| c.is_alphanumeric() && *c < '\u{180}';
     let mut n = 1;
     while n < chars.len() {
         let signs = chars[n..].iter().take_while(|c| !word(c)).count();
-        let (start, end) = (n, n + signs);
-        n = end + 1;
-        let Some(after) = chars.get(end..end + 2) else { break };
-        let (before, between) = (&chars[start - 1], &chars[start..end]);
-        if signs == 0 || !word(before) || between.iter().any(|c| BETWEEN.contains(*c)) || !after.iter().all(|c| c.is_alphabetic()) {
-            continue;
-        }
-        if between == ['.'] {
-            let first = start - chars[..start].iter().rev().take_while(|c| part(c)).count();
-            let last = end + chars[end..].iter().take_while(|c| part(c)).count();
-            let name = chars[first..last].iter().collect::<String>().to_lowercase();
-            if !from.under(name.trim_matches('.')) || chars.get(last) == Some(&'/') {
-                return true;
-            }
-        } else if latin(before) && after.iter().all(latin) && !between.iter().all(|c| *c == '.') {
+        let (between, after) = (&chars[n..n + signs], chars.get(n + signs..n + signs + 2));
+        let strange = !between.iter().any(|c| BETWEEN.contains(*c)) && !between.iter().all(|c| *c == '.');
+        if strange && word(&chars[n - 1]) && after.is_some_and(|after| after.iter().all(|c| word(c) && c.is_alphabetic())) {
             return true;
         }
+        n += signs + 1;
     }
     false
 }
@@ -647,8 +649,8 @@ fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<bool> {
         let sure = match fact.kind.as_str() {
             "date" => count <= 8,
             "time" => count <= 4,
-            "percent" => decimal(&chars[place.clone()], 3, 3),
-            "amount" => (amounts && count <= 7) || decimal(&chars[place.clone()], 4, 3) || decimal(&chars[place.clone()], 3, 4),
+            "percent" => count <= 5 && decimal(&chars[place.clone()], 0, 3, 3),
+            "amount" => (amounts && count <= 7) || decimal(&chars[place.clone()], 1, 4, 3) || decimal(&chars[place.clone()], 1, 3, 4),
             _ => false,
         };
         if sure {
@@ -670,15 +672,15 @@ fn known_digits(page: &str, facts: &[Fact], amounts: bool) -> Vec<bool> {
     known
 }
 
-/// The one number in these signs has no more than so many digits before and behind its point, and does not begin like a
-/// phone number ("055.1234").
-fn decimal(signs: &[char], before: usize, behind: usize) -> bool {
+/// The one number in these signs has at most `before` digits, and `least` to `behind` digits behind its point. It does not
+/// begin like a phone number ("055.1234").
+fn decimal(signs: &[char], least: usize, before: usize, behind: usize) -> bool {
     let number: Vec<char> = signs.iter().copied().filter(|c| text::digit_value(*c).is_some() || matches!(c, '.' | '٫' | ',')).collect();
     let mut parts = number.split(|c| matches!(c, '.' | '٫')).filter(|part| !part.is_empty());
     let whole = parts.next().unwrap_or_default();
     let rest = parts.next().unwrap_or_default();
     let starts_with_zero = whole.len() > 1 && text::digit_value(whole[0]) == Some(0);
-    !starts_with_zero && whole.len() <= before && rest.len() <= behind && !number.contains(&',') && parts.next().is_none()
+    !starts_with_zero && whole.len() <= before && (least..=behind).contains(&rest.len()) && !number.contains(&',') && parts.next().is_none()
 }
 
 /// Seven digits or more without a word between them. What is surely something else does not count, but only when there is
