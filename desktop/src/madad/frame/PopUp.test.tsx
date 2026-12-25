@@ -62,7 +62,7 @@ describe("the focus and a pop-up", () => {
     render(<><FrameView {...base} /><input aria-label="outside" /></>);
     const tabTo = (el: HTMLElement) => { act(() => el.focus()); fireEvent.keyUp(el, { key: "Tab" }); };
     fireEvent.click(button("James"));
-    tabTo(screen.getAllByRole("option")[0] ?? screen.getByRole("combobox"));
+    tabTo(screen.getByRole("combobox"));
     expect(screen.getByRole("dialog")).toBeTruthy();
     // Its own button lies beside it, not under it.
     tabTo(button("James"));
