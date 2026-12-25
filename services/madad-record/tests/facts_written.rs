@@ -263,6 +263,35 @@ fn a_number_in_two_pieces_is_one() {
     }
 }
 
+/// The same when ear 2 answers after the line has settled: the words stay as they are, and they are one price. Until then nobody uses one
+/// of the pieces, however surely ear 1 heard it. When ear 2 heard two pieces as well, both stay unused.
+#[test]
+fn a_number_in_two_pieces_is_one_when_ear_2_is_late() {
+    for (from, one, two, wanted) in [
+        ("ar", "هذا الـ price 5000 و600 درهم بدون installation.", "هذا الـ Price 5600 درهم بدون Installation", "clear 5600 «5000 و600 درهم»"),
+        ("ar", "خليها لك 2000، و400 درهم للحبة.", "خليها لك 2,400 درهم للحبة.", "clear 2400 «2000، و400 درهم»"),
+        ("en", "It is 200 and 50 dirhams today.", "It is 250 dirhams today.", "clear 250 «200 and 50 dirhams»"),
+        ("en", "That is 7,000, 200 rupees.", "That is 7,200 rupees.", "clear 7200 «7,000, 200 rupees»"),
+        ("en", "It is 200 and 50 dirhams today.", "It is 200 and 50 dirhams today.", "not_checked 200 «200», not_checked 50 «50 dirhams»"),
+    ] {
+        let mut call = Call::new(from, if from == "en" { "ar" } else { "en" }, &[]);
+        call.end_sure(one, from);
+        call.until(3_600);
+        let prices = |line: &Value| -> Vec<Value> { line["facts"].as_array().expect("facts").iter().filter(|fact| ["amount", "number"].contains(&fact["kind"].as_str().unwrap_or(""))).cloned().collect() };
+        let line = call.now();
+        assert!(prices(line).iter().all(|fact| fact["state"] == "held"), "one ear is not enough for a piece: {line}");
+        call.heard(3_700, two);
+        let settled = call.now().clone();
+        call.until(30_000);
+        let line = call.now();
+        let place = |of: &Value, text: &str| at(text, serde_json::from_value(of.clone()).expect("a place"));
+        let said = |line: &Value| prices(line).iter().map(|fact| format!("{} {} «{}»", fact["state"].as_str().unwrap_or(""), fact["value"], place(&fact["in_shown"], one))).collect::<Vec<_>>().join(", ");
+        assert_eq!((line["shown"]["text"].as_str(), said(line).as_str()), (Some(one), wanted), "{line}");
+        assert!(!wanted.starts_with("clear") || said(&settled) == wanted, "at once: {settled}");
+        assert!(prices(line).iter().all(|fact| fact["readings"].as_array().map(Vec::len) == Some(1)), "the pieces are no readings of it: {line}");
+    }
+}
+
 /// Every way in which the shared lists know a word to be written: "(a|b|)" is one of these letters, or none.
 fn spellings(pattern: &str) -> Vec<String> {
     let Some((before, rest)) = pattern.split_once('(') else { return vec![pattern.to_string()] };
