@@ -226,6 +226,8 @@ impl Recorder {
             }
         }
 
+        let at = timeline.cursor() - body.len() as u64;
+
         // From here on it is for others: a voice that is off is silence for every one of them.
         let silence;
         let body = if self.stays(chunk.channel, start) {
@@ -235,7 +237,7 @@ impl Recorder {
             body
         };
         // The caption streams are given every moment of the recording, its quiet ones as they pass (`live_feed`).
-        self.live.sound(chunk.channel, timeline.cursor() - body.len() as u64, body);
+        self.live.sound(chunk.channel, at, body);
         self.live.reached(self.mic_tl.cursor().max(self.sys_tl.cursor()), now.awake_ns);
         self.pass_on(chunk.channel, start, chunk.discontinuity, body);
         Ok(())

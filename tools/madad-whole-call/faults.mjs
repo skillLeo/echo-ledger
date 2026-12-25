@@ -3,6 +3,7 @@
 //
 //   happens   [ms of the call, what is done to the machine then]
 //   mutes     our user is muted from one moment to another
+//   stays     lines that our user says then: they are in the recording and nowhere else
 //   ends_as   how the number of a line stands at the end, for the lines whose second ear is away; every other line has to
 //             come as in the whole call
 //   one_ear   lines that the second ear cannot hear in time; every other one has to be heard by two ears
@@ -64,7 +65,7 @@ export const FAULTS = {
   mute: {
     says: 'our user is muted while line 4 is said',
     mutes: [{ from_ms: 12_800, until_ms: 16_000 }],
-    one_ear: [4],
+    stays: [4],
   },
   sleep: {
     says: 'the computer sleeps for 60 s between lines 3 and 4',
