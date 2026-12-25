@@ -86,7 +86,7 @@ it('adds, lists, changes and deletes a rule, in the order they were added', func
     rulesCall($w, 'DELETE', "/{$first['id']}")->assertNoContent();
     expect(rulesCall($w, 'GET')->json('data'))->toBe([$second])->and(rulesDatabase(opened: true))->not->toContain('At most 7,777 SAR');
     rulesCall($w, 'DELETE', "/{$first['id']}")->assertNotFound();
-    rulesCall($w, 'PUT', "/{$first['id']}", RULES_TYPED)->assertNotFound();
+    rulesCall($w, 'PUT', "/{$first['id']}", [...RULES_TYPED, 'updated_at' => $first['updated_at']])->assertNotFound();
 });
 
 it('reads the words back and saves nothing', function () {
@@ -152,22 +152,25 @@ it('changes nothing when the rule was changed on another screen meanwhile', func
 
     rulesCall($w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,100 SAR', 'updated_at' => $rule['updated_at']])->assertStatus(409)->assertJsonPath('code', 'rule_changed');
     expect(rulesCall($w, 'GET')->json('data.0.text'))->toBe('Not below 4,800 SAR');
-    // An app that does not say what it saw changes it all the same.
-    rulesCall($w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,100 SAR'])->assertOk()->assertJsonPath('data.text', 'Not below 4,100 SAR');
+    // An app has to say what it saw, or nobody could tell the two apart.
+    foreach ([[], ['updated_at' => null], ['updated_at' => 'MARKNODATE']] as $seen) {
+        rulesCall($w, 'PUT', "/{$rule['id']}", [...RULES_TYPED, 'text' => 'Not below 4,100 SAR', ...$seen])->assertStatus(422)->assertJsonPath('code', 'validation_failed');
+    }
+    expect(rulesCall($w, 'GET')->json('data.0.text'))->toBe('Not below 4,800 SAR');
 });
 
 it('holds as many rules as the call pack takes, for each file', function () {
     config(['madad.MM-15a.rules' => 3]);
     $w = rulesFile();
     foreach (range(1, 3) as $n) {
-        $last = rulesCall($w, 'POST', '', [...RULES_TYPED, 'text' => "Not below {$n},000 SAR"])->assertCreated()->json('data.id');
+        $last = rulesCall($w, 'POST', '', [...RULES_TYPED, 'text' => "Not below {$n},000 SAR"])->assertCreated()->json('data');
     }
 
     rulesCall($w, 'POST', '', RULES_TYPED)->assertStatus(422)->assertJsonPath('code', 'rules_full')->assertJsonPath('message', 'This file has 3 rules, and that is the most. Delete one first.');
     // A full file still changes a rule, and another file has its own places.
-    rulesCall($w, 'PUT', "/{$last}", RULES_TYPED)->assertOk();
+    rulesCall($w, 'PUT', "/{$last['id']}", [...RULES_TYPED, 'updated_at' => $last['updated_at']])->assertOk();
     rulesCall(rulesFile($w['user']), 'POST', '', RULES_TYPED)->assertCreated();
-    rulesCall($w, 'DELETE', "/{$last}")->assertNoContent();
+    rulesCall($w, 'DELETE', "/{$last['id']}")->assertNoContent();
     rulesCall($w, 'POST', '', RULES_TYPED)->assertCreated();
 });
 
@@ -199,13 +202,14 @@ it('leaves the words and the number of a rule in its own list and nowhere else',
 
     $rule = rulesCall($w, 'POST', '', $marked)->assertCreated()->json('data');
     rulesCall($w, 'POST', '/read-back', $marked)->assertOk();
-    rulesCall($w, 'PUT', "/{$rule['id']}", $marked)->assertOk();
+    $again = [...$marked, 'updated_at' => $rule['updated_at']];
+    rulesCall($w, 'PUT', "/{$rule['id']}", $again)->assertOk();
     // The ways it goes wrong leave nothing either.
     $answers = [
         rulesCall($w, 'POST', '', [...$marked, 'text' => $marked['text'].' or 7,654,322 SAR'])->assertStatus(422),
         rulesCall($w, 'POST', '', [...$marked, 'topic_id' => 'nowhere'])->assertNotFound(),
-        rulesCall($w, 'PUT', '/nowhere', $marked)->assertNotFound(),
-        rulesCall(rulesFile(), 'PUT', "/{$rule['id']}", $marked)->assertNotFound(),
+        rulesCall($w, 'PUT', '/nowhere', $again)->assertNotFound(),
+        rulesCall(rulesFile(), 'PUT', "/{$rule['id']}", $again)->assertNotFound(),
         $this->api(Fx::token($w['device']))->getJson("/api/clients/{$w['client']->id}/workspace")->assertOk(),
         $this->api(Fx::token($w['device']))->getJson('/api/search?q=MARKWORDS')->assertOk(),
         $this->api(Fx::token($w['device']))->postJson('/api/account/export')->assertSuccessful(),

@@ -249,7 +249,7 @@ change its own content, and take 60 calls a minute from one app (`429`).
 **What an app sends:** `text` (the words the person typed, one line, at most 500 letters), `op` (`at_least`, `at_most`,
 `never`), `kind` (`price`, `payment`, `date`, `scope`, `quantity`, `person`, `place`, `promise`, `condition`, `other`) or a
 `topic_id` of the same file, whose kind then counts, and `language` (`en`, `ar`, `ur`, `ur-Latn`) when it is known. `PUT` also
-takes the `updated_at` the screen had; without it the change always wins. To read back, only `text` is needed.
+needs the `updated_at` the screen had (`422` without it), so a change made on another screen meanwhile is never lost unseen. To read back, only `text` is needed.
 
 ```json
 {"id": "01KDB2", "topic_id": null, "kind": "price", "op": "at_least", "value": {"kind": "amount", "value": 4500, "unit": "SAR"},

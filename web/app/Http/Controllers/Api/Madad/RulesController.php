@@ -44,9 +44,10 @@ final class RulesController extends Controller
     {
         $rules = $this->rules($request, $project);
         $typed = $this->typed($request);
-        $seen = $request->validate(['updated_at' => ['nullable', 'date']])['updated_at'] ?? null;
+        // What the screen showed when the person typed: without it a change made on another screen meanwhile would be lost unseen.
+        $seen = $request->validate(['updated_at' => ['required', 'date']])['updated_at'];
 
-        return self::answer($rules->change($rule, $typed, $seen === null ? null : Carbon::parse((string) $seen)));
+        return self::answer($rules->change($rule, $typed, Carbon::parse((string) $seen)));
     }
 
     /** DELETE /api/madad/projects/{project}/rules/{rule} */

@@ -114,7 +114,7 @@ final readonly class Rules
      * @param  Typed  $typed
      * @return Shown
      */
-    public function change(string $id, array $typed, ?Carbon $seen = null): array
+    public function change(string $id, array $typed, Carbon $seen): array
     {
         $this->one($id);
         if (! $this->door->changeRule($id, $this->row($typed), $seen)) {
