@@ -7,7 +7,8 @@ import { CLIENT_FILE_TYPES, fileExtension } from "../../views/main/ClientWorkspa
 import { whereAnswer } from "../../madad/pages/beforeAnswer";
 import { calledName } from "../../madad/pages/entries";
 import { listFrom, meaningOf, personFrom, teachingFrom, type ListAnswer, type PageAnswer, type PlaceAnswer, type RuleAnswer, type RuleReading } from "./answers";
-import { PeopleError, WHYS, type PeopleSource, type RuleDraft, type Why } from "./data";
+import { PeopleError, whyOf, WHYS, type PeopleSource, type RuleDraft, type Why } from "./data";
+import { oldFrom, type OldAnswer } from "./oldAnswer";
 import { triedFrom, type About, type Tried } from "./tried";
 import { wordsOf, type PeopleLang } from "./words";
 
@@ -99,6 +100,23 @@ export function serverSource(lang: PeopleLang, { onChanged = () => undefined, tr
     },
     verdict: (_, fact, verdict) => asked(verdict.say === "fixed" ? api.answerFact(fact, "fix", verdict.value) : api.answerFact(fact, verdict.say, null)),
     choose: (_, topic, fact) => asked(api.answerTopic(topic, fact)),
+    oldCalls: (id) => {
+      const answered = async (answer: Promise<unknown>) => oldFrom((await asked<{ data: OldAnswer }>(answer)).data);
+      return {
+        // A server that does not have it yet, or a file that somebody else made: nothing is said about earlier calls.
+        look: async () => { const answer = await part<{ data: OldAnswer }>(api.oldCalls(id)); return answer && oldFrom(answer.data); },
+        read: async ({ calls, usd }) => {
+          try {
+            return { dearer: false, calls: await answered(api.readOldCalls(id, calls, usd)) };
+          } catch (e) {
+            if (whyOf(e) !== "price_changed") throw e;
+            return { dearer: true, calls: await answered(api.oldCalls(id)) };
+          }
+        },
+        stop: () => answered(api.stopOldCalls(id)),
+        iAm: (ask, voice) => answered(api.myVoice(id, ask.callId, voice, ask.usd)),
+      };
+    },
     ...(tries && {
       tryIt: async (id: string, text: string) => {
         const answer = await (api.trySentence(id, text) as Promise<Tried>).catch((e: unknown) => {

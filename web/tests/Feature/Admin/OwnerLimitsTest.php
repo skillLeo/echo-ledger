@@ -76,7 +76,7 @@ describe('Trash', function () {
         foreach ([720 => '30 days', 48 => '2 days', 36 => '36 hours', 24 => '1 day', 1 => '1 hour'] as $hours => $words) {
             // The repository is scoped: the one this request uses, each time.
             app(SettingsRepository::class)->set('trash.keep_hours', $hours);
-            $this->get(route('legal.privacy'))->assertOk()->assertSee("deleted ones wait {$words} in the undo bin");
+            $this->get(route('legal.privacy'))->assertOk()->assertSee("Deleted ones wait {$words} in Trash");
         }
     });
 

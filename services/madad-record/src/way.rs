@@ -71,8 +71,11 @@ pub enum Next {
     Text,
     /// It says that the recording stands still or is over: the sound from before that goes first.
     AfterSound,
-    /// A part of the whole call, for a web page. It is long, and nothing in the call waits for it: every sound and every other
-    /// text goes first, and one part at a time is on its way, or a slow line would be full of them.
+    /// The first part of the whole call, for a web page. It takes its turn as a text does: what is said after it comes after it, and
+    /// a page that got that first would miss it. The next part waits until this one was read.
+    FirstPart,
+    /// Another part of it. It is long, and nothing in the call waits for it: every sound and every other text goes first, and one
+    /// part at a time is on its way, or a slow line would be full of them.
     Part,
 }
 
@@ -126,6 +129,8 @@ enum About {
     Message,
     /// The names and the jobs of the call, for the checks alone: these can be left out.
     Work,
+    /// The first part of the whole call. It stands for all messages before it.
+    FirstPart,
 }
 
 impl About {
@@ -156,7 +161,7 @@ pub struct Way {
     takes_sound: bool,
     /// A web page follows the call. The relay says so on every connection anew.
     is_followed: bool,
-    /// What still waits of the whole call for the pages, the newest lines first.
+    /// What still waits of the whole call for the pages, the newest lines first. Its first part stands in `texts`.
     whole: VecDeque<Arc<str>>,
     names: Vec<Name>,
     /// A newer ticket that came before this connection's first `call.state`: it goes right behind that.
@@ -189,6 +194,9 @@ struct Said {
     whole: Option<bool>,
     code: Option<String>,
     sentences: Option<String>,
+    looks: Option<String>,
+    pack: Option<String>,
+    file_id: Option<String>,
     line_id: Option<String>,
     text: Option<String>,
     of: Option<String>,
@@ -237,17 +245,28 @@ impl Way {
     }
 
     /// Takes the whole call as it is now, for the web pages ([`Says::Whole`]). It takes the place of an older one that still waits.
+    /// Its first part goes behind the messages it was made of and before the ones that follow it.
     pub fn whole(&mut self, parts: Vec<Message>) {
         if self.stage != Stage::Open || !self.is_followed {
             return;
         }
-        self.whole.clear();
+        self.drop_whole();
         // Without one of its parts a page would wait for ever; so the relay gets none, and says that to its pages.
         if parts.iter().any(|part| part.json.len() > MAX_TEXT) {
             self.counts.dropped += parts.len() as u64;
             return;
         }
-        self.whole.extend(parts.into_iter().map(|part| part.json));
+        let mut parts = parts.into_iter().map(|part| part.json);
+        if let Some(first) = parts.next() {
+            self.texts.push_back(Text { json: first.to_string(), at: self.at.1, about: About::FirstPart });
+        }
+        self.whole.extend(parts);
+    }
+
+    /// Nobody waits for the whole call that still waits here, or a newer one is there. Parts without the first are of no use.
+    fn drop_whole(&mut self) {
+        self.texts.retain(|text| text.about != About::FirstPart);
+        self.whole.clear();
     }
 
     /// The sides of the call, when `out` is a state of it.
@@ -293,6 +312,7 @@ impl Way {
             None if self.whole.is_empty() => Next::Nothing,
             None => Next::Part,
             Some(Text { about: About::State(state), .. }) if !state.is_recorded() => Next::AfterSound,
+            Some(Text { about: About::FirstPart, .. }) => Next::FirstPart,
             Some(_) => Next::Text,
         }
     }
@@ -313,7 +333,8 @@ impl Way {
     }
 
     /// The relay's `ready`: a connection is open. What has to go first is there when this returns. Give the same message to
-    /// [`Self::heard`] behind it: whether anybody can write a sentence stands in it too.
+    /// [`Self::heard`] behind it: whether anybody can write a sentence or looks at the lines, and what the checks have of the file,
+    /// stand in it too.
     pub fn ready(&mut self, steady_ms: u64, message: &str) -> Says {
         let said = serde_json::from_str::<Said>(message).ok();
         let resumed = said.as_ref().and_then(|said| said.resumed) == Some(true);
@@ -328,15 +349,28 @@ impl Way {
         Says::Is(if resumed { Relay::On } else { Relay::New })
     }
 
-    /// Everything else that the relay says.
-    pub fn heard(&mut self, message: &str) -> Option<Says> {
+    /// Everything else that the relay says, and what the record is told of it, in this order.
+    pub fn heard(&mut self, message: &str) -> Vec<Says> {
         let Some(said) = serde_json::from_str::<Said>(message).ok().filter(|_| message.len() <= MAX_TEXT) else {
             self.counts.unread += 1;
-            return None;
+            return Vec::new();
         };
         let is_ours = said.call.as_deref() == Some(&*self.call);
         // Before the first state of the call the relay has no name for it.
         let is_for_us = is_ours || said.call.is_none();
+        if said.kind == "ready" {
+            // Each connection begins these anew. The relay says there only what is off, and what it has of the file.
+            let all = [
+                sentences(said.sentences.as_deref().unwrap_or("on"), None),
+                looks(said.looks.as_deref().unwrap_or("on")),
+                pack(said.pack.as_deref().unwrap_or("none"), said.file_id),
+            ];
+            return all.into_iter().flatten().filter(|_| is_for_us).collect();
+        }
+        self.one(said, is_ours, is_for_us).into_iter().collect()
+    }
+
+    fn one(&mut self, said: Said, is_ours: bool, is_for_us: bool) -> Option<Says> {
         match (said.kind.as_str(), said.state.as_deref()) {
             ("result" | "not_here", _) => match is_ours.then(|| result(said)) {
                 Some(Read::Result(json)) => {
@@ -352,9 +386,9 @@ impl Way {
                     None
                 }
             },
-            // Each connection begins it anew, and the relay says there only when nobody can.
-            ("ready", _) if is_for_us => sentences(said.sentences.as_deref().unwrap_or("on"), None),
             ("sentences", Some(state)) if is_for_us => sentences(state, None),
+            ("looks", Some(state)) if is_for_us => looks(state),
+            ("pack", Some(state)) if is_for_us => pack(state, said.file_id.clone()),
             // The checks were never away: only the money for sentences is used up.
             ("checks", Some("on")) if said.code.as_deref() == Some("no_more_answers") => is_for_us.then(|| sentences("off", Some("used_up"))).flatten(),
             // Too much of something: the relay takes nothing of this call for a while, and says when it does again.
@@ -371,7 +405,7 @@ impl Way {
                 };
                 self.is_followed = count > 0;
                 if !self.is_followed {
-                    self.whole.clear();
+                    self.drop_whole();
                     self.drop_unwanted();
                 }
                 (self.is_followed && said.whole == Some(true)).then_some(Says::Whole)
@@ -488,6 +522,7 @@ impl Way {
         self.texts.retain(|text| match text.about {
             About::State(_) | About::Ticket => true,
             About::Message => is_wanted || is_followed,
+            About::FirstPart => is_followed,
             About::Work => is_wanted,
         });
     }
@@ -516,6 +551,20 @@ fn sentences(state: &str, why: Option<&str>) -> Option<Says> {
     Some(Says::Result(json!({"in": "sentences", "data": data}).to_string()))
 }
 
+/// Whether a model looks at the lines, as the record takes it. A state of a later relay says nothing.
+fn looks(state: &str) -> Option<Says> {
+    matches!(state, "on" | "off").then(|| Says::Result(json!({"in": "looks", "data": {"state": state}}).to_string()))
+}
+
+/// What the checks have of the person's file, as the record takes it. A state of a later relay says nothing.
+fn pack(state: &str, file_id: Option<String>) -> Option<Says> {
+    let mut data = json!({"state": matches!(state, "none" | "reading" | "ready").then_some(state)?});
+    if let Some(file_id) = file_id {
+        data["file_id"] = file_id.into();
+    }
+    Some(Says::Result(json!({"in": "pack", "data": data}).to_string()))
+}
+
 enum Read {
     /// As [`crate::input`] has it.
     Result(String),
@@ -527,8 +576,12 @@ enum Read {
 /// What came of a job, as the record takes it. The words it was made from go with a result: when the line says something else
 /// by now, the record drops it.
 fn result(said: Said) -> Read {
-    let Some(line_id) = said.line_id else { return Read::Unread };
     let input = |input: &str, data: Value| json!({"in": input, "data": data}).to_string();
+    // What the checks say can stand on more than one line. It names them itself, each with the words it was made from.
+    if let (Some(of @ ("card" | "card_gone" | "say" | "say_gone" | "agreed")), Some(data @ Value::Object(_))) = (said.of.as_deref(), &said.data) {
+        return Read::Result(input(of, data.clone()));
+    }
+    let Some(line_id) = said.line_id else { return Read::Unread };
     if said.kind == "not_here" {
         return Read::Unheard(match said.job.as_deref() {
             Some("second_ear") => Some(input("not_heard_again", json!({"line_id": line_id, "why": "not_here"}))),

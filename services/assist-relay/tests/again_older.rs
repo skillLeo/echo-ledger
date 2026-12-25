@@ -466,6 +466,39 @@ async fn one_older_line_at_a_time() {
 
 // ---- It is gone ----
 
+/// Nobody may listen: the answer is there before the first sound, and what comes all the same is not kept.
+#[tokio::test(start_paused = true)]
+async fn without_the_right_or_the_checks_nothing_of_it_is_kept() {
+    for what in ["no right", "a pause"] {
+        let relay = relay();
+        let (mut app, line) = a_line_and_then(&relay, 100_000).await;
+        two_hear(&relay, SIX);
+        if what == "no right" {
+            app.renew(&assist_relay::hearing::ticket::CallClaims {
+                n: 2,
+                ..claims(EAR2, CALL, "user-1")
+            })
+            .await;
+        } else {
+            app.pauses_its_checks().await;
+        }
+        app.pass(10).await;
+        let before = relay.calls.held_bytes();
+        let sound = line.sound();
+        app.announces(&line, sound).await;
+        let news = app.news(10).await;
+        assert_eq!(news.len(), 1, "{what}: {news:?}");
+        assert_eq!(news[0]["line_id"], json!(line.id), "{what}");
+        assert_ne!(news[0]["fact"]["state"], "checking", "{what}");
+        app.hands_over(sound).await;
+        assert_eq!(app.news(20).await, Vec::<Value>::new(), "{what}");
+        let held = relay.calls.held_bytes();
+        assert!(held <= before, "{what}: {held} of {before}");
+        assert_eq!(app.news(12_000).await, Vec::<Value>::new(), "{what}");
+        assert_eq!(relay.stage.who(), Vec::<&str>::new(), "{what}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_sound_is_gone_with_the_answer_and_at_every_end() {
     let ends = [
@@ -644,6 +677,31 @@ async fn a_full_call_refuses_the_older_line_and_keeps_its_checks() {
     assert_eq!(app.no_clip, ["busy"]);
     assert_eq!(app.state_of(&line).await["state"], "not_checked");
     assert_eq!(app.told, [], "the checks never paused");
+}
+
+/// A quarter of the call's memory stays free for the sound that runs: the older line is refused although it would still fit.
+#[tokio::test(start_paused = true)]
+async fn an_older_line_leaves_room_for_the_sound_that_runs() {
+    let first = relay();
+    let (app, most) = almost_handed_over(&first).await;
+    assert_eq!(app.no_clip, Vec::<String>::new());
+    for (call_bytes, says) in [(most / 4 * 5, vec!["busy"]), (most / 2 * 3, vec![])] {
+        let relay = relay_with(|config| config.calls.call_bytes = call_bytes);
+        let (app, held) = almost_handed_over(&relay).await;
+        assert_eq!(app.no_clip, says, "{call_bytes} for {most}, held {held}");
+    }
+}
+
+/// All of an older line but its last message is here: the call, and what it holds then.
+async fn almost_handed_over(relay: &Relay) -> (App, usize) {
+    let (mut app, line) = a_line_and_then(relay, 100_000).await;
+    let sound = line.sound();
+    app.announces(&line, sound).await;
+    for n in 0..sound.frames - 1 {
+        app.frame(sound.side, sound.start_ms + n * 100).await;
+    }
+    app.pass(20).await;
+    (app, relay.calls.held_bytes())
 }
 
 /// A hundred taps one after the other: the money of the call holds, and a new line is still heard.

@@ -673,7 +673,11 @@ async fn a_no_to_something_else_leaves_the_ticket_that_is_still_good() {
     // The next pick is a new question.
     sender.wants_another();
     until("the newest", || talk.all() == ["t3"]).await;
-    assert_eq!((relay.got.lock().unwrap().closed, relay.got.lock().unwrap().tickets.len()), (None, 1));
+    let connection = {
+        let got = relay.got.lock().unwrap();
+        (got.closed, got.tickets.len())
+    };
+    assert_eq!(connection, (None, 1));
     assert!(events.lock().unwrap().is_empty());
 }
 
@@ -766,8 +770,12 @@ async fn a_muted_side_and_a_paused_call_send_nothing_of_it() {
         }
     };
     give(0, 100, 0.2);
+    // The last packet given may still be in work: who hears it is asked then. Without this wait the mute begins a packet
+    // early or ends one early, on a machine that is busy enough.
+    recording.is_done();
     recording.listen(Channel::Mic, None);
     give(100, 200, SECRET);
+    recording.is_done();
     recording.listen(Channel::Mic, Some(&sender));
     give(200, 300, 0.2);
     // Paused: the recorder drops both sides itself, so nothing can reach the checks either.
@@ -897,10 +905,12 @@ impl Talk for Words {
         *self.sound.lock().unwrap()
     }
     fn next(&self) -> Next {
-        match self.waiting.lock().unwrap().is_empty() {
-            true => Next::Nothing,
-            false if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
-            false => Next::Text,
+        match self.waiting.lock().unwrap().front().map(String::as_str) {
+            None => Next::Nothing,
+            Some(_) if self.after_sound.load(std::sync::atomic::Ordering::SeqCst) => Next::AfterSound,
+            // The first part of the whole call takes its turn as any other text.
+            Some("t7") => Next::FirstPart,
+            Some(_) => Next::Text,
         }
     }
     fn take(&self) -> Option<String> {
@@ -976,7 +986,11 @@ impl Talk for Pages {
         Sound::Goes
     }
     fn next(&self) -> Next {
-        if self.left() == 0 { Next::Nothing } else { Next::Part }
+        match self.0.lock().unwrap().last().map(String::as_str) {
+            None => Next::Nothing,
+            Some("part 0") => Next::FirstPart,
+            Some(_) => Next::Part,
+        }
     }
     fn take(&self) -> Option<String> {
         self.0.lock().unwrap().pop()

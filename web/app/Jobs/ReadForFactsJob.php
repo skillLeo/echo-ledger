@@ -27,6 +27,12 @@ final class ReadForFactsJob implements ShouldBeUniqueUntilProcessing, ShouldQueu
     /** The connection and the queue on it (config/queue.php), with their own worker (routes/console.php). */
     public const QUEUE = 'madad-reading';
 
+    /**
+     * This goes before every new call: the next part of a long one, for what was read of it is paid and must not wait too
+     * long; and corrected words, for nothing of their call is shown until code has looked at them, which takes a moment.
+     */
+    public const NEXT = 'madad-reading-next';
+
     /** A question may take 300 s; no job runs longer than this. */
     public const SECONDS = 420;
 
@@ -40,28 +46,32 @@ final class ReadForFactsJob implements ShouldBeUniqueUntilProcessing, ShouldQueu
     /** A lock that a lost job left behind ends by itself. */
     public int $uniqueFor = 3600;
 
-    /** @param  Going|null  $going  a call that is being read, and its next part */
-    public function __construct(public readonly string $clientId, public readonly int $workspaceId, public readonly int $userId, public readonly ?array $going = null)
+    /**
+     * @param  Going|null  $going  a call that is being read, and its next part
+     * @param  bool  $look  only for corrected words: nothing is asked or paid
+     */
+    public function __construct(public readonly string $clientId, public readonly int $workspaceId, public readonly int $userId, public readonly ?array $going = null, public readonly bool $look = false)
     {
-        $this->onConnection(self::QUEUE)->onQueue(self::QUEUE);
+        $this->onConnection(self::QUEUE)->onQueue($going === null && ! $look ? self::QUEUE : self::NEXT);
     }
 
-    /** One job that looks for the next call is enough for a file. The next part of a call is never left out for it. */
+    /** One job that looks for the next call is enough for a file. A next part and corrected words are never left out for it. */
     public function uniqueId(): string
     {
-        return $this->going['key'] ?? $this->clientId;
+        return $this->going['key'] ?? $this->clientId.($this->look ? ':look' : '');
     }
 
     /** @return list<object> */
     public function middleware(): array
     {
-        return [(new WithoutOverlapping($this->clientId))->releaseAfter(30)->expireAfter($this->timeout + 30)];
+        // The door locks the file while a look is saved; it need not wait for a question that is being answered.
+        return $this->look ? [] : [(new WithoutOverlapping($this->clientId))->releaseAfter(30)->expireAfter($this->timeout + 30)];
     }
 
     public function handle(ReadForFacts $reading): void
     {
         try {
-            $reading->next($this->clientId, $this->workspaceId, $this->userId, $this->going);
+            $reading->next($this->clientId, $this->workspaceId, $this->userId, $this->going, $this->look);
         } catch (Throwable $e) {
             // An error can hold a line of the call: only its kind is written down, and the job does not count as failed.
             Log::warning('Reading for facts stopped', ['file' => $this->clientId, 'error' => $e::class]);

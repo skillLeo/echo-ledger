@@ -89,6 +89,8 @@
    line and the newest source. All of it stands in the whole window. */
 .mdf[data-strip="stack"] .mds-in, .mds-over .mds-in { container: mdc-place / inline-size; }
 .mdf[data-strip="stack"] .mds-place { flex: none; }
+/* Words in the place of a card go on in a second line there, and never past the window. */
+.mdf[data-side] .mds-place > .mdf-hold { flex: 1; }
 .mdf[data-strip="stack"] .mds-in .mdc { --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mdf[data-strip="stack"] .mds-in .mdc-body { gap: var(--el-space-4); }
 .mdf[data-strip="stack"] .mds-in .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.4; }
@@ -140,8 +142,9 @@
 .mds-row .mdc-title { flex: 0 1 auto; min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; white-space: nowrap; }
 .mds-line { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; white-space: nowrap; }
 .mds-line > span { min-inline-size: 0; overflow-x: clip; overflow-y: visible; text-overflow: ellipsis; }
-/* Narrow as well: what the check is called and what to say, and no word beside a picture that says the same. A screen reader hears them all. */
-.mdf[data-strip="row"][data-stacked] .mds-row :is(.mdc--say .mdc-title, .mdc:not(.mdc--say) .mdc-line),
+/* Narrow as well: what the check is called and what to say, and no word beside a picture that says the same. What was missed is
+   its title alone. A screen reader hears them all. */
+.mdf[data-strip="row"][data-stacked] .mds-row :is(.mdc--say:not([data-missed]) .mdc-title, .mdc:not(.mdc--say) .mdc-line),
 .mdf[data-strip="row"][data-stacked] .mds-row:not([data-full]):has(~ .mds-row[data-full]) .mds-line > span { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }
 /* In a low window the assistant's sign alone says who it is, so the switches and the names of both places stand there whole. */
 .mdf:is([data-strip="row"], [data-tight]) .mdf-assistant > bdi { position: absolute; inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline); overflow: hidden; clip-path: inset(50%); }

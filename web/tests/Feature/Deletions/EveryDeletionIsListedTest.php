@@ -216,10 +216,10 @@ it('writes a line where rows are deleted by a query, which tells no model event'
         'Services/CallRules.php: CallRule' => ['a rule that got this one\'s name takes its place'],
         'Services/ClientAi/ClientWorkspace.php: ClientMemoryItem' => ['made anew from the same call'],
         'Services/Madad/ProjectFacts.php: ClientFact' => ['what an earlier reading of these words found and nobody answered: the next reading takes its place, nobody deleted it'],
+        'Services/Madad/ProjectFacts.php: ClientTopic' => ['named by nothing but a call that went to another file: a restored copy has the call, and what was read in it, where they were'],
         'Services/Screens/ScreenStore.php: Screen' => ['delete() writes the line', 'eraseFor() goes with the recording'],
         'Services/TempFileSweeper.php: RequestUpload' => ['never sent: cleared by its date, in a restored copy too'],
         'Services/Workspaces/WorkspaceEraser.php: WorkspaceMember' => ['goes with the workspace, which is erased again'],
-        'Services/Workspaces/Workspaces.php: SentItem' => ['goes with the membership, which is ended again'],
         'Services/Workspaces/Workspaces.php: WorkspaceMember' => ['removeMember() writes the line'],
     ]), $what);
 });
@@ -262,7 +262,7 @@ it('writes a line where something ends by a query or a quiet save, which tell no
         'Services/Sharing/RequestLinks.php: revoked_at' => [$told],
         'Services/Sharing/RequestSubmissionFiling.php: client_file_id' => ['into a project; store() writes the line when it had left one'],
         'Services/Sharing/RequestSubmissionFiling.php: message_file_id' => ['into a project; storeMessage() writes the line when it had left one'],
-        'Services/Workspaces/Workspaces.php: revoked_at' => ['links of someone removed, who is removed again', 'their request links too'],
+        'Services/Workspaces/Workspaces.php: revoked_at' => [$told, $told],
         'Services/Workspaces/Workspaces.php: role' => ['setRole() writes the line', 'ownerAfter() writes the new owner\'s', 'the other one\'s account is erased again',
             'transfer() writes the new owner\'s', 'and the old one\'s'],
         'Services/Workspaces/Workspaces.php: withdrawn_at' => [$told],

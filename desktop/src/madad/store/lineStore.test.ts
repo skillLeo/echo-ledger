@@ -205,6 +205,18 @@ describe("the fast call: 6 words a second on both sides for 30 minutes", () => {
     expect(store.line("me-1")?.record).toMatchObject({ end_ms: 9999 });
   });
 
+  it("paints a new word with the next frame while few come, also when both sides speak at the same moment", () => {
+    // Two words of each side in a second, theirs right behind ours: more than people say while they listen to each other.
+    const words = Array.from({ length: 120 }, (_, i) => ({ at_ms: 500 * (i >> 1) + (i % 2) * 40, id: i % 2 ? "them-1" : "me-1", rev: i + 1 }));
+    const waits: number[] = [];
+    const store = createLineStore({ clock: screen60() });
+    const start = performance.now();
+    for (const id of ["me-1", "them-1"]) store.subscribeLine(id, () => waits.push(performance.now() - start - store.line(id)!.record.end_ms!));
+    play(words.map(({ at_ms, id, rev }, i) => ({ v: 1, seq: i + 1, type: "line.final", call: CALL, at_ms, data: { line: line(id, { rev, end_ms: at_ms }) } })), store);
+    expect(waits.length).toBe(120);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(17);
+  });
+
   it("takes every message in a hidden window too, which gets no frames, and paints once when it is shown", () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => frames.push(run));

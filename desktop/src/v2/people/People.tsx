@@ -210,9 +210,10 @@ function Pages({ source, start, at, onAt, version, startTab = "facts", onOpenCal
       if (teaching.state === "loading") return instead(<Waiting rows />, known);
       if (teaching.state === "failed") return instead(<Failed why={teaching.why} onAgain={() => void teachingAgain()} menu={personMenu} />, known);
       return (
-        <TeachMadad person={p} teaching={teaching.value} actions={{
+        <TeachMadad key={who} person={p} teaching={teaching.value} actions={{
           back: () => go({ page: "person", id: who }), openCall, talk: onTalk && (() => onTalk(who)), openProof, tryIt, failed, files,
           addCalls: (ids) => act(() => source.file(ids, who)),
+          oldCalls: source.oldCalls?.(who), onRead: () => void refresh(),
           addText: addText && ((text) => act(() => addText(who, text))),
           verdict: (fact, verdict) => act(() => source.verdict(who, fact.id, verdict)),
           choose: (choice, factId) => act(() => source.choose(who, choice.topicId, factId)),

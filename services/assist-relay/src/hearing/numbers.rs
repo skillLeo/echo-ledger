@@ -95,6 +95,8 @@ pub enum Job {
     Answers,
     /// It says what was said while our user did not listen.
     Missed,
+    /// It translates a line ([`super::translate`]).
+    Translation,
 }
 
 /// Whose row something counts in.
