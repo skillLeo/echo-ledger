@@ -10,7 +10,10 @@ use App\Mail\SpendAlertMail;
 use App\Models\Recording;
 use App\Models\Transcript;
 use App\Models\UsageLedgerEntry;
+use App\Services\Assist\PrepVoice;
+use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
+use App\Services\ShortNoteCheck;
 use App\Services\Usage\GeminiPrices;
 use App\Services\Usage\UsageBreakdown;
 use App\Services\Usage\UsageLedger;
@@ -153,6 +156,17 @@ it('counts a file that is sent whole as long as its size plays, at least', funct
 
     // 1.25 MB at the highest bitrate of its type is ten seconds.
     expect([$length(0), $length(60_000), $length(PHP_INT_MAX), PlanLimits::fileMs(null)])->toBe([10_000, 60_000, 86_400_000, 0]);
+});
+
+it('gives ElevenLabs no clip that Gemini heard before, though Gemini counts dearer now', function () {
+    app(SettingsRepository::class)->set('gemini.model', 'gemini-3.1-pro-preview');
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'el-test-key-1234567890');
+    app(CredentialVault::class)->put('gemini', 'api_key', 'gemini-test-key-1234567890');
+    $settings = app(SettingsRepository::class);
+
+    expect($settings->priceFor(SttProviderKey::Gemini, SttUseCase::VoiceNote))->toBeGreaterThan($settings->priceFor(SttProviderKey::ElevenLabs, SttUseCase::VoiceNote))
+        ->and(app(ShortNoteCheck::class)->cheapest('en', []))->toBe([SttProviderKey::Gemini, SttProviderKey::ElevenLabs])
+        ->and(app(PrepVoice::class)->engine())->toBe(SttProviderKey::Gemini);
 });
 
 it('uses a price the super admin typed, for every model and on both sides of midnight', function () {

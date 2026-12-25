@@ -425,6 +425,16 @@ final class SettingsRepository
     }
 
     /**
+     * The price that puts the engines for a clip in order, the cheapest first: the price table's. Not priceFor(), by which
+     * Gemini costs more than ElevenLabs: ElevenLabs may train on what it hears until that is switched off in its account,
+     * and nothing here says that it is. Until then it hears no more clips than it did.
+     */
+    public function orderPrice(SttProviderKey $provider, SttUseCase $useCase): float
+    {
+        return $this->enteredPrice($provider, $useCase);
+    }
+
+    /**
      * US$ per audio hour per channel as the console price table holds it. A stored value that is not a number, or is
      * negative, falls back to the default; a pair the default table does not list costs 0.
      */

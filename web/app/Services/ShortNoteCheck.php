@@ -29,7 +29,7 @@ use Throwable;
  * [MAX_MS] is heard by a second engine too, the cheapest other one that knows the language, and the two are lined up
  * word by word. Where they agree the text is plain; where they differ the word is marked unsure and keeps the other
  * engine's version (`alt`), so every app shows both on a tap. Only when they differ, and only when its key is set, a
- * paid engine (ElevenLabs Scribe or Gemini, the cheaper one) breaks the tie: two engines against one say which word it "probably"
+ * paid engine (Gemini, else ElevenLabs Scribe) breaks the tie: two engines against one say which word it "probably"
  * is. The text itself always stays the first engine's: nothing is replaced by a guess.
  *
  * Every engine run is billed as its own usage row, so Usage shows what the check costs per note and per language.
@@ -102,7 +102,7 @@ final class ShortNoteCheck
                 $out[] = $engine;
             }
         }
-        usort($out, fn (SttProviderKey $a, SttProviderKey $b): int => $this->settings->priceFor($a, SttUseCase::VoiceNote) <=> $this->settings->priceFor($b, SttUseCase::VoiceNote));
+        usort($out, fn (SttProviderKey $a, SttProviderKey $b): int => $this->settings->orderPrice($a, SttUseCase::VoiceNote) <=> $this->settings->orderPrice($b, SttUseCase::VoiceNote));
 
         return $out;
     }
