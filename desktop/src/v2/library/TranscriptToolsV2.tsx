@@ -7,10 +7,11 @@ import {
 } from "../../lib/ipc";
 import { convertFailedText, convertingText } from "../../lib/progress";
 import { formatWhen, timestamp } from "../../lib/format";
+import { changedSpeakerNames } from "../../lib/player";
 import { confirmAction } from "../../lib/confirm";
 import { usePoll } from "../../lib/usePoll";
 import { notesWorking } from "../../views/main/CallNotes";
-import { Badge, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, Progress, SearchField, Segmented, Skeleton, TextField } from "../components";
+import { Badge, Banner, Button, Checkbox, Dialog, EmptyState, Icon, Icons, Loading, Progress, SearchField, Segmented, Skeleton, TextField } from "../components";
 import { sayProblem, type Say } from "./organise";
 import { registerAction } from "../actions/registry";
 import { t } from "../../i18n";
@@ -129,25 +130,35 @@ export function ReplaceDialog({ transcriptId, onReplaced, onClose, say }: {
   );
 }
 
-/** Rename the speakers; for a recording in a project, optionally for that project's next recordings too. */
-export function SpeakersDialog({ sessionId, labels, names, hasProject, onSaved, onClose, say }: {
+/**
+ * Rename the speakers; for a recording in a project, optionally for that project's next recordings too. The fields and
+ * Save come once the names are read ([names] is null until then, [failed] when they could not be), so a save never takes
+ * away a name that was not shown; it sends only what was changed here.
+ */
+export function SpeakersDialog({ sessionId, labels, names, failed, onReload, hasProject, onSaved, onClose, say }: {
   sessionId: string;
   labels: readonly string[];
-  names: Record<string, string>;
+  names: Record<string, string> | null;
+  failed: boolean;
+  onReload: () => void;
   hasProject: boolean;
   onSaved: (names: Record<string, string>) => void;
   onClose: () => void;
   say: Say;
 }) {
-  const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(labels.map((l) => [l, names[l] ?? ""])));
+  // Only what was typed here: every other field shows the name as it is now.
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
+    if (!names) return;
+    const changed = changedSpeakerNames(labels, names, typed, remember);
+    if (!Object.keys(changed).length) return onClose();
     setBusy(true);
     setError(null);
     try {
-      const r = await api.renameSpeakers(sessionId, Object.fromEntries(labels.map((l) => [l, draft[l]?.trim() || null])), remember);
+      const r = await api.renameSpeakers(sessionId, changed, remember);
       onSaved(r.speaker_names);
       say(t("Speakers renamed"));
       onClose();
@@ -158,11 +169,14 @@ export function SpeakersDialog({ sessionId, labels, names, hasProject, onSaved, 
   };
   return (
     <Dialog open title={t("Speakers")} description={error ?? t("Names shown instead of the speaker labels, here and in what you copy or export.")} onClose={onClose}
-      actions={<><Button onClick={onClose}>{t("Cancel")}</Button><Button variant="primary" loading={busy} loadingLabel={t("Saving…")} onClick={() => void save()}>{t("Save")}</Button></>}>
-      {labels.map((l) => (
-        <TextField key={l} label={l} placeholder={l} value={draft[l] ?? ""} maxLength={80} onChange={(e) => setDraft((d) => ({ ...d, [l]: e.target.value }))} />
+      actions={<><Button onClick={onClose}>{t("Cancel")}</Button><Button variant="primary" disabled={!names} loading={busy} loadingLabel={t("Saving…")} onClick={() => void save()}>{t("Save")}</Button></>}>
+      {!names && (failed
+        ? <Banner tone="warning" icon={Icons.WarningIcon} action={<Button size="sm" onClick={onReload}>{t("Try again")}</Button>}>{t("Couldn't load the names.")}</Banner>
+        : <Loading label={t("Loading the names")}>{labels.map((l) => <Skeleton key={l} shape="block" />)}</Loading>)}
+      {names && labels.map((l) => (
+        <TextField key={l} label={l} placeholder={l} value={typed[l] ?? names[l] ?? ""} maxLength={60} onChange={(e) => setTyped((d) => ({ ...d, [l]: e.target.value }))} />
       ))}
-      {hasProject && <Checkbox label={t("Use these names for this project's next recordings")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
+      {names && hasProject && <Checkbox label={t("Use these names for this project's next recordings")} checked={remember} onChange={(e) => setRemember(e.target.checked)} />}
     </Dialog>
   );
 }

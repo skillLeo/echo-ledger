@@ -4201,5 +4201,7 @@
   ":label, :value.": ":label، :value۔",
   ":left of :limit min left": ":limit میں سے :left منٹ باقی",
   ":left of :limit minutes left": ":limit میں سے :left منٹ باقی ہے|:limit میں سے :left منٹ باقی ہیں",
-  "Couldn't show in screen shares": "اسکرین شیئرز میں دکھایا نہیں جا سکا"
+  "Couldn't show in screen shares": "اسکرین شیئرز میں دکھایا نہیں جا سکا",
+  "Loading the names": "نام لوڈ ہو رہے ہیں",
+  "Couldn't load the names.": "نام لوڈ نہیں ہو سکے۔"
 }
