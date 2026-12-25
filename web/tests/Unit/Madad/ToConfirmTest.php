@@ -349,6 +349,24 @@ it('counts nothing for plain captions, which never said "clear"', function () {
     expect(ToConfirm::counts($rows, $rows))->toBe([]);
 });
 
+it('knows whether most lines can be compared at all', function (array $texts, bool $can) {
+    $rows = array_map(static fn (array $line, int $n): array => ['text' => $line[1], 'language' => $line[0], 'start_ms' => 1000 * $n, 'end_ms' => 1000 * $n + 900], $texts, array_keys($texts));
+
+    expect(ToConfirm::readable($rows))->toBe($can);
+})->with([
+    'ours' => [[['en', 'Hello.'], ['ar', 'السعر ألف'], ['ur', 'ہزار روپے'], ['ur-Latn', 'hazar rupay'], ['en', '50%']], true],
+    'nobody said a word' => [[], true],
+    'one line in Hindi letters of three' => [[['en', 'Hello.'], ['ur', 'कीमत 25000'], ['en', 'Good.']], true],
+    'one of two' => [[['en', 'Hello.'], ['ur', 'कीमत 25000']], true],
+    'two of three' => [[['en', 'Hello.'], ['ur', 'कीमत 25000'], ['ur', 'रुपये है']], false],
+    'French' => [[['fr', 'Le site coûte 50000 euros.']], false],
+]);
+
+it('takes a line that was heard in the wrong letters for one that cannot be compared', function () {
+    expect(ToConfirm::readable([['text' => 'Hello.', 'language' => 'en', 'flag' => 'wrong_script']]))->toBeFalse()
+        ->and(ToConfirm::readable([['shown' => ['text' => 'Hello.'], 'lang' => 'en']]))->toBeTrue();
+});
+
 it('takes empty and broken lines without a word', function () {
     $rows = toConfirmRows([[2, 0, 'The website costs 5,000 riyals.']]);
     $broken = [null, 'text', [], ['text' => ''], ['text' => ['x']], ['channel' => 2, 'text' => "\xff 5,000 riyals", 'words' => [null, ['text' => null]], 'facts' => [null, ['kind' => 'amount']]]];

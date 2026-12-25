@@ -1572,7 +1572,6 @@
     "No other engine for this language has a key. Add one on API Credentials.": "اس زبان کے کسی اور انجن کی کلید نہیں ہے۔ API کی اسناد میں ایک کلید شامل کریں۔",
     "Second version queued": "دوسرا ورژن قطار میں ہے",
     "Open “Compare versions” when it is done.": "مکمل ہونے پر “ورژن کا موازنہ کریں” کھولیں۔",
-    "The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. A new run of an engine replaces its earlier run on this recording, with its text and score, also when that run used another model. Nothing replaces the transcript until you choose.": "آپ کا چنا ہوا ہر انجن ریکارڈنگ کو آپ کی چنی ہوئی زبان میں دوبارہ ٹرانسکرائب کرتا ہے۔ ہر رن کا بل اس کے انجن کے حساب سے بنتا ہے۔ کسی انجن کا نیا رن اس ریکارڈنگ پر اسی انجن کے پچھلے رن کی جگہ لے لیتا ہے، اس کے متن اور اسکور سمیت، چاہے اس میں دوسرا ماڈل چلا ہو۔ جب تک آپ نہ چنیں، ٹرانسکرپٹ نہیں بدلتا۔",
     "Engines (up to 3)": "انجن (زیادہ سے زیادہ 3)",
     "Only engines with a key on API Credentials that support the language are listed.": "صرف وہ انجن دکھائے گئے ہیں جن کی کلید API کی اسناد میں ہے اور جو یہ زبان سپورٹ کرتے ہیں۔",
     ":count engine run(s) queued": ":count انجن رن قطار میں ہیں",
@@ -4191,7 +4190,6 @@
     "request link": "درخواست کا لنک",
     "request links": "درخواست کے لنکس",
     "This recording is saved. Delete it from your Library.": "یہ ریکارڈنگ محفوظ ہو چکی ہے۔ اسے اپنی لائبریری سے حذف کریں۔",
-    "Pick one model of :engine: a recording keeps one run per engine.": ":engine کا ایک ہی ماڈل چنیں: ایک ریکارڈنگ پر ہر انجن کا ایک ہی رن رہتا ہے۔",
     ":engine hears one side at a time: it needs this stereo recording as WAV or as one file per side.": ":engine ایک وقت میں ایک ہی طرف کی آواز سنتا ہے: اسے یہ سٹیریو ریکارڈنگ WAV میں یا ہر طرف کی الگ فائل کی صورت میں چاہیے۔",
     "Madad in calls": "کالز میں مدد",
     "This switch stops more than the ones below: everything Madad does in calls, also the translated captions and the checks by code. Off: no call gets any of it. Running calls lose the checks within a minute and the translated captions after 15 minutes at the latest. The normal captions and the recording go on.": "یہ سوئچ نیچے والوں سے زیادہ کچھ بند کرتا ہے: کالز میں مدد کا ہر کام، ترجمے والے کیپشنز اور کوڈ سے ہونے والی جانچ سمیت۔ آف: کسی کال کو ان میں سے کچھ نہیں ملتا۔ جاری کالز میں جانچ ایک منٹ کے اندر بند ہو جاتی ہے اور ترجمے والے کیپشنز زیادہ سے زیادہ 15 منٹ میں۔ عام کیپشنز اور ریکارڈنگ چلتی رہتی ہیں۔",
@@ -4243,5 +4241,10 @@
     ":view view, written by AI from the transcript. The transcript itself is unchanged.": ":view ویو، جسے AI نے ٹرانسکرپٹ سے لکھا ہے۔ اصل ٹرانسکرپٹ میں کوئی تبدیلی نہیں ہوئی۔",
     "There are no recordings in this project yet.": "اس پروجیکٹ میں ابھی کوئی ریکارڈنگ نہیں ہے۔",
     "File downloaded by staff": "عملے نے فائل ڈاؤن لوڈ کی",
-    "The file has people's names and email addresses in it.": "اس فائل میں لوگوں کے نام اور ای میل پتے ہیں۔"
+    "The file has people's names and email addresses in it.": "اس فائل میں لوگوں کے نام اور ای میل پتے ہیں۔",
+    "The recording is transcribed again by each engine you pick, in the language you choose. Each run is billed by its engine. Two versions of one engine run one after the other, and both results stay. A new run of the same version replaces its earlier run on this recording, with its text and score. Nothing replaces the transcript until you choose.": "آپ کا چنا ہوا ہر انجن ریکارڈنگ کو آپ کی چنی ہوئی زبان میں دوبارہ ٹرانسکرائب کرتا ہے۔ ہر رن کا بل اس کے انجن کے حساب سے بنتا ہے۔ ایک ہی انجن کے دو ورژن باری باری چلتے ہیں اور دونوں کے نتیجے رہتے ہیں۔ اسی ورژن کا نیا رن اس ریکارڈنگ پر اپنے پچھلے رن کی جگہ لے لیتا ہے، اس کے متن اور اسکور سمیت۔ جب تک آپ نہ چنیں، ٹرانسکرپٹ نہیں بدلتا۔",
+    "Nothing new was started": "کچھ نیا شروع نہیں کیا گیا",
+    "Still running, so not started again: :runs.": "ابھی چل رہا ہے، اس لیے دوبارہ شروع نہیں کیا گیا: :runs۔",
+    "The finished runs of “Compare engines” are in it too.": "“انجنوں کا موازنہ کریں” کے مکمل رنز بھی اس میں ہیں۔",
+    "That comparison run is gone. Open “Engine results” again.": "موازنے کا وہ نتیجہ اب موجود نہیں ہے۔ “انجن کے نتائج” دوبارہ کھولیں۔"
 }
