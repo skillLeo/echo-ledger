@@ -22,14 +22,14 @@
       "topic": "Go live",
       "vars": {
         "date": "2027-01-15", "country": "SA", "reason": "weekend", "better": "2027-01-14",
-        "days": [{"date": "2027-01-11", "off": false}, {"date": "2027-01-12", "off": false}, {"date": "2027-01-13", "off": false}, {"date": "2027-01-14", "off": false}, {"date": "2027-01-15", "off": true}, {"date": "2027-01-16", "off": true}, {"date": "2027-01-17", "off": false}]
+        "days": [{"date": "2027-01-11", "off": false}, {"date": "2027-01-12", "off": false}, {"date": "2027-01-13", "off": false}, {"date": "2027-01-14", "off": false}, {"date": "2027-01-15", "off": true}, {"date": "2027-01-16", "off": true}, {"date": "2027-01-17", "off": true}]
       },
       "proof": [{"kind": "calendar", "country": "SA", "date": "2027-01-15"}]
     },
     {
       "picture": "07", "seen_at": 369, "check": 8, "level": "teal", "title_key": "check.other_words",
       "from": {"en": 367.32, "ar": 367.52, "ur": 367.39}, "until": {"en": 397.32, "ar": 397.52, "ur": 397.39}, "gone": "expired",
-      "vars": {"said": {"en": "بعد المغرب", "ar": "مغرب کے بعد", "ur": "after Maghrib"}, "clock": {"me": {"city": "Riyadh", "time": "17:20"}, "them": {"city": "London", "time": "14:20"}}},
+      "vars": {"said": {"en": "بعد المغرب", "ar": "مغرب کے بعد", "ur": "after Maghrib"}, "clock": {"me": {"city": "Riyadh", "time": "17:10"}, "them": {"city": "London", "time": "14:10"}}},
       "proof": [{"kind": "this_call", "said_by": "me", "start_ms": {"en": 364056, "ar": 364289, "ur": 364187}, "quote": {"en": "ونتكلم اليوم مرة ثانية بعد المغرب.", "ar": "آج مغرب کے بعد دوبارہ بات کرتے ہیں۔", "ur": "Let’s talk again today after Maghrib."}}]
     },
     {
@@ -89,7 +89,7 @@
     {"at": 288, "side": "them", "text": {"en": "Ah yes, you’re right. Five thousand. I can pay fifty percent first.", "ar": "نعم، معك حق. 5,000. أستطيع دفع 50% أولًا.", "ur": "جی ہاں، آپ ٹھیک کہہ رہے ہیں۔ 5,000۔ میں پہلے 50% دے سکتا ہوں۔"}},
     {"at": 306, "side": "me", "text": {"en": "Just to be sure: fifteen, one-five, or fifty, five-zero?", "ar": "للتأكد فقط: خمسة عشر أم خمسون؟", "ur": "صرف تصدیق کے لیے: پندرہ یا پچاس؟"}},
     {"at": 320, "side": "them", "text": {"en": "Fifty. Five-zero. Can it be live on Friday the fifteenth?", "ar": "خمسون، 50%. هل يمكن إطلاقه يوم الجمعة 15 يناير؟", "ur": "پچاس، 50%۔ کیا یہ جمعہ 15 جنوری کو لائیو ہو سکتی ہے؟"}},
-    {"at": 362, "side": "me", "text": {"en": "Thursday 14 January is better for us. Let’s talk again today after Maghrib.", "ar": "الخميس 14 يناير أنسب لنا. ونتكلم اليوم مرة ثانية بعد المغرب.", "ur": "ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ آج مغرب کے بعد دوبارہ بات کرتے ہیں۔"}, "translated": {"en": "Thursday 14 January is better for us. Let’s talk again today after 5:20 PM in Riyadh, 2:20 PM in London.", "ar": "الخميس 14 يناير أنسب لنا. ونتكلم اليوم مرة ثانية بعد 5:20 م بتوقيت الرياض، 2:20 م بتوقيت لندن.", "ur": "ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ آج ریاض میں 5:20 PM کے بعد، لندن میں 2:20 PM کے بعد دوبارہ بات کرتے ہیں۔"}},
+    {"at": 362, "side": "me", "text": {"en": "Thursday 14 January is better for us. Let’s talk again today after Maghrib.", "ar": "الخميس 14 يناير أنسب لنا. ونتكلم اليوم مرة ثانية بعد المغرب.", "ur": "ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ آج مغرب کے بعد دوبارہ بات کرتے ہیں۔"}, "translated": {"en": "Thursday 14 January is better for us. Let’s talk again today after 5:10 PM in Riyadh, 2:10 PM in London.", "ar": "الخميس 14 يناير أنسب لنا. ونتكلم اليوم مرة ثانية بعد 5:10 م بتوقيت الرياض، 2:10 م بتوقيت لندن.", "ur": "ہمارے لیے جمعرات 14 جنوری بہتر ہے۔ آج ریاض میں 5:10 PM کے بعد، لندن میں 2:10 PM کے بعد دوبارہ بات کرتے ہیں۔"}},
     {"at": 435, "side": "them", "text": {"en": "Sounds good. One question: do I pay Saudi VAT on this?", "ar": "ممتاز. سؤال واحد: هل أدفع ضريبة القيمة المضافة السعودية؟", "ur": "بہت اچھا۔ ایک سوال: کیا مجھے سعودی VAT دینا ہوگا؟"}},
     {"at": 454, "side": "me", "text": {"en": "In Saudi Arabia VAT is 15%. For a customer outside the Gulf it can be 0%. I will confirm in writing.", "ar": "الضريبة في السعودية 15%، وقد تكون 0% لعميل خارج الخليج. سأؤكد لك كتابيًا.", "ur": "سعودی عرب میں VAT 15% ہے۔ خلیج سے باہر کے گاہک کے لیے 0% ہو سکتا ہے۔ میں لکھ کر تصدیق کر دوں گا۔"}},
     {"at": 520, "side": "them", "text": {"en": "Great. So I’ll send thirty percent today.", "ar": "رائع. إذن سأرسل 30% اليوم.", "ur": "زبردست۔ تو میں آج 30% بھیج دیتا ہوں۔"}},

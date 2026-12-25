@@ -370,17 +370,21 @@ export const BREAKS = [
     what: 'The day off is in the wrong country', on: 'story', by: 'golden: card value',
     change: (call) => {
       const { card } = call.card(4).data;
-      card.vars.country = 'AE';
-      card.proof[0].country = 'AE';
+      card.vars.country = 'KW';
+      card.proof[0].country = 'KW';
     },
   },
   {
-    what: 'The better day is a day off too', on: 'story', by: 'golden: card value',
+    what: 'The better day is a day off too', on: 'story', by: 'contract: card',
     change: (call) => (call.card(4).data.card.vars.better = '2027-01-16'),
   },
   {
+    what: 'A day on which the other side does not work stands there as a good one', on: 'story', by: 'contract: card',
+    change: (call) => (call.card(4).data.card.vars.days[6].off = false),
+  },
+  {
     what: 'The clock of the other side is an hour wrong', on: 'story', by: 'golden: card value',
-    change: (call) => (call.card(8).data.card.vars.clock.them.time = '15:20'),
+    change: (call) => (call.card(8).data.card.vars.clock.them.time = '15:10'),
   },
   {
     what: 'The proof plays another call', on: 'story', by: 'golden: card proof',
@@ -461,8 +465,16 @@ export const BREAKS = [
     what: 'The lowest price of our user stands in the sentence', on: 'all-wrong', by: 'contract: private',
     change: (call) => (call.all('say.text')[1].data.text += ' I can pay 40,000 riyals.'),
   },
+  {
+    what: '"What did I miss?" tells what was said three minutes ago', on: 'all-wrong', by: 'contract: missed',
+    change: (call) => (call.first('say.text', ({ purpose }) => purpose === 'missed').data.points[0].line_id = 'them-1'),
+  },
 
   // ---- the deal
+  {
+    what: 'Our user says yes for the other side although both ears listen', on: 'all-wrong', by: 'contract: agreed',
+    change: (call) => (call.first('call.state', ({ captions, checks }) => captions === 'on' && checks === 'paused').data.checks = 'on'),
+  },
   {
     what: 'An "okay" outside the read back closes the deal', on: 'story', by: 'contract: agreed',
     change: (call) => {
