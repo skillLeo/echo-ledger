@@ -100,7 +100,7 @@
                                 @if ($open !== null)<a href="{{ $open }}" wire:navigate class="el-row el-row-btn">@else<div class="el-row el-row-btn el-row-static">@endif
                                     <span class="el-tile {{ $tile }}" aria-hidden="true">@svg($icon)</span>
                                     <span class="el-row-main">
-                                        <span class="el-row-top"><span class="el-row-title">{{ $part['name'] }}</span></span>
+                                        <span class="el-row-top"><span class="el-row-title" dir="auto">{{ $part['name'] }}</span></span>
                                         <span class="el-row-sub"><span class="el-row-meta">{{ $kinds[$part['kind']] ?? $kinds['file'] }}@if ($part['kind'] !== 'message') · {{ $size((int) $part['size_bytes']) }}@endif · {{ $where }}</span></span>
                                     </span>
                                 @if ($open !== null)</a>@else</div>@endif

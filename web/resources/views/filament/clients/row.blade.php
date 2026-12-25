@@ -18,7 +18,7 @@
 <div class="el-row">
     <span class="el-avatar" style="--tile: {{ $color }}" aria-hidden="true">{{ $initials }}</span>
     <span class="el-row-main">
-        <span class="el-row-title">{{ $client->name }}</span>
+        <span class="el-row-title" dir="auto">{{ $client->name }}</span>
         <span class="el-row-sub"><span class="el-row-meta">@if ($client->archived_at !== null)<span data-project-archived>{{ __('Archived') }}</span> · @endif{{ $parent ? __('In :folder', ['folder' => $parent]).' · ' : '' }}{{ $line }}</span></span>
     </span>
 </div>
