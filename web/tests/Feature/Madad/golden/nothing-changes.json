@@ -14711,6 +14711,7 @@
         "madad-check-switches": "0 0 * * *",
         "madad-forget-check-marks": "0 0 * * *",
         "madad-forget-old-names": "50 3 * * *",
+        "madad-forget-old-sentences": "55 3 * * *",
         "madad-read-waiting-calls": "40 2 * * *",
         "model:prune": "0 0 * * *",
         "model:prune --model='App\\Models\\AiFeedback'": "15 4 * * *",
