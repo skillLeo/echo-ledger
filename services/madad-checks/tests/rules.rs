@@ -164,6 +164,23 @@ fn the_price_stays_on_the_card_when_only_the_rule_is_kept_again() {
     assert_eq!(told(&say(&mut checks, 3, ["them", "Fine, the website for 5,000 riyals.", "accept website"])), [json!([id, "answered"])]);
 }
 
+/// A newer file brings the agreed price while the card of the rule is open: that card says it too, and no second one comes.
+#[test]
+fn a_deal_that_comes_later_stands_on_the_open_card() {
+    let mut newer = file(&[rule("r_website")]);
+    newer["version"] = json!(newer["version"].as_u64().expect("a version") + 1);
+    let mut before = file(&[rule("r_website")]);
+    before["topics"][0].as_object_mut().expect("a topic").remove("deal").expect("the website has a deal");
+    let mut checks = open(&before, None);
+    let out = say(&mut checks, 0, LOW);
+    let id = told(&out)[0][0].clone();
+    assert_eq!(told(&out), [json!([id, 6, 4_000])]);
+    checks.shown(id.as_str().expect("an id"));
+    let out = talk::json(talk::give_pack(&mut checks, &newer));
+    assert_eq!(told(&out), [json!([id, 6, 4_000])]);
+    assert_eq!(out.iter().find_map(|out| out.get("card")).expect("a card")["item"]["vars"]["agreed"]["value"], json!(5_000));
+}
+
 /// A tap is about the one card that he sees, so nothing of it comes again.
 #[test]
 fn a_tap_on_it_closes_the_rule_and_the_price() {
