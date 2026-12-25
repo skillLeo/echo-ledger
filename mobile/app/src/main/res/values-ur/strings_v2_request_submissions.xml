@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_sub_title">موصول پیغام</string>
+    <string name="v2_sub_someone">کوئی</string>
+    <string name="v2_sub_copy">پیغام کاپی کریں</string>
+    <string name="v2_sub_copied">پیغام کاپی ہو گیا</string>
+    <string name="v2_sub_share_zip">ZIP کے طور پر شیئر کریں</string>
+    <string name="v2_sub_move">منتقل کریں</string>
+    <string name="v2_sub_moved">منتقل ہو گیا</string>
+    <string name="v2_sub_delete">موصول پیغام حذف کریں</string>
+    <string name="v2_sub_delete_title">یہ موصول پیغام حذف کریں؟</string>
+    <string name="v2_sub_delete_body">وائس نوٹس اور ریکارڈنگز 7 دن کے لیے ردی میں جائیں گی۔ پیغام، اسکرین شاٹس اور فائلیں ابھی حذف ہو جائیں گی۔</string>
+    <string name="v2_sub_deleted">موصول پیغام حذف ہو گیا</string>
+    <string name="v2_sub_no_message">کوئی پیغام نہیں</string>
+    <string name="v2_sub_parts">جو انہوں نے بھیجا</string>
+    <string name="v2_sub_part_menu">%1$s کے اختیارات</string>
+    <string name="v2_sub_part_removed">ردی میں ڈال دیا گیا</string>
+    <string name="v2_sub_part_restored">واپس آ گیا</string>
+    <string name="v2_sub_in_trash">ردی میں</string>
+    <string name="v2_sub_with_it">اسی موصول پیغام کے ساتھ</string>
+    <string name="v2_sub_kind_voice">وائس نوٹ</string>
+    <string name="v2_sub_kind_recording">ریکارڈنگ</string>
+    <string name="v2_sub_kind_screenshot">اسکرین شاٹ</string>
+    <string name="v2_sub_kind_file">فائل</string>
+    <string name="v2_sub_kind_message">پیغام</string>
+    <string name="v2_vm_sub_list_failed">موصول پیغامات لوڈ نہیں ہو سکے۔</string>
+    <string name="v2_vm_sub_failed">موصول پیغام لوڈ نہیں ہو سکا۔</string>
+    <string name="v2_vm_sub_not_moved">موصول پیغام منتقل نہیں ہو سکا۔</string>
+    <string name="v2_vm_sub_part_not_trashed">اسے ردی میں نہیں ڈالا جا سکا۔</string>
+    <string name="v2_vm_sub_part_not_restored">اسے واپس نہیں لایا جا سکا۔</string>
+    <string name="v2_vm_sub_not_deleted">موصول پیغام حذف نہیں ہو سکا۔</string>
+    <string name="v2_vm_sub_zip_failed">ZIP نہیں بن سکا۔</string>
+</resources>

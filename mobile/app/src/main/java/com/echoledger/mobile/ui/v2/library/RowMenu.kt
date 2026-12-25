@@ -41,7 +41,9 @@ internal fun RowMenuSheet(
      */
     share: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
     /** Where it opens: the menu, or one of its steps straight away (TalkBack's Delete… opens the same question). */
-    startPage: RowPage = RowPage.Menu
+    startPage: RowPage = RowPage.Menu,
+    /** labels_v2: Labels › opens the Library's labels sheet (icons, search, several at once) in place of this one's. */
+    onLabels: (() -> Unit)? = null
 ) {
     var page by remember(item.id) { mutableStateOf(startPage) }
     fun done(action: SelectionAction) {
@@ -59,7 +61,14 @@ internal fun RowMenuSheet(
                     onOpen()
                 },
                 onAction = ::done,
-                onPage = { page = it },
+                onPage = {
+                    if (it == RowPage.Labels && onLabels != null) {
+                        onDismiss()
+                        onLabels()
+                    } else {
+                        page = it
+                    }
+                },
                 onAsk = onAsk?.let { ask ->
                     {
                         onDismiss()
