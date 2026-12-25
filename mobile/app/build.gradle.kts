@@ -249,7 +249,8 @@ tasks.withType<Test>().configureEach {
     inputs.files(
         rootProject.file("../desktop/src/v2/actions/actions.json"),
         rootProject.file("../desktop/src/i18n/ur.json"),
-        rootProject.file("../web/lang/ur.json")
+        rootProject.file("../web/lang/ur.json"),
+        rootProject.fileTree("../docs/madad-samples") // the messages of a call, read by the computer's window too
     ).withPropertyName("sharedWords").withPathSensitivity(PathSensitivity.RELATIVE)
     // The Google Play build runs its own tests (its merged manifest and switches) and the shared update rules; all
     // other code is shared and tested once, in the website build, whose behaviour those tests describe.
