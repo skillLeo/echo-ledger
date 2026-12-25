@@ -29,9 +29,9 @@ use LogicException;
  * cancelled, its proof opens (scopeWithOpenProof) and nothing newer waits for the person (scopeWaiting) or to be read.
  * Which one replaces which is decided by when each was said (`happened_at`), not by the order calls are read in, and by
  * the one class that opens these tables alone; replaced stays replaced (`replaced_at`) even when the replacing fact goes
- * later, so an old price never comes back as the deal by itself; only a call the person moves to another file gives back
- * the place it had taken. "Fix" is a new row made by the person that replaces the
- * old one; a value that passed the gates is never edited.
+ * later, also with its call when that is deleted, so an old price never comes back as the deal by itself. Only a call that
+ * the person moves to another file gives back the place it had taken: it was never about this one. "Fix" is a new row made
+ * by the person that replaces the old one; a value that passed the gates is never edited.
  *
  * @property string $id
  * @property int $workspace_id

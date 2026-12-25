@@ -948,10 +948,10 @@ final class ProjectFacts
         $row = $waits()->where(['state' => 'waiting', 'reason' => 'edited'])->where(fn (Builder $q) => $q->where('tries', 0)->orWhere('updated_at', '<=', now()->subMinutes($retry)))
             ->orderBy('happened_at')->orderBy('id')->first()
             ?? $waits()->where(fn (Builder $q) => $q
-            ->where(fn (Builder $new) => $new->where('state', 'waiting')->where(fn (Builder $why) => $why->whereNull('reason')->orWhere('reason', 'who')))
-            ->orWhere(fn (Builder $late) => $late->where('state', 'waiting')->whereNotIn('reason', $now)->where('updated_at', '<=', now()->subMinutes($retry)))
-            ->orWhere(fn (Builder $gone) => $gone->where('state', 'reading')->where('updated_at', '<=', now()->subMinutes($lost))))
-            ->orderBy('happened_at')->orderBy('id')->first()
+                ->where(fn (Builder $new) => $new->where('state', 'waiting')->where(fn (Builder $why) => $why->whereNull('reason')->orWhere('reason', 'who')))
+                ->orWhere(fn (Builder $late) => $late->where('state', 'waiting')->whereNotIn('reason', $now)->where('updated_at', '<=', now()->subMinutes($retry)))
+                ->orWhere(fn (Builder $gone) => $gone->where('state', 'reading')->where('updated_at', '<=', now()->subMinutes($lost))))
+                ->orderBy('happened_at')->orderBy('id')->first()
             ?? $waits()->where(['state' => 'waiting', 'reason' => 'asked'])->orderByDesc('happened_at')->orderByDesc('id')->first();
 
         return $row === null ? null : ['recording_id' => (string) $row->capture_session_id, 'transcript_id' => (string) $row->transcript_id, 'edited' => $row->reason === 'edited'];
@@ -983,7 +983,7 @@ final class ProjectFacts
             ->whereNull('capture_sessions.deleted_at')->where(fn (Builder $q) => $q
             ->whereNull('capture_sessions.client_id')->orWhereColumn('capture_sessions.client_id', '!=', 'client_fact_sources.client_id')
             ->orWhere('transcripts.kind', '!=', TranscriptKind::Final->value)
-            ->orWhere(fn (Builder $later) => $later->where('client_fact_sources.state', 'read')->whereColumn('transcripts.updated_at', '>', 'client_fact_sources.updated_at')))
+            ->orWhere(fn (Builder $later) => $later->where('client_fact_sources.state', 'read')->whereColumn('transcripts.updated_at', '>=', 'client_fact_sources.updated_at')))
             ->orderByDesc('client_fact_sources.updated_at')->limit($most)->toBase()->get(['client_fact_sources.capture_session_id as recording', 'client_fact_sources.client_id as file'])
             ->map(static fn (object $row): array => ['recording' => (string) $row->recording, 'client' => (string) $row->file])->all());
     }
@@ -1215,7 +1215,8 @@ final class ProjectFacts
     /**
      * A call went to another file, or to none. All this file knew from it goes, also what the person answered, because it was
      * about somebody else; and so do the topics that nothing but this call had named. A deal it had taken the place of stands
-     * again.
+     * again, unless a later one from elsewhere stands by now, or the person fixed it by hand. A call that is deleted is
+     * another matter: its words were said, so what it had replaced stays replaced.
      *
      * @return bool it was read here, or waited to be
      */
@@ -1227,10 +1228,8 @@ final class ProjectFacts
             }
             $facts = $this->rows(ClientFact::class)->where('capture_session_id', $recordingId);
             $topics = $facts->clone()->whereNotNull('topic_id')->distinct()->pluck('topic_id')->all();
-            $behind = $this->rows(ClientFact::class)->whereIn('replaced_by', $facts->clone()->pluck('id')->all())
-                ->where(fn (Builder $q) => $q->whereNull('capture_session_id')->orWhere('capture_session_id', '!=', $recordingId))->newestFirst()->lockForUpdate()->get();
+            $this->standAgain($facts->clone()->lockForUpdate()->get(['id', 'replaced_at', 'replaced_by'])->keyBy('id')->all(), $recordingId);
             $facts->delete();
-            $this->standAgain($behind);
             $this->dropUnnamed(array_values($topics));
 
             $isKnown = $this->knows($recordingId);
@@ -1241,21 +1240,21 @@ final class ProjectFacts
     }
 
     /**
-     * What stood behind the deal of a call that went: the newest of a topic stands again, as if that call had never been
-     * here, unless another deal stands by now. The others stay behind it.
+     * Before the facts of a moved call go: what had only them in front of it stands or waits again, as if that call had
+     * never been here. Where a later fact from elsewhere had taken their place, that one is in front of it now.
      *
-     * @param  Collection<int, ClientFact>  $behind  newest first
+     * @param  array<string, ClientFact>  $going  all facts of the call, by id
      */
-    private function standAgain(Collection $behind): void
+    private function standAgain(array $going, string $recordingId): void
     {
-        foreach ($behind->groupBy('topic_id') as $topicId => $facts) {
-            $stands = $this->rows(ClientFact::class)->closed()->where('topic_id', $topicId)->whereNull('replaced_at')->lockForUpdate()->first();
-            foreach ($facts as $fact) {
-                // One that was only accepted waits for the person once more.
-                $isDeal = in_array($fact->status, ClientFact::DEAL_STATUSES, true);
-                $fact->update($isDeal && $stands !== null ? ['replaced_by' => $stands->id] : ['replaced_at' => null, 'replaced_by' => null]);
-                $stands ??= $isDeal ? $fact : null;
+        $behind = $this->rows(ClientFact::class)->whereIn('replaced_by', array_keys($going))
+            ->where(fn (Builder $q) => $q->whereNull('capture_session_id')->orWhere('capture_session_id', '!=', $recordingId))->lockForUpdate()->get();
+        foreach ($behind as $fact) {
+            $front = $going[(string) $fact->replaced_by];
+            while (isset($going[(string) $front->replaced_by])) {
+                $front = $going[(string) $front->replaced_by];
             }
+            $fact->update($front->replaced_at === null ? ['replaced_at' => null, 'replaced_by' => null] : ['replaced_by' => $front->replaced_by]);
         }
     }
 
@@ -1381,7 +1380,13 @@ final class ProjectFacts
     {
         return $this->saving(function () use ($taken, $state, $counts, $first): bool {
             $row = $this->rows(ClientFactSource::class)->whereKey($taken['id'])->where(['state' => 'reading', 'tries' => $taken['try'], 'text_hash' => $taken['text_hash']])->lockForUpdate()->first();
-            if ($row === null || ! $this->isThere($row)) {
+            if ($row === null) {
+                return false;
+            }
+            if (! $this->isThere($row)) {
+                // It went to Trash with its question on the way: nobody was killed, and it is read when it comes back.
+                $row->fill(['state' => 'waiting', 'reason' => null, 'tries' => 0])->touch();
+
                 return false;
             }
             if ($first ? in_array($state, ['reading', 'read'], true) : in_array($state, ['failed', 'skipped'], true)) {

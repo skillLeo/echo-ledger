@@ -260,7 +260,7 @@ stdout_logfile=/var/log/echoledger-transcript-views.log
 
 Only when Madad is open (`MADAD_OPEN=true`): finished calls are read for facts on a queue of their own. One question to the
 model can take 5 minutes, a job at most 420 s; its connection, `madad-reading`, gives a job back only after 480 s. One
-worker, which takes the next part of a long call (`madad-reading-next`) before anything new. Add a sixth program:
+worker, which takes the next part of a long call and corrected words (`madad-reading-next`) before anything new. Add a sixth program:
 
 ```
 [program:echoledger-madad-reading]

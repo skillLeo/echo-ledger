@@ -198,10 +198,12 @@ it('saves nothing of words that changed, and what was there stands as before', f
     readCallDoor($w)->takeToRead($source, ['text_hash' => 'h3', 'reader' => 'kf-1', 'prompt' => 'p-1']);
     expect(readCallSaved($w, $taken, [readCallClaims()[0][1]], readCallClaims()[1]))->toBeNull()->and(readCallFile($w))->toBe($before);
 
-    // The call goes to Trash.
+    // The call goes to Trash. It waits there, and is read when it comes back: its job is not a lost one.
     [, $taken] = readCallTaken($w, hash: 'h4');
     $w['session']->delete();
-    expect(readCallSaved($w, $taken, ...readCallClaims()))->toBeNull()->and(ClientFactSource::query()->sole()->state)->toBe('reading');
+    $facts = ClientFact::query()->count();
+    expect(readCallSaved($w, $taken, ...readCallClaims()))->toBeNull()->and(ClientFact::query()->count())->toBe($facts)
+        ->and(ClientFactSource::query()->sole()->only(['state', 'reason']))->toBe(['state' => 'waiting', 'reason' => null]);
 });
 
 it('saves a long call part by part, and shows two values both sides said yes to newest first', function () {
