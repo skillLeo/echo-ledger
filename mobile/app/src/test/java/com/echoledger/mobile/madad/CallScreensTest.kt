@@ -397,7 +397,7 @@ class CallScreensTest {
     fun `the green screen stands only over what is agreed now`() {
         val done = SavedCall.at("ur", SavedCall.AGREED)
         show(done.copy(agreed = done.agreed.copy(state = "waiting_them")))
-        assertFalse(has(words("W.agreed")))
+        assertFalse("not as a card under the captions either", has(words("W.agreed")) || has(words("card.agreed")))
         now = done
         compose.waitForIdle()
         assertTrue(has(words("W.agreed")))
