@@ -1,0 +1,105 @@
+"""The shared rules as the app ships them: the Rust crate services/madad-core of one exact commit, in place of its Python reference.
+
+    export MADAD_RULES=$(python3 rules.py <commit>)     builds it once, prints the path of the program
+    python3 bench.py ...                                 now reads, compares and settles with exactly these rules
+
+The program is the crate's own example `dump`: one JSON object in, one answer out. read, compare, answer, said_numbers, wrong_script and
+settle are taken over. Listen again stays in Python: both follow one table (data/listen_again.json) and gave the same answers to all inputs."""
+from __future__ import annotations
+
+import atexit
+import functools
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+CRATE = "services/madad-core"
+LOOP = 'writeln!(out, "{}", json!({ "i": i, "out": got }))?;'
+
+
+def build(commit: str, repo: Path, keep: Path) -> Path:
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{commit}^{{commit}}"], check=True, capture_output=True, text=True).stdout.strip()
+    program = keep / sha[:12] / "dump"
+    if program.exists():
+        return program
+    with tempfile.TemporaryDirectory() as t:
+        tar = subprocess.run(["git", "-C", str(repo), "archive", sha, CRATE], check=True, capture_output=True).stdout
+        subprocess.run(["tar", "-x", "-C", t], input=tar, check=True)
+        source = Path(t) / CRATE / "examples/dump.rs"
+        text = source.read_text(encoding="utf-8")
+        if "out.flush()?;" not in text:                  # older versions answer only when the input ends
+            if text.count(LOOP) != 1:
+                raise SystemExit(f"{source.name} looks different: it must answer line by line")
+            source.write_text(text.replace(LOOP, LOOP + "\n        out.flush()?;"), encoding="utf-8")
+        target = Path(os.environ.get("CARGO_TARGET_DIR", Path(tempfile.gettempdir()) / "madad-rules-target"))
+        subprocess.run([os.environ.get("CARGO", "cargo"), "build", "--quiet", "--release", "--example", "dump", "--manifest-path", str(Path(t) / CRATE / "Cargo.toml"), "--target-dir", str(target)], check=True)
+        program.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target / "release/examples/dump", program)
+    return program
+
+
+class Rules:
+    def __init__(self, program: str):
+        self.program, self.lock, self.n = Path(program), threading.Lock(), 0
+        self.p = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
+        atexit.register(self.close)
+
+    def close(self) -> None:
+        if self.p.poll() is None:
+            self.p.stdin.close()
+            self.p.wait(10)
+            self.p.stdout.close()
+
+    @functools.lru_cache(maxsize=100_000)
+    def raw(self, question: str) -> str:
+        with self.lock:
+            self.p.stdin.write(question + "\n")
+            self.p.stdin.flush()
+            line = self.p.stdout.readline()
+        if not line:
+            raise RuntimeError(f"the rules stopped at: {question}")
+        return line
+
+    def ask(self, op: str, **more):
+        question = json.dumps({"op": op, **more}, ensure_ascii=False)
+        got = json.loads(self.raw(question))["out"]
+        if isinstance(got, dict) and "panic" in got:
+            raise RuntimeError(f"the rules broke down ({got['panic']}) at: {question}")
+        return got
+
+
+def take_over(program: str) -> Rules:
+    """Puts the program's answers in the place of the Python functions. Call it before anything else imports them."""
+    import key_facts
+    r = Rules(program)
+    fact = lambda f: f and key_facts.Fact(f[0], f[1], f[2], f[5], f[3], f[4], [tuple(a) for a in f[6]], f[7], f[8])
+    doubt = lambda d: d and key_facts.Doubt(d[0], fact(d[1]), fact(d[2]), d[3])
+    guess = key_facts.guess_lang
+    key_facts.reference = key_facts.read             # the count asks both: a mistake of the rules under test must not hide in it
+    key_facts.read = lambda text, lang=None: [fact(f) for f in r.ask("read", text=text, lang=lang or guess(text))]
+    key_facts.compare = lambda first, second, lang=None, second_lang=None: [doubt(d) for d in r.ask("compare", first=first, second=second, lang=lang, second_lang=second_lang)]
+    key_facts.answer = lambda text, lang=None: r.ask("answer", text=text, lang=lang or guess(text))
+    key_facts.said_numbers = lambda text, lang=None: set(r.ask("said_numbers", text=text, lang=lang or guess(text)))
+    key_facts.wrong_script = lambda text, lang: r.ask("wrong_script", text=text, lang=lang)
+
+    import settle
+
+    def settled(ear1, ear2, lang, confidence=None, show_from=None, names=None):
+        if show_from or names:
+            raise NotImplementedError("the bench settles without a names list, and with the shipped start values")
+        s = r.ask("settle", ear1=ear1, ear2=ear2, lang=lang, confidence=confidence or {})
+        return settle.Settled(s["shown"], s["came_from"], [doubt(d) for d in s["doubts"]], doubt(s["word"]), [fact(f) for f in s["quiet"]], [fact(f) for f in s["clear"]], s["note"])
+    settle.settle = settled
+    return r
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    from common import WORK
+    print(build(sys.argv[1], Path(__file__).resolve().parents[2], WORK / "rules"))

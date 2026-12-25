@@ -132,11 +132,11 @@ class V2AppearanceTest : ScreenTest() {
             val words = rows.single().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty()
             assertTrue("${res.getString(goal.title)}: $words", words.size >= 2)
         }
-        assertTrue(compose.onAllNodesWithText("120 of 300 minutes used").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("180 of 300 minutes left").fetchSemanticsNodes().isEmpty())
         val account = res.getString(SettingsGoal.Account.title)
         list.performScrollToNode(hasText(account))
         tap(account)
-        compose.onNodeWithText("120 of 300 minutes used").assertExists()
+        compose.onNodeWithText("180 of 300 minutes left").assertExists()
         compose.onNodeWithText("This month").assertExists()
         assertTrue(compose.onAllNodes(hasText("This month") and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
