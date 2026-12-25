@@ -44,6 +44,10 @@ pub(crate) struct Deeds {
     who: [[HashSet<String>; 2]; 4],
     /// Another sentence begins behind these, and nothing in front of them holds for it.
     but: [HashSet<String>; 4],
+    /// The words of `if` that only say when: "after", "لما".
+    when: [Vec<Vec<String>>; 4],
+    /// Verbs that are no deed, and that a word of `when` belongs to: "كلمناهم" is "we talked to them".
+    met: [HashSet<String>; 4],
 }
 
 /// A deed that a text speaks of.
@@ -53,6 +57,8 @@ struct Deed<'a> {
     of: &'a Of,
     /// The one who did it stands in front of it.
     is_he: bool,
+    /// An "and" is written together with it: "ودفعوا".
+    is_and: bool,
 }
 
 /// A text with its deeds, and with all that says that something is not done yet.
@@ -103,6 +109,8 @@ impl Deeds {
             will_end: LANGS.map(|lang| keys(&d["waits"][lang.tag()]["will_end"], lang).into_iter().flatten().collect()),
             who: LANGS.map(|lang| ["did", "new"].map(|name| keys(&d["who"][lang.tag()][name], lang).into_iter().flatten().collect())),
             but: LANGS.map(|lang| keys(&d["waits"][lang.tag()]["but"], lang).into_iter().flatten().collect()),
+            when: LANGS.map(|lang| keys(&d["waits"][lang.tag()]["when"], lang)),
+            met: LANGS.map(|lang| keys(&d["waits"][lang.tag()]["met"], lang).into_iter().flatten().collect()),
         };
         for lang in LANGS {
             // People mix English words into Arabic and Urdu, and Roman Urdu into Urdu.
@@ -186,13 +194,13 @@ impl Deeds {
                 // "بنوقع" is "we will sign", and nobody writes "بوقعنا".
                 and.filter_map(|(prefix, rest)| Some((prefix, self.phrase(toks, i, &rest, text.lang)?)))
                     .find(|(prefix, (_, of))| matches!(*prefix, "و" | "ف") || of.iter().all(|(_, way)| way & (DONE | ORDER) == 0))
-                    .map(|(_, found)| found)
+                    .map(|(prefix, found)| (prefix == "و", found))
             };
-            let Some((len, of)) = self.phrase(toks, i, &toks[i].word, text.lang).or_else(joined) else {
+            let Some((is_and, (len, of))) = self.phrase(toks, i, &toks[i].word, text.lang).map(|found| (false, found)).or_else(joined) else {
                 i += 1;
                 continue;
             };
-            out.push(Deed { at: i, len, of, is_he: self.is_he(text, i, of) });
+            out.push(Deed { at: i, len, of, is_he: self.is_he(text, i, of), is_and });
             i += len;
         }
         out
@@ -212,13 +220,43 @@ impl Deeds {
         }
     }
 
+    /// Whether an "after" or a "when" in front of a deed belongs to something else: "after we signed they paid", "after lunch we signed",
+    /// "لما كلمناهم وافقوا".
+    fn is_of_another(&self, text: &Text, deeds: &[Deed], deed: &Deed, when: &Hit) -> bool {
+        // "When they signed and paid", "once it is signed the money is sent"
+        const SAME: [&str; 7] = ["and", "or", "is", "are", "be", "و", "او"];
+        let (toks, from, met) = (&text.toks, when.at + when.len, &self.met[text.lang as usize]);
+        let is_en = text.lang == Lang::En;
+        let is_same = |k: usize| deed.is_and || toks[k..deed.at].iter().any(|t| SAME.contains(&t.word.as_str()) || (!is_en && t.word.starts_with("وال")));
+        // In "after we signed" the "we" behind the "after" is the one who signed.
+        let other = if is_en { (from + 1..deed.at).rfind(|k| PEOPLE.contains(&toks[*k].word.as_str())) } else { (from..deed.at).rfind(|k| met.contains(&toks[*k].word)) };
+        if other.is_some_and(|k| !is_same(k)) {
+            return true;
+        }
+        // "After the payment is sent", "لما الدفعة وصلت"
+        let is_thing = |one: &Deed| if is_en { !one.is(DONE | ORDER | NOW) } else { toks[one.at].word.trim_start_matches(['و', 'ف']).starts_with("ال") };
+        let one = deeds.iter().rfind(|one| from <= one.at && one.at < deed.at && !is_thing(one));
+        one.is_some_and(|one| !is_same(one.at + one.len) || self.is_of_another(text, deeds, one, when))
+    }
+
+    /// Whether these words only say when.
+    fn is_when(&self, text: &Text, hit: &Hit) -> bool {
+        let words = || text.toks[hit.at..hit.at + hit.len].iter();
+        // "ولما" too
+        let fits = |key: &String, word: &str| word == key || (text.lang == Lang::Ar && word.strip_prefix(['و', 'ف']) == Some(key.as_str()));
+        self.when[text.lang as usize].iter().any(|key| key.len() == hit.len && key.iter().zip(words()).all(|(key, t)| fits(key, &t.word)))
+    }
+
     /// Whether a deed only stands in a wish, a condition or a "not".
-    fn is_open(&self, text: &Text, waits: &[Hit], nots: &[Hit], deed: &Deed) -> bool {
+    fn is_open(&self, text: &Text, waits: &[Hit], nots: &[Hit], deeds: &[Deed], deed: &Deed) -> bool {
         let (at, end) = (deed.at, deed.at + deed.len);
         // "Agree" and not "agreed"
         let is_now = deed.of.iter().all(|(_, way)| way & (DONE | ORDER) == 0);
         let (toks, but) = (&text.toks, &self.but[text.lang as usize]);
-        let at_word = |hits: &[Hit], k: usize| hits.iter().find(|hit| hit.at <= k && k < hit.at + hit.len).map(|hit| hit.level);
+        fn hit_at(hits: &[Hit], k: usize) -> Option<&Hit> {
+            hits.iter().find(|hit| hit.at <= k && k < hit.at + hit.len)
+        }
+        let at_word = |hits: &[Hit], k: usize| hit_at(hits, k).map(|hit| hit.level);
         let is_urdu = matches!(text.lang, Lang::Ur | Lang::UrLatn);
         // "They signed" is a whole sentence, and no "want" in front of it changes that. An "if" does.
         let mut only_if = if text.lang == Lang::En { somebody_did(toks, at, |k| at_word(waits, k) >= Some(Level::Likely)) } else { !is_now };
@@ -226,8 +264,9 @@ impl Deeds {
             if is_pause(&toks[k + 1].gap, false) || but.contains(&toks[k].word) || (text.lang == Lang::En && begins(toks, k + 1)) {
                 break;
             }
+            let holds = |hit: &Hit| !self.is_when(text, hit) || !self.is_of_another(text, deeds, deed, hit);
             match at_word(waits, k) {
-                Some(Level::Maybe) => return true,
+                Some(Level::Maybe) if hit_at(waits, k).is_some_and(holds) => return true,
                 Some(Level::Sure | Level::Likely) if !only_if => return true,
                 Some(Level::Weak) => only_if = true,
                 _ => {}
@@ -265,8 +304,8 @@ impl Deeds {
         }
         let side = |text, other, deeds: Vec<_>| {
             let (waits, nots) = (self.waits(text), nots(text, other));
-            let deeds = deeds.into_iter().map(|deed| (self.is_open(text, &waits, &nots, &deed), deed)).map(|(is_open, deed)| (deed, is_open)).collect();
-            Side { text, waits, deeds }
+            let open: Vec<bool> = deeds.iter().map(|deed| self.is_open(text, &waits, &nots, &deeds, deed)).collect();
+            Side { text, waits, deeds: deeds.into_iter().zip(open).collect() }
         };
         let (line, answer) = (side(said, shown, line), side(shown, said, answer));
         self.only_wished(&line, &answer) || self.only_wished(&answer, &line)

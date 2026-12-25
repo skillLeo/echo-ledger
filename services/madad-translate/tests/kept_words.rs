@@ -13,7 +13,7 @@ use madad_translate::{believable, certain, fault, may_say, says, suspicion};
 #[test]
 fn every_row_of_the_table() {
     let table = table("translation_cases.json");
-    let (mut wrong, mut right, mut marked, mut asked) = (Vec::new(), 0, 0, 0);
+    let (mut wrong, mut right, mut marked, mut asked) = (Vec::new(), 0, 0, Vec::new());
     for row in table["cases"].as_array().unwrap() {
         let list = names(row);
         let (line, answer, from, to) = (text(row, "source"), text(row, "translation"), text(row, "lang"), text(row, "to"));
@@ -33,13 +33,14 @@ fn every_row_of_the_table() {
         } else if row["doubts"].as_array().unwrap().is_empty() {
             right += 1;
             marked += usize::from(found.is_some());
-            asked += usize::from(first.is_some());
+            asked.extend(first.is_some().then(|| text(row, "id")));
         }
     }
-    println!("{right} right ones, {marked} marked, {asked} ask a second engine");
+    println!("{right} right ones, {marked} marked, {asked:?} ask a second engine");
     assert!(wrong.is_empty(), "{} rows:\n{}", wrong.len(), wrong.join("\n"));
     assert!(marked * 100 <= right * 3, "{marked} of {right} right translations get a mark");
-    assert!(asked * 100 <= right * 5, "{asked} of {right} right translations ask a second engine");
+    // "I don't want it, thanks" may well be "No, thanks", but one engine alone does not decide that.
+    assert_eq!(asked, ["T14-1"], "right translations that ask a second engine");
 }
 
 /// madad-core's lines are about numbers. What is right there must be right here too.

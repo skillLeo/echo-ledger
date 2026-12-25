@@ -85,5 +85,5 @@ fn the_wishes_of_the_table_the_other_way_round() {
         }
     }
     wrong.is_clean("the wishes of the table the other way round", 112);
-    assert_eq!(wishes, wrong.all + 24, "each has a right translation, and 24 lines have only that");
+    assert_eq!(wishes, wrong.all + 26, "each has a right translation, and 26 lines have only that");
 }
