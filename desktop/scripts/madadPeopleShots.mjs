@@ -49,6 +49,14 @@ for (const lang of ["en", "ar", "ur"]) for (const [what, said] of TRIED) {
   SHOTS.push([`24-try-${what}-${lang}-dark`, `page=teach&only=try&lang=${lang}`, 1440, 900, steps]);
   if (what === "rule") SHOTS.push([`24-try-shown-${lang}-light`, `page=teach&only=try&lang=${lang}&theme=light`, 1100, 800, [...steps, ["press", { en: "Show", ar: "إظهار", ur: "دکھائیں" }[lang]]]]);
 }
+// "Was this right?" after a tried sentence (MM-15d): what is right in one's own words, and what is said after both answers.
+const RATE = { en: ["Good answer", "Correct it"], ar: ["إجابة جيدة", "صحّحه"], ur: ["اچھا جواب", "اسے ٹھیک کریں"] };
+for (const lang of ["en", "ar", "ur"]) {
+  const [good, correct] = RATE[lang];
+  const tried = [["fill", "#el-people-could-say", "4,000 SAR?"], ["key", "Enter"]];
+  SHOTS.push([`24-rate-correct-${lang}-dark`, `page=teach&only=try&lang=${lang}`, 1440, 900, [...tried, ["press", correct]]]);
+  SHOTS.push([`24-rate-good-${lang}-light`, `page=teach&only=try&lang=${lang}&theme=light`, 1100, 800, [...tried, ["press", good]]]);
+}
 // Earlier calls (MM-15c): the offer beside "Which one is you?", a price that rose, credits for some or none, half read, held up, stopped, and what was not read.
 const OLD_WORDS = { en: [/^Read .* for /, "Stop"], ar: [/^اقرأ/, "إيقاف"], ur: [/پڑھیں$/, "روکیں"] };
 for (const lang of ["en", "ar", "ur"]) {
