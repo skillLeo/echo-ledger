@@ -16,6 +16,7 @@ use App\Filament\Infolists\TranscriptPlayerEntry;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Support\ConfirmItsYou;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
@@ -332,7 +333,8 @@ class ViewCaptureSession extends ViewRecord
 
     /**
      * "Add to the vocabulary" after an edit (VocabularyOfferV2): the word goes into the project's keyterms, or the server's
-     * shared ones, as POST /api/vocabulary/keyterms adds it (checked the same way, each list at most 200).
+     * shared ones, as POST /api/vocabulary/keyterms adds it (checked the same way, each list at most 200). A shared word
+     * counts for everyone's recordings, so the page asks "Confirm it's you" first (confirmItsYouAction()).
      *
      * @return array{ok?: bool, error?: string}
      */
@@ -349,6 +351,11 @@ class ViewCaptureSession extends ViewRecord
         if (! in_array(mb_strtolower($term), array_map('mb_strtolower', $known), true)) {
             if (count($known) >= ($target instanceof Client ? VocabularyController::MAX_CLIENT_KEYTERMS : VocabularyController::MAX_GLOBAL_KEYTERMS)) {
                 return ['error' => $target instanceof Client ? __('This project already has 200 keyterms. Remove one first.') : __('The vocabulary already has 200 keyterms. Remove one first.')];
+            }
+            if ($target === null && ! ConfirmItsYou::done()) {
+                $this->mountAction('confirmItsYou', ['word' => $term]);
+
+                return [];
             }
             $target instanceof Client ? $target->keyterms()->create(['term' => $term])
                 : app(SettingsRepository::class)->set('vocabulary.keyterms', [...$known, $term]);
@@ -1282,16 +1289,53 @@ class ViewCaptureSession extends ViewRecord
             ->modalHeading(__('Engine results'))
             ->modalSubmitAction(false)
             ->modalCancelActionLabel(__('Close'))
-            ->modalContent(fn (CaptureSession $record): View => view('filament.pages.engine-results', ['runs' => app(EngineComparison::class)->results($record), 'canSetDefault' => self::isOwner()]));
+            ->modalContent(fn (CaptureSession $record): View => view('filament.pages.engine-results', ['runs' => app(EngineComparison::class)->results($record), 'canSetDefault' => self::isOwner()]))
+            // "Make default for <language>" opens it on top of this window.
+            ->registerModalActions([$this->confirmItsYouAction()]);
     }
 
-    /** "Make default for <language>" on a run in Engine results: the whole server's routing, so the operator's alone. */
+    /**
+     * "Confirm it's you" before something on this page changes everyone's recordings (ConfirmItsYou): the server's engine
+     * order (pickEngine()) or its shared vocabulary (addToVocabulary()). After the proof, what was asked for is done.
+     */
+    public function confirmItsYouAction(): Action
+    {
+        return Action::make('confirmItsYou')->modalHeading(__('Confirm it’s you'))
+            ->modalDescription(fn (): string => ConfirmItsYou::line())
+            ->modalSubmitActionLabel(__('Continue'))->modalWidth('md')
+            ->visible(fn (): bool => self::isOwner())
+            ->beforeFormFilled(fn () => ConfirmItsYou::sendCode())
+            ->schema([ConfirmItsYou::field()])
+            ->action(function (array $data, Schema $schema, array $arguments): void {
+                ConfirmItsYou::confirm($data, $schema);
+                if (! is_string($arguments['word'] ?? null)) {
+                    $this->pickEngine((string) ($arguments['run'] ?? ''));
+
+                    return;
+                }
+                $error = $this->addToVocabulary($arguments['word'])['error'] ?? null;
+                if ($error !== null) {
+                    // The vocabulary for every recording is in Settings.
+                    Notification::make()->title($error)->url(Settings::canAccess() ? Settings::getUrl(panel: 'admin') : null)->danger()->send();
+                }
+            });
+    }
+
+    /**
+     * "Make default for <language>" on a run in Engine results: the whole server's routing, so the operator's alone, and
+     * asked for with "Confirm it's you" first, as in Settings and the Accuracy Lab.
+     */
     public function pickEngine(string $runId): void
     {
         abort_unless(self::isOwner(), 403);
         $this->assertCanChange();
         $run = $this->session()->trials()->find($runId);
         if (! $run instanceof Transcript) {
+            return;
+        }
+        if (! ConfirmItsYou::done()) {
+            $this->mountAction('confirmItsYou', ['run' => $run->id]);
+
             return;
         }
         try {
