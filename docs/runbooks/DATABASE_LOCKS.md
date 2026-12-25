@@ -29,7 +29,7 @@ Two requests that lock the same rows in a different order stop each other (a dea
 out what you do not need:
 
 1. what is used once: a pairing or sign-in code, a card licence, a request link
-2. the workspace
+2. the workspace, then its members' roles and its invitations
 3. the person (`users`)
 4. a token the person was given: a practice's speech grants, then a streaming grant
 5. the transcript, then its recording's session; a call (`assist_sessions`); a project's file that is only quoted

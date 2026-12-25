@@ -19,14 +19,17 @@ use App\Models\ConnectedApp;
 use App\Models\Device;
 use App\Models\Plan;
 use App\Models\PracticeSpeechGrant;
+use App\Models\ProviderDeletion;
 use App\Models\SttGrant;
 use App\Models\Transcript;
 use App\Models\UpgradeRequest;
+use App\Models\UsageLedgerEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\AccountDeletion;
 use App\Services\Assist\AssistBudget;
 use App\Services\Assist\AssistPlans;
+use App\Services\Assist\AssistPrepWork;
 use App\Services\Assist\AssistRecords;
 use App\Services\Assist\PracticeSpeech;
 use App\Services\Connector\ConnectedApps;
@@ -39,13 +42,16 @@ use App\Services\TranscriptStore;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\SttGrants;
 use App\Services\Usage\UsageLedger;
+use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Passport\Passport;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 require_once __DIR__.'/Support/meeting_saves.php';
@@ -100,6 +106,49 @@ describe('plans and devices', function () {
             ->and(fn () => $signIn($mac, 'Mac'))->toThrow(fn (ApiError $e) => expect($e->apiCode())->toBe('device_limit_reached'))
             ->and(Device::query()->withoutGlobalScopes()->where('user_id', $this->owner->id)->pluck('name')->all())->toBe(['Phone']);
     })->skip(fn () => ! locksRows(), ONLY_WITH_LOCKS);
+});
+
+it('takes the workspace before the person when a device signs in, as a plan request does', function () {
+    $waits = null;
+    $happened = meanwhile('/^select .* from users .*for update/', function () use (&$waits): void {
+        $waits = hasToWait(fn () => Workspace::query()->whereKey($this->owner->current_workspace_id)->lockForUpdate()->first());
+    });
+    DB::transaction(fn () => app(PairingService::class)->createDevice((int) $this->owner->current_workspace_id, $this->owner->id, ['name' => 'Laptop', 'platform' => 'macos'], null));
+
+    expect($happened())->toBe(1)->and($waits)->toBeTrue();
+})->skip(fn () => ! locksRows(), ONLY_WITH_LOCKS);
+
+it('never hands a team to a member who is just leaving when its owner\'s account goes', function () {
+    $team = Workspace::query()->findOrFail($this->owner->current_workspace_id);
+    $member = User::factory()->create();
+    app(Workspaces::class)->addMember($team, $member);
+    $leaves = fn () => app(Workspaces::class)->removeMember(Workspace::query()->findOrFail($team->id), User::query()->findOrFail($member->id));
+    $waits = null;
+    $happened = meanwhile('/^select .* from workspace_user .*order by/', function () use ($leaves, &$waits): void {
+        $waits = hasToWait($leaves);
+    });
+
+    expect(app(Workspaces::class)->ownerAfter($team, $this->owner))->toBe($member->id)->and($happened())->toBe(1)->and($waits)->toBeTrue()
+        // They are the owner now, and the last one: leaving is refused, so the team keeps one.
+        ->and($leaves)->toThrow(InvalidArgumentException::class);
+})->skip(fn () => ! locksRows(), ONLY_WITH_LOCKS);
+
+it('keeps both answers of a prep that are changed at the same moment, and none under another question', function () {
+    $prep = AssistPrep::query()->withoutGlobalScopes()->create(['workspace_id' => $this->owner->current_workspace_id, 'user_id' => $this->owner->id, 'meeting_type' => 'interview', 'title' => 'Interview',
+        'hint_level' => 'natural', 'mode' => 'fast', 'language_help' => 'off', 'status' => 'draft']);
+    $questions = fn (string ...$asked): array => ['questions' => array_map(fn (string $q): array => ['q' => $q, 'why' => '', 'answer' => 'Made.', 'type' => 'other'], $asked)];
+    $prep->forceFill(['prep_status' => 'ready', 'prep_result' => $questions('Why us?', 'Your last job?')])->save();
+    $read = fn (): AssistPrep => AssistPrep::query()->withoutGlobalScopes()->findOrFail($prep->id);
+    [$laptop, $phone] = [$read(), $read()];
+    app(AssistPrepWork::class)->editAnswer($laptop, 0, 'The team.');
+    app(AssistPrepWork::class)->editAnswer($phone, 1, 'At a bank.');
+
+    expect(array_column($read()->prep_result['questions'], 'answer'))->toBe(['The team.', 'At a bank.'])->and($read()->prep_pack)->toContain('The team.')->toContain('At a bank.');
+
+    $old = $read();
+    $read()->forceFill(['prep_result' => $questions('Another question?')])->save();
+    expect(fn () => app(AssistPrepWork::class)->editAnswer($old, 0, 'The team.'))->toThrow(NotFoundHttpException::class)
+        ->and($read()->prep_result['questions'][0]['answer'])->toBe('Made.');
 });
 
 describe('"Keep my account" while accounts are erased', function () {
@@ -301,6 +350,30 @@ describe('a run somebody else went on with', function () {
 
         expect(($this->read)()->only(['provider', 'status', 'provider_job_id', 'text']))->toBe(['provider' => 'soniox', 'status' => TranscriptStatus::Pending, 'provider_job_id' => null, 'text' => null])
             ->and(($this->read)()->meta['route'])->toBe(['used' => 'soniox', 'fallback' => true]);
+    });
+
+    it('leaves no copy at the engine it left, and books what that one cost, when its words come too late', function () {
+        // An engine that answers in the same call and keeps a copy: the copy's number comes with the answer, no row has it.
+        ($this->read)()->update(['provider' => 'elevenlabs', 'provider_job_id' => null, 'attempts' => 1]);
+        $late = ($this->read)();
+        ($this->read)()->update(['provider' => 'soniox', 'status' => TranscriptStatus::Pending, 'attempts' => 0, 'meta' => ['earlier_runs' => 1]]);
+        app(TranscriptStore::class)->complete($late->fill(['provider_job_id' => 'el-9', 'provider_transcript_id' => 'el-9']), ($this->said)('Old words'));
+
+        expect(($this->read)()->only(['provider', 'provider_job_id', 'text']))->toBe(['provider' => 'soniox', 'provider_job_id' => null, 'text' => null])
+            ->and(ProviderDeletion::query()->get(['provider', 'provider_job_id', 'provider_transcript_id'])->toArray())->toBe([['provider' => 'elevenlabs', 'provider_job_id' => 'el-9', 'provider_transcript_id' => 'el-9']]);
+        $cost = UsageLedgerEntry::query()->withoutGlobalScopes()->where('transcript_id', $this->id)->sole();
+        expect($cost->only(['provider', 'billable', 'billed_ms']))->toBe(['provider' => 'elevenlabs', 'billable' => true, 'billed_ms' => 0])->and((float) $cost->cost_usd)->toBeGreaterThan(0.0);
+    });
+
+    it('is started again once when its message and the hourly check bring the same words in Hindi letters', function () {
+        [$message, $check] = [($this->read)(), ($this->read)()];
+        app(TranscriptStore::class)->complete($message, ($this->said)('नमस्ते आप कैसे हैं'));
+        app(TranscriptStore::class)->complete($check, ($this->said)('नमस्ते आप कैसे हैं'));
+
+        Queue::assertPushed(TranscribeFinalJob::class, 1);
+        expect(($this->read)()->only(['status', 'provider_job_id']))->toBe(['status' => TranscriptStatus::Pending, 'provider_job_id' => null])
+            ->and(($this->read)()->meta)->toMatchArray(['forced_language' => 'ur', 'forced_reason' => 'devanagari'])
+            ->and(UsageLedgerEntry::query()->withoutGlobalScopes()->where('transcript_id', $this->id)->count())->toBe(1);
     });
 
     it('still takes its words when it was only marked failed meanwhile', function () {

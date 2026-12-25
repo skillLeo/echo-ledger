@@ -238,6 +238,8 @@ final class Workspaces
     public function removeMember(Workspace $workspace, User $user): void
     {
         DB::transaction(function () use ($workspace, $user): void {
+            // Their pairing codes before the workspace, as a device that redeems one takes them (PairingService::redeem()).
+            DevicePairingCode::query()->withoutGlobalScopes()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->lockForUpdate()->pluck('id');
             $roles = $this->rolesNow($workspace);
             $role = $roles[(int) $user->getKey()] ?? null;
             if ($role === null) {
@@ -276,6 +278,30 @@ final class Workspaces
             ->where(fn ($q) => $q->whereIn('capture_session_id', $own('capture_sessions'))->orWhereIn('client_id', $own('clients')))
             ->update(['revoked_at' => now()]);
         RequestLink::acrossPeople()->where('workspace_id', $workspace->id)->where('user_id', $user->getKey())->whereNull('revoked_at')->update(['revoked_at' => now()]);
+    }
+
+    /**
+     * The account of [$leaving] goes: a workspace only they own keeps an owner, the member who joined first. Returns who that
+     * is, or null when it has another owner, or nobody else at all.
+     */
+    public function ownerAfter(Workspace $workspace, User $leaving): ?int
+    {
+        $heir = DB::transaction(function () use ($workspace, $leaving): ?int {
+            $roles = $this->rolesNow($workspace);
+            if (($roles[(int) $leaving->getKey()] ?? null) !== WorkspaceRole::Owner || self::owners($roles) > 1) {
+                return null;
+            }
+            $first = DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', '!=', $leaving->getKey())
+                ->orderBy('created_at')->orderBy('user_id')->lockForUpdate()->value('user_id');
+            if ($first !== null) {
+                DB::table('workspace_user')->where('workspace_id', $workspace->id)->where('user_id', $first)->update(['role' => WorkspaceRole::Owner->value]);
+            }
+
+            return $first === null ? null : (int) $first;
+        });
+        $this->roles = [];
+
+        return $heir;
     }
 
     /**

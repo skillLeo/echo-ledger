@@ -9,6 +9,7 @@ use App\Models\Device;
 use App\Models\DevicePairingCode;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use App\Support\ServerNames;
@@ -121,7 +122,7 @@ final class PairingService
             $pairing = DevicePairingCode::query()->where('code_hash', $hash)->lockForUpdate()->first();
             // Since v1.5 an account in its deletion grace signs nothing in, nor someone no longer in the code's workspace
             // (their codes are dropped then; this covers a race).
-            $owner = $pairing === null ? null : self::onePersonAtATime($pairing->user_id);
+            $owner = $pairing === null ? null : self::onePersonAtATime($pairing->workspace_id, $pairing->user_id);
             if ($pairing === null || $pairing->used_at !== null || $pairing->expires_at->isPast() || ! $owner instanceof User || $owner->isBeingDeleted() || $owner->isSuspended()
                 || app(Workspaces::class)->roleOf($owner, $pairing->workspace_id) === null) {
                 throw ValidationException::withMessages(['pairing_code' => 'This code is invalid, expired, or already used.']);
@@ -136,9 +137,14 @@ final class PairingService
         });
     }
 
-    /** The person, their row locked until the transaction ends: two devices signing in at once cannot both take the plan's last place. */
-    private static function onePersonAtATime(int $userId): ?User
+    /**
+     * The person, their row locked until the transaction ends: two devices signing in at once cannot both take the plan's
+     * last place. The workspace first, as everywhere (docs/runbooks/DATABASE_LOCKS.md): the new device's row asks for it too.
+     */
+    public static function onePersonAtATime(int $workspaceId, int $userId): ?User
     {
+        Workspace::query()->whereKey($workspaceId)->lockForUpdate()->first(['id']);
+
         return User::query()->whereKey($userId)->lockForUpdate()->first();
     }
 
@@ -188,7 +194,7 @@ final class PairingService
      */
     public function createDevice(int $workspaceId, int $userId, array $attributes, ?string $ip, ?string $country = null, ?string $signedInWith = null): array
     {
-        self::onePersonAtATime($userId);
+        self::onePersonAtATime($workspaceId, $userId);
         // Since v1.6 (P3): the same install of the same person signs in again on its own row ("Signed in again").
         $installId = $attributes['install_id'] ?? null;
         $again = is_string($installId) && $installId !== ''

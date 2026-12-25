@@ -124,7 +124,7 @@ final class EngineComparison
         DB::transaction(function () use ($run, $session): void {
             // All of them as they are now, under their locks: a version the person chooses at this moment (Retranscriber::choose)
             // is the transcript to keep, not the second version to throw away.
-            $now = $session->transcripts()->whereIn('kind', [TranscriptKind::Alternate->value, TranscriptKind::Final->value, TranscriptKind::Trial->value])->lockForUpdate()->get();
+            $now = $session->allTranscripts()->whereIn('kind', [TranscriptKind::Alternate->value, TranscriptKind::Final->value, TranscriptKind::Trial->value])->lockForUpdate()->get();
             $this->assertRun($now->firstWhere('id', $run->id) ?? throw new RuntimeException('That is not a comparison run.'));
             $alternate = $now->firstWhere('kind', TranscriptKind::Alternate);
             if ($alternate instanceof Transcript) {

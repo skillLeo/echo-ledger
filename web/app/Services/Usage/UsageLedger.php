@@ -176,9 +176,10 @@ final class UsageLedger
     /**
      * Stores the provider minutes of a completed final transcript. Returns the existing row when the same provider
      * job was recorded before (a webhook and the reconciler may both complete it). A transcript takes the person's
-     * minutes once (minutesTaken): a run after that has its cost and no billed minutes.
+     * minutes once (minutesTaken): a run after that has its cost and no billed minutes, and so has one whose words came too
+     * late to be kept ([$kept] false).
      */
-    public function recordFinal(Transcript $transcript, NormalizedTranscript $result): ?UsageLedgerEntry
+    public function recordFinal(Transcript $transcript, NormalizedTranscript $result, bool $kept = true): ?UsageLedgerEntry
     {
         $provider = $transcript->providerKey();
         // The session may already be soft-deleted when a late webhook completes the job.
@@ -232,7 +233,7 @@ final class UsageLedger
                 'transcript_id' => $transcript->id,
                 'source' => $ownKey ? UsageLedgerEntry::SOURCE_OWN_KEY : UsageLedgerEntry::SOURCE_SERVER,
                 ...$this->pricing($provider, $useCase, max(0, $duration), $channels, $billable),
-                ...(self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
+                ...(! $kept || self::minutesTaken($transcript, $billable) ? ['billed_ms' => 0] : []),
                 'model' => is_string($model) ? mb_substr($model, 0, 64) : null,
                 'occurred_at' => now(),
             ],
