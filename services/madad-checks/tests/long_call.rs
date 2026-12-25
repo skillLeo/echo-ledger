@@ -98,11 +98,12 @@ fn lines_that_nobody_says_stay_small_too() {
     let of = |text: String, facts: Vec<Fact>| {
         move |n: u64| Line { facts: facts.clone(), shown: serde_json::from_value(json!({"text": text, "from": "ear1"})).expect("a text"), ..line(&format!("them-{n}"), n * 4_000, "Yes.") }
     };
-    let kinds: [(&str, Box<dyn Fn(u64) -> Line>); 5] = [
+    let kinds: [(&str, Box<dyn Fn(u64) -> Line>); 6] = [
         ("one long word", Box::new(of("a".repeat(60_000), vec![]))),
         ("many short words", Box::new(of("a ".repeat(2_000), vec![]))),
         ("many facts", Box::new(of("1".into(), vec![fact(json!({"state": "unsure"})); 500]))),
         ("facts with long lists", Box::new(of("1".into(), vec![fact(json!({"value": vec![1; 5_000]}))]))),
+        ("other values with long lists", Box::new(of("1".into(), vec![fact(json!({"also": [{"kind": "number", "value": vec![1; 5_000]}]}))]))),
         ("facts with many meanings", Box::new(of("1".into(), vec![fact(json!({"two_meanings": vec![""; 5_000]}))]))),
     ];
     for (what, one) in kinds {
