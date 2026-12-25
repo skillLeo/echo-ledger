@@ -228,6 +228,7 @@ it('says what happens at a limit, and counts what all limits together cost for o
 
 it('shows a kind whose saved number is out of its range as off, as calls have it, and says why', function (string $part, int $saved, string $id, string $name) {
     openEngines();
+    app(CallSwitch::class)->set(true, 0);
     $usual = app(AiSteps::class)->usual($id);
     app(SettingsRepository::class)->set("madad.ask.{$id}", ['on' => true, ...$usual, $part => $saved, 'by' => 0, 'at' => now()->toIso8601String()]);
     $this->signInAsAdmin();
