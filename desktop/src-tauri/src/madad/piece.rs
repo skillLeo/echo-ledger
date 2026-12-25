@@ -75,7 +75,8 @@ enum May {
     Yes,
     /// The checks stood still, or nobody knows: a line of this time can be asked for, what was said around it cannot.
     NotAround,
-    /// Our user had switched it off: nothing of this time leaves.
+    /// Our user had switched it off, or the other side, whom the microphone hears through loudspeakers: nothing of this time
+    /// leaves.
     No,
 }
 
@@ -113,8 +114,10 @@ impl Times {
     }
 
     fn note(&mut self, at_ms: u64) {
-        for (times, muted) in self.sides.iter_mut().zip(self.muted) {
-            let may = if muted { May::No } else { self.call };
+        // The file has what the microphone heard, their voice too, and nobody can take it out again.
+        let [me, them] = self.muted;
+        for (times, stays) in self.sides.iter_mut().zip([me || them, them]) {
+            let may = if stays { May::No } else { self.call };
             // The clock of the recording never goes back; what was said about a time stays.
             let last = times.last().map_or((0, May::NotAround), |last| *last);
             if last.1 != may {
@@ -123,8 +126,10 @@ impl Times {
         }
     }
 
+    /// Whether a line of this side may be asked for now. What was said while both voices were on may go also while the other
+    /// one is off.
     fn may_now(&self, side: Side) -> bool {
-        self.sides[side as usize].last().is_some_and(|(_, may)| *may == May::Yes)
+        self.call == May::Yes && !self.muted[side as usize]
     }
 
     /// The stretches of `side` that are not open, with what they are.

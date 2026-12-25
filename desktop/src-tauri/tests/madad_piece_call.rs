@@ -114,6 +114,7 @@ impl Here for App {
     fn listen(&self, _: &str, side: Channel, sink: Option<CheckSink>) {
         lock(&self.sinks)[side.index()] = sink;
     }
+    fn quiet(&self, _: &str, _: Channel, _: bool) {}
     fn translate(&self, _: Option<&str>) {}
     fn folder(&self, recording: &str) -> Option<PathBuf> {
         assert_eq!(recording, "rec-1");

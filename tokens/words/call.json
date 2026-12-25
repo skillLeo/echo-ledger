@@ -2203,15 +2203,15 @@
       "note": "New text, not in the design: under the captions while our user has switched their own voice off"
     },
     "voice.offThem": {
-      "en": "Their voice is not written now.",
-      "ar": "صوت {name} لا يُكتب الآن.",
-      "ur": "{name} کی آواز ابھی نہیں لکھی جا رہی۔",
-      "note": "New text, not in the design: the same for the other side"
+      "en": "Nothing is written while they speak.",
+      "ar": "لا يُكتب شيء أثناء كلام {name}.",
+      "ur": "{name} کے بولتے وقت کچھ نہیں لکھا جاتا۔",
+      "note": "New text, not in the design: the same for the other side. Our microphone rests while they speak: through loudspeakers it hears them too, so nothing of either is written then"
     },
     "voice.recorded": {
-      "en": "The recording goes on.",
-      "ar": "التسجيل مستمر.",
-      "ur": "ریکارڈنگ جاری ہے۔",
+      "en": "The recording goes on, so the text after the call can have it.",
+      "ar": "التسجيل مستمر، لذا قد يظهر ذلك في النص بعد المكالمة.",
+      "ur": "ریکارڈنگ جاری ہے، اس لیے کال کے بعد کی تحریر میں یہ آ سکتا ہے۔",
       "note": "New text, not in the design: after the two lines above, never while the recording is paused"
     },
     "voice.turnOn": {

@@ -20,6 +20,10 @@ use super::writer::{MonoWav, encode_mono_flac_from_wav, encode_stereo_flac_from_
 /// measured against when packets reached the recorder, not when they were captured.
 pub const MIN_SLEEP_NS: u64 = 1_000_000_000;
 
+/// The other person's voice comes out of the loudspeakers and into the microphone, later than the computer plays it, and
+/// the room keeps it for a moment: this long after they were heard (in frames, 0.5 s) the microphone may still hear them.
+pub const IN_THE_ROOM: u64 = TARGET_RATE as u64 / 2;
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct RecordingOutput {
     pub dir: PathBuf,
@@ -60,6 +64,10 @@ pub struct Recorder {
     t0_ns: Option<u64>,
     live: LiveFeed,
     checks: [Option<CheckSink>; 2],
+    /// The sides whose voice the person switched off ([`Recorder::set_quiet`]).
+    quiet: [bool; 2],
+    /// Until which frame the microphone may hear the other side ([`IN_THE_ROOM`]).
+    theirs_until: u64,
     /// Where each side's last packet ended in its file (what follows is silence until the next one).
     sound_end: [u64; 2],
     levels: [f32; 2],
@@ -98,6 +106,8 @@ impl Recorder {
             t0_ns: None,
             live: LiveFeed::default(),
             checks: [None, None],
+            quiet: [false, false],
+            theirs_until: 0,
             sound_end: [0, 0],
             levels: [0.0, 0.0],
             heard: [0, 0],
@@ -132,9 +142,17 @@ impl Recorder {
         self.live.look(self.sleep_clock.read().awake_ns);
     }
 
-    /// The caption stream of a side gets silence in place of its sound, or the sound again. What is recorded is the same.
+    /// The person switched the voice of a side off, or on again. Whoever gets the sound beside the file gets silence as long
+    /// as it was, so every word keeps its time; the file is the same. With the other side off, the microphone rests too while
+    /// they are heard: through loudspeakers it hears them, and their words would come back as ours. Whether the call plays in
+    /// headphones nobody can say for sure (a call app may have a device of its own), so it rests with them as well.
     pub fn set_quiet(&mut self, channel: Channel, quiet: bool) {
-        self.live.keep_quiet(channel, quiet);
+        self.quiet[channel.index()] = quiet;
+    }
+
+    /// Whether what this side has at frame `start` stays here.
+    fn stays(&self, channel: Channel, start: u64) -> bool {
+        self.quiet[channel.index()] || channel == Channel::Mic && self.quiet[Channel::System.index()] && start < self.theirs_until
     }
 
     /// Where a side's pieces go for the checks, beside the captions' sink; `None` sends that side nowhere.
@@ -202,8 +220,19 @@ impl Recorder {
         self.levels[chunk.channel.index()] = level;
         if level >= HEARD_LEVEL {
             self.heard[chunk.channel.index()] += body.len() as u64;
+            if chunk.channel == Channel::System {
+                self.theirs_until = start + body.len() as u64 + IN_THE_ROOM;
+            }
         }
 
+        // From here on it is for others: a voice that is off is silence for every one of them.
+        let silence;
+        let body = if self.stays(chunk.channel, start) {
+            silence = vec![0.0; body.len()];
+            &silence[..]
+        } else {
+            body
+        };
         // The caption streams are given every moment of the recording, its quiet ones as they pass (`live_feed`).
         self.live.sound(chunk.channel, timeline.cursor() - body.len() as u64, body);
         self.live.reached(self.mic_tl.cursor().max(self.sys_tl.cursor()), now.awake_ns);
