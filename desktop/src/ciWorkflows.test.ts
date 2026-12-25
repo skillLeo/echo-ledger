@@ -636,6 +636,113 @@ describe("the long random runs go once a night, never on a push (CI-NIGHT)", () 
   });
 });
 
+describe("a push tests only the Madad crates it changes, several on one machine (CI-CRATES)", () => {
+  const made = { "madad-core": [], "madad-days": ["madad-core"], "madad-engines": ["madad-core"], "madad-file": [], "madad-late": ["madad-days"], "madad-sound": [] } as Record<string, string[]>;
+  const world = () => {
+    const repo = scratch("ci-crates-");
+    const git = (...args: string[]) => {
+      const done = spawnSync("git", ["-c", "user.name=ci", "-c", "user.email=ci@example.test", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
+      expect(done.status, `git ${args.join(" ")}: ${done.stderr}`).toBe(0);
+    };
+    const commit = (file: string, text = `${file}\n`) => {
+      mkdirSync(join(repo, file, ".."), { recursive: true });
+      writeFileSync(join(repo, file), text);
+      git("add", "-A");
+      git("commit", "-q", "-m", file);
+    };
+    /** The crates of each machine for the commit checked out. */
+    const groups = (all = "") => {
+      const done = spawnSync("bash", [join(github, "scripts/madad-crates.sh")], { cwd: repo, encoding: "utf8", env: { ...process.env, ALL: all } });
+      expect(done.status, `${done.stdout}${done.stderr}`).toBe(0);
+      return (JSON.parse(done.stdout) as { name: string; crates: string }[]).map((group) => {
+        expect(group.name).toBe(group.crates.split(" ").join(", "));
+        return group.crates.split(" ");
+      });
+    };
+    git("init", "-q", "-b", "madad/main");
+    for (const [name, needs] of Object.entries(made)) {
+      commit(`services/${name}/Cargo.toml`, `[package]\nname = "${name}"\n[dependencies]\nserde = "1"\n${needs.map((need) => `${need} = { path = "../${need}" }\n`).join("")}`);
+    }
+    git("update-ref", "refs/remotes/origin/madad/main", "HEAD");
+    return { repo, git, commit, groups };
+  };
+  const every = Object.keys(made);
+
+  it.runIf(process.platform !== "win32")("a card's push: its own crates and those built with them, not what it took in from the joined branch", () => {
+    const { git, commit, groups } = world();
+    git("checkout", "-q", "-b", "ci/madad-1");
+    commit("services/madad-core/src/lib.rs");
+    git("update-ref", "refs/remotes/origin/ci/madad-1", "HEAD");
+    git("checkout", "-q", "-b", "madad/card");
+    commit("docs/card.md");
+    expect(groups(), "nothing of a crate").toEqual([]);
+    commit("services/madad-sound/src/lib.rs");
+    expect(groups()).toEqual([["madad-sound"]]);
+    commit("services/madad-days/src/lib.rs");
+    expect(groups().flat().sort(), "madad-late is built with madad-days").toEqual(["madad-days", "madad-late", "madad-sound"]);
+    commit("services/madad-core/src/again.rs");
+    expect(groups().flat().sort(), "through madad-days too").toEqual(every.filter((name) => name !== "madad-file"));
+    // Joined already: the joined branch says nothing about it, so it is compared with madad/main.
+    git("update-ref", "refs/remotes/origin/ci/madad-1", "HEAD");
+    expect(groups().flat().sort()).toEqual(every.filter((name) => name !== "madad-file"));
+  });
+
+  it.runIf(process.platform !== "win32")("every crate when asked, without a branch to compare with, and when a file that crates read or this list itself changed", () => {
+    const { git, commit, groups } = world();
+    git("checkout", "-q", "-b", "madad/card");
+    commit("services/madad-file/src/lib.rs");
+    expect(groups()).toEqual([["madad-file"]]);
+    expect(groups("true").flat().sort()).toEqual(every);
+    // The slowest crate and the two shortest fill one machine; the others share.
+    expect(groups("true").length).toBeLessThan(every.length);
+    for (const file of ["tools/madad-pretend-call/calls/story.jsonl", ".github/scripts/madad-crates.sh", ".github/workflows/madad-crates.yml"]) {
+      git("checkout", "-q", "-B", "madad/other", "madad/main");
+      commit(file);
+      expect(groups().flat().sort(), file).toEqual(every);
+    }
+    git("checkout", "-q", "madad/card");
+    git("update-ref", "-d", "refs/remotes/origin/madad/main");
+    expect(groups().flat().sort(), "nothing to compare with").toEqual(every);
+  });
+
+  it.runIf(process.platform !== "win32")("a command goes on after a crate where it fails, names that crate and is red", () => {
+    const { repo } = world();
+    const each = (...args: string[]) => spawnSync("bash", [join(github, "scripts/each-crate.sh"), ...args], { cwd: repo, encoding: "utf8", env: { ...process.env, CRATES: "madad-core services/madad-days madad-file" } });
+    const all = each("grep", "-q", "serde", "Cargo.toml");
+    expect(all.status, all.stdout + all.stderr).toBe(0);
+    const some = each("sh", "-c", "pwd; grep -q madad-core Cargo.toml");
+    expect(some.status).toBe(1);
+    expect(some.stdout.match(/\/services\/madad-\w+/g)?.slice(0, 3)).toEqual(["/services/madad-core", "/services/madad-days", "/services/madad-file"]);
+    expect(some.stdout.match(/::error title=[^:]+::/g)).toEqual(["::error title=madad-file::"]);
+    expect(each("--with", "tests/speed.rs", "false").status, "no crate has that file").toBe(0);
+    expect(each().status, "no command").toBe(2);
+  });
+
+  it("the outside files that a crate's code and tests read are in the list", () => {
+    const script = read("scripts/madad-crates.sh");
+    const outside = new Set<string>();
+    for (const crate of readdirSync(join(root, "services")).filter((name) => name.startsWith("madad-"))) {
+      const from = join(root, "services", crate);
+      for (const file of readdirSync(from, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".rs") && !name.startsWith("target"))) {
+        for (const [, path] of readFileSync(join(from, file), "utf8").matchAll(/"[^"\n]*?(?:\.\.\/)+((?:docs|tools|web|desktop)\/[\w./-]+)/g)) outside.add(path);
+      }
+    }
+    expect(outside.size, "still found").toBeGreaterThan(2);
+    const listed = [...script.matchAll(/ ((?:docs|tools|web|desktop)\/[\w./-]+)/g)].map((found) => found[1]);
+    for (const path of outside) expect(listed.some((one) => path === one || path.startsWith(`${one}/`)), path).toBe(true);
+  });
+
+  it("the workflow asks that script, and all of them run on madad/main, a joined branch and by hand", () => {
+    const crates = read("workflows/madad-crates.yml");
+    expect(crates).toContain("groups=$(bash .github/scripts/madad-crates.sh)");
+    expect(crates).toContain("ALL: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/madad/main' || startsWith(github.ref, 'refs/heads/ci/') || startsWith(github.ref, 'refs/heads/madad/ci-') }}");
+    expect(crates).toContain("group: ${{ fromJSON(needs.find.outputs.groups) }}");
+    const cargo = steps(crates).filter((step) => /\bcargo (test|clippy) /.test(step.text) && step.name !== "Ten thousand random runs");
+    expect(cargo).toHaveLength(4);
+    for (const step of cargo) expect(step.text, step.name).toContain("run: bash .github/scripts/each-crate.sh ");
+  });
+});
+
 describe("the heavy builds run only for v1.1, main, v* tags, pull requests into v1.1 and runs by hand (CI-HEAVY)", () => {
   // A push to every working branch queued for GitHub's scarce macOS runners and mailed the owner each failed run.
   const on = (workflow: string) => workflow.slice(workflow.indexOf("\non:\n"), workflow.indexOf("\npermissions:"));
