@@ -57,6 +57,15 @@ export class Cards {
     this.#cards.add(id);
   }
 
+  /** A card or a sentence that breaks the schema was there all the same: what follows may name it. */
+  lose(type, data) {
+    if (type === 'check.card' && data?.card?.id) {
+      this.card = { id: data.card.id };
+      this.#cards.add(data.card.id);
+    }
+    if (type === 'say.text' && data?.id) this.sentence = { id: data.id, why: {} };
+  }
+
   /** The value or the day a card names is the one its line says. */
   #fitsItsLine(where, { check, vars, proof = [], why }, { facts }, wall) {
     const fact = facts.find((one) => one.id === why.fact_id);
