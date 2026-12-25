@@ -193,7 +193,8 @@ mod tests {
     #[test]
     fn no_way_to_the_sound_but_through_all_the_others() {
         // No yes, a refused call, a server that would keep it, refused captions: the devices were never opened.
-        let ways: [(&str, fn(&It)); 5] = [
+        type Way = (&'static str, fn(&It));
+        let ways: [Way; 5] = [
             ("somebody said no", |it| it.does(ReadOnly::end)),
             ("the server refused", |it| {
                 it.does(|r| r.yes(1));

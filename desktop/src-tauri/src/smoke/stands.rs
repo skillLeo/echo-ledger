@@ -127,6 +127,7 @@ pub fn made_up_recording() -> Option<Recorded> {
         reads: crate::words::language(),
         speaks: None,
         with: None,
+        keeps_nothing: false,
     })
 }
 
