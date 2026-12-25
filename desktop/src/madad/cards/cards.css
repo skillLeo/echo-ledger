@@ -109,3 +109,5 @@ button.mdc-day:focus-visible { outline: var(--el-focus-width) solid var(--el-rol
 .mdc-point-says[data-face="ur"] { line-height: 1.95; }
 .mdc[dir="rtl"] .mdc-point-says { text-align: right; }
 .mdc[dir="ltr"] .mdc-point-says { text-align: left; }
+
+.mdc-whole { white-space: nowrap; }

@@ -132,6 +132,25 @@ function measure() {
     const [r, own] = [row.getBoundingClientRect(), row.closest(".mdf-strip").getBoundingClientRect()];
     if (r.top < own.top - 0.5 || r.bottom > own.bottom + 0.5) problems.push(`"${row.textContent.trim().slice(0, 40)}" is higher than the strip`);
   }
+  // Urdu letters in one line are higher than the line: what is drawn of them has to lie inside the box that would cut it.
+  const pen = document.createElement("canvas").getContext("2d");
+  for (const el of document.querySelectorAll(".mdf *, .mdf-small *")) {
+    const own = getComputedStyle(el);
+    if (el.childElementCount > 0 || own.whiteSpace !== "nowrap" || el.closest("[data-face]")?.dataset.face !== "ur" || !/[\u0600-\u06FF]/.test(el.textContent) || !seen(el) || el.closest(".mdf-only-heard, .mds-told")) continue;
+    let box = el;
+    while (box && !["hidden", "clip"].includes(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!box) continue;
+    const mark = document.createElement("span");
+    mark.style.cssText = "display: inline-block; width: 0; height: 0";
+    el.prepend(mark);
+    const line = mark.getBoundingClientRect().bottom;
+    mark.remove();
+    pen.font = `${own.fontWeight} ${own.fontSize} ${own.fontFamily}`;
+    const ink = pen.measureText(el.textContent);
+    const [r, by] = [box.getBoundingClientRect(), 0.75];
+    const lost = Math.max(r.top - (line - ink.actualBoundingBoxAscent), line + ink.actualBoundingBoxDescent - r.bottom);
+    if (lost > by) problems.push(`the letters of "${el.textContent.trim().slice(0, 30)}" are cut by ${lost.toFixed(1)}`);
+  }
   const scrolls = [...document.querySelectorAll(".mdf-strip-cards, .mds-in[data-fit=scroll] .mdc")].map((el) => el.scrollHeight - el.clientHeight).filter((by) => by > 1);
   const strip = document.querySelector(".mdf-strip")?.getBoundingClientRect().height ?? null;
   const cut = [...document.querySelectorAll(".mdf *, .mdf-small *")].filter((el) => el.childElementCount === 0 && seen(el) && !el.closest(".mdf-only-heard, .plain-middle, .mdb") && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible").map((el) => el.textContent.trim());
@@ -162,7 +181,9 @@ const stopped = () => {
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
   const top = document.elementFromPoint(x, y);
   const seen = top && shown.some((one) => one.contains(top) || top.contains(one));
-  return { n: Number(el.dataset.stop ?? -1), name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.className, marked, seen };
+  // The browser itself stops at a part that scrolls, so that the arrow keys can move it.
+  const scrolls = el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== "visible";
+  return { n: Number(el.dataset.stop ?? -1), scrolls, name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 40) || el.className, marked, seen };
 };
 
 async function walk(page) {
@@ -170,12 +191,15 @@ async function walk(page) {
   await page.evaluate(() => document.activeElement?.blur());
   const reached = new Set();
   const wrong = [];
-  for (let i = 0; i < names.length + 2; i++) {
+  // An open pop-up starts the walk at itself: behind the last button it leaves the page once and goes on from the top.
+  let left = 0;
+  for (let i = 0; i < names.length * 2 + 8 && left < 2; i++) {
     await page.keyboard.press("Tab");
     const at = await page.evaluate(stopped);
-    if (!at || reached.has(at.n)) break;
-    reached.add(at.n);
-    if (at.n < 0) wrong.push(`the keyboard stops at "${at.name}", which nobody can press`);
+    if (!at) { left++; continue; }
+    if (at.n >= 0 && reached.has(at.n)) break;
+    if (at.n >= 0) reached.add(at.n);
+    if (at.n < 0 && !at.scrolls) wrong.push(`the keyboard stops at "${at.name}", which nobody can press`);
     if (!at.marked) wrong.push(`nothing shows that the keyboard is on "${at.name}"`);
     if (!at.seen) wrong.push(`the keyboard is on "${at.name}", but it lies under something or outside the window`);
   }

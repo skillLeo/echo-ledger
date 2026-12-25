@@ -14,7 +14,8 @@ import { answersOf, cardFor } from "./shown";
 
 const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
 const sample = (name: string) => JSON.parse(readFileSync(join(SAMPLES, `${name}.json`), "utf8")).data;
-const cards: CheckCard[] = [...readdirSync(join(SAMPLES, "cards")).map((file) => sample(`cards/${file.replace(".json", "")}`).card), sample("check.card").card];
+// The contract's own card first: it is the one meant by its number alone.
+const cards: CheckCard[] = [sample("check.card").card, ...readdirSync(join(SAMPLES, "cards")).map((file) => sample(`cards/${file.replace(".json", "")}`).card)];
 const cardOf = (check: number, title?: string) => cards.find((card) => card.check === check && (!title || card.title_key === title))!;
 const LANGS: WindowLang[] = ["en", "ar", "ur"];
 const KINDS = Object.keys(PRIVACY) as PrivacyKind[];
@@ -187,7 +188,7 @@ it("shows what was missed, each point with who said it and when, and tells it to
   const missed = sample("say.text-missed") as Say & { points: { line_id: string; text: string }[] };
   draw({ call: { state, say: missed }, lineStart: (id) => (id === "them-236" ? 521_000 : undefined) });
   expect([...document.querySelectorAll(".mdc-point-says")].map((el) => el.textContent)).toEqual(missed.points.map((point) => point.text));
-  expect(document.querySelector(".mdc-point:last-child")!.textContent).toMatch(/James said · .*8:41/);
+  expect(document.querySelector(".mdc-point:last-child")!.textContent).toMatch(/James\u2069? said · .*8:41/);
   expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain(missed.points.map((point) => point.text).join(" "));
   // Nothing in it is to be said aloud, so there is nothing to copy and no other way to say it.
   expect(document.querySelector(".mds-place--say button")).toBeNull();
