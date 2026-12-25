@@ -512,6 +512,8 @@ it('takes no deal from a document, a voice note or a web page, none from a call 
         ->and($door->deal())->toBe([])
         ->and($door->addFact([...$call, 'status' => 'accepted']))->not->toBeNull()
         ->and($door->addFact([...$call, 'status' => 'agreed', 'closed_by' => 'read_back']))->not->toBeNull()
-        ->and($door->addFact([...$call, 'status' => 'agreed', 'closed_by' => 'user']))->not->toBeNull()
+        // The same words with the same standing are the same fact, whoever closed it; other words are another one.
+        ->and($door->addFact([...$call, 'status' => 'agreed', 'closed_by' => 'user']))->toBeNull()
+        ->and($door->addFact([...$call, 'quote' => 'five thousand for the website', 'status' => 'agreed', 'closed_by' => 'user']))->not->toBeNull()
         ->and($door->addFact(['kind' => 'price', 'status' => 'agreed', 'closed_by' => 'user', 'quote' => 'five thousand', 'source_type' => 'user', 'made_by' => 'user']))->not->toBeNull();
 });
