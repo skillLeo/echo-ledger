@@ -260,7 +260,7 @@ class DictationCapacityTest : AppTest() {
         val tokens = server.requestsTo("POST", "/api/stt/token").map { it.bodyText() }
         assertEquals(listOf(false, false, false, true), tokens.map { it.contains("\"fallback\":\"soniox\"") })
         assertTrue(tokens.all { it.contains("\"protocols\":[\"soniox_rt_header\",\"soniox_rt\"]") })
-        assertTrue("its configuration first", sonioxText.first().contains("stt-rt-v5"))
+        assertTrue("its configuration first", sonioxText.first().contains("stt-rt-v6"))
         assertFalse("never unavailable: ${messages.toSet()}", messages.any { it == DictationTokens.UNAVAILABLE })
         assertTrue(tokens.all { it.contains("\"reports_all\":true") })
         // While Soniox's stream runs, its report is checkpointed under its own token's grant (API 2.0.0-bx).

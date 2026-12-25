@@ -177,7 +177,10 @@ final class DocumentText
         return is_array($size) && $size[0] > 0 && $size[1] > 0 ? $size[0] * $size[1] : null;
     }
 
-    /** A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size), upright as its camera says. */
+    /**
+     * A photo as a JPEG whose long edge is at most PHOTO_EDGE_PX (smaller ones keep their size), standing upright: a phone
+     * saves a page that was held upright lying on its side, with a note how to turn it, and the JPEG made here has no such note.
+     */
     public static function scaledPhoto(string $bytes, ?int $edge = null): string
     {
         $edge ??= (int) config('assist_prep.photo_edge_px', self::PHOTO_EDGE_PX);
