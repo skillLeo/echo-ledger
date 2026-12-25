@@ -43,6 +43,12 @@ pub struct Held {
     why: Option<String>,
     /// The recording that ended because somebody said no while it ran.
     stopped: Option<String>,
+    /// The recording that is over and not decided yet: its files are being finished, and a no still finds it.
+    over: Option<String>,
+    /// The last recording somebody said no to. It goes, whatever else was chosen for it.
+    goes: Option<String>,
+    /// That recording again, until somebody was told that it went.
+    untold: Option<String>,
     /// The app finds calls by itself now, so it tells the end of every call that has a name.
     finds_calls: bool,
 }
@@ -69,7 +75,7 @@ impl Held {
             // The same call, asked for once more: what either start wanted.
             self.wants = Wants { captions: self.wants.captions || wants.captions, project: wants.project.or(self.wants.project.take()) };
         } else {
-            (self.wants, self.stopped) = (wants, None);
+            (self.wants, self.stopped, self.over) = (wants, None, None);
         }
         if opens {
             self.why = None;
@@ -97,17 +103,45 @@ impl Held {
         Some(Start { source, by_itself, wants: self.wants.clone(), yes })
     }
 
-    /// "Someone said no", before the call or in it. The recording to stop and delete, when one runs.
+    /// "Someone said no", before the call, in it, or right after it while its files are being finished. The recording to stop
+    /// and delete, when there is one. A press that came later than that changes nothing: that recording is decided and stands in
+    /// the window, so nothing may say that it is deleted.
     pub fn no(&mut self) -> Option<String> {
+        let recording = self.given.as_ref().map(|given| given.recording.clone()).or_else(|| self.over.take());
+        if recording.is_none() && !self.waits {
+            return None;
+        }
         if let Some(step) = self.now.step() {
             step.someone_said_no();
         }
         self.why = None;
         self.waits = true;
-        if let Some(given) = &self.given {
-            self.stopped = Some(given.recording.clone());
+        if recording.is_some() {
+            (self.stopped, self.goes, self.untold) = (recording.clone(), recording.clone(), recording.clone());
         }
-        self.given.as_ref().map(|given| given.recording.clone())
+        recording
+    }
+
+    /// It is decided now what becomes of `recording`. True: somebody said no to it until this moment, so it goes. In one step
+    /// with [`Self::no`]: either this finds the no, or the no finds nothing any more.
+    pub fn decided(&mut self, recording: &str) -> bool {
+        self.over.take_if(|over| over == recording);
+        self.goes(recording)
+    }
+
+    /// Whether somebody said no to `recording`.
+    pub fn goes(&self, recording: &str) -> bool {
+        self.goes.as_deref() == Some(recording)
+    }
+
+    /// Whether the person still has to be told that `recording` went after a no: its call is over, so no step says it. Once.
+    pub fn must_tell(&mut self, recording: &str) -> bool {
+        self.untold.take_if(|untold| untold == recording).is_some() && !self.now.step().is_some_and(|step| step.refused())
+    }
+
+    /// Somebody signed out: nothing of their call stays, only a no to a recording that is still being finished.
+    pub fn forget(&mut self) {
+        *self = Self { goes: self.goes.take(), ..Self::default() };
     }
 
     pub fn ask_again(&mut self) {
@@ -152,11 +186,12 @@ impl Held {
 
     /// The recording that ran is over. The next start asks again.
     pub fn recording_over(&mut self) {
-        // A voice note ended, or a recording from before the window was switched on.
-        if self.given.take().is_none() || self.stopped.is_some() {
+        // None: a voice note ended, or a recording from before the window was switched on.
+        let Some(given) = self.given.take() else { return };
+        if self.stopped.is_some() {
             return;
         }
-        self.waits = false;
+        (self.waits, self.over) = (false, Some(given.recording));
         if !self.now.end_is_told(self.finds_calls) {
             self.now.over();
         }
@@ -170,6 +205,10 @@ impl Held {
     }
 
     pub fn window_closed(&mut self) {
+        // The yes is given and its start is under way: only a no takes it back.
+        if self.starting {
+            return;
+        }
         self.now.window_closed(self.finds_calls);
         if self.now.step().is_none() {
             (self.waits, self.why, self.stopped) = (false, None, None);
@@ -182,6 +221,11 @@ impl Held {
             return None;
         }
         self.now.step().map(|step| &*step)
+    }
+
+    /// The start after the yes is under way: only a no counts now.
+    pub fn starting(&self) -> bool {
+        self.starting
     }
 
     /// The step in the window comes after a recording that was deleted: then "nothing was heard" would not be true.
@@ -313,6 +357,104 @@ mod tests {
         assert!(held.step().unwrap().refused());
     }
 
+    /// `app`'s recording "rec-1" ran after its yes and is over now; its files are being finished.
+    fn just_over(app: &str, finds_calls: bool) -> Held {
+        let mut held = Held::default();
+        held.finds_calls(finds_calls);
+        let start = pressed_and_agreed(&mut held, app);
+        assert!(held.began("rec-1", &start.yes));
+        held.start_ended(Some(start.yes), None);
+        held.recording_over();
+        held
+    }
+
+    #[test]
+    fn a_no_at_the_very_end_of_a_call_still_deletes_it() {
+        // While its files are being finished, before the recorder is through.
+        let mut held = Held::default();
+        let start = pressed_and_agreed(&mut held, "zoom");
+        assert!(held.began("rec-1", &start.yes));
+        held.start_ended(Some(start.yes), None);
+        assert_eq!(held.no().as_deref(), Some("rec-1"));
+        held.recording_over();
+        assert!(!held.decided("rec-2"), "never another one");
+        assert!(held.decided("rec-1"), "found where it is decided");
+        assert!(held.step().is_some_and(Step::refused) && held.after_a_stop());
+        assert!(!held.must_tell("rec-1"), "the window says it");
+
+        // Between that and the decision. The app follows the call, or nothing tells its end.
+        for (app, finds) in [("zoom", true), ("zoom", false), ("other", true)] {
+            let mut held = just_over(app, finds);
+            assert_eq!(held.no().as_deref(), Some("rec-1"), "{app}");
+            assert!(held.decided("rec-1"), "{app}");
+            let window = held.step().is_some_and(Step::refused);
+            assert_eq!(window, finds && app == "zoom", "{app}: a call that is over has no step");
+            assert_eq!(held.must_tell("rec-1"), !window, "{app}: somebody says it");
+            assert!(!held.must_tell("rec-1"), "{app}: once");
+        }
+
+        // What comes next changes nothing for it: asked again, the next call, a sign-out.
+        let after: [fn(&mut Held); 3] = [Held::ask_again, |held| assert!(held.ask("teams", Kind::Recording, true, false, wants(true))), Held::forget];
+        for next in after {
+            let mut held = just_over("zoom", true);
+            held.no();
+            next(&mut held);
+            assert!(held.decided("rec-1"));
+        }
+    }
+
+    #[test]
+    fn a_no_that_came_too_late_says_nothing_of_a_recording_that_is_kept() {
+        let mut held = just_over("zoom", true);
+        assert!(!held.decided("rec-1"), "nobody said no");
+        assert_eq!(held.no(), None);
+        assert!(held.step().is_none(), "neither \"deleted\" nor \"nothing was heard\"");
+        assert!(!held.stopped("rec-1") && !held.goes("rec-1") && !held.must_tell("rec-1"));
+        // The next recording of the same call asks as always, and a no before it is not for the one before.
+        let mut held = just_over("zoom", true);
+        assert!(held.ask("teams", Kind::Recording, true, false, wants(true)));
+        assert_eq!(held.no(), None);
+        assert!(!held.decided("rec-1") && !held.after_a_stop());
+    }
+
+    #[test]
+    fn a_window_closed_right_after_the_yes_takes_nothing_back() {
+        for (app, finds) in [("other", true), ("other", false), ("zoom", false), ("zoom", true)] {
+            let mut held = Held::default();
+            held.finds_calls(finds);
+            let start = pressed_and_agreed(&mut held, app);
+            assert!(held.starting());
+            held.window_closed();
+            assert!(held.began("rec-1", &start.yes), "{app}, finds calls: {finds}");
+            held.start_ended(Some(start.yes), None);
+            assert!(!held.starting());
+            // Closed during the recording and after it: as before.
+            held.recording_over();
+            held.window_closed();
+            assert!(held.step().is_none());
+
+            // It did not start: the reason waits, and closing the window then forgets it as always.
+            let mut held = Held::default();
+            held.finds_calls(finds);
+            let start = pressed_and_agreed(&mut held, app);
+            held.window_closed();
+            held.start_ended(Some(start.yes), Some("no microphone".into()));
+            assert_eq!(held.why(), Some("no microphone"), "{app}");
+            assert!(held.step().is_some());
+            held.window_closed();
+            assert_eq!(held.step().is_some(), finds && app == "zoom");
+        }
+    }
+
+    #[test]
+    fn a_no_still_wins_over_a_start_whose_window_was_closed() {
+        let mut held = Held::default();
+        let start = pressed_and_agreed(&mut held, "other");
+        held.no();
+        held.window_closed();
+        assert!(!held.began("rec-1", &start.yes));
+    }
+
     #[test]
     fn a_no_is_never_for_a_recording_that_had_no_yes() {
         // It ran before the window was switched on: nothing here may delete it.
@@ -340,6 +482,7 @@ mod tests {
         assert!(held.began("rec-1", &start.yes));
         held.start_ended(Some(start.yes), None);
         held.recording_over();
+        assert!(!held.decided("rec-1"));
         let round = held.round();
         assert_eq!(round, None);
 

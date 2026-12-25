@@ -1223,6 +1223,8 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // A container with (almost) no audio frames means nothing was heard: tell the user instead of keeping a
     // recording the server would reject (the server enforces the same floor).
     let silent = std::fs::metadata(&finished.output.primary).map(|m| m.len() < MIN_AUDIO_BYTES).unwrap_or(true);
+    // "Someone said no", pressed until now, also while these files were being finished: it goes, whatever else was chosen.
+    let said_no = crate::said_yes::gate::decided(&client_ref);
     if silent {
         // Read before the folder goes: exact zeros mean the system withheld the input (D-168), not a quiet microphone.
         let withheld = input_withheld(&finished.output.mic_wav, &finished.output.system_wav);
@@ -1231,7 +1233,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         let sessions: Vec<String> = session.into_iter().chain(late).collect();
         delete_sessions(&state, started.as_ref(), &sessions)?;
         // Deleted on purpose: nothing to say about what it held.
-        if pill != Some(CallChoice::Delete) {
+        if pill != Some(CallChoice::Delete) && !said_no {
             // Where Stop was pressed: the pill, still on screen as it closes, says it in plain words (a pill the person
             // hid stays hidden; a voice note a call took over is not the pill's any more); the main window has the whole
             // of it, as before.
@@ -1281,7 +1283,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // A contact's Don't record (decision 29: the only one that deletes a recording once made): what was written goes,
     // nothing is uploaded and nothing asks; a choice made on the pill during the call is the person's own and stands.
     // Before the short calls, so such a call is never kept for 24 hours among the skipped.
-    if end.drops {
+    if end.drops || said_no {
         let sessions: Vec<String> = decision.server_session_id().map(str::to_string).into_iter().chain(late).collect();
         drop_for_rule(app, &finished.output.dir, &client_ref, &sessions, started.as_ref());
         return Ok(false);
@@ -2373,7 +2375,10 @@ fn rules_apply(state: &crate::AppState, client_ref: &str, auto: bool) -> bool {
 /// notice says it was stopped and deleted: never "not recorded", as it was, for a moment.
 pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     let state = app.state::<crate::AppState>();
-    if state.capture.info().is_none_or(|i| i.client_ref != client_ref) {
+    let runs = state.capture.info().is_some_and(|i| i.client_ref == client_ref);
+    // A no at the very end of a call: its files are being finished, and `decide_finished` throws them away. What cannot wait for
+    // it is done here: the mark, so a crash keeps nothing, and what still sends of the call.
+    if !runs && !crate::said_yes::gate::goes(&client_ref) {
         return;
     }
     let dir = paths::recordings(&state.data_dir).join(&client_ref);
@@ -2388,6 +2393,9 @@ pub(crate) async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     // capture stop.
     crate::assist::live::end_without_last_turns(app);
     crate::translate::stop(app);
+    if !runs {
+        return;
+    }
     let session = match end_capture(app).await {
         Ok(Some((_, session, _))) => session,
         Ok(None) => None,
@@ -2416,8 +2424,8 @@ fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessi
     }
     crate::screens::forget(app, client_ref);
     state.upload_notify.notify_one();
-    if !crate::said_yes::gate::stopped(client_ref) {
-        crate::refusal::say(app, crate::call_rules::STOPPED_TEXT, crate::refusal::Asked::Other);
+    if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref) {
+        crate::refusal::say(app, text, crate::refusal::Asked::Other);
     }
 }
 
@@ -4134,7 +4142,7 @@ mod call_rules_tests {
         let decide = body(code, "fn decide_finished(");
         let end = decide.find("Policy::of(&state).end_of_call(").expect("the policy decides");
         assert!(decide.contains("rules_apply: rules_apply(&state, &client_ref, auto),") && decide.contains("pill_chosen: pill.is_some(),"));
-        let drop = decide.find("if end.drops {").expect("a contact's Don't record");
+        let drop = decide.find("if end.drops || said_no {").expect("a contact's Don't record");
         let skip = decide.find("crate::skipped::reason(end.by_itself, mode, output.duration_ms, end.short_call_seconds,").expect("short calls by the policy");
         let outcome = decide.find("OutcomeInput { setting, ask_when,").expect("the account's After each call and When to ask");
         assert!(end < drop && drop < skip && skip < outcome);
@@ -4314,7 +4322,31 @@ mod pill_tests {
         assert!(starts[1].contains("mode, source_app, recording_project(&state)"), "a note or the room, on the microphone: {starts:?}");
         // Whatever ends a recording ends its yes, and "Someone said no" says itself what happened.
         assert!(body(code(), "fn recording_over(").contains("crate::said_yes::gate::recording_over(app);"));
-        assert!(body(code(), "fn drop_for_rule(").contains("if !crate::said_yes::gate::stopped(client_ref) {\n        crate::refusal::say(app, crate::call_rules::STOPPED_TEXT"));
+        assert!(body(code(), "fn drop_for_rule(").contains("if let Some(text) = crate::said_yes::gate::deleted_notice(client_ref) {\n        crate::refusal::say(app, text,"));
+    }
+
+    #[test]
+    fn a_no_while_the_files_are_being_finished_marks_them_and_they_are_never_kept() {
+        let stop = body(code(), "async fn stop_for_contact_rule(");
+        let place = |what: &str| stop.find(what).unwrap_or_else(|| panic!("{what}"));
+        // The capture has let go of it, and `decide_finished` has not come yet.
+        let over = place("if !runs && !crate::said_yes::gate::goes(&client_ref) {\n        return;");
+        let left = place("if !runs {\n        return;");
+        for done in ["crate::call_rules::mark_dropped(", "crate::assist::live::end_without_last_turns(app);", "crate::translate::stop(app);"] {
+            assert!(over < place(done) && place(done) < left, "{done}");
+        }
+        assert!(left < place("end_capture(app).await"), "a call that began since runs on");
+        // Asked once, and before anything is stored, sent or shown.
+        let decide = body(code(), "fn decide_finished(");
+        let place = |what: &str| decide.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert_eq!(code().matches("said_yes::gate::decided(").count(), 1);
+        let asked = place("let said_no = crate::said_yes::gate::decided(&client_ref);");
+        let gone = place("if end.drops || said_no {");
+        assert!(decide[gone..].find("drop_for_rule(app, ").unwrap() < decide[gone..].find("return Ok(false);").unwrap());
+        for later in ["return skip_finished(", "note_call_end(app,", "files.add(decision)?;", "Outcome::KeepNow { transcribe } => return keep_decision_as("] {
+            assert!(asked < gone && gone < place(later), "{later}");
+        }
+        assert!(!decide[..gone].contains("files.add(") && !decide[..gone].contains("note_call_end("));
     }
 
     #[test]

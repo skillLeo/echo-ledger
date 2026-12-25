@@ -1601,13 +1601,13 @@ pub fn floating_tab_rect(window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) 
 
 #[tauri::command]
 pub async fn toggle_captions(app: AppHandle) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::toggle_captions(&app)).await)?;
     Ok(status(&app))
 }
 
 #[tauri::command]
 pub async fn start_recording(app: AppHandle, source_app: Option<String>) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().unwrap_or("other"), false)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::start_call_recording(&app, source_app.as_deref().unwrap_or("other"), false)).await)?;
     Ok(status(&app))
 }
 
@@ -1626,7 +1626,7 @@ pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
 /// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_now(&app)).await)?;
     Ok(status(&app))
 }
 
@@ -1635,7 +1635,7 @@ pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
 pub async fn record_into(app: AppHandle, client_id: String) -> AppResult<AppStatus> {
     // The next recording's project: an id as the server makes them, nothing else.
     project_id(&client_id)?;
-    crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await?;
+    crate::said_yes::gate::asked(crate::start_log::by(crate::start_log::StartedBy::Press, crate::actions::record_into(&app, client_id)).await)?;
     Ok(status(&app))
 }
 

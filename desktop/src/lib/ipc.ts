@@ -2605,6 +2605,8 @@ export interface CallYes {
     refused: boolean;
     /** A recording ran and was deleted because of the no. */
     stopped: boolean;
+    /** The start after the yes is under way: only "no" counts now. */
+    starting: boolean;
     /** Why the start after the yes did not begin, in the core's English words. */
     why: string | null;
   } | null;
