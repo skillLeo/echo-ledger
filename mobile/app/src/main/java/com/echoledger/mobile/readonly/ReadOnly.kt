@@ -18,7 +18,10 @@ data class ReadOnly(
     val run: Long = 0,
     /** The server's id of the call that is open now. */
     val call: String? = null,
-    private val before: Before? = null,
+    /** The call on the phone that is read; null until the phone sees it. */
+    private val reads: Seen? = null,
+    /** The call that was read only and may still go on. */
+    private val before: Seen? = null,
     /** A pause was pressed while the captions or the sound were still opening: it pauses as soon as they are there. */
     val pausing: Boolean = false
 ) {
@@ -122,8 +125,16 @@ data class ReadOnly(
         STAY_QUIET
     }
 
-    /** The call that was read only and may still go on; [freeSinceMs]: since when no call is seen. */
-    data class Before(val freeSinceMs: Long? = null)
+    /** A call the phone saw; [freeSinceMs]: since when it sees none. */
+    data class Seen(val freeSinceMs: Long? = null) {
+        /** What the next look leaves of it; null: it is over. */
+        fun next(any: Boolean, nowMs: Long): Seen? = when {
+            any -> Seen()
+            freeSinceMs == null -> Seen(nowMs)
+            nowMs - freeSinceMs >= OVER_AFTER_MS -> null
+            else -> this
+        }
+    }
 
     /** What an event leaves: the new rules' state, and what the app does now. */
     data class Next(val now: ReadOnly, val steps: List<Step> = emptyList())
@@ -155,6 +166,9 @@ data class ReadOnly(
         if (this.run != run || state != State.WAITING_FOR_YES) return Next(this)
         return Next(copy(state = State.OPENING_CALL), listOf(Step.OpenCall(run)))
     }
+
+    /** Somebody said no. Before the yes nothing runs, and the question stays; after it nobody is heard any more. */
+    fun no(): Next = if (state == State.WAITING_FOR_YES) Next(this) else end()
 
     /**
      * The server opened [call]; [keepsNothing]: its answer says so (`keep: "nothing"`). A server that does not know it
@@ -220,15 +234,15 @@ data class ReadOnly(
             if (state == State.OPENING_SOUND || state == State.READING) add(Step.CloseSound(run))
             if (call != null) addAll(listOf(Step.CloseCaptions(run), Step.ForgetWords, Step.EndCall(call)))
         }
-        return Next(copy(state = State.OFF, call = null, before = Before(), pausing = false), steps)
+        return Next(copy(state = State.OFF, call = null, reads = null, before = Seen(), pausing = false), steps)
     }
 
     private fun endFor(why: Why): Next = end().let { it.copy(steps = it.steps + Step.Say(why)) }
 
     /**
      * Something wants to record; [byItself]: no person pressed (auto-record, its backup). While a call is read only
-     * nothing does; and once that has ended nothing records the rest of the same call by itself. A person can, always:
-     * this forgets that the call was read only.
+     * nothing does; and once that has ended nothing records the rest of the same call by itself, also after "Stop reading
+     * and record?" ([end]), where everybody is asked first. A person can, always: this forgets that the call was read only.
      */
     fun record(byItself: Boolean): Pair<ReadOnly, Record> = when {
         byItself -> this to if (state == State.OFF && before == null) Record.GO else Record.STAY_QUIET
@@ -239,24 +253,22 @@ data class ReadOnly(
         else -> this to Record.ASK_FIRST
     }
 
-    /** "Stop reading and record?": yes. The steps first, then the recording. */
-    fun stopAndRecord(): Next = end().let { it.copy(now = it.now.copy(before = null)) }
-
-    /** Whether the phone is in a call, each time the app looks ([nowMs]: any clock that only goes on). */
-    fun callsSeen(any: Boolean, nowMs: Long): ReadOnly {
-        val since = (before ?: return this).freeSinceMs
-        return when {
-            any -> copy(before = Before())
-            since == null -> copy(before = Before(nowMs))
-            nowMs - since >= OVER_AFTER_MS -> copy(before = null)
-            else -> this
-        }
+    /**
+     * Whether the phone is in a call, each time the app looks ([nowMs]: any clock that only goes on). A yes is for one
+     * call: when the one that is read is over, the reading ends too. Where no call was ever seen, only the person ends it.
+     */
+    fun callsSeen(any: Boolean, nowMs: Long): Next {
+        val now = copy(before = before?.next(any, nowMs))
+        if (state == State.OFF || state == State.WAITING_FOR_YES) return Next(now)
+        if (reads == null) return Next(if (any) now.copy(reads = Seen()) else now)
+        val still = reads.next(any, nowMs) ?: return end().let { it.copy(now = it.now.copy(before = null)) }
+        return Next(now.copy(reads = still))
     }
 
     companion object {
         /**
-         * How long no call is seen before the one that was read only is over: an app lets the microphone go for a moment
-         * too (muted, another headset). Until then nothing records that call by itself.
+         * How long no call is seen before the one that is or was read only is over: an app lets the microphone go for a
+         * moment too (muted, another headset). Until then nothing records that call by itself.
          */
         const val OVER_AFTER_MS = 15_000L
 
@@ -264,6 +276,6 @@ data class ReadOnly(
          * At a start of the app; [quiet]: what the last run left ([ReadOnly.quiet]). Nothing is read any more, and the
          * rest of that call is still not recorded by itself.
          */
-        fun started(quiet: Boolean): ReadOnly = ReadOnly(before = if (quiet) Before() else null)
+        fun started(quiet: Boolean): ReadOnly = ReadOnly(before = if (quiet) Seen() else null)
     }
 }
