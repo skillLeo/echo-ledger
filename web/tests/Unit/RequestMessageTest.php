@@ -242,7 +242,8 @@ describe('the size it reads at all', function () {
     });
 
     it('shows a stored message again larger than a page may send, as cleaning can make it', function () {
-        $stored = str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1);
+        // Twice the elements a page may send: each paragraph's end tag counts.
+        $stored = str_repeat('<p>a</p>', intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2));
 
         expect(fn () => $this->message->clean($stored))->toThrow(InvalidArgumentException::class)
             ->and($this->message->shown($stored))->toBe($stored)
@@ -252,7 +253,8 @@ describe('the size it reads at all', function () {
     it('stores up to 1 MB and the stored ceiling of elements and tags once cleaned', function () {
         $max = RequestMessage::MAX_STORED_ELEMENTS;
 
-        expect($max)->toBeGreaterThanOrEqual(3 * RequestMessage::MAX_ELEMENTS)
+        // HTML a page may send that cleaning doubles (each paragraph's end tag) still fits.
+        expect($max)->toBeGreaterThanOrEqual(2 * RequestMessage::MAX_ELEMENTS)
             ->and($this->message->storable(str_repeat('a', RequestMessage::MAX_HTML_BYTES)))->toBeTrue()
             ->and($this->message->storable(str_repeat('a', RequestMessage::MAX_HTML_BYTES + 1)))->toBeFalse()
             ->and($this->message->storable(str_repeat('<b>x</b>', $max)))->toBeTrue()

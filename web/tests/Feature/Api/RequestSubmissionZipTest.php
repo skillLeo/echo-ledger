@@ -141,9 +141,10 @@ it('puts the message in message.html only as the allow-list keeps it, as the con
         ->not->toContain('<script')->not->toContain('<img')->not->toContain('onerror')->not->toContain('javascript:');
 
     // A stored message larger than a page may send (cleaning can make it so) is still shown, cleaned as any.
-    $submission->forceFill(['message_html' => str_repeat('<p>a</p>', RequestMessage::MAX_ELEMENTS + 1).'<script>alert(4)</script>'])->save();
+    $paragraphs = intdiv(RequestMessage::MAX_STORED_ELEMENTS, 2) - 1;
+    $submission->forceFill(['message_html' => str_repeat('<p>a</p>', $paragraphs).'<script>alert(4)</script>'])->save();
     $entries = submissionZipEntries($this, $submission);
-    expect(substr_count($entries['message.html'], '<p>a</p>'))->toBe(RequestMessage::MAX_ELEMENTS + 1)
+    expect(substr_count($entries['message.html'], '<p>a</p>'))->toBe($paragraphs)
         ->and($entries['message.html'])->not->toContain('<script')
         ->and($entries['message.txt'])->toBe('Here are the files.');
 });
