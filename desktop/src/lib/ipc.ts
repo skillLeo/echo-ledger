@@ -3540,10 +3540,12 @@ export const api = {
   readOnly: (does: ReadOnlyDoes, run?: number) => invoke<ReadOnlyFacts>("read_only", { does, run }),
   /** The call window and its small bar in screen shares, or left out; the facts after it. */
   callShare: (shown: boolean) => invoke<CallFacts>("call_share", { shown }),
-  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording. */
-  callGoal: () => invoke<string>("call_goal"),
-  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. */
-  callGoalSet: (text: string) => invoke<void>("call_goal_set", { text }),
+  /** "What do you want from this call?": the person's own words, on this computer only, with the call's recording.
+   *  `call`: the call it is for, null on the page before one. */
+  callGoal: (call: string | null) => invoke<string>("call_goal", { call }),
+  /** At most 300 letters are kept; typed before Start it goes with the call that starts next. Empty takes it back. Fails for a call that is
+   *  over when another one is here. */
+  callGoalSet: (call: string | null, text: string) => invoke<void>("call_goal_set", { call, text }),
   mainView: () => invoke<string | null>("main_view_get"),
   saveMainView: (view: string) => invoke<void>("main_view_set", { view }),
   // Screen moments and the meeting pack (since v1.5).

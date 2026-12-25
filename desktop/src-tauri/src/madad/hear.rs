@@ -442,6 +442,11 @@ pub fn named(app: &AppHandle, call: &str) {
     lock(&NEWEST).is(call, call_runs.map(|info| info.client_ref));
 }
 
+/// The recording of the newest call, by the name its record gave it. None: another call, or it had no recording.
+pub fn recording_of(call: &str) -> Option<String> {
+    lock(&NEWEST).recording(call).map(str::to_owned)
+}
+
 /// A sign-in ends: nothing of it is heard any more.
 pub fn forget() {
     TURNS.next(play::stop);
