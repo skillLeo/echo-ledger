@@ -1,0 +1,10 @@
+/* The places the deal gets in the window: the strip's shares and the side panel's width. */
+.mda-card, .mda-say { min-inline-size: 0; container: mdc-place / inline-size; }
+.mda-card { flex: 1.32; }
+.mda-say { flex: 1; }
+.mda-hear { inline-size: 32px; block-size: 32px; border: 0; border-radius: 8px; background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
+.mda-board { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; padding: 24px; background: var(--el-role-bg-canvas); }
+.mda-panel { inline-size: var(--el-call-window-side-panel); padding: var(--el-space-16); border: 1px solid var(--el-role-border-default); background: var(--el-role-bg-surface); }
+.mda-panel[data-shot="answers"] > * + * { margin-block-start: 8px; }
+.mda-chat { box-sizing: border-box; inline-size: 420px; padding: 12px; border-radius: 16px; background: var(--el-role-bg-surface); color: var(--el-role-text-primary); }
+.mda-chat > p { white-space: pre-wrap; overflow-wrap: anywhere; }

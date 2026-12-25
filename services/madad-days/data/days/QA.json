@@ -17,12 +17,12 @@
     {"from": "2027-03-09", "to": "2027-03-11", "day": "eid_al_fitr", "who": ["private"], "state": "expected", "why": "three working days from 1 Shawwal", "sources": ["qa-labour", "moon-uq"]},
     {"from": "2027-05-15", "to": "2027-05-19", "day": "eid_al_adha", "who": ["government"], "state": "expected", "why": "9 to 13 Dhu al-Hijjah", "sources": ["qa-gazette", "moon-uq"]},
     {"from": "2027-05-16", "to": "2027-05-18", "day": "eid_al_adha", "who": ["private"], "state": "expected", "why": "three working days from 10 Dhu al-Hijjah", "sources": ["qa-labour", "moon-uq"]},
-    {"from": "2027-12-18", "to": "2027-12-18", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "18 December every year", "sources": ["qa-gazette", "qa-labour"]},
+    {"from": "2027-12-18", "to": "2027-12-18", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "18 December every year", "sources": ["qa-day-law", "qa-gazette", "qa-labour"]},
     {"from": "2028-02-08", "to": "2028-02-08", "day": "sport_day", "who": ["government"], "state": "fixed", "why": "second Tuesday of February", "sources": ["qa-sport"]},
     {"from": "2028-02-24", "to": "2028-02-29", "day": "eid_al_fitr", "who": ["government"], "state": "expected", "why": "28 Ramadan to 4 Shawwal", "sources": ["qa-gazette", "moon-uq"]},
     {"from": "2028-02-27", "to": "2028-02-29", "day": "eid_al_fitr", "who": ["private"], "state": "expected", "why": "three working days; 1 Shawwal is a Saturday", "sources": ["qa-labour", "moon-uq"]},
     {"from": "2028-05-04", "to": "2028-05-08", "day": "eid_al_adha", "who": ["government"], "state": "expected", "why": "9 to 13 Dhu al-Hijjah", "sources": ["qa-gazette", "moon-uq"]},
     {"from": "2028-05-07", "to": "2028-05-09", "day": "eid_al_adha", "who": ["private"], "state": "expected", "why": "three working days; 10 Dhu al-Hijjah is a Friday", "sources": ["qa-labour", "moon-uq"]},
-    {"from": "2028-12-18", "to": "2028-12-18", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "18 December every year", "sources": ["qa-gazette", "qa-labour"]}
+    {"from": "2028-12-18", "to": "2028-12-18", "day": "national_day", "who": ["everyone"], "state": "fixed", "why": "18 December every year", "sources": ["qa-day-law", "qa-gazette", "qa-labour"]}
   ]
 }

@@ -199,7 +199,8 @@ final class SessionLifecycle
      * Deletes a recording that is still open for good, with every word and name of it: its screens and live text, the
      * Call Assistant's side of it, its item in the activity list, its title in the audit log and the row itself (also one
      * in Trash), so no tombstone is left. Usage stays counted without it. A recording that was saved is never deleted
-     * this way: it goes to Trash first (`409 session_saved`).
+     * this way: it goes to Trash first (`409 session_saved`). An app that crashes before its own files are gone finds them
+     * at its next start and sends them: then a mark says that nothing of it is kept.
      */
     public function forget(CaptureSession $session): void
     {
@@ -213,6 +214,9 @@ final class SessionLifecycle
                 ->each(fn (AssistSession $assist) => AssistRecords::eraseSession($assist));
             $locked->eraseMedia();
             UsageLedger::forgetStreamingModel($locked->id);
+            if ($locked->client_ref !== null) {
+                UnsavedCalls::remember((int) $locked->user_id, $locked->client_ref);
+            }
             $locked->forceDelete();
             // Last: deleting it writes to both.
             app(ActivityFeed::class)->forget($locked, $items);

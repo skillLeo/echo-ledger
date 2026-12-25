@@ -575,13 +575,18 @@ describe('the pretend engines', () => {
   describe('Soniox, clips as files', () => {
     const upload = async (sound) => { const { status, json } = await form('/v1/files', { Authorization: `Bearer ${KEY}` }, sound, { client_reference_id: 'clip' }); return [status, json.id]; };
     const order = (file_id, changes = {}) => call('POST', '/v1/transcriptions', { model: 'stt-async-v6', file_id, language_hints: ['en'], ...changes });
+    // The time of these jobs goes on only while somebody waits for one: however busy this machine is, none is over before.
+    const real = () => performance.now();
+    let at;
+    beforeEach(() => { at = 0; engines.now = () => at; });
+    after(() => { engines.now = real; });
     async function ready(id) {
       const seen = new Set();
       for (;;) {
         const { json } = await call('GET', `/v1/transcriptions/${id}`);
         seen.add(json.status);
         if (['completed', 'error'].includes(json.status)) return { seen: [...seen], json };
-        await new Promise((done) => { setTimeout(done, 5); });
+        at += 20;
       }
     }
 
