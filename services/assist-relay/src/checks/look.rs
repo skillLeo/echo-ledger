@@ -201,14 +201,18 @@ impl Reply {
         })
     }
 
-    fn look(&self) -> Result<Look, WhyNot> {
+    /// All of the answer.
+    fn text(&self) -> Result<String, WhyNot> {
         match self.stop_reason.as_deref() {
-            Some("end_turn") => {}
-            Some("refusal") => return Err(WhyNot::Refused),
+            Some("end_turn") => Ok(self.content.iter().map(|block| block.text.as_str()).collect()),
+            Some("refusal") => Err(WhyNot::Refused),
             // Cut off, or a reason that we do not know.
-            _ => return Err(WhyNot::Unreadable),
+            _ => Err(WhyNot::Unreadable),
         }
-        let text: String = self.content.iter().map(|block| block.text.as_str()).collect();
+    }
+
+    fn look(&self) -> Result<Look, WhyNot> {
+        let text = self.text()?;
         let answer: Value = serde_json::from_str(&text).map_err(|_| WhyNot::Unreadable)?;
         let is_good = serde_json::from_str::<shape::Answer>(&text).is_ok();
         Ok(Look::new(if is_good { answer } else { Value::Null }))
@@ -369,7 +373,7 @@ impl FirstLook {
         self.books.clone()
     }
 
-    fn key(&self) -> Option<HeaderValue> {
+    pub(super) fn key(&self) -> Option<HeaderValue> {
         let key = self.key.get();
         let mut value = HeaderValue::from_bytes((*key).as_ref()?.expose()).ok().filter(|value| !value.is_empty())?;
         value.set_sensitive(true);
@@ -393,6 +397,23 @@ impl FirstLook {
                 Err(why)
             }
         }
+    }
+
+    /// A question of another kind, asked on the same way: the text of its answer.
+    pub(super) async fn text(self: Arc<Self>, key: HeaderValue, body: Bytes, leave: Leave) -> Result<String, WhyNot> {
+        let mut sent = leave.sent();
+        let (why, used) = match self.asked(&key, &body, &mut sent).await {
+            Ok(reply) => match reply.text() {
+                Ok(text) => {
+                    sent.answered(reply.used());
+                    return Ok(text);
+                }
+                Err(why) => (why, reply.used()),
+            },
+            Err(none) => none,
+        };
+        sent.failed(why, used);
+        Err(why)
     }
 
     /// An error comes with what it used, when that is known.
