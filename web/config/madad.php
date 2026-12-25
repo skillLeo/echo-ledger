@@ -41,6 +41,23 @@ return [
         'engines_not_allowed' => ['munsit', 'echonova', 'openai', 'assemblyai', 'gemini', 'elevenlabs'],
     ],
 
+    // The live streams of a translated call (App\Services\Madad\FirstEar). One start of a call is two streams, one for
+    // each side.
+    'MA-06a' => [
+        'starts_per_minute' => ['device' => 4, 'user' => 6, 'workspace' => 20, 'site' => 40],
+        // Open at the same time, for everybody together: three calls. Soniox gives an account 10 until it is asked for
+        // more, and Live Translate and the captions of a busy minute take theirs from the same 10, uncounted here.
+        'open_streams' => 6,
+        // One person's translated calls at the same time, so that nobody takes every place.
+        'calls_per_person' => 1,
+        // One person's streams started in the last 15 minutes (SttGrants::MAX_SESSION_SECONDS), also those reported as
+        // ended, because only the engine ends one for certain. Five short calls in that time are ordinary, so a smaller
+        // number would take the translation from honest people with a message nobody understands. Above the second number
+        // the log says so once.
+        'streams_per_person' => 16,
+        'streams_noticed' => 8,
+    ],
+
     // The weekly numbers of the calls (App\Services\Madad\CallNumbers): the only words the relay may send, each with its name
     // on the page. A new engine gets its line here before it hears its first clip.
     'MA-13a' => [
@@ -52,8 +69,15 @@ return [
             'fr' => 'French', 'gu' => 'Gujarati', 'he' => 'Hebrew', 'hi' => 'Hindi', 'id' => 'Indonesian', 'it' => 'Italian', 'ja' => 'Japanese', 'ko' => 'Korean',
             'ml' => 'Malayalam', 'mr' => 'Marathi', 'ms' => 'Malay', 'ne' => 'Nepali', 'nl' => 'Dutch', 'pa' => 'Punjabi', 'pl' => 'Polish', 'pt' => 'Portuguese',
             'ru' => 'Russian', 'sw' => 'Swahili', 'ta' => 'Tamil', 'te' => 'Telugu', 'tr' => 'Turkish', 'uk' => 'Ukrainian', 'vi' => 'Vietnamese', 'zh' => 'Chinese',
+            // One the relay knows and this list does not: its numbers and its money still count.
+            'other' => 'Other languages',
         ],
-        'jobs' => ['ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation'],
+        // `checks` asks whether an advice is proven, `answers` is What to say and the short answers, `missed` the button "What
+        // did I miss?". These three have no facts that are right or wrong.
+        'jobs' => [
+            'ear1' => 'Live words', 'ear2' => 'Second ear', 'again' => 'Listen again', 'judge' => 'Judge', 'translation' => 'Translation',
+            'checks' => 'Is it proven', 'answers' => 'What to say', 'missed' => 'What did I miss?',
+        ],
         // The ids of services/madad-engines, the live ear and the translators; `provider` is the usage ledger's name for the
         // company that is paid.
         'engines' => [
