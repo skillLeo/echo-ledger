@@ -130,8 +130,9 @@ class OnTheScreen extends Page
     public function takeBack(string $point): void
     {
         abort_unless(isset($this->answered[$point]), 404);
-        $this->say($this->own($this->recordingId), $point, null);
-        unset($this->answered[$point]);
+        if ($this->say($this->own($this->recordingId), $point, null)) {
+            unset($this->answered[$point]);
+        }
     }
 
     private function say(CaptureSession $recording, string $point, ?string $right): bool
@@ -142,8 +143,13 @@ class OnTheScreen extends Page
             app(Workspaces::class)->assertMay($person, (int) $recording->workspace_id, 'ownContent');
             app(ComparedAfterCall::class)->answer($recording, $point, $right);
         } catch (ApiError $e) {
-            // Compared again meanwhile: the list is drawn anew below, so the person only has to look again.
-            Notification::make()->warning()->title($e->apiCode() === 'point_not_found' ? __('This list was made anew meanwhile. Please look again.') : $e->said())->send();
+            // Compared again meanwhile: the list is drawn anew below, so the person only has to look again. Any other refusal
+            // leaves the answer where it stands, on the server and here.
+            $gone = $e->apiCode() === 'point_not_found';
+            if ($gone) {
+                unset($this->answered[$point]);
+            }
+            Notification::make()->warning()->title($gone ? __('This list was made anew meanwhile. Please look again.') : $e->said())->send();
 
             return false;
         }
