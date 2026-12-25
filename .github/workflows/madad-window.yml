@@ -1,0 +1,139 @@
+# The call window's tests that need no person (desktop/scripts/madad-window-tests/): pretend calls played through the
+# window's own parts in a browser, and the core's rules for a screen that is gone and for the computer's clock. On Windows
+# the browser is Chromium, the engine of WebView2; on a Mac it is WebKit. Each computer writes one table (test, computer,
+# result, number, picture) into the run's summary and, with the pictures, into the artifact window-tests-<runner>.
+# A second job runs every test once with a mistake built in: each one has to find it.
+#
+# Nothing is built into an app and no window of it is opened: what only the real window shows (killed, opened twenty
+# times, left out of a screen share) is in the smoke tests of desktop-mac.yml and desktop-windows.yml.
+#
+# Runs only by hand, never on a push to a working branch, and by hand only once this file is on the default branch:
+#   gh workflow run madad-window.yml --ref <branch> [-f intel=true] [-f real_pace=true]
+# Before that, a push to a branch named ci/madad-window-<n> starts it.
+name: Madad window
+
+on:
+  workflow_dispatch:
+    inputs:
+      intel:
+        description: On a Mac with an Intel chip too
+        type: boolean
+        required: false
+        default: false
+      real_pace:
+        description: Only the three hours, at their real pace (three hours on each computer)
+        type: boolean
+        required: false
+        default: false
+  push:
+    branches: ['ci/madad-window-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: madad-window-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ inputs.real_pace && 230 || 60 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # (An `include` entry can't be left out by a condition, so the list is one value.)
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          '{"runner":"windows-2025","label":"Windows Server 2025","engine":"chromium"},
+          {"runner":"windows-2022","label":"Windows Server 2022","engine":"chromium"},
+          {"runner":"macos-26","label":"macOS 26, Apple chip","engine":"webkit"}',
+          inputs.intel && ',{"runner":"macos-26-intel","label":"macOS 26, Intel chip","engine":"webkit"}' || '')) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # The Rust of the other workflows, read from one of them, so there is one version to move.
+      - name: Rust, the version the app is built with
+        shell: bash
+        run: |
+          version=$(sed -n 's/^ *toolchain: \([0-9][0-9.]*\)$/\1/p' .github/workflows/relay.yml | head -n 1)
+          [ -n "$version" ] || { echo "::error::relay.yml names no version of Rust"; exit 1; }
+          rustup toolchain install "$version" --profile minimal
+          rustup default "$version"
+
+      - name: The desktop's packages
+        working-directory: desktop
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: The browser
+        working-directory: desktop
+        run: npx playwright install ${{ matrix.engine }}
+
+      - name: The window's tests
+        working-directory: desktop
+        shell: bash
+        env:
+          ENGINE: ${{ matrix.engine }}
+          ONLY: ${{ inputs.real_pace && '--only=10 --part=page --speed=1' || '' }}
+        run: node scripts/madad-window-tests/run.mjs --engines="$ENGINE" --out="$RUNNER_TEMP/window-tests" $ONLY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: window-tests-${{ matrix.runner }}
+          path: ${{ runner.temp }}/window-tests
+          if-no-files-found: warn
+          retention-days: 14
+
+  mistakes:
+    name: Each test finds its mistake
+    if: ${{ !inputs.real_pace }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Rust, the version the app is built with
+        run: |
+          version=$(sed -n 's/^ *toolchain: \([0-9][0-9.]*\)$/\1/p' .github/workflows/relay.yml | head -n 1)
+          [ -n "$version" ] || { echo "::error::relay.yml names no version of Rust"; exit 1; }
+          rustup toolchain install "$version" --profile minimal
+          rustup default "$version"
+
+      - name: The desktop's packages
+        working-directory: desktop
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: The browsers
+        working-directory: desktop
+        run: npx playwright install --with-deps chromium webkit
+
+      # Shorter and faster: what the tests have to find is there in the first minutes.
+      - name: Every test with a mistake in it
+        working-directory: desktop
+        run: node scripts/madad-window-tests/run.mjs --mistakes --fast --speed=30 --out="$RUNNER_TEMP/window-tests"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: window-tests-mistakes
+          path: ${{ runner.temp }}/window-tests
+          if-no-files-found: warn
+          retention-days: 14

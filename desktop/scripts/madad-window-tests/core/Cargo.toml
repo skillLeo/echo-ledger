@@ -1,0 +1,17 @@
+# The call window's placing rules without the app around them: a table of screens in seconds, on every computer.
+# run.mjs starts it; alone: cargo test --manifest-path desktop/scripts/madad-window-tests/core/Cargo.toml -- --nocapture
+[package]
+name = "window-places"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# The files' own tests run with the app's.
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[workspace]
