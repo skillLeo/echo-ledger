@@ -62,6 +62,102 @@ test('keys: arrows wrap, Home and End go to the ends; a menu never opens off the
     assert.deepEqual(core.place(1200, 10, 240, 300, 1280, 800), { x: 1036, y: 10 });
 });
 
+// row_menu_v2 (ROW_MENU.md 4): every menu inside the window, 8 px from each edge, in a 1280 × 800 window here.
+const W = 1280;
+const H = 800;
+const chevron = { left: 1200, top: 300, right: 1224, bottom: 324 };
+
+test('from a row\'s arrow: just below it, right edges aligned, 4 px apart', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: chevron }), { x: 984, y: 328, up: false, flipped: false });
+    // Right to left: left edges aligned, the menu grows towards the line's end (left).
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 56, top: 300, right: 80, bottom: 324 }, rtl: true }), { x: 56, y: 328, up: false, flipped: false });
+});
+
+test('from the arrow of the last rows: opens upward, its bottom 4 px above the arrow', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 1200, top: 700, right: 1224, bottom: 724 } }), { x: 984, y: 396, up: true, flipped: false });
+});
+
+test('from an arrow near the start edge: the menu goes the other way, still 8 px inside', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 20, top: 300, right: 44, bottom: 324 } }), { x: 20, y: 328, up: false, flipped: true });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, anchor: { left: 1240, top: 300, right: 1264, bottom: 324 }, rtl: true }), { x: 1024, y: 328, up: false, flipped: true });
+});
+
+test('from a right-click: at the pointer, flipped left or up where it would cross the 8 px margin', () => {
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 600, y: 200 } }), { x: 600, y: 200, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 1100, y: 600 } }), { x: 860, y: 300, up: true, flipped: true });
+    // Exactly at the margin still fits; one pixel more flips.
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 1032, y: 492 } }), { x: 1032, y: 492, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 1033, y: 493 } }), { x: 793, y: 193, up: true, flipped: true });
+    // Right to left it grows towards the left of the pointer, and flips right near the left edge.
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 600, y: 200 }, rtl: true }), { x: 360, y: 200, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 300, W, H, point: { x: 100, y: 200 }, rtl: true }), { x: 100, y: 200, up: false, flipped: true });
+});
+
+test('a sub-menu: beside its item, on the other side or upward where there is no room', () => {
+    const item = { left: 990, top: 400, right: 1222, bottom: 432 };
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item: { left: 600, top: 100, right: 832, bottom: 132 } }), { x: 828, y: 96, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item }), { x: 794, y: 396, up: false, flipped: true });
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item: { left: 600, top: 700, right: 832, bottom: 732 } }), { x: 828, y: 576, up: true, flipped: false });
+    assert.deepEqual(core.position({ w: 200, h: 160, W, H, item: { left: 600, top: 100, right: 832, bottom: 132 }, rtl: true }), { x: 404, y: 96, up: false, flipped: false });
+});
+
+test('BW-79: a sub-menu with no room beside its item opens just under it (over it near the bottom), never over the item', () => {
+    // 390 px: the Move list with a long project name (291 px) beside a 250 px menu has no room on either side.
+    const [w, h, W, H] = [291, 200, 390, 844];
+    const item = { left: 8, top: 300, right: 258, bottom: 336 };
+    assert.deepEqual(core.position({ w, h, W, H, item }), { x: 8, y: 336, up: false, flipped: false, under: true, maxHeight: null });
+    // Right to left: its right edge on the item's.
+    assert.deepEqual(core.position({ w, h, W, H, rtl: true, item: { left: 132, top: 300, right: 382, bottom: 336 } }),
+        { x: 91, y: 336, up: false, flipped: false, under: true, maxHeight: null });
+    // Near the bottom: over the item, its bottom on the item's top.
+    assert.deepEqual(core.position({ w, h, W, H, item: { left: 8, top: 760, right: 258, bottom: 796 } }), { x: 8, y: 560, up: true, flipped: false, under: true, maxHeight: null });
+    // Taller than the room on either side: as tall as the larger room, and it scrolls.
+    assert.deepEqual(core.position({ w, h: 600, W, H, item: { left: 8, top: 400, right: 258, bottom: 436 } }), { x: 8, y: 436, up: false, flipped: false, under: true, maxHeight: 400 });
+    // With room beside it, as before.
+    assert.deepEqual(core.position({ w: 120, h, W, H, item }), { x: 254, y: 296, up: false, flipped: false });
+});
+
+test('BW-79: wherever its item is and however wide it is, a sub-menu never covers its item', () => {
+    for (const W of [320, 390, 430, 600, 1280]) {
+        for (const rtl of [false, true]) {
+            for (let at = 0; at < 40; at++) {
+                const width = 160 + ((at * 37) % 160);
+                const left = Math.max(8, Math.min(W - 8 - width, (at * 53) % W));
+                const top = 40 + ((at * 97) % 700);
+                const item = { left, right: left + width, top, bottom: top + 36 };
+                for (const w of [140, 200, 260, 300]) {
+                    const box = core.position({ w, h: 220, W, H: 844, rtl, item });
+                    const tall = box.maxHeight ?? 220;
+                    const across = box.x < item.right - 4 && box.x + w > item.left + 4;
+                    const down = box.y < item.bottom && box.y + tall > item.top;
+                    assert.ok(! (across && down), JSON.stringify({ W, rtl, item, w, box }));
+                }
+            }
+        }
+    }
+});
+
+test('BW-79: a pick in a sub-menu that comes within a moment of its opening is not taken', () => {
+    assert.equal(core.SUB_SETTLE, 400);
+    assert.equal(core.tooSoon(1000, 1000), true);
+    assert.equal(core.tooSoon(1000, 1399), true);
+    assert.equal(core.tooSoon(1000, 1400), false);
+    assert.equal(core.tooSoon(undefined, 5000), false);
+});
+
+test('a menu taller or wider than the room it has stays inside, from the 8 px margin', () => {
+    // No room below or above the arrow: the side with more room, kept 8 px from the edges.
+    assert.deepEqual(core.position({ w: 240, h: 700, W, H, anchor: { left: 1200, top: 300, right: 1224, bottom: 324 } }), { x: 984, y: 92, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 240, h: 900, W, H, point: { x: 600, y: 200 } }), { x: 600, y: 8, up: false, flipped: false });
+    assert.deepEqual(core.position({ w: 1400, h: 300, W, H, point: { x: 600, y: 200 } }), { x: 8, y: 200, up: false, flipped: false });
+    // Every answer, any input: inside or at the margin, never NaN.
+    for (const [w, h, x, y] of [[240, 300, -50, -50], [240, 300, 5000, 5000], [10, 10, 0, 0], [240, 300, Number.NaN, 10]]) {
+        const at = core.position({ w, h, W, H, point: { x, y } });
+        assert.ok(Number.isFinite(at.x) && Number.isFinite(at.y), JSON.stringify(at));
+        assert.ok(at.x >= 8 && at.y >= 8 && at.x + w <= W - 8 && at.y + h <= H - 8, JSON.stringify({ w, h, x, y, at }));
+    }
+});
+
 // The menu for rows as the page draws them (data-* on .v2-lib-row) and the page's choices (ListCaptureSessions::menuData).
 const DATA = {
     actions, runnable: ALL.filter((id) => id !== 'recording.unread').concat('label.new'),
@@ -238,4 +334,43 @@ test('Trash: a recording there Restore | Delete immediately…; Trash itself Emp
     assert.deepEqual(core.objectMenu(objects, 'nothing', { id: 'x' }).items, []);
     // A read-only console runs none of them.
     assert.deepEqual(core.objectMenu({ ...objects, runnable: {} }, 'view', { id: 'v1' }).items, []);
+});
+
+// Since 2.0.0-cf (row_menu_v2, ROW_MENU.md 5 and RM5): the rows' one menu, in the apps' order (desktop contextMenus.ts).
+const ROW = {
+    ...DATA, rowMenu: true,
+    runnable: ALL.concat('label.new', 'recording.select', 'recording.exportForAi'),
+    aiFormats: [{ value: 'zip', label: 'ZIP (.zip)' }, { value: 'pdf', label: 'PDF (.pdf)' }],
+    say: { 'Remove important': 'اہم سے ہٹائیں' },
+};
+
+test('row_menu_v2: one row\'s menu in the apps\' order, Select before Rename…, For AI only with a finished transcript', () => {
+    const { items } = core.recordingMenu(ROW, [rowOf('a', { state: 'audio_only', opened: true, ai: true })]);
+    assert.deepEqual(words(items), ['Open', 'Transcribe', '| Pin', 'Mark as important', 'Mark as unread', 'Labels', 'Move to project',
+        '| Select', 'Rename…', 'Share', 'Export', 'For AI, with screens', '| Move to Trash']);
+    assert.deepEqual(items.find((i) => i.label === 'For AI, with screens').items.map((i) => [i.action, i.choice, i.label]),
+        [['recording.exportForAi', 'zip', 'ZIP (.zip)'], ['recording.exportForAi', 'pdf', 'PDF (.pdf)']]);
+    // Without a finished transcript, or while not Audio only, they go.
+    const plain = core.recordingMenu(ROW, [rowOf('a', { opened: true })]).items.map((i) => i.label);
+    assert.ok(! plain.includes('Transcribe') && ! plain.includes('For AI, with screens') && plain.includes('Select'), plain.join(', '));
+    // Off, the old list: no Select, no For AI.
+    const off = core.recordingMenu({ ...ROW, rowMenu: false }, [rowOf('a', { ai: true })]).items.map((i) => i.label);
+    assert.ok(! off.includes('Select') && ! off.includes('For AI, with screens'), off.join(', '));
+});
+
+test('row_menu_v2: several rows get Pin · Important · Unread · Labels › · Move › | Export › | Move to Trash, titled with their count', () => {
+    const { items, title } = core.recordingMenu(ROW, [rowOf('a', { state: 'audio_only', ai: true }), rowOf('b', { ai: true })]);
+    assert.equal(title, '2 recordings');
+    assert.deepEqual(words(items), ['Pin', 'Mark as important', 'Mark as unread', 'Labels', 'Move to project', '| Export', '| Move to Trash']);
+});
+
+test('row_menu_v2: Mark as important while any is not, Remove important while any is, both for a mix, each saying which', () => {
+    const pickOf = (rows) => core.recordingMenu(ROW, rows).items.filter((i) => i.action === 'recording.important').map((i) => [i.label, i.choice, i.icon]);
+    assert.deepEqual(pickOf([rowOf('a')]), [['Mark as important', 'on', 'StarIcon']]);
+    assert.deepEqual(pickOf([rowOf('a', { important: true })]), [['اہم سے ہٹائیں', 'off', 'StarOffIcon']]);
+    assert.deepEqual(pickOf([rowOf('a'), rowOf('b', { important: true })]), [['Mark as important', 'on', 'StarIcon'], ['اہم سے ہٹائیں', 'off', 'StarOffIcon']]);
+    // Several rows: the group's first keeps the hairline above it only when it starts a group (it does not here).
+    const many = core.recordingMenu(ROW, [rowOf('a'), rowOf('b', { important: true })]).items;
+    assert.ok(! many.some((i) => i.action === 'recording.important' && i.separator));
+    assert.ok(core.recordingMenu(ROW, [rowOf('a', { important: true })]).items.find((i) => i.choice === 'off').separator === undefined);
 });

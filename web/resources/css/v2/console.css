@@ -1984,6 +1984,103 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
     }
 }
 
+/* Since 2.0.0-cf (row_menu_v2, ROW_MENU.md): the row's state is drawn, not offered. The pin sits beside the time; the
+   title is bold only while unread; under the time one arrow opens the row's menu, its place kept while hidden so
+   nothing moves when it fades in on hover or focus (always shown on a touch screen); no box on hover, the boxes show
+   on every row only in selection mode (once a row is ticked). */
+.v2-library.is-row-menu .v2-row-title {
+    font-weight: var(--el-text-body-weight);
+}
+
+.v2-library.is-row-menu .v2-lib-row[data-opened="0"] .v2-row-title {
+    font-weight: var(--el-text-body-strong-weight);
+}
+
+.v2-row-when {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--el-space-4);
+}
+
+.v2-row-pinned {
+    display: inline-flex;
+    color: var(--el-role-text-secondary);
+}
+
+.v2-row-pinned .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-row-more {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--el-icon-lg);
+    height: var(--el-icon-lg);
+    margin-block: calc(var(--el-space-4) * -1);
+    border-radius: var(--el-radius-full);
+    color: var(--el-role-text-secondary);
+    opacity: 0;
+    transition: opacity var(--el-motion-fast) var(--el-motion-ease-out), background-color var(--el-motion-fast) var(--el-motion-ease-out);
+}
+
+.v2-row-more .v2-icon {
+    width: var(--el-icon-sm);
+    height: var(--el-icon-sm);
+}
+
+.v2-library .fi-ta-record:hover .v2-row-more,
+.v2-library .fi-ta-record:focus-within .v2-row-more,
+.v2-row-more[aria-expanded="true"] {
+    opacity: 1;
+}
+
+.v2-row-more:hover,
+.v2-row-more[aria-expanded="true"] {
+    background-color: color-mix(in srgb, var(--el-role-text-primary) 10%, transparent);
+    color: var(--el-role-text-primary);
+}
+
+/* The old ⋯ column holds only the hidden Delete (the keys mount it by name), so the row runs to its end and a
+   right-click there opens the row's menu too. */
+.v2-library.is-row-menu .fi-ta-record .fi-ta-actions {
+    display: none;
+}
+
+.v2-label-more {
+    color: var(--el-role-text-secondary);
+    font-size: var(--el-text-caption-size);
+    line-height: var(--el-text-caption-line);
+}
+
+.v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record:hover > .fi-ta-record-checkbox:not(:focus-visible) {
+    opacity: 0;
+}
+
+/* With the row menu, selecting starts from the menu's Select: until a row is chosen the hidden box takes no click, so a
+   click at the row's start edge opens it and a right-click there opens its menu (BW-78). The keyboard still reaches it. */
+.v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record > .fi-ta-record-checkbox:not(:focus-visible) {
+    pointer-events: none;
+}
+
+.v2-library.is-row-menu .fi-ta-ctn:not(:has(.fi-ta-record-checkbox:checked)) .fi-ta-record:hover:not(:has(> .fi-ta-record-checkbox:focus-visible)) .v2-row-tile {
+    visibility: visible;
+}
+
+@media (hover: none) {
+    .v2-row-more {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .v2-row-more {
+        transition: none;
+    }
+}
+
 /* ================================================================== 5. the recording page */
 
 .v2-back {
@@ -5889,14 +5986,19 @@ html[lang='ur']:root[data-lib-count='under'] .v2-lib-shell.is-right .v2-lib-crum
     color: var(--el-role-accent-text);
 }
 
+/* Its words keep their own direction (dir="auto"), so the box is only as wide as they are and sits at the item's start
+   edge, on the right in Urdu even for an English label name. A sub-menu's arrow takes the space after it, in the menu's
+   direction (the label's own margins would follow the words'), and keeps 16 px from the words. */
 .v2-ctx-label {
-    flex: 1;
+    flex: 0 1 auto;
     min-inline-size: 0;
     overflow-wrap: anywhere;
 }
 
 .v2-ctx-more {
-    margin-inline-start: var(--el-space-16);
+    box-sizing: content-box;
+    margin-inline-start: auto;
+    padding-inline-start: var(--el-space-16);
 }
 
 .v2-ctx-title {
