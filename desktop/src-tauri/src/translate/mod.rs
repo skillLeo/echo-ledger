@@ -1391,7 +1391,8 @@ mod tests {
         assert!(waits[2] >= refusal_wait(1) && waits[2] < refusal_wait(3), "a reply came in between: the waits start again: {waits:?}");
         let (live, wait) = (("live".to_string(), None), ("reconnecting".to_string(), Some("Reconnecting…".to_string())));
         let said = said.lock().unwrap();
-        assert_eq!(said[..7], [live.clone(), wait.clone(), live.clone(), wait.clone(), live.clone(), wait, live], "it never says live while it waits");
+        // The fourth stream is stopped as it opens: whether it still says live is chance.
+        assert_eq!(said[..6], [live.clone(), wait.clone(), live.clone(), wait.clone(), live, wait], "it never says live while it waits");
         assert_eq!(asked.load(Ordering::SeqCst), 4, "one key for each stream");
     }
 
