@@ -11,6 +11,7 @@ use App\Models\AssistSession;
 use App\Models\Device;
 use App\Models\PracticeSpeechGrant;
 use App\Models\UsageLedgerEntry;
+use App\Models\User;
 use App\Services\SettingsRepository;
 use App\Services\Usage\StreamingGrants;
 use App\Services\Usage\UsageLedger;
@@ -144,8 +145,14 @@ final class PracticeSpeech
      */
     public function report(Device $device, AssistSession $practice, array $data, UsageLedger $ledger): array
     {
-        return DB::transaction(function () use ($device, $practice, $data, $ledger): array {
-            // The practice's grants first: one report at a time takes from them.
+        // What the device has left for streaming is kept in the cache, which may be a table of this database: taken before the
+        // transaction, so a token given meanwhile is never written over with what the cache held when it began.
+        $counted = $ledger->countStreaming($device, $data);
+
+        return DB::transaction(function () use ($device, $practice, $data, $ledger, $counted): array {
+            // The person first, as AssistBudget: what is left of the Practice budget is spent by one request at a time. Then
+            // the practice's grants: one report at a time takes from them.
+            User::query()->whereKey($device->user_id)->lockForUpdate()->value('id');
             $grants = PracticeSpeechGrant::query()->where('assist_session_id', $practice->id)->orderBy('minted_at')->lockForUpdate()->get();
             $stored = UsageLedgerEntry::query()->withoutGlobalScopes()->where('user_id', $device->user_id)->where('report_id', $data['report_id'])->first();
             if ($stored instanceof UsageLedgerEntry) {
@@ -153,11 +160,11 @@ final class PracticeSpeech
             }
             if ($this->claim($device, $practice, $grants->all(), (int) $data['streamed_ms'], SttProviderKey::from($data['provider']))) {
                 // One channel: a practice's token streams the microphone alone, whatever the report says.
-                return $ledger->recordStreaming($device, [...$data, 'channels' => 1], $practice);
+                return $ledger->recordStreaming($device, [...$data, 'channels' => 1], $practice, $counted);
             }
 
-            return $ledger->recordStreaming($device, [...$data, 'use_case' => SttUseCase::Dictation->value, 'channels' => $this->dictationChannels($device, (int) $data['channels'])]);
-        });
+            return $ledger->recordStreaming($device, [...$data, 'use_case' => SttUseCase::Dictation->value, 'channels' => $this->dictationChannels($device, (int) $data['channels'])], counted: $counted);
+        }, attempts: 3);
     }
 
     /**

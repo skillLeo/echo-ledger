@@ -307,6 +307,44 @@ class UsageAndCaptionsTest : AppTest() {
     }
 
     @Test
+    fun `a server upgraded since the last config that can't open the session refuses the captions, no worse`() {
+        server.on("POST", "/api/sessions", FakeServer.json(503, """{"message":"down"}"""))
+        server.on(
+            "POST",
+            "/api/stt/token",
+            FakeServer.json(422, """{"message":"The session id field is required for live captions.","code":"session_required"}""")
+        )
+
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, null), fetch(v11 = false))
+    }
+
+    /** A Call Assistant start waits for the recording's session: it hears why there is none, and nothing when there is. */
+    @Test
+    fun `what went wrong is told only while the recording has no session on the server`() {
+        val told = mutableListOf<String>()
+        fun fetchTelling(session: String?) = runBlocking {
+            CaptionTokens(app.graph.api()!!).fetch(
+                true,
+                open,
+                listOf("me", "client"),
+                existingSession = session,
+                onUnopened = { told += com.echoledger.mobile.core.Problems.text(it, "") },
+                onClientGone = {}
+            )
+        }
+        server.on("POST", "/api/sessions", FakeServer.json(503, """{"message":"down"}"""))
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, null), fetchTelling(null))
+        assertEquals(listOf(com.echoledger.mobile.core.Problems.SERVER), told)
+
+        // Its session is open: a refused token is the captions' own affair.
+        server.on("POST", "/api/stt/token", FakeServer.json(503, """{"message":"down"}"""))
+        fetchTelling(ServerFixtures.SESSION_ID)
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        fetchTelling(null)
+        assertEquals(1, told.size)
+    }
+
+    @Test
     fun `any other failure leaves captions off with a calm message`() {
         server.on("POST", "/api/stt/token", FakeServer.json(502, """{"message":"Bad gateway","code":"provider_error"}"""))
 

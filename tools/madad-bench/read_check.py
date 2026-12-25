@@ -68,14 +68,18 @@ def on_it(doubts: list, true: list, wrong: list | None) -> bool:
 
 
 def ask(s, lang: str, r: random.Random) -> list[tuple[str, str | None, dict]]:
-    """(question, the hole or None, what a person needs to see it) for one sentence."""
+    """(question, the hole or None, what a person needs to see it) for one sentence. Names are no facts for the reader: it must read nothing in them."""
     out, pieces, own = [], {}, {}
+    real = [k for k, f in enumerate(s.facts) if f[0] != "name"]
+    known = [s.facts[k] for k in real]
     for how, f in (("words", say), ("digits", written)):
         pieces[how] = []
         own[how] = s.text(f, r=random.Random(r.random()), pieces=pieces[how])
         got = plain(facts_of(own[how], lang))
-        out.append((how, None if got == s.facts else misread(s.facts, got, pieces[how]), {"text": own[how], "facts": s.facts, "read": got}))
-    at = r.randrange(len(s.facts))
+        out.append((how, None if got == known else misread(known, got, [pieces[how][k] for k in real]), {"text": own[how], "facts": known, "read": got}))
+    if not real:
+        return out
+    at = r.choice(real)
     true = s.facts[at]
     wrong = other(true, s.said_in[at], r) if true[0] not in ("not", "per") else None
     try_wrong = true[0] != "per"

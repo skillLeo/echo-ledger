@@ -99,11 +99,12 @@ it('gives the sums that were worked out by hand', function (string $model, int $
     ['claude-opus-5-5', 1_100, 20_000, 0, 260, 13_600],
     ['claude-opus-5-5', 1, 0, 0, 1, 24],
     ['claude-opus-5-5', 99_999, 0, 1, 7, 400_141],
-    ['openai/gpt-oss-120b', 900, 2_400, 0, 80, 543],
-    ['openai/gpt-oss-120b', 900, 0, 2_400, 80, 543],
-    ['openai/gpt-oss-120b', 1_100, 20_000, 0, 260, 3_321],
-    ['openai/gpt-oss-120b', 1, 0, 0, 1, 1],
-    ['openai/gpt-oss-120b', 99_999, 0, 1, 7, 15_005],
+    // 0.33 in and written, 0.17 read from the cache, 0.71 out (AssistCatalogRoundTripTest names Groq's page and its day).
+    ['openai/gpt-oss-120b', 900, 2_400, 0, 80, 762],        // 297 + 408 + 56.8
+    ['openai/gpt-oss-120b', 900, 0, 2_400, 80, 1_146],      // 297 + 792 + 56.8
+    ['openai/gpt-oss-120b', 1_100, 20_000, 0, 260, 3_948],  // 363 + 3,400 + 184.6
+    ['openai/gpt-oss-120b', 1, 0, 0, 1, 2],                 // 0.33 + 0.71, rounded up as the ledger does
+    ['openai/gpt-oss-120b', 99_999, 0, 1, 7, 33_005],       // 32,999.67 + 0.33 + 4.97
 ]);
 
 it('has no price of its own: a new price in a list is the new price here', function () {

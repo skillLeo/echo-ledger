@@ -5,6 +5,7 @@
 //! - [`Encoder`]: 20 ms of samples in, one small [`Packet`] out.
 //! - [`frame`]: five packets of one side as one message, 100 ms.
 //! - [`Ring`]: the last 90 seconds of each side. A missing piece stays a gap.
+//! - [`Loudness`]: how loud each packet of a side is, for a caller that waits for a pause.
 //! - [`Ring::cut`]: a short [`Clip`] for an engine, or the reason why there is none.
 //!
 //! Everything that holds sound cannot be printed or serialized, and it is zero in memory once it is dropped. Errors say
@@ -14,12 +15,14 @@
 
 mod clip;
 pub mod frame;
+mod loudness;
 mod opus;
 mod ring;
 mod sound;
 
 pub use clip::{Clip, Heard, TOO_QUIET};
 pub use frame::{Broken, Format, Message, Packet, Side};
+pub use loudness::Loudness;
 pub use opus::{BITS, Encoder, OpusError};
 pub use ring::{KEEP_MS, NoClip, NotKept, Ring};
 pub use sound::Sound;

@@ -24,8 +24,8 @@ use App\Filament\Support\LibraryView;
 use App\Filament\Support\LiveList;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
-use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ProjectArchive;
+use App\Filament\Support\Refusal;
 use App\Filament\Support\SendsToWhatsApp;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -535,7 +535,7 @@ class ListCaptureSessions extends ListRecords
                 try {
                     $made = app(SavedViews::class)->create((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), ['name' => $data['name'], ...$this->viewState()]);
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -557,7 +557,7 @@ class ListCaptureSessions extends ListRecords
                 try {
                     app(SavedViews::class)->update((int) CurrentWorkspace::id(), (int) CurrentWorkspace::userId(), $this->savedView, $this->viewState());
                 } catch (ApiError $e) {
-                    Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
+                    Refusal::notice($e)->warning()->send();
 
                     return;
                 }
@@ -1186,7 +1186,7 @@ class ListCaptureSessions extends ListRecords
         try {
             app(LibraryOrganiser::class)->bulk((int) CurrentWorkspace::id(), $ids, $action, $client, $label, auth()->user());
         } catch (ApiError $e) {
-            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+            Refusal::notice($e)->send();
         }
         $this->flushCachedTableRecords();
 
