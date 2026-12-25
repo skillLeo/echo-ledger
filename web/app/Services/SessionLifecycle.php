@@ -203,7 +203,8 @@ final class SessionLifecycle
      */
     public function forget(CaptureSession $session): void
     {
-        DB::transaction(function () use ($session): void {
+        $items = app(ActivityFeed::class)->about($session);
+        DB::transaction(function () use ($session, $items): void {
             $locked = CaptureSession::withTrashed()->lockForUpdate()->findOrFail($session->id);
             if ($locked->status !== SessionStatus::Recording || $locked->recordings()->exists()) {
                 throw new ApiError(409, 'session_saved', 'This recording is saved. Delete it from your Library.');
@@ -214,7 +215,7 @@ final class SessionLifecycle
             UsageLedger::forgetStreamingModel($locked->id);
             $locked->forceDelete();
             // Last: deleting it writes to both.
-            app(ActivityFeed::class)->forget($locked);
+            app(ActivityFeed::class)->forget($locked, $items);
             app(AuditLog::class)->forget($locked);
         });
     }

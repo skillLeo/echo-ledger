@@ -23,20 +23,28 @@ final class RefuseUnsavedCalls
     public function handle(Request $request, Closure $next): Response
     {
         $device = $request->user();
-        if ($device instanceof Device && $request->routeIs('api.assist.sessions.store') && ! $request->boolean('practice')
-            && ! $request->filled('recording_session_id') && $this->calls->onDevice($device)) {
-            throw UnsavedCalls::refusal();
-        }
-        $response = $next($request);
+        $response = $device instanceof Device && $request->routeIs('api.assist.sessions.store') && ! $request->boolean('practice')
+            && ! $request->filled('recording_session_id') ? $this->startAssist($device, $request, $next) : $next($request);
         if ($response->getStatusCode() !== 404 || $request->isMethodSafe() || ! $device instanceof Device) {
             return $response;
         }
-        foreach ([$request->route('id'), $request->input('recording_session_id')] as $id) {
+        foreach ([...array_values($request->route()->parameters()), $request->input('recording_session_id')] as $id) {
             if (is_string($id) && $this->calls->find($device, $id) !== null) {
                 throw UnsavedCalls::refusal();
             }
         }
 
         return $response;
+    }
+
+    /**
+     * Starts the Call Assistant unless the device reads a call without saving it. Where such a call can start, none does
+     * until the assistant's own start is done.
+     */
+    private function startAssist(Device $device, Request $request, Closure $next): Response
+    {
+        $start = fn (): Response => $this->calls->onDevice($device) ? throw UnsavedCalls::refusal() : $next($request);
+
+        return $this->calls->offered($device) ? $this->calls->alone($device, $start) : $start();
     }
 }

@@ -6,6 +6,7 @@ use App\Enums\SessionStatus;
 use App\Models\AssistSession;
 use App\Models\AuditEvent;
 use App\Models\CaptureSession;
+use App\Models\Device;
 use App\Models\Screen;
 use App\Models\UnsavedCall;
 use App\Models\UsageLedgerEntry;
@@ -14,6 +15,7 @@ use App\Services\AuditLog;
 use App\Services\InterfaceFlags;
 use App\Services\UnsavedCalls;
 use App\Services\Usage\UsageLedger;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -22,11 +24,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
 
 require_once __DIR__.'/../Api/Support/screen_helpers.php';
+require_once __DIR__.'/../Assist/Support/assist_helpers.php';
 
 uses(InteractsWithDeviceApi::class);
 
@@ -153,7 +157,7 @@ describe('while the call runs', function () {
             'api.sessions.update' => ['title' => 'Zephyrine Quillfeather'],
             'api.sessions.speakers' => ['names' => ['Client' => 'Zephyrine']],
             'api.sessions.send' => ['to' => ['teammate@example.com'], 'emails' => ['teammate@example.com'], 'email' => 'teammate@example.com'],
-            'api.assist.sessions.store' => ['platform' => 'windows', 'recording_session_id' => $id],
+            'api.assist.sessions.store' => ['platform' => 'desktop', 'recording_session_id' => $id],
         ];
         $routes = collect(Route::getRoutes()->getRoutes())->filter(fn (RouteDefinition $r): bool => ! in_array('GET', $r->methods(), true)
             && (str_starts_with($r->uri(), 'api/sessions/{id}') || $r->getName() === 'api.assist.sessions.store')
@@ -175,31 +179,64 @@ describe('while the call runs', function () {
             ->and(keepNothingLeftovers(['Zephyrine', 'What was agreed']))->toBe([]);
     });
 
-    it('refuses the call\'s audio from an app that recovers after a crash', function () {
-        openKeepNothing($this);
+    it('refuses the call\'s audio from an app that recovers after a crash, also long after the call', function (string $when) {
+        $id = openKeepNothing($this);
+        match ($when) {
+            'while it runs' => null,
+            'after its end' => $this->deleteJson("/api/sessions/{$id}")->assertNoContent(),
+            'weeks after nobody ended it' => [$this->travel(UnsavedCalls::REMEMBER_DAYS)->days(), Artisan::call('sessions:sweep-open')],
+            'after a deploy emptied the cache' => [$this->deleteJson("/api/sessions/{$id}")->assertNoContent(), Cache::flush()],
+            'after a new sign-in' => [$this->device->delete(), $this->asToken($this->enroll($this->device->user, platform: 'windows')[1])],
+        };
 
         $this->createSession(Fixtures::audio(3000), ['client_ref' => 'read-only-1', 'title' => 'Zephyrine Quillfeather'])
             ->assertStatus(409)->assertJsonPath('code', UnsavedCalls::CODE);
-        $this->postJson('/api/sessions', Fixtures::openSessionBody(['client_ref' => 'read-only-1']))->assertStatus(409);
+        $this->postJson('/api/sessions', Fixtures::openSessionBody(['client_ref' => 'read-only-1']))->assertStatus(409)->assertJsonPath('code', UnsavedCalls::CODE);
 
-        expect(CaptureSession::withTrashed()->count())->toBe(0)->and(keepNothingLeftovers(['Zephyrine']))->toBe([]);
+        expect(CaptureSession::withTrashed()->count())->toBe(0)->and(keepNothingLeftovers(['Zephyrine']))->toBe([])
+            ->and(Storage::disk('recordings')->allFiles())->toBe([]);
+    })->with(['while it runs', 'after its end', 'weeks after nobody ended it', 'after a deploy emptied the cache', 'after a new sign-in']);
+
+    it('lets neither the call nor the Call Assistant begin while the other one is starting', function () {
+        assistRelaySetUp();
+        $device = assistPerson();
+        $this->asToken($device->createToken('device', Device::ABILITIES)->plainTextToken);
+        Sleep::fake(syncWithCarbon: true);
+        $between = [];
+        // In the middle of the assistant's start, after every check of its own.
+        AssistSession::creating(function () use (&$between, $device): void {
+            $between[] = rescue(fn () => app(UnsavedCalls::class)->open($device, ['client_ref' => 'read-only-1']), fn (Throwable $e): string => $e::class, false);
+        });
+
+        $this->postJson('/api/assist/sessions', ['platform' => 'desktop'])->assertCreated();
+
+        expect($between)->toBe([ThrottleRequestsException::class])->and(unscoped(fn (): int => UnsavedCall::query()->count()))->toBe(0);
+
+        AssistSession::query()->withoutGlobalScopes()->forceDelete();
+        app(UnsavedCalls::class)->alone($device, function (): void {
+            $this->postJson('/api/assist/sessions', ['platform' => 'desktop'])->assertStatus(429)->assertHeader('Retry-After', '2');
+        });
+        expect(AssistSession::query()->withoutGlobalScopes()->count())->toBe(0);
     });
 
     it('keeps the Call Assistant off, which would keep what it hears, but not beside a normal recording or as Practice', function () {
         openKeepNothing($this);
-        $start = fn (array $body) => $this->postJson('/api/assist/sessions', ['platform' => 'windows', ...$body])->json('code');
+        $start = fn (array $body) => $this->postJson('/api/assist/sessions', ['platform' => 'desktop', ...$body])->json('code');
+
+        // A body the server does not take would prove nothing.
+        $refused = [UnsavedCalls::CODE, 'validation_failed'];
 
         expect($start([]))->toBe(UnsavedCalls::CODE)
-            ->and($start(['practice' => true]))->not->toBe(UnsavedCalls::CODE)
-            ->and($start(['recording_session_id' => $this->openSession()]))->not->toBe(UnsavedCalls::CODE);
+            ->and($start(['practice' => true]))->not->toBeIn($refused)
+            ->and($start(['recording_session_id' => $this->openSession()]))->not->toBeIn($refused);
         [, $other] = $this->enroll($this->device->user);
         $this->asToken($other);
-        expect($start([]))->not->toBe(UnsavedCalls::CODE);
+        expect($start([]))->not->toBeIn($refused);
     });
 
     it('does not begin while the Call Assistant is on and keeps what it hears', function () {
         $assist = AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->device->user_id, 'device_id' => $this->device->id,
-            'mode' => 'fast', 'plan' => 'pro', 'practice' => false, 'platform' => 'windows', 'transport' => 'http', 'status' => 'active', 'started_at' => now()]);
+            'mode' => 'fast', 'plan' => 'pro', 'practice' => false, 'platform' => 'desktop', 'transport' => 'http', 'status' => 'active', 'started_at' => now()]);
 
         $this->postJson('/api/sessions', ['client_ref' => 'read-only-1', 'keep' => 'nothing'])->assertStatus(409)
             ->assertJsonPath('code', 'session_active')->assertJsonPath('session_id', $assist->id);
@@ -256,6 +293,45 @@ describe('after the call', function () {
         expect(keepNothingLeftovers([$id, 'read-only-1']))->toBe([]);
     });
 
+    it('opens no ended call again, and is only this person\'s', function () {
+        $id = openKeepNothing($this);
+        $this->deleteJson("/api/sessions/{$id}")->assertNoContent();
+
+        $this->postJson('/api/sessions', ['client_ref' => 'read-only-1', 'keep' => 'nothing'])->assertStatus(409)->assertJsonPath('code', UnsavedCalls::CODE);
+        expect(UnsavedCall::query()->count())->toBe(0);
+        [, $other] = $this->enroll();
+        $this->asToken($other);
+        $this->postJson('/api/sessions', Fixtures::openSessionBody(['client_ref' => 'read-only-1']))->assertCreated();
+    });
+
+    it('remembers for 30 days only that it is not to be stored, and then nothing', function () {
+        $id = openKeepNothing($this);
+        $this->deleteJson("/api/sessions/{$id}")->assertNoContent();
+        $mark = (array) DB::table('unsaved_call_marks')->sole();
+        expect($mark['mark'])->toMatch('/^[0-9a-f]{64}$/')->not->toBe(hash('sha256', $this->device->user_id.'|read-only-1'))
+            ->and($mark['forget_on'])->toStartWith(now()->addDays(31)->toDateString());
+
+        $this->travel(UnsavedCalls::REMEMBER_DAYS)->days();
+        Artisan::call('sessions:sweep-open');
+        expect(DB::table('unsaved_call_marks')->count())->toBe(1);
+        $this->travel(1)->days();
+        Artisan::call('sessions:sweep-open');
+        expect(DB::table('unsaved_call_marks')->count())->toBe(0);
+    });
+
+    it('still remembers it after the app\'s key was changed', function () {
+        $id = openKeepNothing($this);
+        $this->deleteJson("/api/sessions/{$id}")->assertNoContent();
+        [$old, $new] = [(string) config('app.key'), 'base64:'.base64_encode(str_repeat('n', 32))];
+        $calls = app(UnsavedCalls::class);
+
+        config(['app.key' => $new, 'app.previous_keys' => []]);
+        expect($calls->remembers($this->device, 'read-only-1'))->toBeFalse('the test looks at the key');
+        config(['app.previous_keys' => ['base64:an-older-one', $old]]);
+        expect($calls->remembers($this->device, 'read-only-1'))->toBeTrue()
+            ->and($calls->remembers($this->device, 'read-only-2'))->toBeFalse();
+    });
+
     it('removes a call whose app never came back, four hours after its start', function () {
         $this->freezeTime();
         $id = openKeepNothing($this);
@@ -288,7 +364,7 @@ describe('a recording already open when the person chooses to keep nothing', fun
             'segments' => [Fixtures::segment(['text' => 'Zephyrine speaking'])]])->assertSuccessful();
         keepScreen($this->call, screenPicture(), ['window_title' => 'Zephyrine contract']);
         $this->assist = AssistSession::query()->create(['workspace_id' => $this->device->workspace_id, 'user_id' => $this->device->user_id, 'device_id' => $this->device->id,
-            'capture_session_id' => $this->id, 'mode' => 'fast', 'plan' => 'pro', 'practice' => false, 'platform' => 'windows', 'transport' => 'http', 'status' => 'active', 'started_at' => now(),
+            'capture_session_id' => $this->id, 'mode' => 'fast', 'plan' => 'pro', 'practice' => false, 'platform' => 'desktop', 'transport' => 'http', 'status' => 'active', 'started_at' => now(),
             'summary' => 'Zephyrine agreed', 'facts' => ['client' => 'Zephyrine']]);
         $this->assist->turns()->create(['client_ref' => 'turn-1', 'channel' => 'client', 'start_ms' => 0, 'end_ms' => 900, 'text' => 'Zephyrine speaking', 'language' => 'en', 'is_question' => false]);
         $this->assist->suggestions()->create(['suggestion_id' => 'suggestion-1', 'text' => 'Tell Zephyrine yes']);

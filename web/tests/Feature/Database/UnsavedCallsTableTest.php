@@ -14,16 +14,22 @@ it('has only what the captions of a call need to start', function () {
     expect(Schema::getColumnListing('unsaved_calls'))->toBe(['id', 'workspace_id', 'user_id', 'device_id', 'client_ref', 'language', 'started_at']);
 });
 
-it('only adds its own table, and takes only that away again', function () {
-    $columns = fn (): array => collect(Schema::getTableListing(schemaQualified: false))->reject(fn (string $t): bool => $t === 'unsaved_calls')
+it('keeps of an ended call only a code and the day it goes: no person, device or call', function () {
+    expect(Schema::getColumnListing('unsaved_call_marks'))->toBe(['mark', 'forget_on'])
+        ->and(collect(Schema::getColumns('unsaved_call_marks'))->pluck('type_name', 'name')->all()['forget_on'])->toBe('date');
+});
+
+it('only adds its own tables, and takes only those away again', function () {
+    $own = ['unsaved_calls', 'unsaved_call_marks'];
+    $columns = fn (): array => collect(Schema::getTableListing(schemaQualified: false))->diff($own)
         ->mapWithKeys(fn (string $t): array => [$t => Schema::getColumnListing($t)])->all();
     $before = $columns();
     $migration = require database_path('migrations/2027_02_10_000001_create_unsaved_calls.php');
 
     $migration->down();
-    expect(Schema::hasTable('unsaved_calls'))->toBeFalse()->and($columns())->toBe($before);
+    expect(Schema::hasTable('unsaved_calls') || Schema::hasTable('unsaved_call_marks'))->toBeFalse()->and($columns())->toBe($before);
     $migration->up();
-    expect(Schema::hasTable('unsaved_calls'))->toBeTrue()->and($columns())->toBe($before);
+    expect(Schema::hasTable('unsaved_calls') && Schema::hasTable('unsaved_call_marks'))->toBeTrue()->and($columns())->toBe($before);
 });
 
 it('keeps one call per device and reference, and lets it go with its device', function () {

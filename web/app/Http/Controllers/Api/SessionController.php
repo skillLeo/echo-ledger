@@ -130,8 +130,9 @@ final class SessionController extends Controller
             $this->assertArtifactRoles($data['artifacts']);
         }
 
-        // An upload of a call that is read without saving (an app that recovers after a crash) is refused, never stored.
-        if ($unsaved->ofRef($device, $data['client_ref']) !== null) {
+        // An upload of a call that was read without saving (an app that recovers after a crash, also long after the call
+        // has ended) is refused, never stored.
+        if ($unsaved->remembers($device, $data['client_ref'])) {
             throw UnsavedCalls::refusal();
         }
 

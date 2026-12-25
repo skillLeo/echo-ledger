@@ -10,8 +10,13 @@ use App\Models\Device;
 use App\Models\UnsavedCall;
 use App\Services\Usage\UsageLedger;
 use App\Stt\LanguageChoice;
+use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * "Read only, keep nothing": a call whose captions run while nothing of it is saved. Such a call is no recording. It
@@ -19,6 +24,10 @@ use Illuminate\Database\UniqueConstraintViolationException;
  * recording cannot find it and is refused (`409 keep_nothing`, App\Http\Middleware\RefuseUnsavedCalls). The row goes
  * when the app ends the call, or MAX_HOURS after its start when the app never comes back. What its captions cost stays
  * counted: minutes only, without the call.
+ *
+ * An app that crashed may still send such a call as a recording days later. So a mark stays for REMEMBER_DAYS
+ * (`unsaved_call_marks`): a code made from the person and the call's `client_ref`, which only the app that has that
+ * reference can ask for. It names no person, device or call. It is not in the cache, which every deploy empties.
  */
 final class UnsavedCalls
 {
@@ -30,6 +39,11 @@ final class UnsavedCalls
 
     /** Such calls a device may have open at once. More than one is only left over from an app that crashed. */
     public const MAX_OPEN = 10;
+
+    /** Days after which an app no longer sends what it found of a call (it was offline, or crashed and was not opened). */
+    public const REMEMBER_DAYS = 30;
+
+    private const MARKS = 'unsaved_call_marks';
 
     public const CODE = 'keep_nothing';
 
@@ -48,11 +62,21 @@ final class UnsavedCalls
      */
     public function open(Device $device, array $data): UnsavedCall
     {
+        return $this->alone($device, fn (): UnsavedCall => $this->start($device, $data));
+    }
+
+    /** @param  array{client_ref: string, language?: string|null}  $data */
+    private function start(Device $device, array $data): UnsavedCall
+    {
         $existing = $this->ofRef($device, $data['client_ref']);
         if ($existing instanceof UnsavedCall) {
             return $existing;
         }
-        if (! $this->flags->active(self::FLAG, $device->user, $device->workspace_id)) {
+        // Ended already: a late repeat of its first request opens nothing.
+        if ($this->remembers($device, $data['client_ref'])) {
+            throw self::refusal();
+        }
+        if (! $this->offered($device)) {
             throw new ApiError(403, 'turned_off', self::OFF, ['feature' => 'read_only']);
         }
         // The Call Assistant keeps what it hears: it ends first, so nothing of this call reaches it.
@@ -65,17 +89,58 @@ final class UnsavedCalls
             throw new ApiError(409, 'too_many_open_sessions', 'Too many calls are still open. End some first.');
         }
         try {
-            return UnsavedCall::query()->create([
-                'workspace_id' => $device->workspace_id,
-                'user_id' => $device->user_id,
-                'device_id' => $device->id,
-                'client_ref' => $data['client_ref'],
-                'language' => LanguageChoice::normalize($data['language'] ?? null),
-                'started_at' => now(),
-            ]);
+            return DB::transaction(function () use ($device, $data): UnsavedCall {
+                // The day only, so the mark does not say when the call was.
+                DB::table(self::MARKS)->insertOrIgnore(['mark' => self::mark($device, $data['client_ref'], (string) config('app.key')), 'forget_on' => now()->addDays(self::REMEMBER_DAYS + 1)->toDateString()]);
+
+                return UnsavedCall::query()->create([
+                    'workspace_id' => $device->workspace_id,
+                    'user_id' => $device->user_id,
+                    'device_id' => $device->id,
+                    'client_ref' => $data['client_ref'],
+                    'language' => LanguageChoice::normalize($data['language'] ?? null),
+                    'started_at' => now(),
+                ]);
+            });
         } catch (UniqueConstraintViolationException $e) {
             // Two requests with the same client_ref at once: the other one opened it a moment ago.
             return $this->ofRef($device, $data['client_ref']) ?? throw $e;
+        }
+    }
+
+    /** Whether the person can start such a call now. */
+    public function offered(Device $device): bool
+    {
+        return $this->flags->active(self::FLAG, $device->user, $device->workspace_id);
+    }
+
+    /**
+     * Whether the person opened a call without saving it with [$clientRef], running or ended, on any of their devices (an
+     * app signed in again is a new one). Nothing of it is ever stored as a recording.
+     */
+    public function remembers(Device $device, string $clientRef): bool
+    {
+        // Also with the keys before the last change of the app's key: a mark made with one of them still counts.
+        $marks = array_map(static fn (string $key): string => self::mark($device, $clientRef, $key), [(string) config('app.key'), ...(array) config('app.previous_keys')]);
+
+        return DB::table(self::MARKS)->whereIn('mark', $marks)->exists();
+    }
+
+    /**
+     * Runs [$start] while no other such call and no Call Assistant starts on this device, so two starts at once cannot
+     * pass each other's check. `429 rate_limited` when the other one takes too long.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $start
+     * @return T
+     */
+    public function alone(Device $device, Closure $start): mixed
+    {
+        try {
+            return Cache::lock('unsaved-call-start:'.$device->id, 30)->block(5, $start);
+        } catch (LockTimeoutException) {
+            throw new ThrottleRequestsException('Too Many Attempts.', null, ['Retry-After' => 2]);
         }
     }
 
@@ -97,8 +162,8 @@ final class UnsavedCalls
         return $this->own($device)->where('device_id', $device->id)->where('started_at', '>', now()->subHours(self::MAX_HOURS))->exists();
     }
 
-    /** The call this device opened with [$clientRef], or null. */
-    public function ofRef(Device $device, string $clientRef): ?UnsavedCall
+    /** The running call this device opened with [$clientRef], or null. */
+    private function ofRef(Device $device, string $clientRef): ?UnsavedCall
     {
         return $this->own($device)->where('device_id', $device->id)->where('client_ref', $clientRef)->first();
     }
@@ -115,7 +180,10 @@ final class UnsavedCalls
         return true;
     }
 
-    /** Removes every call that started MAX_HOURS ago or longer (its app crashed or was removed). Returns how many. */
+    /**
+     * Removes every call that started MAX_HOURS ago or longer (its app crashed or was removed), and every mark whose day
+     * has come. Returns how many calls.
+     */
     public function sweep(): int
     {
         $count = 0;
@@ -124,6 +192,7 @@ final class UnsavedCalls
                 $this->remove($call);
                 $count++;
             });
+        DB::table(self::MARKS)->where('forget_on', '<=', now()->toDateString())->delete();
 
         return $count;
     }
@@ -131,6 +200,12 @@ final class UnsavedCalls
     public static function refusal(): ApiError
     {
         return new ApiError(409, self::CODE, self::REFUSED);
+    }
+
+    /** What stays of a call for REMEMBER_DAYS: nothing can be read from it, it can only be compared. */
+    private static function mark(Device $device, string $clientRef, string $key): string
+    {
+        return hash_hmac('sha256', $device->user_id.'|'.$clientRef, $key);
     }
 
     private function remove(UnsavedCall $call): void
