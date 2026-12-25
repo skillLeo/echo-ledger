@@ -72,7 +72,9 @@ function oneDoor(array $w): ProjectFacts
 /** Everything the door gives of one file, as one text. */
 function oneDoorAll(ProjectFacts $door): string
 {
-    return json_encode([$door->topics(), $door->facts(), $door->deal(), $door->privateRules(), $door->agreements(), $door->counts()], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    $alone = fn (array $fact): array => [$door->fact($fact['id']), $door->heardIn((string) $fact['source']['recording_id'])];
+
+    return json_encode([$door->topics(), $facts = $door->facts(), array_map($alone, $facts), $door->deal(), $door->waiting(), $door->privateRules(), $door->agreements(), $door->counts()], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 }
 
 it('lets nothing in the application name the tables or models behind the door', function () {
@@ -123,7 +125,11 @@ it('opens only with the project, its workspace and its person together, in 500 t
 
 it('refuses every id of another file, also of the same person and workspace', function () {
     $files = factsTwoOfEverything();
-    $all = fn (): array => array_map(fn (string $table): array => DB::table($table)->orderBy('id')->get()->toArray(), ['client_topics', 'client_facts', 'client_rules', 'client_agreements']);
+    $all = fn (): array => array_map(fn (string $table): array => DB::table($table)->orderBy('id')->get()->toArray(), ['client_topics', 'client_facts', 'client_rules', 'client_agreements', 'client_fact_sources']);
+    // Every call and paper is being read just now, by a job that has these values.
+    DB::table('client_fact_sources')->update(['state' => 'reading', 'tries' => 1, 'text_hash' => 'h1']);
+    $taken = fn (array $of, int $source): array => ['id' => $of['sources'][$source], 'text_hash' => 'h1', 'try' => 1, 'my_speaker' => null, 'links' => []];
+    $with = ['text_hash' => 'h2', 'reader' => 'kf-1', 'prompt' => 'p-1'];
     $before = $all();
     $tries = 0;
     foreach ($files as $name => $w) {
@@ -156,10 +162,25 @@ it('refuses every id of another file, also of the same person and workspace', fu
                 expect($case)->toThrow(LogicException::class);
                 $tries++;
             }
+            // What only reads, and a job that comes late, get nothing.
+            $call = ['source_type' => 'call', 'capture_session_id' => $o['session']->id, 'transcript_id' => $o['transcript']->id];
+            expect($door->fact($o['facts'][0]))->toBeNull()
+                ->and($door->heardIn($o['session']->id))->toBe(['state' => null, 'facts' => []])
+                ->and($door->takeToRead($call, $with))->toBeNull()
+                ->and($door->takeToRead([...$call, 'capture_session_id' => $w['session']->id], $with))->toBeNull()
+                ->and($door->takeToRead([...$call, 'transcript_id' => $w['transcript']->id], $with))->toBeNull()
+                ->and($door->takeToRead(['source_type' => 'document', 'client_file_id' => $o['file']->id], $with))->toBeNull()
+                ->and($door->wasRead($taken($o, 0), 'read'))->toBeFalse()
+                ->and($door->wasRead($taken($o, 1), 'read'))->toBeFalse();
         }
     }
 
     expect($tries)->toBeGreaterThan(500)->and($all())->toEqual($before);
+    // The same values of its own rows are taken: it is the file that is refused, not the values.
+    foreach ($files as $w) {
+        expect(oneDoor($w)->wasRead($taken($w, 0), 'read'))->toBeTrue()->and(oneDoor($w)->wasRead($taken($w, 1), 'read'))->toBeTrue()
+            ->and(oneDoor($w)->fact($w['facts'][0]))->not->toBeNull()->and(oneDoor($w)->heardIn($w['session']->id)['facts'])->not->toBe([]);
+    }
 });
 
 it('finds the file of one of its rows only for the person and the workspace it is of', function () {
@@ -179,6 +200,15 @@ it('finds the file of one of its rows only for the person and the workspace it i
             ->and($all)->toContain("MARKFACT{$name}");
         // One of another kind, one that never was, and an address that forgets who asks.
         [$workspace, $person] = [(int) $w['client']->workspace_id, (int) $w['user']->id];
+        // Somebody else in the same workspace, and this person in a workspace the row is not of.
+        foreach ($files as $o) {
+            foreach ([[$workspace, (int) $o['user']->id], [(int) $o['client']->workspace_id, $person]] as $mixed) {
+                if ($mixed !== [$workspace, $person]) {
+                    expect(ProjectFacts::ofFact($w['facts'][0], ...$mixed))->toBeNull()->and(ProjectFacts::ofAgreement($w['agreements'][0], ...$mixed))->toBeNull()
+                        ->and(ProjectFacts::ofTopic($w['topics'][0], ...$mixed))->toBeNull();
+                }
+            }
+        }
         expect(ProjectFacts::ofAgreement($w['facts'][0], $workspace, $person))->toBeNull()
             ->and(ProjectFacts::ofFact((string) Str::ulid(), $workspace, $person))->toBeNull()
             ->and(fn () => ProjectFacts::ofFact($w['facts'][0], null, $person))->toThrow(LogicException::class)
@@ -275,13 +305,13 @@ it('gives the deal: the newest closed fact of each topic whose proof opens, and 
     $later = $door->addFact($fact($price, 25, [...$accepted, ...$less]));
     expect($deals())->toBe([$date => $go])
         ->and($door->waiting()[0]['id'])->toBe($later)
-        ->and($door->counts()['to_confirm'])->toBe(3)
+        ->and($door->waiting())->toHaveCount(3)
         ->and(ClientFact::query()->findOrFail($second)->replaced_at)->toBeNull();
     ClientFact::query()->findOrFail($later)->update(['verdict' => 'not_important']);
     expect($deals())->toBe([$price => $second, $date => $go]);
     ClientFact::query()->findOrFail($later)->update(['verdict' => null]);
     $door->confirm((string) $later);
-    expect($deals())->toBe([$price => $later, $date => $go])->and($door->counts()['to_confirm'])->toBe(2);
+    expect($deals())->toBe([$price => $later, $date => $go])->and($door->waiting())->toHaveCount(2);
 
     // The call goes to Trash: no proof, no deal.
     CaptureSession::query()->findOrFail($w['session']->id)->delete();

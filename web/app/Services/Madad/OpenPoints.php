@@ -22,7 +22,7 @@ final readonly class OpenPoints
 
     /**
      * @param  string  $today  the day it is for the person, "2026-12-25"
-     * @return list<array{what: 'promise'|'yes_waits'|'offer', fact: TFact, due?: string|null, late?: bool, said?: non-empty-list<TFact>}>
+     * @return list<array{what: 'promise'|'yes_waits'|'offer', fact: TFact, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<TFact>}>
      */
     public function all(string $today): array
     {
@@ -33,9 +33,11 @@ final readonly class OpenPoints
             $isLate = $promise['due'] !== null && $promise['due'] < $today;
             ${$isLate ? 'late' : 'open'}[] = ['what' => 'promise', 'fact' => $promise['said'][0], 'due' => $promise['due'], 'late' => $isLate, 'said' => $promise['said']];
         }
-        $of = static fn (string $what, array $facts): array => array_map(static fn (mixed $fact): array => ['what' => $what, 'fact' => $fact], $facts);
+        // "They said yes" or "You said yes": the yes is never from the side whose words it answers.
+        $yes = static fn (mixed $fact): array => ['what' => 'yes_waits', 'fact' => $fact, 'yes_by' => ['me' => 'them', 'them' => 'me'][$fact['said_by'] ?? ''] ?? null];
+        $offer = static fn (mixed $fact): array => ['what' => 'offer', 'fact' => $fact];
 
-        return [...$late, ...$of('yes_waits', $this->yesWaits()), ...$open, ...$of('offer', $this->offers())];
+        return [...$late, ...array_map($yes, $this->yesWaits()), ...$open, ...array_map($offer, $this->offers())];
     }
 
     /**

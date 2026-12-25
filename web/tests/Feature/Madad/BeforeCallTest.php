@@ -42,6 +42,7 @@ it('shows what was agreed last and what is open, each with where it was said', f
             'city_names' => ['en' => 'London', 'ar' => 'لندن', 'ur' => 'لندن']],
         'where_guess' => null, 'where_ask' => false,
         'read' => ['done' => 4, 'of' => 4],
+        'counts' => ['calls' => 3, 'voice_notes' => 0, 'documents' => 1, 'knows' => 4, 'agreed' => 1, 'open' => 2, 'last_call_at' => '2026-12-15T10:00:00+03:00'],
         'last_agreed' => [
             'id' => $story['facts']['website']->id, 'topic' => ['id' => 'website', 'kind' => 'price', 'names' => ['en' => 'Website', 'ar' => 'الموقع', 'ur' => 'ویب سائٹ']],
             'by' => 'them', 'value' => ['kind' => 'amount', 'value' => 5000, 'unit' => 'riyal'], 'tax' => 'plus', 'at' => '2026-12-01T15:12:00+03:00', 'closed_by' => 'user',
@@ -82,6 +83,17 @@ it('puts first what is late, then a yes that waits, then the promises by their d
     expect(beforeOpen($file))->toBe(['promise invoice', 'promise contract', 'yes_waits mobile-app', 'promise photos', 'promise logo-payment', 'promise text']);
 });
 
+it('says whose yes waits for the person', function (string $said, string $yes) {
+    $story = packStory();
+    packDeal($story['calls']['third'], $story['topics']['app'], 9000, 'Two thousand for the app.', 2000, ['status' => 'accepted', 'said_by' => $said, 'closed_by' => null, 'verdict' => null, 'confirmed_at' => null,
+        'answer' => ['segment_index' => 1, 'said_by' => $yes, 'quote' => 'Yes, agreed.', 'start_ms' => 13_000, 'end_ms' => 14_000]]);
+    [$waits] = array_values(array_filter(BeforeCall::of($story['file']->fresh())['open'], fn (array $open): bool => $open['what'] === 'yes_waits'));
+
+    expect($waits)->toMatchArray(['by' => $said, 'yes_by' => $yes])
+        // The proof says the same: the words, and then the yes of the other side.
+        ->and(array_column($waits['proof'], 'said_by'))->toBe([$said, $yes]);
+})->with(['they said yes to ours' => ['me', 'them'], 'we said yes to theirs' => ['them', 'me']]);
+
 it('shows an offer only while it is the newest word on its topic', function (array $newer, bool $shown) {
     $story = packStory();
     packSaid($story['calls']['third'], $story['topics']['payment'], 1000, 'Newer words.', $newer);
@@ -105,7 +117,8 @@ it('says how much of the file is read, and nothing more of a file nobody read', 
         ->and($answer->json('open'))->toHaveCount(2);
 
     $empty = Client::factory()->create(['user_id' => $story['user']->id, 'name' => 'New Person']);
-    beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'where' => null, 'where_guess' => null, 'where_ask' => true, 'read' => ['done' => 0, 'of' => 0], 'last_agreed' => null, 'open' => []]);
+    beforeAsk($story, $empty->id)->assertOk()->assertExactJson(['file' => ['id' => $empty->id, 'name' => 'New Person', 'kind' => null], 'where' => null, 'where_guess' => null, 'where_ask' => true, 'read' => ['done' => 0, 'of' => 0],
+        'counts' => ['calls' => 0, 'voice_notes' => 0, 'documents' => 0, 'knows' => 0, 'agreed' => 0, 'open' => 0, 'last_call_at' => null], 'last_agreed' => null, 'open' => []]);
 });
 
 it('shows nothing of a private rule, also not that there is one', function () {

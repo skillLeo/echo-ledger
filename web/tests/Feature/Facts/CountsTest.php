@@ -18,6 +18,7 @@ use App\Services\Madad\Pack\Known;
 use App\Services\Madad\ProjectFacts;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 require_once dirname(__DIR__).'/Madad/Support/pack_world.php';
@@ -49,11 +50,11 @@ it('counts what a file holds, and says what was agreed last and what is to settl
     expect($counts)->toEqual([
         'calls' => 3, 'voice_notes' => 1, 'documents' => 2, 'last_call_at' => packTime('2026-12-15 10:00:00'), 'read' => ['done' => 5, 'of' => 5],
         'knows' => 4, 'agreed' => 1, 'open' => 2,
-        'last_agreed' => [['what' => 'agreed', 'id' => $facts['website']->id, 'topic' => $names('website'), 'by' => 'them', 'value' => $facts['website']->value, 'at' => $facts['website']->happened_at,
+        'last_agreed' => [['what' => 'agreed', 'id' => $facts['website']->id, 'topic' => $names('website'), 'by' => 'them', 'yes_by' => null, 'value' => $facts['website']->value, 'at' => $facts['website']->happened_at,
             'due' => null, 'late' => false, 'times' => 1]],
         'to_settle' => [
-            ['what' => 'promise', 'id' => $facts['logo']->id, 'topic' => $names('logo'), 'by' => 'them', 'value' => $facts['logo']->value, 'at' => $facts['logo']->happened_at, 'due' => '2026-12-27', 'late' => false, 'times' => 2],
-            ['what' => 'offer', 'id' => $facts['payment']->id, 'topic' => $names('payment'), 'by' => 'me', 'value' => $facts['payment']->value, 'at' => $facts['payment']->happened_at, 'due' => null, 'late' => false, 'times' => 1],
+            ['what' => 'promise', 'id' => $facts['logo']->id, 'topic' => $names('logo'), 'by' => 'them', 'yes_by' => null, 'value' => $facts['logo']->value, 'at' => $facts['logo']->happened_at, 'due' => '2026-12-27', 'late' => false, 'times' => 2],
+            ['what' => 'offer', 'id' => $facts['payment']->id, 'topic' => $names('payment'), 'by' => 'me', 'yes_by' => null, 'value' => $facts['payment']->value, 'at' => $facts['payment']->happened_at, 'due' => null, 'late' => false, 'times' => 1],
         ],
         'private' => ['rules' => 2],
     ])
@@ -134,9 +135,10 @@ it('says the same as the page of each file, whatever happened in it', function (
         $counts = $list[$file->id];
         $page = BeforeCall::of($file->fresh());
         $known = Known::of($file);
-        $short = fn (array $point): array => [$point['what'], $point['id'], $point['topic']['id'] ?? null, $point['by'] ?? null, $point['due'] ?? null, $point['late'] ?? false, $point['times'] ?? 1];
+        $short = fn (array $point): array => [$point['what'], $point['id'], $point['topic']['id'] ?? null, $point['by'] ?? null, $point['yes_by'] ?? null, $point['due'] ?? null, $point['late'] ?? false, $point['times'] ?? 1];
         expect($counts)->toEqual($known->door->counts(), "file {$n}")
             ->and($counts['read'])->toBe($page['read'], "file {$n}")
+            ->and($page['counts'])->toBe([...Arr::only($counts, ['calls', 'voice_notes', 'documents', 'knows', 'agreed', 'open']), 'last_call_at' => $known->at($counts['last_call_at'])], "file {$n}")
             ->and($counts['agreed'])->toBe(count($known->deals), "file {$n}")
             ->and($counts['last_agreed'][0]['id'] ?? null)->toBe($page['last_agreed']['id'] ?? null, "file {$n}")
             ->and($counts['open'])->toBe(count((new OpenPoints($known->facts))->all(now($known->zone)->toDateString())), "file {$n}")

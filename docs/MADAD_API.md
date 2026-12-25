@@ -253,6 +253,7 @@ of a teammate in the same workspace, answers `404`.
             "city_names": {"en": "London", "ar": "لندن", "ur": "لندن"}},
   "where_guess": null, "where_ask": false,
   "read": {"done": 4, "of": 5},
+  "counts": {"calls": 3, "voice_notes": 1, "documents": 1, "knows": 4, "agreed": 1, "open": 3, "last_call_at": "2026-12-15T10:00:00+03:00"},
   "last_agreed": {
     "id": "01…", "topic": {"id": "website", "kind": "price", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
     "by": "them", "value": {"kind": "amount", "value": 5000, "unit": "SAR"}, "tax": "plus", "closed_by": "user",
@@ -260,7 +261,7 @@ of a teammate in the same workspace, answers `404`.
   },
   "open": [
     {"what": "promise", "id": "01…", "topic": {"…": "…"}, "by": "them", "due": "2026-12-27", "late": false, "times": 2, "proof": ["…"]},
-    {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
+    {"what": "yes_waits", "id": "01…", "topic": {"…": "…"}, "by": "me", "yes_by": "them", "value": {"…": "…"}, "at": "…", "proof": ["…"]},
     {"what": "offer", "id": "01…", "topic": {"…": "…"}, "by": "me", "value": {"…": "…"}, "at": "…", "proof": ["…"]}
   ]
 }
@@ -271,9 +272,11 @@ of a teammate in the same workspace, answers `404`.
 | `file.kind` | `client`, `supplier`, `developer`, `team`, `project`, `interview`, or null |
 | `where`, `where_guess`, `where_ask` | where the person is, or the question for it: see the next address |
 | `read` | how many calls, voice notes and documents are read, of all. `done` < `of`: something is still being read, or could not be |
+| `counts` | `calls` that are over, `voice_notes` and `documents` of the file; `knows`: on how many topics something is known; `agreed`: sure deals; `open`: all open points, also those after the sixth; `last_call_at` or null. The same numbers as in the list of all files |
 | `last_agreed` | the newest deal that is sure, or null. After a call that nobody read yet there is none that is older |
 | `open` | at most six, in this order: promises over their day, a yes that waits for our user ("Right?"), promises by their day, offers nobody answered |
-| `by` | `me` or `them`; missing for a document |
+| `by` | who said it: `me` or `them`; missing for a document |
+| `yes_by` | with `yes_waits` only: who said yes to it, `them` ("They said yes. Right?") or `me` |
 | `value`, `proof` | in the shape of the call record ([MADAD_CONTRACT.md](MADAD_CONTRACT.md), 4.3 and 6.1). Every entry has a proof |
 | `tax` | `plus` or `included`, only when it was said |
 | `due`, `late` | the last day a promise fits, and whether it is over in the person's own time zone. Without a clear day there is no `due`, and it is never `late` |

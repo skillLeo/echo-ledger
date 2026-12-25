@@ -58,13 +58,13 @@ use LogicException;
  * transaction of its own takes what else it locks before it comes here, and gives it attempts (`DB::transaction($save, 3)`).
  *
  * @phpstan-type TopicRow array{id: string, slug: string, kind: string, names: array<string, string>, words: array<string, list<string>>, holds: list<string>, made_by: string, made_at: Carbon, confirmed_at: ?Carbon, asked_at: ?Carbon}
- * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, agreement_id: ?string}
+ * @phpstan-type FactRow array{id: string, topic_id: ?string, kind: string, value: ?array<string, mixed>, status: string, closed_by: ?string, outcome: ?string, said_by: ?string, quote: string, answer: ?array<string, mixed>, language: ?string, happened_at: ?Carbon, source: array{type: string, recording_id: ?string, transcript_id: ?string, line: ?int, start_ms: ?int, end_ms: ?int, file_id: ?string, page: ?int, line_ref: ?string, url: ?string, quote_start: ?int, quote_end: ?int}, proof: list<array<string, int|string|bool>>, made_by: string, verdict: ?string, confirmed_at: ?Carbon, replaced_at: ?Carbon, replaced_by: ?string, agreement_id: ?string}
  * @phpstan-type RuleRow array{id: string, topic_id: ?string, kind: string, op: string, value: ?array<string, mixed>, text: string, private: bool, language: ?string, updated_at: Carbon}
  * @phpstan-type Source array{source_type: string, capture_session_id?: string|null, transcript_id?: string|null, client_file_id?: string|null, happened_at?: CarbonInterface|null}
- * @phpstan-type Taken array{id: string, text_hash: string, try: int, my_speaker: ?string}
+ * @phpstan-type Taken array{id: string, text_hash: string, try: int, my_speaker: ?string, links: array<string, string>}
  * @phpstan-type Unread array{from: Carbon, to: Carbon}
- * @phpstan-type Point array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, times: int}
- * @phpstan-type Counts array{calls: int, voice_notes: int, documents: int, last_call_at: ?Carbon, read: array{done: int, of: int}, knows: int, agreed: int, open: int, last_agreed: list<Point>, to_settle: list<Point>, private: array{rules: int}}
+ * @phpstan-type CardPoint array{what: 'agreed'|'promise'|'yes_waits'|'offer', id: string, topic: array{id: string, kind: string, names: array<string, string>}|null, by: ?string, yes_by: ?string, value: ?array<string, mixed>, at: ?Carbon, due: ?string, late: bool, times: int}
+ * @phpstan-type Counts array{calls: int, voice_notes: int, documents: int, last_call_at: ?Carbon, read: array{done: int, of: int}, knows: int, agreed: int, open: int, last_agreed: list<CardPoint>, to_settle: list<CardPoint>, private: array{rules: int}}
  * @phpstan-type Rule array{kind: string, op: string, text: string, value?: array<string, mixed>|null, topic_id?: string|null, language?: string|null, reader?: string|null}
  *
  * @phpstan-import-type Shown from AgreementOnPage
@@ -251,6 +251,35 @@ final class ProjectFacts
     public function waiting(): array
     {
         return array_values($this->openFacts()->waiting()->get()->map($this->factRow(...))->all());
+    }
+
+    /**
+     * One fact as it stands now, whatever the person said about it, also when another one took its place (`replaced_by`).
+     *
+     * @return FactRow|null null when its proof does not open now, and for an id that is not of this project
+     */
+    public function fact(string $factId): ?array
+    {
+        $fact = $this->openFacts()->whereKey($factId)->first();
+
+        return $fact === null ? null : $this->factRow($fact);
+    }
+
+    /**
+     * What was heard in one call or voice note of this project, newest said first, for the page after it: also what the
+     * person answered already, so nothing on the page jumps. `state` is how far the reading of its words is, and null while
+     * nobody began, also when they were written down anew.
+     *
+     * @return array{state: string|null, facts: list<FactRow>}
+     */
+    public function heardIn(string $recordingId): array
+    {
+        $words = Transcript::query()->where(['capture_session_id' => $recordingId, 'kind' => TranscriptKind::Final])->select('id');
+
+        return [
+            'state' => $this->rows(ClientFactSource::class)->where('capture_session_id', $recordingId)->whereIn('transcript_id', $words)->value('state'),
+            'facts' => array_values($this->openFacts()->where('capture_session_id', $recordingId)->get()->map($this->factRow(...))->all()),
+        ];
     }
 
     /**
@@ -662,7 +691,7 @@ final class ProjectFacts
             $this->rows(ClientFactSource::class, everyFile: true)->where($which)->where('client_id', '!=', $this->projectId)->delete();
             $row->touch();
 
-            return ['id' => $row->id, 'text_hash' => $with['text_hash'], 'try' => $row->tries, 'my_speaker' => $row->my_speaker];
+            return ['id' => $row->id, 'text_hash' => $with['text_hash'], 'try' => $row->tries, 'my_speaker' => $row->my_speaker, 'links' => $links];
         }, $links);
     }
 
@@ -683,7 +712,7 @@ final class ProjectFacts
             return $row !== null && $this->isThere($row) && $row->update([
                 'reason' => null, 'kept' => 0, 'dropped' => null, ...Arr::only($counts, ['reason', 'kept', 'dropped']), 'state' => $state, 'read_at' => $state === 'read' ? now() : null,
             ]);
-        });
+        }, $taken['links']);
     }
 
     /** The words that were taken to be read are still the ones this file shows: not in Trash, not moved, not written anew. */
@@ -770,7 +799,7 @@ final class ProjectFacts
      *
      * @param  Collection<int, ClientFact>  $stands  newest said first
      * @param  Unread|null  $unread
-     * @return array{knows: int, agreed: int, still_open: int, deals: list<ClientFact>, open: list<array{what: 'promise'|'yes_waits'|'offer', fact: ClientFact, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}>}
+     * @return array{knows: int, agreed: int, still_open: int, deals: list<ClientFact>, open: list<array{what: 'promise'|'yes_waits'|'offer', fact: ClientFact, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}>}
      */
     private static function points(Collection $stands, ?array $unread, string $today): array
     {
@@ -785,16 +814,16 @@ final class ProjectFacts
     }
 
     /**
-     * @param  array{what: 'agreed'|'promise'|'yes_waits'|'offer', fact: ClientFact, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}  $point
+     * @param  array{what: 'agreed'|'promise'|'yes_waits'|'offer', fact: ClientFact, yes_by?: string|null, due?: string|null, late?: bool, said?: non-empty-list<ClientFact>}  $point
      * @param  Collection<array-key, ClientTopic>  $topics
-     * @return Point
+     * @return CardPoint
      */
     private static function point(array $point, Collection $topics): array
     {
         $fact = $point['fact'];
         $topic = $topics->get((string) $fact->topic_id);
 
-        return ['what' => $point['what'], 'id' => $fact->id, 'topic' => $topic === null ? null : ['id' => $topic->slug, 'kind' => $topic->kind, 'names' => $topic->names], 'by' => $fact->said_by,
+        return ['what' => $point['what'], 'id' => $fact->id, 'topic' => $topic === null ? null : ['id' => $topic->slug, 'kind' => $topic->kind, 'names' => $topic->names], 'by' => $fact->said_by, 'yes_by' => $point['yes_by'] ?? null,
             'value' => $fact->value, 'at' => $fact->happened_at ?? $fact->confirmed_at, 'due' => $point['due'] ?? null, 'late' => $point['late'] ?? false, 'times' => count($point['said'] ?? [$fact])];
     }
 
@@ -983,6 +1012,7 @@ final class ProjectFacts
             'verdict' => $fact->verdict,
             'confirmed_at' => $fact->confirmed_at,
             'replaced_at' => $fact->replaced_at,
+            'replaced_by' => $fact->replaced_by,
             'agreement_id' => $fact->agreement_id,
         ];
     }
