@@ -118,4 +118,14 @@ class MessageHtmlTest {
         assertEquals(red, due.item.color)
         assertEquals(20.sp, due.item.fontSize)
     }
+
+    @Test
+    fun aListNestedDeeperThanFourStaysAtFourSoItsWordsKeepTheirRoom() {
+        // A stranger's 2,000-deep list would squeeze the words to nothing: drawn at most 4 deep, as the server's copy is.
+        val deep = "<ul><li>".repeat(2_000) + "Bottom" + "</li></ul>".repeat(2_000)
+        val items = parse(deep).filterIsInstance<MessageBlock.Item>()
+        assertEquals(MessageHtml.MAX_INDENT, items.maxOf { it.depth })
+        assertEquals(4, MessageHtml.MAX_INDENT)
+        assertEquals(MessageHtml.MAX_INDENT, items.single { it.text.text == "Bottom" }.depth)
+    }
 }
