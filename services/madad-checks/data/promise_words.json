@@ -1,0 +1,59 @@
+{
+ "version": 1,
+ "about": "Words that say whether a promise was kept. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. English words count in every language: people mix them. A word is never written into the code.",
+ "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
+ "kept": {
+  "about": "It was kept, or came. From then on the promise is quiet for this call.",
+  "en": ["paid", "sent", "transferred", "wired", "delivered", "received", "got it", "got the", "got your", "got them", "is done", "are done", "it's done", "all done", "already done", "taken care of", "in your account", "came in", "went out", "thanks for", "thank you for"],
+  "ar": ["دفعت", "دفعنا", "دفعتها", "دفعته", "دفعناها", "سددت", "سددنا", "سددتها", "حولت", "حولنا", "حولتها", "حولته", "حولناها", "أرسلت", "أرسلنا", "أرسلتها", "أرسلته", "أرسلناها", "رسلت", "رسلنا", "رسلتها", "بعثت", "بعثنا", "بعثتها", "سلمتها", "سلمناها", "استلمت", "استلمنا", "استلمتها", "وصلتني", "وصلني", "وصلتنا", "تم الدفع", "تم التحويل", "تم الإرسال", "تم التسليم", "تم السداد", "مدفوع", "مدفوعة", "شكرا على"],
+  "ur": ["ادا کر دی", "ادا کر دیا", "ادا کر دیے", "ادا ہو گئی", "ادا ہو گیا", "بھیج دی", "بھیج دیا", "بھیج دیے", "بھیج چکا", "بھیج چکی", "بھیج چکے", "ٹرانسفر کر دی", "ٹرانسفر کر دیا", "ٹرانسفر کر دیے", "ٹرانسفر ہو گئی", "دے دی", "دے دیا", "دے دیے", "مل گئی", "مل گیا", "مل گئے", "مل گئیں", "ادائیگی ہو گئی", "ادائیگی کر دی"],
+  "ur-Latn": ["ada kar di", "ada kar diya", "ada kar diye", "ada ho gayi", "bhej di", "bhej diya", "bhej diye", "bhej chuka", "bhej chuki", "bhej chuke", "transfer kar di", "transfer kar diya", "transfer kar diye", "transfer ho gayi", "de di", "de diya", "de diye", "mil gayi", "mil gaya", "mil gaye", "payment kar di", "payment ho gayi"]
+ },
+ "happened": {
+  "about": "Somebody asks when it happened, so it did. Never a card, also when it is a question of the side that waits.",
+  "en": ["when did", "when was", "when were"],
+  "ar": ["متى أرسلت", "متى أرسلتوا", "متى رسلت", "متى دفعت", "متى دفعتوا", "متى حولت", "متى حولتوا", "متى وصل", "متى وصلت", "متى استلمت", "متى سلمت"],
+  "ur": ["کب بھیجا", "کب بھیجی", "کب بھیجے", "کب بھیجیں تھیں", "کب ملا", "کب ملی", "کب ملے", "کب کی تھی", "کب کیا تھا", "کب دیا", "کب دی", "کب دیے"],
+  "ur-Latn": ["kab bheja", "kab bheji", "kab bheje", "kab mila", "kab mili", "kab mile", "kab ki thi", "kab kiya tha", "kab diya", "kab di", "kab diye"]
+ },
+ "perhaps_kept": {
+  "about": "It may be kept: no card because of this line, and nothing more.",
+  "en": ["done", "ready", "finished", "complete", "completed", "settled", "arrived", "sorted", "handled", "all set", "got", "did you get"],
+  "ar": ["وصلت", "وصل", "وصلك", "وصلتك", "وصلتكم", "سلمت", "سلمنا", "تم", "خلص", "خلصت", "خلصنا", "خلاص", "جاهز", "جاهزة", "جاهزين", "انتهى", "انتهت", "انتهينا", "سويت", "سويتها", "سويناها"],
+  "ur": ["ہو گیا", "ہو گئی", "ہو گئے", "ہو گئیں", "ہو چکا", "ہو چکی", "ہو چکے", "کر دی", "کر دیا", "کر دیے", "کر چکا", "کر چکی", "کر چکے", "بھیجا", "بھیجی", "بھیجے", "بھیج دیں", "تیار", "مکمل", "پہنچ گیا", "پہنچ گئی", "پہنچ گئے"],
+  "ur-Latn": ["ho gaya", "ho gayi", "ho gaye", "ho chuka", "ho chuki", "ho chuke", "kar di", "kar diya", "kar diye", "kar chuka", "kar chuki", "kar chuke", "bheja", "bheji", "bheje", "bhej dein", "tayyar", "tayar", "mukammal", "pohanch gaya", "pohanch gayi", "pahunch gaya", "pahunch gayi"]
+ },
+ "ahead": {
+  "about": "Beside a word of the first list it is still ahead (\"will be paid\", \"once it is sent\"), so nobody knows.",
+  "en": ["will", "i'll", "we'll", "it'll", "they'll", "he'll", "she'll", "you'll", "going to", "gonna", "can", "could", "would", "should", "must", "need to", "have to", "has to", "want to", "let me", "be", "get", "once", "when", "if", "until", "before", "after", "have you", "did you", "is it", "are they", "whether"],
+  "ar": ["راح", "رح", "سوف", "بيكون", "بتكون", "يكون", "تكون", "نكون", "لازم", "ممكن", "إذا", "لو", "لما", "بعد ما", "قبل ما", "متى ما", "حتى", "هل"],
+  "ur": ["گا", "گی", "گے", "جائے", "جائیں", "اگر", "جب", "سکتا", "سکتی", "سکتے", "چاہیے", "کیا", "دوں", "دونگا", "دونگی", "دینگے", "ہوگا", "ہوگی", "ہوں گے"],
+  "ur-Latn": ["ga", "gi", "ge", "jaye", "jaaye", "jayega", "jayegi", "jayenge", "dunga", "dungi", "doonga", "doongi", "denge", "karunga", "karungi", "karenge", "hoga", "hogi", "honge", "agar", "jab", "kya", "sakta", "sakti", "sakte", "chahiye"]
+ },
+ "waits": {
+  "about": "Somebody waits for it. A topic that people speak of for other reasons too (the website, its price) needs one of these beside it.",
+  "en": ["when", "yet", "still", "waiting", "wait", "late", "overdue", "promised", "promise", "supposed to", "deadline", "where"],
+  "ar": ["متى", "للحين", "لسه", "لسا", "إلى الآن", "لحد الآن", "أنتظر", "ننتظر", "ناطر", "ناطرين", "تأخر", "تأخرت", "متأخر", "متأخرة", "وعدت", "وعدتني", "وعدتنا", "وعد", "وين", "فين"],
+  "ur": ["کب", "ابھی تک", "اب تک", "انتظار", "دیر", "لیٹ", "وعدہ", "کہاں", "ملے گی", "ملے گا", "ملیں گی", "ملیں گے"],
+  "ur-Latn": ["kab", "abhi tak", "ab tak", "intezar", "intezaar", "der", "wada", "waada", "kahan", "milegi", "milega", "milengi", "milenge"]
+ },
+ "wants": {
+  "about": "Somebody asks for it. It counts only beside the whole name of the promise or a word of its topic.",
+  "en": ["send", "deliver", "bring", "need", "did you", "have you", "want", "remind", "reminder"],
+  "ar": ["ترسل", "ترسلون", "ترسلوا", "ترسلي", "نحتاج", "أحتاج", "نبغى", "أبغى", "محتاج", "محتاجين", "ذكرني", "أذكرك"],
+  "ur": ["بھیج", "بھیجیں", "بھیجو", "چاہیے", "چاہئیں", "ضرورت", "یاد دلا"],
+  "ur-Latn": ["bhej", "bhejein", "bhejo", "chahiye", "chahiyen", "zaroorat", "yaad dila"]
+ },
+ "small_about": "Words of a name that say nothing about what was promised.",
+ "small": ["the", "a", "an", "of", "for", "to", "and", "my", "your", "our", "their", "his", "her", "new", "all", "send", "sending", "deliver", "delivery", "get", "make", "في", "من", "على", "إلى", "الجديد", "الجديدة", "الجدد", "جديد", "جديدة", "جدد", "كل", "إرسال", "تسليم", "کی", "کے", "کا", "کو", "سے", "میں", "نئی", "نئے", "نیا", "سب", "بھیجنا", "بھیجنے", "ki", "ke", "ka", "ko", "nayi", "naye", "naya", "bhejna"],
+ "families_about": "Other forms of one word in the name of a promise: \"Logo payment\" is meant by \"I will pay for the logo\".",
+ "families": [
+  ["payment", "payments", "pay", "paying", "money", "invoice", "bill", "دفعة", "الدفعة", "دفع", "الدفع", "أدفع", "ندفع", "بدفع", "بأدفع", "بندفع", "تدفع", "تدفعون", "يدفع", "يدفعون", "فلوس", "المبلغ", "مبلغ", "فاتورة", "أحول", "ادائیگی", "ادا", "پیسے", "پیسہ", "رقم", "پیمنٹ", "adaigi", "ada", "paise", "paisa", "raqam"],
+  ["photo", "photos", "picture", "pictures", "صور", "الصور", "صورة", "تصویر", "تصویریں", "تصاویر", "فوٹو", "tasveer", "tasveerein", "tasweer", "tasveeren"],
+  ["contract", "agreement", "العقد", "عقد", "معاہدہ", "کنٹریکٹ", "muahida"],
+  ["text", "texts", "copy", "النصوص", "نصوص", "النص", "متن", "تحریر"],
+  ["website", "site", "الموقع", "موقع", "ویب سائٹ", "سائٹ"],
+  ["design", "designs", "التصميم", "تصميم", "التصاميم", "تصاميم", "ڈیزائن"],
+  ["quotation", "quote", "offer", "عرض السعر", "العرض", "کوٹیشن"]
+ ]
+}
