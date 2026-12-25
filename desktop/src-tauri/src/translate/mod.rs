@@ -18,9 +18,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::tungstenite::Message;
 
-#[cfg(any(windows, target_os = "macos"))]
-use self::gate::FRAME_SAMPLES;
-use self::gate::SpeechGate;
+use self::gate::{FRAME_SAMPLES, SpeechGate};
 use self::protocol::{LiveTranslateToken, Speed};
 use crate::net::models::UsageReport;
 use crate::net::uploader::{UsageSink, UsageStep};
