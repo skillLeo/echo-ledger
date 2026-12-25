@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "seq": 1410,
+  "type": "check.card",
+  "call": "c_7f3k",
+  "at_ms": 312400,
+  "data": {
+    "card": {
+      "id": "card-7",
+      "check": 1,
+      "level": "amber",
+      "title_key": "check.price_changed",
+      "topic": {"id": "t-website", "names": {"en": "Website", "ar": "الموقع", "ur": "ویب سائٹ"}},
+      "vars": {
+        "agreed": {"kind": "amount", "value": 5000, "unit": "SAR"},
+        "now": {"kind": "amount", "value": 4000, "unit": "SAR"},
+        "difference": {"kind": "amount", "value": 1000, "unit": "SAR"}
+      },
+      "proof": [
+        {
+          "kind": "call",
+          "recording_id": "r_1dec",
+          "start_ms": 872000,
+          "end_ms": 875400,
+          "said_by": "them",
+          "quote": "Five thousand for the website is fine.",
+          "quote_lang": "en",
+          "at": "2026-12-01T15:12:00+03:00",
+          "playable": true
+        },
+        {
+          "kind": "document",
+          "file_id": "f_q2",
+          "name": "Quotation-v2.pdf",
+          "page": 2,
+          "quote": "Mobile app: separate price.",
+          "quote_lang": "en"
+        }
+      ],
+      "file_id": "p_james",
+      "why": {"line_id": "them-188", "fact_id": "them-188/f1"},
+      "since_ms": 312400
+    }
+  }
+}
