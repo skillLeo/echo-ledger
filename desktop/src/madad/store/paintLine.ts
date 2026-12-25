@@ -37,8 +37,12 @@ const WHITE: Place["wears"] = {};
 const GREY: Place["wears"] = { look: "moving" };
 const LOOKS: Record<FactState, Look> = { held: "held", clear: "clear", checking: "checking", ask: "ask", unsure: "unsure", not_checked: "not_checked" };
 
-/** The text in pieces. Where places meet, the first one given is seen. The rest is white, and grey from `grey` on. */
-function cut(text: string, places: Place[], grey: number): Segment[] {
+/** The text in pieces. Where places meet, the first one given is seen. The rest is white, and grey from the word behind
+ *  `stable` on. */
+function cut(text: string, places: Place[], stable: number): Segment[] {
+  // Never before a space: in Inter it stands nearer to the full stop or comma before it, but only within one piece, so the
+  // word behind it would move by a pixel each time this place goes on.
+  const grey = stable + (/^\s*/.exec(text.slice(stable))?.[0].length ?? 0);
   const edges = [grey, text.length, ...places.flatMap(({ at }) => at)].filter((edge) => edge > 0 && edge <= text.length);
   const out: Segment[] = [];
   let from = 0;

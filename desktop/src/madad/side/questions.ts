@@ -11,6 +11,8 @@ export interface Question {
   id: string;
   /** Missing: the answer came by itself, to a question of the other side. */
   text?: string;
+  /** When it went off. */
+  at?: number;
   state: "looking" | "unsure" | "answered";
   say?: Say;
 }
@@ -31,7 +33,14 @@ export function withAnswer(list: readonly Question[], say: Answered): readonly Q
 export const without = (list: readonly Question[], id: string): readonly Question[] =>
   list.flatMap((one) => (one.say?.id !== id ? one : one.text === undefined ? [] : { ...one, state: "unsure" as const, say: undefined }));
 
+/** The whole call came anew. What was taken back in between was never told, so of the answers only the one that stands now is still true. */
+export const afterWhole = (list: readonly Question[], say: Say | undefined): readonly Question[] => list.filter((one) => !one.say || one.say.id === say?.id);
+
 export interface QuestionsOf {
+  /** What stands for this call: with the next one its questions are gone. */
+  of?: unknown;
+  /** The number of the last snapshot (contract, section 8). */
+  whole?: number;
   /** The sentence that stands in the strip. */
   say: Answered | undefined;
   /** The last sentence that was taken away, and why. */
@@ -42,23 +51,30 @@ export interface QuestionsOf {
   onAsk: ((text: string) => string) | null;
 }
 
-export function useQuestions({ say, gone, file_id, onAsk }: QuestionsOf) {
-  const [now, setNow] = useState<{ file_id?: string; list: readonly Question[] }>({ file_id, list: [] });
-  const list = now.file_id === file_id ? now.list : [];
-  const change = (next: (list: readonly Question[]) => readonly Question[]) => setNow((old) => ({ file_id, list: next(old.file_id === file_id ? old.list : []) }));
-  const looking = list.find((one) => one.state === "looking")?.id;
-  useEffect(() => { if (say && (say.file_id === undefined || say.file_id === file_id)) change((old) => withAnswer(old, say)); }, [say, file_id]);
+export function useQuestions({ of, whole, say, gone, file_id, onAsk }: QuestionsOf) {
+  const [now, setNow] = useState<{ of?: unknown; whole?: number; file_id?: string; list: readonly Question[] }>({ of, whole, file_id, list: [] });
+  const mine = (one: typeof now) => (one.of !== of || one.file_id !== file_id ? [] : one.whole === whole ? one.list : afterWhole(one.list, say));
+  const list = mine(now);
+  const change = (next: (list: readonly Question[]) => readonly Question[]) => setNow((old) => ({ of, whole, file_id, list: next(mine(old)) }));
+  const first = list.find((one) => one.state === "looking");
+  const looking = first?.id;
+  useEffect(() => { if (whole !== undefined) change((old) => old); }, [whole]);
+  useEffect(() => { if (say && (say.file_id === undefined || say.file_id === file_id)) change((old) => withAnswer(old, say)); }, [of, whole, say, file_id]);
   useEffect(() => { if (gone && NOT_TRUE.has(gone.reason)) change((old) => without(old, gone.id)); }, [gone]);
   useEffect(() => {
-    if (!looking) return;
-    const end = setTimeout(() => change((old) => old.map((one) => (one.id === looking ? { ...one, state: "unsure" } : one))), ANSWER_MS);
+    if (!first) return;
+    const end = setTimeout(() => change((old) => old.map((one) => (one.id === looking ? { ...one, state: "unsure" } : one))), Math.min(ANSWER_MS, Math.max(0, (first.at ?? 0) + ANSWER_MS - Date.now())));
     return () => clearTimeout(end);
-  }, [looking]);
-  const ask = onAsk && ((text: string) => {
-    if (looking) return false;
+  }, [looking, whole]);
+  const add = onAsk && ((text: string) => {
     const id = onAsk(text);
-    change((old) => [...old, { id, text, state: "looking" }]);
+    change((old) => [...old, { id, text, at: Date.now(), state: "looking" }]);
+  });
+  /** In the panel one waits for the other. From the strip each goes off at once: there its words would be lost. */
+  const ask = add && ((text: string) => {
+    if (looking) return false;
+    add(text);
     return true;
   });
-  return { questions: list, ask };
+  return { questions: list, ask, add };
 }

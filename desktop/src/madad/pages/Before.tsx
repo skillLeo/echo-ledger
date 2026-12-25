@@ -1,6 +1,6 @@
 // The page before a call: on your side what works and what you want, on their side what was agreed last, what is still open and
 // three sentences you may need. "You are ready" stands there only while every check is good.
-import { useId, useRef, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { langProps } from "../bidi";
 import { FrameIcon, type FrameIconName } from "../frame/icons";
 import { word, type WindowLang, type WordKey } from "../words";
@@ -19,8 +19,12 @@ export interface BeforeProps {
   onGoal: (goal: string) => void;
   /** The field was left. */
   onGoalLeft?: () => void;
-  onCheck: (kind: Check["kind"]) => void;
-  onPick: () => void;
+  /** Others may see the window: what was typed, often a limit, stands there only while the person writes it. */
+  goalCovered?: boolean;
+  /** Null: a check cannot be opened yet, so it is no button. */
+  onCheck: ((kind: Check["kind"]) => void) | null;
+  /** Null: nobody can be picked yet. */
+  onPick: (() => void) | null;
   /** Null while there is no voice to read a sentence with. */
   onHear: ((id: string) => void) | null;
   /** The sentence that is being read aloud. */
@@ -44,18 +48,26 @@ export const GOAL_LETTERS = 300;
 const ICON: Record<Check["kind"], FrameIconName> = { my_voice: "mic", their_voice: "speaker", my_language: "languages", their_language: "languages" };
 const NAME: Record<Check["kind"], WordKey> = { my_voice: "bar.0", their_voice: "bar.1", my_language: "before.youSpeak", their_language: "before.theySpeak" };
 
-export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, onWhich = null, onConfirm = null, first, oneColumn }: BeforeProps) {
+export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, goalCovered, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, onWhich = null, onConfirm = null, first, oneColumn }: BeforeProps) {
   const id = useId();
   const { them, file, where } = data;
   const head = useRef<HTMLHeadingElement>(null);
+  const [writes, setWrites] = useState(false);
   const name = them?.name ?? "";
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
   // Every kind has to be looked at: with none of them nothing is known.
   const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");
   const wrong = data.checks.some((c) => c.state === "wrong");
+  const covered = Boolean(goalCovered && goal && !writes);
+  const says = ready ? "L.ready" : wrong ? "before.fixFirst" : data.unheard ? null : "before.checking";
   // One question at a time: what the deal is comes before what is only good to know.
   const which = onWhich ? data.which?.[0] : undefined;
   const confirm = onConfirm && !which ? data.confirm?.find((one) => !one.answer) : undefined;
+  const lasts = data.lastAgreed ? [data.lastAgreed] : [];
+  const opens = confirm ? data.open.filter((one) => one.id !== confirm.id) : data.open;
+  /** Only then is a place without anything in it called empty. */
+  const all = file.state !== "none";
+  const nothing = !all && lasts.length + opens.length === 0;
   // The question goes with its answer; the keyboard stays at this side's heading.
   const answered = (tell: () => void) => { head.current?.focus(); tell(); };
   const me = (
@@ -64,19 +76,20 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
         <span className="mdp-face" data-side="me" aria-hidden="true">{data.me.initial}</span>
         <h2 id={`${id}-you`}>{w("L.you")}</h2>
         <span className="mdp-ready" role="status" data-ready={ready || undefined} data-wrong={wrong || undefined}>
-          {ready && <FrameIcon name="check" />}{w(ready ? "L.ready" : wrong ? "before.fixFirst" : "before.checking")}
+          {ready && <FrameIcon name="check" />}{says && w(says)}
         </span>
       </div>
       <div className="mdp-list">
         {data.checks.map((c) => (
-          <button key={c.kind} type="button" className="mdp-check" data-state={c.state} onClick={() => onCheck(c.kind)}>
+          <CheckRow key={c.kind} state={c.state} onPress={onCheck && (() => onCheck(c.kind))}>
             <FrameIcon name={ICON[c.kind]} />
             <span className="mdp-words"><span className="mdp-quiet">{w(NAME[c.kind], { name: name || w("before.they") })}</span><span className="mdp-value"><Words lang={lang}>{c.value}</Words></span>{c.state === "wrong" && c.help && <span className="mdp-help"><Words lang={lang}>{c.help}</Words></span>}</span>
             <FrameIcon name={c.state === "ok" ? "check" : c.state === "wrong" ? "warn" : "more"} />
-          </button>
+          </CheckRow>
         ))}
       </div>
-      <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={goal} dir={goal ? "auto" : undefined} maxLength={GOAL_LETTERS} onChange={(e) => onGoal(e.target.value)} onBlur={onGoalLeft} /></label>
+      <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={covered ? "" : goal} placeholder={covered ? w("side.privateOnly") : undefined} dir={goal && !covered ? "auto" : undefined} maxLength={GOAL_LETTERS}
+        onFocus={() => setWrites(true)} onChange={(e) => onGoal(e.target.value)} onBlur={() => { setWrites(false); onGoalLeft?.(); }} /></label>
     </section>
   );
   const theirs = (
@@ -89,16 +102,18 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
       </div>
       {first}
       {!them ? (
-        <div className="mdp-empty"><p>{w("before.pickWhy", { assistant })}</p><Act look="main" onPress={onPick}>{w("before.pick")}</Act></div>
+        <div className="mdp-empty"><p>{w("before.pickWhy", { assistant })}</p><Act look="main" reason={onPick ? null : w("after.notYet")} onPress={() => onPick?.()}>{w("before.pick")}</Act></div>
       ) : (
         <>
           {which && onWhich ? <Fresh key={which.id}><WhichOne lang={lang} which={which} onWhich={(answer) => answered(() => onWhich(which.id, answer))} /></Fresh>
             : confirm && onConfirm ? <Fresh key={confirm.id}><LearnedCard lang={lang} learned={confirm} onAnswer={(answer) => answered(() => onConfirm(confirm.id, answer))} /></Fresh>
-            : where?.state === "ask" && onWhere && <Fresh key={name}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
-          <div className="mdp-two">
-            <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={data.lastAgreed ? [data.lastAgreed] : []} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />
-            <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={confirm ? data.open.filter((one) => one.id !== confirm.id) : data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
-          </div>
+            : where?.state === "ask" && onWhere && <Fresh key={them.id}><WhereAsk lang={lang} name={name} guess={where.guess} find={findPlaces} onWhere={(answer) => answered(() => onWhere(answer))} /></Fresh>}
+          {nothing && <p className="mdp-quiet">{w("window.emptyFile", { assistant })}</p>}
+          {!nothing && <div className="mdp-two">
+            {(all || lasts.length > 0) && <Brief lang={lang} icon="readBack" tone="good" name={w("before.lastAgreed")} known={lasts} none={w(file.state === "reading" ? "before.notReadYet" : "before.noDeal")} />}
+            {(all || opens.length > 0) && <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={opens} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />}
+          </div>}
+          {data.sentences && <>
           <h3 className="mdp-title">{w("L.lines")}</h3>
           {data.sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}
           <ul className="mdp-sentences">
@@ -109,12 +124,18 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
               </li>
             ))}
           </ul>
+          </>}
         </>
       )}
     </section>
   );
   // In one column the step would stand below the edge, with Start grey and nobody seeing why. In the markup, so that Tab goes as the eye does.
   return <div className="mdp">{first && oneColumn ? [theirs, me] : [me, theirs]}</div>;
+}
+
+/** What works, and the way to change it. A check that cannot be opened yet is only read. */
+function CheckRow({ state, onPress, children }: { state: Check["state"]; onPress: (() => void) | null; children: ReactNode }) {
+  return onPress ? <button type="button" className="mdp-check" data-state={state} onClick={onPress}>{children}</button> : <div className="mdp-check" data-state={state}>{children}</div>;
 }
 
 function Brief({ lang, icon, tone, name, known, none }: { lang: WindowLang; icon: FrameIconName; tone: "good" | "care"; name: string; known: Known[]; none: string }) {

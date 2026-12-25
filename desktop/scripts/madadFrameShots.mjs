@@ -51,6 +51,7 @@ const SIDE = [
   ["proof-pressed", "", 1440, 900, 1, ".mdc-proof .mdp-act"],
   ["proof-playing", "open=call", 1440, 900, 1, ".mdx-play-button"],
   ["proof-no-headphones", "open=call&cannot=headphones", 1440, 900], ["proof-this-computer", "open=call&cannot=computer", 1024, 700],
+  ["proof-asks-headset", "open=call&cannot=ask", 1440, 900], ["proof-asks-headset-small", "open=call&cannot=ask", 1024, 700], ["proof-asks-headset-1024-at-200", "open=call&cannot=ask", 1024, 700, 2],
   ["proof-1024", "open=call", 1024, 700], ["proof-1024-at-200", "open=call", 1024, 700, 2], ["proof-side", "open=call", 418, 860], ["proof-web-side", "open=web", 418, 860],
 ].map(([name, query, ...rest]) => [name, `moment=live&story=${first}${query && `&${query}`}`, ...rest]);
 const SHOTS = process.argv.includes("--side") ? SIDE : storyFile ? arg("at", "0").flatMap((ms) => [["", 1440, 900], ["-1024", 1024, 700], ["-side", 418, 860], ["-1024-at-200", 1024, 700, 2], ["-least-at-200", 860, 620, 2]].map(([size, ...rest]) => [`${minutes(ms)}${size}`, `moment=live&story=${ms}${more ? `&${more}` : ""}`, ...rest])) : [
@@ -279,7 +280,7 @@ async function open(browser, engine, theme, query, width, height, zoom = 1) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(`${base}scripts/screens/madadFrame.html?${query}&theme=${theme}&platform=${engine === "webkit" ? "macos" : "windows"}`);
-  await page.waitForSelector(".mdf, .mdf-small", { timeout: 30000 });
+  await page.waitForSelector(".mdf, .mdf-small", { timeout: 60000 }).catch((e) => { throw new Error([`${engine} never drew ${query}`, ...errors, e.message].join("\n")); });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(120);
   return { page, errors };

@@ -40,7 +40,7 @@ describe("the parts that the call window's pages load", () => {
 
   it("says of every button whose work is not connected that it does not work yet, and names both sides", () => {
     const { container } = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
-    for (const name of ["Your voice", "Their voice", "Languages", "Start", "No file"]) {
+    for (const name of ["Your voice", "Their voice", "Languages", "Start"]) {
       const b = button(name);
       expect(b.getAttribute("aria-disabled"), name).toBe("true");
       expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word("after.notYet", "en"));
@@ -168,7 +168,7 @@ describe("the strip in the call", () => {
   const press = (name: string | RegExp) => fireEvent.click(button(name));
 
   it("gives every press to the core as a command of this call, and paints nothing for it by itself", async () => {
-    respondAll({ madad_command: undefined });
+    respondAll({ madad_command: undefined, madad_hear_ready: { cannot: null, levels: [] }, madad_hear: null });
     render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
     let seq = 0;
     const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
@@ -186,8 +186,10 @@ describe("the strip in the call", () => {
     press("50%");
     press("Not important");
     press("Say it another way");
-    // Its sound is not a command.
-    expect(button("Hear it again").getAttribute("aria-disabled")).toBe("true");
+    // Its sound is not a command of the call.
+    press("Hear it again");
+    await act(flushAsync);
+    expect(callsOf("madad_hear").map(({ proof }) => proof)).toEqual([expect.objectContaining({ kind: "this_call", said_by: "them" })]);
     const asked = cards().textContent;
     await hear([]);
     expect(cards().textContent).toBe(asked);
@@ -216,6 +218,37 @@ describe("the strip in the call", () => {
     expect(level("Every line").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(level("Captions only"));
     expect(told().pop()).toMatchObject({ command: "level.set", call: "c_next_strip", data: { level: "captions" } });
+  });
+
+  it("keeps nothing half written for another call or another customer, and all of it while only the file is found", async () => {
+    respondAll({ madad_command: undefined });
+    render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    const [first] = story;
+    if (first.type !== "call.state") throw new Error("a call says first how it stands");
+    let seq = 0;
+    const state = (call: string, file_id?: string) => hear([{ ...first, call, seq: ++seq, data: { ...first.data, state: "live", checks: "on", level: "every_line", file_id } }]);
+    const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: /^Write in Arabic/ });
+    const write = (value: string) => fireEvent.change(field(), { target: { value } });
+    const asked = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).filter(({ command }) => command === "say.ask").pop();
+
+    await state("c_half_a");
+    write("Half a question about James");
+    await state("c_half_a", "p_james");
+    expect(field().value).toBe("Half a question about James");
+    await state("c_half_a");
+    await state("c_half_a", "p_sara");
+    expect(field().value).toBe("");
+
+    // The first call ends with a deal that still stands there, so the strip is never away between the two.
+    write("Half a question about Sara");
+    await hear([{ ...first, call: "c_half_a", seq: ++seq, type: "agreed.changed", data: story.filter(({ type }) => type === "agreed.changed").pop()!.data }]);
+    seq = 0;
+    await state("c_half_b", "p_sara");
+    expect(field().value).toBe("");
+    // Help is asked for once somebody said something in the new call.
+    await hear([{ ...story.find(({ type }) => type === "line.settled")!, call: "c_half_b", seq: ++seq }]);
+    fireEvent.submit(field().form!);
+    expect(asked()).toMatchObject({ call: "c_half_b", data: { text: "" } });
   });
 
   // D-25 of the security demands: every kind of window, every choice of the person, with and without a refused flag.
@@ -254,4 +287,122 @@ describe("the strip in the call", () => {
     expect(container.textContent).not.toMatch(/\d/);
     localStorage.clear();
   }, 90_000);
+});
+
+const shownLines = () => document.querySelectorAll(".mdw-line").length;
+
+describe("the side panel and the page before a call", () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => ({ ...(JSON.parse(line) as CallEvent), call: "c_side" }) as CallEvent);
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+  const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => theLine()!.onmessage(message)); await paint(); });
+  const panel = () => document.querySelector(".mdf-panel")!;
+  const facts = (staysPrivate: boolean) => ({ side: false, onTop: false, shown: false, line: "private", lineWords: "", staysPrivate });
+
+  it("goes with the call: before it what is known, then the file, the question with its answer, and the proof of a card", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    respondAll({ call_facts: facts(true), call_goal: "A signed offer", call_goal_set: undefined, madad_command: undefined });
+    const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    await flushAsync();
+    let seq = 0;
+    const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
+
+    await until(2_500);
+    expect(document.querySelector(".mdp")!.textContent).toMatch(/Before you talk to James.*Website: 5,000 SAR.*First payment/);
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: /What do you want from this call/ }).value).toBe("A signed offer");
+    expect(document.querySelector(".mdf-strip-cards")!.textContent).not.toMatch(/Nothing to fix|Help me answer/);
+    // Who this call is with, and still no way to change it.
+    expect(document.querySelector(".mdf-top")!.textContent).toContain("James");
+
+    await until(200_000);
+    expect(document.querySelector(".mdp")).toBeNull();
+    expect(shownLines()).toBeGreaterThan(0);
+    fireEvent.click(button("File"));
+    expect(panel().textContent).toMatch(/Website.*5,000/);
+
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: /^Write in Arabic/ });
+    fireEvent.change(field, { target: { value: "Is VAT in the price?" } });
+    fireEvent.submit(field.form!);
+    fireEvent.click(button("Ask"));
+    expect(panel().textContent).toContain("Is VAT in the price?");
+
+    await until(259_000);
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".mdf-strip-cards button[aria-label^='Hear it']")!);
+    expect(panel().textContent).toContain("Five thousand for the website is fine.");
+    // Its page waits under the proof, unseen.
+    expect(panel().querySelector(".mdx-ask")!.closest("[hidden]")).toBeTruthy();
+    fireEvent.click(button("Close the proof"));
+
+    const { command_id } = callsOf("madad_command").map(({ command }) => command as { command: string; command_id: string }).find(({ command }) => command === "say.ask")!;
+    const answer = (JSON.parse(readFileSync(join(ROOT, "docs/madad-samples/say.text-answer-to-our-user.json"), "utf8")) as CallEvent).data;
+    await hear([{ ...story[0], seq: (seq += 1), type: "say.text", data: { ...answer, id: "say-mine", command_id } }]);
+    expect(panel().querySelectorAll(".mdx-question")).toHaveLength(1);
+    expect(panel().querySelector(".mdx-question")!.textContent).toMatch(/Is VAT in the price\?.*15%/);
+
+    // The next call is with James again: nothing that was asked in this one stands there.
+    await hear([{ ...story[0], call: "c_side_next", seq: 1 }]);
+    expect(document.body.textContent).not.toMatch(/Is VAT in the price|Five thousand for/);
+    page.unmount();
+  }, 30_000);
+
+  it("gives a narrow window's room to the page before a call, in the side view and at large text: two empty places would take half of it", async () => {
+    for (const [width, side, room] of [[430, true, 0], [430, false, 0], [1440, false, 1]] as const) {
+      vi.stubGlobal("innerWidth", width);
+      respondAll({ call_facts: { ...facts(true), side }, call_goal: "" });
+      const page = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+      await flushAsync();
+      await hear([{ ...story[0], call: `c_before_${width}_${side}`, seq: 1 }]);
+      expect(document.querySelector(".mdp")).toBeTruthy();
+      expect(document.querySelectorAll(".mdf-strip")).toHaveLength(room);
+      page.unmount();
+    }
+  });
+});
+
+describe("the deal in the call", () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const story = readFileSync(join(ROOT, "tools/madad-pretend-call/calls/story-en.jsonl"), "utf8").split("\n").filter(Boolean).slice(1).map((line) => ({ ...(JSON.parse(line) as CallEvent), call: "c_deal" }) as CallEvent);
+  const paint = () => new Promise((done) => setTimeout(done, 200));
+  const hear = (messages: readonly unknown[]) => act(async () => { messages.forEach((message) => theLine()!.onmessage(message)); await paint(); });
+  const page = () => document.querySelector<HTMLElement>(".mdf-proof");
+
+  it("is read back from the bottom bar, step by step, and the keyboard goes back to the button that started it", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    respondAll({ madad_command: undefined, madad_card: null });
+    const view = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
+    let seq = 0;
+    const until = (at_ms: number) => { const next = story.filter((message) => message.seq > seq && message.at_ms <= at_ms); seq = next[next.length - 1].seq; return hear(next); };
+    const told = () => callsOf("madad_command").map(({ command }) => command as { command: string; call: string; data: unknown }).map(({ command, call, data }) => [command, call, data]);
+
+    await until(547_800);
+    const start = button("Read back");
+    start.focus();
+    fireEvent.click(start);
+    expect(told()).toEqual([["agreed.read_back", "c_deal", {}]]);
+    expect(page()!.textContent).toContain(word("L.agTitle", "en"));
+
+    await until(551_000);
+    // The keyboard is on the page, and stays there when its button goes.
+    expect(document.activeElement).toBe(page());
+    const said = button("I said it");
+    said.focus();
+    fireEvent.click(said);
+    expect(told().slice(1)).toEqual([["agreed.i_said_it", "c_deal", {}]]);
+    await until(561_000);
+    expect(page()!.textContent).toMatch(/Waiting for .*James.*yes/);
+    expect(page()!.contains(document.activeElement)).toBe(true);
+    // Two ears listen: only they can hear the yes.
+    expect(screen.queryByRole("button", { name: "I heard the yes" })).toBeNull();
+
+    await until(575_000);
+    expect(page()!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    expect(button("Send on WhatsApp").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(page()!, { key: "Escape" });
+    expect(page()).toBeNull();
+    expect(document.activeElement).toBe(start);
+    // It stands in its tab from now on.
+    fireEvent.click(button("Agreed"));
+    expect(document.querySelector(".mdf-panel-body")!.textContent).toContain("Both sides said yes at 11:09 AM.");
+    view.unmount();
+  }, 30_000);
 });
