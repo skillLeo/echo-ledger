@@ -116,7 +116,7 @@ describe("the strip during the call", () => {
     strip("cards", false);
     expect(screen.getByText("This call is not saved")).toBeTruthy();
     expect(screen.getByText(/the text is gone\.$/)).toBeTruthy();
-    for (const name of ["checks", "answers to say", word("tab.1", "en"), word("tab.2", "en"), "marks", word("bar.5", "en")]) expect(screen.getByText(/^Off in this call/).textContent).toContain(name);
+    for (const name of ["checks", "answers to say", word("tab.1", "en"), word("tab.2", "en"), "marks", word("bar.5", "en"), word("bar.7", "en")]) expect(screen.getByText(/^Off in this call/).textContent).toContain(name);
     expect(screen.queryByRole("button"), "no “save after all”").toBeNull();
   });
 
