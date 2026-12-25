@@ -948,6 +948,7 @@ pub fn run() {
             commands::translate_toggle_lock,
             madad::madad_follow,
             madad::madad_command,
+            madad::madad_hears_older,
             madad::hear::madad_hear_ready,
             madad::hear::madad_hear,
             madad::hear::madad_hear_stop,
