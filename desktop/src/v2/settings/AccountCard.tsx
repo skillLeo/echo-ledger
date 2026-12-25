@@ -6,7 +6,7 @@ import { newNames } from "../../i18n/names";
 import { useEffect, useState } from "react";
 import { api, errorMessage, type Account, type Entitlements, type StorageInfo } from "../../lib/ipc";
 import { fileSize, rowDate } from "../../lib/format";
-import { openUpgradeSheet, plansAbove, trialOffer, useEntitlements } from "../../lib/entitlements";
+import { goesOnWithOwnKey, openUpgradeSheet, plansAbove, trialOffer, useEntitlements } from "../../lib/entitlements";
 import { startTrialInBrowser } from "../../lib/trial";
 import { Avatar, Badge, Button, Card, EmptyState, Icons, List, ListRow, Loading, Progress, Skeleton, SkeletonRow } from "../components";
 import { useDesignSwitch, type UiState } from "../flags";
@@ -75,7 +75,9 @@ function Meter({ entitlements }: { entitlements: Entitlements | null | undefined
       <span className="el-caption el-body-strong">{left}</span>
       <Progress label={t("Minutes used this month")} value={Math.min(used, minutes.limit!)} max={minutes.limit!} valueText={left} tone={tone} />
       {assistLine && <span className="el-caption">{assistLine}</span>}
-      {tone === "full"
+      {tone === "full" && goesOnWithOwnKey(entitlements)
+        ? <span className="el-caption">{resets ? t("Your own Groq key is used until :date.", { date: rowDate(resets) }) : t("Your own Groq key is used.")}</span>
+        : tone === "full"
         ? <span className="el-caption el-profile__paused">{resets ? t("Transcription is paused until :date.", { date: rowDate(resets) }) : t("Transcription is paused.")}</span>
         : resets && <span className="el-caption el-secondary">{t("Resets :date", { date: rowDate(resets) })}</span>}
     </span>

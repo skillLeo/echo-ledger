@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, freeLine, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, freeLine, goesOnWithOwnKey, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, offeredFreeLine, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
 import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
@@ -89,8 +89,10 @@ function Line({ text, className }: { text: string; className?: string }) {
 }
 
 /** One meter: "370 of 600 min left" or "120 MB of 1 GB", the bar of what is used (amber from 80 %, red when full) and its line. */
-function MeterRow({ id, label, limitKey, limit, quiet, onUpgrade }: {
+function MeterRow({ id, label, limitKey, limit, quiet, onUpgrade, keyGoesOn = false }: {
   id: string; label: string; limitKey: string; limit: LimitEntitlement; quiet: boolean; onUpgrade?: () => void;
+  /** The minutes' own: once they are used up the person's key is used, so nothing is paused (goesOnWithOwnKey). */
+  keyGoesOn?: boolean;
 }) {
   const share = percentOf(limit);
   const percent = share ?? 0;
@@ -103,7 +105,8 @@ function MeterRow({ id, label, limitKey, limit, quiet, onUpgrade }: {
   let words: string | null = share === null ? (limitKey === "monthly_minutes" ? t("No monthly limit") : null) : resets ? t("Resets :date", { date: rowDate(resets) }) : null;
   let action: ReactNode = null;
   if (percent >= 100 && blocks) {
-    words = limitKey === "monthly_minutes" ? (resets ? t("Transcription is paused until :date.", { date: rowDate(resets) }) : t("Transcription is paused."))
+    words = limitKey === "monthly_minutes" && keyGoesOn ? (resets ? t("Your own Groq key is used until :date.", { date: rowDate(resets) }) : t("Your own Groq key is used."))
+      : limitKey === "monthly_minutes" ? (resets ? t("Transcription is paused until :date.", { date: rowDate(resets) }) : t("Transcription is paused."))
       : limitKey === "storage_bytes" ? (quiet ? t("New recordings can't upload until you free up space.") : t("New recordings can't upload until you free up space or :upgrade."))
         : limitKey === "devices" ? t("Sign out a device to add another.") : null;
     if (limitKey === "storage_bytes" && !quiet) action = <InlineAction onClick={onUpgrade}>{t("upgrade")}</InlineAction>;
@@ -359,7 +362,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
           <ListRow compact anchor="plan.usage.minutes" title={t("Transcription")} value={t("Your Groq key")}
             meta={e.transcription_key?.set ? t("Key added") : t("Not added")}
             control={e.transcription_key?.set ? undefined : <Button size="sm" onClick={onKey}>{t("Add key")}</Button>} />
-        ) : <MeterRow id="plan.usage.minutes" label={t("Transcription")} limitKey="monthly_minutes" limit={minutes} quiet={quiet} onUpgrade={onUpgrade} />}
+        ) : <MeterRow id="plan.usage.minutes" label={t("Transcription")} limitKey="monthly_minutes" limit={minutes} quiet={quiet} onUpgrade={onUpgrade} keyGoesOn={goesOnWithOwnKey(e)} />}
         {meters().map(([key, label, id]) => {
           const limit = e.limits[key];
           if (!limit || limit.limit === null || limit.limit === undefined) return null;
