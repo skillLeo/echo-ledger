@@ -1,5 +1,6 @@
 // UX-22 on the web console: the right-click menu's contents and keys (resources/js/context-menu-core.cjs), without a
-// browser, from the console's copy of the one action list.
+// browser, from the console's copy of the one action list; at the end, the page's own menu script on a small page of
+// its own (BW-85: what a scroll does to an open menu).
 //   node --test tests/js/context-menu-core.test.mjs
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
@@ -7,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const core = require('../../resources/js/context-menu-core.cjs');
@@ -373,4 +375,156 @@ test('row_menu_v2: Mark as important while any is not, Remove important while an
     const many = core.recordingMenu(ROW, [rowOf('a'), rowOf('b', { important: true })]).items;
     assert.ok(! many.some((i) => i.action === 'recording.important' && i.separator));
     assert.ok(core.recordingMenu(ROW, [rowOf('a', { important: true })]).items.find((i) => i.choice === 'off').separator === undefined);
+});
+
+// BW-85: what a scroll does to an open menu. The page as the menu sees it: the window at the end of a long list, the
+// list (which may scroll on its own) with the row the menu was opened on, a sidebar already scrolled, and the menu's
+// own layer with a sub-menu in it.
+function scrolling() {
+    const document = { nodeType: 9 };
+    const window = { scrollX: 0, scrollY: 2668, document };
+    const el = (parentElement, scrollTop = 0) => ({ nodeType: 1, parentElement, scrollLeft: 0, scrollTop });
+    const body = el(el(null));
+    const list = el(body);
+    const sub = el(null);
+    return { window, document, list, row: el(list), sidebar: el(body, 120), sub, layer: { contains: (node) => node === sub } };
+}
+
+test('BW-85: a scroll event that moved nothing leaves the menu open, and so does one in the menu itself', () => {
+    const p = scrolling();
+    const seen = core.scrollsAt(p.window, p.row);
+    // The browser's own as the menu opens at the end of the list: the window, or the list, where they stood.
+    assert.equal(core.scrolledAway(seen, p.document, p.window, p.layer), false);
+    assert.equal(core.scrolledAway(seen, p.list, p.window, p.layer), false);
+    // Less than a pixel is the browser rounding the list's end, not a scroll.
+    p.window.scrollY = 2668.4;
+    assert.equal(core.scrolledAway(seen, p.document, p.window, p.layer), false);
+    // A sub-menu as tall as the room, scrolling (BW-79): the menu's own.
+    p.sub.scrollTop = 64;
+    assert.equal(core.scrolledAway(seen, p.sub, p.window, p.layer), false);
+});
+
+test('BW-85: a real scroll still closes the menu: the window, the list it was opened in, or another part of the page', () => {
+    const p = scrolling();
+    const seen = core.scrollsAt(p.window, p.row);
+    p.window.scrollY = 2628;
+    assert.equal(core.scrolledAway(seen, p.document, p.window, p.layer), true);
+    // The page moving on past the end of the sub-menu's own scroll: closed too.
+    assert.equal(core.scrolledAway(seen, p.sub, p.window, p.layer), true);
+    p.window.scrollY = 2668;
+    // The list on its own, a pixel down or sideways.
+    p.list.scrollTop = 1;
+    assert.equal(core.scrolledAway(seen, p.list, p.window, p.layer), true);
+    p.list.scrollTop = 0;
+    p.list.scrollLeft = -1;
+    assert.equal(core.scrolledAway(seen, p.list, p.window, p.layer), true);
+    p.list.scrollLeft = 0;
+    p.window.scrollX = 30;
+    assert.equal(core.scrolledAway(seen, p.document, p.window, p.layer), true);
+    p.window.scrollX = 0;
+    // A part of the page the menu did not see, and a menu with nothing seen: closed, as every scroll before.
+    assert.equal(core.scrolledAway(seen, p.sidebar, p.window, p.layer), true);
+    assert.equal(core.scrolledAway(null, p.document, p.window, p.layer), true);
+});
+
+// The page's own menu script (filament.v2.context-menu-script, its Blade filled in) on a small page that keeps its
+// listeners: the window at the end of the list (390 × 844), the list and its last row.
+const menuScript = readFileSync(join(here, '..', '..', 'resources', 'views', 'filament', 'v2', 'context-menu-script.blade.php'), 'utf8')
+    .split('<script>')[1].split('</script>')[0]
+    .replace("{!! file_get_contents(resource_path('js/context-menu-core.cjs')) !!}", () => readFileSync(join(here, '..', '..', 'resources', 'js', 'context-menu-core.cjs'), 'utf8'));
+assert.ok(menuScript.includes('@js(\\App\\Filament\\Support\\ConsoleV2::rowMenu())'), 'the menu script reads row_menu_v2');
+
+class Listening {
+    constructor() { this.listeners = new Map(); }
+    addEventListener(type, fn) { this.listeners.set(type, [...(this.listeners.get(type) ?? []).filter((f) => f !== fn), fn]); }
+    removeEventListener(type, fn) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((f) => f !== fn)); }
+    dispatch(type, event) { [...(this.listeners.get(type) ?? [])].forEach((fn) => fn(event)); }
+}
+
+function menuPage(rowMenu) {
+    const document = new Listening();
+    class PageElement extends Listening {
+        constructor(tag) {
+            super();
+            const classes = new Set();
+            Object.assign(this, { tagName: tag.toUpperCase(), nodeType: 1, children: [], parentElement: null, attrs: {}, dataset: {}, style: {},
+                scrollLeft: 0, scrollTop: 0, clientWidth: 390, clientHeight: 844, dir: '' });
+            this.classList = {
+                add: (c) => classes.add(c),
+                contains: (c) => classes.has(c),
+                toggle: (c, on = ! classes.has(c)) => {
+                    if (on) classes.add(c); else classes.delete(c);
+                    return on;
+                },
+            };
+        }
+        get isConnected() { return document.documentElement.contains(this); }
+        setAttribute(name, value) { this.attrs[name] = String(value); }
+        getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+        removeAttribute(name) { delete this.attrs[name]; }
+        append(...nodes) { for (const node of nodes) { node.remove(); node.parentElement = this; this.children.push(node); } }
+        remove() {
+            if (this.contains(document.activeElement)) document.activeElement = document.body;
+            if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+            this.parentElement = null;
+        }
+        contains(node) { for (let at = node; at; at = at.parentElement) if (at === this) return true; return false; }
+        querySelectorAll(selector) {
+            assert.equal(selector, ':scope > [role^="menuitem"]');
+            return this.children.filter((c) => (c.getAttribute('role') || '').startsWith('menuitem'));
+        }
+        getBoundingClientRect() { return { left: 0, top: 0, right: 240, bottom: 420, width: 240, height: 420 }; }
+        focus() { document.activeElement = this; }
+    }
+    Object.assign(document, { nodeType: 9, documentElement: new PageElement('html'), body: new PageElement('body'), createElement: (tag) => new PageElement(tag),
+        querySelector: (selector) => (selector === '[data-v2-menu-data]' ? { textContent: JSON.stringify(ROW) } : null) });
+    document.documentElement.append(document.body);
+    document.activeElement = document.body;
+    const list = new PageElement('div');
+    const row = new PageElement('div');
+    Object.assign(row.dataset, { recording: '42', pinned: '0', important: '0', opened: '1', state: 'ready', project: '', audio: '1', ai: '0', labels: '[]' });
+    list.append(row);
+    document.body.append(list);
+    const window = Object.assign(new Listening(), { scrollX: 0, scrollY: 2668, innerWidth: 390, innerHeight: 844, document });
+    const context = vm.createContext({ window, self: window, document, HTMLElement: PageElement, Element: PageElement });
+    vm.runInContext(menuScript.replace('@js(\\App\\Filament\\Support\\ConsoleV2::rowMenu())', String(rowMenu)), context);
+    const layer = () => document.body.children.find((c) => c.className === 'v2-ctx-layer') ?? null;
+    return {
+        window, document, list, layer,
+        // A right-click in the bottom few pixels of the last row, at the end of the list.
+        open: () => window.elV2ContextMenu.openFor([row], { x: 195, y: 648 }, { menuAction() {} }),
+        scroll: (target) => document.dispatch('scroll', { target }),
+    };
+}
+
+test('BW-85: in the page, the row menu opened at the end of the list stays open through a scroll event that moved nothing', () => {
+    const page = menuPage(true);
+    assert.equal(page.open(), true);
+    page.scroll(page.document);
+    page.scroll(page.list);
+    assert.ok(page.layer(), 'the menu is still open');
+    // Its own list scrolling (a sub-menu as tall as the room): still open.
+    page.scroll(page.layer().children[0]);
+    assert.ok(page.layer(), 'the menu is still open after its own list scrolled');
+    // The keys are as before: Esc closes it.
+    page.layer().dispatch('keydown', { key: 'Escape', target: page.layer().children[0], preventDefault() {}, stopPropagation() {} });
+    assert.equal(page.layer(), null);
+});
+
+test('BW-85: in the page, a real scroll closes the row menu, and the classic menu closes on every scroll as before', () => {
+    const page = menuPage(true);
+    page.open();
+    page.window.scrollY -= 40;
+    page.scroll(page.document);
+    assert.equal(page.layer(), null);
+    // The list scrolled on its own.
+    page.open();
+    page.list.scrollTop = 120;
+    page.scroll(page.list);
+    assert.equal(page.layer(), null);
+    // Classic (row_menu_v2 off): any scroll, as before.
+    const classic = menuPage(false);
+    assert.equal(classic.open(), true);
+    classic.scroll(classic.document);
+    assert.equal(classic.layer(), null);
 });
