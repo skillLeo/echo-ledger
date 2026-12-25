@@ -661,8 +661,10 @@ describe("a push tests only the Madad crates it changes, several on one machine 
     };
     git("init", "-q", "-b", "madad/main");
     for (const [name, needs] of Object.entries(made)) {
-      commit(`services/${name}/Cargo.toml`, `[package]\nname = "${name}"\n[dependencies]\nserde = "1"\n${needs.map((need) => `${need} = { path = "../${need}" }\n`).join("")}`);
+      mkdirSync(join(repo, "services", name), { recursive: true });
+      writeFileSync(join(repo, "services", name, "Cargo.toml"), `[package]\nname = "${name}"\n[dependencies]\nserde = "1"\n${needs.map((need) => `${need} = { path = "../${need}" }\n`).join("")}`);
     }
+    commit("README.md");
     git("update-ref", "refs/remotes/origin/madad/main", "HEAD");
     return { repo, git, commit, groups };
   };

@@ -34,20 +34,20 @@ if [ -z "$near" ] || ! git diff --quiet "$near" HEAD -- .github/workflows/madad-
   desktop/src/lib/devanagari.ts desktop/src/lib/devanagari.test.ts web/resources/madad/facts; then
   wanted=$all
 else
+  own=" $(git diff --name-only "$near" HEAD -- services | cut -d/ -f2 | sort -u | tr '\n' ' ') "
   wanted=''
   for crate in $all; do
-    git diff --quiet "$near" HEAD -- "services/$crate" || wanted="$wanted $crate"
+    case "$own" in *" $crate "*) wanted="$wanted $crate" ;; esac
   done
-  # And every crate that is built with one of them.
+  # And every crate that is built with one of them: "<crate> <one it is built with>", a line for each.
+  needs=$(grep -HoE 'path *= *"\.\./madad-[a-z0-9-]+' services/madad-*/Cargo.toml | sed -E 's|^services/([^/]+)/.*/|\1 |' || true)
   grown=true
   while [ "$grown" = true ]; do
     grown=false
-    for crate in $all; do
+    while read -r crate need; do
       case " $wanted " in *" $crate "*) continue ;; esac
-      for need in $(sed -nE 's/.*path *= *"\.\.\/(madad-[a-z0-9-]+)".*/\1/p' "services/$crate/Cargo.toml"); do
-        case " $wanted " in *" $need "*) wanted="$wanted $crate"; grown=true; break ;; esac
-      done
-    done
+      case " $wanted " in *" $need "*) wanted="$wanted $crate"; grown=true ;; esac
+    done <<< "$needs"
   done
   echo "Changed since $near, with what is built with it:${wanted:- nothing}" >&2
 fi
