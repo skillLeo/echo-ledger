@@ -144,8 +144,8 @@ class ProjectOverviewTest : ScreenTest() {
         server.on("GET", "/api/clients/$project/rules", FakeServer.json(200, """{"data":[]}"""))
         val nothing = """{"status":"none","what_it_is":null,"open_items":[],"decisions":[]}"""
         server.on("GET", overviewPath, FakeServer.json(200, overviewJson(files = 0, summary = nothing)))
-        vm.refresh()
-        pumpUntil("the empty Library") { vm.library.value.isEmpty() }
+        // The Library is a cache a later read only adds to: it is emptied as signing out does, and the reads after stay empty.
+        app.graph.library.clear()
         flag(true)
         open()
         waitFor("Get started")
