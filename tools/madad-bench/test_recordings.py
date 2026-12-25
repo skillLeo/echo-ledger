@@ -28,7 +28,7 @@ class Pretend(ThreadingHTTPServer):
 
     def __init__(self, folder: Path, fail: int = 0):
         super().__init__(("127.0.0.1", 0), Answers)
-        self.folder, self.fail, self.kept, self.bodies, self.log, self.n = folder, fail, {}, [], [], 0
+        self.folder, self.fail, self.kept, self.bodies, self.log, self.n, self.cut = folder, fail, {}, [], [], 0, 0
         self.about = {f.read_bytes(): json.loads(f.with_suffix(".json").read_text(encoding="utf-8")) for f in folder.glob("*.wav")}
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -50,7 +50,10 @@ class Answers(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
-        self.wfile.write(out)
+        if cut := self.server.cut and self.command == "GET" and self.path.endswith("/transcript"):
+            self.server.cut -= 1
+        self.wfile.write(out[:len(out) // 2] if cut else out)
+        self.close_connection = True
 
     def do_POST(self):
         s, data = self.server, self.rfile.read(int(self.headers["Content-Length"]))
@@ -111,8 +114,9 @@ class Recordings(unittest.TestCase):
             os.environ[k] = "a-pretend-key"
             self.addCleanup(os.environ.pop, k, None)
 
-    def ask(self, names, fail=0):
+    def ask(self, names, fail=0, cut=0):
         s, purse, out = Pretend(self.d, fail), Purse(), io.StringIO()
+        s.cut = cut
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -137,6 +141,15 @@ class Recordings(unittest.TestCase):
         self.assertGreater(purse.spent, 0)
         code, s, purse, _ = self.ask(["soniox-old", "assemblyai-new"])
         self.assertEqual((code, s.log, purse.spent), (0, [], 0.0))
+
+    def test_an_answer_that_breaks_off_is_asked_for_again_and_paid_once(self):
+        code, s, purse, _ = self.ask(["soniox-old"], cut=2)
+        self.assertEqual((code, len(list((self.d / "answers/soniox-old").glob("*.json"))), s.kept), (0, 2, {}))
+        self.assertEqual(sum(m == "POST" and p == "/v1/transcriptions" for m, p, _ in s.log), 2)                # one for each recording
+        code, s, purse, said = self.ask(["soniox-new"], cut=3)
+        self.assertEqual((code, s.kept), (1, {}))
+        self.assertIn("no answer: soniox-new, en-1: network", said)                                             # and the next recording is asked all the same
+        self.assertTrue((self.d / "answers/soniox-new/en-2.json").exists())
 
     def test_the_requests_are_those_of_the_server(self):
         _, s, _, _ = self.ask(["soniox-new", "assemblyai-new"])

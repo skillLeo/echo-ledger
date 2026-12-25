@@ -19,7 +19,7 @@ from bench import complete
 from common import facts_of, key_facts
 from ears import Ear, MoneyOver, Purse, TimeOver, Wanted
 from lineup import change, only_the_line
-from path_full import Path, settle as path_full_settle
+from path_full import Path, settle as path_full_settle, written
 from record import from_u16, read_call, score_rows, to_u16
 from same_words import compare
 from settle import Settled
@@ -318,6 +318,24 @@ class LiveAndGlued(unittest.TestCase):
             Path(sound, [{**items[0], "mixed": mixed}], a, b).run()
         self.assertEqual(asked, [("a", "en"), ("b", "en-mixed"), ("a", "en"), ("b", "en")])
 
+    def test_a_word_stands_on_the_screen_as_the_rules_write_it(self):
+        def rules(first, second, lang, *_more, **_names):
+            s = path_full_settle(first, second, lang, {})
+            s.shown = s.shown.replace("reals", "riyals")
+            return s
+        said = "the flat is not above 750 reals, we agreed for 10 days"
+        with mock.patch("path_full.settle", rules):
+            m, _ = call(["the flat is not above 750 riyals, we agreed for 10 days"], Pretend("a", {1: said}), Pretend("b", {1: said}))
+            shown = end(m)["shown"]["text"]
+            self.assertEqual((shown, end(m)["heard"]["text"]), (said.replace("reals", "riyals"), said))
+            places = [slice(*from_u16(shown, f["in_shown"])) for f in end(m)["facts"]]
+            self.assertEqual([shown[p] for p in places], ["not", "750", "10 days"])          # every place behind the longer word has moved
+            other = said.replace("750", "950")                             # the value changes and the coin beside it is still written well
+            m, _ = call([other.replace("reals", "riyals")], Pretend("a", {1: said}), Pretend("b", {1: other}), [Pretend("c", {1: other})])
+            self.assertEqual(end(m)["shown"]["text"], other.replace("reals", "riyals"))
+        with self.assertRaises(RuntimeError):
+            written("nine riyals", "nine riyals more")
+
     # The rules write a "not" apart that an engine glued to a name (glued.rs). The Python reference does not do it yet, so a small one does it here.
     CITY = "كراتشي"
 
@@ -332,7 +350,7 @@ class LiveAndGlued(unittest.TestCase):
                 s.quiet.append(f)
             else:
                 s.doubts.append(key_facts.Doubt("not", None, f, "only second"))
-                s.came_from = "ear1"
+                s.came_from, s.shown = "ear1", one
         return s
 
     def glued(self, one, two, more=()):

@@ -235,7 +235,7 @@ def main() -> int:
     about = [f"Rules of {commit}; ear 1 {a.ear1}, ear 2 {a.ear2}{', then ' + a.others if a.others else ''}; sound: {a.sound}. {a.note[:1].upper()}{a.note[1:]}." + (" **Heard before: shows only whether something got worse.**" if again else " First hearing of new sentences."),
              "Behind every percentage: its 95% range, and the number of facts, words or red lines it rests on. " +
              (f"Names are key facts here: {len(new_sentences.names_list())} of the {len(new_sentences.NAMES)} invented ones stand on the list of the call. Talking over one another is not in it yet." if with_names else "Names and talking over one another are not in it yet."),
-             "Translations: not measured, no translator can be called yet. Two prices that change places would be seen in the lines with two prices in two coins.",
+             "Translations are not in it: judges read them, see translations/. Two prices that change places would be seen in the lines with two prices in two coins.",
              "The sound is denser with facts than a real call, so the red lines a minute are only for comparing rounds.",
              "“Locked”: sentences in a wording that no builder of the rules has seen.",
              *([f"**Answers that did not come, also not the second time: {', '.join(missing)}.** The same command asks for them again."] if missing else [])]

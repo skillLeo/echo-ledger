@@ -14,6 +14,7 @@ Exit code 1: a recording has no answer. 2: something is missing. 4: money."""
 from __future__ import annotations
 
 import argparse
+import http.client
 import itertools
 import json
 import math
@@ -111,15 +112,17 @@ class Vendor:
     def ask(self, method: str, path: str, body=None, kind: str = "application/json", missing_is_fine: bool = False) -> dict:
         data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
         r = urllib.request.Request(self.base + path, method=method, data=data, headers={**self.head, "Content-Type": kind})
-        try:
-            with urllib.request.urlopen(r, timeout=300) as got:
-                return json.loads(got.read() or b"{}")
-        except urllib.error.HTTPError as e:
-            if missing_is_fine and e.code == 404:
-                return {}
-            raise Failed({429: "busy", 402: "no credit", 401: "key refused"}.get(e.code, f"refused, {e.code}")) from None
-        except (OSError, ValueError):
-            raise Failed("network") from None
+        for more in (True, True, False) if method == "GET" else (False,):          # only a question that changes nothing is asked again
+            try:
+                with urllib.request.urlopen(r, timeout=300) as got:
+                    return json.loads(got.read() or b"{}")
+            except urllib.error.HTTPError as e:
+                if missing_is_fine and e.code == 404:
+                    return {}
+                raise Failed({429: "busy", 402: "no credit", 401: "key refused"}.get(e.code, f"refused, {e.code}")) from None
+            except (OSError, ValueError, http.client.HTTPException):                # an answer that breaks off is the last of these
+                if not more:
+                    raise Failed("network") from None
 
     def until(self, path: str, wait_s: float, nap_s: float) -> dict:
         end = time.monotonic() + wait_s

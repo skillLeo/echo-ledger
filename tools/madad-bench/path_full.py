@@ -10,7 +10,9 @@ from __future__ import annotations
 import functools
 import heapq
 import itertools
+import re
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 import numpy as np
 
@@ -80,6 +82,7 @@ class Line:
         self.origin, self.second, self.ears, self.points, self.corrected, self.counter = "ear1", None, 1, [], False, 0
         self.settled = self.final = False
         self.second_text, self.second_name, self.asked, self.waiting, self.sure = None, None, 0, 0, {}
+        self.usual: list[tuple[int, int, str]] = []                 # words of the base text that the rules write in another way on the screen
 
     def new(self, kind: str, readings: list[Reading], place, heard, **more) -> Point:
         self.counter += 1
@@ -94,6 +97,8 @@ class Line:
             if p.edit[0] >= last:                                   # two changes on the same words: the first one stays
                 edits.append((*p.edit, p.id))
                 last = p.edit[1]
+        edits += [(a, b, new, None) for a, b, new in self.usual if all(b <= x or y <= a for x, y, _, _ in edits)]      # a change of the value comes first
+        edits.sort(key=lambda e: e[:2])
         out, at = "", 0
         for a, b, new, _ in edits:
             out += self.base[at:a] + new
@@ -146,6 +151,22 @@ class Line:
         if CALL_NAMES:
             rec["as heard"] = self.heard                 # what each ear wrote before the list of names was asked. Not in the contract, only for the count
         return rec
+
+
+def written(text: str, shown: str) -> list[tuple[int, int, str]]:
+    """The words of an ear that the rules write in another way on the screen: "750 reals" stands there as "750 riyals"."""
+    words = lambda t: [(m.start(), m.end()) for m in re.finditer(r"\S+", t)]
+    a, b, out = words(text), words(shown), []
+    for tag, i, j, k, l in SequenceMatcher(None, [text[x:y] for x, y in a], [shown[x:y] for x, y in b], autojunk=False).get_opcodes():
+        if tag == "replace":
+            pairs = zip(a[i:j], b[k:l]) if j - i == l - k else [((a[i][0], a[j - 1][1]), (b[k][0], b[l - 1][1]))]
+            out += [(*x, shown[slice(*y)]) for x, y in pairs]
+    back, at = "", 0
+    for x, y, new in out:
+        back, at = back + text[at:x] + new, y
+    if back + text[at:] != shown:
+        raise RuntimeError(f"the rules show a line that the bench cannot place: {text!r}, {shown!r}")
+    return out
 
 
 def quiet_alone(doubt) -> bool:
@@ -343,6 +364,7 @@ class Path:
         elif text is not None and not silent:
             for p in line.points:
                 p.readings[0].ears = {self.ear1.engine, name}
+        line.usual = written(line.base, s.shown)
         for f in s.clear:
             if spot(f) in mine:
                 mine[spot(f)].risky = f.kind == "not"

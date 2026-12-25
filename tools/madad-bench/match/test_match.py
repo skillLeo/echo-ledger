@@ -508,7 +508,11 @@ class PretendLive:
                             drafted = False
                             words = re.findall(r"\S+", runs.pop(0))
                             pieces = [p for k, w in enumerate(words) for p in ((" " if k else "") + w[:2], w[2:])]
-                            self.say(c, tokens=[{"text": p, "is_final": True, "confidence": 0.9 - 0.1 * (k == 3)} for k, p in enumerate(pieces) if p] + [{"text": "<end>", "is_final": True, "confidence": 1}], final_audio_proc_ms=self.sound // 32)
+                            into = self.start.get("translation", {}).get("target_language")
+                            self.say(c, tokens=[{"text": p, "is_final": True, "confidence": 0.9 - 0.1 * (k == 3), **({"translation_status": "original"} if into else {})} for k, p in enumerate(pieces) if p] +
+                                     [{"text": "<end>", "is_final": True, "confidence": 1}], final_audio_proc_ms=self.sound // 32)
+                            if into:
+                                self.say(c, tokens=[{"text": f" {into}{n}", "is_final": n < 3, "translation_status": "translation"} for n in (1, 2, 3)])
 
 
 class TheLiveEar(unittest.TestCase):
@@ -522,9 +526,9 @@ class TheLiveEar(unittest.TestCase):
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
                 w.writeframes(array("h", sound).tobytes())
 
-    def ask(self, url, *lines, key="pretend-test-key"):
+    def ask(self, url, *lines, key="pretend-test-key", more=()):
         env = {k: v for k, v in os.environ.items() if k != "SONIOX_API_KEY"} | ({"SONIOX_API_KEY": key} if key else {})
-        r = subprocess.run([sys.executable, str(HERE / "live_ear.py"), "--url", url], input="".join(json.dumps(x) + "\n" for x in lines), text=True, capture_output=True, env=env, timeout=60)
+        r = subprocess.run([sys.executable, str(HERE / "live_ear.py"), "--url", url, *more], input="".join(json.dumps(x) + "\n" for x in lines), text=True, capture_output=True, env=env, timeout=60)
         self.assertNotIn("pretend-test-key", r.stdout + r.stderr)
         return r.returncode, [json.loads(x) for x in r.stdout.splitlines()]
 
@@ -544,6 +548,25 @@ class TheLiveEar(unittest.TestCase):
         _, (_, got) = self.ask(PretendLive("السعر 9000 ريال.|شكرا جزيلا").url, {"id": "7", "wav": self.pause, "lang": "ar"})
         self.assertEqual(got["text"], "السعر 9000 ريال. شكرا جزيلا")
         self.assertTrue(500 <= got["ms"] < 1500 and got["took_ms"] >= 3500, got)
+
+    def test_a_translation_stands_beside_the_words_and_never_among_them(self):
+        live = PretendLive("السعر 9000 ريال.|شكرا جزيلا")
+        _, (hello, got) = self.ask(live.url, {"id": "7", "wav": self.pause, "lang": "ar-en"}, more=("--into", "en"))
+        self.assertEqual((got["text"], got["translation"]), ("السعر 9000 ريال. شكرا جزيلا", "en1 en2 en1 en2"))      # what is not settled yet is not kept
+        self.assertEqual((hello["settings"]["into"], live.start["translation"]), ("en", {"type": "one_way", "target_language": "en"}))
+        self.assertGreaterEqual(got["translated_ms"], got["ms"])
+        _, (hello, same) = self.ask(live.url, {"id": "7", "wav": self.wav, "lang": "en"}, more=("--into", "en"))      # the listener's own language
+        self.assertEqual(("translation" in live.start, "translation" in same), (False, False))
+        _, (hello, _) = self.ask(PretendLive("x").url, {"id": "7", "wav": self.wav, "lang": "ar"})
+        self.assertNotIn("into", hello["settings"])                                                                  # answers kept before stay good
+
+    def test_what_was_said_in_the_listeners_language_stays_in_the_line(self):
+        line = lambda *runs: live_ear.in_one_language([{"text": x, "translation_status": kind} for kind, text in runs for x in (text[:3], text[3:])] + [{"text": "<end>", "translation_status": "none"}])
+        n, o, t = "none", "original", "translation"
+        self.assertEqual(line((n, "Shipment today"), (o, " آئے گی،"), (t, " will arrive,"), (o, " اس سے پہلے نہیں۔"), (t, " not before.")), "Shipment today will arrive, not before.")
+        self.assertEqual(line((n, "The remaining 39,000"), (o, " ريال ندفعها."), (t, " We'll pay the remaining 39,000 riyals.")), "We'll pay the remaining 39,000 riyals.")      # not twice
+        self.assertEqual(line((o, "يوم"), (t, " On"), (n, " Thursday the 8th")), "On Thursday the 8th")                                                                       # nor lost at the end
+        self.assertEqual(line((n, "We leave today.")), "")                                                                                                                # nothing had to be translated
 
     def test_an_error_is_one_word_without_the_vendors_text(self):
         for status, word in ((401, "refused"), (402, "refused"), (429, "busy"), (503, "vendor_error")):

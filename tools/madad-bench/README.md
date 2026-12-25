@@ -39,8 +39,8 @@ many stand there at all. An engine that writes nothing makes no mistake in the f
   call (`MADAD_NAMES`), the others do not, because nobody lists every name; each group has its own row. A name is right in every spelling people use
   for it (the table holds them), also in the other letters. Another word at its place is a wrong name, and so is a name that nobody said.
 
-Not counted yet: two people talking at once. Translations are counted by people or judges who read them, see `translations/`; a round says
-"not measured" as long as no translator can be called.
+Not counted yet: two people talking at once. A round does not count translations. People or judges read them, see `translations/`: `heard.py` lets an
+engine translate lines of a round while it hears them, as in a call, and `translations.py` makes the judges' packets and the numbers.
 
 ## Layers of test sound
 

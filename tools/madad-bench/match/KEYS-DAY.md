@@ -164,3 +164,18 @@ python3 recordings.py count $DIR/recordings assemblyai-old assemblyai-new
 
 The new one may take the old one's place when, in every language alone, it has no more wrong key facts and no fewer right ones, and its speakers and times are
 as good. A difference that chance can make is written as one. When it is worse in one language, that language keeps the old model, or waits.
+
+## 8. The engine's own translation
+
+Soniox translates while it hears: one stream, US$0.18 an hour instead of US$0.12. That text is what a customer reads first. 60 lines for each of the six
+directions are 27 minutes of sound, about US$0.08.
+
+```sh
+cd tools/madad-bench/translations
+el-secret --env SONIOX_API_KEY=soniox-test-api-key -- \
+  python3 heard.py 4 $DIR/translations.jsonl --usd 0.30
+python3 translations.py packets $DIR/translated $DIR/translations.jsonl                # no key
+```
+
+Then the judges, as `translations.py` says: two for each packet, a third where they disagree, none of them from the company that translated. The judge sees
+what was really said, so a word that was heard wrong counts against the translation too. That is the number a customer would feel.

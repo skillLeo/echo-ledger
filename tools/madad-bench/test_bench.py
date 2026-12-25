@@ -222,7 +222,7 @@ class Programs(unittest.TestCase):
                     ears.known()
         with mock.patch.dict(os.environ):
             os.environ.pop("MADAD_CLIP", None)
-            self.assertEqual([n for n in ears.of_vendors()], ["soniox-live", "soniox-live-v5"])                  # the others need the drivers' command
+            self.assertEqual([n for n in ears.of_vendors()], ["soniox-live", "soniox-live-v5", *(f"soniox-live-into-{x}" for x in ("en", "ar", "ur"))])                  # the others need the drivers' command
             self.assertEqual(ears.made_up_only(), {"soniox-live-v5", "mai-2.5", "sada", "munsit", "munsit-en-ar", "sada, live", "munsit, live"})
             with tempfile.TemporaryDirectory() as d, mock.patch.object(ears, "WORK", Path(d)):
                 for name in ("sada", "mai-2", "deepgram"):                                                      # and a name of the list stays taken without it
