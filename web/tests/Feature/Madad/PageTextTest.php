@@ -18,6 +18,8 @@ require_once dirname(__DIR__, 2).'/Support/pdf_fixture.php';
 
 const PAGES = __DIR__.'/../../Fixtures/madad/pages';
 
+const FONT = "\t<fontspec id=\"0\" size=\"18\" family=\"Helvetica\" color=\"#000000\"/>\n";
+
 function reader(): PageText
 {
     return app(PageText::class);
@@ -280,8 +282,8 @@ describe('text nobody can see', function () {
 
             public function pieces(string $path, bool $invisible, float $seconds): ?string
             {
-                return "<page number=\"1\" position=\"absolute\" top=\"0\" left=\"0\" height=\"1188\" width=\"918\">\n"
-                    ."\t<fontspec id=\"0\" size=\"18\" family=\"Helvetica\" color=\"#000000\"/>\n{$this->piece}\n</page>\n";
+                return "<?xml version=\"1.0\"?>\n<pdf2xml producer=\"poppler\">\n<page number=\"1\" position=\"absolute\" top=\"0\" left=\"0\" height=\"1188\" width=\"918\">\n"
+                    .$this->piece."\n</page>\n</pdf2xml>\n";
             }
 
             public function greys(string $path, int $first, int $last, int $edge, float $seconds): ?string
@@ -292,11 +294,15 @@ describe('text nobody can see', function () {
         $page = (new PageText($tool))->read('%PDF-1.7')->page(1);
         expect($page->lookedForHidden)->toBe($looked)->and($page->hidden)->toBe([]);
     })->with([
-        'one it understands' => ['<text top="100" left="100" width="300" height="20" font="0">The price</text>', true],
-        'an end of line inside a piece' => ["<text top=\"100\" left=\"100\" width=\"300\" height=\"20\" font=\"0\">The\nprice</text>", true],
-        'a font nobody told' => ['<text top="100" left="100" width="300" height="20" font="7">The price</text>', false],
-        'a piece without its end' => ['<text top="100" left="100" width="300" height="20" font="0">The price', false],
-        'a piece without a place' => ['<text left="100">The price</text>', false],
+        'one it understands' => [FONT.'<text top="100" left="100" width="300" height="20" font="0">The price</text>', true],
+        'an end of line inside a piece' => [FONT."<text top=\"100\" left=\"100\" width=\"300\" height=\"20\" font=\"0\">The\nprice</text>", true],
+        'a font nobody told' => [FONT.'<text top="100" left="100" width="300" height="20" font="7">The price</text>', false],
+        'a piece without its end' => [FONT.'<text top="100" left="100" width="300" height="20" font="0">The price', false],
+        'a piece without a place' => [FONT.'<text left="100">The price</text>', false],
+        'a font whose name ends early' => [str_replace('Helvetica', 'x" color="#000000"/>', FONT).'<text top="100" left="100" width="300" height="20" font="0">The price</text>', false],
+        'a font whose name is another font' => [str_replace('Helvetica', "x\" color=\"#000000\"/>\n\t<fontspec id=\"1\" size=\"18\" family=\"y", FONT).'<text top="100" left="100" width="300" height="20" font="0">The price</text>', false],
+        'a font whose name is a text and a font' => [str_replace('Helvetica', "x\" color=\"#000000\"/>\n<text top=\"1\" left=\"1\" width=\"9\" height=\"9\" font=\"1\">.</text>\n\t<fontspec id=\"1\" size=\"18\" family=\"y", FONT)
+            .'<text top="100" left="100" width="300" height="20" font="0">The price</text>', false],
     ]);
 
     it('says so when it could not look', function () {

@@ -376,8 +376,14 @@ final class SheetText
     {
         $codes = $fonts = $fills = $cells = $own = [];
         $solid = false;
+        $in = '';
         foreach ($this->elements($this->part($name)) as $parent => $xml) {
             $is = $parent.'/'.$xml->localName;
+            $in = $parent === 'styleSheet' ? $xml->localName : $in;
+            // The part of the rules and the tables (dxfs) has fonts and fills too: they are no cell's.
+            if (! in_array($in, ['numFmts', 'fonts', 'fills', 'cellXfs', 'colors'], true)) {
+                continue;
+            }
             if ($is === 'numFmts/numFmt') {
                 $codes[(int) $xml->getAttribute('numFmtId')] = (string) $xml->getAttribute('formatCode');
             } elseif ($is === 'fonts/font') {
@@ -621,7 +627,8 @@ final class SheetText
         }
         $other = fn (string $kind, string $text, bool $exact = true): array => ['kind' => $kind, 'text' => $text, 'value' => null, 'exact' => $exact, 'hidden' => false, 'colour' => null];
         if ($words !== null) {
-            $read = $words === '' ? null : $other(SheetCell::TEXT, $words, SheetFormat::showsText($style['code']));
+            $shows = SheetFormat::forWords($style['code']);
+            $read = $words === '' ? null : ['colour' => $shows['colour']] + $other(SheetCell::TEXT, $words, $shows['exact']);
         } elseif ($raw === null || $raw === '') {
             $read = $cell['formula'] ? $other(SheetCell::OTHER, '?', false) : null;
         } else {

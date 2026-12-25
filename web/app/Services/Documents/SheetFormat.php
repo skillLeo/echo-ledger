@@ -38,12 +38,35 @@ final class SheetFormat
         return self::BUILT_IN[$id] ?? null;
     }
 
-    /** Whether a cell of this format shows words as they are. */
-    public static function showsText(?string $code): bool
+    /**
+     * How a cell of this format shows words: whether as they are, and the colour the format gives them.
+     *
+     * @return array{exact: bool, colour: string|null}
+     */
+    public static function forWords(?string $code): array
     {
-        $sections = self::sections($code ?? 'General');
+        if ($code === null || $code === 'General') {
+            return ['exact' => true, 'colour' => null];
+        }
+        if (strlen($code) > self::LONGEST) {
+            return ['exact' => false, 'colour' => null];
+        }
+        $sections = self::sections($code);
+        $own = $sections[3] ?? array_values(preg_grep('/@/', $sections) ?: [])[0] ?? null;
+        $colour = fn (string $section): ?string => preg_match_all('/\[([^\]]*)\]/', $section, $notes) > 0
+            ? array_values(array_filter(array_map(self::colour(...), $notes[1])))[0] ?? null : null;
 
-        return count($sections) < 4 || (str_contains($sections[3], '@') && preg_match('/\p{Nd}/u', $sections[3]) !== 1);
+        // Without a part for words, whether a colour of the others counts for them is not sure.
+        return $own === null ? ['exact' => $colour($code) === null, 'colour' => null]
+            : ['exact' => str_contains($own, '@') && preg_match('/\p{Nd}/u', (string) preg_replace('/\[[^\]]*\]/', '', $own)) !== 1, 'colour' => $colour($own)];
+    }
+
+    /** The colour a note in brackets gives (white, color12), null for another note. */
+    private static function colour(string $note): ?string
+    {
+        $note = strtolower($note);
+
+        return preg_match('/^(?:black|white|red|green|blue|yellow|magenta|cyan|colou?r *\d+)$/', $note) === 1 ? str_replace([' ', 'colour'], ['', 'color'], $note) : null;
     }
 
     /**
@@ -88,9 +111,7 @@ final class SheetFormat
                 if (preg_match('/^(?:h+|m+|s+)$/', $note) === 1) {
                     $times[] = '['.$note[0];
                 }
-                if (preg_match('/^(?:black|white|red|green|blue|yellow|magenta|cyan|colou?r *\d+)$/', $note) === 1) {
-                    $colour = str_replace([' ', 'colour'], ['', 'color'], $note);
-                }
+                $colour = self::colour($note) ?? $colour;
                 // [>100] picks the section by the number: not followed here.
                 $exact = $exact && preg_match('/^[<>=]/', $note) !== 1;
             } elseif ($words === '%') {

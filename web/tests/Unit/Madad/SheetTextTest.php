@@ -194,7 +194,22 @@ it('knows the colours of the theme, the numbered ones and the ones a format give
     'a pattern behind it' => ['<fills><fill><patternFill patternType="darkGrid"/></fill></fills><cellXfs><xf/></cellXfs>', false, false],
     'white by its format' => ['<numFmts><numFmt numFmtId="170" formatCode="[White]0"/></numFmts><cellXfs><xf numFmtId="170"/></cellXfs>', true, false],
     'number 2, which is white, by its format' => ['<numFmts><numFmt numFmtId="170" formatCode="[Color 2]#,##0"/></numFmts><cellXfs><xf numFmtId="170"/></cellXfs>', true, false],
+    'white, and a rule after it with a black font on red' => ['<fonts><font><color rgb="FFFFFFFF"/></font></fonts><fills><fill><patternFill patternType="none"/></fill></fills><cellXfs><xf/></cellXfs>'
+        .'<dxfs><dxf><font><color rgb="FF000000"/><sz val="12"/></font><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/></patternFill></fill></dxf></dxfs>', true, false],
     'blue by its format' => ['<numFmts><numFmt numFmtId="170" formatCode="[Blue]0"/></numFmts><cellXfs><xf numFmtId="170"/></cellXfs>', false, true],
+]);
+
+it('knows the colour a format gives to words', function (string $format, bool $hidden, bool $confirms) {
+    $file = SheetText::read(workbookFile(pricesSheet('<row r="1">'.cellXml('A1', 0, 0, 's').'</row>'), '<numFmts><numFmt numFmtId="170" formatCode="'.htmlspecialchars($format).'"/></numFmts><cellXfs><xf numFmtId="170"/></cellXfs>', ['Price 5000']));
+    expect($file->cell('Prices!A1')->hidden)->toBe($hidden)->and($file->cell('Prices!A1')->confirms(5000))->toBe($confirms);
+})->with([
+    'none' => ['0;0;0;@', false, true],
+    'white' => ['0;0;0;[White]@', true, false],
+    'white, in a format for words alone' => ['[White]@', true, false],
+    'number 2, which is white' => ['0;0;0;[Color2]@', true, false],
+    'blue' => ['[Blue]@', false, true],
+    'white for numbers, nothing said for words' => ['[White]0', false, false],
+    'longer than Excel takes' => ['@'.str_repeat(';', 300), false, false],
 ]);
 
 it('takes no longer format than Excel does', function () {

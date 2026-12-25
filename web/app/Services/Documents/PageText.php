@@ -237,46 +237,56 @@ final class PageText
      * 255) and ink (0 to 1). `sure` is false when something in the answer was not understood: then nobody may say that
      * every piece of the page was looked at.
      *
+     * pdftohtml writes a font's name into its answer as the file has it, so a name can hold a quote and pretend to be
+     * another font or a text. So an answer counts only when every part of it is one we know, in the order pdftohtml
+     * writes them: fonts before the texts of a page, numbered one after another, each used by a text.
+     *
      * @return array<int, array{width: int, height: int, sure: bool, pieces: list<array{text: string, left: int, top: int, width: int, height: int, size: float, light: float, ink: float}>}>
      */
     private static function pieces(string $xml): array
     {
-        $pages = [];
-        $fonts = [];
-        $number = $read = 0;
+        $xml = mb_scrub($xml, 'UTF-8');
+        $pages = $fonts = $used = [];
+        $number = 0;
+        $sure = true;
+        $texts = false;
         // Whole elements, not lines: a sign in a page's text can be an end of line.
-        preg_match_all('/<page ([^>]*)>|<fontspec ([^>]*)>|<text ([^>]*)>(.*?)<\/text>/su', mb_scrub($xml, 'UTF-8'), $found, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+        $known = '/<page ([^>]*)>|\t<fontspec ([^>]*)>\n|<text ([^>]*)>(.*?)<\/text>/su';
+        preg_match_all($known, $xml, $found, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
         foreach ($found as [, $page, $font, $piece, $words]) {
             if ($page !== null) {
-                $number = preg_match('/^number="(\d+)"[^>]* height="(\d+)" width="(\d+)"/', $page, $m) === 1 && (int) $m[1] === $number + 1 ? $number + 1 : 0;
-                if ($number === 0) {
+                if (preg_match('/^number="(\d+)"[^>]* height="(\d+)" width="(\d+)"$/', $page, $m) !== 1 || (int) $m[1] !== $number + 1) {
                     return [];
                 }
+                $number++;
+                $texts = false;
                 $pages[$number] = ['width' => (int) $m[3], 'height' => (int) $m[2], 'sure' => true, 'pieces' => []];
             } elseif ($font !== null) {
-                if (preg_match('/^id="(\d+)" size="(-?\d+)".* color="#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})"(?: opacity="([\d.]+)")?\/?$/s', $font, $m) === 1) {
-                    $fonts[(int) $m[1]] = [
-                        'size' => (int) $m[2] / PopplerTool::PIXELS_PER_POINT,
-                        'light' => 0.299 * hexdec($m[3]) + 0.587 * hexdec($m[4]) + 0.114 * hexdec($m[5]),
-                        'ink' => (float) ($m[6] ?? 1),
-                    ];
-                }
-            } elseif ($number > 0) {
-                $read++;
-                $text = self::clean(html_entity_decode(strip_tags((string) $words), ENT_QUOTES | ENT_XML1, 'UTF-8'));
-                if (preg_match('/[\p{L}\p{N}]/u', $text) !== 1) {
-                    continue;
-                }
-                if (preg_match('/^top="(-?\d+)" left="(-?\d+)" width="(-?\d+)" height="(-?\d+)" font="(\d+)"$/', (string) $piece, $m) !== 1 || ! isset($fonts[(int) $m[5]])) {
-                    $pages[$number]['sure'] = false;
+                $told = preg_match('/^id="(\d+)" size="(-?\d+)" family="[^"<>]*" color="#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})"(?: opacity="([\d.]+)")?\/$/', $font, $m) === 1;
+                if (! $told || $texts || (int) $m[1] !== count($fonts)) {
+                    $sure = false;
 
                     continue;
                 }
-                $pages[$number]['pieces'][] = ['text' => $text, 'left' => (int) $m[2], 'top' => (int) $m[1], 'width' => (int) $m[3], 'height' => (int) $m[4]] + $fonts[(int) $m[5]];
+                $fonts[] = [
+                    'size' => (int) $m[2] / PopplerTool::PIXELS_PER_POINT,
+                    'light' => 0.299 * hexdec($m[3]) + 0.587 * hexdec($m[4]) + 0.114 * hexdec($m[5]),
+                    'ink' => (float) ($m[6] ?? 1),
+                ];
+            } elseif ($number > 0) {
+                $texts = true;
+                $placed = preg_match('/^top="(-?\d+)" left="(-?\d+)" width="(-?\d+)" height="(-?\d+)" font="(\d+)"$/', (string) $piece, $m) === 1 && isset($fonts[(int) $m[5]]);
+                $used[(int) ($m[5] ?? -1)] = true;
+                $text = self::clean(html_entity_decode(strip_tags((string) $words), ENT_QUOTES | ENT_XML1, 'UTF-8'));
+                if (! $placed) {
+                    $sure = false;
+                } elseif (preg_match('/[\p{L}\p{N}]/u', $text) === 1) {
+                    $pages[$number]['pieces'][] = ['text' => $text, 'left' => (int) $m[2], 'top' => (int) $m[1], 'width' => (int) $m[3], 'height' => (int) $m[4]] + $fonts[(int) $m[5]];
+                }
             }
         }
-        // A piece that was not understood may stand on any page.
-        if ($read !== substr_count($xml, '<text ')) {
+        $rest = preg_replace([$known, '/<\?xml[^>]*\?>|<!DOCTYPE[^>]*>|<\/?pdf2xml[^>]*>|<\/page>|<outline>.*?<\/outline>|\s+/s'], '', $xml);
+        if (! $sure || $rest !== '' || array_diff_key($fonts, $used) !== []) {
             $pages = array_map(fn (array $page): array => ['sure' => false] + $page, $pages);
         }
 
@@ -310,7 +320,7 @@ final class PageText
                 }
                 $outside = $first >= $piece['left'] + max(0, $piece['width']) || $top >= $piece['top'] + $piece['height']
                     || $piece['left'] >= $last || $piece['top'] >= $bottom;
-                if (! $drawn || $outside || $piece['size'] < self::TINY || $piece['ink'] < self::FAINT) {
+                if (! $drawn || $outside || min($piece['size'], $piece['height'] / PopplerTool::PIXELS_PER_POINT) < self::TINY || $piece['ink'] < self::FAINT) {
                     $hidden[] = $piece['text'];
                 } else {
                     $toLook[$number][$i] = $piece;
