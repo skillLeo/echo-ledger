@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import file from "../../../tokens/words/call.json";
 import type { ShareLineKind } from "../lib/ipc";
@@ -12,6 +15,17 @@ describe("the call window's words", () => {
 
   it("never says Client file", () => {
     for (const [key, e] of entries) expect(e.en, key).not.toMatch(/client file/i);
+  });
+
+  it("has the assistant's name in one place, so it changes in one minute", () => {
+    const name = word("brand.assistant", "en");
+    expect(entries.filter(([key, { en, ar, ur }]) => key !== "brand.assistant" && [en, ar, ur].some((text) => text.includes(name)))).toEqual([]);
+    const madad = dirname(fileURLToPath(import.meta.url));
+    const written = [madad, join(madad, "../v2/people")].flatMap((folder) => readdirSync(folder, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.(tsx?|css)$/.test(file) && !file.includes(".test."))
+      // What a comment says is on no screen.
+      .filter((file) => readFileSync(join(folder, file), "utf8").replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "").match(new RegExp(`(?<![\\w-])${name}(?![\\w-])`))));
+    expect(written).toEqual([]);
   });
 
   it("has a true short sentence and an explanation for every state of hiding, and only one of them says it is private", () => {

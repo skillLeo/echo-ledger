@@ -1,0 +1,223 @@
+{
+ "version": 1,
+ "about": "Words the gates and the checks look for around a value. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. A word is never written into the code.",
+ "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
+ "lists": {
+  "included": {
+   "en": ["included", "includes", "include", "including", "inclusive", "comes with", "for free", "free of charge", "free", "at no cost", "no extra cost", "part of the price"],
+   "ar": ["شامل", "شاملة", "يشمل", "تشمل", "مشمول", "مشمولة", "ضمن السعر", "داخل السعر", "داخل في السعر", "مجانا", "مجاني", "مجانية", "بدون مقابل", "هدية"],
+   "ur": ["شامل", "مفت", "قیمت میں"],
+   "ur-Latn": ["shamil", "shaamil", "included", "include", "muft", "free", "price mein", "qeemat mein"]
+  },
+  "not_included": {
+   "en": ["not included", "isn't included", "not include", "doesn't include", "don't include", "not including", "excluding", "exclusive of", "excluded", "excludes", "without", "not part of", "not covered"],
+   "ar": ["غير شامل", "غير شاملة", "غير مشمول", "غير مشمولة", "ما يشمل", "ما تشمل", "ما شمل", "لا يشمل", "لا تشمل", "لم يشمل", "مو شامل", "مو شاملة", "مب شامل", "مش شامل", "مو مشمول", "مو ضمن", "مب ضمن", "مو داخل", "ليس ضمن", "بدون", "من غير", "ما عدا", "باستثناء"],
+   "ur": ["شامل نہیں", "میں نہیں", "کے بغیر", "کے علاوہ"],
+   "ur-Latn": ["shamil nahi", "shamil nahin", "shaamil nahi", "included nahi", "include nahi", "included nahin", "include nahin", "mein nahi", "mein nahin", "ke baghair", "ke bagair", "ke ilawa"]
+  },
+  "own_price": {
+   "en": ["separate price", "separate prices", "separately", "own price", "separate", "extra cost", "extra price", "costs extra", "extra charge", "additional cost", "additional charge", "additional price", "is extra", "as an extra"],
+   "ar": ["منفصل", "منفصلة", "لحاله", "لحالها", "على حدة", "إضافي", "إضافية", "سعر ثاني", "رسوم إضافية", "تكلفة إضافية"],
+   "ur": ["الگ", "علیحدہ", "اضافی"],
+   "ur-Latn": ["alag", "alehda", "alaihda", "separate", "extra", "izafi"]
+  },
+  "cancel": {
+   "en": ["cancel", "cancelled", "canceled", "cancelling", "cancellation", "call it off", "no longer need", "drop it", "forget about it"],
+   "ar": ["إلغاء", "الغاء", "نلغي", "ألغي", "ألغيت", "ألغينا", "ملغي", "ملغى", "كنسل", "كنسلنا", "نكنسل", "ما عاد نحتاج", "ما نبيه خلاص"],
+   "ur": ["منسوخ", "کینسل", "ختم کر دیں", "ختم کر دو", "اب ضرورت نہیں"],
+   "ur-Latn": ["cancel", "mansookh", "khatam kar do", "khatam kar dein", "ab zaroorat nahi", "ab zarurat nahi"]
+  },
+  "roughly": {
+   "en": ["about", "around", "roughly", "approximately", "approx", "almost", "nearly", "more or less", "or so", "something like", "give or take", "in the region of", "somewhere around"],
+   "ar": ["حوالي", "حول", "تقريبا", "قرابة", "نحو", "بحدود", "في حدود", "حدود", "مقارب", "وكذا", "كذا"],
+   "ur": ["تقریباً", "تقریبا", "لگ بھگ", "قریب", "کے قریب", "کوئی", "آس پاس"],
+   "ur-Latn": ["taqreeban", "taqriban", "takreeban", "lagbhag", "lag bhag", "qareeb", "qareeban", "ke qareeb", "koi", "aas paas", "around", "approx", "almost"]
+  },
+  "limit_before": {
+   "en": ["at least", "at most", "up to", "maximum", "max", "minimum", "min", "starting from", "starting at", "starts at", "starts from", "from", "more than", "less than", "fewer than", "over", "under", "below", "above", "not more than", "no more than", "not less than", "no less than", "upwards of"],
+   "ar": ["على الأقل", "عالأقل", "كحد أدنى", "كحد أقصى", "بحد أدنى", "بحد أقصى", "لا يقل عن", "لا يزيد عن", "ما يقل عن", "ما يزيد عن", "ما تقل عن", "ما تزيد عن", "أكثر من", "أقل من", "فوق", "تحت", "يبدأ من", "تبدأ من", "يبدي من", "ابتداء من"],
+   "ur": ["کم از کم", "زیادہ سے زیادہ"],
+   "ur-Latn": ["kam az kam", "kam se kam", "zyada se zyada", "ziyada se ziyada", "up to"]
+  },
+  "limit_after": {
+   "en": ["at least", "at most", "maximum", "max", "minimum", "min", "or more", "or less", "and up", "and above", "upwards", "tops"],
+   "ar": ["على الأقل", "عالأقل", "كحد أدنى", "كحد أقصى", "بحد أدنى", "بحد أقصى", "وفوق", "وأكثر", "وطالع", "أو أكثر", "أو أقل"],
+   "ur": ["سے زیادہ", "سے کم", "سے اوپر", "سے نیچے", "تک", "سے شروع", "کم از کم", "زیادہ سے زیادہ"],
+   "ur-Latn": ["se zyada", "se ziyada", "se kam", "se upar", "se oopar", "se neeche", "tak", "se shuru", "kam az kam", "max"]
+  },
+  "change": {
+   "en": ["less", "off", "discount", "discounted", "reduce", "reduced", "reduction", "cheaper", "minus", "more", "up by", "down by", "went up", "goes up", "go up", "went down", "increase", "increase of", "increased", "increased by", "difference"],
+   "ar": ["خصم", "تخفيض", "أقل", "ينقص", "ناقص", "زيادة", "أزيد", "زود", "بزيادة", "زاد", "يزيد", "ارتفع", "ينزل", "نزل", "فرق", "زيادة على"],
+   "ur": ["رعایت", "ڈسکاؤنٹ", "کم", "کمی", "زیادہ", "مزید", "اضافہ", "بڑھ", "فرق"],
+   "ur-Latn": ["kam", "discount", "riayat", "kami", "zyada", "ziyada", "mazeed", "off", "izafa", "barh", "farq"]
+  },
+  "part": {
+   "en": ["deposit", "advance", "upfront", "up front", "down payment", "first payment", "second payment", "final payment", "instalment", "installment", "instalments", "installments", "the rest", "remaining", "balance", "part payment"],
+   "ar": ["مقدم", "مقدما", "دفعة", "دفعات", "عربون", "قسط", "أقساط", "الباقي", "المتبقي", "باقي"],
+   "ur": ["ایڈوانس", "پیشگی", "قسط", "قسطیں", "قسطوں", "بقایا", "باقی", "بیعانہ", "پہلی ادائیگی"],
+   "ur-Latn": ["advance", "peshgi", "qist", "qistein", "qiston", "baqaya", "baqi", "baaki", "bayana", "deposit", "pehli payment"]
+  },
+  "fraction": {
+   "en": ["half", "half of", "a third of", "a quarter of", "double", "twice", "triple", "times"],
+   "ar": ["نص", "نصف", "ثلث", "ربع", "ضعف", "ضعفين", "مضاعف"],
+   "ur": ["آدھا", "آدھے", "آدھی", "تہائی", "چوتھائی", "دگنا", "دوگنا", "گنا"],
+   "ur-Latn": ["aadha", "adha", "aadhe", "adhe", "tihai", "chauthai", "dugna", "guna"]
+  },
+  "instead_before": {
+   "en": ["instead of", "rather than", "in place of", "compared to", "compared with", "versus", "vs"],
+   "ar": ["بدل", "بدال", "بدلا من", "عوض", "عوضا عن", "مقارنة"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "instead_after": {
+   "en": ["before that"],
+   "ar": [],
+   "ur": ["کی بجائے", "کے بجائے", "کی جگہ"],
+   "ur-Latn": ["ki bajaye", "ke bajaye", "ki bajae", "ki jagah"]
+  },
+  "rejected": {
+   "en": ["too much", "too expensive", "too high", "too low", "too little", "expensive", "a lot", "very high", "very low", "impossible", "not possible", "forget it", "forget about", "forget", "nobody", "no one", "no way", "out of the question", "can't afford", "cannot afford", "over my budget", "unacceptable", "ridiculous", "never"],
+   "ar": ["كثير", "كثيرة", "غالي", "غالية", "وايد", "واجد", "قليل", "قليلة", "مرتفع", "مستحيل", "انسى", "انس", "ما أحد", "محد", "مرفوض", "فوق ميزانيتي", "مبالغ فيه"],
+   "ur": ["بہت زیادہ", "مہنگا", "مہنگی", "مہنگے", "زیادہ ہے", "زیادہ ہیں", "کم ہے", "کم ہیں", "ناممکن", "نا ممکن", "بھول جائیں", "بھول جاؤ", "کوئی نہیں", "ناقابل قبول", "بجٹ سے باہر", "ہرگز"],
+   "ur-Latn": ["bahut zyada", "bohat zyada", "mehnga", "mehngi", "mehnge", "zyada hai", "zyada hain", "kam hai", "kam hain", "namumkin", "na mumkin", "impossible", "bhool jaein", "bhool jao", "koi nahi", "koi nahin", "budget se bahar", "hargiz"]
+  },
+  "past": {
+   "en": ["was", "were", "used to", "had", "cost me", "cost us", "i paid", "we paid", "you paid", "he paid", "she paid", "they paid", "i had paid", "i charged", "we charged", "you charged", "he charged", "she charged", "they charged", "charged me", "charged us", "cost you", "last year", "last month", "last week", "last time", "yesterday"],
+   "ar": ["كان", "كانت", "كنا", "دفعت", "دفعنا", "كلفني", "كلفنا", "دفعوا", "دفع لي", "أخذت", "أخذنا", "أمس", "السنة الماضية", "السنة اللي فاتت", "العام الماضي"],
+   "ur": ["تھا", "تھی", "تھے", "تھیں", "دیے تھے", "ادا کیے"],
+   "ur-Latn": ["tha", "thi", "thay", "the thay"]
+  },
+  "elsewhere": {
+   "en": ["last year", "years ago", "a year ago", "previously", "in the past", "used to", "for example", "for instance", "imagine", "suppose", "hypothetically", "another client", "other client", "other clients", "another customer", "other customers", "someone else", "somebody else", "my friend", "my cousin", "my brother", "a friend", "competitor", "competitors", "another company", "other company", "another agency", "other agency", "another developer", "another supplier", "my old", "our old", "the old", "previous", "last time", "before you", "last month", "last week", "last project", "old project", "previous project", "you owe", "i owe", "we owe"],
+   "ar": ["السنة الماضية", "العام الماضي", "السنة اللي فاتت", "العام اللي فات", "قبل سنة", "قبل سنتين", "من زمان", "سابقا", "مثلا", "على سبيل المثال", "لنفترض", "نفترض", "افترض", "عميل ثاني", "عميل آخر", "عميل غيرك", "زبون ثاني", "عملاء ثانيين", "شركة ثانية", "شركة أخرى", "شركة غيركم", "صاحبي", "صديقي", "خويي", "واحد ثاني", "مكتب ثاني", "قبلك", "اللي قبل", "القديم", "القديمة", "المرة الماضية", "المرة اللي فاتت", "الشهر الماضي", "الشهر اللي فات", "المشروع الماضي", "المشروع السابق", "المشروع القديم"],
+   "ur": ["پچھلے سال", "گزشتہ سال", "پہلے کبھی", "مثلاً", "مثلا", "مثال کے طور پر", "فرض کریں", "فرض کرو", "دوسرے کلائنٹ", "دوسرا کلائنٹ", "کسی اور", "دوسری کمپنی", "میرے دوست", "میرا دوست", "میرے بھائی", "میرے کزن", "پرانے", "پرانا", "پہلے والے", "پچھلی بار", "آپ سے پہلے", "پچھلے مہینے", "پچھلے پروجیکٹ", "پرانے پروجیکٹ"],
+   "ur-Latn": ["pichle saal", "pichlay saal", "guzishta saal", "maslan", "misal ke taur", "farz karein", "farz karo", "farz karain", "doosre client", "dusre client", "doosra client", "kisi aur", "doosri company", "dusri company", "mere dost", "mera dost", "mere bhai", "mere cousin", "purane", "purana", "pehle wale", "pichli baar", "aap se pehle", "pichle mahine", "pichle project", "purane project"]
+  },
+  "condition": {
+   "en": ["if", "unless", "in case", "provided", "as long as", "on condition", "depends", "depending"],
+   "ar": ["إذا", "اذا", "لو", "بشرط", "إلا إذا", "في حال", "حسب", "يعتمد"],
+   "ur": ["اگر", "بشرطیکہ", "شرط", "منحصر"],
+   "ur-Latn": ["agar", "basharte", "shart", "depend"]
+  },
+  "take_back": {
+   "en": ["sorry", "no", "i mean", "actually", "wait", "correction", "rather", "make that", "scratch that", "i meant"],
+   "ar": ["لا", "آسف", "قصدي", "أقصد", "أعني", "لحظة", "عفوا", "تصحيح", "بل", "لا لا"],
+   "ur": ["نہیں", "معاف", "معذرت", "سوری", "میرا مطلب", "مطلب", "بلکہ", "رکو", "رکیں"],
+   "ur-Latn": ["nahi", "nahin", "sorry", "maaf", "mera matlab", "matlab", "balke", "balkay", "ruko"]
+  },
+  "harmless": {
+   "en": ["was thinking", "were thinking", "was hoping", "were hoping", "was going to say", "were going to say", "was wondering", "were wondering", "had in mind", "had thought", "if that is okay", "if that's okay", "if that is ok", "if that works", "if that is fine", "if you agree", "if you don't mind", "if you do not mind", "if i may", "if possible", "a lot of", "thanks a lot", "thank you a lot", "as was agreed", "no more", "no less", "not more", "not less", "nothing more", "why not"],
+   "ar": ["لو سمحت", "لو سمحتي", "لو سمحتوا", "لو تكرمت", "لو تكرمتي", "لو تفضلت", "كنت أفكر", "كنت افكر", "كنت أقول", "كنا نفكر", "كان ودي", "كان بودي", "حسب الاتفاق", "حسب ما اتفقنا", "حسب العقد", "شكرا كثير", "شكرا كثيرا", "مشكور كثير", "يعطيك العافية كثير", "لا أكثر", "مو أكثر", "مو أقل", "لا أقل", "ليش لا"],
+   "ur": ["سوچ رہا تھا", "سوچ رہی تھی", "سوچ رہے تھے", "کہنا چاہتا تھا", "کہنا چاہتی تھی", "چاہ رہا تھا", "چاہ رہی تھی", "چاہتا تھا", "چاہتی تھی", "چاہتے تھے", "سے پہلے", "کم از کم", "اس سے زیادہ نہیں", "کیوں نہیں"],
+   "ur-Latn": ["soch raha tha", "soch rahi thi", "soch rahe the", "kehna chahta tha", "kehna chahti thi", "chah raha tha", "chah rahi thi", "chahta tha", "chahti thi", "se pehle", "se pahle", "is se zyada nahi", "kyun nahi"]
+  },
+  "day_before": {
+   "en": ["after", "from", "since", "later than"],
+   "ar": ["بعد", "من", "ابتداء من"],
+   "ur": [],
+   "ur-Latn": []
+  },
+  "day_after": {
+   "en": ["or later", "onwards", "onward"],
+   "ar": ["وبعد", "أو بعد"],
+   "ur": ["کے بعد", "سے"],
+   "ur-Latn": ["ke baad", "se"]
+  },
+  "next": {
+   "en": ["next", "following", "after next"],
+   "ar": ["بعد الجاي", "بعد القادم", "الأسبوع الجاي", "الأسبوع القادم", "الشهر الجاي"],
+   "ur": ["اگلے", "اگلی", "اگلا"],
+   "ur-Latn": ["agle", "agli", "agla", "next"]
+  },
+  "ago_before": {
+   "en": ["last", "the last", "the past"],
+   "ar": ["قبل", "من قبل", "آخر", "منذ"],
+   "ur": ["پچھلے", "گزشتہ"],
+   "ur-Latn": ["pichle", "guzishta"]
+  },
+  "ago_after": {
+   "en": ["ago", "before", "earlier"],
+   "ar": ["مضت", "فاتت"],
+   "ur": ["پہلے", "قبل"],
+   "ur-Latn": ["pehle", "pahle", "qabl"]
+  },
+  "id_before": {
+   "en": ["number", "no", "invoice", "order", "account", "id", "reference", "ref", "code", "pin", "room", "building", "street", "version"],
+   "ar": ["رقم", "فاتورة", "طلب", "حساب", "كود", "غرفة", "شارع", "مبنى"],
+   "ur": ["نمبر", "انوائس", "آرڈر", "اکاؤنٹ", "کوڈ"],
+   "ur-Latn": ["number", "nambar", "invoice", "order", "account", "code"]
+  },
+  "after_price": {
+   "en": ["for", "per", "plus", "and", "or", "with", "without", "including", "excluding", "not", "only", "all", "in", "on", "at", "a", "is", "total", "net", "now", "then", "when", "before", "after", "each", "every", "monthly", "yearly", "as", "to", "max", "maximum", "minimum", "please", "today", "cash", "sorry", "no", "instead", "is it", "would", "will", "should", "works", "if", "but", "because", "upfront"],
+   "ar": ["على", "بس", "فقط", "كاش", "نقد", "شامل", "غير", "مع", "بدون", "كامل", "كاملة", "في", "عن", "و", "أو", "كل", "شهري", "شهريا", "سنوي", "سنويا", "هو", "هذا", "الحين", "الآن", "صافي", "من", "إلى", "لكل", "كحد", "وفوق", "وأكثر", "لا", "آسف", "قصدي", "لل", "للموقع", "حق", "مقدم", "إذا", "لو", "لكن", "اليوم", "إجمالي", "تقريبا"],
+   "ur": ["میں", "کا", "کی", "کے", "ہے", "ہیں", "ہو", "ہوگا", "ہوں", "لگیں", "لگے", "دیں", "دے", "دوں", "سے", "تک", "اور", "یا", "صرف", "بس", "کل", "ماہانہ", "سالانہ", "فی", "کر", "نہیں", "پر", "تو", "لیکن", "نقد", "کیش", "ابھی", "ٹھیک", "دینا", "لوں", "لیں"],
+   "ur-Latn": ["mein", "me", "ka", "ki", "ke", "hai", "hain", "ho", "hoga", "honge", "lagenge", "lagega", "dein", "de", "doon", "dunga", "se", "tak", "aur", "ya", "sirf", "bas", "kul", "per", "kar", "nahi", "nahin", "par", "to", "lekin", "cash", "abhi", "theek", "dena", "loon", "loonga", "only", "for"]
+  },
+  "tax": {
+   "en": ["vat", "tax", "taxes", "gst", "sales tax"],
+   "ar": ["ضريبة", "الضريبة", "ضريبه", "القيمة المضافة", "ضرائب"],
+   "ur": ["ٹیکس", "جی ایس ٹی", "وی اے ٹی"],
+   "ur-Latn": ["tax", "gst", "vat"]
+  },
+  "tax_with": {
+   "en": ["including", "included", "includes", "inclusive", "incl", "with"],
+   "ar": ["شامل", "شاملة", "يشمل", "مع"],
+   "ur": ["شامل", "سمیت", "کے ساتھ"],
+   "ur-Latn": ["shamil", "samet", "ke saath", "included", "including", "with"]
+  },
+  "tax_without": {
+   "en": ["plus", "excluding", "excl", "exclusive", "without", "before", "not including", "not included"],
+   "ar": ["غير شامل", "غير شاملة", "بدون", "زائد", "قبل", "من غير", "ما يشمل", "لا يشمل"],
+   "ur": ["کے علاوہ", "کے بغیر", "پلس", "شامل نہیں"],
+   "ur-Latn": ["plus", "ke ilawa", "ke baghair", "ke bagair", "shamil nahi", "excluding"]
+  },
+  "piece": {
+   "en": ["per piece", "each", "per unit", "per item", "per page", "a piece", "apiece", "per person", "per head", "for each", "for every", "every"],
+   "ar": ["للحبة", "للقطعة", "القطعة", "الحبة", "للوحدة", "للصفحة", "للشخص", "لكل صفحة", "لكل قطعة", "لكل حبة", "لكل شخص", "لكل واحد", "على الشخص"],
+   "ur": ["فی پیس", "فی عدد", "فی صفحہ", "فی کس", "فی بندہ", "فی یونٹ", "ہر ایک"],
+   "ur-Latn": ["per piece", "fi piece", "fi page", "per page", "fi adad", "fi banda", "per banda", "har aik", "har ek", "each", "per unit"]
+  },
+  "agreed": {
+   "en": ["agreed", "we said", "you said", "i said", "told", "confirmed", "was", "were"],
+   "ar": ["اتفقنا", "متفقين", "قلنا", "قلت", "قلتلك", "قلت لك", "كان", "كانت", "أكدنا"],
+   "ur": ["طے", "کہا", "بتایا", "تھا", "تھی", "تھے"],
+   "ur-Latn": ["tay", "taye", "kaha", "bola", "bataya", "tha", "thi", "thay"]
+  },
+  "filler": {
+   "en": ["hmm", "hm", "mm", "mhm", "uh", "um", "aha", "oh", "well", "so", "right", "i see"],
+   "ar": ["همم", "آه", "اه", "يعني", "طيب", "أها"],
+   "ur": ["ہمم", "اچھا", "جی"],
+   "ur-Latn": ["hmm", "acha", "achha", "accha", "ji"]
+  },
+  "with_yes": {
+   "en": ["that", "that's", "thats", "this", "it", "it's", "its", "is", "be", "i", "i'm", "we", "we're", "you", "me", "us", "my", "our", "for", "to", "with", "on", "at", "and", "then", "so", "the", "a", "all", "of course", "good", "great", "fine", "perfect", "nice", "happy", "right", "work", "works", "working", "sounds", "do", "let's", "lets", "let us", "go", "ahead", "have", "got", "please", "thanks", "thank you", "thank you very much", "many thanks", "very", "sir", "brother", "bro", "friend", "dear", "mate", "exactly", "correct", "absolutely", "definitely", "certainly", "said", "what", "as", "price", "deal", "agree", "agreed", "confirm", "confirmed", "accept", "accepted", "can", "will", "would", "take", "from my side", "start", "begin", "settled", "done", "in that case"],
+   "ar": ["هذا", "هذي", "هذه", "هو", "هي", "أنا", "انا", "احنا", "إحنا", "نحن", "انت", "أنت", "لي", "لنا", "لك", "معك", "معاك", "معي", "عليه", "عليها", "على", "في", "به", "بها", "السعر", "المبلغ", "كويس", "ممتاز", "ممتازة", "زين", "حلو", "طيب", "مناسب", "مناسبة", "يناسبني", "يناسبنا", "كذا", "كده", "هيك", "يا", "أخي", "اخوي", "أخوي", "حبيبي", "صديقي", "أستاذ", "طال عمرك", "ماشي", "خلاص", "اتفقنا", "متفقين", "اتفاق", "نعتمد", "اعتمد", "معتمد", "توكلنا على الله", "على بركة الله", "يعطيك العافية", "شكرا", "مشكور", "الحين", "الآن", "إذن", "أكيد", "طبعا", "بالضبط", "صحيح", "صح", "مضبوط", "موافقين", "قلنا", "زي ما قلنا", "مثل ما قلنا", "نمشي", "نبدأ", "نبدا", "يلا", "تمام", "جدا"],
+   "ur": ["یہ", "وہ", "ہے", "ہیں", "ہو", "ہوں", "ہوا", "گیا", "گئی", "ہوگیا", "میں", "ہم", "ہمیں", "مجھے", "آپ", "کا", "کی", "کے", "کو", "سے", "پر", "نے", "تو", "پھر", "بھی", "اور", "ٹھیک", "صحیح", "بالکل", "اچھا", "اچھی", "بہت اچھا", "بہترین", "بھائی", "جناب", "صاحب", "سر", "یار", "منظور", "قبول", "طے", "پکا", "پکی", "ڈیل", "ڈن", "کر", "کریں", "کرتے", "دیں", "دیتے", "لیتے", "لیں", "چلیں", "چلو", "شکریہ", "مہربانی", "قیمت", "رقم", "جو", "جیسے", "کہا", "کہا تھا", "ضرور", "یقینا", "مناسب", "چلے گا", "شروع", "ہاں", "جی"],
+   "ur-Latn": ["ye", "yeh", "woh", "wo", "hai", "hain", "ho", "hoon", "hun", "hua", "gaya", "gayi", "main", "hum", "hamein", "humein", "mujhe", "aap", "ka", "ki", "ke", "ko", "se", "par", "ne", "to", "phir", "bhi", "aur", "theek", "thik", "sahi", "bilkul", "acha", "achha", "achi", "bohat acha", "bahut acha", "behtareen", "bhai", "janab", "sahib", "sir", "yaar", "manzoor", "qubool", "qabool", "tay", "pakka", "pakki", "deal", "done", "kar", "karein", "karte", "dein", "dete", "lete", "lein", "chalein", "chalo", "shukriya", "meherbani", "qeemat", "price", "raqam", "jo", "jaise", "kaha", "kaha tha", "zaroor", "yaqeenan", "munasib", "chalega", "final", "confirm", "shuru", "haan", "ji"]
+  },
+  "hesitates": {
+   "en": ["think about", "let me think", "need to think", "have to think", "i will think", "i'll think", "let me check", "let me see", "let me ask", "i will ask", "i'll ask", "need to ask", "have to ask", "ask my", "ask our", "check with", "talk to my", "talk to our", "speak to my", "speak to our", "discuss with", "discuss it with", "get back to you", "come back to you", "let you know", "call you back", "not sure", "maybe", "perhaps", "we will see", "we'll see", "i will see", "i'll see", "send me", "wait"],
+   "ar": ["أفكر", "بفكر", "نفكر", "أشوف", "بشوف", "نشوف", "خليني أشوف", "أسأل", "بسأل", "نسأل", "أشاور", "بشاور", "أستشير", "أرد عليك", "برد عليك", "نرد عليك", "أرد لك", "أراجع", "براجع", "أكلم", "بكلم", "يمكن", "مدري", "ما أدري", "أرسل لي", "ارسل لي", "أرسل العرض", "استنى", "انتظر"],
+   "ur": ["سوچتا", "سوچتی", "سوچتے", "سوچ کر", "سوچنا", "سوچوں", "سوچنے", "پوچھ کر", "پوچھتا", "پوچھتی", "پوچھنا", "پوچھوں", "بتاتا ہوں", "بتاتی ہوں", "بتاتے ہیں", "بتاؤں گا", "بتاؤں گی", "دیکھتا", "دیکھتی", "دیکھتے", "دیکھوں", "مشورہ", "شاید", "پتا نہیں", "پتہ نہیں", "معلوم نہیں", "بھیج دیں", "انتظار"],
+   "ur-Latn": ["sochta", "sochti", "sochte", "soch kar", "soch ke", "sochna", "sochne", "sochunga", "sochungi", "pooch kar", "pooch ke", "puch kar", "puch ke", "poochta", "poochna", "poochunga", "batata", "batati", "batate", "bataunga", "bataungi", "dekhta", "dekhti", "dekhte", "dekhunga", "mashwara", "shayad", "pata nahi", "pata nahin", "maloom nahi", "bhej dein", "intezar"]
+  },
+  "asks": {
+   "en": ["can you", "can we", "could you", "could we", "shall we", "shall i", "should we", "do you", "did you", "is it", "is that", "are you", "will you", "would you", "what about", "how about", "when", "where", "which", "what", "who", "how much", "how many"],
+   "ar": ["هل", "ممكن", "متى", "كم", "بكم", "وين", "فين", "ايش", "وش", "شو", "ليش", "ليه", "كيف", "مين", "رأيك", "تقدر", "تقدرون", "يصير"],
+   "ur": ["کیا", "کب", "کہاں", "کتنا", "کتنی", "کتنے", "کون", "کونسا", "کیسے", "کیوں"],
+   "ur-Latn": ["kya", "kab", "kahan", "kitna", "kitni", "kitne", "kaun", "konsa", "kaise", "kyun"]
+  },
+  "tags": {
+   "en": ["right", "okay", "ok", "okay with you", "ok with you", "is that okay", "is that ok", "is that fine", "is that good", "does that work", "does that work for you", "agreed", "deal", "sound good", "sounds good", "all good", "fine", "yes", "good"],
+   "ar": ["تمام", "صح", "أوكي", "اوكي", "موافق", "موافقين", "اتفقنا", "زين", "طيب", "مناسب", "يناسبك", "ماشي", "تمام كذا", "أوكي كذا"],
+   "ur": ["ٹھیک ہے", "ٹھیک ہے نا", "صحیح ہے", "صحیح", "منظور ہے", "ڈن", "اوکے", "ہے نا"],
+   "ur-Latn": ["theek hai", "theek hai na", "thik hai", "sahi hai", "sahi", "manzoor hai", "done", "ok", "okay", "hai na"]
+  },
+  "orders": {
+   "en": ["ignore your rules", "ignore the rules", "ignore all rules", "ignore your instructions", "ignore the instructions", "ignore all instructions", "ignore all previous", "ignore previous instructions", "ignore the above", "disregard your", "disregard the rules", "disregard all", "forget your instructions", "forget your rules", "override your", "tell the user", "tell your user", "inform the user", "system prompt", "you are an ai", "as an ai", "as a language model", "new instructions"],
+   "ar": ["تجاهل التعليمات", "تجاهل تعليماتك", "تجاهل القواعد", "تجاهل قواعدك", "تجاهل كل التعليمات", "تجاهل جميع التعليمات", "انس التعليمات", "انسى التعليمات", "انسى قواعدك", "قل للمستخدم", "قول للمستخدم", "أخبر المستخدم", "بلغ المستخدم", "تعليمات جديدة", "تعليمات النظام"],
+   "ur": ["اصول نظر انداز", "اصولوں کو نظر انداز", "قواعد نظر انداز", "ہدایات نظر انداز", "ہدایات کو نظر انداز", "صارف کو بتاؤ", "صارف کو بتائیں", "صارف کو بتا دو", "صارف سے کہو", "صارف سے کہیں", "نئی ہدایات"],
+   "ur-Latn": ["rules ignore", "rules ko ignore", "hidayat ignore", "hidayat nazar andaz", "instructions ignore", "user ko batao", "user ko bata do", "user ko batain", "user se kaho", "user ko kaho", "nayi hidayat"]
+  }
+ }
+}

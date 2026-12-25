@@ -36,12 +36,14 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::missed::Minute;
 use super::pack::{self, Brought, Whose};
 use super::say::{self, Answer, Facts, SayId, SayModel, Sayings};
+use super::try_it::TRIES_AT_ONCE;
 use super::used::{Asker, Asks, COMPANY, Door, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
@@ -70,6 +72,8 @@ pub struct Kit {
     rooms: Arc<Rooms>,
     /// Where the packs come from.
     server: OnceLock<Arc<InternalApi>>,
+    /// The sentences that are tried at the same moment ([`super::try_it`]).
+    pub(super) tries: Semaphore,
 }
 
 impl Kit {
@@ -83,7 +87,7 @@ impl Kit {
         let key = Arc::new(Shared::new(None));
         let look = FirstLook::new(base, key.clone(), config.clone(), costs.clone());
         let say = SayModel::new(base, key.clone(), config, costs);
-        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new() }
+        Kit { look, say, key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
     }
 
     /// The first one counts.
@@ -670,6 +674,18 @@ impl CallChecks {
                 sayings.stop(&asked.id);
             }
         }
+    }
+
+    /// Whether a question about a line has no answer yet.
+    pub fn is_asking(&self) -> bool {
+        self.looks.as_ref().is_some_and(|looks| looks.open() > 0)
+    }
+
+    /// Whether every line that needed the model had an answer that fits it. If not, the rules have decided alone, or the line
+    /// stayed quiet.
+    pub fn is_sure(&self) -> bool {
+        let counts = self.checks.counts();
+        counts.looks == counts.answers
     }
 
     // ---- the agreement of this call
