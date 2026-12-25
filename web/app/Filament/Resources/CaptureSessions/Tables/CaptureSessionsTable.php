@@ -506,7 +506,10 @@ final class CaptureSessionsTable
      */
     public static function exportViewOptions(): array
     {
-        return [TranscriptViews::SHOWN => __('As shown (each recording\'s own view)')] + array_map(fn (string $view): string => __($view), TranscriptViews::VIEWS);
+        $person = auth()->user();
+
+        return [TranscriptViews::SHOWN => __('As shown (each recording\'s own view)')]
+            + array_map(fn (string $view): string => __($view), TranscriptViews::choicesFor($person instanceof User ? $person : null, CurrentWorkspace::id()));
     }
 
     /** Where the v2.0 selection's last Delete waits for its Undo (one batch, one person). */
