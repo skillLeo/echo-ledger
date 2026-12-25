@@ -394,10 +394,10 @@ class Sheets(Folder):
             with self.assertRaises(layer3.Refused):
                 read_sheet(self.work / "s.xlsx")
 
-    def packed(self, parts):
+    def packed(self, parts, **how):
         with zipfile.ZipFile(self.work / "s.xlsx", "w", zipfile.ZIP_DEFLATED) as z:
             for n, x in parts.items():
-                z.writestr(n, x)
+                z.writestr(n, x, how.get(Path(n).stem))
         return self.work / "s.xlsx"
 
     def own(self, words):
@@ -440,6 +440,23 @@ class Sheets(Folder):
         (self.work / "s.xlsx").write_bytes(raw)
         with self.assertRaisesRegex(layer3.Refused, "broken"):
             read_sheet(self.work / "s.xlsx")
+
+    def test_only_the_two_ways_of_packing_that_can_be_stopped(self):
+        """BZIP2 and LZMA unpack a whole block before anybody can stop them. So they are refused before the part is opened, whatever size it says it has."""
+        parts, opened, real = self.own("كلام"), [], zipfile.ZipFile.open
+        for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            self.assertEqual(read_sheet(self.packed(parts, sheet1=how)).rows[1].words, "كلام")
+        for how in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+            for name in ("sharedStrings", "sheet1", "workbook", "styles"):
+                raw = bytearray(self.packed({n: x + "<!-- -->" * 200_000 if name in n and "rels" not in n else x for n, x in parts.items()}, **{name: how}).read_bytes())
+                for m in list(re.finditer(rb"PK\x01\x02", raw)):
+                    if raw[m.start() + 10] == how:
+                        raw[m.start() + 24: m.start() + 28] = (10).to_bytes(4, "little")
+                (self.work / "s.xlsx").write_bytes(raw)
+                opened.clear()
+                with mock.patch.object(zipfile.ZipFile, "open", lambda z, n, *a, **k: opened.append(n) or real(z, n, *a, **k)), self.assertRaisesRegex(layer3.Refused, "broken", msg=(how, name)):
+                    read_sheet(self.work / "s.xlsx")
+                self.assertEqual([n for n in opened if name in n and "rels" not in n], [], (how, name))
 
     def test_the_shape_in_which_excel_and_libreoffice_save_it(self):
         """Written by hand after their files: neither of the two programs is on the computer where this was made."""

@@ -199,7 +199,10 @@ def excel_tables(raw: bytes) -> list[list[list[str]]]:
             nonlocal left
             if name not in names:
                 return ElementTree.Element("none")
-            size = z.getinfo(name).file_size
+            member = z.getinfo(name)
+            if member.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):      # the others unpack a whole block before read() can stop them
+                raise ValueError
+            size = member.file_size
             left -= size                                     # a part that many sheets name is read, and counted, every time
             if size > PART_LIMIT or left < 0:
                 raise Refused("this sheet is far too big for one call")
