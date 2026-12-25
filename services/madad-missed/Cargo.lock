@@ -61,6 +61,7 @@ name = "madad-record"
 version = "0.1.0"
 dependencies = [
  "madad-core",
+ "madad-translate",
  "serde",
  "serde_json",
 ]
