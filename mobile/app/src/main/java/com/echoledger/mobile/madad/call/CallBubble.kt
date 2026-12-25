@@ -47,6 +47,7 @@ import com.echoledger.mobile.madad.Word
 import com.echoledger.mobile.madad.asksWho
 import com.echoledger.mobile.madad.cardText
 import com.echoledger.mobile.madad.keeper.Follower
+import com.echoledger.mobile.madad.noChecksText
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.ShareCapture

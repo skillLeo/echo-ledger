@@ -103,11 +103,13 @@ impl Line {
     }
 }
 
+/// Says something on the newest connection, or ends it with a code (0: without a word).
+type Say = Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>;
+
 struct Relay {
     url: String,
     lines: Arc<Mutex<Vec<Line>>>,
-    /// Says something on the newest connection, or ends it with a code (0: without a word).
-    say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>,
+    say: Say,
     /// It is there: `false` refuses every new connection.
     is_there: Arc<AtomicBool>,
     refused: Arc<AtomicU64>,
@@ -170,7 +172,7 @@ impl Relay {
     }
 }
 
-async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Arc<Mutex<Option<UnboundedSender<Result<Value, u16>>>>>, ready: Value) {
+async fn serve(tcp: tokio::net::TcpStream, lines: Arc<Mutex<Vec<Line>>>, say: Say, ready: Value) {
     let mut ticket = String::new();
     // The handshake callback's type is tungstenite's own.
     #[allow(clippy::result_large_err)]

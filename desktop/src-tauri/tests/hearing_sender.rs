@@ -142,7 +142,7 @@ async fn serve(tcp: tokio::net::TcpStream, does: Does, got: Arc<Mutex<Got>>) {
                 got.all.push(None);
                 got.raw += 1;
                 if message.format() == Format::Plain {
-                    let samples = message.packets().flat_map(|p| p.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()).collect();
+                    let samples = message.packets().flat_map(|p| p.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect::<Vec<_>>()).collect();
                     got.messages.push((message.side(), message.start_ms(), samples));
                 }
                 taken += 1;
