@@ -175,8 +175,12 @@ fn a_discount_is_a_topic_of_its_own() {
         "Humein 900 riyal ka discount chahiye.",
     ] {
         let said = say(&mut open(), &line("them-1", 0, text), answer("offer", &[("f1", "discount")]));
-        assert_eq!(said.len(), 1, "{text}");
-        assert_eq!((&said[0]["said"]["topic"]["id"], &said[0]["said"]["value"]), (&json!("discount"), &riyals(900)), "{text}");
+        let values: Vec<&Value> = said.iter().filter(|out| out.get("said").is_some()).collect();
+        let cards: Vec<&Value> = said.iter().filter_map(|out| out["card"].get("item")).collect();
+        assert_eq!((said.len(), values.len(), cards.len()), (2, 1, 1), "{text}");
+        assert_eq!((&values[0]["said"]["topic"]["id"], &values[0]["said"]["value"]), (&json!("discount"), &riyals(900)), "{text}");
+        // 900 is over the 700 of his own rule: a card for him alone.
+        assert_eq!((&cards[0]["check"], &cards[0]["private"], &cards[0]["vars"]["now"]), (&json!(6), &json!(true), &riyals(900)), "{text}");
     }
     for text in ["The website with a discount of 900 riyals.", "الموقع مع خصم 900 ريال.", "ویب سائٹ پر 900 ریال کی رعایت۔", "The website for 900 riyals less."] {
         let mut checks = open();

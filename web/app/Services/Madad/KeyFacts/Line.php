@@ -18,6 +18,7 @@ final class Line
      * @param  list<int|float|null>  $loose  the number that starts at each word, also where it is no fact ("one thing")
      * @param  Fact|null  $maybeNot  "wrong", "free", "only": the other language may say it with a "not"
      * @param  bool  $include  "including", شامل
+     * @param  bool  $but  a "but" that takes one thing out may stand in it: "every day but Friday"
      */
     public function __construct(
         public readonly string $text,
@@ -27,6 +28,7 @@ final class Line
         public readonly array $loose,
         public readonly ?Fact $maybeNot,
         public readonly bool $include,
+        public readonly bool $but,
     ) {}
 
     /**
@@ -92,5 +94,14 @@ final class Line
         $text = mb_substr($this->text, $start, $end - $start, 'UTF-8');
 
         return new Fact($kind, $text, text: $text, start: $start, end: $end);
+    }
+
+    /** The same as [words], with the folded words as its value: a limit or a day that a translation turns round. */
+    public function said(int $from, int $to): Fact
+    {
+        $said = $this->words('word', $from, $to);
+        $said->value = implode(' ', array_column(array_slice($this->toks, $from, $to - $from), 'word'));
+
+        return $said;
     }
 }

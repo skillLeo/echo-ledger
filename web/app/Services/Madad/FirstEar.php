@@ -13,8 +13,10 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Models\SttGrant;
+use App\Models\UnsavedCall;
 use App\Services\Entitlements\Entitlements;
 use App\Services\SettingsRepository;
+use App\Services\UnsavedCalls;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\LiveTokenAnswers;
 use App\Services\Usage\StreamingGrants;
@@ -84,6 +86,7 @@ final class FirstEar
         private readonly BudgetGuard $budget,
         private readonly PlanLimits $limits,
         private readonly SttManager $stt,
+        private readonly UnsavedCalls $unsaved,
     ) {}
 
     /**
@@ -96,10 +99,9 @@ final class FirstEar
     {
         [$userId, $workspaceId] = [(int) $device->user_id, (int) $device->workspace_id];
         $call = CaptureSession::query()->where(['device_id' => $device->id, 'user_id' => $userId, 'workspace_id' => $workspaceId])->find($callId);
-        if (! $call instanceof CaptureSession) {
-            throw new ApiError(404, 'session_not_found', 'Session not found.');
-        }
-        if (! CallTicket::runs($call->status, $call->created_at)) {
+        // A call read without saving has captions too, as they keep nothing of it: its own row says whether it runs.
+        $call ??= $this->unsaved->running($device, $callId) ?? throw new ApiError(404, 'session_not_found', 'Session not found.');
+        if ($call instanceof CaptureSession && ! CallTicket::runs($call->status, $call->created_at)) {
             throw new ApiError(409, 'session_not_recording', 'Live captions need an open recording session.');
         }
         $file = $this->file($asked['file_id'] ?? null, $userId, $workspaceId);
@@ -321,15 +323,16 @@ final class FirstEar
     }
 
     /**
-     * Those of [$open] whose stream still runs as far as we have heard: its call is being recorded, and the app has not
-     * reported what it used, which it does when the stream has ended.
+     * Those of [$open] whose stream still runs as far as we have heard: its call is being recorded, or read without saving,
+     * and the app has not reported what it used, which it does when the stream has ended.
      *
      * @param  array<string, Place>  $open
      * @return array<string, Place>
      */
     private function stillOpen(array $open): array
     {
-        $calls = CaptureSession::acrossPeople()->whereKey(array_unique(array_column($open, 'call')))->where('status', SessionStatus::Recording)->pluck('id')->all();
+        $ids = array_unique(array_column($open, 'call'));
+        $calls = [...CaptureSession::acrossPeople()->whereKey($ids)->where('status', SessionStatus::Recording)->pluck('id'), ...UnsavedCall::acrossPeople()->whereKey($ids)->pluck('id')];
         $ended = SttGrant::query()->whereKey(array_unique(array_filter(array_column($open, 'grant'))))
             ->where(fn ($q) => $q->whereNotNull('reported_at')->orWhereNotNull('charged_at'))->pluck('id')->all();
 

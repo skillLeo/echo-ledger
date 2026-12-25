@@ -161,11 +161,11 @@ mod tests {
             dev: "device-1".into(),
             n,
             rights: None,
+            cents: None,
             iat: 0,
             exp: 900,
             jti: format!("t-{n}"),
             role: None,
-            cents: None,
             file_id: file.map(|(id, _)| id.into()),
             file_v: file.map(|(_, version)| version),
         }

@@ -264,6 +264,17 @@ impl Providers {
         (Providers { by_kind }, mocks)
     }
 
+    /// The same mocks for a relay that runs on them for as long as it likes (`RELAY_PROVIDERS=mock`): nobody looks at what
+    /// they were asked, so they keep none of it.
+    pub fn mock_service(config: &RelayConfig) -> Self {
+        let stats = Arc::new(MockStats::default());
+        let by_kind = ProviderKind::ALL
+            .into_iter()
+            .map(|kind| (kind, Arc::new(MockProvider::forgetful(kind, config, stats.clone())) as Arc<dyn Provider>))
+            .collect();
+        Providers { by_kind }
+    }
+
     pub fn get(&self, kind: ProviderKind) -> Arc<dyn Provider> {
         self.by_kind.get(&kind).cloned().unwrap_or_else(|| Arc::new(Unconfigured::new(kind)))
     }

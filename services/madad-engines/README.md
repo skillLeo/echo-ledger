@@ -18,10 +18,11 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
   names of the call, the likeliest first.
 - `Heard`: the text, the words with their times and confidence, the measured time, what the vendor bills, the cost, and
   how many names were left out. An empty text is an answer: no words were heard.
-- `Settings`: `enabled`, `model`, `region`, `timeout_ms`, `sound`, `opted_out`, `relays`. An engine is off until the
+- `Settings`: `enabled`, `model`, `region`, `timeout_ms`, `sound`, `opted_out`, `relays`, `counted`. An engine is off until the
   settings turn it on. `set_enabled(false)` turns it off in the middle of a call. `sound` says whose voices the clips hold:
   `customers`, also when it is left out, or `test`. `Settings::on()` is for test sound. `relays` is how many relays share
-  the vendor's account.
+  the vendor's account. `counted`: the caller keeps to the limits of our account itself, so the built-in ones, those of a
+  small plan, do not count too.
 - Make each engine once in a process and keep it: its limits and its deletes are counted there.
 - `hear_and_tell()` says with the answer whether the clip went out. `RateLimited` and `Auth` come from our own checks too,
   and those cost nothing.
@@ -35,7 +36,7 @@ let heard = engine.hear(&Clip::new(samples), &Ask::new("ar", &names)).await?;
 | Rule | Where |
 |---|---|
 | An engine that is off, has no driver or no key, or does not hear the language sends nothing. | `engine` |
-| A term with a number in it is never sent: no digit of any script, no price, percent, number, duration, time, date or code in Arabic, Urdu, Roman Urdu or English. A price in a hint makes an engine hear the old price. Only the count of dropped terms comes back. | `terms` |
+| A term with a number in it is never sent: no digit of any script, no price, percent, number, duration, time, date or code in Arabic, Urdu, Roman Urdu or English. One number word up to ten stays, it is mostly a name ("Khalid Three"). The server cuts the numbers out before, by the same table (`hint_terms.json`). A price in a hint makes an engine hear the old price. Only the count of dropped terms comes back. | `terms` |
 | The key is in one header, on every request, and shows as `***` anywhere else. A driver never holds it. | `key`, `http` |
 | Fixed HTTPS hosts from the registry. No redirects, no proxy, at most 2 MB of an answer. A wait a vendor asks for, in seconds or as a date, counts for at most five minutes, also when it comes with a 503. | `http` |
 | An answer is checked once, whoever gave it: no more than 60 characters and 20 words a second (and 200 and 20 more), or it is `TooLarge`; words out of order, outside the clip or not the same as the text (a hole looks like silence) are left out, and the text stays; a mark alone is no word; nothing but names we sent is silence, which an engine often fills with the first ones of its list; the lowest confidence of a word is the clip's; one line of plain text, without control or direction characters, and with marks of our own (`___`, `{{`, `===`) broken up. | `answer` |

@@ -27,8 +27,8 @@ final class SoundAlike
         if ($a->kind === 'name' || $b->kind === 'name') {
             return true;
         }
-        if ($kind !== '' && $x === $y) {
-            return false; // riyals and dirhams, am and pm
+        if ($x === $y) {
+            return false; // riyals and dirhams, am and pm, 15 and 15%
         }
         [$v, $w] = [Text::number($a->value), Text::number($b->value)];
 
@@ -101,7 +101,8 @@ final class SoundAlike
             return false;
         }
         [$i, $j] = [Text::mod($x, 10), Text::mod($y, 10)];
+        $alike = fn (int|float $x, int|float $y): bool => $x == $y || ($x > 0 && $y > 0 && $this->pair($x, $y)); // the tens of 50 are 50 again
 
-        return $again($i, $j) && $again($x - $i, $y - $j);
+        return $alike($i, $j) && $alike($x - $i, $y - $j);
     }
 }

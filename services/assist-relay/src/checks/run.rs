@@ -29,11 +29,13 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 use super::look::{Answered, Costs, FirstLook, LogCosts, Looks};
 use super::pack::{self, Brought, Whose};
-use super::used::{Asks, COMPANY, Door, Kind, Kinds};
+use super::try_it::TRIES_AT_ONCE;
+use super::used::{Asks, COMPANY, Door, Kinds, WRITERS};
 use crate::config::{RelayConfig, Secret, Shared};
 use crate::hearing::money::Money;
 use crate::hearing::room::{Rooms, Rows};
@@ -42,8 +44,6 @@ use crate::provider::anthropic;
 
 /// The newest ends of cards that a new connection is told again.
 const MOST_GONE: usize = 64;
-/// The kinds of question that write something our user can say, or answer what they ask.
-const WRITERS: [Kind; 3] = [Kind::Sentence, Kind::ShortReply, Kind::Answer];
 /// The app says that the pack changed as often as it likes. The server is asked for it this seldom.
 const PACK_EVERY: Duration = Duration::from_secs(2);
 /// A file that was just opened does not wait for that, for so many of them in a row.
@@ -60,6 +60,8 @@ pub struct Kit {
     rooms: Arc<Rooms>,
     /// Where the packs come from.
     server: OnceLock<Arc<InternalApi>>,
+    /// The sentences that are tried at the same moment ([`super::try_it`]).
+    pub(super) tries: Semaphore,
 }
 
 impl Kit {
@@ -71,7 +73,7 @@ impl Kit {
     /// The same with the model at another address.
     pub fn at(base: &str, config: Arc<Shared<RelayConfig>>, costs: Arc<dyn Costs>) -> Self {
         let key = Arc::new(Shared::new(None));
-        Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new() }
+        Kit { look: FirstLook::new(base, key.clone(), config, costs), key, asks: Arc::new(Shared::new(Asks::new())), rooms: Arc::default(), server: OnceLock::new(), tries: Semaphore::new(TRIES_AT_ONCE) }
     }
 
     /// The first one counts.
@@ -104,7 +106,6 @@ pub(crate) enum Say<'a> {
 
 /// For the agreement of this call: what the sides said for the topics of the open file, in the order it happened.
 #[allow(clippy::large_enum_variant, reason = "only a few of them exist at a time")]
-#[allow(dead_code, reason = "the agreement of the call reads them")]
 pub(crate) enum News {
     Said(Said),
     /// Nothing of the line with this id counts any more.
@@ -112,7 +113,6 @@ pub(crate) enum News {
 }
 
 /// What the open file knows of a topic before anybody speaks.
-#[allow(dead_code, reason = "the agreement of the call reads it")]
 pub(crate) struct Point {
     pub topic: record::Topic,
     /// What both sides said yes to.
@@ -145,7 +145,6 @@ pub(crate) struct CallChecks {
     whose: Whose,
     door: Door,
     money: Money,
-    kinds: Kinds,
     /// The ticket allows them.
     allowed: bool,
     /// The ticket allows sentences.
@@ -208,7 +207,6 @@ impl CallChecks {
             whose,
             door,
             money,
-            kinds,
             allowed: false,
             may_write: false,
             told_can_write: true,
@@ -413,22 +411,31 @@ impl CallChecks {
         self.take(out);
     }
 
+    /// Whether a question about a line has no answer yet.
+    pub fn is_asking(&self) -> bool {
+        self.looks.as_ref().is_some_and(|looks| looks.open() > 0)
+    }
+
+    /// Whether every line that needed the model had an answer that fits it. If not, the rules have decided alone, or the line
+    /// stayed quiet.
+    pub fn is_sure(&self) -> bool {
+        let counts = self.checks.counts();
+        counts.looks == counts.answers
+    }
+
     // ---- the agreement of this call
 
     /// What the sides said since the last time, for whoever asks after every step of the call. After a change of the file there is nothing of the old one in it.
-    #[allow(dead_code, reason = "the agreement of the call asks for them")]
     pub fn news(&mut self) -> Vec<News> {
         mem::take(&mut self.news)
     }
 
     /// The points of the open file, once for each new pack of it.
-    #[allow(dead_code, reason = "the agreement of the call asks for them")]
     pub fn points(&mut self) -> Option<Vec<Point>> {
         self.points.take()
     }
 
     /// The deal of this call as it stands now, by both sides' yes in this relay and never by the app's word. From here on a number is compared with it. One of another file changes nothing.
-    #[allow(dead_code, reason = "the agreement of the call gives it")]
     pub fn deal(&mut self, agreed: &Agreed) {
         let out = self.checks.deal(agreed);
         self.take(out);
@@ -479,9 +486,7 @@ impl CallChecks {
         }
         let asks = self.kit.asks.get();
         WRITERS.into_iter().any(|kind| {
-            let Some(row) = asks.get(kind.name()) else { return false };
-            let (sent, _) = self.kinds.used(kind);
-            sent < row.most_asks && row.models.iter().any(|model| self.door.closed(kind, model).is_none())
+            asks.get(kind.name()).is_some_and(|row| row.models.iter().any(|model| self.door.closed(kind, model).is_none()))
         })
     }
 
@@ -563,7 +568,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::look::MODEL;
-    use super::super::used::{Asker, Question};
+    use super::super::used::{Asker, Kind, Question};
     use super::*;
     use crate::provider::Usage;
 

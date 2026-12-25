@@ -40,6 +40,8 @@ final class Fact
         public bool $odd = false,
         /** "this one fifty riyals" is 50 riyals; this is the value if the "one" is a part of the number: 150. */
         public int|float|null $withOne = null,
+        /** A "not" that takes one thing out: "except", إلا, سوائے. "But" is its partner in another language too. */
+        public bool $except = false,
     ) {}
 
     /**

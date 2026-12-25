@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use madad_engines::again::Limit;
-use tokio::sync::{Notify, Semaphore, mpsc};
+use tokio::sync::{Notify, Semaphore, SemaphorePermit, mpsc};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::again::Purse;
@@ -21,6 +21,7 @@ use super::ticket::{CallClaims, CallVerifier, Right};
 use super::wire::Wire;
 use crate::auth::{AuthError, LEEWAY_SECS, MAX_TTL_SECS};
 use crate::checks::run::Kit;
+use crate::checks::try_it::{self, NoTry, Tried};
 use crate::checks::used::Kinds;
 use crate::config::{CallsConfig, RelayConfig, Shared};
 use crate::internal::InternalApi;
@@ -288,6 +289,10 @@ pub struct Calls {
     pub(super) ears: Arc<dyn Ears>,
     /// What the checks of all calls share.
     pub(super) checks: Arc<Kit>,
+    /// The bodies of tried sentences that are being read.
+    bodies: Semaphore,
+    /// Where an agreement is saved.
+    pub(super) agreements: OnceLock<Arc<InternalApi>>,
     /// The bytes of sound all calls hold together.
     pub(super) held: Arc<Meter>,
     pub(super) cuts: Arc<Semaphore>,
@@ -349,6 +354,8 @@ impl Calls {
             keys_wanted: Notify::new(),
             ears,
             checks,
+            bodies: Semaphore::new(try_it::READ_AT_ONCE),
+            agreements: OnceLock::new(),
             held: Meter::for_all(limits.all_calls_bytes),
             cuts: Arc::new(Semaphore::new(limits.cuts_at_once)),
             cutter,
@@ -363,6 +370,21 @@ impl Calls {
     /// The server that gives the call packs.
     pub fn fetch_packs(&self, server: Arc<InternalApi>) {
         self.checks.packs_from(server);
+    }
+
+    /// The server that saves what both sides agreed. The first one counts.
+    pub fn save_agreements(&self, server: Arc<InternalApi>) {
+        let _ = self.agreements.set(server);
+    }
+
+    /// Room to read one body for [`Self::try_sentence`], until it is dropped. `None`: too many are read now.
+    pub fn room_to_read(&self) -> Option<SemaphorePermit<'_>> {
+        self.bodies.try_acquire().ok()
+    }
+
+    /// What our user would see if the other side said this: the same checks, without a call.
+    pub async fn try_sentence(&self, asked: &[u8]) -> Result<Tried, NoTry> {
+        try_it::sentence(&self.checks, asked).await
     }
 
     /// Whether this relay takes calls: the server can switch it at any time.

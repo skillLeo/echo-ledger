@@ -163,6 +163,9 @@ server_tokens off;    # nginx's version stays out of every header and error page
 # Per address: open relay connections, and new connections a minute (a WebSocket is one request when it opens).
 limit_conn_zone $binary_remote_addr zone=relay_conn:10m;
 limit_req_zone  $binary_remote_addr zone=relay_open:10m rate=30r/m;
+# "Try a sentence": all of them come from the one address of the web server, so they have zones of their own.
+limit_conn_zone $binary_remote_addr zone=relay_try_conn:1m;
+limit_req_zone  $binary_remote_addr zone=relay_try:1m rate=10r/s;
 
 server {
     listen 80;
@@ -195,6 +198,19 @@ server {
         proxy_send_timeout 90s;
         # Assist tokens travel in the Authorization header or the first message, never in the URL,
         # so the access log holds no token.
+    }
+
+    # Only the web server asks here, and signs each request (docs/MADAD_API.md, "Try a sentence"). nginx takes the whole body
+    # before it passes it on (proxy_request_buffering is on by default): keep that, a slow sender then takes no place at the relay.
+    location = /v1/madad/try {
+        limit_conn relay_try_conn 32;
+        limit_req zone=relay_try burst=40 nodelay;
+        client_max_body_size 288k;
+        proxy_pass http://127.0.0.1:8787;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_read_timeout 15s;
     }
 
     location = /healthz {

@@ -339,16 +339,17 @@ impl Keeper {
             self.end_try(i, id, false);
             return;
         }
-        let Some(work) = entry.work.as_mut().filter(|work| work.ear2) else {
+        let is_awaited = entry.work.as_mut().is_some_and(|work| std::mem::take(&mut work.ear2));
+        let is_open = entry.phase == Phase::Settled && entry.line.facts.iter().any(|fact| matches!(fact.state, State::Held | State::Checking));
+        if !is_awaited && !is_open {
             self.counts.late += 1;
             return;
-        };
-        work.ear2 = false;
+        }
         self.counts.not_heard_again += 1;
         if self.lines[i].phase == Phase::Final {
             self.settle_alone(i);
         } else {
-            self.end_all_held(i);
+            self.end_line(i);
         }
     }
 
@@ -751,12 +752,7 @@ impl Keeper {
         let entry = &mut self.lines[i];
         let Some(fact) = entry.fact(id).cloned() else { return };
         if fact.state == State::Held {
-            if fact.kind == "word" && fact.readings.len() > 1 {
-                self.put(i, &Change::new(fact, State::Unsure, By::Ears), None);
-            } else {
-                self.end_held(i, id);
-            }
-            return;
+            return self.end_held(i, id);
         }
         let round = entry.round(id);
         entry.next_round(id);
@@ -780,7 +776,7 @@ impl Keeper {
         self.put(i, &Change::new(fact, state, By::ListenAgain), None);
     }
 
-    /// No second ear said anything about a fact in time.
+    /// Nobody said more about a fact in time: it ends by what was heard so far.
     fn end_held(&mut self, i: usize, id: &str) {
         if self.lines[i].is_pending(id) {
             // An ear has said it, and only the translation of its words is not there yet.
@@ -800,7 +796,9 @@ impl Keeper {
         }
         // By itself it may be clear, but it cannot wait any longer for the other one.
         let waiting = std::mem::take(&mut self.lines[i].waiting);
-        self.put(i, &Change::new(fact, State::NotChecked, By::Ears), None);
+        // Only a word may wait with two readings: the ears did not agree, and that is said.
+        let state = if fact.kind == "word" && fact.readings.len() > 1 { State::Unsure } else { State::NotChecked };
+        self.put(i, &Change::new(fact, state, By::Ears), None);
         let entry = &mut self.lines[i];
         for one in waiting {
             if !entry.waiting.iter().any(|other| other.id == one.id) && entry.fact(&one.id).is_some_and(|fact| fact.state != State::Clear) {
@@ -820,6 +818,15 @@ impl Keeper {
         }
     }
 
+    /// Ends everything that is in doubt in a settled line, by what was heard so far.
+    fn end_line(&mut self, i: usize) {
+        let open: Vec<String> = self.lines[i].work.iter().flat_map(|work| &work.doubts).map(|doubt| doubt.id.clone()).collect();
+        for id in open {
+            self.end_doubt(i, &id);
+        }
+        self.end_all_held(i);
+    }
+
     /// Ends everything that is open in every line. `for_good`: the call is over, also for the translations.
     pub(super) fn end_open(&mut self, for_good: bool) {
         for i in self.open.clone() {
@@ -830,11 +837,7 @@ impl Keeper {
                 continue;
             }
             self.release(i, None);
-            let open: Vec<String> = self.lines[i].work.iter().flat_map(|work| &work.doubts).map(|doubt| doubt.id.clone()).collect();
-            for id in open {
-                self.end_doubt(i, &id);
-            }
-            self.end_all_held(i);
+            self.end_line(i);
             if for_good {
                 self.settle_translation(i, true);
             }
@@ -1126,6 +1129,39 @@ mod tests {
                 call.sent.iter().filter_map(|message| Some((message["type"].as_str()?, message["at_ms"].as_u64()?))).filter(|(kind, _)| kind.starts_with("fact.")).collect();
             assert_eq!(news, [("fact.clear", clear)]);
         }
+    }
+
+    #[test]
+    fn a_word_that_the_ears_heard_in_two_ways_ends_unsure_and_one_that_only_one_ear_heard_is_not_checked() {
+        let heard = [json!({"value": "glass", "text": "glass", "ears": 1}), json!({"value": "brass", "text": "brass", "ears": 1})];
+        // Its time is over (the line ended at 2,000), nobody can hear the line again, and the call ends.
+        let ends = [(7_950, None), (3_000, Some(("not_heard_again", json!({"line_id": "them-1", "why": "no_ear"})))), (3_000, Some(("call", json!({"state": "ended"}))))];
+        for (at, end) in ends {
+            for (readings, wanted) in [(&heard[..], "fact.unsure"), (&heard[..1], "fact.not_checked")] {
+                let mut call = Call::new();
+                let word = json!({"id": "#1", "kind": "word", "value": "glass", "state": "held", "ears": 1, "tries": 0, "in_heard": [4, 9], "in_shown": [4, 9],
+                    "sound": [1_300, 1_500], "readings": readings});
+                call.line(1_000, "The glass comes first.", json!([word]));
+                assert_eq!(call.newest("line.settled")["line"]["facts"][0]["state"], "held");
+                if let Some((name, data)) = &end {
+                    call.put(at, name, data.clone());
+                }
+                call.until(20_000);
+                let news: Vec<(&str, u64)> =
+                    call.sent.iter().filter_map(|message| Some((message["type"].as_str()?, message["at_ms"].as_u64()?))).filter(|(kind, _)| kind.starts_with("fact.")).collect();
+                assert_eq!(news, [(wanted, at)], "{end:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_two_ears_heard_in_two_ways_is_asked_at_once_when_nobody_can_hear_the_line_again() {
+        let mut call = Call::new();
+        call.line(1_000, TEXT, json!([percent(15, "checking", [1, 1])]));
+        let before = call.sent.len();
+        call.put(3_000, "not_heard_again", json!({"line_id": "them-1", "why": "gap"}));
+        assert_eq!(call.kinds(before), ["fact.ask", "check.card"]);
+        assert_eq!((call.keeper.counts().not_heard_again, call.keeper.counts().late), (1, 0));
     }
 
     #[test]

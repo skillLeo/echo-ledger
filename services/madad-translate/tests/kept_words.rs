@@ -112,10 +112,49 @@ fn an_agreement_that_looks_like_a_question() {
             assert_eq!(fault(line, None, answer, "ar", "en", &none), Some("agreed"), "{answer}");
         }
     }
+    // an answer that begins like a question and has no question mark, to a line that asks
+    for answer in ["Is fine and we accept your offer.", "Do go on, we accept your offer!"] {
+        assert_eq!(fault("هل تقبلون العرض؟", None, answer, "ar", "en", &none), Some("agreed"), "{answer}");
+    }
     // asked is asked, with a mark and without one
     assert!(certain("هل تقبلون العرض؟", None, "Do you accept the offer?", "ar", "en", &none));
     assert!(certain("هل تقبلون العرض", None, "Do you accept the offer", "ar", "en", &none));
     assert_eq!(fault("هل تقبلون العرض؟", None, "You accept the offer.", "ar", "en", &none), Some("agreed"));
+}
+
+/// A "not" that an engine wrote into the word beside it ("مموافق", "نہیںہیں") is a "not" all the same.
+#[test]
+fn a_not_inside_another_word_is_never_lost() {
+    let table = table("not_family.json");
+    let none = NameList::new(&[]);
+    let mut wrong = Vec::new();
+    for row in table["lines"].as_array().unwrap() {
+        let text = |field: &str| row[field].as_str().unwrap();
+        let found = fault(text("line"), None, text("answer"), text("from"), text("to"), &none);
+        if found.is_some() != (row["lost"] == true) {
+            wrong.push(format!("{} {found:?}: {} | {}", text("id"), text("line"), text("answer")));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// "وموموافق" is "and I don't agree": its "agree" is in the line, so the answer did not make it up.
+#[test]
+fn an_and_in_front_of_such_a_word_takes_nothing_away() {
+    let none = NameList::new(&[]);
+    for line in ["السعر غالي وموموافق", "السعر غالي فموموافق"] {
+        assert_eq!(fault(line, None, "The price is high and I don't agree", "ar", "en", &none), None, "{line}");
+        assert_eq!(fault(line, None, "The price is high and I agree", "ar", "en", &none), Some("not"), "{line}");
+    }
+}
+
+/// "ماندري إذا" is "we don't know if". Its "ما" is not the beginning of "ما إذا" (whether): the "if" is still to be found.
+#[test]
+fn a_joined_word_never_takes_the_word_after_it_along() {
+    let none = NameList::new(&[]);
+    let line = "ماندري إذا يوصل بكرة";
+    assert_eq!(suspicion(line, None, "We don't know if it arrives tomorrow", "ar", "en", &none), None);
+    assert_eq!(suspicion(line, None, "We don't know, it arrives tomorrow", "ar", "en", &none), Some("if"));
 }
 
 /// "أنا مو موافق" is "I don't agree", and "I agree" is the dearest mistake there is. Every way to say a "not", slow and
@@ -277,6 +316,8 @@ fn a_little_of_the_live_translation_is_not_enough() {
     let half = "The final drinks arrive before somebody opens windows upstairs";
     assert_eq!(fault(line, Some(live), half, "ar", "en", &none), None);
     assert_eq!(suspicion(line, Some(live), half, "ar", "en", &none), Some("live"));
+    // four content words and none of them kept
+    assert_eq!(fault("نحتاج التصاميم النهائية بكرة", Some("We need the final drawings tomorrow"), "They would like fresh plans", "ar", "en", &none), Some("live"));
     // three content words and none of them kept: two people can word it that differently, so a second engine is asked
     let (line, live, other) = ("نحتاج التصاميم الجديدة", "We need the new drawings", "They would like fresh plans");
     assert_eq!(fault(line, Some(live), other, "ar", "en", &none), None);
