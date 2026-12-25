@@ -83,6 +83,43 @@ function checksCost(User $user, int $cents, array $attributes = []): void
         'cost_usd' => $cents / 100, 'billable' => true, 'occurred_at' => now(), ...$attributes]);
 }
 
+describe('a relay on the same computer', function (): void {
+    /** Asks for a ticket while the server runs as [$env] and its relay's address is [$address]. */
+    $asked = function (string $env, string $address): TestResponse {
+        app(CallKeys::class)->ready() || app(CallKeys::class)->rotate();
+        app(SettingsRepository::class)->set('relay.url', $address);
+        app()->detectEnvironment(fn (): string => $env);
+        try {
+            return test()->api(Fx::token(test()->device))->postJson('/api/madad/calls/'.runningCall(test()->device)->id.'/ticket');
+        } finally {
+            app()->detectEnvironment(fn (): string => 'testing');
+        }
+    };
+
+    it('stands in the ticket of a server that runs beside it', function (string $env) use ($asked): void {
+        expect($asked($env, 'ws://127.0.0.1:8090')->assertOk()->json('url'))->toBe('ws://127.0.0.1:8090/v1/call');
+    })->with(['local', 'testing']);
+
+    it('never stands in the ticket of any other server, even where it was set', function (string $env) use ($asked): void {
+        $answer = $asked($env, 'ws://127.0.0.1:8090');
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('127.0.0.1');
+    })->with(['production', 'staging', 'Local', '']);
+
+    it('is that number with a port and nothing else', function (string $address) use ($asked): void {
+        $answer = $asked('local', $address);
+        expect($answer->status())->toBe(503)->and($answer->getContent())->not->toContain('ws:');
+    })->with([
+        'ws://localhost:8090', 'ws://127.0.0.2:8090', 'ws://10.0.0.1:8090', 'ws://127.0.0.1', 'ws://127.0.0.1:0', 'ws://127.0.0.1:65536', 'ws://127.0.0.1:8090/elsewhere',
+        'ws://127.0.0.1:8090@10.0.0.1', "ws://127.0.0.1:8090\n", 'http://127.0.0.1:8090', '127.0.0.1:8090', 'ws://[::1]:8090',
+    ]);
+
+    it('leaves a server with a public relay as it was', function (string $env) use ($asked): void {
+        app(SettingsRepository::class)->set('relay.url', 'relay.example.com');
+        callTicketsSetUp();
+        expect($asked($env, 'relay.example.com')->assertOk()->json('url'))->toBe('wss://relay.example.com/v1/call');
+    })->with(['local', 'production']);
+});
+
 describe('what a ticket says', function (): void {
     it('names the person, the workspace, the call, the device and each right, and nothing a person could be known by', function (): void {
         $call = runningCall($this->device);
