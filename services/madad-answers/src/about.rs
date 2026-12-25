@@ -1,6 +1,8 @@
 //! What a question is about, read from its words. When a word could mean another thing than the ones that are known, the answer is
 //! "I am not sure": the price of the website is no answer for the hosting of the website.
 
+use std::collections::HashSet;
+
 use madad_core::key_facts::{guess_lang, read};
 use madad_say::Names;
 
@@ -58,6 +60,7 @@ impl Kind {
 }
 
 /// Something a question can be about, with everything people say for it.
+#[derive(Clone)]
 pub(crate) struct Thing {
     names: Vec<Vec<String>>,
 }
@@ -84,11 +87,12 @@ fn languages(q: &Question) -> Vec<&'static str> {
     }
 }
 
-pub(crate) fn about(q: &Question, k: &Known, things: &[Thing]) -> About {
+pub(crate) fn about(q: &Question, k: &Known, things: &[&Thing]) -> About {
     let t = table();
     let langs = languages(q);
     let words = words_of(q.text);
-    let found = |name: &str| t.found(name, &langs, &words);
+    let all = t.find(&langs, &words);
+    let found = |name: &str| all.get(name).map(Vec::as_slice).unwrap_or_default();
     // First of all, and the same for everybody: nothing may tell that there is a limit, or that there is none.
     if words.is_empty() || !found("limit").is_empty() {
         return About::Nothing;
@@ -111,7 +115,7 @@ pub(crate) fn about(q: &Question, k: &Known, things: &[Thing]) -> About {
         }
     }
     // Another website, another year, somebody else: but "another time" only asks again.
-    let again: Vec<usize> = found("recall").into_iter().flatten().collect();
+    let again: Vec<usize> = found("recall").iter().flatten().copied().collect();
     if is("tax") || found("elsewhere").iter().any(|at| !at.iter().all(|i| again.contains(i))) {
         return About::Unknown;
     }
@@ -132,9 +136,9 @@ pub(crate) fn about(q: &Question, k: &Known, things: &[Thing]) -> About {
     // "The client" is the person of this file when our user types it, and somebody else when the client says it.
     let client = if q.by == By::Me { "client" } else { "noise" };
     for list in ["include", "i_said", "you_said", "they_said", "recall", "follow", "noise", client, "when", "when_agreed", "how_long", "how_much"] {
-        found(list).into_iter().flatten().for_each(|i| known[i] = true);
+        found(list).iter().flatten().for_each(|i| known[*i] = true);
     }
-    let people: Vec<Thing> = k.pack.iter().flat_map(|p| &p.names).map(|n| Thing::new(n, std::iter::empty())).collect();
+    let people: Vec<&Thing> = k.pack.iter().flat_map(|p| &p.people).collect();
     for (from, to, _) in named.iter().chain(&self::named(&words, &people)) {
         known[*from..*to].fill(true);
     }
@@ -162,12 +166,14 @@ fn who(asks: By, i: bool, you: bool, they: bool) -> Result<Option<By>, ()> {
 }
 
 /// Where things are named, the longest name first: "mobile app" is not "app". Several things with the same name stay together.
-fn named(words: &[Word], things: &[Thing]) -> Vec<(usize, usize, Vec<usize>)> {
+fn named(words: &[Word], things: &[&Thing]) -> Vec<(usize, usize, Vec<usize>)> {
+    // Most things are not in the question: their first word tells it at once.
+    let here: HashSet<&str> = words.iter().flat_map(|w| &w.forms).flat_map(|f| [Some(f.as_str()), f.strip_suffix('s').filter(|_| f.is_ascii())]).flatten().collect();
     let is = |w: &Word, name: &str| w.forms.iter().any(|f| f == name || (f.is_ascii() && f.strip_suffix('s') == Some(name)));
     let at = |name: &[String], i: usize| words.len() >= i + name.len() && name.iter().zip(&words[i..]).enumerate().all(|(n, (part, w))| is(w, part) && (n == 0 || !w.pause));
     let mut all: Vec<(usize, usize, Vec<usize>)> = Vec::new();
     for (n, thing) in things.iter().enumerate() {
-        for name in &thing.names {
+        for name in thing.names.iter().filter(|n| here.contains(n[0].as_str())) {
             for i in (0..words.len()).filter(|i| at(name, *i)) {
                 let span = (i, i + name.len());
                 match all.iter_mut().find(|a| (a.0, a.1) == span) {
@@ -203,6 +209,7 @@ mod tests {
     #[test]
     fn the_longest_name_wins_and_the_same_name_stays_together() {
         let things = [thing(&["app"]), thing(&["mobile app"]), thing(&["app"])];
+        let things: Vec<&Thing> = things.iter().collect();
         let of = |text: &str| named(&words_of(text), &things).into_iter().map(|n| n.2).collect::<Vec<_>>();
         assert_eq!(of("what about the mobile app?"), [vec![1]]);
         assert_eq!(of("the app"), [vec![0, 2]]);

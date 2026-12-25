@@ -233,6 +233,56 @@ fn without_a_proof_a_look_or_a_known_thing_nothing_is_told() {
 }
 
 #[test]
+fn how_an_old_word_stood_is_never_hidden() {
+    let w = world();
+    let none = Call::default();
+    let logo = w.pack["topics"].as_array().unwrap().iter().position(|t| !t["last"].is_null()).unwrap();
+    let ask_for = |change: &dyn Fn(&mut J), text: &str| {
+        let mut p = w.pack.clone();
+        change(&mut p["topics"][logo]);
+        ask(Pack::read(p).as_ref(), &none, &w.today, "en", By::Them, text, &asks())
+    };
+    let q = "What did we say about the logo?";
+    let says = |a: &Answer| match a {
+        Answer::Found(From::File, r) => (r.keys.clone(), r.say.as_ref().unwrap().text().to_string()),
+        _ => (vec![], String::new()),
+    };
+    // Said, offered, accepted by one side, or closed but not sure: always told as said.
+    for state in ["said", "offered", "accepted", "agreed"] {
+        let (keys, text) = says(&ask_for(&|t| t["last"]["status"] = json!(state), q));
+        assert_eq!((keys, text.contains("greed")), (vec!["they.file"], false), "{state}");
+    }
+    // About so much, called off (with a number and without one), or a state from a newer pack: not sure.
+    let off = |t: &mut J| {
+        t["last"]["status"] = json!("cancelled");
+        t["last"].as_object_mut().unwrap().remove("value");
+        t["last"].as_object_mut().unwrap().remove("by");
+    };
+    let changes: [&dyn Fn(&mut J); 4] = [&|t| t["last"]["soft"] = json!(true), &|t| t["last"]["status"] = json!("cancelled"), &off, &|t| t["last"]["status"] = json!("postponed")];
+    for (n, change) in changes.into_iter().enumerate() {
+        assert!(matches!(ask_for(change, q), Answer::NotSure(_)), "{n}");
+    }
+    // A deal that was called off later is no deal any more; one that was made after that is.
+    let deal = |at: &'static str| move |t: &mut J| {
+        t["deal"] = json!({"value": {"kind": "amount", "value": 900, "unit": "SAR"}, "at": at, "proof": t["last"]["proof"]});
+        t["last"]["status"] = json!("cancelled");
+    };
+    assert!(matches!(ask_for(&deal("2026-12-01T15:12:00+03:00"), "What did we agree for the logo?"), Answer::NotSure(_)));
+    assert_eq!(says(&ask_for(&deal("2026-12-20T15:12:00+03:00"), "What did we agree for the logo?")).0, ["deal.count"]);
+    // A document has no speaker: it is named, and it is no answer to "what did I say?".
+    let paper = |t: &mut J| {
+        t["last"].as_object_mut().unwrap().remove("by");
+        t["last"]["proof"] = json!([{"kind": "document", "document_id": "d1", "page": 2, "quote": "Logo: 800 SAR"}]);
+    };
+    for of_both in [q, "How much is the logo?"] {
+        assert_eq!(says(&ask_for(&paper, of_both)), (vec!["paper.file"], "The paper says 800 riyals for the logo.".to_string()));
+    }
+    for of_one in ["What did I say about the logo?", "How much did you say for the logo?"] {
+        assert!(matches!(ask_for(&paper, of_one), Answer::NotSure(_)), "{of_one}");
+    }
+}
+
+#[test]
 fn what_this_call_agreed_wins_over_the_file_and_a_word_of_one_side_does_not() {
     let w = world();
     let pack = Pack::read(w.pack.clone()).unwrap();

@@ -83,7 +83,10 @@ pub(crate) struct Table {
     pub told: Count,
     say: Vec<Row>,
     note: Vec<Row>,
-    phrases: HashMap<(String, String), Vec<Phrase>>,
+    phrases: Vec<Phrase>,
+    /// Where to look for a word: the phrases that begin with it, and those that begin with a stem.
+    begins: HashMap<String, Vec<usize>>,
+    stems: Vec<(String, usize)>,
     words: HashMap<(String, String), HashSet<String>>,
 }
 
@@ -91,17 +94,23 @@ pub(crate) fn table() -> &'static Table {
     static TABLE: OnceLock<Table> = OnceLock::new();
     TABLE.get_or_init(|| {
         let f: File = serde_json::from_str(include_str!("../data/answers.json")).expect("data/answers.json is valid");
-        let (mut phrases, mut words) = (HashMap::new(), HashMap::new());
+        let (mut phrases, mut words) = (Vec::new(), HashMap::new());
         for (name, by_lang) in f.words.phrases {
             for (lang, entry) in by_lang {
-                let key = (name.clone(), lang);
                 match entry {
-                    Entry::Phrases(list) => drop(phrases.insert(key, list.iter().map(|p| Phrase::new(p)).collect())),
-                    Entry::Words(line) => drop(words.insert(key, line.split_whitespace().map(plain).collect())),
+                    Entry::Phrases(list) => phrases.extend(list.iter().map(|p| Phrase { list: name.clone(), lang: lang.clone(), slots: slots(p) })),
+                    Entry::Words(line) => drop(words.insert((name.clone(), lang), line.split_whitespace().map(plain).collect())),
                 }
             }
         }
-        Table { on: f.on, has: f.has, set: f.set, told: f.told, say: f.say, note: f.note, phrases, words }
+        let (mut begins, mut stems) = (HashMap::<String, Vec<usize>>::new(), Vec::new());
+        for (n, phrase) in phrases.iter().enumerate() {
+            let Some(Slot::One(any)) = phrase.slots.first() else { panic!("a phrase of {} begins with a gap", phrase.list) };
+            for (word, open) in any {
+                if *open { stems.push((word.clone(), n)) } else { begins.entry(word.clone()).or_default().push(n) }
+            }
+        }
+        Table { on: f.on, has: f.has, set: f.set, told: f.told, say: f.say, note: f.note, phrases, begins, stems, words }
     })
 }
 
@@ -112,10 +121,22 @@ impl Table {
         own.unwrap_or_else(|| panic!("data/answers.json has no row {key}"))
     }
 
-    /// The words of every phrase of this list that stands in the text. What only fills a gap is not one of them.
-    pub fn found(&self, name: &str, langs: &[&str], words: &[Word]) -> Vec<Vec<usize>> {
-        let lists = langs.iter().filter_map(|l| self.phrases.get(&(name.to_string(), l.to_string()))).flatten();
-        lists.flat_map(|p| (0..words.len()).filter_map(|i| hits(&p.0, words, i))).collect()
+    /// For each list, the words of every phrase that stands in the text. What only fills a gap is not one of them.
+    pub fn find(&self, langs: &[&str], words: &[Word]) -> HashMap<&str, Vec<Vec<usize>>> {
+        let mut out: HashMap<&str, Vec<Vec<usize>>> = HashMap::new();
+        for (i, word) in words.iter().enumerate() {
+            let exact = word.forms.iter().filter_map(|f| self.begins.get(f)).flatten().copied();
+            let open = self.stems.iter().filter(|(stem, _)| word.forms.iter().any(|f| f.starts_with(stem.as_str()))).map(|(_, n)| *n);
+            let mut all: Vec<usize> = exact.chain(open).collect();
+            all.sort_unstable();
+            all.dedup();
+            for p in all.into_iter().map(|n| &self.phrases[n]).filter(|p| langs.contains(&p.lang.as_str())) {
+                if let Some(hit) = hits(&p.slots, words, i) {
+                    out.entry(&p.list).or_default().push(hit);
+                }
+            }
+        }
+        out
     }
 
     pub fn is_in(&self, name: &str, langs: &[&str], word: &Word) -> bool {
@@ -176,13 +197,15 @@ enum Slot {
     One(Vec<(String, bool)>),
 }
 
-struct Phrase(Vec<Slot>);
+struct Phrase {
+    list: String,
+    lang: String,
+    slots: Vec<Slot>,
+}
 
-impl Phrase {
-    fn new(text: &str) -> Phrase {
-        let one = |s: &str| s.split('|').map(|w| w.strip_suffix('*').map_or((plain(w), false), |stem| (plain(stem), true))).collect();
-        Phrase(text.split_whitespace().map(|s| if s == "_" { Slot::Gap } else { Slot::One(one(s)) }).collect())
-    }
+fn slots(phrase: &str) -> Vec<Slot> {
+    let one = |s: &str| s.split('|').map(|w| w.strip_suffix('*').map_or((plain(w), false), |stem| (plain(stem), true))).collect();
+    phrase.split_whitespace().map(|s| if s == "_" { Slot::Gap } else { Slot::One(one(s)) }).collect()
 }
 
 /// The words of the phrase when it stands at word `i`. It never goes over a mark.
@@ -219,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_phrase_has_gaps_and_never_goes_over_a_mark() {
-        let finds = |phrase: &str, text: &str| (0..words_of(text).len()).any(|i| hits(&Phrase::new(phrase).0, &words_of(text), i).is_some());
+        let finds = |phrase: &str, text: &str| (0..words_of(text).len()).any(|i| hits(&slots(phrase), &words_of(text), i).is_some());
         assert!(finds("can _ do|make", "can you please do it") && finds("can _ do", "can do"));
         assert!(!finds("can _ do", "can you tell me what we do") && !finds("best price", "the best, price"));
         assert!(finds("discount*", "any discounts?"));
@@ -234,7 +257,7 @@ mod tests {
         }
         let lists = ["limit", "offer", "tax", "recall", "follow", "noise", "client", "include", "elsewhere", "i_said", "you_said", "they_said", "when", "when_agreed", "how_long", "how_much"];
         for name in lists {
-            assert!(["en", "ar", "ur", "ur-Latn"].iter().all(|l| t.phrases.contains_key(&(name.to_string(), l.to_string()))), "{name}");
+            assert!(["en", "ar", "ur", "ur-Latn"].iter().all(|l| t.phrases.iter().any(|p| p.list == name && p.lang == *l)), "{name}");
         }
         assert!(["en", "ar", "ur", "ur-Latn"].iter().all(|l| t.words.contains_key(&("fine".to_string(), l.to_string()))));
     }

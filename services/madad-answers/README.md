@@ -29,7 +29,8 @@ match answer(&question, &known, speak, read) {
 1. What both sides agreed in this call.
 2. What both sides agreed before, with its day.
 3. What one side said in this call, as said: "Earlier in this call you said 2,500 riyals for the mobile app."
-4. What one side said or promised before, as said, with its day.
+4. What one side said or promised before, as said, with its day, whatever its state is ("offered", "accepted"): never as agreed. A
+   value from a document is told as "The paper says ...".
 5. That it is not part of another price.
 
 "What did I just say?" asks for the words of one side, so 3 comes first. "Is it included?" is answered only by 5, or by a deal of its
@@ -49,6 +50,8 @@ own: a price that one side named does not say what is inside it.
   "other" or "after". When two things have the same name, or more than two are asked for, nobody guesses.
 - **The value has to fit the question.** "When" gets a day, "how long" a length, "how much" an amount, a share or a number.
 - **A tax is never told from a deal:** the check refuses "5,000 riyals plus VAT", because nobody can prove what the tax belongs to.
+- **Called off is off.** After a `cancelled` nothing older counts any more, also no deal. A value said as "about" is not told: no sentence
+  may say "about", and the bare number is more than was said. A state that is not known here tells nothing.
 - **No proof, no answer.** Every value needs a proof that opens, also one that a side only said (`topics[].last.proof`). A rule of the
   person is no proof.
 - No type prints a word, a name or a value with `{:?}`.

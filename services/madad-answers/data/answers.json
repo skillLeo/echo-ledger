@@ -78,6 +78,13 @@
       "ur": "ہم نے {on?} {for} {v} {told}۔"
     },
     {
+      "key": "paper.file",
+      "needs_native_check": "ar ur",
+      "en": "The paper says {v} {for}.",
+      "ar": "المكتوب هو {v} {for}.",
+      "ur": "{for} {v} لکھا ہے۔"
+    },
+    {
       "key": "apart.own_price",
       "needs_native_check": "ar ur",
       "en": "{topic} {has}.",

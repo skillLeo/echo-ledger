@@ -9,6 +9,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value as J;
 
+use crate::about::Thing;
+
 /// Who said or asked something: our user, or the other side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -109,15 +111,30 @@ pub struct Deal {
     pub proof: Vec<J>,
 }
 
-/// The newest value that only one side said.
+/// The newest word about a value that is not the deal.
 #[derive(Clone, Deserialize)]
 pub struct Last {
-    pub value: Worth,
-    pub by: By,
+    /// Missing when it was called off without a number.
+    #[serde(default, deserialize_with = "maybe")]
+    pub value: Option<Worth>,
+    /// Missing for a document.
+    #[serde(default, deserialize_with = "maybe")]
+    pub by: Option<By>,
+    /// `said`, `offered`, `accepted`, `agreed` (it is not sure enough to be the deal) or `cancelled`. A state that is not known here
+    /// tells nothing.
+    #[serde(default = "said")]
+    pub status: String,
+    /// It was said as "about": such a value is not told.
+    #[serde(default)]
+    pub soft: bool,
     #[serde(default, deserialize_with = "maybe")]
     pub at: Option<String>,
     #[serde(default, deserialize_with = "each")]
     pub proof: Vec<J>,
+}
+
+fn said() -> String {
+    "said".to_string()
 }
 
 /// It is not part of another price.
@@ -159,26 +176,41 @@ pub struct Private {
     pub rules: Vec<Rule>,
 }
 
-/// The call pack, version 1.
-#[derive(Clone, Deserialize)]
-pub struct Pack {
+#[derive(Deserialize)]
+struct File {
     pack: String,
     #[serde(default, deserialize_with = "each")]
-    pub topics: Vec<PackTopic>,
+    topics: Vec<PackTopic>,
     #[serde(default, deserialize_with = "each")]
-    pub promises: Vec<Promise>,
-    /// People, companies and products.
+    promises: Vec<Promise>,
     #[serde(default, deserialize_with = "each")]
-    pub names: Vec<Names>,
-    /// Goes into the check of a sentence and nowhere else.
+    names: Vec<Names>,
     #[serde(default)]
-    pub private: Private,
+    private: Private,
+}
+
+/// The call pack, version 1. Everything a question needs again and again is made ready once, when it is read.
+#[derive(Clone)]
+pub struct Pack {
+    pub(crate) topics: Vec<PackTopic>,
+    pub(crate) promises: Vec<Promise>,
+    /// What a question can be about: each topic, then each promise.
+    pub(crate) things: Vec<(Topic, Thing)>,
+    /// People, companies and products.
+    pub(crate) people: Vec<Thing>,
+    /// Goes into the check of a sentence and nowhere else.
+    pub(crate) private: Private,
 }
 
 impl Pack {
     /// None for another main version: the rules of that one are not known here.
     pub fn read(pack: J) -> Option<Pack> {
-        serde_json::from_value::<Pack>(pack).ok().filter(|p| p.pack.split('.').next() == Some("1"))
+        let f = serde_json::from_value::<File>(pack).ok().filter(|f| f.pack.split('.').next() == Some("1"))?;
+        let topics = f.topics.iter().map(|t| (Topic { id: t.id.clone(), names: t.names.clone() }, Thing::new(&t.names, t.words.values().flatten())));
+        let promises = f.promises.iter().map(|p| (Topic { id: p.id.clone(), names: p.what.clone() }, Thing::new(&p.what, std::iter::empty())));
+        let things = topics.chain(promises).collect();
+        let people = f.names.iter().map(|n| Thing::new(n, std::iter::empty())).collect();
+        Some(Pack { things, people, topics: f.topics, promises: f.promises, private: f.private })
     }
 }
 
