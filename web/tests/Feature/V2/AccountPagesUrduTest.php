@@ -182,8 +182,8 @@ it('puts the old address back in Urdu: the question, what happened, and a link t
     $url = accountPagesRestoreLink(Fx::user(['email' => 'farah@example.test']), 'new@example.test');
     $urdu = ['Accept-Language' => 'ur'];
 
-    expect(expectAllUrdu($this->get($url, $urdu)->assertOk()))->toContain('اکاؤنٹ واپس f…@example.test پر آ جاتا ہے۔')->toContain('واپس لگائیں اور ہر جگہ سے سائن آؤٹ کریں');
-    expect(expectAllUrdu($this->post($url, [], $urdu)->assertOk()))->toContain('آپ کا پتا واپس لگ گیا')->toContain('اکاؤنٹ دوبارہ f…@example.test استعمال کرتا ہے');
+    expect(expectAllUrdu($this->get($url, $urdu)->assertOk()))->toContain('اکاؤنٹ واپس f…@example.test پر آ جاتا ہے۔')->toContain('بحال کریں اور ہر جگہ سے سائن آؤٹ کریں');
+    expect(expectAllUrdu($this->post($url, [], $urdu)->assertOk()))->toContain('آپ کا پتا بحال ہو گیا')->toContain('اکاؤنٹ دوبارہ f…@example.test استعمال کرتا ہے');
     expect(expectAllUrdu($this->get($url, $urdu)->assertStatus(410)))->toContain('یہ لنک اب کام نہیں کرتا')->toContain('سائن اِن پر جائیں');
 });
 
