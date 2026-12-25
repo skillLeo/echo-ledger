@@ -94,22 +94,22 @@ workflows:
           name: web-ships-1
           workflow: web
           job: tests
-          more: --matrix '{"label":"as it ships","flags_on":""}' --shard 1/2
+          more: --matrix '{"label":"as it ships","flags_on":""}' --part 1/2
       - github-job:
           name: web-ships-2
           workflow: web
           job: tests
-          more: --matrix '{"label":"as it ships","flags_on":""}' --shard 2/2
+          more: --matrix '{"label":"as it ships","flags_on":""}' --part 2/2
       - github-job:
           name: web-flags-1
           workflow: web
           job: tests
-          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --shard 1/2
+          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 1/2
       - github-job:
           name: web-flags-2
           workflow: web
           job: tests
-          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --shard 2/2
+          more: --matrix '{"label":"every Call Assistant flag on","flags_on":"ca_"}' --part 2/2
       - github-job:
           name: web-money
           workflow: web

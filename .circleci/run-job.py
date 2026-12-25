@@ -1,6 +1,6 @@
 """Runs one job of a GitHub workflow of this repository on another Linux machine: the commands stand in .github/workflows only.
 
-  python3 .circleci/run-job.py <workflow> <job> [--pick mode=plain]... [--matrix '{"label": "…"}'] [--each crate=<glob>] [--shard 1/2] [--may-lack]
+  python3 .circleci/run-job.py <workflow> <job> [--pick mode=plain]... [--matrix '{"label": "…"}'] [--each crate=<glob>] [--part 1/2] [--may-lack]
 
 It reads .github/workflows/<workflow>.yml and does the job's steps in their order, as GitHub does: a step's `run` with its
 `env`, `if`, `working-directory`, `shell`, `timeout-minutes` and `continue-on-error`; the outputs of a step; and what the few
@@ -8,8 +8,8 @@ actions we use stand for (ACTIONS below). An action, a function or a shell it do
 left out unseen. The `if` of the job itself is not asked: whoever starts the job wants it.
 
 --pick chooses one combination of the job's matrix, with what `include` adds to it. --matrix gives the values by hand, for a
-matrix that another job works out. --each does the steps once for every folder found. --shard adds Pest's own --shard to the
-step named "Tests". --may-lack: a branch without that workflow has nothing to run, which is no fault.
+matrix that another job works out. --each does the steps once for every folder found. --part leaves only every second (third, …)
+test file in web/phpunit.xml of this checkout, dealt out in turn from their sorted list as web-mariadb.yml does it. --may-lack: a branch without that workflow has nothing to run, which is no fault.
 
 What it leaves in $JOB_OUT (or /tmp/job): kept/ (what upload-artifact keeps), done/<workflow>.<job>/<name>.json (how it ended,
 for a job that needs this one; it is looked for in $JOB_BEFORE) and result.txt (the steps, and the end of a failed one's log).
@@ -316,13 +316,13 @@ ACTIONS = {
 # ---------------------------------------------------------------- the job
 
 class Job:
-    def __init__(self, workflow, name, matrix, shard=None):
+    def __init__(self, workflow, name, matrix):
         import yaml
         with open(os.path.join(ROOT, ".github", "workflows", f"{workflow}.yml"), encoding="utf-8") as file:
             self.flow = yaml.safe_load(file)
         if name not in self.flow["jobs"]:
             raise Wrong(f"{workflow}.yml has no job {name}: it has {', '.join(self.flow['jobs'])}")
-        self.workflow, self.job, self.name, self.shard = workflow, self.flow["jobs"][name], name, shard
+        self.workflow, self.job, self.name = workflow, self.flow["jobs"][name], name
         self.matrix = matrix(self.job) if callable(matrix) else matrix
         self.state, self.said, self.outputs, self.path, self.exported = "success", [], {}, [], {}
         self.tools = os.path.join(OUT, "tools")
@@ -399,8 +399,6 @@ class Job:
 
     def command(self, step, title, number):
         text = filled(step["run"], self.known(), self.state).rstrip("\n")
-        if self.shard and title == "Tests":
-            text += f" --shard={self.shard}"
         shell = step.get("shell")
         if shell not in (None, "bash"):
             raise Wrong(f"this script does not know the shell {shell}")
@@ -470,6 +468,24 @@ def pairs(path):
     return out
 
 
+def only_part(number, of):
+    """Pest has a --shard of its own, but in 4.7 it does not go together with --processes, which our workflows use."""
+    web = os.path.join(ROOT, "web")
+    every = sorted(os.path.relpath(one, web) for kind in ("Unit", "Feature") for one in glob.glob(os.path.join(web, "tests", kind, "**", "*Test.php"), recursive=True))
+    mine = every[number - 1::of]
+    # The longest file by far starts first: one process has it to itself while the others do the rest.
+    mine.sort(key=lambda name: not name.endswith("/WorkspaceMigrationCycleTest.php"))
+    with open(os.path.join(web, "phpunit.xml"), encoding="utf-8") as file:
+        text = file.read()
+    suite = "".join(f"<file>{one}</file>" for one in mine)
+    text, found = re.subn(r"<testsuites>.*?</testsuites>", lambda _: f'<testsuites><testsuite name="This part">{suite}</testsuite></testsuites>', text, flags=re.S)
+    if found != 1 or not mine:
+        raise Wrong("web/phpunit.xml has no list of tests to take a part of")
+    with open(os.path.join(web, "phpunit.xml"), "w", encoding="utf-8") as file:
+        file.write(text)
+    print(f"Part {number} of {of}: {len(mine)} of {len(every)} test files", flush=True)
+
+
 # ---------------------------------------------------------------- what is told at the end
 
 FAULT = re.compile(r"^(?:FAILED |TYPES |RUST |::error::)|^\s*(?:FAILED|⨯) |^test .+ \.\.\. FAILED$|^error(?:\[|:)")
@@ -499,7 +515,7 @@ def main():
     ask.add_argument("--pick", action="append", default=[])
     ask.add_argument("--matrix", default="")
     ask.add_argument("--each", default="")
-    ask.add_argument("--shard", default="")
+    ask.add_argument("--part", default="")
     ask.add_argument("--may-lack", action="store_true")
     given = ask.parse_args()
     shutil.rmtree(OUT, ignore_errors=True)
@@ -517,16 +533,18 @@ def main():
         matrices = [{key: os.path.relpath(os.path.dirname(one), ROOT)} for one in sorted(glob.glob(os.path.join(ROOT, pattern, "Cargo.toml")))]
         if not matrices:
             raise Wrong(f"no folder fits {pattern}")
+    if given.part:
+        only_part(*map(int, given.part.split("/")))
     jobs = []
     for matrix in matrices:
-        jobs.append(Job(given.workflow, given.job, matrix, given.shard))
+        jobs.append(Job(given.workflow, given.job, matrix))
         if len(matrices) > 1:
             print(f"\n######## {matrix}", flush=True)
         jobs[-1].run()
     good = all(job.state == "success" for job in jobs)
     folder = os.path.join(OUT, "done", f"{given.workflow}.{given.job}")
     os.makedirs(folder)
-    with open(os.path.join(folder, re.sub(r"\W+", "-", " ".join([*given.pick, given.matrix, given.each, given.shard])).strip("-") + ".json"), "w") as out:
+    with open(os.path.join(folder, re.sub(r"\W+", "-", " ".join([*given.pick, given.matrix, given.each, given.part])).strip("-") + ".json"), "w") as out:
         json.dump({"result": "success" if good else "failure"}, out)
     with open(os.path.join(OUT, "result.txt"), "w") as out:
         out.write(result(jobs))
