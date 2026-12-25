@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- People and projects on the phone (behind md_people, madad/people/). values/ is English, values-ur/ Urdu, and the Arabic lines
+     stand in madad/people/PeopleArabic.kt: keep the keys the same. -->
+<resources>
+    <!-- The list -->
+    <string name="md_pe_about">Everyone you talk with, in one place. Madad remembers what was said and reminds you in the next call.</string>
+    <string name="md_pe_search">Search a name, a price or a word</string>
+    <string name="md_pe_all">All %1$s</string>
+    <string name="md_pe_add">Add a person or project</string>
+    <string name="md_pe_none_found">Nothing found</string>
+    <string name="md_pe_none_found_about">Try another name, price or word.</string>
+    <string name="md_pe_nobody">Nobody here yet</string>
+    <string name="md_pe_nobody_about">Add a person or a project and put calls and files inside. Madad reads them before your next call.</string>
+    <string name="md_pe_rest">Projects, folders and archive</string>
+    <string name="md_pe_label_client">Client</string>
+    <string name="md_pe_label_supplier">Supplier</string>
+    <string name="md_pe_label_developer">Developer</string>
+    <string name="md_pe_label_team">Team</string>
+    <string name="md_pe_label_project">Project</string>
+    <string name="md_pe_label_interview">Interview</string>
+    <string name="md_pe_labels_client">Clients %1$s</string>
+    <string name="md_pe_labels_supplier">Suppliers %1$s</string>
+    <string name="md_pe_labels_developer">Developers %1$s</string>
+    <string name="md_pe_labels_team">Teams %1$s</string>
+    <string name="md_pe_labels_project">Projects %1$s</string>
+    <string name="md_pe_labels_interview">Interviews %1$s</string>
+    <string name="md_pe_inside">in %1$s</string>
+    <string name="md_pe_next">Next call %1$s</string>
+    <string name="md_pe_last">Last call %1$s</string>
+    <string name="md_pe_no_call">No call yet</string>
+    <string name="md_pe_today">today</string>
+    <string name="md_pe_yesterday">yesterday</string>
+    <string name="md_pe_today_at">today, %1$s</string>
+    <string name="md_pe_tomorrow_at">tomorrow, %1$s</string>
+    <string name="md_pe_last_agreed">Last agreed</string>
+    <string name="md_pe_to_settle">To settle</string>
+    <string name="md_pe_waits">Waits for your yes</string>
+    <string name="md_pe_nothing_open">Nothing open</string>
+
+    <!-- No answer -->
+    <string name="md_pe_failed">This could not be opened</string>
+    <string name="md_pe_failed_about">Nothing is lost. Try again in a moment.</string>
+    <string name="md_pe_offline">You are offline</string>
+    <string name="md_pe_offline_about">What was said and agreed is not kept on this phone. It opens when you are online again.</string>
+    <string name="md_pe_gone">This is not here any more</string>
+    <string name="md_pe_gone_about">It was deleted or archived.</string>
+    <string name="md_pe_names_only">You are offline. Only the names are here.</string>
+    <string name="md_pe_names_only_failed">Only the names could be shown.</string>
+    <string name="md_pe_stale">This may not be the newest.</string>
+    <string name="md_pe_again">Try again</string>
+
+    <!-- One person -->
+    <string name="md_pe_more">Calls, files and more</string>
+    <string name="md_pe_read">%1$s of %2$s read so far. More may come.</string>
+    <string name="md_pe_counts">What counts now</string>
+    <string name="md_pe_promises">Promises</string>
+    <string name="md_pe_asked">Offered, no answer yet</string>
+    <string name="md_pe_also">Also known</string>
+    <string name="md_pe_knows_nothing">Madad knows nothing here yet</string>
+    <string name="md_pe_knows_nothing_about">Put a call or a file here. Madad finds the prices, dates and promises in it.</string>
+    <string name="md_pe_agreed">Both agreed</string>
+    <string name="md_pe_changed">Changed</string>
+    <string name="md_pe_unsure">Agreed on %1$s</string>
+    <string name="md_pe_unsure_about">A newer call is not read yet, or a yes to another value waits.</string>
+    <string name="md_pe_cancelled">Called off</string>
+    <string name="md_pe_document">From a document</string>
+    <string name="md_pe_said_them">%1$s said</string>
+    <string name="md_pe_said_me">You said</string>
+    <string name="md_pe_noted">You wrote it</string>
+    <string name="md_pe_still_open">Still open</string>
+    <string name="md_pe_before">Before: %1$s, on %2$s</string>
+    <string name="md_pe_yes_them">%1$s said yes. Is that right?</string>
+    <string name="md_pe_yes_me">You said yes. Is that right?</string>
+    <string name="md_pe_promised_them">%1$s promised</string>
+    <string name="md_pe_promised_me">You promised</string>
+    <string name="md_pe_offered_them">%1$s offered</string>
+    <string name="md_pe_offered_me">You offered</string>
+    <string name="md_pe_by_day">By %1$s</string>
+    <string name="md_pe_late">Late</string>
+    <string name="md_pe_kept">Kept</string>
+    <string name="md_pe_broken">Not kept</string>
+    <string name="md_pe_tax_plus">%1$s plus tax</string>
+    <string name="md_pe_tax_included">%1$s, tax included</string>
+    <string name="md_pe_them">The other side</string>
+    <string name="md_pe_you">You</string>
+
+    <!-- One fact and its proof -->
+    <string name="md_pe_proof">Show the proof</string>
+    <string name="md_pe_hear">Hear it</string>
+    <string name="md_pe_hear_of">Hear it: %1$s</string>
+    <string name="md_pe_not_here">This call is not in the Library of this phone yet.</string>
+    <string name="md_pe_no_sound">The sound of this call is gone. The words stay.</string>
+    <string name="md_pe_right">Right</string>
+    <string name="md_pe_fix">Fix</string>
+    <string name="md_pe_not_important">Not important</string>
+    <string name="md_pe_sure">Madad will not use this any more and will not remind you of it.</string>
+    <string name="md_pe_fix_value">What is right?</string>
+    <string name="md_pe_save">Save</string>
+    <string name="md_pe_cancel">Cancel</string>
+    <string name="md_pe_saved">Saved</string>
+    <string name="md_pe_not_saved">This was not saved. Try again.</string>
+    <string name="md_pe_read_only">You can only read in this workspace.</string>
+    <string name="md_pe_meanwhile">This changed in the meantime. Here is the newest.</string>
+    <string name="md_pe_needs_value">Write one clear value, like 4,500.</string>
+    <string name="md_pe_needs_included">Write “included” or “not included”.</string>
+    <string name="md_pe_needs_day">Write a clear day, like 15 January.</string>
+
+    <!-- Numbers -->
+    <plurals name="md_pe_calls">
+        <item quantity="one">%1$s call</item>
+        <item quantity="other">%1$s calls</item>
+    </plurals>
+    <plurals name="md_pe_notes">
+        <item quantity="one">%1$s voice note</item>
+        <item quantity="other">%1$s voice notes</item>
+    </plurals>
+    <plurals name="md_pe_pages">
+        <item quantity="one">%1$s page</item>
+        <item quantity="other">%1$s pages</item>
+    </plurals>
+    <plurals name="md_pe_documents">
+        <item quantity="one">%1$s document</item>
+        <item quantity="other">%1$s documents</item>
+    </plurals>
+    <plurals name="md_pe_n_agreed">
+        <item quantity="one">%1$s agreed</item>
+        <item quantity="other">%1$s agreed</item>
+    </plurals>
+    <plurals name="md_pe_n_open">
+        <item quantity="one">%1$s still open</item>
+        <item quantity="other">%1$s still open</item>
+    </plurals>
+    <plurals name="md_pe_loose">
+        <item quantity="one">%1$s call is in no file yet</item>
+        <item quantity="other">%1$s calls are in no file yet</item>
+    </plurals>
+    <plurals name="md_pe_times">
+        <item quantity="one">Promised %1$s time</item>
+        <item quantity="other">Promised %1$s times</item>
+    </plurals>
+</resources>

@@ -46,6 +46,12 @@ pub(crate) struct Sentence {
     end: String,
 }
 
+impl Sentence {
+    pub fn has_question_mark(&self) -> bool {
+        self.end.contains(['?', '؟'])
+    }
+}
+
 const ENDS: [char; 8] = ['.', '!', '?', '؟', '۔', '…', '\n', '\r'];
 const COMMAS: [char; 4] = [',', '،', ';', '؛'];
 
@@ -120,11 +126,6 @@ impl Seen {
         self.is_spoken() && is_settled && facts().filter(is_turn).all(|fact| is_clear(&fact)) && (values.peek().is_none() || values.any(|fact| is_clear(&fact)))
     }
 
-    /// Nothing in it is in doubt, but for words and names.
-    pub fn is_all_clear(&self) -> bool {
-        self.line.facts.iter().all(|fact| is_word(fact) || fact.state == State::Clear)
-    }
-
     /// Beside fact `at`, a value of this kind, stands one in doubt that could be another value for the same topic: then nobody knows
     /// which of the two counts. An amount beside a percent in doubt is fine.
     pub fn has_a_rival(&self, at: usize, kind: &str) -> bool {
@@ -194,7 +195,7 @@ impl Seen {
     /// The numbers that a "not" or a "no" takes away, as places in `line.facts`. The word itself says which side it looks at,
     /// because people mix languages:
     /// - "no", لا: the number before it. "No, four thousand" is a clear four thousand. But لا with a word behind it is a
-    ///   "do not": then the number behind that does not count.
+    ///   "do not": then the number behind that does not count, unless a comma stands before it.
     /// - نہیں, "nahi": the number before it, when no comma stands between.
     /// - "not", مو, ليس and all others: the number behind it, when no other word stands between.
     pub fn denied(&self) -> Vec<usize> {
@@ -214,7 +215,7 @@ impl Seen {
                 Some("ar") => {
                     let do_not = after.filter(|(i, _)| {
                         let number = self.places[*i].start;
-                        number > place.end && !self.has_sign_before(place.end, &COMMAS) && !sign(place.end, number, &[&ENDS])
+                        number > place.end && !sign(place.end, number, &[&COMMAS, &ENDS])
                     });
                     do_not.or(before)
                 }
@@ -230,8 +231,8 @@ impl Seen {
     /// `is_question`: what the first look says, for an engine that writes no question marks.
     pub fn is_asked(&self, words: &Range<usize>, is_question: bool) -> bool {
         let Some(sentence) = self.sentence_of(words.start) else { return false };
-        let has_marks = self.sentences.iter().any(|sentence| sentence.end.contains(['?', '؟']));
-        let asks = if has_marks { sentence.end.contains(['?', '؟']) } else { is_question };
+        let has_marks = self.sentences.iter().any(Sentence::has_question_mark);
+        let asks = if has_marks { sentence.has_question_mark() } else { is_question };
         let tag = words::find(List::Tags, &self.words, self.lang).into_iter().find(|(at, _)| at.end == sentence.words.end && at.start > words.start);
         asks && !tag.is_some_and(|(at, _)| at.start >= words.end)
     }
@@ -239,9 +240,27 @@ impl Seen {
     /// One of its sentences is a question: three words at least, with a question mark behind them or a question word before them.
     /// "Right?" and "You know?" ask nothing.
     pub fn holds_a_question(&self) -> bool {
-        let question_words = [List::Asks, List::AsksFirst].map(|list| words::find(list, &self.words, self.lang));
-        let begins = |sentence: &Sentence| question_words.iter().flatten().any(|(at, _)| at.start == sentence.words.start);
-        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.end.contains(['?', '؟']) || begins(sentence)))
+        self.sentences.iter().any(|sentence| sentence.words.len() >= 3 && (sentence.has_question_mark() || self.begins_a_question(sentence)))
+    }
+
+    fn begins_a_question(&self, sentence: &Sentence) -> bool {
+        words::places(&[List::Asks, List::AsksFirst], &self.words, self.lang).any(|at| at.start == sentence.words.start)
+    }
+
+    /// It asks something of its own. "Right?" and "can you do that?" only point back at what was asked before.
+    pub fn asks_anew(&self) -> bool {
+        const POINTS_BACK: [List; 7] = [List::Tags, List::AsksFor, List::Asks, List::WithYes, List::BesideAYes, List::YesWeak, List::CallsYou];
+        let known: Vec<Range<usize>> = words::places(&POINTS_BACK, &self.words, self.lang).collect();
+        let points: Vec<Range<usize>> = words::places(&POINTS_BACK[..2], &self.words, self.lang).collect();
+        let is_question = |sentence: &&Sentence| sentence.has_question_mark() || self.begins_a_question(sentence);
+        let is_back = |sentence: &Sentence| words::are_all_in(sentence.words.clone(), &known) && points.iter().any(|at| sentence.words.contains(&at.start));
+        self.sentences.iter().filter(is_question).any(|sentence| !is_back(sentence))
+    }
+
+    /// The words behind the last comma of a sentence, when that stands behind word `from`: "you said that, *remember*?"
+    pub fn tail(&self, sentence: &Sentence, from: usize) -> Option<Range<usize>> {
+        let comma = (from..sentence.words.end).rev().find(|at| self.has_sign_before(*at, &COMMAS))?;
+        Some(comma..sentence.words.end)
     }
 
     /// The sentence with these words, word for word, as a proof from this call. A line has times only for its facts, so the times

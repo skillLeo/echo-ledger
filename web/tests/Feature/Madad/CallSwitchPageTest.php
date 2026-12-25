@@ -6,6 +6,7 @@ use App\Filament\Admin\Pages\CallAiSteps;
 use App\Models\AuditEvent;
 use App\Services\Madad\AiSteps;
 use App\Services\Madad\CallSwitch;
+use App\Services\Madad\Engines;
 use App\Services\SettingsRepository;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\App;
@@ -39,7 +40,8 @@ it('stands above every kind of question, off at the start, and says what stops a
     $text = ($this->text)($page);
 
     expect(strpos($text, 'Madad in calls'))->toBeInt()->toBeLessThan(strpos($text, (string) app(AiSteps::class)->row(app(AiSteps::class)->ids()[0])['name']))
-        ->and($text)->toContain('The normal captions and the recording go on.')->toContain('within a minute')->not->toContain('Changed by');
+        ->and($text)->toContain('the translated captions and the checks by code too')->toContain('none of the questions below is asked')
+        ->toContain('within a minute')->toContain('The normal captions and the recording go on.')->not->toContain('Changed by');
 });
 
 it('is switched on and off, and says who did it and when, also in the log', function () {
@@ -63,6 +65,17 @@ it('has a line of its own in the log beside what else was changed, and leaves th
 
     ($this->openPage)()->fillForm(['in_calls' => false])->call('save')->assertHasNoFormErrors();
     expect(app(AiSteps::class)->row('sentence')['on'])->toBeTrue()->and(app(AiSteps::class)->row('first_look')['on'])->toBeTrue();
+});
+
+it('is switched off while a kind that is on has its model off', function () {
+    openEngines();
+    app(CallSwitch::class)->set(true, 0);
+    app(AiSteps::class)->set('sentence', true, 1500, 75, 130, 0);
+    app(Engines::class)->set('claude-opus-5-5', false, 4000, 0);
+    $this->signInAsAdmin();
+
+    ($this->openPage)()->fillForm(['in_calls' => false])->call('save')->assertHasNoFormErrors()->assertNotified('Saved');
+    expect(app(CallSwitch::class)->on())->toBeFalse()->and(app(AiSteps::class)->row('sentence')['on'])->toBeTrue();
 });
 
 it('writes nothing when it was not changed', function () {

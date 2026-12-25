@@ -51,6 +51,8 @@ claxon = "0.4"
 unsafe-libopus = "0.2.0"
 # The sound of a call on its way to the checks (`hearing`): the message the relay reads, written once for both.
 madad-sound = { path = "../../services/madad-sound" }
+# What is read of a recording for the checks is overwritten with zeros (`madad::piece`), as madad-sound does it.
+zeroize = "1.9"
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 # Screen moments (v1.5) are stored as lossy WebP: libwebp built in by libwebp-sys (no image crate).

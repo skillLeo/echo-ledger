@@ -1,6 +1,6 @@
 // The page before a call in the real window: what the server knows about the person our user picked (docs/MADAD_API.md, MM-05), and what the
 // core has said so far, the languages and the deal of the last calls. Nobody has listened to the two voices yet, so nothing here is called ready, and what is missing is not called nothing.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../../lib/ipc";
 import type { PrivacyKind } from "../frame/privacy";
 import { initial, languageName } from "../frame/SideHead";
@@ -74,6 +74,8 @@ export interface LiveBeforeProps {
   onGone?: () => void;
   /** What a text goes by that is only for the user. */
   privacy?: PrivacyKind;
+  /** What stands before all others: whether everybody in the call said yes. */
+  first?: ReactNode;
 }
 
 export function LiveBefore(props: LiveBeforeProps) {
@@ -85,7 +87,7 @@ export function LiveBefore(props: LiveBeforeProps) {
     const end = setTimeout(() => setNone(true), NO_CALL_MS);
     return () => clearTimeout(end);
   }, [state]);
-  return state || none ? <BeforeNow {...props} call={call} /> : null;
+  return state || none || props.first ? <BeforeNow {...props} call={call} /> : null;
 }
 
 const isRead = ({ read }: BeforeAnswer) => read.done < read.of;

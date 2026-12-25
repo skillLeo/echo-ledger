@@ -38,7 +38,9 @@ final class AgreementOfCallController extends Controller
         if ($chosen !== null && $chosen !== $recording->client_id) {
             $made = [...$made, ...array_filter(self::of($recording->id, $chosen, $mine), static fn (array $agreement): bool => $agreement['withdrawn_at'] === null)];
         }
-        usort($made, static fn (array $one, array $other): int => [$other['lines']['at'] ?? '', $other['version']] <=> [$one['lines']['at'] ?? '', $one['version']]);
+        // One yes can make the next version of two agreements. When one of them is taken back later, the other still stands.
+        $order = static fn (array $agreement): array => [$agreement['lines']['at'] ?? '', $agreement['withdrawn_at'] === null, $agreement['version']];
+        usort($made, static fn (array $one, array $other): int => $order($other) <=> $order($one));
         $newest = $made[0] ?? throw new NotFoundHttpException;
 
         return response()->json(['data' => [

@@ -16,9 +16,12 @@ use App\Stt\KeytermPolicy;
  * The people, companies and products of one project, for the engines that write down a call. Never a name with a number
  * in it, also not as a word: an engine that waits for "fifty" hears it.
  *
- * An engine takes only so many, so they stand in the order in which they are likely to be said: the people and the company
- * of the file, who spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary. The person's
- * own rules move no name: the order would tell that there is one.
+ * An engine takes only so many, so they stand in the order in which they are likely to be said: the people of the file, who
+ * spoke in its last calls, whom an open promise names, the people it remembers, its vocabulary. The person's own rules move no
+ * name: the order would tell that there is one.
+ *
+ * The title of the file is not among them, not even a part of it: people note there what they think ("Dismissal of Omar",
+ * "Noura · my sister"), and no code can tell that from the name of a company.
  *
  * @phpstan-type Name array{id: string, kind: string, en?: string, ar?: string, ur?: string}
  */
@@ -26,9 +29,6 @@ final class PackNames
 {
     /** The kinds of the number reader that are a number. */
     private const NUMBERS = ['amount', 'number', 'percent', 'duration', 'date', 'time', 'code'];
-
-    /** What the name of a project of each kind is. */
-    private const FILE_IS = ['project' => 'product', 'interview' => 'person'];
 
     /** So many contacts stand at the head. A project with more has a list of people, and most of them are not in the call. */
     private const FIRST_CONTACTS = 20;
@@ -51,12 +51,8 @@ final class PackNames
     public static function of(Client $file, array $people, array $forms = [], array $promised = []): array
     {
         $contacts = array_map(static fn ($contact): ?array => self::name("n-c{$contact->id}", 'person', $contact->name, $contact->language), $file->contacts()->orderBy('id')->get()->all());
-        $parts = self::titleNames($file->name);
         $names = [
             ...array_slice($contacts, 0, self::FIRST_CONTACTS),
-            // "James · Harbor Foods": the person, then the company.
-            ...array_map(static fn (int $n, string $part): ?array => self::name("n-f{$n}",
-                self::FILE_IS[$file->kind] ?? ($n === 0 && count($parts) > 1 ? 'person' : 'company'), $part), array_keys($parts), $parts),
             ...self::numbered('n-l', self::spoke($file)),
         ];
         $later = [
@@ -148,22 +144,6 @@ final class PackNames
     private static function numbered(string $id, array $names): array
     {
         return array_map(static fn (int $n, mixed $name): ?array => self::name($id.$n, 'person', $name), array_keys($names), $names);
-    }
-
-    /**
-     * The names in the title of a project: "James · Harbor Foods" is the person and the company. What stands behind them, or
-     * behind a comma or a dash without being written as a name, is what the person noted for themselves ("pays late").
-     *
-     * @return list<string>
-     */
-    private static function titleNames(string $title): array
-    {
-        $parts = preg_split('/(\s+[·|–—-]\s+|[,،]\s*)/u', $title, 3, PREG_SPLIT_DELIM_CAPTURE) ?: [''];
-        $second = self::withoutNote($parts[2] ?? '');
-        // Arabic letters have no capitals: only the sign the apps put between the two tells a company from a note there.
-        $isName = preg_match('/[·|]/u', $parts[1] ?? '') === 1 || preg_match('/^\p{Lu}[\p{L}\p{M}\'’.-]*(?:\s+(?:&|and|of|the|al|el|bin|\p{Lu}[\p{L}\p{M}\'’.-]*))*$/u', $second) === 1;
-
-        return array_values(array_filter([self::withoutNote($parts[0]), $isName ? $second : ''], static fn (string $part): bool => $part !== ''));
     }
 
     /** A name without what somebody wrote behind it: "Bilal, owes us money", "Khalid - do not trust him", "Noura (sister)". */

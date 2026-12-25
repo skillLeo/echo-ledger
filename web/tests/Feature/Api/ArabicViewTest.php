@@ -286,7 +286,10 @@ it('shares the Arabic view in Naskh, its lines right to left, and puts it in the
         ->toContain('[lang="ar"] .line { font-family: "Noto Naskh Arabic", system-ui');
     // The same call shared in its own words is not set as Arabic.
     $own = $this->postJson("/api/sessions/{$session->id}/shares", ['expires_in' => 3600])->assertCreated();
-    expect((string) $this->get($own->json('url'))->assertOk()->getContent())->not->toContain('lang="ar" >')->not->toContain('dir="rtl"');
+    // (The style sheet names dir="rtl" for the pages in Urdu: what counts is that no element carries it.)
+    $ownPage = (string) $this->get($own->json('url'))->assertOk()->getContent();
+    expect($ownPage)->toContain('<p class="line" dir="auto">')->not->toContain('lang="ar" >')
+        ->and((string) preg_replace('~<style\b.*?</style>~s', '', $ownPage))->toContain('<p class="line" dir="auto">')->not->toContain('dir="rtl"');
 
     $pack = $this->get("/api/sessions/{$session->id}/pack?format=html&view=arabic")->assertOk();
     $html = $pack->streamedContent() ?: (string) $pack->getContent();

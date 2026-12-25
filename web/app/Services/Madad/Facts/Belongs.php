@@ -35,7 +35,7 @@ final class Belongs
     {
         $line = $here->line;
         $clause = $here->clause();
-        $numbers = array_filter($line->facts(), static fn (Fact $f): bool => $clause->holds($f->start, $f->end) && in_array($f->kind, ['amount', 'number', 'percent'], true));
+        $numbers = array_filter($line->facts(), static fn (Fact $f): bool => $clause->holds($f->start, $f->end) && ($f->start === $fact->start || in_array($f->kind, ['amount', 'number', 'percent'], true)));
         $mine = $open = [];
         foreach (self::pers($clause) as [$from, , $what]) {
             $owner = array_filter($numbers, static fn (Fact $f): bool => $f->end <= $from && Nearby::words($line, $f->end, $from) === 0);
@@ -80,8 +80,20 @@ final class Belongs
                 $found[] = [$from, $to, $isWhole && ! Nearby::isOnly(['piece_of'], mb_substr($line->text, $from, $to - $from, 'UTF-8'), $lang) ? 'piece' : self::each($area, $to)];
             }
         }
+        // "Each one 500 grams", "ہر ایک پانچ سو گرام": the number behind it is for one of them, no "every two weeks".
+        foreach (Nearby::free('each_one', $line) as [$from, $to]) {
+            $number = array_find($line->facts(), static fn (Fact $fact): bool => $fact->start >= $to && in_array($fact->kind, ['number', 'amount'], true) && Nearby::words($line, $to, $fact->start) === 0);
+            if ($number !== null) {
+                array_unshift($found, [$from, $to, 'piece']);
+            }
+        }
+        // "لليوم الواحد" is a day, "لليوم للواحد" a day for each one.
+        $single = Words::spans('single', $line->text, $lang);
         $known = [];
         foreach ($found as $per) {
+            if (in_array([$per[0], $per[1]], $single, true) && array_any($found, static fn (array $other): bool => $other[1] <= $per[0] && Nearby::words($line, $other[1], $per[0]) === 0)) {
+                continue;
+            }
             if ($per[2] !== '' && $area->holds($per[0], $per[1]) && ! Nearby::isInside($per[0], $per[1], $known, touching: true)) {
                 $known[] = $per;
             }

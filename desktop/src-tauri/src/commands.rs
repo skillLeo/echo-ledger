@@ -755,6 +755,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
     crate::call_rules::clear(&state.data_dir);
     crate::start_log::forget(&state.data_dir);
+    crate::said_yes::gate::forget();
     // The account's choices waiting to be sent, the offers counted and the one waiting (under queue_lock, so nothing
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
@@ -2416,6 +2417,7 @@ fn forget_avatars(app: &AppHandle) {
 fn forget_whatsapp_shares(app: &AppHandle) {
     let state = app.state::<AppState>();
     crate::share_sheet::clear_all(&crate::share_sheet::share_root(app.path().app_cache_dir().ok(), &state.data_dir));
+    crate::share_sheet::clear_all(&crate::madad::share_card::card_root(app.path().app_cache_dir().ok(), &state.data_dir));
     if let Ok(cache) = app.path().app_cache_dir() {
         crate::playback_cache::clear_all(&crate::playback_cache::root(&cache));
     }

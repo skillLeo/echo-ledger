@@ -47,6 +47,9 @@ pub(super) struct Sent {
     pub record: String,
     /// Where the recording is.
     pub at_ms: u64,
+    /// Its number and its type, when it is one of the messages that every reader of the call gets.
+    pub seq: Option<u64>,
+    pub kind: String,
     pub heard: Heard,
 }
 
@@ -216,6 +219,7 @@ struct Envelope<'m> {
     kind: String,
     call: String,
     at_ms: u64,
+    seq: Option<u64>,
     /// Of a job. It may be anything.
     #[serde(rename = "do", borrow)]
     job: Option<&'m RawValue>,
@@ -363,6 +367,8 @@ pub(super) fn read(message: &[u8]) -> Result<Sent, Unread> {
     Ok(Sent {
         record: envelope.call,
         at_ms: envelope.at_ms,
+        seq: envelope.seq,
+        kind: envelope.kind,
         heard,
     })
 }
@@ -848,6 +854,14 @@ pub(super) enum Reply<'a> {
         state: &'static str,
         code: &'static str,
         message: &'static str,
+    },
+    /// So many web pages follow this call. `whole`: one of them needs the whole call, so the app sends it as
+    /// `call.snapshot` (docs/MADAD_CONTRACT.md, section 8), between its other messages.
+    Viewers {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        call: Option<&'a str>,
+        count: usize,
+        whole: bool,
     },
     /// This relay does not do this job yet: the app ends it itself.
     NotHere {

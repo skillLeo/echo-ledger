@@ -1,10 +1,12 @@
 package com.echoledger.mobile.readonly
 
+import com.echoledger.mobile.capture.ICaptureHelper
 import com.echoledger.mobile.recording.Pcm
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,6 +14,7 @@ class ReadOnlySoundTest {
     private val heard = mutableListOf<Pair<Int, ShortArray>>()
     private val levels = mutableListOf<Pair<Float, Float>>()
     private var gone = 0
+    private var oneSide = 0
 
     private fun sound(onSend: () -> Unit = {}) = ReadOnlySound(
         send = { side, pcm ->
@@ -19,8 +22,11 @@ class ReadOnlySoundTest {
             onSend()
         },
         level = { me, other -> levels += me to other },
-        gone = { gone++ }
-    ).opened()
+        gone = { gone++ },
+        oneSide = { oneSide++ }
+    )
+
+    private fun ReadOnlySound.follow(input: InputStream) = follow(input, opened())
 
     /** [ms] of a call: me at [me], the other side at [other], 48 kHz stereo. */
     private fun call(ms: Int, me: Short, other: Short) =
@@ -64,5 +70,47 @@ class ReadOnlySoundTest {
         }
         sound().follow(dead)
         assertEquals(0 to 1, heard.size to gone)
+    }
+
+    @Test
+    fun `the end of the sound before a pause does not end the one after it`() {
+        val sound = sound()
+        val before = sound.opened()
+        sound.stop()
+        val after = sound.opened()
+        sound.follow(ByteArrayInputStream(call(100, 1_000, 1_000)), before)
+        assertEquals("nothing of the old pipe is sent, and nobody is told", 0 to 0, heard.size to gone)
+        sound.follow(ByteArrayInputStream(call(100, 1_000, 1_000)), after)
+        assertEquals("the new one is read to its own end", 10 to 1, heard.size to gone)
+    }
+
+    @Test
+    fun `the helper is let go once, by the start that holds it`() {
+        val let = mutableListOf<String>()
+        val sound = sound()
+        sound.opened { let += "first" }
+        sound.stop()
+        sound.stop()
+        sound.opened { let += "second" }
+        sound.stop()
+        assertEquals(listOf("first", "second"), let)
+    }
+
+    @Test
+    fun `half a call is told once, not a side that was heard before a pause`() {
+        sound().follow(ByteArrayInputStream(call(20_000, 1_000, 0)))
+        assertEquals("only zeros over there while I talk", 1, oneSide)
+        sound().follow(ByteArrayInputStream(call(20_000, 0, 0)))
+        assertEquals("I say nothing either: nobody can tell", 1, oneSide)
+        val sound = sound()
+        sound.follow(ByteArrayInputStream(call(100, 1_000, 1_000)))
+        sound.follow(ByteArrayInputStream(call(20_000, 1_000, 0)))
+        assertEquals("heard before the pause", 1, oneSide)
+    }
+
+    @Test
+    fun `a phone with no pipe left says no, it does not throw`() {
+        // (Outside a phone there is never one.)
+        assertFalse(sound().start(ICaptureHelper.Default()))
     }
 }

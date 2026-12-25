@@ -125,6 +125,7 @@ impl Fed {
                 Input::CardGone(one) => format!("card_gone {} {:?}", one.id, one.reason),
                 Input::Say(one) => format!("say {}", one.item.id),
                 Input::SayGone(one) => format!("say_gone {} {:?}", one.id, one.reason),
+                Input::Sentences(one) => format!("sentences {:?}", one.state),
                 Input::Agreed(one) => format!("agreed {:?} {} items", one.item.state, one.item.items.len()),
                 Input::Command(one) => format!("command {} {}", one.command, one.command_id),
             },
@@ -919,6 +920,7 @@ fn name_of(input: &Input) -> &'static str {
         Input::CardGone(_) => "card_gone",
         Input::Say(_) => "say",
         Input::SayGone(_) => "say_gone",
+        Input::Sentences(_) => "sentences",
         Input::Agreed(_) => "agreed",
         Input::Command(_) => "command",
     }

@@ -49,6 +49,16 @@ for (const lang of ["en", "ar", "ur"]) for (const [what, said] of TRIED) {
   SHOTS.push([`24-try-${what}-${lang}-dark`, `page=teach&only=try&lang=${lang}`, 1440, 900, steps]);
   if (what === "rule") SHOTS.push([`24-try-shown-${lang}-light`, `page=teach&only=try&lang=${lang}&theme=light`, 1100, 800, [...steps, ["press", { en: "Show", ar: "إظهار", ur: "دکھائیں" }[lang]]]]);
 }
+// Earlier calls (MM-15c): the offer beside "Which one is you?", a price that rose, credits for some or none, half read, held up, stopped, and what was not read.
+const OLD_WORDS = { en: [/^Read .* for /, "Stop"], ar: [/^اقرأ/, "إيقاف"], ur: [/پڑھیں$/, "روکیں"] };
+for (const lang of ["en", "ar", "ur"]) {
+  const [read, stop] = OLD_WORDS[lang];
+  const at = (old, theme) => `page=teach&old=${old}&lang=${lang}&theme=${theme}`;
+  SHOTS.push([`24-old-price-${lang}-dark`, at("price", "dark"), 1440, 900], [`24-old-part-${lang}-light`, at("part", "light"), 1100, 800], [`24-old-price-${lang}-dark-900`, at("price", "dark"), 900, 700]);
+  SHOTS.push([`24-old-dearer-${lang}-dark`, at("dearer", "dark"), 1440, 900, [["press", read]]], [`24-old-going-${lang}-light`, at("going", "light"), 1440, 900]);
+  SHOTS.push([`24-old-stopped-${lang}-dark`, at("going", "dark"), 1440, 900, [["press", stop]]], [`24-old-failed-${lang}-dark`, at("failed", "dark"), 1440, 900]);
+  SHOTS.push([`24-old-little-${lang}-dark`, at("little", "dark"), 1440, 900], [`24-old-held-${lang}-light`, at("held", "light"), 1440, 900]);
+}
 for (const state of ["loading", "failed", "offline"]) SHOTS.push([`22-${state}-en-dark`, `page=list&state=${state}`, 1440, 900]);
 
 /** Every element whose own text or controls stand past its box, or past the page. */

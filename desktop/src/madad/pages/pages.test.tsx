@@ -8,6 +8,7 @@ import { CaptionsOff } from "./CaptionsOff";
 import { FilePicker, plain, type FilePickerProps } from "./FilePicker";
 import { LearnedCards } from "./LearnedCards";
 import { AfterStrip, AfterStripHead, BeforeStrip } from "./strips";
+import { Words } from "./Words";
 
 const LANGS: WindowLang[] = ["en", "ar", "ur"];
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
@@ -177,6 +178,31 @@ describe("after the call", () => {
     expect(onWhatsApp).toHaveBeenCalledOnce();
   });
 
+  it.each(["en", "ar", "ur"] as const)("says what was learned in a sentence of its own, so a low window can leave the question to the ear: %s", (lang) => {
+    const { container } = render(<AfterStripHead lang={lang} assistant="Madad" data={after(lang, "agreed")} />);
+    const note = container.querySelector(".mdf-strip-note")!;
+    expect(note.querySelector(".mdp-asks")?.textContent).toMatch(/[?؟]$/);
+    expect(note.firstChild!.textContent).toMatch(/[.۔]$/);
+    expect(note.textContent).toBe(word("X.learned", lang, { assistant: "Madad", count: after(lang, "agreed").learned.length }));
+  });
+
+  it.each([
+    ["en", "Website: 5,000 SAR", ["5,000 SAR"]],
+    ["en", "Contract: you promised it by 20 December", ["20 December"]],
+    ["ar", "الموقع: 5,000 ريال", ["5,000 ريال"]],
+    ["ur", "ویب سائٹ: 5,000 ریال، 20 دسمبر تک", ["5,000 ریال", "20 دسمبر"]],
+    ["ur", "Website: 5,000 SAR", ["5,000 SAR"]],
+  ])("keeps a number with its word in a headline, and changes no letter of it: %s, %s", (lang, text, together) => {
+    const { container } = render(<Words lang={lang} whole>{text}</Words>);
+    expect(container.textContent).toBe(text);
+    expect([...container.querySelectorAll(".mdp-whole")].map((one) => one.textContent)).toEqual(together);
+  });
+
+  it("has no button for a reminder that nobody sends", () => {
+    afterPage({ onRemind: null });
+    expect(screen.queryByRole("button", { name: /^Remind me/ })).toBeNull();
+  });
+
   it("ticks a step off and on, and says when a reminder is set", () => {
     const [onStep, onRemind] = [vi.fn(), vi.fn()];
     const data = after("en", "agreed");
@@ -280,7 +306,7 @@ describe("what was learned", () => {
     const data = after("en", "agreed");
     const answered = { ...data, learned: data.learned.map((l, n) => (n === 0 ? { ...l, answer: "right" as const } : l)) };
     render(<><AfterStripHead lang="en" assistant="Madad" data={answered} /><AfterStrip lang="en" assistant="Madad" as="cards" data={answered} onAnswer={() => {}} /></>);
-    expect(screen.getByText(word("X.learned", "en", { assistant: "Madad", count: 2 }))).toBeTruthy();
+    expect(document.querySelector(".mdf-strip-note")!.textContent).toBe(word("X.learned", "en", { assistant: "Madad", count: 2 }));
     const cards = screen.getAllByRole("region");
     expect([cards.length, within(cards[0]).queryAllByRole("button").length, within(cards[0]).getByRole("status").textContent]).toEqual([3, 0, word("after.savedRight", "en")]);
   });
