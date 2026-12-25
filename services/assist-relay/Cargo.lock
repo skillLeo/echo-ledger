@@ -54,6 +54,7 @@ dependencies = [
  "madad-checks",
  "madad-core",
  "madad-engines",
+ "madad-file",
  "madad-record",
  "madad-sound",
  "reqwest",
@@ -922,6 +923,10 @@ dependencies = [
  "tracing",
  "zeroize",
 ]
+
+[[package]]
+name = "madad-file"
+version = "0.1.0"
 
 [[package]]
 name = "madad-record"
