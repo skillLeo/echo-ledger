@@ -16,6 +16,7 @@ use App\Models\Client;
 use App\Models\ShareLink;
 use App\Models\Transcript;
 use App\Models\TranscriptRevision;
+use App\Services\Accounts\WebProof;
 use App\Services\SettingsRepository;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -255,6 +256,7 @@ describe('search and the command palette', function () {
 
 describe('vocabulary and languages', function () {
     it('saves the global keyterms and corrections from Settings', function () {
+        WebProof::remember(); // Settings asks Confirm it's you (Admin/AdminChangesProofTest)
         $this->panelComponent(Settings::class)
             ->fillForm([
                 'vocabulary_keyterms' => ['EchoLedger', 'echoledger', 'Farah Khan'],
