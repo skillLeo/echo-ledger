@@ -523,10 +523,13 @@ it('refuses megabytes by their size and sends back no more than 2,000 letters', 
     $w = agreedWorld();
     $back = fn (string $words): string => html_entity_decode(agreedPart(agreedPress($this, $w['token'], ['answer' => 'different', 'words' => $words])->assertStatus(422)->assertSee('Please write at most 500 letters.'), '<textarea', '</textarea>'));
 
-    foreach (['a', 'ی', '😀', ' ', "\xC3"] as $letter) {
+    foreach (['a', 'ی', '😀', "\xC3"] as $letter) {
         $page = $back(str_repeat($letter, (int) (3 * 1024 * 1024 / strlen($letter))));
         expect(mb_strlen(Str::after($page, '>')))->toBeLessThanOrEqual(2_000)->and(mb_check_encoding($page, 'UTF-8'))->toBeTrue();
     }
+    // Megabytes of nothing but spaces are no answer: they are gone before the page reads them, and none comes back.
+    $blank = agreedPress($this, $w['token'], ['answer' => 'different', 'words' => str_repeat(' ', 3 * 1024 * 1024)])->assertStatus(422)->assertSee('Tap the line that is different, or write what it should say.');
+    expect(Str::after(agreedPart($blank, '<textarea', '</textarea>'), '>'))->toBe('');
     expect(Str::after($back(str_repeat('ی', 1_999).'م'.str_repeat('ی', 9)), '>'))->toBe(str_repeat('ی', 1_999).'م')
         ->and(ClientAgreementAnswer::query()->count())->toBe(0);
 });
