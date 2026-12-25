@@ -181,6 +181,8 @@ pub struct AppState {
     pub notified: Mutex<Option<(String, Instant)>>,
     /// The language chip of the running recording (its client_ref and the choice, none = automatic), set on the pill.
     pub recording_language: Mutex<Option<(String, Option<String>)>>,
+    /// The language they were heard to speak in the running recording (its client_ref), until our user picks one.
+    pub heard_language: Mutex<Option<(String, String)>>,
     /// The chip changes of the running recording (its client_ref and the marks), sent with the upload (v1.2).
     pub recording_language_marks: Mutex<Option<(String, Vec<net::models::LanguageMarkDto>)>>,
     /// Caller names (since v1.2): who the running recording is with (its client reference and the caller).
@@ -321,6 +323,7 @@ impl AppState {
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
             recording_language: Mutex::new(None),
+            heard_language: Mutex::new(None),
             recording_language_marks: Mutex::new(None),
             recording_caller: Mutex::new(None),
             screens: screens::Screens::new(Box::new(screens::platform::Native), screen_keys),
@@ -444,6 +447,17 @@ impl AppState {
             Some((r, language)) if r == client_ref => language.clone(),
             _ => self.lock_settings().transcription_language.clone(),
         }
+    }
+
+    /// The language they were heard to speak in a recording. Our user has said nothing about it since.
+    pub fn heard_language(&self, client_ref: &str) -> Option<String> {
+        self.heard_language.lock().unwrap_or_else(|p| p.into_inner()).as_ref().filter(|(of, _)| of == client_ref).map(|(_, language)| language.clone())
+    }
+
+    /// The language a recording is in now, for all that hears it or shows it while it runs: the heard one, else
+    /// [`Self::recording_language`]. Its transcript goes by that one and by the marks.
+    pub fn call_language(&self, client_ref: &str) -> Option<String> {
+        self.heard_language(client_ref).or_else(|| self.recording_language(client_ref))
     }
 
     fn lock_settings(&self) -> MutexGuard<'_, Settings> {
@@ -971,6 +985,8 @@ pub fn run() {
             madad::filing::madad_filing,
             madad::filing::madad_file_now,
             madad::madad_hears_older,
+            madad::languages::madad_languages,
+            madad::languages::madad_languages_set,
             madad::hear::madad_hear_ready,
             madad::hear::madad_hear,
             madad::hear::madad_hear_stop,

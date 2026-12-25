@@ -38,13 +38,13 @@ describe("the parts that the call window's pages load", () => {
     expect([onClose.mock.calls.length, onEnlarge.mock.calls.length]).toEqual([2, 1]);
   });
 
-  it("says of every button whose work is not connected that it does not work yet, and names both sides", () => {
+  it("says of every button that needs a call that one has to come first, and names both sides", () => {
     const { container } = render(<CallFrame onClose={() => {}} onEnlarge={() => {}} />);
-    // For all but the first a call has to come first, and that is what they say.
+    // For all of these a call has to come first, and that is what they say.
     for (const name of ["Languages", "Your voice", "Their voice", "Captions", "Mark"]) {
       const b = button(name);
       expect(b.getAttribute("aria-disabled"), name).toBe("true");
-      expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word(name === "Languages" ? "after.notYet" : "L.needCall", "en"));
+      expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent, name).toBe(word("L.needCall", "en"));
       fireEvent.click(b);
     }
     expect(screen.queryByRole("dialog")).toBeNull();
