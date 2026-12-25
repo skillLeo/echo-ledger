@@ -151,7 +151,8 @@ class TranscriptPlayerEntry extends Entry
 
     /**
      * The views' state as the player gets it: without the model that wrote them, as the page never names a model or
-     * its maker (since v1.8.1, D-129).
+     * its maker (since v1.8.1, D-129). `check` comes only with something to check: the page is otherwise the same as
+     * without it.
      *
      * @param  array<string, mixed>  $state  TranscriptViews::state()
      * @return array<string, mixed>
@@ -159,6 +160,9 @@ class TranscriptPlayerEntry extends Entry
     public static function views(array $state): array
     {
         unset($state['model']);
+        if ((array) ($state['check'] ?? []) === []) {
+            unset($state['check']);
+        }
 
         return $state;
     }

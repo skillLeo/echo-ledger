@@ -694,7 +694,7 @@ final class Reader
             }
             if (str_contains($word, '/')) {
                 $p = explode('/', $word);
-                if (count($p) === 3 && (int) $p[0] <= 31 && (int) $p[1] <= 12) {
+                if (count($p) === 3 && ctype_digit($p[0]) && ctype_digit($p[1]) && (int) $p[0] <= 31 && (int) $p[1] <= 12) {
                     return [new Fact('date', ((int) $p[0]).'-'.((int) $p[1])), $i + 1];
                 }
 

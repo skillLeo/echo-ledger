@@ -331,18 +331,259 @@ final class KeyFacts
      */
     public static function compare(string $first, string $second, ?string $lang = null, ?string $secondLang = null): array
     {
-        $A = self::read($first, $lang);
-        $B = self::read($second, $secondLang ?? $lang);
         $other = $secondLang !== null && $secondLang !== $lang;
-        if ($other) {
-            foreach ($A as $f) { // کل is already decided by the verb when it can be
-                if ($f->kind === 'day' && $f->twoMeanings !== [] && $f->value === 'kal' && ($d = self::whichDay($first, $lang)) !== null) {
-                    [$f->value, $f->twoMeanings] = [$d, []];
-                }
+
+        return self::compareFacts($other ? self::readForTranslation($first, $lang) : self::read($first, $lang), self::read($second, $secondLang ?? $lang), $other);
+    }
+
+    /** @return list<Fact> */
+    private static function readForTranslation(string $line, ?string $lang): array
+    {
+        $facts = self::read($line, $lang);
+        foreach ($facts as $f) { // کل is already decided by the verb when it can be
+            if ($f->kind === 'day' && $f->twoMeanings !== [] && $f->value === 'kal' && ($d = self::whichDay($line, $lang)) !== null) {
+                [$f->value, $f->twoMeanings] = [$d, []];
             }
         }
 
-        return self::compareFacts($A, $B, $other);
+        return $facts;
+    }
+
+    /**
+     * A line and its translation: every key fact of the one is in the other, wherever it stands. Urdu puts the days
+     * before the price where English puts them behind it, so only facts of the same kind and unit keep their order
+     * ("500 now and 300 later" is not "300 now and 500 later"). A plain hour is the full hour: "الساعة ثلاثة" is "at
+     * three", "at 3" and "3:00", not "half past three".
+     *
+     * @return list<Doubt>
+     */
+    public static function translated(string $line, string $translation, string $from, string $to): array
+    {
+        $A = self::readForTranslation($line, $from);
+        $B = self::read($translation, $to);
+        $hours = [self::plainHours($line, $from, $A), self::plainHours($translation, $to, $B)];
+        $out = [];
+        foreach (self::GROUPS as $group) {
+            $a = array_values(array_filter($A, static fn (Fact $f): bool => in_array($f->kind, $group, true)));
+            $b = array_values(array_filter($B, static fn (Fact $f): bool => in_array($f->kind, $group, true)));
+            array_push($out, ...($group === ['not'] ? self::compareFacts($a, $b, true) : self::anywhere($a, $b, $hours)));
+        }
+
+        return $out;
+    }
+
+    /**
+     * The numbers that can be an hour, by the word beside them: "at 3", "from three", "تین سے". By where they start.
+     *
+     * @param  list<Fact>  $facts
+     * @return array<int, true>
+     */
+    private static function plainHours(string $text, string $lang, array $facts): array
+    {
+        $beside = Book::data()['units']['clock_plain'];
+        $words = ['before' => [], 'after' => []];
+        foreach ($words as $side => $_) {
+            foreach ($beside[$side] as $word) {
+                $words[$side][Text::fold($word, $lang)] = true;
+            }
+        }
+        $tokens = Text::tokens($text, $lang);
+        $out = [];
+        foreach ($facts as $f) {
+            if ($f->kind !== 'number' || $f->unit !== null || ! is_numeric($f->value) || $f->value < 1 || $f->value > 12) {
+                continue;
+            }
+            $before = $after = null;
+            foreach ($tokens as $t) {
+                if ($t->end <= $f->start) {
+                    $before = $t->word;
+                } elseif ($t->start >= $f->end) {
+                    $after = $t->word;
+                    break;
+                }
+            }
+            if (isset($words['before'][$before ?? '']) || isset($words['after'][$after ?? ''])) {
+                $out[$f->start] = true;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The facts of one group in a line and its translation, matched wherever they stand.
+     *
+     * @param  list<Fact>  $a
+     * @param  list<Fact>  $b
+     * @param  array{0: array<int, true>, 1: array<int, true>}  $hours
+     * @return list<Doubt>
+     */
+    private static function anywhere(array $a, array $b, array $hours): array
+    {
+        $alike = static fn (Fact $x, Fact $y): bool => $x->kind === $y->kind && ($x->unit === $y->unit || self::sameMoney($x->unit, $y->unit));
+        /** @var array<int, int> $pairs place in $a → place in $b */
+        $pairs = [];
+        // Two of the same kind and unit never swap their places.
+        $swaps = static function (int $i, int $j) use (&$pairs, $a, $b, $alike): bool {
+            foreach ($pairs as $k => $l) {
+                if (($i < $k) !== ($j < $l) && ($alike($a[$i], $a[$k]) || $alike($b[$j], $b[$l]))) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+        $match = static function (callable $fits) use (&$pairs, $a, $b, $swaps): void {
+            foreach ($a as $i => $x) {
+                foreach ($b as $j => $y) {
+                    if (! isset($pairs[$i]) && ! in_array($j, $pairs, true) && ! $swaps($i, $j) && $fits($x, $y)) {
+                        $pairs[$i] = $j;
+                    }
+                }
+            }
+        };
+        $hour = static fn (Fact $time, Fact $number, array $plain): bool => $time->kind === 'time' && isset($plain[$number->start])
+            && $number->kind === 'number' && Text::same(Text::mod($time->value, 720), Text::mod($number->value * 60, 720));
+
+        // The hours first, so that "at three" is not taken for the three chairs.
+        foreach (self::classes($a, $b, $alike) as [$x, $y]) {
+            if ($a[$x[0]]->kind === 'time') {
+                $pairs += self::inOrder($a, $b, $x, $y);
+            }
+        }
+        $match(static fn (Fact $x, Fact $y): bool => $hour($x, $y, $hours[1]) || $hour($y, $x, $hours[0]));
+        foreach (self::classes($a, $b, $alike) as [$x, $y]) {
+            $free = [array_values(array_filter($x, static fn (int $i): bool => ! isset($pairs[$i]))), array_values(array_filter($y, static fn (int $j): bool => ! in_array($j, $pairs, true)))];
+            if ($a[$x[0]]->kind !== 'time') {
+                $pairs += self::inOrder($a, $b, ...$free);
+            }
+        }
+        // "the 15th" for "15 January"; "15,000" for "15,000 rupees", but only when the one text has a plain number more and
+        // the other an amount more: "12 people for 3 days" is not "3 people for 12 days".
+        $more = array_count_values(array_column($a, 'kind'));
+        foreach ($b as $fact) {
+            $more[$fact->kind] = ($more[$fact->kind] ?? 0) - 1;
+        }
+        foreach ($pairs as $i => $j) { // an hour has already taken its number
+            if ($a[$i]->kind !== $b[$j]->kind) {
+                $more[$a[$i]->kind]--;
+                $more[$b[$j]->kind]++;
+            }
+        }
+        $match(static function (Fact $x, Fact $y) use (&$more): bool {
+            if (! self::same($x, $y) || ($x->kind !== $y->kind && ($more[$x->kind] < 1 || $more[$y->kind] > -1))) {
+                return false;
+            }
+            if ($x->kind !== $y->kind) {
+                $more[$x->kind]--;
+                $more[$y->kind]++;
+            }
+
+            return true;
+        });
+
+        return self::left($a, $b, $pairs, $alike);
+    }
+
+    /**
+     * Places of the facts of the same kind and unit in both texts, a list for every kind and unit that is in both.
+     *
+     * @param  list<Fact>  $a
+     * @param  list<Fact>  $b
+     * @param  callable(Fact, Fact): bool  $alike
+     * @return list<array{0: non-empty-list<int>, 1: list<int>}>
+     */
+    private static function classes(array $a, array $b, callable $alike): array
+    {
+        $out = [];
+        $seen = [];
+        foreach ($a as $i => $x) {
+            if (! isset($seen[$i])) {
+                $mine = array_values(array_filter(array_keys($a), static fn (int $k): bool => $k >= $i && ! isset($seen[$k]) && $alike($x, $a[$k])));
+                $seen += array_fill_keys($mine, true);
+                $out[] = [[$i, ...array_slice($mine, 1)], array_values(array_filter(array_keys($b), static fn (int $k): bool => $alike($x, $b[$k])))];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The longest row of equal facts of two lists of places.
+     *
+     * @param  list<Fact>  $a
+     * @param  list<Fact>  $b
+     * @param  list<int>  $x
+     * @param  list<int>  $y
+     * @return array<int, int>
+     */
+    private static function inOrder(array $a, array $b, array $x, array $y): array
+    {
+        $L = array_fill(0, count($x) + 1, array_fill(0, count($y) + 1, 0));
+        for ($i = count($x) - 1; $i >= 0; $i--) {
+            for ($j = count($y) - 1; $j >= 0; $j--) {
+                $L[$i][$j] = self::same($a[$x[$i]], $b[$y[$j]]) ? $L[$i + 1][$j + 1] + 1 : max($L[$i + 1][$j], $L[$i][$j + 1]);
+            }
+        }
+        $out = [];
+        for ($i = $j = 0; $i < count($x) && $j < count($y);) {
+            if (self::same($a[$x[$i]], $b[$y[$j]]) && $L[$i][$j] === $L[$i + 1][$j + 1] + 1) {
+                $out[$x[$i++]] = $y[$j++];
+            } elseif ($L[$i + 1][$j] >= $L[$i][$j + 1]) {
+                $i++;
+            } else {
+                $j++;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The facts without a partner: shown beside the one that most likely took their place (the same kind and unit between
+     * the same two neighbours, then the same kind, then a plain number), else alone. A soft fact alone is no doubt.
+     *
+     * @param  list<Fact>  $a
+     * @param  list<Fact>  $b
+     * @param  array<int, int>  $pairs
+     * @param  callable(Fact, Fact): bool  $alike
+     * @return list<Doubt>
+     */
+    private static function left(array $a, array $b, array $pairs, callable $alike): array
+    {
+        $x = array_diff_key($a, $pairs);
+        $y = array_diff_key($b, array_flip($pairs));
+        $out = [];
+        // How many matched ones of its kind and unit stand before it.
+        $part = static fn (array $facts, array $matched, int $at): int => count(array_filter($matched, static fn (int $k): bool => $k < $at && $alike($facts[$k], $facts[$at])));
+        foreach ([
+            static fn (int $i, int $j): bool => $alike($a[$i], $b[$j]) && $part($a, array_keys($pairs), $i) === $part($b, array_values($pairs), $j),
+            static fn (int $i, int $j): bool => $a[$i]->kind === $b[$j]->kind && ! $alike($a[$i], $b[$j]),
+            static fn (int $i, int $j): bool => $a[$i]->kind !== $b[$j]->kind && (! in_array($a[$i]->kind, self::COUNT, true) || in_array('number', [$a[$i]->kind, $b[$j]->kind], true)),
+        ] as $took) {
+            foreach ($x as $i => $fact) {
+                foreach ($y as $j => $other) {
+                    if ($took($i, $j)) {
+                        $out[$i] = new Doubt($fact->kind, $fact, $other, 'differs');
+                        unset($x[$i], $y[$j]);
+                        break;
+                    }
+                }
+            }
+        }
+        foreach ($x as $i => $fact) {
+            if (! $fact->soft) {
+                $out[$i] = new Doubt($fact->kind, $fact, null, 'only first');
+            }
+        }
+        ksort($out);
+        foreach ($y as $fact) {
+            if (! $fact->soft) {
+                $out[] = new Doubt($fact->kind, null, $fact, 'only second');
+            }
+        }
+
+        return array_values($out);
     }
 
     /** Seven and nine, fifteen and fifty: ask the second engine even when the first one is sure. */
