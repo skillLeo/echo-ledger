@@ -44,6 +44,14 @@ final class CallNumbers
         'red_lines' => 10_000, 'red_gone_6000' => 10_000, 'speech_ms' => 86_400_000,
     ];
 
+    /** What people did with the cards of one check, and the highest each may be in one part. */
+    public const CARDS = [
+        'shown' => 1_000, 'not_important' => 1_000, 'wrong' => 1_000, 'closed' => 1_000, 'answered' => 1_000, 'expired' => 1_000, 'taken_back' => 1_000,
+    ];
+
+    /** How often a rule held a card back; with check 0 a number, before any check looked at it. */
+    public const QUIET = ['times' => 10_000];
+
     public const MAX_ROWS = 100;
 
     public const MAX_PARTS = 100_000;
@@ -58,15 +66,18 @@ final class CallNumbers
      */
     public function take(mixed $body): bool
     {
-        [$callId, $part, $rows, $screen] = self::read($body);
+        [$callId, $part, $rows, $screen, $checks, $quiet] = self::read($body);
         $call = $this->call($callId);
         if (self::ledger($call)->where('report_id', self::reportId($callId, $part))->exists()) {
             return false;
         }
         try {
-            DB::transaction(function () use ($call, $callId, $part, $rows, $screen): void {
+            DB::transaction(function () use ($call, $callId, $part, $rows, $screen, $checks, $quiet): void {
                 $this->book($call, $callId, $part, $rows);
+                $checks = self::onceInTheCall($callId, $checks); // before the weeks, so two parts of a call never wait for each other
                 self::count($rows, $screen, now());
+                self::add('madad_check_numbers', ['language', 'check'], $checks, now());
+                self::add('madad_quiet_numbers', ['language', 'check', 'rule'], $quiet, now());
             }, attempts: 3);
         } catch (UniqueConstraintViolationException) {
             return false; // the same part, sent twice at the same moment: the other one counted it
@@ -86,6 +97,36 @@ final class CallNumbers
     {
         self::add('madad_numbers', ['language', 'engine', 'job'], $rows, $at);
         self::add('madad_screen_numbers', ['language'], $screen, $at);
+    }
+
+    /**
+     * Adds to [$rows] the calls: a call counts once for a check that came in it, and once for one that somebody called wrong,
+     * however many parts it has. Its own row remembers that. Of more than a few 'wrong' for one check in one part only those
+     * few count: nobody fills the table by tapping.
+     *
+     * @param  list<array<string, string|int>>  $rows
+     * @return list<array<string, string|int>>
+     */
+    private static function onceInTheCall(string $callId, array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+        $call = MadadCall::acrossPeople()->whereKey($callId)->lockForUpdate()->first();
+        [$came, $wrong] = [(int) $call?->checks_came, (int) $call?->checks_wrong];
+        $left = array_fill(1, 9, (int) config('madad.MM-07a.wrong_in_a_part'));
+        foreach ($rows as $at => $row) {
+            $check = (int) $row['check'];
+            $bit = 1 << ($check - 1);
+            $counted = min((int) $row['wrong'], $left[$check]);
+            $left[$check] -= $counted;
+            $rows[$at] = [...$row, 'wrong' => $counted, 'calls' => (int) ($row['shown'] > 0 && ($came & $bit) === 0), 'calls_wrong' => (int) ($counted > 0 && ($wrong & $bit) === 0)];
+            $came |= $row['shown'] > 0 ? $bit : 0;
+            $wrong |= $counted > 0 ? $bit : 0;
+        }
+        MadadCall::acrossPeople()->whereKey($callId)->toBase()->update(['checks_came' => $came, 'checks_wrong' => $wrong]);
+
+        return $rows;
     }
 
     /**
@@ -206,12 +247,12 @@ final class CallNumbers
      * The call, its part and its rows, or 422. A refusal names the row and the field only by names this class knows: what was
      * sent instead stands in no answer and no log.
      *
-     * @return array{string, int, list<array<string, string|int>>, list<array<string, string|int>>}
+     * @return array{string, int, list<array<string, string|int>>, list<array<string, string|int>>, list<array<string, string|int>>, list<array<string, string|int>>}
      */
     private static function read(mixed $body): array
     {
-        if (! is_array($body) || array_diff_key($body, ['call' => 0, 'part' => 0, 'rows' => 0, 'screen' => 0]) !== []) {
-            throw self::refused('The body holds call, part, rows and screen, and nothing else.');
+        if (! is_array($body) || array_diff_key($body, ['call' => 0, 'part' => 0, 'rows' => 0, 'screen' => 0, 'checks' => 0, 'quiet' => 0]) !== []) {
+            throw self::refused('The body holds call, part, rows, screen, checks and quiet, and nothing else.');
         }
         $callId = $body['call'] ?? null;
         if (! is_string($callId) || preg_match('/^[0-9a-hjkmnp-tv-z]{26}$/iD', $callId) !== 1) {
@@ -221,9 +262,13 @@ final class CallNumbers
         if (! is_int($part) || $part < 1 || $part > self::MAX_PARTS) {
             throw self::refused('part is a whole number from 1.');
         }
-        $rows = self::rows('rows', $body['rows'] ?? [], ['language' => 'languages', 'engine' => 'engines', 'job' => 'jobs'], self::COUNTS);
-        $screen = self::rows('screen', $body['screen'] ?? [], ['language' => 'languages'], self::SCREEN);
-        if ($rows === [] && $screen === []) {
+        $known = fn (string $list, string $card = 'MA-13a'): array => array_keys((array) config("madad.{$card}.{$list}"));
+        $language = ['language' => $known('languages')];
+        $rows = self::rows('rows', $body['rows'] ?? [], $language + ['engine' => $known('engines'), 'job' => $known('jobs')], self::COUNTS);
+        $screen = self::rows('screen', $body['screen'] ?? [], $language, self::SCREEN);
+        $checks = self::rows('checks', $body['checks'] ?? [], $language + ['check' => $known('checks', 'MM-07a')], self::CARDS);
+        $quiet = self::rows('quiet', $body['quiet'] ?? [], $language + ['check' => [0, ...$known('checks', 'MM-07a')], 'rule' => $known('rules', 'MM-07a')], self::QUIET);
+        if ([...$rows, ...$screen, ...$checks, ...$quiet] === []) {
             throw self::refused('There is nothing to count.');
         }
         foreach ($rows as $at => $row) {
@@ -241,11 +286,11 @@ final class CallNumbers
             }
         }
 
-        return [strtolower($callId), $part, $rows, $screen];
+        return [strtolower($callId), $part, $rows, $screen, $checks, $quiet];
     }
 
     /**
-     * @param  array<string, string>  $names  field => its list in the config
+     * @param  array<string, list<string|int>>  $names  field => what may stand in it
      * @param  array<string, int>  $counts  field => the highest it may be
      * @return list<array<string, string|int>> every field of every row
      */
@@ -263,7 +308,7 @@ final class CallNumbers
             $new = [];
             foreach ($names as $field => $known) {
                 $word = $row[$field] ?? null;
-                if (! is_string($word) || ! array_key_exists($word, (array) config("madad.MA-13a.{$known}"))) {
+                if (! in_array($word, $known, true)) {
                     throw self::refused("{$no}: {$field} is not on the list.");
                 }
                 $new[$field] = $word;
