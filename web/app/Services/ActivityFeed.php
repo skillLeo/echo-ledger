@@ -246,6 +246,7 @@ final class ActivityFeed
             foreach ($user instanceof User ? array_chunk($ids, 500) : [] as $chunk) {
                 $user->notifications()->whereIn('data->viewData->missed_recording_id', $chunk)->delete();
             }
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Missed recordings\' Activity items were not deleted');
         }
@@ -524,6 +525,7 @@ final class ActivityFeed
                 ->when($user !== null, fn ($q) => $q->where('notifiable_id', $user?->id))
                 ->whereNotIn('notifiable_id', User::query()->where('is_super_admin', true)->select('id'))
                 ->delete();
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'Server problems of a former super admin were not removed');
         }
@@ -643,6 +645,7 @@ final class ActivityFeed
             }
             DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->where('notifiable_id', $session->user_id)
                 ->where('dedupe_key', 'upload_failed:'.$session->id)->whereNotNull('resolved_at')->update(['resolved_at' => null, 'read_at' => null]);
+            ActionBadge::changed();
         } catch (Throwable $e) {
             self::reportSafely($e, 'An upload failure was not brought back');
         }

@@ -17,6 +17,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Usage\UsageLedger;
+use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\RouteDecision;
 use Illuminate\Support\Facades\Bus;
@@ -95,9 +96,9 @@ final class FinalTranscriptCoordinator
     /**
      * The engine a final transcript of [$session] runs on if it starts now, as start() picks it, and whether that is
      * the person's own key: the language decides (manual choice > client > console default, App\Stt\LanguageRouter);
-     * Automatic keeps the engine chosen when the session was created; without transcription on EchoLedger (the Free
-     * plan, since v1.6) a server engine becomes the person's own Groq key. Since v1.8 the estimate of an audio-only
-     * recording (App\Services\TranscribeLater) asks the same.
+     * Automatic keeps the engine chosen when the session was created while the plan allows it; without transcription on
+     * EchoLedger (the Free plan, since v1.6) a server engine becomes the person's own Groq key. Since v1.8 the estimate
+     * of an audio-only recording (App\Services\TranscribeLater) asks the same.
      *
      * @return array{provider: SttProviderKey, own_key: bool, language: ?string, route: RouteDecision}
      */
@@ -107,6 +108,15 @@ final class FinalTranscriptCoordinator
         $language = $router->languageFor($session);
         $route = $router->final($language, self::useCaseFor($session), $session);
         $provider = $language === null ? $this->providerFor($session) : $route->provider;
+        // The engine kept for Automatic can be a premium one the plan had when the recording was made: one it does not
+        // allow now is not kept. `meta.route` names the engine that runs (BW-102).
+        if ($provider !== $route->provider) {
+            if ($router->planAllowsFinal($provider, $session)) {
+                $route = new RouteDecision($provider, $route->wanted, $language, false);
+            } else {
+                $provider = $route->provider;
+            }
+        }
         // [$platformTranscription] when the caller already knows it (a Library page asks once, not once a row).
         $ownKey = $platformTranscription === null ? self::needsOwnKey($session, $provider) : UsageLedger::isBillable($provider) && ! $platformTranscription;
 
@@ -127,6 +137,7 @@ final class FinalTranscriptCoordinator
         if ($oldJob !== null && $oldJob !== '' && $oldProvider !== null && $existing->provider_deleted_at === null) {
             app(ProviderCopyEraser::class)->schedule($oldProvider, $oldJob, $existing->provider_transcript_id);
         }
+        $forced = $existing === null ? [] : self::keptForced($existing, $language);
         $attributes = [
             'provider' => $provider->value,
             'status' => TranscriptStatus::Pending,
@@ -136,8 +147,8 @@ final class FinalTranscriptCoordinator
             'error' => null,
             'error_code' => null,
             'attempts' => 0,
-            'language' => $language,
-            'meta' => ['route' => $route->toArray(), ...($ownKey ? ['own_key' => true] : [])],
+            'language' => $forced['forced_language'] ?? $language,
+            'meta' => ['route' => $route->toArray(), ...($ownKey ? ['own_key' => true] : []), ...$forced],
             // Since 2.0.0-p: a (re)start starts the clock of Needs you's "stuck" again (an engine's own reroutes do not).
             'attempt_started_at' => now(),
         ];
@@ -164,5 +175,29 @@ final class FinalTranscriptCoordinator
         }
 
         return $transcript;
+    }
+
+    /**
+     * What a retry of the failed transcript [$existing] keeps of a run in a forced language (TranscriptStore::rerunForced):
+     * its first run finished and was counted, and only the second one stopped (the month's minutes, the admin's switch,
+     * the engine), so the retry makes that second run and not both again (BW-101). Nothing once the person chose another
+     * language, or the console allows the one the first run heard.
+     *
+     * @return array<string, string>
+     */
+    private static function keptForced(Transcript $existing, ?string $language): array
+    {
+        $meta = $existing->meta ?? [];
+        $forced = LanguageChoice::normalize($meta['forced_language'] ?? null);
+        if ($existing->status !== TranscriptStatus::Failed || $forced === null || ($language !== null && $language !== $forced)) {
+            return [];
+        }
+        $heard = LanguageChoice::fromDetected(is_string($meta['first_detected_language'] ?? null) ? $meta['first_detected_language'] : null);
+        if (str_starts_with((string) ($meta['forced_reason'] ?? ''), 'not_allowed:') && LanguageChoice::allows(null, $heard)) {
+            return [];
+        }
+
+        return array_filter(['forced_language' => $forced, 'forced_reason' => $meta['forced_reason'] ?? null,
+            'first_detected_language' => $meta['first_detected_language'] ?? null], is_string(...));
     }
 }

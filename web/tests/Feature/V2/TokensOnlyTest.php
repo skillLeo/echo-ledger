@@ -67,6 +67,8 @@ function consoleV2Findings(string $text, bool $css): array
         if (preg_match('/gradient\(|\b(?:bg-)?(?:gradient|linear|radial|conic)-to-[a-z]+\b|\bbg-(?:linear|radial|conic)-/i', $line) === 1) {
             $found[] = 'gradient'.$at;
         }
+        // A label's data colours (labels_v2) are named for what the person chose; as an accent they stay refused.
+        $line = (string) preg_replace('/\bv2-lbl--(?:purple|indigo)\b|--el-role-label-(?:purple|indigo)-(?:fill|text|dot)\b/', '', $line);
         if (preg_match('/\b(purple|violet|indigo|lavender|magenta)\b/i', $line) === 1) {
             $found[] = 'purple'.$at;
         }
@@ -115,6 +117,9 @@ it('catches each planted case', function () {
         expect(consoleV2Findings($planted, false))->not->toBe([], $planted);
     }
     expect(consoleV2Findings('<div style="inset-inline-start: var(--el-space-8)">', false))->toBe([]);
+    // A label's purple is the person's data colour; the word anywhere else is still found.
+    expect(consoleV2Findings('.v2-lbl--purple { --lbl-dot: var(--el-role-label-purple-dot); }', true))->toBe([])
+        ->and(consoleV2Findings('.v2-lbl--purple { color: purple; }', true))->not->toBe([]);
     expect(consoleV2Findings('@media (min-width: 1024px) {', true))->toBe([])
         ->and(consoleV2Findings("{{ __('Saved!') }}", false))->not->toBe([]);
 });

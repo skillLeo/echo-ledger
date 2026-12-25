@@ -54,6 +54,12 @@ function emptyUndoBin(): void
     app(RetentionPolicy::class)->emptyBin();
 }
 
+/** [$sql] without its name quotes, for a test that watches the queries: SQLite writes "users", MariaDB `users`. */
+function plainSql(string $sql): string
+{
+    return str_replace(['"', '`'], '', $sql);
+}
+
 /**
  * Reads the database as it is, across workspaces (B20): test code that checks what is stored must not be narrowed
  * by the workspace of whoever the last request authenticated.
