@@ -7,6 +7,7 @@ namespace App\Stt\Data;
 use App\Models\CaptureSession;
 use App\Models\Recording;
 use App\Models\Transcript;
+use App\Stt\Support\PaidAudio;
 
 /** Everything a driver needs to transcribe a session. Paths point at decrypted private temp files. */
 final readonly class FinalJobRequest
@@ -24,6 +25,8 @@ final readonly class FinalJobRequest
         public array $keyterms,
         public ?string $language,
         public ?string $webhookUrl,
+        /** What the engine answered so far, for a run that fails before its end. */
+        public PaidAudio $paid = new PaidAudio,
     ) {}
 
     public function isStereo(): bool
