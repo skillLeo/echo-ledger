@@ -1,0 +1,185 @@
+// "Read only" in the call window: what the choice says it keeps, what stands there during the call, and that no word in the whole
+// window says "recorded" while nothing is.
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import file from "../../../../tokens/words/call.json";
+import { FrameView, type FrameViewProps } from "../frame/FrameView";
+import type { FrameSize } from "../frame/size";
+import { word, type WindowLang } from "../words";
+import { KeepChoice, ReadOnlyStrip, sayIt, type KeepChoiceProps, type ReadOnlySays, type ReadOnlyWhy } from "./index";
+
+const LANGS: WindowLang[] = ["en", "ar", "ur"];
+/** Every word for a recording, in the three languages. */
+const RECORD = /record|تسجيل|سجّل|تُسجَّل|ریکارڈ/i;
+const here = dirname(fileURLToPath(import.meta.url));
+
+beforeEach(() => {
+  Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: 900, configurable: true });
+});
+afterEach(cleanup);
+
+function choice(more: Partial<KeepChoiceProps> = {}) {
+  const onKeep = vi.fn();
+  const draw = (m: Partial<KeepChoiceProps>) => <KeepChoice lang="en" keep="recording" onKeep={onKeep} {...m} />;
+  const view = render(draw(more));
+  return { onKeep, again: (m: Partial<KeepChoiceProps>) => view.rerender(draw({ ...more, ...m })) };
+}
+
+describe("the choice before a call", () => {
+  it("is a recording until the person picks the other one, and each says what it keeps", () => {
+    const { onKeep, again } = choice();
+    expect(screen.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Record", "true"], ["Read only", "false"]]);
+    expect(screen.getByText(/are saved\.$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Read only" }));
+    expect(onKeep).toHaveBeenCalledExactlyOnceWith("nothing");
+    again({ keep: "nothing" });
+    expect(screen.getByText(/The sound and the text are not saved, only how many minutes it was\./)).toBeTruthy();
+    expect(screen.queryByText(/are saved\.$/)).toBeNull();
+  });
+
+  it("goes with the arrow keys", () => {
+    const { onKeep } = choice();
+    fireEvent.keyDown(screen.getByRole("radio", { name: "Record" }), { key: "ArrowRight" });
+    expect(onKeep).toHaveBeenCalledExactlyOnceWith("nothing");
+  });
+
+  it("cannot be changed while it starts, and says that nothing is heard yet", () => {
+    const { onKeep } = choice({ keep: "nothing", says: "opening" });
+    expect(screen.getByRole("radiogroup").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "Record" }));
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(screen.getByText("It starts in a moment. Nothing is heard yet.").getAttribute("role")).toBe("status");
+  });
+
+  it("has a sentence of its own for every reason, in the three languages", () => {
+    const why: Record<ReadOnlyWhy, true> = { recording: true, assistant_on: true, turned_off: true, server_too_old: true, no_connection: true, refused: true, no_captions: true, no_sound: true };
+    const all: ReadOnlySays[] = ["opening", "over", ...(Object.keys(why) as ReadOnlyWhy[])];
+    for (const lang of LANGS) expect(new Set(all.map((says) => sayIt(says, lang))).size, lang).toBe(all.length);
+    const { again } = choice({ keep: "nothing" });
+    again({ says: "no_connection" });
+    expect(screen.getByText("No internet. The translation needs it.").getAttribute("role"), "read aloud when it comes").toBe("status");
+  });
+});
+
+describe("the strip during the call", () => {
+  const strip = (as: FrameSize["strip"], asks: boolean, lang: WindowLang = "en") => {
+    const [onGoOn, onRecord] = [vi.fn(), vi.fn()];
+    render(<ReadOnlyStrip lang={lang} as={as} asks={asks} onGoOn={onGoOn} onRecord={onRecord} />);
+    return { onGoOn, onRecord };
+  };
+
+  it("says that the call is not saved, when the text goes and what is off", () => {
+    strip("cards", false);
+    expect(screen.getByText("This call is not saved")).toBeTruthy();
+    expect(screen.getByText(/the text is gone\.$/)).toBeTruthy();
+    for (const name of ["checks", "answers to say", word("tab.1", "en"), word("tab.2", "en"), "marks", word("bar.5", "en")]) expect(screen.getByText(/^Off in this call/).textContent).toContain(name);
+    expect(screen.queryByRole("button"), "no “save after all”").toBeNull();
+  });
+
+  it("names the parts that are off as the window names them", () => {
+    for (const lang of LANGS) for (const key of ["tab.1", "tab.2", "bar.5"] as const) expect(word("readOnly.off", lang), `${lang} ${key}`).toContain(word(key, lang));
+  });
+
+  it("keeps the first two sentences in a low window", () => {
+    strip("row", false);
+    expect(screen.getByText("This call is not saved")).toBeTruthy();
+    expect(screen.queryByText(/^Off in this call/)).toBeNull();
+  });
+
+  it("asks once before it becomes a recording, and the keyboard lands on the choice that changes nothing", () => {
+    const { onGoOn, onRecord } = strip("cards", true);
+    expect(document.activeElement?.textContent).toBe("Go on reading");
+    expect(screen.getByText(/Everybody has to say yes to the recording first\.$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Go on reading" }));
+    expect([onGoOn.mock.calls.length, onRecord.mock.calls.length]).toEqual([1, 0]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop and ask them" }));
+    expect(onRecord).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the window while a call is read only", () => {
+  const frame = (more: Partial<FrameViewProps>) => {
+    const props: FrameViewProps = {
+      lang: "en", moment: "live", time: { ms: 256_000, running: false }, assistant: "Madad", file: { name: "James" }, them: "James", app: "Google Meet", privacy: "private", layout: "split",
+      onLayout: () => {}, onAction: vi.fn(), captionsOn: true, ownButtons: true, keepsNothing: true, panel: () => null,
+      strip: (as) => <ReadOnlyStrip lang={more.lang ?? "en"} as={as} asks={false} onGoOn={() => {}} onRecord={() => {}} />, children: <div />, ...more,
+    };
+    return render(<FrameView {...props} />);
+  };
+  /** Everything that can be seen or heard: the words, the names of buttons and the tips. */
+  const says = (view: ReturnType<typeof frame>) => [view.container.textContent, ...[...view.container.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join("\n");
+
+  it("never says that it is recorded: running, paused, after a crash, in the side view, in three languages", () => {
+    for (const lang of LANGS) for (const moment of ["live", "paused"] as const) for (const sideView of [false, true]) for (const catchingUp of [false, true]) {
+      const view = frame({ lang, moment, sideView, catchingUp });
+      expect(says(view), `${lang} ${moment} ${sideView ? "side" : ""} ${catchingUp ? "catching up" : ""}`).not.toMatch(RECORD);
+      view.unmount();
+      // The same window with a recording does say it, so the words above are looked for in the right places.
+      const recorded = frame({ lang, moment, sideView, catchingUp, keepsNothing: false });
+      if (moment === "live") expect(says(recorded), lang).toMatch(RECORD);
+      recorded.unmount();
+    }
+  });
+
+  it("stands as “Read only” where a recording says “Recording”, and closing it says that the translation stops", () => {
+    frame({});
+    expect(screen.getAllByText("Read only").some((e) => e.classList.contains("mdf-state-word"))).toBe(true);
+    expect(screen.getByRole("button", { name: "Close this window. The translation stops." })).toBeTruthy();
+  });
+
+  it("has nothing that needs a saved call, and says why, also before the call", () => {
+    for (const moment of ["before", "live"] as const) {
+      const onAction = vi.fn();
+      frame({ moment, onAction, sideView: false });
+      for (const name of ["Look at screen", "Mark", "Read back"]) {
+        const button = screen.getByRole("button", { name });
+        expect(button.getAttribute("aria-disabled"), name).toBe("true");
+        expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent, name).toBe("Off in a call that is not saved");
+        fireEvent.click(button);
+      }
+      expect(onAction).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it("says on the pages Agreed and Ask why they are empty, whatever they are given", () => {
+    frame({ panel: (tab) => <p>something of {tab}</p> });
+    expect(screen.getByText("something of file")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Agreed" }));
+    expect([screen.queryByText("something of agreed"), !!screen.getByText(word("readOnly.tab.agreed", "en"))]).toEqual([null, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect([screen.queryByText("something of ask"), !!screen.getByText(word("readOnly.tab.ask", "en"))]).toEqual([null, true]);
+  });
+});
+
+describe("the words", () => {
+  const words = Object.entries(file.words as Record<string, { en: string; ar: string; ur: string; note?: string }>).filter(([key]) => key.startsWith("readOnly."));
+
+  it("are all drafts until the owner and the lawyer have decided", () => {
+    expect(words.length).toBeGreaterThan(25);
+    for (const [key, w] of words) expect(w.note, key).toMatch(/^Draft for/);
+  });
+
+  it("promise no more than is true: the sound goes to a speech company", () => {
+    for (const [key, w] of words) expect(w.en, key).not.toMatch(/leaves? (?:your|this) (?:computer|device|Mac)|nobody (?:else )?hears|private|secret|anonymous|safe|legal|never stored|no trace/i);
+  });
+});
+
+describe("the styles", () => {
+  const css = readFileSync(join(here, "readonly.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("have no raw colour and no raw size, and name only tokens that exist", () => {
+    expect(css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch)\(|(?<![\w.-])\d*\.?\d+(?:px|r?em|ch|d?vh|vmin|vmax|pt|m?s)\b/gi) ?? []).toEqual([]);
+    const known = ["../../tokens.css", "../captions.css", "../frame/frame.css"].map((f) => readFileSync(join(here, f), "utf8")).join("\n");
+    const used = [...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))];
+    expect(used.filter((name) => !new RegExp(`${name}\\s*:`).test(known))).toEqual([]);
+  });
+
+  it("are the only styles, and no tip of the system shows in a screen share", () => {
+    for (const f of readdirSync(here).filter((n) => n.endsWith(".tsx") && !n.includes(".test."))) expect(readFileSync(join(here, f), "utf8"), f).not.toMatch(/style=\{|\btitle=/);
+  });
+});

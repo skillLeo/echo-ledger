@@ -1421,6 +1421,180 @@
       "ur": "آپ نے «سب نے ہاں کہا» دبایا",
       "note": "Draft for Hassam and the lawyer: the mark at 0:00 of a recording, at most 40 letters"
     },
+    "readOnly.ask": {
+      "en": "What should stay of this call?",
+      "ar": "ماذا يبقى من هذه المكالمة؟",
+      "ur": "اس کال کا کیا محفوظ ہو؟",
+      "note": "Draft for Hassam and the lawyer: before a call, above the choice"
+    },
+    "readOnly.record": {
+      "en": "Record",
+      "ar": "تسجيل",
+      "ur": "ریکارڈ کریں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.record.more": {
+      "en": "The sound, the text and what you agree on are saved.",
+      "ar": "يُحفَظ الصوت والنص وما تتفقون عليه.",
+      "ur": "آواز، متن اور جو طے ہو، سب محفوظ ہوتا ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.name": {
+      "en": "Read only",
+      "ar": "قراءة فقط",
+      "ur": "صرف پڑھیں",
+      "note": "Draft for Hassam and the lawyer: the choice before a call, and the state in the top bar during it"
+    },
+    "readOnly.more": {
+      "en": "You read the translation. The sound and the text are not saved, only how many minutes it was.",
+      "ar": "تقرأ الترجمة. لا يُحفَظ الصوت ولا النص، بل عدد الدقائق فقط.",
+      "ur": "آپ ترجمہ پڑھتے ہیں۔ نہ آواز محفوظ ہوتی ہے نہ متن، صرف منٹ گنے جاتے ہیں۔",
+      "note": "Draft for Hassam and the lawyer: true only with a speech company that keeps no live sound and no live text (privacy/COMPANIES.md); never “nothing leaves your computer”"
+    },
+    "readOnly.opening": {
+      "en": "It starts in a moment. Nothing is heard yet.",
+      "ar": "يبدأ بعد لحظات. لا شيء يُسمَع الآن.",
+      "ur": "چند لمحوں میں شروع ہو گا۔ ابھی کچھ سنا نہیں جا رہا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.live": {
+      "en": "This call is not saved",
+      "ar": "هذه المكالمة لا تُحفَظ",
+      "ur": "یہ کال محفوظ نہیں ہو رہی",
+      "note": "Draft for Hassam and the lawyer: the strip during the call"
+    },
+    "readOnly.live.more": {
+      "en": "When it ends, or when you close this window, the text is gone.",
+      "ar": "عند انتهائها أو عند إغلاق هذه النافذة يختفي النص.",
+      "ur": "کال ختم ہوتے ہی، یا یہ ونڈو بند کرنے پر، متن مٹ جاتا ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.off": {
+      "en": "Off in this call: checks, answers to say, Agreed, Ask, marks and Look at screen.",
+      "ar": "متوقف في هذه المكالمة: التنبيهات والردود المقترحة و«اتفقنا» و«اسأل» والعلامات و«انظر للشاشة».",
+      "ur": "اس کال میں بند: تنبیہات، تجویز کردہ جواب، «بات پکی»، «پوچھیں»، نشان اور «اسکرین دیکھیں»۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.offHere": {
+      "en": "Off in a call that is not saved",
+      "ar": "متوقف في مكالمة لا تُحفَظ",
+      "ur": "محفوظ نہ ہونے والی کال میں بند ہے",
+      "note": "Draft for Hassam and the lawyer: why a button is grey"
+    },
+    "readOnly.tab.agreed": {
+      "en": "This call is not saved, so nothing is written down here.",
+      "ar": "هذه المكالمة لا تُحفَظ، لذلك لا يُكتَب شيء هنا.",
+      "ur": "یہ کال محفوظ نہیں ہو رہی، اس لیے یہاں کچھ نہیں لکھا جاتا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.tab.ask": {
+      "en": "This call is not saved, so there are no answers about it.",
+      "ar": "هذه المكالمة لا تُحفَظ، لذلك لا توجد إجابات عنها.",
+      "ur": "یہ کال محفوظ نہیں ہو رہی، اس لیے اس کے بارے میں جواب نہیں ملتے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.close": {
+      "en": "Close this window. The translation stops.",
+      "ar": "إغلاق النافذة. تتوقف الترجمة.",
+      "ur": "ونڈو بند کریں۔ ترجمہ رک جائے گا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.stop": {
+      "en": "Stop",
+      "ar": "إنهاء",
+      "ur": "ختم کریں",
+      "note": "Draft for Hassam and the lawyer: the Arabic Stop of a recording says “end the recording”"
+    },
+    "readOnly.paused": {
+      "en": "Paused. Nothing is heard.",
+      "ar": "متوقف مؤقتًا. لا يُسمَع شيء.",
+      "ur": "رکا ہوا ہے۔ کچھ سنا نہیں جا رہا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.back": {
+      "en": "The captions are back in a moment.",
+      "ar": "ستعود الترجمة بعد لحظات.",
+      "ur": "ترجمہ چند لمحوں میں واپس آ جائے گا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.over": {
+      "en": "The call is over. Its sound and its text were not saved.",
+      "ar": "انتهت المكالمة. لم يُحفَظ صوتها ولا نصها.",
+      "ur": "کال ختم ہو گئی۔ اس کی آواز اور متن محفوظ نہیں کیے گئے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.recording": {
+      "en": "This call is being recorded, so it can’t be “Read only”.",
+      "ar": "هذه المكالمة تُسجَّل، فلا يمكن أن تكون «قراءة فقط».",
+      "ur": "یہ کال ریکارڈ ہو رہی ہے، اس لیے «صرف پڑھیں» نہیں چل سکتا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.assistant_on": {
+      "en": "The Call Assistant is on, and it saves what it hears. Turn it off first.",
+      "ar": "مساعد المكالمات يعمل، وهو يحفظ ما يسمعه. أوقفه أولًا.",
+      "ur": "کال اسسٹنٹ چل رہا ہے، اور جو سنتا ہے محفوظ کرتا ہے۔ پہلے اسے بند کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.turned_off": {
+      "en": "“Read only” is turned off for your account.",
+      "ar": "«قراءة فقط» متوقفة في حسابك.",
+      "ur": "آپ کے اکاؤنٹ میں «صرف پڑھیں» بند ہے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.server_too_old": {
+      "en": "“Read only” is not ready yet. Nothing was heard.",
+      "ar": "«قراءة فقط» ليست جاهزة بعد. لم يُسمَع شيء.",
+      "ur": "«صرف پڑھیں» ابھی تیار نہیں۔ کچھ سنا نہیں گیا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.no_connection": {
+      "en": "No internet. The translation needs it.",
+      "ar": "لا يوجد إنترنت. الترجمة تحتاج إليه.",
+      "ur": "انٹرنیٹ نہیں ہے۔ ترجمے کے لیے انٹرنیٹ چاہیے۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.refused": {
+      "en": "It could not start. Try again.",
+      "ar": "تعذّر البدء. حاول مرة أخرى.",
+      "ur": "شروع نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.no_captions": {
+      "en": "There is no translation right now, so nothing is heard.",
+      "ar": "لا توجد ترجمة الآن، لذلك لا يُسمَع شيء.",
+      "ur": "ابھی ترجمہ نہیں مل رہا، اس لیے کچھ سنا نہیں جا رہا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.why.no_sound": {
+      "en": "The microphone or the sound of the call could not be opened.",
+      "ar": "تعذّر فتح الميكروفون أو صوت المكالمة.",
+      "ur": "مائیک یا کال کی آواز نہیں کھل سکی۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.switch": {
+      "en": "Record this call instead?",
+      "ar": "هل تريد تسجيل هذه المكالمة بدلًا من ذلك؟",
+      "ur": "اس کے بجائے یہ کال ریکارڈ کریں؟",
+      "note": "Draft for Hassam and the lawyer: somebody pressed Record while the call is read only"
+    },
+    "readOnly.switch.more": {
+      "en": "Reading stops, and the text up to now is not saved. Everybody has to say yes to the recording first.",
+      "ar": "تتوقف القراءة، ولا يُحفَظ النص حتى الآن. يجب أن يوافق الجميع على التسجيل أولًا.",
+      "ur": "پڑھنا رک جائے گا اور اب تک کا متن محفوظ نہیں ہو گا۔ پہلے سب کو ریکارڈنگ کے لیے ہاں کہنا ہو گا۔",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.switch.keep": {
+      "en": "Go on reading",
+      "ar": "متابعة القراءة",
+      "ur": "پڑھنا جاری رکھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
+    "readOnly.switch.do": {
+      "en": "Stop and ask them",
+      "ar": "إيقاف القراءة وسؤالهم",
+      "ur": "روکیں اور ان سے پوچھیں",
+      "note": "Draft for Hassam and the lawyer"
+    },
     "web.seen": {
       "en": "Seen if you share this screen",
       "ar": "تظهر إذا شاركت هذه الشاشة",
