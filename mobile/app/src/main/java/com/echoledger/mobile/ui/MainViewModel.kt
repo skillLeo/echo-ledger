@@ -1586,6 +1586,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Names all of a recording's speakers at once (the computer's Speakers dialog): a blank name takes the name away;
+     * with [rememberForProject] they are its project's names for the next recordings. Its names now, null when it failed.
+     */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>, rememberForProject: Boolean): Map<String, String>? =
+        withContext(Dispatchers.IO) {
+            val sent = names.mapValues { (_, name) -> name.trim().ifBlank { null } }
+            runCatching { graph.api()?.renameSpeakers(sessionId, sent, rememberForProject) }.getOrNull()
+        }
+
+    /**
      * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}` with `pinned`, the desktop's and the
      * web's Pin; the list's menu and the project's page): the lists are read again so they are the server's. False, the
      * reason in the message (archived, a viewer's role, a project gone), when it was refused.

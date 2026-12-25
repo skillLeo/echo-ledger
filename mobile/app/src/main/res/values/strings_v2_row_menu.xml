@@ -16,6 +16,11 @@
     <string name="v2_line_speaker_renamed">Speaker renamed</string>
     <string name="v2_line_speaker_failed">The speaker could not be renamed. Try again.</string>
     <string name="v2_line_rename_speaker_title">Rename speaker</string>
+    <string name="v2_rec_speakers">Speakers</string>
+    <string name="v2_rec_speakers_help">Names shown instead of the speaker labels, here and in what you copy or export.</string>
+    <string name="v2_rec_speakers_remember">Use these names for this project\'s next recordings</string>
+    <string name="v2_rec_speakers_saved">Speakers renamed</string>
+    <string name="v2_rec_speakers_failed">The names weren\'t saved. Try again.</string>
     <string name="v2_line_edit">Edit line</string>
     <string name="v2_line_saved">Line saved</string>
     <string name="v2_line_learn_title">Always write it this way</string>

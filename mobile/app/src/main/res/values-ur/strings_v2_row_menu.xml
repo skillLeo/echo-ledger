@@ -15,6 +15,11 @@
     <string name="v2_line_speaker_renamed">بولنے والے کا نام بدل گیا</string>
     <string name="v2_line_speaker_failed">بولنے والے کا نام نہیں بدل سکا۔ دوبارہ کوشش کریں۔</string>
     <string name="v2_line_rename_speaker_title">بولنے والے کا نام بدلیں</string>
+    <string name="v2_rec_speakers">بولنے والے</string>
+    <string name="v2_rec_speakers_help">بولنے والوں کے لیبلز کی جگہ یہ نام دکھائے جاتے ہیں، یہاں بھی اور جو آپ کاپی یا ایکسپورٹ کریں اس میں بھی۔</string>
+    <string name="v2_rec_speakers_remember">یہ نام اس پروجیکٹ کی اگلی ریکارڈنگز کے لیے بھی استعمال کریں</string>
+    <string name="v2_rec_speakers_saved">بولنے والوں کے نام بدل گئے</string>
+    <string name="v2_rec_speakers_failed">نام محفوظ نہیں ہو سکے۔ دوبارہ کوشش کریں۔</string>
     <string name="v2_line_edit">سطر میں ترمیم کریں</string>
     <string name="v2_line_saved">لائن محفوظ ہو گئی</string>
     <string name="v2_line_learn_title">ہمیشہ اسی طرح لکھیں</string>
