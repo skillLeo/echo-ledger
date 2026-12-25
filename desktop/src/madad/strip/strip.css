@@ -43,7 +43,7 @@
 .mds-in .mdc-meaning[data-face="ur"] { line-height: 1.95; }
 /* The words of "Not important" end where the card's own words end. */
 .mds-in .mdc-end > .mdf-holder > .mdp-act--quiet { margin-inline-end: calc(-1 * var(--el-space-8)); padding-inline: var(--el-space-8); }
-/* Many words: smaller letters, and a source with its place and day only. */
+/* Many words: smaller letters, and a source in one line. */
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc { --mdc-sentence-size: var(--el-desktop-text-row-title-size); --mdc-sentence-line: 1.35; --mdc-gap: var(--el-space-4); padding-block: var(--el-space-8); }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc[data-face="ur"] { --mdc-sentence-size: var(--el-desktop-text-body-size); --mdc-sentence-line: 1.9; }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc .mdc-say { font-size: calc(var(--el-desktop-text-row-title-size) + var(--el-border-hairline)); line-height: 1.35; }
@@ -51,9 +51,13 @@
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-meaning { font-size: var(--el-desktop-text-secondary-size); line-height: 1.4; }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-meaning[data-face="ur"] { line-height: 1.8; }
 .mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc--say .mdc-proof { min-block-size: var(--el-space-32); }
-.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc--say .mdc-quote:not(:only-child) { display: none; }
+/* In one line as in the design: whose words, then the rest as far as it fits. */
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text { flex-direction: row; align-items: baseline; gap: var(--el-space-8); }
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > * { min-inline-size: 0; }
+:is(.mds-in:is([data-fit="small"], [data-fit="scroll"]), .mdf[data-strip="stack"] .mds-in) .mdc--say .mdc-proof-text > .mdc-small:not(:only-child) { flex: 1 1 0; }
+.mds-in:is([data-fit="small"], [data-fit="scroll"]) .mdc-points { gap: var(--el-space-2); }
 .mds-in[data-fit="scroll"] .mdc { overflow: hidden auto; }
-.mds-in[data-fit="scroll"] :is(.mdc-body, .mdc-main, .mdc-proofs) { flex: none; min-block-size: auto; }
+.mds-in[data-fit="scroll"] :is(.mdc-body, .mdc-main, .mdc-proofs, .mdc-points) { flex: none; min-block-size: auto; }
 
 /* The reasons and names of the buttons stay inside the card: it ends at its own edge. */
 :is(.mds-in, .mds-ask) .mdf-holder > .mdf-tip { inset-inline: auto 0; translate: none; }
@@ -75,7 +79,7 @@
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side + .mdc-side { flex: 1; }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) > .mdc-side + .mdc-side::before { content: ""; flex: 1; border-block-end: var(--el-border-hairline) dashed var(--mdc-edge); }
 .mdf[data-strip="stack"] .mds-in .mdc-pair:not(:has([data-words])) .mdc-value { font-size: var(--el-desktop-text-page-title-size); }
-.mdf[data-strip="stack"] .mds-in :is(.mdc-pair:not(:has([data-words])) dd:has(> .mdc-under), .mdc-pair:not(:has([data-words])) + .mdc-main > .mdc-sentence, .mdc-proof:nth-child(n + 2), .mdc-quote:not(:only-child)) { display: none; }
+.mdf[data-strip="stack"] .mds-in :is(.mdc-pair:not(:has([data-words])) dd:has(> .mdc-under), .mdc-pair:not(:has([data-words])) + .mdc-main > .mdc-sentence, .mdc-proof:nth-child(n + 2), .mdc:not(.mdc--say) .mdc-quote:not(:only-child)) { display: none; }
 .mdf[data-strip="stack"] :is(.mds-good, .mds-ask) { padding-block: var(--el-space-8); gap: var(--el-space-4); }
 /* The deal as a short list, and only its heading while there is something to say. */
 .mdf[data-strip="stack"] .mds-good > .mds-tiles { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--el-space-12); }

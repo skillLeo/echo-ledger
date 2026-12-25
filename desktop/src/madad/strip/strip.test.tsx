@@ -130,13 +130,26 @@ it("writes a day in a tile short enough to be read whole, without its year", () 
 });
 
 it("leaves the place as it is for a sentence it cannot read", () => {
-  const points = { id: "say-19", purpose: "missed", lang: "ar", why: { line_id: "them-236" }, points: [{ line_id: "them-233", text: "يسأل متى يبدأ العمل." }] } as unknown as Say;
+  const newer = { id: "say-20", purpose: "of_a_newer_contract", lang: "ar", why: { line_id: "them-236" }, words: ["متى؟"] } as unknown as Say;
+  const empty = { id: "say-21", purpose: "missed", lang: "ar", why: { line_id: "them-236" }, points: [] } as unknown as Say;
   for (const as of ["cards", "row", "stack"] as const) {
-    draw({ as, call: { state, say: points } });
-    expect(document.querySelector(".mds-in, .mds-row:nth-of-type(2)[data-full]"), as).toBeNull();
-    expect(text()).toContain(word("L.whatT", "en"));
-    cleanup();
+    for (const it of [newer, empty]) {
+      draw({ as, call: { state, say: it } });
+      expect(document.querySelector(".mds-in, .mds-row:nth-of-type(2)[data-full]"), `${it.purpose} ${as}`).toBeNull();
+      expect(text()).toContain(word("L.whatT", "en"));
+      cleanup();
+    }
   }
+});
+
+it("shows what was missed, each point with who said it and when, and tells it to a screen reader", () => {
+  const missed = sample("say.text-missed") as Say & { points: { line_id: string; text: string }[] };
+  draw({ call: { state, say: missed }, lineStart: (id) => (id === "them-236" ? 521_000 : undefined) });
+  expect([...document.querySelectorAll(".mdc-point-says")].map((el) => el.textContent)).toEqual(missed.points.map((point) => point.text));
+  expect(document.querySelector(".mdc-point:last-child")!.textContent).toMatch(/James said · .*8:41/);
+  expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain(missed.points.map((point) => point.text).join(" "));
+  // Nothing in it is to be said aloud, so there is nothing to copy and no other way to say it.
+  expect(document.querySelector(".mds-place--say button")).toBeNull();
 });
 
 describe("words that need more room than their place has", () => {

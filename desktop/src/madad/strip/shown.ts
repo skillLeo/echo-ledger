@@ -2,6 +2,7 @@
 import type { CallChoices } from "../adjust/choices";
 import { langProps, localDigits } from "../bidi";
 import { valueText } from "../cards";
+import { pointsOf } from "../cards/cardText";
 import type { PrivacyKind } from "../frame/privacy";
 import type { CardValue, CheckCard, Fact, HiddenCard, Level, Say } from "../store/events";
 import type { WindowLang } from "../words";
@@ -19,11 +20,14 @@ export function cardFor(card: Card | undefined, privacy: PrivacyKind): Card | un
   return { id, check, level, title_key, private: true };
 }
 
+/** What a sentence says, for its own window and for somebody who listens: the words to say, else the note, else what was missed. */
+export const toldOf = (say: Say): string | undefined => (say.text === undefined ? say.note?.text ?? pointsOf(say)?.map((point) => point.text).join(" ") : say.text) || undefined;
+
 /** A sentence is never about a rule of the user, so a rule among its sources is a mistake somewhere: no window shows it. One without words
  *  that can be read here (a purpose of a newer contract) leaves its place as it is instead of an empty card. */
 export function sayFor(say: Say | undefined): Say | undefined {
-  if (!(say?.text === undefined ? say?.note : say)?.text) return undefined;
-  return say?.sources?.some((proof) => proof.kind === "rule") ? { ...say, sources: say.sources.filter((proof) => proof.kind !== "rule") } : say;
+  if (!say || !toldOf(say)) return undefined;
+  return say.sources?.some((proof) => proof.kind === "rule") ? { ...say, sources: say.sources.filter((proof) => proof.kind !== "rule") } : say;
 }
 
 /** The places the user wants. With "Captions only" there is none. */

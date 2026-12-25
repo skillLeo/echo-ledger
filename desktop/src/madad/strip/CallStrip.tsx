@@ -11,12 +11,12 @@ import type { PrivacyKind } from "../frame/privacy";
 import { languageName } from "../frame/SideHead";
 import type { FrameSize } from "../frame/size";
 import { Act } from "../pages/Act";
-import type { AgreedItem, Fact, Say } from "../store/events";
+import type { AgreedItem, Fact } from "../store/events";
 import type { CallView } from "../store/lineStore";
 import { word, type WindowLang } from "../words";
 import { Answers, NotImportant, ProofButton, SayButtons, type StripActions } from "./actions";
 import { DealTiles, TILES } from "./DealTiles";
-import { answersOf, cardFor, inDigits, placesFor, sayFor, type Card } from "./shown";
+import { answersOf, cardFor, inDigits, placesFor, sayFor, toldOf, type Card } from "./shown";
 
 /** So long an opened place waits for what comes after the card or the sentence that left. */
 const REPLACED_MS = 400;
@@ -31,6 +31,8 @@ export interface CallStripProps {
   /** The fact the open card is about: the readings of an open question stand in it. */
   fact: Fact | undefined;
   choices: Pick<CallChoices, "check" | "say" | "digits">;
+  /** When a line began, in ms of the recording: a point of what was missed says where it is from. */
+  lineStart?: (line_id: string) => number | undefined;
   /** What the system said about this window in screen shares. */
   privacy: PrivacyKind;
   actions: StripActions;
@@ -51,7 +53,7 @@ const FITS = ["", "small", "scroll"] as const;
 function fit(box: HTMLElement) {
   for (const step of FITS) {
     box.dataset.fit = step;
-    if (![...box.querySelectorAll(".mdc, .mdc-main, .mdc-pair")].some((el) => el.scrollHeight > el.clientHeight + 1)) return;
+    if (![...box.querySelectorAll(".mdc, .mdc-main, .mdc-pair, .mdc-points")].some((el) => el.scrollHeight > el.clientHeight + 1)) return;
   }
 }
 
@@ -115,9 +117,9 @@ interface Asking {
   onText: (text: string) => void;
 }
 
-function SayPlace({ lang, call: { state, say }, choices: { digits }, actions, text, onText }: Place & Asking) {
+function SayPlace({ lang, call: { state, say }, choices: { digits }, lineStart, actions, around, text, onText }: Place & Asking) {
   if (say) {
-    return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} actions={{ end: <SayButtons say={say} lang={lang} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
+    return <Coming key={say.id}><SayCard say={say} lang={lang} digits={digits} name={around.name} lineStart={lineStart} actions={{ end: <SayButtons say={say} lang={lang} {...actions} />, source: say.sources && ((n) => <ProofButton proof={say.sources![n]} lang={lang} {...actions} />) }} /></Coming>;
   }
   const sides = state?.sides;
   const hint = sides ? word("strip.type", lang, { mine: languageName(sides.me.lang, lang), theirs: languageName(sides.them.lang, lang) }) : word("switch.say", lang);
@@ -132,8 +134,6 @@ function SayPlace({ lang, call: { state, say }, choices: { digits }, actions, te
     </section>
   );
 }
-
-const lineOf = (say: Say) => say.text ?? say.note?.text;
 
 /** Low windows: what is there in one line, and the whole of it over the captions after a press. */
 function RowStrip(props: Place & Asking & { places: { check: boolean; say: boolean } }) {
@@ -178,7 +178,7 @@ export function CallStrip(props: CallStripProps) {
   const places = placesFor(call.state?.level, props.choices);
   const around = { name: call.state?.sides.them.name, readings: answersOf(fact, lang).map((answer) => answer.text) };
   const all = { ...props, call, card, around, text, onText: setText };
-  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? lineOf(call.say) : ""];
+  const told = [places.check && card ? [titleOf(card, lang, around.name), sentenceOf(card, lang, around)].filter(Boolean).join(lang === "ur" ? "۔ " : ". ") : "", places.say && call.say ? toldOf(call.say) : ""];
   return (
     <>
       {as === "row" ? <RowStrip {...all} places={places} /> : (
