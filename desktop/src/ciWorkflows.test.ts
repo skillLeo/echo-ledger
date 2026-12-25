@@ -732,6 +732,9 @@ describe("a push tests only the Madad crates it changes, several on one machine 
     expect(outside.size, "still found").toBeGreaterThan(2);
     const listed = [...script.matchAll(/ ((?:docs|tools|web|desktop)\/[\w./-]+)/g)].map((found) => found[1]);
     for (const path of outside) expect(listed.some((one) => path === one || path.startsWith(`${one}/`)), path).toBe(true);
+    // And a push that changes nothing else starts the workflow.
+    const starts = [...read("workflows/madad-crates.yml").matchAll(/\n {6}- '([^']+)'/g)].map((found) => found[1]);
+    for (const path of listed) expect(starts.includes(path) || starts.includes(`${path}/**`), `${path} starts it`).toBe(true);
   });
 
   it("the workflow asks that script, and all of them run on madad/main, a joined branch and by hand", () => {

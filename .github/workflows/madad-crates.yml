@@ -11,12 +11,20 @@ name: Madad crates
 
 on:
   push:
-    # Branch pushes run only when one of the crates or this file changed.
+    # Branch pushes run only when one of the crates, this file or a file outside of the crates that they read changed (the
+    # same files as in madad-crates.sh).
     branches: ['**']
     paths:
       - 'services/madad-*/**'
       - '.github/workflows/madad-crates.yml'
       - '.github/scripts/*-crate*.sh'
+      - 'tools/madad-pretend-call/**'
+      - 'tools/madad-pretend-engines/**'
+      - 'docs/madad-samples/**'
+      - 'docs/MADAD_PACK.md'
+      - 'desktop/src/lib/devanagari.ts'
+      - 'desktop/src/lib/devanagari.test.ts'
+      - 'web/resources/madad/facts/**'
   schedule:
     - cron: '17 21 * * *'
   workflow_dispatch:
