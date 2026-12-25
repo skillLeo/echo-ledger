@@ -34,6 +34,9 @@ export interface BeforeProps {
   onConfirm?: ((id: string, answer: LearnedAnswer) => void) | null;
   /** What has to be done with the other side before the call can start. It stands above all that is known about them. */
   first?: ReactNode;
+  /** "Read only" is chosen: no check and no answer will come, so nobody is asked what they want; and no sentence says that the call
+   *  is recorded. What everybody has to say yes to stands in `first`. */
+  keepsNothing?: boolean;
   /** Both sides stand in one column (FrameSize `stacked`). */
   oneColumn?: boolean;
 }
@@ -44,11 +47,12 @@ export const GOAL_LETTERS = 300;
 const ICON: Record<Check["kind"], FrameIconName> = { my_voice: "mic", their_voice: "speaker", my_language: "languages", their_language: "languages" };
 const NAME: Record<Check["kind"], WordKey> = { my_voice: "bar.0", their_voice: "bar.1", my_language: "before.youSpeak", their_language: "before.theySpeak" };
 
-export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, onWhich = null, onConfirm = null, first, oneColumn }: BeforeProps) {
+export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onCheck, onPick, onHear, hearing, onWhere = null, findPlaces = null, onWhich = null, onConfirm = null, first, keepsNothing, oneColumn }: BeforeProps) {
   const id = useId();
   const { them, file, where } = data;
   const head = useRef<HTMLHeadingElement>(null);
   const name = them?.name ?? "";
+  const sentences = keepsNothing ? data.sentences.filter((s) => !s.asksToRecord) : data.sentences;
   const w = (key: WordKey, fill?: Record<string, string | number>) => word(key, lang, fill);
   // Every kind has to be looked at: with none of them nothing is known.
   const ready = (Object.keys(ICON) as Check["kind"][]).every((kind) => data.checks.some((c) => c.kind === kind)) && data.checks.every((c) => c.state === "ok");
@@ -76,7 +80,7 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
           </button>
         ))}
       </div>
-      <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={goal} dir={goal ? "auto" : undefined} maxLength={GOAL_LETTERS} onChange={(e) => onGoal(e.target.value)} onBlur={onGoalLeft} /></label>
+      {!keepsNothing && <label className="mdp-goal"><span className="mdp-quiet">{w("L.goalQ")}</span><input type="text" value={goal} dir={goal ? "auto" : undefined} maxLength={GOAL_LETTERS} onChange={(e) => onGoal(e.target.value)} onBlur={onGoalLeft} /></label>}
     </section>
   );
   const theirs = (
@@ -100,9 +104,9 @@ export function Before({ lang, assistant, data, goal, onGoal, onGoalLeft, onChec
             <Brief lang={lang} icon="clock" tone="care" name={w("L.openT")} known={confirm ? data.open.filter((one) => one.id !== confirm.id) : data.open} none={w(file.state === "reading" ? "before.notReadYet" : "before.nothingOpen")} />
           </div>
           <h3 className="mdp-title">{w("L.lines")}</h3>
-          {data.sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}
+          {sentences.length === 0 && <p className="mdp-quiet">{w("before.sentencesLater", { assistant })}</p>}
           <ul className="mdp-sentences">
-            {data.sentences.map((s) => (
+            {sentences.map((s) => (
               <li key={s.id} className="mdp-sentence">
                 <span className="mdp-words"><span className="mdp-say" {...langProps(s.text.lang)}><Words lang={s.text.lang}>{s.text.text}</Words></span>{s.meaning && <span className="mdp-meaning" {...langProps(s.meaning.lang)}><Words lang={s.meaning.lang}>{s.meaning.text}</Words></span>}</span>
                 <Act look="tint" icon={hearing === s.id ? "stop" : "play"} label={`${w(hearing === s.id ? "before.stop" : "L.hear")}: ${s.text.text}`} reason={onHear ? null : w("after.notYet")} onPress={() => onHear?.(s.id)}>{w(hearing === s.id ? "before.stop" : "L.hear")}</Act>

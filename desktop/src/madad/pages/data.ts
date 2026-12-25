@@ -28,6 +28,8 @@ export interface Sentence {
   id: string;
   text: Said;
   meaning?: Said;
+  /** It asks them whether the call may be recorded. */
+  asksToRecord?: boolean;
 }
 
 export interface Place {

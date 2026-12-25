@@ -1,0 +1,35 @@
+/* "Read only": the choice before a call, and what stands in the strip's place during it. Every colour and size is a token
+   (readonly.test.tsx reads this file). */
+
+.mdk { display: flex; flex: none; flex-direction: column; gap: var(--el-space-4); }
+:where(.mdk, .mdk-strip) :where(h3, p) { margin: 0; padding: 0; font: inherit; }
+.mdk-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-4) var(--el-space-12); }
+.mdk-row > h3 { flex: 1 1 auto; font-family: inherit; font-weight: 600; }
+.mdk-quiet { color: var(--el-role-text-secondary); font-size: var(--el-desktop-text-secondary-size); line-height: var(--el-desktop-text-secondary-line); }
+.mdk-says { flex: 1 1 auto; font-weight: 500; }
+.mdk-row:has(> .mdk-says:empty) { display: none; }
+
+/* In the strip: one quiet box, as wide as the two cards it stands for. */
+.mdk-strip { display: flex; flex: 1; flex-wrap: wrap; align-items: center; align-content: center; gap: var(--el-space-8) var(--el-space-16); min-inline-size: 0; padding: var(--el-space-12) var(--el-space-16); border: var(--el-border-hairline) solid color-mix(in srgb, var(--el-role-accent-default) 50%, transparent); border-radius: var(--el-radius-sheet); background: var(--el-role-bg-surface); }
+.mdk-strip > .mdf-icon { color: var(--el-role-accent-text); }
+.mdk-words { display: flex; flex: 1 1 calc(var(--el-space-64) * 3); flex-direction: column; gap: var(--el-space-4); min-inline-size: 0; }
+.mdk-words > strong { font-weight: 600; }
+.mdk-acts { display: flex; flex: none; flex-wrap: wrap; gap: var(--el-space-8); }
+
+/* A low window: one line of words. */
+.mdk-strip[data-as="row"] { flex-wrap: nowrap; padding: 0; border: 0; background: none; }
+.mdk-strip[data-as="row"] > .mdk-words { flex-direction: row; align-items: center; gap: var(--el-space-8); }
+.mdk-strip[data-as="row"] > .mdk-words > strong { flex: none; }
+.mdk-line { flex: 1 1 auto; min-inline-size: 0; }
+.mdk-line > button { flex: 0 1 auto; min-inline-size: 0; min-block-size: var(--el-space-32); padding: 0; border: 0; border-radius: var(--el-radius-sm); background: none; overflow-x: clip; color: var(--el-role-text-secondary); font: inherit; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.mdk-line > button:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
+.mdk-line > .mdf-tip { inset-inline: 0 auto; translate: none; white-space: normal; }
+.mdk-line > .mdf-tip[data-whole] { visibility: visible; }
+.mdk-strip[data-as="row"] .mdp-act { min-block-size: var(--el-space-32); }
+/* The side view: the words from the top, the two answers under them. */
+.mdk-strip[data-as="stack"] { flex: none; align-items: flex-start; }
+.mdk-strip[data-as="stack"] > .mdk-acts, .mdk-strip[data-as="stack"] > .mdk-acts > .mdf-holder { flex: 1 1 auto; }
+.mdk-strip[data-as="stack"] .mdp-act { inline-size: 100%; }
+
+/* Red is a recording, so while a call is only read nothing at its state is red. */
+.mdf[data-keeps="nothing"][data-moment="live"] .mdf-dot { background: var(--el-role-accent-default); }
