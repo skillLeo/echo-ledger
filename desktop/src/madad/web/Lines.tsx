@@ -2,7 +2,9 @@
 import { useEffect, useState } from "react";
 import { DragLine, type CallChoices } from "../adjust";
 import { CaptionBox } from "../captions/CaptionBox";
-import { SideHead } from "../frame";
+// Not from "../frame": its index also brings the desktop's commands, and this page only reads (onlyReads.test.ts).
+import { SideHead } from "../frame/SideHead";
+import "../frame/frame.css";
 import { useCallState, useTalking } from "../store/hooks";
 import { word, type WindowLang } from "../words";
 

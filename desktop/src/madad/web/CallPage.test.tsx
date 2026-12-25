@@ -169,6 +169,42 @@ describe("the page that follows a call", () => {
     expect(opened).toHaveLength(1);
   });
 
+  it("leaves out a card with a part missing and keeps the lines, and the next card has its place again", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const start = CALL.slice(0, 60).filter(({ type }) => !/^(check|say)\./.test(type)).map((message, n) => ({ ...message, seq: n + 1 }) as CallEvent);
+    const amount = (value: number) => ({ kind: "amount", value, unit: "SAR" });
+    const shows = (seq: number, id: string, vars: object | null) => ({ ...first, seq, type: "check.card", data: { card: { id, check: 2, level: "amber", title_key: "check.changed_in_call", why: { line_id: "them-1" }, since_ms: 0, vars } } }) as unknown as CallEvent;
+    show();
+    give(...start);
+    const lines = document.querySelectorAll(".mdw-line").length;
+    expect(lines).toBeGreaterThan(0);
+    for (const [n, vars] of [null, { before: amount(5000) }].entries()) {
+      give(shows(start.length + 1 + n, `broken-${n}`, vars));
+      expect(document.querySelector(".mdc")).toBeNull();
+      expect(document.querySelectorAll(".mdw-line")).toHaveLength(lines);
+      expect(text()).not.toContain(word("web.broken", "en"));
+    }
+    give(shows(start.length + 3, "broken-1", { before: amount(5000), now: amount(4000) }));
+    expect(document.querySelector(".mdc")).toHaveTextContent("4,000 SAR");
+    quiet.mockRestore();
+  });
+
+  it("names the two things an open question is between, as they stand in its line", () => {
+    const call = fastCall({ minutes: 3, facts: true });
+    const at = call.findIndex((message) => message.type === "check.card" && message.data.card.check === 7);
+    const card = call[at];
+    if (card?.type !== "check.card" || !card.data.card.why) throw new Error("the test call has an open question");
+    const { line_id, fact_id } = card.data.card.why;
+    const readings = [{ value: 15, text: "fifteen", ears: 1 }, { value: null, text: "", ears: 1 }, { value: 50, text: "fifty", ears: 1 }];
+    show();
+    give(...call.slice(0, at + 1));
+    expect(document.querySelector(".mdww-card--check")).toHaveTextContent(word("card.unclear", "en"));
+    const { record } = [...call.slice(0, at)].reverse().flatMap((message) => (message.type === "fact.ask" && message.data.line.id === line_id ? { record: message.data.line } : []))[0];
+    const facts = record.facts.map((fact) => (fact.id === fact_id ? { ...fact, readings } : fact));
+    give({ ...card, seq: card.seq + 1, type: "fact.ask", data: { fact_id, line: { ...record, rev: record.rev + 1, facts } } } as CallEvent);
+    expect(document.querySelector(".mdww-card--check")).toHaveTextContent(word("card.wasIt", "en", { a: "15%", b: "50%" }));
+  });
+
   it("shows fixed words when the page itself breaks, and says nothing of the call, not even in the console", () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const Broken = () => { throw new Error("Marker words of the call"); };
