@@ -21,7 +21,7 @@ final class Nearby
      * A phrase of [$list] stands there: in the sentence, in the part between two commas, in that part before the piece with
      * no other number in between, or at the piece with at most so many words between them ([before, after]; null: not
      * looked for on that side). In the part between two commas a phrase right before another number is for that one: "5,000
-     * riyals and at least two pages".
+     * riyals and at least three pages".
      *
      * @param  string|array{0: int|null, 1: int|null}  $where
      */

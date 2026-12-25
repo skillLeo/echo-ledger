@@ -2,7 +2,7 @@
  "version": 1,
  "about": "Words the gates and the checks look for around a value. Compared as whole words after the shared folding, in Arabic also without the letters that grow onto a word. A word is never written into the code.",
  "checked": {"en": null, "ar": null, "ur": null, "ur-Latn": null},
- "not_in": {"ar": ["کم", "کل", "کاش"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة", "لين"], "ur-Latn": ["is", "are", "do"], "en": ["are", "main"]},
+ "not_in": {"ar": ["کم", "کل", "کاش", "میں", "لیں", "فی", "سنیں", "ہم", "ان"], "ur": ["كل", "كم", "مين", "كام", "دفعة", "دفعات", "عدة", "لين", "يا", "في", "فكر", "حوالي", "زيادة"], "ur-Latn": ["is", "are", "do", "to"], "en": ["are", "main"]},
  "lists": {
   "included": {
    "en": ["included", "includes", "include", "including", "inclusive", "comes with", "part of the price", "throw in", "thrown in", "comes with it", "come with", "part of it", "covered", "in the price", "in the package", "part of the package", "part of the offer", "part of the deal", "part of the contract"],
@@ -281,7 +281,7 @@
    "ur-Latn": ["pehle", "pehla", "pehli", "pahle", "shuru ke"]
   },
   "not_words": {
-   "en": ["nahi", "nope", "cannot", "nothing", "unable"],
+   "en": ["nahi", "nope", "cannot", "nothing", "unable", "nah", "naah"],
    "ar": ["مقدرش", "ماقدرش", "مينفعش", "ماينفعش", "معنديش", "ماعنديش", "مفيش", "مافيش", "مافي", "ماكو", "ماني", "مانقدر", "ماقدر", "ماراح", "هقدرش", "مش", "مهو", "ماهو", "موب"],
    "ur": ["نا", "نہیں"],
    "ur-Latn": ["nahi", "nahin", "nahe", "mat"]

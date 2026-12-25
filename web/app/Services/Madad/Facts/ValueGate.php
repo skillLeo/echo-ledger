@@ -71,9 +71,12 @@ final class ValueGate
         ['ago_after', [null, 0], Refusal::Use, null, ['duration']],
     ];
 
-    /** Urdu has one word for the day before and the day after: the verb tells which one. "Parson" is one day further. */
+    /**
+     * Urdu has one word for the day before and the day after: the verb tells which one. "Parson" is one day further. A day
+     * that is over is nobody's date.
+     */
     private const DAY_BY_VERB = [
-        'kal' => ['tomorrow' => 'tomorrow', 'yesterday' => 'yesterday'],
+        'kal' => ['tomorrow' => 'tomorrow'],
         'parson' => ['tomorrow' => 'day after tomorrow'],
     ];
 
