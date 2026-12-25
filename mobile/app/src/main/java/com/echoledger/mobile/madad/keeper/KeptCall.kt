@@ -34,7 +34,9 @@ internal class Recorded(
     /** The language the call was set to, when one was chosen. */
     val speaks: String?,
     /** Who the call is with, once that is known. */
-    val with: String?
+    val with: String?,
+    /** `on`, `paused` or `off`: what this recording can give the checks. */
+    val checks: String = "on"
 )
 
 /** A screen that follows the call. It is called on the call's thread and must not keep it. */
@@ -47,6 +49,15 @@ internal fun interface Follower {
 internal fun interface ToRelay {
     /** The next thing of [call] for the relay. False: it can't be reached; the call goes on without it. */
     fun give(call: String, at: CallTime, leaves: Leaves): Boolean
+}
+
+/** What whoever made the call has to know of its record. Each comes once, on the call's thread, and must not keep it. */
+internal interface Watcher {
+    /** It takes no more words although the call is still recorded: they have to be shown another way. */
+    fun noWords()
+
+    /** It has said its last, and nothing more goes to the relay. */
+    fun over()
 }
 
 /**
@@ -74,7 +85,8 @@ internal class KeptCall(
     /** The rules have done their work: said once. */
     private val done: () -> Unit = {},
     private val steadyMs: () -> Long = SystemClock::elapsedRealtime,
-    private val wall: () -> String = ::wallNow
+    private val wall: () -> String = ::wallNow,
+    private val watcher: Watcher? = null
 ) {
     private sealed interface Order
 
@@ -121,6 +133,8 @@ internal class KeptCall(
     private var newestLine = 0L
     private var brokeAtLine = 0L
     private val followers = mutableListOf<Follower>()
+    private var saidNoWords = false
+    private var saidOver = false
 
     // A thread made without a size gets about 1 MB; the computer's has 2.
     private val thread = Thread(null, ::run, "madad-call", STACK_BYTES).apply { start() }
@@ -176,7 +190,7 @@ internal class KeptCall(
             make()?.let {
                 record = it
                 hasRules = true
-            }
+            } ?: noWords()
             open()
             while (true) {
                 val order = next()
@@ -190,6 +204,8 @@ internal class KeptCall(
             Log.e(TAG, "the call's record stopped: ${fault.javaClass.simpleName}")
         } finally {
             rulesDone()
+            if (!forgotten) noWords()
+            over()
             record.close()
             orders.clear()
         }
@@ -272,6 +288,25 @@ internal class KeptCall(
         if (next == Phase.OVER) {
             Log.i(TAG, "the record of a call ended: ${record.counts()}, words left out: ${wordsLost.get()}, broke: $breaks")
             rulesDone()
+            over()
+        }
+    }
+
+    private fun noWords() {
+        if (saidNoWords || phase != Phase.RUNS) return
+        saidNoWords = true
+        attempt {
+            watcher?.noWords()
+            true
+        }
+    }
+
+    private fun over() {
+        if (saidOver) return
+        saidOver = true
+        attempt {
+            watcher?.over()
+            true
         }
     }
 
@@ -293,7 +328,7 @@ internal class KeptCall(
             }
         )
         put("captions", if (breaks > BEGINNINGS || phase != Phase.RUNS) "off" else recorded.captions)
-        put("checks", if (phase == Phase.OVER) "off" else "on")
+        put("checks", if (phase == Phase.OVER) "off" else recorded.checks)
         put("wall", wall())
         put("level", "needed")
         putJsonObject("sides") {
@@ -337,6 +372,7 @@ internal class KeptCall(
         brokeAtLine = newestLine
         dueMs = null
         Log.e(TAG, "the record of a call broke at ${broke.place}, break $breaks in this recording")
+        if (breaks > BEGINNINGS) noWords()
     }
 
     /** Tells the record what changed about the recording. */
@@ -371,6 +407,7 @@ internal class KeptCall(
         bare()
         phase = Phase.OVER
         phaseSinceMs = steadyMs()
+        over()
     }
 
     /** Everything goes to the relay and the messages to who follows. A relay that can't be reached is told once. */
@@ -455,6 +492,7 @@ internal class KeptCall(
             first: Recorded,
             recordedMs: () -> Long,
             relay: ToRelay,
+            watcher: Watcher? = null,
             /** For tests: a record whose rules break on purpose. */
             rules: () -> CallRecord = { Keeper() }
         ): KeptCall {
@@ -466,7 +504,7 @@ internal class KeptCall(
                     else -> null.also { mark.done() }
                 }
             }
-            return KeptCall(first, recordedMs, relay, make, mark::done)
+            return KeptCall(first, recordedMs, relay, make, mark::done, watcher = watcher)
         }
     }
 }
