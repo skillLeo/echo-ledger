@@ -3,13 +3,17 @@
 declare(strict_types=1);
 
 use App\Enums\SessionStatus;
+use App\Enums\SttProviderKey;
 use App\Filament\Admin\Pages\ApiCredentials;
+use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Accounts\WebProof;
 use App\Services\CredentialVault;
 use App\Services\PairingService;
 use App\Services\SettingsRepository;
 use App\Stt\Drivers\AssemblyAiDriver;
+use App\Stt\Exceptions\ProviderNotConfigured;
+use App\Stt\SttManager;
 use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
@@ -331,10 +335,25 @@ it('sends provider API keys only to the provider\'s own hosts even when a hostil
     }));
     expect($foreign)->toBe([], 'the provider key was sent to: '.implode(', ', $foreign));
 })->with([
-    'ElevenLabs base URL pointing at another host' => ['elevenlabs.base_url', 'https://attacker.example', 'elevenlabs', 'el'],
-    'ElevenLabs base URL over plain http' => ['elevenlabs.base_url', 'http://api.elevenlabs.io', 'elevenlabs', 'el2'],
     'Azure region that injects a host' => ['azure.region', 'attacker.example/x?', 'azure_mai', 'az'],
     'Azure region with userinfo' => ['azure.region', 'x@attacker.example#', 'azure_mai', 'az2'],
+]);
+
+it('sends ElevenLabs\' key, which goes with recordings only, to ElevenLabs\' own hosts and nowhere else', function (string $address, ?string $host) {
+    app(SettingsRepository::class)->set('elevenlabs.base_url', $address);
+    app(CredentialVault::class)->put('elevenlabs', 'api_key', 'EXFIL-SENTINEL-KEY-el');
+    Http::fake(['*' => Http::response([], 200)]);
+    $copy = (new Transcript)->forceFill(['provider' => 'elevenlabs', 'provider_job_id' => 'req_1', 'provider_transcript_id' => 'tr_1']);
+    $ask = fn () => app(SttManager::class)->driver(SttProviderKey::ElevenLabs)->deleteRemote($copy);
+
+    $host === null ? expect($ask)->toThrow(ProviderNotConfigured::class) : $ask();
+
+    expect(Http::recorded()->map(fn (array $pair) => parse_url($pair[0]->url(), PHP_URL_HOST))->all())->toBe($host === null ? [] : [$host]);
+})->with([
+    'another host' => ['https://attacker.example', null],
+    'plain http' => ['http://api.elevenlabs.io', null],
+    'the default host' => ['https://api.elevenlabs.io', 'api.elevenlabs.io'],
+    'a regional host' => ['https://api.eu.residency.elevenlabs.io', 'api.eu.residency.elevenlabs.io'],
 ]);
 
 it('still sends the provider key to the provider\'s own host when the configured address is allowed', function (string $setting, string $value, string $provider, string $expectedHost) {
@@ -351,7 +370,5 @@ it('still sends the provider key to the provider\'s own host when the configured
     $hosts = Http::recorded()->map(fn (array $pair) => parse_url($pair[0]->url(), PHP_URL_HOST))->unique()->values()->all();
     expect($hosts)->toBe([$expectedHost]);
 })->with([
-    'ElevenLabs default host' => ['elevenlabs.base_url', 'https://api.elevenlabs.io', 'elevenlabs', 'api.elevenlabs.io'],
-    'ElevenLabs regional host' => ['elevenlabs.base_url', 'https://api.eu.residency.elevenlabs.io', 'elevenlabs', 'api.eu.residency.elevenlabs.io'],
     'Azure region' => ['azure.region', 'centralindia', 'azure_mai', 'centralindia.api.cognitive.microsoft.com'],
 ]);
