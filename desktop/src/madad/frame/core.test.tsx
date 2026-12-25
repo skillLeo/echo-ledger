@@ -99,10 +99,50 @@ describe("the frame and the core", () => {
     fireEvent.click(screen.getByRole("button", { name: "Adjust" }));
     respond("call_share", facts({ shown: true, line: "visible" }));
     fireEvent.click(group("In screen sharing").getByRole("radio", { name: "Shown" }));
-    await flushAsync();
+    expect(await screen.findByRole("button", { name: "Others can see this" })).toBeTruthy();
     expect(callsOf("call_share")).toEqual([{ shown: true }]);
     expect(group("In screen sharing").getByRole("radio", { name: "Shown" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("is private no longer from the press on 'Shown', before the core is asked, and no answer from before brings it back", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Adjust" }));
+    let answer = (_now: CallFacts) => {};
+    respondWith("call_share", () => new Promise<CallFacts>((done) => { answer = done; }));
+    const isPrivate = () => screen.queryByRole("button", { name: "Only you can see this" }) !== null;
+    vi.useFakeTimers();
+    try {
+      expect(isPrivate()).toBe(true);
+      fireEvent.click(group("In screen sharing").getByRole("radio", { name: "Shown" }));
+      // The page has already changed, and the window is still hidden from others.
+      expect(isPrivate()).toBe(false);
+      expect(screen.getByRole("button", { name: "Not checked yet" })).toBeTruthy();
+      expect(callsOf("call_share")).toEqual([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(callsOf("call_share")).toEqual([{ shown: true }]);
+      // Something else changes, and its answer still says private.
+      await act(async () => { await emitEvent("call:changed", null); await vi.advanceTimersByTimeAsync(10); });
+      expect(isPrivate()).toBe(false);
+      respond("call_facts", facts({ shown: true, line: "visible" }));
+      await act(async () => { answer(facts({ shown: true, line: "visible" })); await vi.advanceTimersByTimeAsync(10); });
+      expect(screen.getByRole("button", { name: "Others can see this" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks at once when the window is to be hidden, and is private only when the core says so", async () => {
+    await open(facts({ shown: true, line: "visible" }));
+    fireEvent.click(screen.getByRole("button", { name: "Adjust" }));
+    let answer = (_now: CallFacts) => {};
+    respondWith("call_share", () => new Promise<CallFacts>((done) => { answer = done; }));
+    fireEvent.click(group("In screen sharing").getByRole("radio", { name: "Hidden" }));
+    expect(callsOf("call_share")).toEqual([{ shown: false }]);
+    await flushAsync();
     expect(screen.getByRole("button", { name: "Others can see this" })).toBeTruthy();
+    await act(async () => { answer(facts()); });
+    await flushAsync();
+    expect(screen.getByRole("button", { name: "Only you can see this" })).toBeTruthy();
   });
 
   it("is the side view when the core says so at any width, asks for a wider column at larger text, and goes back", async () => {
