@@ -6,7 +6,7 @@ import type { PrivacyKind } from "../frame/privacy";
 import { cutAgreed } from "../rules";
 import type { CallState, CheckCard, HiddenCard, Say } from "../store/events";
 import type { CallView } from "../store/lineStore";
-import { word, type WindowLang } from "../words";
+import { word, type WindowLang, type WordKey } from "../words";
 
 export { answersOf } from "../cards";
 export type Card = CheckCard | HiddenCard;
@@ -52,6 +52,15 @@ export const checksUsedUp = (state: CallState | undefined) => state?.checks === 
 
 /** This call has had as many suggested answers as it may, and it still runs. */
 export const usedUp = (state: CallState | undefined) => state?.sentences === "off" && state.sentences_why === "used_up" && !isOver(state);
+
+/** Why nobody can be asked for an answer now. What is used up does not come back by itself, so it is never "right now". */
+export function whyNoAsk(state: CallState | undefined): WordKey {
+  if (!state || isOver(state)) return "L.needCall";
+  if (state.state === "paused") return "window.pausedStrip";
+  if (checksUsedUp(state)) return "strip.checksUsedUp";
+  if (usedUp(state)) return "strip.usedUp";
+  return state.checks !== "on" || state.sentences === "off" ? "strip.noChecks" : "strip.firstWords";
+}
 
 /** The words for it. That the rest goes on stands there only while it does. */
 export const usedUpWords = (state: CallState, lang: WindowLang) =>

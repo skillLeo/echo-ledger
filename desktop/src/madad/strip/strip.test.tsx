@@ -10,7 +10,7 @@ import type { CallView } from "../store/lineStore";
 import { word, type WindowLang, type WordKey } from "../words";
 import { NOTHING_MS, PRESS_AGAIN_MS } from "./actions";
 import { ASK_LETTERS, CallStrip, NO_ACTIONS, stripOpen, type CallStripProps, type StripActions } from "./index";
-import { answersOf, cardFor } from "./shown";
+import { answersOf, cardFor, whyNoAsk } from "./shown";
 
 const SAMPLES = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/madad-samples");
 const sample = (name: string) => JSON.parse(readFileSync(join(SAMPLES, `${name}.json`), "utf8")).data;
@@ -436,6 +436,23 @@ it("keeps the keyboard at its place when the card under it goes, and leaves it a
 });
 
 describe("a question of the user", () => {
+  it("says why nobody can be asked now, and what is used up is never only for now", () => {
+    const why: [Partial<CallState> | null, WordKey][] = [
+      [null, "L.needCall"],
+      [{ state: "after", checks: "paused", checks_why: "used_up" }, "L.needCall"],
+      [{ state: "paused", checks: "paused", checks_why: "used_up" }, "window.pausedStrip"],
+      [{ checks: "paused", checks_why: "used_up" }, "strip.checksUsedUp"],
+      [{ checks: "paused", checks_why: "used_up", sentences: "off", sentences_why: "used_up" }, "strip.checksUsedUp"],
+      [{ sentences: "off", sentences_why: "used_up" }, "strip.usedUp"],
+      [{ checks: "paused" }, "strip.noChecks"],
+      [{ sentences: "off" }, "strip.noChecks"],
+      [{}, "strip.firstWords"],
+    ];
+    expect(why.map(([change]) => whyNoAsk(change ? { ...state, ...change } : undefined))).toEqual(why.map(([, key]) => key));
+    draw({ call: { state: { ...state, checks: "paused", checks_why: "used_up" } } });
+    expect(text()).not.toContain(word("strip.noChecks", "en"));
+  });
+
   const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Write in Arabic, get polite English" });
 
   it("goes out whole, or empty for any good answer", () => {
