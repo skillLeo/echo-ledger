@@ -1225,6 +1225,7 @@ pub fn run() {
             commands::request_link_revoke,
             commands::request_link_update,
             commands::request_submissions,
+            commands::request_submission,
             commands::request_submission_move,
             commands::request_submission_part_remove,
             commands::request_submission_part_restore,
